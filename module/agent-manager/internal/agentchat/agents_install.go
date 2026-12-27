@@ -3,9 +3,8 @@ package agentchat
 import (
 	"errors"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/vivaui/viva/ui"
 )
@@ -21,11 +20,11 @@ import (
 // installation, or Core found no executable at the resolved path. A refused pinned or fixed
 // installation is a choice of the user, not a missing CLI.
 func ToolMissing(err error) bool {
-	var unavailable *toolchain.UnavailableError
+	var unavailable *coreapi.ToolUnavailableError
 	if errors.As(err, &unavailable) {
 		return !unavailable.Terminal
 	}
-	var coreErr *core.Error
+	var coreErr *coreapi.Error
 	return errors.As(err, &coreErr) && coreErr.Details == "agents.toolNotFound"
 }
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
@@ -181,7 +181,7 @@ func (a *Chat) restConversation(p *Project, conversation *Conversation, idle tim
 
 // agentSessionGone reports whether Core no longer runs the session a request named.
 func agentSessionGone(err error) bool {
-	var failure *core.Error
+	var failure *coreapi.Error
 	return errors.As(err, &failure) && failure.Details == "agents.unknownSession"
 }
 

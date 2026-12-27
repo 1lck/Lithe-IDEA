@@ -143,9 +143,8 @@ func (a *Chat) triggerAgentFileSearch(p *Project, st *agentFileSearchState) {
 		return
 	}
 	st.loading = true
-	root := p.Root
 	st.cancel = a.background(p, hostCallTimeout, func(ctx context.Context) func(*Chat) {
-		found, err := a.host.FindFiles(ctx, root, query, agentContextResultLimit)
+		found, err := a.host.FindFiles(ctx, query, agentContextResultLimit)
 		return func(a *Chat) {
 			if st.gen != gen {
 				// A later search, or closing the picker, superseded this one.
@@ -163,12 +162,6 @@ func (a *Chat) triggerAgentFileSearch(p *Project, st *agentFileSearchState) {
 			}
 			results := make([]string, 0, len(found))
 			for _, path := range found {
-				if path == "" {
-					continue
-				}
-				if !filepath.IsAbs(path) {
-					path = filepath.Join(root, filepath.FromSlash(path))
-				}
 				if !slices.Contains(results, path) {
 					results = append(results, path)
 				}

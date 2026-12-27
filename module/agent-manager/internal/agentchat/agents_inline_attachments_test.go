@@ -177,7 +177,7 @@ func TestAgentModelPickerSearchFieldModifiedArrowsAndComposition(t *testing.T) {
 	}
 	h.settleChain()
 	h.await("matching models listed", func() bool {
-		return !st.loading && len(st.indices) == 2 && st.searched == "Model"
+		return len(st.indices) == 2 && st.searched == "Model"
 	})
 	composerKey(t, h, gfx.KeyDown, 0)
 	if st.active != 1 {
@@ -238,7 +238,7 @@ func TestAgentModelPickerSearchFieldModifiedArrowsAndComposition(t *testing.T) {
 	}
 	h.settleChain()
 	h.await("empty model matches", func() bool {
-		return !st.loading && st.searched == "Modelzzz" && len(st.indices) == 0
+		return st.searched == "Modelzzz" && len(st.indices) == 0
 	})
 	emptyEnd := editor.RuneCount()
 	editor.MoveTo(3, false)
@@ -251,32 +251,17 @@ func TestAgentModelPickerSearchFieldModifiedArrowsAndComposition(t *testing.T) {
 		t.Fatalf("empty results Primary+Down: selection %v caret %d, want [%d,%d]", got, editor.Caret(), emptyEnd, emptyEnd)
 	}
 
-	// Modified arrows still move caret/selection while search results are loading.
-	h.window.post(func() { st.loading = true })
-	h.redraw()
-	editor.MoveTo(3, false)
-	composerKey(t, h, gfx.KeyUp, gfx.ModifierShift)
-	if got := editor.Selection(); got.Start != 0 || got.End != 3 || editor.Caret() != 0 {
-		t.Fatalf("loading Shift+Up: selection %v caret %d, want [0,3] caret 0", got, editor.Caret())
-	}
-	composerKey(t, h, gfx.KeyDown, primary)
-	if got := editor.Selection(); got.Start != emptyEnd || got.End != emptyEnd || editor.Caret() != emptyEnd {
-		t.Fatalf("loading Primary+Down: selection %v caret %d, want [%d,%d]", got, editor.Caret(), emptyEnd, emptyEnd)
-	}
-	h.window.post(func() { st.loading = false })
-	h.redraw()
-
 	// IME composition keys are left to the input method even when matches are present.
 	h.window.post(func() { st.query = "" })
 	h.redraw()
 	h.await("cleared model filter", func() bool {
-		return !st.loading && st.searched == "" && len(st.indices) == 2
+		return st.searched == "" && len(st.indices) == 2
 	})
 	if err := h.driver.Compose("Model"); err != nil {
 		t.Fatal(err)
 	}
 	h.await("composing query matched models", func() bool {
-		return !st.loading && len(st.indices) == 2
+		return len(st.indices) == 2
 	})
 	for _, ev := range []gfx.KeyEvent{
 		{Target: st.fieldID, Key: gfx.KeyUp},

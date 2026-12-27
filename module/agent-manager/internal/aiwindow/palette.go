@@ -1,7 +1,7 @@
 package aiwindow
 
 import (
-	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/themeslot"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -36,7 +36,7 @@ type palette struct {
 }
 
 // themedPalette maps the immutable Core result only on a publication change.
-func themedPalette(p palette, s *appearance.Snapshot) palette {
+func themedPalette(p palette, s *themeslot.Snapshot) palette {
 	if s == nil {
 		return p
 	}

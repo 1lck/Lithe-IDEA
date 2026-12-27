@@ -7,6 +7,11 @@ import (
 	"testing"
 )
 
+// panicFixture is a program frame a recovered stack must name.
+//
+//go:noinline
+func panicFixture() { panic("fixture") }
+
 func TestObserverPanicIsReportedToTheWatch(t *testing.T) {
 	client := NewClient()
 	reports := make(chan RecoveredPanic, 4)
@@ -26,7 +31,7 @@ func TestObserverPanicIsReportedToTheWatch(t *testing.T) {
 	select {
 	case p := <-reports:
 		if p.Boundary != "core:events-observer" || p.Value != "fixture" ||
-			!strings.HasPrefix(LogPanicStack(p.Stack), "core.panicFixture log_text_test.go:") {
+			!strings.HasPrefix(LogPanicStack(p.Stack), "core.panicFixture log_waker_test.go:") {
 			t.Fatalf("reported %q %q %q", p.Boundary, p.Value, LogPanicStack(p.Stack))
 		}
 	default:
@@ -56,7 +61,7 @@ func TestWakerPanicIsReportedToTheWatch(t *testing.T) {
 
 	wakeLogWatch(id)
 	if len(reports) != 1 || reports[0].Boundary != "core:log-waker" || reports[0].Value != "fixture" ||
-		!strings.HasPrefix(LogPanicStack(reports[0].Stack), "core.panicFixture log_text_test.go:") {
+		!strings.HasPrefix(LogPanicStack(reports[0].Stack), "core.panicFixture log_waker_test.go:") {
 		t.Fatalf("reports = %+v", reports)
 	}
 

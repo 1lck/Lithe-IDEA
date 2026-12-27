@@ -1,4 +1,8 @@
-package core
+// Package coreapi is what Lithe Core's answers and records are made of, without Core itself: its
+// errors, the action a request belongs to, the shape of a log record and the colors of a theme.
+// It calls no Rust, so a package that only handles these values, and a bundled module that uses
+// such a package, does not link Core. Package core names the same types for its own callers.
+package coreapi
 
 import (
 	"context"
@@ -148,9 +152,4 @@ func (e *Error) Is(target error) bool {
 func IsGitUntrustedWorkspace(err error) bool {
 	var coreErr *Error
 	return errors.As(err, &coreErr) && coreErr.Code == CodeGitUntrustedWorkspace
-}
-
-// newParseError reports a response that violates the envelope contract.
-func newParseError(command, message, details string) *Error {
-	return &Error{Command: command, Code: CodeParseFailed, Message: message, Details: details}
 }

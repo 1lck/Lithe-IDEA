@@ -5,9 +5,9 @@ import (
 	"net"
 	"os"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/themeslot"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/aiwindow"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
@@ -95,7 +95,7 @@ func (m *module) newController(language i18n.Language, region func() gfx.Rect, a
 		Region:       region,
 		Language:     func() i18n.Language { return language },
 		Dark:         around.dark,
-		Appearance:   func() *appearance.Snapshot { return around.theme },
+		Appearance:   func() *themeslot.Snapshot { return around.theme },
 		Agents:       func() []aiwindow.Agent { return m.plugins.Load().shown },
 		SyncRecords:  m.sync,
 		CheckLatest:  func() bool { return !m.settings.get().VersionCheckOff },

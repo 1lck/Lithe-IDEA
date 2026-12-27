@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentstest"
@@ -1188,7 +1187,7 @@ func TestAgentViewsKeepLeafElementsUnnamed(t *testing.T) {
 		// Ensure a trailing gap mark followed directly by the truncation divider also keeps its
 		// KeyInt on a container instead of leaking onto ui.Text("⋯").
 		h.window.post(func() {
-			d.preview = append(d.preview, core.GitDiffLine{LineType: agentDiffGap})
+			d.preview = append(d.preview, DiffLine{LineType: agentDiffGap})
 			d.previewTruncated = true
 		})
 		h.redraw()
@@ -1277,7 +1276,7 @@ func TestAgentViewsAvoidVivaPanicsAndIdentityCollisions(t *testing.T) {
 		}
 	})
 
-	t.Run("wide_tab_empty_overview_and_failed_diffs", func(t *testing.T) {
+	t.Run("wide_tab_empty_overview", func(t *testing.T) {
 		conversation := sampleAgentConversation()
 		root := t.TempDir()
 		path := filepath.Join(root, "fail.go")
@@ -1287,11 +1286,7 @@ func TestAgentViewsAvoidVivaPanicsAndIdentityCollisions(t *testing.T) {
 			Output: "tool output line",
 			Diff:   &agents.ToolDiff{Path: path, OldText: &oldText, NewText: "new\n"},
 		})
-		serial := conversation.transcript.ToolCall(1, "t1").Serial
-		conversation.toggleExpanded(serial)
-		conversation.diffs = map[uint64]*agentEntryDiff{
-			serial: {source: conversation.transcript.ToolCall(1, "t1").Diff, failed: true},
-		}
+		conversation.toggleExpanded(conversation.transcript.ToolCall(1, "t1").Serial)
 		agentstest.Event(conversation.transcript, agents.Event{
 			Kind: "permissionRequested", Turn: 1, Permission: "perm-1", ToolCallID: "t1", Title: "Apply edit",
 			Options: []agents.PermissionOption{{ID: "allow", OptionKind: "allowOnce", Label: "Allow"}},
@@ -1308,7 +1303,7 @@ func TestAgentViewsAvoidVivaPanicsAndIdentityCollisions(t *testing.T) {
 		h.redraw()
 		h.settle()
 		if !h.shows("tool output line") {
-			t.Fatal("tool output after failed diff did not render")
+			t.Fatal("the tool output did not render")
 		}
 	})
 

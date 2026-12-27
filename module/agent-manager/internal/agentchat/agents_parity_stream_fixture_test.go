@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentstest"
 )
@@ -125,11 +124,11 @@ type agentStreamDiff struct {
 // agentStreamEdit seeds a ready comparison because the kit's fake Core has no project history.
 // It keeps the prototype's hunk numbers and whole-file counts, which need not match its excerpts.
 func agentStreamEdit(conversation *Conversation, root string, turn uint64, edit agentStreamDiff) {
-	file := core.GitDiffFile{Path: edit.file, Status: "modified", Additions: edit.added, Deletions: edit.removed}
-	file.Lines = append(file.Lines, core.GitDiffLine{LineType: "header", Content: edit.hunk})
+	file := DiffFile{Path: edit.file, Status: "modified", Additions: edit.added, Deletions: edit.removed}
+	file.Lines = append(file.Lines, DiffLine{LineType: "header", Content: edit.hunk})
 	var before, after strings.Builder
 	for _, line := range edit.lines {
-		entry := core.GitDiffLine{LineType: line.kind, Content: line.code}
+		entry := DiffLine{LineType: line.kind, Content: line.code}
 		if line.old != 0 {
 			old := line.old
 			entry.OldLine = &old

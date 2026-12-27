@@ -13,11 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 // Offer is what the install dialog shows before the user confirms.
@@ -52,7 +49,7 @@ type Download struct {
 
 // Target is one place an installation can put its commands.
 type Target struct {
-	// Target is core.CommandInstallManaged or core.CommandInstallToolDefault.
+	// Target is coreapi.CommandInstallManaged or coreapi.CommandInstallToolDefault.
 	Target string
 	// CommandLine is the program and its arguments as they will run, and Environment the
 	// variables set for it, each NAME=value.
@@ -85,6 +82,14 @@ func (o Offer) Usable(name string) bool {
 	return false
 }
 
+// Progress is where preparing a runtime or a download is: its phase, and for "downloading" the
+// bytes received of Total, which is 0 when the size is unknown.
+type Progress struct {
+	ID, Phase       string
+	Received, Total int64
+	Cause           error
+}
+
 // OutputLines is how many of the last lines an installation printed an Output keeps.
 const OutputLines = 200
 
@@ -95,14 +100,14 @@ type Output struct {
 
 	mu       sync.Mutex
 	lines    []string
-	progress *pluginruntime.Progress
+	progress *Progress
 }
 
 // NewOutput is an Output that calls wake, from any goroutine, whenever it changes.
 func NewOutput(wake func()) *Output { return &Output{wake: wake} }
 
 // SetProgress records the last phase a download reported.
-func (o *Output) SetProgress(progress pluginruntime.Progress) {
+func (o *Output) SetProgress(progress Progress) {
 	o.mu.Lock()
 	o.progress = &progress
 	o.mu.Unlock()
@@ -111,14 +116,14 @@ func (o *Output) SetProgress(progress pluginruntime.Progress) {
 
 // LastProgress is the last phase a download reported; ok is false before the first and for a
 // tool installation.
-func (o *Output) LastProgress() (pluginruntime.Progress, bool) {
+func (o *Output) LastProgress() (Progress, bool) {
 	if o == nil {
-		return pluginruntime.Progress{}, false
+		return Progress{}, false
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.progress == nil {
-		return pluginruntime.Progress{}, false
+		return Progress{}, false
 	}
 	return *o.progress, true
 }
@@ -157,7 +162,7 @@ func List(commands []string) string {
 
 // TargetWords is a target's radio label and the line under it.
 func TargetWords(language i18n.Language, tool, target string) (string, string) {
-	if target == core.CommandInstallToolDefault {
+	if target == coreapi.CommandInstallToolDefault {
 		return i18n.SharedFormat(language, "desktop.plugins.commandInstallToolDefault", map[string]string{"tool": tool}),
 			i18n.Shared(language, "desktop.plugins.commandInstallToolDefaultHelp")
 	}
@@ -167,29 +172,29 @@ func TargetWords(language i18n.Language, tool, target string) (string, string) {
 // FailureText is why an installation, or preparing it, failed, in the user's language. tool is
 // the display name of the installer's tool.
 func FailureText(language i18n.Language, tool string, err error) string {
-	var installErr *pluginhost.CommandInstallError
-	var unavailable *toolchain.UnavailableError
+	var installErr *Error
+	var unavailable *coreapi.ToolUnavailableError
 	switch {
 	case errors.As(err, &installErr):
 		switch installErr.Code {
-		case pluginhost.CommandInstallTimedOutCode:
+		case TimedOutCode:
 			return i18n.SharedFormat(language, "desktop.plugins.commandInstallTimedOut", map[string]string{
 				"seconds": strconv.Itoa(int(installErr.Timeout / time.Second)),
 			})
-		case pluginhost.CommandInstallCommandsMissingCode:
+		case CommandsMissingCode:
 			return i18n.SharedFormat(language, "desktop.plugins.commandInstallCommandsMissing", map[string]string{
 				"commands": List(installErr.Commands), "directory": installErr.Directory,
 			})
-		case pluginhost.CommandInstallFailedCode:
+		case FailedCode:
 			if installErr.ExitCode < 0 {
 				return i18n.Shared(language, "desktop.plugins.commandInstallStopped")
 			}
 			return i18n.SharedFormat(language, "desktop.plugins.commandInstallFailed", map[string]string{"code": strconv.Itoa(installErr.ExitCode)})
-		case pluginhost.CommandInstallDownloadFailedCode:
+		case DownloadFailedCode:
 			return i18n.SharedFormat(language, "desktop.plugins.commandInstallDownloadFailed", map[string]string{"reason": causeText(installErr)})
-		case pluginhost.CommandInstallChecksumMismatchCode:
+		case ChecksumMismatchCode:
 			return i18n.Shared(language, "desktop.plugins.commandInstallChecksumMismatch")
-		case pluginhost.CommandInstallArchiveInvalidCode:
+		case ArchiveInvalidCode:
 			return i18n.SharedFormat(language, "desktop.plugins.commandInstallArchiveInvalid", map[string]string{"reason": causeText(installErr)})
 		}
 	case errors.As(err, &unavailable):
@@ -202,7 +207,7 @@ func FailureText(language i18n.Language, tool string, err error) string {
 }
 
 // causeText is the untranslated error a download failure wraps, or its code without one.
-func causeText(err *pluginhost.CommandInstallError) string {
+func causeText(err *Error) string {
 	if err.Err == nil {
 		return err.Code
 	}
@@ -211,7 +216,7 @@ func causeText(err *pluginhost.CommandInstallError) string {
 
 // ProgressText formats the progress of preparing a runtime or a download for installation and
 // startup UI.
-func ProgressText(language i18n.Language, progress pluginruntime.Progress) string {
+func ProgressText(language i18n.Language, progress Progress) string {
 	switch progress.Phase {
 	case "downloading":
 		if progress.Total <= 0 {

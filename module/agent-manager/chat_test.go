@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -118,6 +119,24 @@ func testConversation(t *testing.T, lithe *running, root string, listener net.Li
 	const wsaConnectionReset = syscall.Errno(10054)
 	if _, err := held.Read(make([]byte, 1)); err != io.EOF && !errors.Is(err, syscall.ECONNRESET) && !errors.Is(err, wsaConnectionReset) {
 		t.Fatalf("the CLI did not end with its workspace: %v", err)
+	}
+}
+
+// The prompt offers the files of the workspace whose names match what follows an @.
+func TestThePromptOffersFilesOfTheWorkspace(t *testing.T) {
+	lithe, root, _ := startChat(t)
+	for _, name := range []string{"shopping-cart.go", "checkout.go"} {
+		if err := os.WriteFile(filepath.Join(root, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	window := lithe.conversations(root)
+	window.click("New Sample Agent conversation")
+	window.click(text("desktop.agents.promptLabel"))
+	window.until("the prompt to take text", func() bool { return !errors.Is(window.driver.Type("@cart"), app.ErrNoTextInput) })
+	window.until("the file of the workspace", func() bool { return window.shows("shopping-cart.go") })
+	if window.shows("checkout.go") {
+		t.Fatal("the prompt offers a file that does not match")
 	}
 }
 

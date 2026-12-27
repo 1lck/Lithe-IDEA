@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 )
 
 var errIncompleteLoginEnv = errors.New("login shell environment output missing delimiters")
@@ -35,7 +35,7 @@ func Activate() func() error {
 
 // ActivateWithLogger applies the login shell's PATH to this process and records
 // app.shell.environment spans through emitter for cold-start and background refresh reads.
-func ActivateWithLogger(emitter core.LogEmitter) func() error {
+func ActivateWithLogger(emitter coreapi.LogEmitter) func() error {
 	mu.Lock()
 	activated = true
 	mu.Unlock()
@@ -75,13 +75,13 @@ func ActivateWithLogger(emitter core.LogEmitter) func() error {
 // captureLoginEnvironment starts the user's shell as an interactive login shell and returns its
 // environment, or nil when it fails or does not finish within timeout. A shell that runs too long
 // is ended with every job its profile left in its process group.
-func captureLoginEnvironment(ctx context.Context, emitter core.LogEmitter, source string, timeout time.Duration) map[string]string {
+func captureLoginEnvironment(ctx context.Context, emitter coreapi.LogEmitter, source string, timeout time.Duration) map[string]string {
 	shell := os.Getenv("SHELL")
 	if !strings.HasPrefix(shell, "/") {
 		shell = "/bin/zsh"
 	}
-	span := core.StartLogSpan(ctx, emitter, spanEventShellEnvironment, core.LevelInfo, core.LevelWarn, map[string]any{
-		"shell":  core.LogTokenField(filepath.Base(shell), "shell"),
+	span := coreapi.StartLogSpan(ctx, emitter, spanEventShellEnvironment, coreapi.LevelInfo, coreapi.LevelWarn, map[string]any{
+		"shell":  coreapi.LogTokenField(filepath.Base(shell), "shell"),
 		"source": source,
 	})
 	runCtx, cancel := context.WithTimeout(ctx, timeout)

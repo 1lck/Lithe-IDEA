@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/keycaps"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -40,11 +40,11 @@ func mustHit(t *testing.T, driver *app.Driver, label string) gfx.Hit {
 func dividerLabel() string { return i18n.Shared(i18n.English, "desktop.aiWindow.sidebarResize") }
 
 func hideLabel() string {
-	return i18n.SharedFormat(i18n.English, "desktop.aiWindow.sidebarHide", map[string]string{"shortcut": shortcuts.Keycaps(sidebarChord())})
+	return i18n.SharedFormat(i18n.English, "desktop.aiWindow.sidebarHide", map[string]string{"shortcut": keycaps.Of(sidebarChord())})
 }
 
 func showLabel() string {
-	return i18n.SharedFormat(i18n.English, "desktop.aiWindow.sidebarShow", map[string]string{"shortcut": shortcuts.Keycaps(sidebarChord())})
+	return i18n.SharedFormat(i18n.English, "desktop.aiWindow.sidebarShow", map[string]string{"shortcut": keycaps.Of(sidebarChord())})
 }
 
 // dragDivider presses the divider, moves the pointer dx across, and lets go, painting between

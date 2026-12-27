@@ -213,10 +213,6 @@ func (w *workspace) Repository() string {
 
 func (w *workspace) Branch() string { return w.git.Branch }
 
-// Changes are none: Lithe cannot open the diff of the working tree for a plugin yet, and the
-// conversations then show the changes their agents reported.
-func (w *workspace) Changes() []core.GitChange { return nil }
-
 // readGit reads the repository the workspace is in.
 func (w *workspace) readGit() {
 	if w.project.Remote || w.SafeMode() {

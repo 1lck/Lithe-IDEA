@@ -9,13 +9,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/keycaps"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/themeslot"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowcontrols"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
@@ -29,7 +29,7 @@ import (
 
 // WindowOptions configure the AI management window.
 type WindowOptions struct {
-	Appearance func() *appearance.Snapshot
+	Appearance func() *themeslot.Snapshot
 	// Source is what the window reads and changes.
 	Source Source
 	// GlobalProviders reads and updates Lithe's global custom AI provider list (aiProviders.*).
@@ -316,7 +316,7 @@ const (
 
 // window is one open AI management window. Everything in it runs on its window thread.
 type window struct {
-	appearance *appearance.Snapshot
+	appearance *themeslot.Snapshot
 	ctrl       *Controller
 	model      *Model
 	win        *app.Window
@@ -383,7 +383,7 @@ func (w *window) toggleSidebar() {
 func (w *window) sidebarToggleLabel() string {
 	labels := &w.side.labels
 	if !labels.made || labels.language != w.lang {
-		keys := shortcuts.Keycaps(sidebarChord())
+		keys := keycaps.Of(sidebarChord())
 		labels.language, labels.made = w.lang, true
 		labels.hide = i18n.SharedFormat(w.lang, "desktop.aiWindow.sidebarHide", map[string]string{"shortcut": keys})
 		labels.show = i18n.SharedFormat(w.lang, "desktop.aiWindow.sidebarShow", map[string]string{"shortcut": keys})
@@ -451,7 +451,7 @@ func (w *window) config() app.Config {
 // look chooses the language, the palette and the theme the next paint uses.
 func (w *window) look() {
 	w.lang = w.model.lang()
-	var snapshot *appearance.Snapshot
+	var snapshot *themeslot.Snapshot
 	if read := w.ctrl.opts.Appearance; read != nil {
 		snapshot = read()
 	}

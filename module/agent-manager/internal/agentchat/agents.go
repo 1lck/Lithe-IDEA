@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -765,7 +765,7 @@ func (a *Chat) startAgentSession(ctx context.Context, kernel *agents.Client, ser
 		return "", 0, "", err
 	}
 	environment, _ := agents.LaunchEnvironment(base, tool.Environment)
-	rootURI, err := a.host.DocumentURI(ctx, root)
+	rootURI, err := fileURI(root)
 	if err != nil {
 		return "", 0, "", err
 	}
@@ -942,7 +942,7 @@ func (a *Chat) finishAgentProjectionReads(batch *agents.EventBatch, reads map[st
 			continue
 		}
 		if read.err != nil {
-			var ce *core.Error
+			var ce *coreapi.Error
 			if errors.As(read.err, &ce) && ce.Details == "agents.unknownSession" {
 				c.clearRecordTicket = 0
 				c.projectionRetryAt = time.Time{}
@@ -1492,10 +1492,6 @@ func (a *Chat) releaseConversationView(conversation *Conversation) {
 	for _, md := range conversation.markdown {
 		md.cancelUserLinks()
 	}
-	if conversation.models.cancel != nil {
-		conversation.models.cancel()
-		conversation.models.cancel = nil
-	}
 	a.releaseRecordView(conversation.history)
 	a.releaseAgentView(conversation.transcript.Session)
 }
@@ -1655,7 +1651,7 @@ func environmentList(environment map[string]string) []string {
 // refusal means, or Core's message.
 func (a *Chat) agentFailure(err error) string {
 	lang := a.language()
-	var coreErr *core.Error
+	var coreErr *coreapi.Error
 	if !errors.As(err, &coreErr) {
 		if errors.Is(err, agents.ErrNotActivating) {
 			return i18n.Shared(lang, "desktop.agents.reason.backendStopped")

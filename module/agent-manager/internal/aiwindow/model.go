@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/ai"
@@ -393,7 +393,7 @@ func (m *Model) agentName(key string) string {
 // records the requests of one action under one operation. Every change the window makes starts
 // from the user's click or confirmation; the window's reads stay without an origin.
 func userAction(ctx context.Context, operation string) context.Context {
-	return core.WithOrigin(ctx, core.Origin{Operation: core.NewOperation(), Trigger: "aiWindow." + operation})
+	return coreapi.WithOrigin(ctx, coreapi.Origin{Operation: coreapi.NewOperation(), Trigger: "aiWindow." + operation})
 }
 
 // refusalCode is the shape of a refusal code in an error's details: a command family and a code,
@@ -404,7 +404,7 @@ var refusalCode = regexp.MustCompile(`^[a-z][A-Za-z]*\.[a-z][A-Za-z]*$`)
 // agentProviders.overridden, …), which Core puts in the details of its error, else Core's category,
 // "timeout" for a call that ran out of time, or "unknown".
 func errorCode(err error) string {
-	var coreErr *core.Error
+	var coreErr *coreapi.Error
 	var refused ai.Refusal
 	switch {
 	case errors.As(err, &refused):

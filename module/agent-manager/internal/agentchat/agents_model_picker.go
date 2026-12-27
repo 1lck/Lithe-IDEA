@@ -1,11 +1,8 @@
 package agentchat
 
 import (
-	"context"
-	"errors"
 	"slices"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/listfield"
@@ -14,40 +11,30 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// This state owns only the picker presentation. The generic Core name ranker
-// searches opaque backend model names; the view never infers a model's provider
-// or permissions from its ID.
+// This state owns only the picker presentation. A search reads opaque backend model names; the
+// view never infers a model's provider or permissions from its ID.
 type agentModelPicker struct {
 	query, searched, optionID string
 	options                   []agents.ConfigValue
 	indices                   []int
 	list                      ui.ListState
-	gen                       uint64
-	cancel                    context.CancelFunc
-	loading, initialized      bool
-	failure                   string
+	initialized               bool
 	fieldID                   gfx.ID
 	active                    int
 }
 
-func (a *Chat) updateAgentModelPicker(p *Project, conversation *Conversation, setting *agents.ConfigOption) {
+func updateAgentModelPicker(conversation *Conversation, setting *agents.ConfigOption) {
 	st := &conversation.models
 	if st.initialized && st.searched == st.query && st.optionID == setting.ID && slices.Equal(st.options, setting.Options) {
 		return
 	}
 	st.initialized, st.searched, st.optionID = true, st.query, setting.ID
 	st.options = slices.Clone(setting.Options)
-	st.gen++
-	if st.cancel != nil {
-		st.cancel()
-		st.cancel = nil
-	}
-	st.indices, st.failure = nil, ""
+	st.indices = nil
 	st.active = 0
 	st.list.ScrollTo(0, ui.ListStart)
 	if st.query == "" {
 		// Every model is listed in order; the keys start on the one in effect.
-		st.loading = false
 		for i := range setting.Options {
 			st.indices = append(st.indices, i)
 		}
@@ -55,30 +42,11 @@ func (a *Chat) updateAgentModelPicker(p *Project, conversation *Conversation, se
 		st.list.ScrollIntoView(st.active)
 		return
 	}
-	st.loading = true
-	gen, query := st.gen, st.query
-	candidates := make([]core.RankCandidate, len(setting.Options))
+	names := make([]string, len(setting.Options))
 	for i, option := range setting.Options {
-		candidates[i] = core.RankCandidate{Name: agentValueName(option)}
+		names[i] = agentValueName(option)
 	}
-	st.cancel = a.background(p, hostCallTimeout, func(ctx context.Context) func(*Chat) {
-		indices, err := core.NewClient().RankNames(ctx, query, candidates)
-		return func(a *Chat) {
-			if st.gen != gen || st.query != query || !conversation.settingsOpen {
-				return
-			}
-			st.loading, st.cancel = false, nil
-			if err != nil {
-				// log-exempt: 用户取消：新查询或关闭模型选择器取消旧查询。
-				if !errors.Is(err, context.Canceled) {
-					a.backgroundFailed("agents_setting", err)
-					st.failure = i18n.Shared(a.language(), "desktop.agents.session.searchFailed")
-				}
-				return
-			}
-			st.indices = indices
-		}
-	})
+	st.indices = searchNames(st.query, names)
 }
 
 func (a *Chat) agentModelList(p *Project, conversation *Conversation, model *agents.ConfigOption) {
@@ -102,15 +70,9 @@ func (a *Chat) agentModelList(p *Project, conversation *Conversation, model *age
 		// so the arrows move the list's keys while the user types a filter.
 		field.OnKey(func(event gfx.KeyEvent) gfx.EventResult { return a.agentModelPickerKey(p, conversation, event) })
 		st.fieldID = field.N().ID
-		a.updateAgentModelPicker(p, conversation, model)
+		updateAgentModelPicker(conversation, model)
 		if len(st.indices) == 0 {
-			status := i18n.Shared(lang, "desktop.agents.session.noModels")
-			if st.loading {
-				status = i18n.Shared(lang, "desktop.agents.context.searching")
-			} else if st.failure != "" {
-				status = st.failure
-			}
-			ui.Text(status).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Pad(8)
+			ui.Text(i18n.Shared(lang, "desktop.agents.session.noModels")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Pad(8)
 			return
 		}
 		visibleOptions := make([]agents.ConfigValue, len(st.indices))
@@ -189,7 +151,7 @@ func (a *Chat) agentModelPickerKey(p *Project, conversation *Conversation, event
 	if res, stop := listfield.Key(a.host.TextInput(st.fieldID), event); stop {
 		return res
 	}
-	if len(st.indices) == 0 || st.loading {
+	if len(st.indices) == 0 {
 		return gfx.EventResult{}
 	}
 	switch event.Key {

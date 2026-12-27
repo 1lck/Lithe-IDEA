@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/ai"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
@@ -343,7 +343,7 @@ func globalGenerationDefaultModel(p agents.GlobalProvider, models []agents.Globa
 func pluginGenerationError(err error) error {
 	var unavailable *ai.UnavailableError
 	var status *ai.HTTPError
-	var coreErr *core.Error
+	var coreErr *coreapi.Error
 	var refused ai.Refusal
 	switch {
 	case errors.Is(err, context.Canceled):
