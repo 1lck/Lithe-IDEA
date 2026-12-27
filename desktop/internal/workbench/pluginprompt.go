@@ -106,20 +106,30 @@ func (a *App) cancelPrompts() {
 	}
 }
 
-func (w pluginWorkbench) Prompt(ctx context.Context, request pluginservice.PromptRequest) (*int, error) {
-	language := w.app.language()
-	title := i18n.SharedFormat(language, "desktop.pluginHost.messageFrom", map[string]string{"plugin": request.PluginID})
-	actions := request.Actions
-	if len(actions) == 0 {
-		actions = []string{i18n.Shared(language, "desktop.pluginHost.messageOK")}
+func pluginMessageToastKind(level string) ui.ToastKind {
+	switch level {
+	case "warning":
+		return ui.ToastWarning
+	case "error":
+		return ui.ToastError
+	default:
+		return ui.ToastInfo
 	}
-	selected, err := w.app.askUser(ctx, &pluginPrompt{title: title, text: request.Text, actions: actions})
-	if err != nil || selected == nil {
+}
+
+func (w pluginWorkbench) Prompt(ctx context.Context, request pluginservice.PromptRequest) (*int, error) {
+	if len(request.Actions) == 0 {
+		_, err := onWindow(w.app, ctx, func(a *App) (struct{}, error) {
+			a.notifyKind(request.Text, pluginMessageToastKind(request.Level))
+			return struct{}{}, nil
+		})
 		return nil, err
 	}
-	if len(request.Actions) == 0 {
-		// The default button only closes the message; the plugin asked for no choice.
-		return nil, nil
+	language := w.app.language()
+	title := i18n.SharedFormat(language, "desktop.pluginHost.messageFrom", map[string]string{"plugin": request.PluginID})
+	selected, err := w.app.askUser(ctx, &pluginPrompt{title: title, text: request.Text, actions: request.Actions})
+	if err != nil || selected == nil {
+		return nil, err
 	}
 	return selected, nil
 }
@@ -134,14 +144,24 @@ func (a *App) pluginPromptView() {
 	// The modal is named by the prompt's own open flag, so a following prompt
 	// is a new dialog; it is raised again for each paint the prompt is first.
 	prompt.open = true
-	dismissed := ui.Modal(&prompt.open, prompt.title, ui.ModalSpec{Width: 520, Height: 320}, func() {
+	spec := ui.ModalSpec{Width: 460}
+	if prompt.quick != nil || len(prompt.choices) > 0 {
+		spec = ui.ModalSpec{Width: 520, Height: 320}
+	}
+	dismissed := ui.Modal(&prompt.open, prompt.title, spec, func() {
 		if prompt.quick != nil {
 			if a.quickInputBody(prompt.quick) {
 				chosen = 1
 			}
 			return
 		}
-		ui.Scroll().Scrollbars().Grow(1).FillWidth().Children(func() {
+		scroll := ui.Scroll().Scrollbars().FillWidth()
+		if spec.Height > 0 {
+			scroll = scroll.Grow(1)
+		} else {
+			scroll = scroll.MaxHeight(260)
+		}
+		scroll.Children(func() {
 			if len(prompt.choices) > 0 {
 				ui.Column().FillWidth().Gap(4).Children(func() {
 					for i, label := range prompt.choices {

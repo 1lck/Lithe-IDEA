@@ -187,6 +187,20 @@ func (w *workspace) setCLIState(key string, update func(*agentchat.AgentCLIStatu
 	w.Invalidate()
 }
 
+func cliAgentLabel(a agents.CatalogAgent) string {
+	if a.DisplayName != "" {
+		return a.DisplayName
+	}
+	return a.Key()
+}
+
+func cliStatusTitle(a agents.CatalogAgent, state, current string) string {
+	if current != "" {
+		return fmt.Sprintf("%s CLI: %s %s", cliAgentLabel(a), state, current)
+	}
+	return fmt.Sprintf("%s CLI: %s", cliAgentLabel(a), state)
+}
+
 func (w *workspace) promptCLIUpdate(set *pluginSet, p *place, a agents.CatalogAgent, s cliStatus) {
 	state, update, dismiss := s.State, "Update to ", "Cancel"
 	if strings.HasPrefix(w.language.Code(), "zh") {
@@ -194,7 +208,7 @@ func (w *workspace) promptCLIUpdate(set *pluginSet, p *place, a agents.CatalogAg
 		state = map[string]string{"ready": "已就绪", "missing": "未安装", "outdated": "可更新"}[s.State]
 	}
 	n := agentchat.Notice{
-		Title:   fmt.Sprintf("%s CLI: %s %s", a.Key(), state, s.Current),
+		Title:   cliStatusTitle(a, state, s.Current),
 		Kind:    ui.ToastWarning,
 		Action:  update + s.Latest,
 		Dismiss: dismiss,
@@ -240,14 +254,14 @@ func (w *workspace) checkCLILauncher(set *pluginSet, p *place, a agents.CatalogA
 				state = map[string]string{"ready": "已就绪", "missing": "未安装", "outdated": "可更新"}[s.State]
 			}
 			if err != nil {
-				w.NotifyError(failure + a.Key())
+				w.NotifyError(failure + cliAgentLabel(a))
 				return
 			}
 			if s.State == "outdated" && set.managed[a.PluginID].Update && confirmed == nil {
 				w.promptCLIUpdate(set, p, a, s)
 				return
 			}
-			w.NotifyActions(agentchat.Notice{Title: fmt.Sprintf("%s CLI: %s %s", a.Key(), state, s.Current), Kind: ui.ToastInfo})
+			w.NotifyActions(agentchat.Notice{Title: cliStatusTitle(a, state, s.Current), Kind: ui.ToastInfo})
 		}
 	})
 }

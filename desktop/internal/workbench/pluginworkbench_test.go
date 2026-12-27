@@ -13,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/ui"
 )
 
 func hostErrorCode(err error) string {
@@ -287,6 +288,25 @@ func TestPromptWaitsForTheUserAndCancellationRemovesIt(t *testing.T) {
 		t.Fatalf("cancelled prompt = %v", err)
 	}
 	h.await("the cancelled prompt is removed", func() bool { return len(h.app.prompts.queue) == 0 })
+
+	toastDone := make(chan result, 1)
+	go func() {
+		choice, err := w.Prompt(context.Background(), pluginservice.PromptRequest{PluginID: "p", Level: "warning", Text: "Pi CLI: missing"})
+		toastDone <- result{choice, err}
+	}()
+	h.await("notification recorded as toast", func() bool {
+		return len(h.app.notifications.list) > 0 && h.app.notifications.list[0].text == "Pi CLI: missing"
+	})
+	toastGot := <-toastDone
+	if toastGot.err != nil || toastGot.choice != nil {
+		t.Fatalf("notification prompt = (%v, %v), want (nil, nil)", toastGot.choice, toastGot.err)
+	}
+	if len(h.app.prompts.queue) != 0 {
+		t.Fatalf("notification without actions queued a modal: %d", len(h.app.prompts.queue))
+	}
+	if h.app.notifications.list[0].kind != ui.ToastWarning {
+		t.Fatalf("notification kind = %v, want warning", h.app.notifications.list[0].kind)
+	}
 }
 
 // A plugin terminal runs a program in the shared Terminal tool window, and its
