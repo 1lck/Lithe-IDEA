@@ -1022,7 +1022,7 @@ func TestSettingsButtonOpensItsMenu(t *testing.T) {
 	}
 	title := h.app.text.Title
 	settingsLabels := h.app.text.Settings
-	want := []string{title.Preferences, title.Plugins, settingsLabels.Build, settingsLabels.Toolchains, settingsLabels.Debuggers, settingsLabels.Languages, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap}
+	want := []string{title.Preferences, h.app.text.Commands.ProjectStructure, title.Plugins, settingsLabels.Build, settingsLabels.Toolchains, settingsLabels.Debuggers, settingsLabels.Languages, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap}
 	if got := h.topMenuItems(); !slices.Equal(got, want) {
 		t.Fatalf("settings menu = %q, want %q", got, want)
 	}
