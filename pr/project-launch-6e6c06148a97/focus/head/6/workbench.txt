@@ -1,0 +1,16 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkWorkbenchTreeSelect/click/1000rows-10         	     135	   1655435 ns/op	  127747 B/op	     757 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-10        	     130	   1780885 ns/op	  206378 B/op	    1052 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-10         	     796	    284537 ns/op	   13195 B/op	      87 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-10        	     776	    290691 ns/op	   31528 B/op	     161 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-10         	     280	    828178 ns/op	   15345 B/op	     189 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-10          	     291	    814952 ns/op	   49417 B/op	     168 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-10          	    2802	     72292 ns/op	      5283 dispatch-ns/op	         1.000 hits/frame	        23.04 late-ns/op	         0 late-paints/op	     89917 p95-ns	     52641 paint-ns/op	         1.000 paints/op	     14226 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6998 B/op	      61 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-10           	    4220	     56545 ns/op	      6233 dispatch-ns/op	         1.000 hits/frame	        22.91 late-ns/op	         0 late-paints/op	     73666 p95-ns	     35636 paint-ns/op	         1.000 paints/op	     14553 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3930 B/op	      23 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	9.386s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat	0.690s

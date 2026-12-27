@@ -1,0 +1,11 @@
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope	2.625s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	1.197s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editorview
+cpu: Apple M4
+BenchmarkEditorViewWorstFrame/jump-wrap/10MiB-10         	    5052	     47854 ns/op	    107416 p99-ns	    294708 worst-ns	    7336 B/op	      71 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	3.904s

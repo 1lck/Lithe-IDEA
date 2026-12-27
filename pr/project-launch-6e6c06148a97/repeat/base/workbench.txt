@@ -1,0 +1,228 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkWorkbenchStartup/welcome-10 	      25	   8689242 ns/op	 2737829 B/op	    1485 allocs/op
+BenchmarkWorkbenchStartup/welcome-10 	      36	   6794428 ns/op	 2382191 B/op	    1375 allocs/op
+BenchmarkWorkbenchStartup/welcome-10 	      43	   7355757 ns/op	 2383749 B/op	    1385 allocs/op
+BenchmarkWorkbenchStartup/welcome-10 	      27	   8834680 ns/op	 2383332 B/op	    1387 allocs/op
+BenchmarkWorkbenchStartup/welcome-10 	      37	   7167362 ns/op	 2383651 B/op	    1380 allocs/op
+BenchmarkWorkbenchStartup/welcome-10 	      32	   7580493 ns/op	 2383272 B/op	    1381 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-10         	      15	  14137278 ns/op	 4947944 B/op	    1838 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-10         	      24	   9548349 ns/op	 4732683 B/op	    1613 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-10         	      21	  10357387 ns/op	 4780719 B/op	    1635 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-10         	      24	   9060188 ns/op	 4723425 B/op	    1606 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-10         	      25	   9299988 ns/op	 4697160 B/op	    1486 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-10         	      16	  13389047 ns/op	 4891763 B/op	    1583 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-10        	      26	   8776723 ns/op	 4671988 B/op	    1469 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-10        	      25	   8272325 ns/op	 4707365 B/op	    1556 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-10        	      32	   7256137 ns/op	 4618603 B/op	    1447 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-10        	      26	   8633285 ns/op	 4676203 B/op	    1484 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-10        	      27	   8449795 ns/op	 4660838 B/op	    1455 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-10        	      22	   9529286 ns/op	 4760762 B/op	    1535 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-10      	     148	   1571817 ns/op	  146362 B/op	     696 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-10      	     148	   1613392 ns/op	  146936 B/op	     687 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-10      	     154	   1527437 ns/op	  147346 B/op	     687 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-10      	     151	   1567179 ns/op	  146842 B/op	     688 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-10      	     152	   1541554 ns/op	  146945 B/op	     688 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-10      	     136	   1679770 ns/op	  148093 B/op	     693 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-10     	       1	1343116083 ns/op	132265232 B/op	  521983 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-10     	     142	   1624862 ns/op	  245166 B/op	    1093 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-10     	     147	   1611898 ns/op	  242032 B/op	    1086 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-10     	     144	   1685923 ns/op	  243999 B/op	    1094 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-10     	     142	   1619501 ns/op	  245503 B/op	    1102 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-10     	     146	   1588853 ns/op	  242407 B/op	    1090 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-10          	     127	   1970742 ns/op	  140467 B/op	     819 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-10          	     126	   2851069 ns/op	  130918 B/op	     758 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-10          	     144	   1658802 ns/op	  122796 B/op	     734 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-10          	     140	   1702553 ns/op	  125330 B/op	     744 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-10          	     139	   1670627 ns/op	  123938 B/op	     733 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-10          	     128	   1716247 ns/op	  127961 B/op	     738 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-10         	      88	   2647522 ns/op	  313169 B/op	    1429 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-10         	     100	   2605979 ns/op	  286691 B/op	    1351 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-10         	     122	   1838360 ns/op	  248376 B/op	    1223 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-10         	     141	   1640804 ns/op	  225496 B/op	    1154 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-10         	     135	   1757704 ns/op	  232211 B/op	    1183 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-10         	     130	   1807568 ns/op	  238438 B/op	    1205 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-10          	     765	    304492 ns/op	   14512 B/op	      93 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-10          	     658	    318957 ns/op	   15729 B/op	     100 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-10          	     709	    310108 ns/op	   13735 B/op	      88 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-10          	     603	    369594 ns/op	   18202 B/op	     112 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-10          	     734	    321781 ns/op	   12485 B/op	      83 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-10          	     728	    307446 ns/op	   13700 B/op	      88 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-10         	     844	    285894 ns/op	   30004 B/op	     155 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-10         	     648	    360492 ns/op	   35309 B/op	     177 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-10         	     820	    298767 ns/op	   30512 B/op	     157 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-10         	     777	    300979 ns/op	   31494 B/op	     161 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-10         	     805	    297639 ns/op	   30857 B/op	     158 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-10         	     770	    301486 ns/op	   31668 B/op	     162 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-10              	      21	  13874865 ns/op	   35835 B/op	     317 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-10              	      18	  11566243 ns/op	   36476 B/op	     320 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-10              	      21	  10570510 ns/op	   43468 B/op	     370 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-10              	      16	  13184000 ns/op	   65473 B/op	     529 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-10              	      21	  11046768 ns/op	   36138 B/op	     320 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-10              	      69	   2985076 ns/op	   37280 B/op	     322 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-10              	      12	  18360608 ns/op	   38766 B/op	     342 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-10              	      10	  23282862 ns/op	   36834 B/op	     336 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-10              	      10	  21824517 ns/op	   38998 B/op	     350 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-10              	      12	  18750753 ns/op	   36452 B/op	     332 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-10              	       6	  38618917 ns/op	   38274 B/op	     336 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-10              	       9	  25317532 ns/op	  183689 B/op	    1418 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-10             	       2	 111835708 ns/op	  109776 B/op	     624 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-10             	       1	 212193083 ns/op	  102144 B/op	     616 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-10             	       2	 105831854 ns/op	  111904 B/op	     637 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-10             	       4	  61333552 ns/op	  107900 B/op	     614 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-10             	       3	  94026028 ns/op	  107002 B/op	     629 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-10             	       2	 121310167 ns/op	  111712 B/op	     636 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-10             	       1	 259568041 ns/op	  112600 B/op	     648 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-10             	       1	 294269667 ns/op	  110576 B/op	     648 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-10             	       1	 343383417 ns/op	  117800 B/op	     656 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-10             	       1	 275901125 ns/op	  112456 B/op	     648 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-10             	       1	 421564917 ns/op	  111352 B/op	     606 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-10             	       1	 348171000 ns/op	  112768 B/op	     654 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-10           	     258	    849510 ns/op	   0.09 MB/s	   12916 B/op	     120 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-10           	     241	    886241 ns/op	   0.08 MB/s	   11309 B/op	     107 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-10           	     285	   1255601 ns/op	   0.06 MB/s	   10543 B/op	     107 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-10           	     272	   1009248 ns/op	   0.07 MB/s	   10801 B/op	     107 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-10           	     294	    815320 ns/op	   0.09 MB/s	   10409 B/op	     107 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-10           	     325	    891579 ns/op	   0.08 MB/s	    9992 B/op	     107 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-10        	     286	    860038 ns/op	   0.09 MB/s	   10358 B/op	     135 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-10        	     360	    623713 ns/op	   0.12 MB/s	   11309 B/op	     141 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-10        	     328	    622347 ns/op	   0.12 MB/s	   11371 B/op	     140 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-10        	     462	   1183668 ns/op	   0.06 MB/s	   10893 B/op	     139 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-10        	     163	   2251276 ns/op	   0.03 MB/s	   10855 B/op	     134 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-10        	     198	   1310378 ns/op	   0.06 MB/s	   10510 B/op	     133 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-10          	      61	   4109493 ns/op	  15.96 MB/s	 1095197 B/op	    2894 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-10          	      87	   2664614 ns/op	  24.61 MB/s	 1086664 B/op	    2888 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-10          	     106	   2278010 ns/op	  28.79 MB/s	 1084171 B/op	    2881 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-10          	      91	   2277817 ns/op	  28.79 MB/s	 1092091 B/op	    2915 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-10          	     104	   2367175 ns/op	  27.71 MB/s	 1082953 B/op	    2881 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-10          	     108	   2195639 ns/op	  29.87 MB/s	 1075448 B/op	    2883 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-10       	     110	   2190417 ns/op	  29.94 MB/s	 1102582 B/op	    2870 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-10       	     100	   2381712 ns/op	  27.54 MB/s	 1089238 B/op	    2866 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-10       	     105	   2189021 ns/op	  29.96 MB/s	 1091891 B/op	    2868 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-10       	     103	   2300823 ns/op	  28.51 MB/s	 1091856 B/op	    2866 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-10       	     106	   2198974 ns/op	  29.83 MB/s	 1092515 B/op	    2867 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-10       	     100	   3012223 ns/op	  21.77 MB/s	 1095220 B/op	    2893 allocs/op
+BenchmarkWorkbenchOutputScroll/wheel/4000lines-10       	     913	    256511 ns/op	    7214 B/op	     103 allocs/op
+BenchmarkWorkbenchOutputScroll/wheel/4000lines-10       	     906	    255100 ns/op	    7159 B/op	     103 allocs/op
+BenchmarkWorkbenchOutputScroll/wheel/4000lines-10       	     874	    256239 ns/op	    7241 B/op	     104 allocs/op
+BenchmarkWorkbenchOutputScroll/wheel/4000lines-10       	     925	    264043 ns/op	    7148 B/op	     103 allocs/op
+BenchmarkWorkbenchOutputScroll/wheel/4000lines-10       	     882	    258769 ns/op	    6748 B/op	     101 allocs/op
+BenchmarkWorkbenchOutputScroll/wheel/4000lines-10       	     900	    263710 ns/op	    7224 B/op	     104 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-10                  	     220	   1031688 ns/op	   21023 B/op	     243 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-10                  	     231	    999949 ns/op	   18431 B/op	     224 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-10                  	     204	   1060724 ns/op	   21822 B/op	     248 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-10                  	     253	    915885 ns/op	   16993 B/op	     200 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-10                  	     259	   1032424 ns/op	   21607 B/op	     255 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-10                  	     258	    959136 ns/op	   18324 B/op	     218 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-10                   	     303	    799283 ns/op	   45251 B/op	     137 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-10                   	     253	    896670 ns/op	   54623 B/op	     159 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-10                   	     284	    845698 ns/op	   47832 B/op	     147 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-10                   	     292	    855355 ns/op	   47018 B/op	     144 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-10                   	     258	    924528 ns/op	   52064 B/op	     146 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-10                   	     259	    875106 ns/op	   51964 B/op	     148 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-10             	     250	    858806 ns/op	   12750 B/op	     167 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-10             	     297	    824549 ns/op	   12372 B/op	     163 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-10             	     283	    829034 ns/op	   13703 B/op	     171 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-10             	     278	    816389 ns/op	   13044 B/op	     171 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-10             	     283	    806769 ns/op	   11589 B/op	     155 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-10             	     278	    817600 ns/op	   11992 B/op	     159 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-10              	     308	    755995 ns/op	   44915 B/op	     144 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-10              	     298	    796421 ns/op	   45978 B/op	     144 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-10              	     298	    761412 ns/op	   45927 B/op	     144 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-10              	     306	    753323 ns/op	   45010 B/op	     144 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-10              	     316	    748666 ns/op	   45362 B/op	     152 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-10              	     316	    745612 ns/op	   44035 B/op	     144 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-10        	     282	    810785 ns/op	   15176 B/op	     193 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-10        	     290	    802495 ns/op	   15509 B/op	     192 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-10        	     288	    793564 ns/op	   13510 B/op	     182 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-10        	     286	    795776 ns/op	   14996 B/op	     191 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-10        	     288	    807271 ns/op	   15116 B/op	     192 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-10        	     283	    800317 ns/op	   13782 B/op	     184 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-10         	     301	    770508 ns/op	   83305 B/op	     174 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-10         	     302	    774072 ns/op	   49642 B/op	     182 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-10         	     297	    834005 ns/op	   49081 B/op	     173 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-10         	     268	    828306 ns/op	   52343 B/op	     172 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-10         	     283	    794519 ns/op	   50215 B/op	     172 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-10         	     272	    809764 ns/op	   51890 B/op	     173 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-10          	     260	    836584 ns/op	   13791 B/op	     183 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-10          	     290	    790238 ns/op	   14999 B/op	     191 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-10          	     291	    794650 ns/op	   15640 B/op	     192 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-10          	     262	    834378 ns/op	   13695 B/op	     183 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-10          	     274	    830741 ns/op	   15224 B/op	     192 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-10          	     284	    798508 ns/op	   13620 B/op	     182 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-10           	     295	    802529 ns/op	   48876 B/op	     172 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-10           	     303	    771579 ns/op	   49265 B/op	     180 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-10           	     296	    773059 ns/op	   50217 B/op	     180 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-10           	     304	    772989 ns/op	   47775 B/op	     172 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-10           	     298	    776917 ns/op	   48501 B/op	     172 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-10           	     304	    785389 ns/op	   47937 B/op	     174 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-10           	    3474	     66782 ns/op	      5193 dispatch-ns/op	         1.000 hits/frame	        24.13 late-ns/op	         0 late-paints/op	     84584 p95-ns	     46834 paint-ns/op	         1.000 paints/op	     14621 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6369 B/op	      55 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-10           	    3484	     66223 ns/op	      5174 dispatch-ns/op	         1.000 hits/frame	        23.31 late-ns/op	         0 late-paints/op	     80916 p95-ns	     46555 paint-ns/op	         1.000 paints/op	     14363 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6547 B/op	      56 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-10           	    3493	     65908 ns/op	      4811 dispatch-ns/op	         1.000 hits/frame	        23.31 late-ns/op	         0 late-paints/op	     83208 p95-ns	     46293 paint-ns/op	         1.000 paints/op	     14677 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    5502 B/op	      46 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-10           	    3450	     66374 ns/op	      4587 dispatch-ns/op	         1.000 hits/frame	        23.96 late-ns/op	         0 late-paints/op	     80709 p95-ns	     47445 paint-ns/op	         1.000 paints/op	     14212 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    5556 B/op	      46 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-10           	    3687	     65098 ns/op	      4876 dispatch-ns/op	         1.000 hits/frame	        23.20 late-ns/op	         0 late-paints/op	     81709 p95-ns	     45649 paint-ns/op	         1.000 paints/op	     14446 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6014 B/op	      51 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-10           	    3463	     64203 ns/op	      4934 dispatch-ns/op	         1.000 hits/frame	        24.35 late-ns/op	         0 late-paints/op	     77375 p95-ns	     44965 paint-ns/op	         1.000 paints/op	     14170 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6080 B/op	      51 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-10            	    5271	     52719 ns/op	      5662 dispatch-ns/op	         1.000 hits/frame	        23.46 late-ns/op	         0 late-paints/op	     66042 p95-ns	     32456 paint-ns/op	         1.000 paints/op	     14480 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3914 B/op	      23 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-10            	    5247	     51047 ns/op	      5423 dispatch-ns/op	         1.000 hits/frame	        22.33 late-ns/op	         0 late-paints/op	     63333 p95-ns	     31459 paint-ns/op	         1.000 paints/op	     14047 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3911 B/op	      23 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-10            	    5174	     53153 ns/op	      5905 dispatch-ns/op	         1.000 hits/frame	        23.08 late-ns/op	         0 late-paints/op	     72417 p95-ns	     32579 paint-ns/op	         1.000 paints/op	     14553 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3915 B/op	      23 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-10            	    4626	     52583 ns/op	      5698 dispatch-ns/op	         1.000 hits/frame	        22.36 late-ns/op	         0 late-paints/op	     65542 p95-ns	     32499 paint-ns/op	         1.000 paints/op	     14263 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3933 B/op	      24 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-10            	    4633	     51938 ns/op	      5578 dispatch-ns/op	         1.000 hits/frame	        22.29 late-ns/op	         0 late-paints/op	     64416 p95-ns	     32027 paint-ns/op	         1.000 paints/op	     14215 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3933 B/op	      24 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-10            	    5277	     52878 ns/op	      5568 dispatch-ns/op	         1.000 hits/frame	        23.37 late-ns/op	         0 late-paints/op	     66250 p95-ns	     32702 paint-ns/op	         1.000 paints/op	     14490 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3913 B/op	      24 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-10        	     298	    781315 ns/op	      8582 dispatch-ns/op	        55.00 hits/frame	    239198 late-ns/op	         1.000 late-paints/op	    589708 p95-ns	    408572 paint-ns/op	         1.010 paints/op	    124723 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   10761 B/op	     152 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-10        	     283	    919116 ns/op	     11565 dispatch-ns/op	        55.00 hits/frame	    275104 late-ns/op	         0.9823 late-paints/op	    968417 p95-ns	    496424 paint-ns/op	         1.011 paints/op	    135813 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   15928 B/op	     201 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-10        	     145	   1492133 ns/op	     29194 dispatch-ns/op	        55.00 hits/frame	    420930 late-ns/op	         0.9034 late-paints/op	   2059333 p95-ns	    838113 paint-ns/op	         1.034 paints/op	    203324 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   21324 B/op	     240 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-10        	     160	   1481001 ns/op	     24120 dispatch-ns/op	        55.00 hits/frame	    453450 late-ns/op	         0.9750 late-paints/op	   1548125 p95-ns	    807298 paint-ns/op	         1.019 paints/op	    195527 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   22981 B/op	     262 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-10        	     172	   1335774 ns/op	     21303 dispatch-ns/op	        55.00 hits/frame	    397019 late-ns/op	         0.9884 late-paints/op	   1426083 p95-ns	    740761 paint-ns/op	         1.012 paints/op	    176228 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   22645 B/op	     266 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-10        	     232	   1056852 ns/op	     13876 dispatch-ns/op	        55.00 hits/frame	    311158 late-ns/op	         1.000 late-paints/op	   1185542 p95-ns	    583976 paint-ns/op	         1.013 paints/op	    147543 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   21598 B/op	     263 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-10         	     219	   1270763 ns/op	     21856 dispatch-ns/op	        55.00 hits/frame	    408703 late-ns/op	         0.9726 late-paints/op	   1395000 p95-ns	    664722 paint-ns/op	         1.005 paints/op	    174963 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   13887 B/op	     169 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-10         	     175	   1215038 ns/op	     17769 dispatch-ns/op	        55.00 hits/frame	    398892 late-ns/op	         0.9829 late-paints/op	   1260958 p95-ns	    631164 paint-ns/op	         1.023 paints/op	    166759 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   74942 B/op	     180 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-10         	     223	    977522 ns/op	     16120 dispatch-ns/op	        55.00 hits/frame	    311745 late-ns/op	         0.9910 late-paints/op	    967875 p95-ns	    510874 paint-ns/op	         1.018 paints/op	    138425 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   13918 B/op	     173 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-10         	     250	    948717 ns/op	     14704 dispatch-ns/op	        55.00 hits/frame	    299792 late-ns/op	         1.000 late-paints/op	    915416 p95-ns	    503722 paint-ns/op	         1.004 paints/op	    130234 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   13037 B/op	     171 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-10         	     189	   1214886 ns/op	     18030 dispatch-ns/op	        55.00 hits/frame	    390016 late-ns/op	         0.9788 late-paints/op	   1180708 p95-ns	    636239 paint-ns/op	         1.026 paints/op	    170152 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   14409 B/op	     179 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-10         	     201	   1263991 ns/op	     23418 dispatch-ns/op	        55.00 hits/frame	    415956 late-ns/op	         0.9801 late-paints/op	   1344625 p95-ns	    655433 paint-ns/op	         1.020 paints/op	    168712 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   66588 B/op	     178 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-10          	     229	    994992 ns/op	     12938 dispatch-ns/op	        68.00 hits/frame	    359774 late-ns/op	         0.9913 late-paints/op	    934417 p95-ns	    459765 paint-ns/op	         1.013 paints/op	    162243 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   27864 B/op	     352 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-10          	     207	   1105889 ns/op	     15306 dispatch-ns/op	        68.00 hits/frame	    409900 late-ns/op	         1.000 late-paints/op	   1028291 p95-ns	    501270 paint-ns/op	         1.005 paints/op	    179048 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   28468 B/op	     357 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-10          	     190	   1288037 ns/op	     17438 dispatch-ns/op	        68.00 hits/frame	    466736 late-ns/op	         0.9842 late-paints/op	   1148875 p95-ns	    588831 paint-ns/op	         1.016 paints/op	    214550 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   28548 B/op	     354 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-10          	     196	   1094820 ns/op	     13759 dispatch-ns/op	        68.00 hits/frame	    395880 late-ns/op	         0.9898 late-paints/op	   1090667 p95-ns	    500799 paint-ns/op	         1.010 paints/op	    184010 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   28457 B/op	     353 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-10          	     255	   1407430 ns/op	     15947 dispatch-ns/op	        68.00 hits/frame	    551927 late-ns/op	         1.000 late-paints/op	   1434792 p95-ns	    642877 paint-ns/op	         1.004 paints/op	    196277 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   25970 B/op	     334 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-10          	     154	   1536238 ns/op	     28856 dispatch-ns/op	        68.00 hits/frame	    558906 late-ns/op	         0.9351 late-paints/op	   1539042 p95-ns	    687032 paint-ns/op	         1.013 paints/op	    260608 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   27158 B/op	     334 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-10           	      99	   2283411 ns/op	     32410 dispatch-ns/op	        68.00 hits/frame	    635665 late-ns/op	         0.7677 late-paints/op	   4801625 p95-ns	   1229360 paint-ns/op	         1.020 paints/op	    384920 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   19003 B/op	     245 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-10           	     148	   1884536 ns/op	     33991 dispatch-ns/op	        68.00 hits/frame	    713591 late-ns/op	         0.9122 late-paints/op	   1853334 p95-ns	    754586 paint-ns/op	         1.007 paints/op	    381456 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   19567 B/op	     261 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-10           	     192	   1196847 ns/op	     20615 dispatch-ns/op	        68.00 hits/frame	    446013 late-ns/op	         0.9427 late-paints/op	   1190958 p95-ns	    530916 paint-ns/op	         1.021 paints/op	    198852 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   20117 B/op	     271 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-10           	     190	   1276878 ns/op	     23084 dispatch-ns/op	        68.00 hits/frame	    513406 late-ns/op	         0.9947 late-paints/op	   1268833 p95-ns	    532063 paint-ns/op	         1.005 paints/op	    207695 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   20614 B/op	     276 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-10           	     162	   1475720 ns/op	     28453 dispatch-ns/op	        68.00 hits/frame	    521161 late-ns/op	         0.8889 late-paints/op	   1502833 p95-ns	    669488 paint-ns/op	         1.019 paints/op	    255834 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   19582 B/op	     263 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-10           	     160	   1426723 ns/op	     26726 dispatch-ns/op	        68.00 hits/frame	    510855 late-ns/op	         0.8438 late-paints/op	   1529833 p95-ns	    638036 paint-ns/op	         1.025 paints/op	    250463 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   19158 B/op	     255 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-10           	     108	   1984547 ns/op	     29630 dispatch-ns/op	        68.00 hits/frame	    716717 late-ns/op	         0.9815 late-paints/op	   1746625 p95-ns	    784637 paint-ns/op	         1.019 paints/op	    272864 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   31334 B/op	     364 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-10           	     160	   1435051 ns/op	     20685 dispatch-ns/op	        68.00 hits/frame	    508790 late-ns/op	         1.000 late-paints/op	   1194250 p95-ns	    605514 paint-ns/op	         1.012 paints/op	    211112 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   28573 B/op	     356 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-10           	     151	   1405007 ns/op	     21631 dispatch-ns/op	        68.00 hits/frame	    491279 late-ns/op	         1.000 late-paints/op	   1581125 p95-ns	    590270 paint-ns/op	         1.007 paints/op	    210544 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   30132 B/op	     359 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-10           	     178	   1447194 ns/op	     21937 dispatch-ns/op	        68.00 hits/frame	    522967 late-ns/op	         1.000 late-paints/op	   1268375 p95-ns	    602754 paint-ns/op	         1.017 paints/op	    213289 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   33031 B/op	     393 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-10           	     132	   2155216 ns/op	     35255 dispatch-ns/op	        68.00 hits/frame	    752637 late-ns/op	         1.000 late-paints/op	   1738875 p95-ns	    769738 paint-ns/op	         1.015 paints/op	    280559 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   31810 B/op	     368 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-10           	     158	   1341251 ns/op	     19978 dispatch-ns/op	        68.00 hits/frame	    468062 late-ns/op	         0.9873 late-paints/op	   1425083 p95-ns	    556255 paint-ns/op	         1.013 paints/op	    191371 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   32932 B/op	     388 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-10            	     208	   1046021 ns/op	     14428 dispatch-ns/op	        68.00 hits/frame	    385289 late-ns/op	         1.000 late-paints/op	    938209 p95-ns	    423968 paint-ns/op	         1.005 paints/op	    168198 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   24033 B/op	     306 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-10            	     248	    999933 ns/op	     15152 dispatch-ns/op	        68.00 hits/frame	    365414 late-ns/op	         1.000 late-paints/op	    795459 p95-ns	    408292 paint-ns/op	         1.004 paints/op	    162777 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   23923 B/op	     304 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-10            	     243	    986511 ns/op	     13327 dispatch-ns/op	        68.00 hits/frame	    369519 late-ns/op	         1.000 late-paints/op	    757708 p95-ns	    395546 paint-ns/op	         1.004 paints/op	    157927 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   23859 B/op	     303 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-10            	     247	    977826 ns/op	     14503 dispatch-ns/op	        68.00 hits/frame	    365291 late-ns/op	         1.000 late-paints/op	    803000 p95-ns	    395659 paint-ns/op	         1.012 paints/op	    157384 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   24040 B/op	     305 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-10            	     246	   1037125 ns/op	     16097 dispatch-ns/op	        68.00 hits/frame	    378547 late-ns/op	         1.000 late-paints/op	    916459 p95-ns	    415861 paint-ns/op	         1.012 paints/op	    172316 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   23954 B/op	     305 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-10            	     228	   1330088 ns/op	     19532 dispatch-ns/op	        68.00 hits/frame	    458554 late-ns/op	         0.9912 late-paints/op	   1331542 p95-ns	    473835 paint-ns/op	         1.004 paints/op	    185415 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   23890 B/op	     304 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	177.324s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat
+cpu: Apple M4
+BenchmarkWorkbenchAgentStream/delta/10turns-10         	     568	    457841 ns/op	   43150 B/op	     232 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-10         	     578	    703804 ns/op	   42887 B/op	     231 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-10         	     578	    434466 ns/op	   42920 B/op	     232 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-10         	     547	    778878 ns/op	   43118 B/op	     232 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-10         	     351	    654758 ns/op	   43989 B/op	     231 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-10         	     308	    678642 ns/op	   43837 B/op	     230 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-10        	     516	    473409 ns/op	  105867 B/op	     466 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-10        	     504	    514159 ns/op	  105691 B/op	     465 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-10        	     464	    531852 ns/op	  105337 B/op	     465 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-10        	     496	    534668 ns/op	  105541 B/op	     465 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-10        	     430	    496362 ns/op	  105357 B/op	     465 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-10        	     444	    701924 ns/op	  105222 B/op	     464 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat	4.710s

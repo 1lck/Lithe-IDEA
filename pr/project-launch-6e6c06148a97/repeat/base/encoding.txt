@@ -1,0 +1,62 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-10         	       1	 218793083 ns/op	 283.85 MB/s	440912888 B/op	   40532 allocs/op
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-10         	       1	 181945958 ns/op	 341.33 MB/s	413565008 B/op	   40275 allocs/op
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-10         	       1	 179243375 ns/op	 346.48 MB/s	427600944 B/op	   40412 allocs/op
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-10         	       1	 202487916 ns/op	 306.71 MB/s	440210144 B/op	   40541 allocs/op
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-10         	       1	 242881333 ns/op	 255.70 MB/s	403766672 B/op	   40275 allocs/op
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-10         	       1	 188539709 ns/op	 329.40 MB/s	417765248 B/op	   40361 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-10   	       1	 214008583 ns/op	 290.19 MB/s	434306936 B/op	   47158 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-10   	       1	 212537916 ns/op	 292.20 MB/s	436304728 B/op	   47667 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-10   	       1	 326738875 ns/op	 190.07 MB/s	437448584 B/op	   48314 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-10   	       1	 334879500 ns/op	 185.45 MB/s	440793280 B/op	   47763 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-10   	       1	 264977875 ns/op	 234.37 MB/s	443638208 B/op	   47838 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-10   	       1	 233071917 ns/op	 266.46 MB/s	443325432 B/op	   47981 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-10        	       1	 783467000 ns/op	  79.27 MB/s	388745056 B/op	    1617 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-10        	       1	 681368958 ns/op	  91.15 MB/s	388781776 B/op	    1681 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-10        	       1	 652664667 ns/op	  95.15 MB/s	386399104 B/op	    1633 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-10        	       1	 650035500 ns/op	  95.54 MB/s	403095816 B/op	    1733 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-10        	       1	 729756000 ns/op	  85.10 MB/s	400705760 B/op	    1730 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-10        	       1	 675346375 ns/op	  91.96 MB/s	386403408 B/op	    1686 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-10    	       1	 223820584 ns/op	 510.22 MB/s	574763192 B/op	   41492 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-10    	       1	 250869250 ns/op	 455.21 MB/s	553996456 B/op	   41400 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-10    	       1	 249904875 ns/op	 456.97 MB/s	555433264 B/op	   41465 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-10    	       1	 252273625 ns/op	 452.68 MB/s	575076144 B/op	   41671 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-10    	       1	 235764625 ns/op	 484.38 MB/s	562448264 B/op	   41540 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-10    	       1	 264641041 ns/op	 431.52 MB/s	558252488 B/op	   41497 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-10         	       1	 222891625 ns/op	 512.35 MB/s	579612120 B/op	   49256 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-10         	       1	 260120083 ns/op	 439.02 MB/s	572559464 B/op	   49080 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-10         	       1	 252618209 ns/op	 452.06 MB/s	592185120 B/op	   49229 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-10         	       1	 227842667 ns/op	 501.22 MB/s	586776064 B/op	   50712 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-10         	       1	 205333666 ns/op	 556.16 MB/s	592165976 B/op	   49183 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-10         	       1	 207051124 ns/op	 551.55 MB/s	575348528 B/op	   49062 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-10              	       1	 218143958 ns/op	 523.50 MB/s	533670856 B/op	    1799 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-10              	       1	 233264541 ns/op	 489.57 MB/s	543069560 B/op	    1846 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-10              	       1	 251582458 ns/op	 453.92 MB/s	514608184 B/op	    1744 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-10              	       1	 204638458 ns/op	 558.05 MB/s	519421328 B/op	    1853 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-10              	       1	 224176875 ns/op	 509.41 MB/s	516984136 B/op	    1719 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-10              	       1	 213518375 ns/op	 534.84 MB/s	509874200 B/op	    1768 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-10              	       1	  57298000 ns/op	1171.23 MB/s	85076392 B/op	   38736 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-10              	       1	  62450875 ns/op	1074.59 MB/s	85076392 B/op	   38736 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-10              	       1	  60767041 ns/op	1104.36 MB/s	85076392 B/op	   38736 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-10              	       1	  58406250 ns/op	1149.00 MB/s	85096072 B/op	   38777 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-10              	       1	  59314792 ns/op	1131.40 MB/s	85076392 B/op	   38736 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-10              	       1	  58283042 ns/op	1151.43 MB/s	85076392 B/op	   38736 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-10        	       1	  78339916 ns/op	 856.64 MB/s	95162528 B/op	   45901 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-10        	       1	  79763292 ns/op	 841.35 MB/s	95171016 B/op	   45898 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-10        	       1	  84336999 ns/op	 795.72 MB/s	95194400 B/op	   45971 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-10        	       1	  75080750 ns/op	 893.82 MB/s	95200208 B/op	   45941 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-10        	       1	  73312249 ns/op	 915.38 MB/s	95182864 B/op	   45919 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-10        	       1	  69903292 ns/op	 960.02 MB/s	95187040 B/op	   45978 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-10             	       1	  34632834 ns/op	1937.72 MB/s	 9090496 B/op	     105 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-10             	       1	  33124875 ns/op	2025.94 MB/s	 6706672 B/op	     100 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-10             	       1	  32447083 ns/op	2068.26 MB/s	 6706560 B/op	      99 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-10             	       1	  32817667 ns/op	2044.90 MB/s	 6706560 B/op	      99 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-10             	       1	  32632959 ns/op	2056.48 MB/s	 6706560 B/op	      99 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-10             	       1	  32685459 ns/op	2053.17 MB/s	 6706560 B/op	      99 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	17.527s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat	0.978s

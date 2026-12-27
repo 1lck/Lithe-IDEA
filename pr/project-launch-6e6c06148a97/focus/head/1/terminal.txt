@@ -1,0 +1,8 @@
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkLinksScrollbackOneMatch-10    	     127	   1750968 ns/op	 4480415 B/op	    5001 allocs/op
+BenchmarkLinksOSC8Scrollback-10        	  313598	       917.8 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	0.894s
