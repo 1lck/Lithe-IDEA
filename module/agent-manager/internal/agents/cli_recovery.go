@@ -10,20 +10,20 @@ type CLIRecovery struct {
 	Agent, Workspace, Path, Version, Model string
 }
 
-// CLIUpdateNotice locates the newest matching row in a projection update.
-// Projected notices in the compact event stream carry only their kind.
-func (b ProjectionBatch) CLIUpdateNotice() uint64 {
+// CLIUpdateNotice is the serial of the newest matching row the update brings, 0 without one.
+func (u ViewUpdate) CLIUpdateNotice() uint64 {
 	var serial uint64
-	for _, page := range b.Pages {
-		for _, row := range page.Rows {
-			if row.Kind == EntryNotice && row.Code == CLIUpdateRequired {
-				serial = max(serial, row.Serial)
-			}
+	note := func(row *Entry) {
+		if row.Kind == EntryNotice && row.Code == CLIUpdateRequired {
+			serial = max(serial, row.Serial)
 		}
-		for _, edit := range page.Edits {
-			if row := edit.Row; row != nil && row.Kind == EntryNotice && row.Code == CLIUpdateRequired {
-				serial = max(serial, row.Serial)
-			}
+	}
+	for i := range u.Rows {
+		note(&u.Rows[i])
+	}
+	for _, edit := range u.Edits {
+		if edit.Row != nil {
+			note(edit.Row)
 		}
 	}
 	return serial

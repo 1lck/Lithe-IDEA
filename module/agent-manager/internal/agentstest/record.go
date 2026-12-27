@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/live"
 )
 
 // RecordCore answers agentSessions.page the way Core does for a session file made of lines of
@@ -21,7 +23,7 @@ type RecordCore struct {
 	Lines    []uint64
 	Changed  bool
 	Sessions []agents.RecordedSession
-	Pages    []map[string]any
+	Pages    []agents.PageRequest
 	Message  func(int) agents.RecordedMessage
 	// Text is the text of line i that agentSessions.read answers; nil answers "line i".
 	Text func(int) string
@@ -30,6 +32,25 @@ type RecordCore struct {
 	Subagents      map[string]agents.Subagents
 	SubagentsError error
 	SubagentReads  []string
+}
+
+// views keeps the views of the records that are read.
+var views = live.New(nil, adapter.New(nil), adapter.NewChannels(nil), nil)
+
+// Shown is page once a view of its own shows its messages. Relative paths in them start in root.
+func Shown(t testing.TB, page agents.RecordPage, root string) agents.RecordPage {
+	t.Helper()
+	client := agents.NewClient(views)
+	id, err := client.OpenRecordView(t.Context(), "", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.ReleaseView(t.Context(), id)
+	page, err = client.InstallRecordPage(t.Context(), id, 1, page, true, false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page
 }
 
 // Size is the length of the session file.
@@ -43,11 +64,10 @@ func (f *RecordCore) Size() uint64 {
 
 func (f *RecordCore) Execute(ctx context.Context, command string, params, result any) error {
 	if command == "agents.projection" {
-		// This synthetic reader supplies its own normalized messages without configuring a plugin catalog.
-		if req := params.(map[string]any); req["op"] == "open" {
-			delete(req, "agent")
-		}
-		return core.NewClient().Execute(ctx, command, params, result)
+		// The agent of these messages is in no catalog, so the view belongs to none.
+		request := params.(agents.ViewRequest)
+		request.Agent = ""
+		return views.Execute(ctx, command, request, result)
 	}
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -56,11 +76,11 @@ func (f *RecordCore) Execute(ctx context.Context, command string, params, result
 	case "agentSessions.list":
 		answer = map[string]any{"sessions": f.Sessions}
 	case "agentSessions.page":
-		query := params.(map[string]any)
+		query := params.(agents.PageRequest)
 		f.Pages = append(f.Pages, query)
-		cursor, size := query["cursor"].(uint64), query["size"].(uint64)
+		cursor, size := query.Cursor, query.Size
 		low, high := cursor, min(cursor+(256<<10), size)
-		if query["direction"] == "before" {
+		if query.Direction == "before" {
 			low, high = cursor-min(cursor, 256<<10), cursor
 		}
 		page := agents.RecordPage{Start: cursor, End: cursor, Changed: f.Changed}
@@ -80,10 +100,9 @@ func (f *RecordCore) Execute(ctx context.Context, command string, params, result
 			}
 			at = end
 		}
-		if target, ok := query["projection"].(map[string]any); ok && page.End > page.Start {
-			client := agents.NewClient(core.NewClient())
+		if target := query.Projection; target != nil && page.End > page.Start {
 			var err error
-			page.Restarted, err = client.ProjectRecord(ctx, target["session"].(string), target["ticket"].(uint64), page, query["direction"] == "before", false)
+			page.Restarted, err = agents.NewClient(views).ProjectRecord(ctx, target.Session, target.Ticket, page, query.Direction == "before", false)
 			if err != nil {
 				return err
 			}

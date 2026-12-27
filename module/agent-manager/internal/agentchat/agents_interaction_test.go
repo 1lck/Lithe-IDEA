@@ -45,7 +45,7 @@ func TestAgentInteractionSharedFixturePreservesDraftAndQueue(t *testing.T) {
 		fixtureBatch(state, batch, time.Time{})
 		fixtureBatch(state, batch, time.Time{})
 		if !reflect.DeepEqual(conversation.transcript.Interaction, &phase.Interaction.InteractionState) {
-			t.Fatalf("interaction projection differs from Core: %#v", conversation.transcript.Interaction)
+			t.Fatalf("interaction state differs: %#v", conversation.transcript.Interaction)
 		}
 	}
 	var prompts []string

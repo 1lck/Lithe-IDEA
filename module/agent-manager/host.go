@@ -527,7 +527,7 @@ func (w *workspace) ResolveTool(ctx context.Context, root, plugin, tool string) 
 		Executable  string
 		Environment map[string]string
 	}
-	err := callPlugin(plugin, resolveToolFunction, params, &found, timeout)
+	err := w.m.channels.Call(plugin, resolveToolFunction, params, &found, timeout)
 	var failure *adapter.Failure
 	if errors.As(err, &failure) && failure.Code == toolNotFound {
 		return agentchat.Tool{}, &coreapi.ToolUnavailableError{Tool: tool, Code: failure.Code}

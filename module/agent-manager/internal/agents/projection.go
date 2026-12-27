@@ -2,13 +2,11 @@ package agents
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
-	"strings"
 	"sync"
 )
 
-// Header contains the session facts published together by Core.
+// Header contains the facts of a session that its view publishes together. Its lists never change.
 type Header struct {
 	ExitSequence                                                   uint64
 	PluginID, AgentID, AgentSessionID, Model, Effort, AgentVersion string
@@ -32,182 +30,94 @@ type ProjectedFiles struct {
 	Spans   map[uint64][]string
 }
 
-type rowEdit struct {
-	At     int
-	Row    *Entry
-	Append string
-	Remove bool
-	Cut    int
+// RowEdit changes the rows of a view: Row, if any, goes to At, and then Cut rows leave at the start.
+type RowEdit struct {
+	At  int
+	Row *Entry
+	Cut int
 }
 
-// ProjectionBatch is built on a background worker. Base guards against a page
-// read and an event wait returning to the UI in the opposite order.
-type ProjectionBatch struct {
-	Base  uint64
-	Pages []projectionPage
+// ViewUpdate brings a reader of a view from the revision Base to Revision. With Reset the reader starts
+// over with Rows; otherwise Edits apply in order. Header and Files are nil when they did not change.
+// It is built on a background worker: Base guards against two reads returning to the UI in the
+// opposite order.
+type ViewUpdate struct {
+	Base             uint64
+	Revision, Ticket uint64
+	Reset, Room      bool
+	Dropped          int
+	Opening          uint64
+	Rows             []Entry
+	Edits            []RowEdit
+	Header           *Header
+	Files            *ProjectedFiles
 }
 
-type projectionPage struct {
-	Opening                    *uint64
-	Frame                      uint64
-	Chunk                      string
-	NextByte                   int
-	Revision, Ticket           uint64
-	Reset, More, Room          bool
-	Start, NextOffset, Dropped int
-	Rows                       []Entry
-	Edits                      []rowEdit
-	Header                     *Header
-	Files                      *ProjectedFiles
-}
-
-// ReadProjection drains bounded Core reads. A newer reset supersedes any
-// snapshot pages already read from an obsolete version.
-func (c *Client) ReadProjection(ctx context.Context, session string, after uint64) (ProjectionBatch, error) {
-	batch := ProjectionBatch{Base: after}
-	var snapshot *uint64
-	offset := 0
-	for {
-		if err := ctx.Err(); err != nil {
-			return ProjectionBatch{}, err
-		}
-		req := map[string]any{"op": "read", "session": session, "after": after}
-		if snapshot != nil {
-			req["snapshot"] = *snapshot
-			req["offset"] = offset
-		}
-		var page projectionPage
-		if err := c.core.Execute(ctx, "agents.projection", req, &page); err != nil {
-			return ProjectionBatch{}, err
-		}
-		if page.Frame != 0 {
-			var data strings.Builder
-			data.WriteString(page.Chunk)
-			for page.NextByte > 0 {
-				req := map[string]any{"op": "chunk", "session": session, "frame": page.Frame, "offset": page.NextByte}
-				page = projectionPage{}
-				if err := c.core.Execute(ctx, "agents.projection", req, &page); err != nil {
-					return ProjectionBatch{}, err
-				}
-				data.WriteString(page.Chunk)
-			}
-			page = projectionPage{}
-			if err := json.NewDecoder(strings.NewReader(data.String())).Decode(&page); err != nil {
-				return ProjectionBatch{}, err
-			}
-		}
-		if page.Reset && page.Start == 0 {
-			batch.Pages = nil
-		}
-		batch.Pages = append(batch.Pages, page)
-		c.takeRateLimits(session, page.Header)
-		if page.NextOffset != 0 {
-			snapshot = &page.Revision
-			offset = page.NextOffset
-			continue
-		}
-		return batch, nil
-	}
-}
-
-// takeRateLimits hands on the rate limits of a session that has reported some: the events only say
-// that it did.
-func (c *Client) takeRateLimits(session string, header *Header) {
-	if header == nil || len(header.RateLimits) == 0 || c.RateLimits == nil {
-		return
-	}
-	c.reporting.Lock()
-	reported := c.reported[session]
-	delete(c.reported, session)
-	c.reporting.Unlock()
-	if reported {
-		c.RateLimits(header.PluginID, header.AgentID, header.RateLimits, header.RatePlan)
-	}
+// ReadView reads what changed in a view since after.
+func (c *Client) ReadView(ctx context.Context, session string, after uint64) (ViewUpdate, error) {
+	var update ViewUpdate
+	err := c.core.Execute(ctx, "agents.projection", ViewRequest{Op: ViewRead, Session: session, After: after}, &update)
+	update.Base = after
+	return update, err
 }
 
 func (c *Client) OpenRecordView(ctx context.Context, agent, cwd string) (string, error) {
-	var result struct{ Session string }
-	req := map[string]any{"op": "open", "cwd": cwd}
-	if agent != "" {
-		req["agent"] = agent
-	}
-	err := c.core.Execute(ctx, "agents.projection", req, &result)
-	return result.Session, err
+	var opened Started
+	err := c.core.Execute(ctx, "agents.projection", ViewRequest{Op: ViewOpen, Agent: agent, Cwd: cwd}, &opened)
+	return opened.Session, err
 }
 
 func (c *Client) ReleaseView(ctx context.Context, session string) error {
-	return c.core.Execute(ctx, "agents.projection", map[string]any{"op": "release", "session": session}, nil)
+	return c.core.Execute(ctx, "agents.projection", ViewRequest{Op: ViewRelease, Session: session}, nil)
 }
 
 func (c *Client) ProjectRecord(ctx context.Context, session string, ticket uint64, page RecordPage, before, replace bool) (bool, error) {
-	var out struct{ Restarted bool }
-	if page.Messages == nil {
-		page.Messages = []RecordedMessage{}
-	}
-	err := c.core.Execute(ctx, "agents.projection", map[string]any{"op": "page", "session": session, "ticket": ticket, "messages": page.Messages, "start": page.Start, "end": page.End, "before": before, "replace": replace}, &out)
+	var out PageShown
+	err := c.core.Execute(ctx, "agents.projection", ViewRequest{
+		Op: ViewPage, Session: session, Ticket: ticket, Messages: page.Messages, Start: page.Start, End: page.End, Before: before, Replace: replace,
+	}, &out)
 	return out.Restarted, err
 }
 
 func (c *Client) ClearRecord(ctx context.Context, session string, ticket uint64) error {
-	return c.core.Execute(ctx, "agents.projection", map[string]any{"op": "clearHistory", "session": session, "ticket": ticket}, nil)
+	return c.core.Execute(ctx, "agents.projection", ViewRequest{Op: ViewClear, Session: session, Ticket: ticket}, nil)
 }
 
-// Install updates presentation rows by position. Core owns their order,
-// retention and identity. A stale asynchronous result must not roll back a view.
-func (t *Transcript) Install(batch ProjectionBatch) bool {
-	if len(batch.Pages) == 0 {
-		return false
-	}
-	last := batch.Pages[len(batch.Pages)-1]
-	if last.Ticket < t.minimumTicket || last.Revision < t.Revision || (!batch.Pages[0].Reset && batch.Base != t.Revision) {
+// Install brings the rows and the header to update. An update that is stale by now changes nothing.
+func (t *Transcript) Install(update ViewUpdate) bool {
+	if update.Revision == 0 || update.Ticket < t.minimumTicket || update.Revision < t.Revision || !update.Reset && update.Base != t.Revision {
 		return false
 	}
 	pending := t.pendingPrompt
 	if pending != nil && len(t.Entries) > 0 && t.Entries[len(t.Entries)-1].Serial == pending.Serial {
 		t.Entries = t.Entries[:len(t.Entries)-1]
 	}
-	for _, p := range batch.Pages {
-		if p.Opening != nil {
-			t.Opening = *p.Opening
-		}
-		if p.Reset {
-			if p.Start == 0 {
-				t.Entries = nil
-			}
-			t.Entries = append(t.Entries, p.Rows...)
-		}
-		for _, edit := range p.Edits {
-			switch {
-			case edit.Remove:
-				t.Entries = slices.Delete(t.Entries, edit.At, edit.At+1)
-			case edit.Row != nil:
-				if edit.At == len(t.Entries) {
-					t.Entries = append(t.Entries, *edit.Row)
-				} else {
-					t.Entries[edit.At] = *edit.Row
-				}
-			case edit.Append != "":
-				t.Entries[edit.At].Text += edit.Append
-			}
-			if edit.Cut > 0 {
-				t.Entries = slices.Delete(t.Entries, 0, edit.Cut)
-			}
-		}
-		if h := p.Header; h != nil {
-			previous := t.Header
-			t.Header = *h
-			if h.PluginID == "" {
-				t.PluginID, t.AgentID = previous.PluginID, previous.AgentID
-			}
-			if h.AgentSessionID == "" {
-				t.AgentSessionID = previous.AgentSessionID
-			}
-		}
-		if p.Files != nil {
-			t.Files = *p.Files
-		}
-		t.Revision, t.Room, t.Dropped, t.More = p.Revision, p.Room, p.Dropped, p.More
+	if update.Reset {
+		t.Entries = update.Rows
 	}
+	for _, edit := range update.Edits {
+		switch {
+		case edit.Row != nil && edit.At == len(t.Entries):
+			t.Entries = append(t.Entries, *edit.Row)
+		case edit.Row != nil:
+			t.Entries[edit.At] = *edit.Row
+		}
+		t.Entries = slices.Delete(t.Entries, 0, edit.Cut)
+	}
+	if h := update.Header; h != nil {
+		previous := t.Header
+		t.Header = *h
+		if h.PluginID == "" {
+			t.PluginID, t.AgentID = previous.PluginID, previous.AgentID
+		}
+		if h.AgentSessionID == "" {
+			t.AgentSessionID = previous.AgentSessionID
+		}
+	}
+	if update.Files != nil {
+		t.Files = *update.Files
+	}
+	t.Opening, t.Revision, t.Room, t.Dropped, t.More = update.Opening, update.Revision, update.Room, update.Dropped, false
 	if pending != nil {
 		confirmed := slices.ContainsFunc(t.Entries, func(e Entry) bool {
 			return e.Kind == EntryUser && !e.Supplement && e.Serial > t.pendingAfter && !RecordedTurn(e.Turn) && e.ID == ""
@@ -255,16 +165,15 @@ func (t *Transcript) FinishPending(turn uint64) {
 	}
 }
 
-// ReadRecordPage folds the authorized disk read in Core. Only the cursor and
-// the projected rows cross the application boundary.
+// ReadRecordPage reads a page of a recorded session into the view id.
 func (c *Client) ReadRecordPage(ctx context.Context, agent, path string, size uint64, generation int64, cursor uint64, before bool, id string, ticket, after uint64) (RecordPage, error) {
-	page, err := c.readPage(ctx, agent, path, size, generation, cursor, before, map[string]any{"session": id, "ticket": ticket})
+	page, err := c.readPage(ctx, agent, path, size, generation, cursor, before, &PageTarget{Session: id, Ticket: ticket})
 	if err != nil || page.Start == page.End || page.Changed || page.TooLong {
 		return page, err
 	}
-	update, err := c.ReadProjection(ctx, id, after)
+	update, err := c.ReadView(ctx, id, after)
 	if err == nil {
-		page.Projection = &update
+		page.View = &update
 	}
 	return page, err
 }
@@ -278,9 +187,9 @@ func (c *Client) InstallRecordPage(ctx context.Context, id string, ticket uint64
 	if err != nil {
 		return page, err
 	}
-	update, err := c.ReadProjection(ctx, id, after)
+	update, err := c.ReadView(ctx, id, after)
 	if err == nil {
-		page.Projection = &update
+		page.View = &update
 		page.Restarted = restarted
 		page.Messages = nil
 	}
@@ -321,30 +230,4 @@ func (v *RecordView) Close(ctx context.Context, c *Client) error {
 		v.id = ""
 	}
 	return err
-}
-
-// Raw compact notifications keep UI effects independent from transcript deltas.
-func (c *Client) WaitProjected(ctx context.Context, after uint64, timeoutMs int64, limit int, ack []uint64, views map[string]uint64) (EventBatch, error) {
-	var out EventBatch
-	req := map[string]any{"after": after, "timeoutMilliseconds": timeoutMs, "limit": limit, "compact": true, "views": views}
-	if len(ack) > 0 {
-		req["acknowledge"] = ack
-	}
-	err := c.core.Execute(ctx, "agents.waitEvents", req, &out)
-	c.reporting.Lock()
-	for _, event := range out.Events {
-		if event.Event.Kind == "rateLimits" {
-			c.reported[event.Session] = true
-		}
-	}
-	c.reporting.Unlock()
-	out.Projections = make(map[string]ProjectionBatch, len(out.Inline))
-	for id, suffix := range out.Inline {
-		page := projectionPage{
-			Revision: suffix.Revision, Ticket: suffix.Ticket, Room: suffix.Room, Dropped: suffix.Dropped,
-			Edits: []rowEdit{{At: suffix.At, Append: suffix.Text}},
-		}
-		out.Projections[id] = ProjectionBatch{Base: views[id], Pages: []projectionPage{page}}
-	}
-	return out, err
 }

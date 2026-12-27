@@ -133,6 +133,24 @@ func (p *processPlatform) release() {
 	p.active = false
 }
 
+var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+
+func (p *processPlatform) owns(pid int) bool {
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(handle)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var inside int32
+	if !p.active || p.job == 0 {
+		return false
+	}
+	asked, _, _ := isProcessInJob.Call(uintptr(handle), uintptr(p.job), uintptr(unsafe.Pointer(&inside)))
+	return asked != 0 && inside != 0
+}
+
 func resumeProcess(processID uint32) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
 	if err != nil {

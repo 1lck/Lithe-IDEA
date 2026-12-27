@@ -84,7 +84,7 @@ func TestAgentHistoryFoldsSubagentsUnderTheirSession(t *testing.T) {
 	h.settleUntil("the subagent's conversation", func() bool { return fake.PageCount() > 0 && h.app.agentsView.history.record != nil })
 	fake.Mu.Lock()
 	defer fake.Mu.Unlock()
-	if path := fake.Pages[len(fake.Pages)-1]["path"]; path != "/t2.jsonl" {
+	if path := fake.Pages[len(fake.Pages)-1].Path; path != "/t2.jsonl" {
 		t.Fatalf("opened %v, want the subagent's file", path)
 	}
 }

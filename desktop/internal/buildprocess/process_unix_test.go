@@ -5,8 +5,11 @@ package buildprocess
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -125,5 +128,30 @@ func TestStartRefusesACommandLineOutsideWindows(t *testing.T) {
 	}
 	if !errors.Is(err, errCommandLineUnsupported) {
 		t.Fatalf("err = %v, want errCommandLineUnsupported", err)
+	}
+}
+
+// The child joins the group of the process, as what a process starts does.
+func TestAProcessOwnsItsTree(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	process, _ := startHelper(t, ctx, "sleep", time.Second)
+	child := exec.Command("sleep", "30")
+	child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: process.Pid()}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = child.Wait() }()
+	defer func() { _ = child.Process.Kill() }()
+	if !process.Owns(process.Pid()) || !process.Owns(child.Process.Pid) {
+		t.Fatal("the process does not own its tree")
+	}
+	if process.Owns(os.Getpid()) || process.Owns(0) || process.Owns(-1) {
+		t.Fatal("the process owns another one")
+	}
+	process.Kill()
+	_ = process.Wait()
+	if process.Owns(process.Pid()) {
+		t.Fatal("a process that ended owns itself")
 	}
 }

@@ -117,15 +117,14 @@ type LiveSession struct {
 
 // StartRequest is agents.start's payload.
 type StartRequest struct {
-	Projection   bool   `json:"projection,omitempty"`
+	PluginID string `json:"pluginID"`
+	AgentID  string `json:"agentID"`
+	// PreviousView is the view of the conversation that Resume goes on with, whose rows it keeps.
 	PreviousView string `json:"previousView,omitempty"`
-	PluginID     string `json:"pluginID"`
-	AgentID      string `json:"agentID"`
 	// Cwd is the absolute directory the CLI starts in.
 	Cwd string `json:"cwd"`
 	// ToolPath is the CLI the host resolved for the agent's tool.
 	ToolPath string `json:"toolPath"`
-	RootURI  string `json:"rootURI,omitempty"`
 	// Resume is the agent's own session ID to continue.
 	Resume           string `json:"resume,omitempty"`
 	WorkspaceTrusted bool   `json:"workspaceTrusted"`
@@ -135,15 +134,9 @@ type StartRequest struct {
 
 // EventBatch is agents.waitEvents' answer.
 type EventBatch struct {
-	Inline map[string]struct {
-		Revision, Ticket uint64
-		At, Dropped      int
-		Text             string
-		Room             bool
-	} `json:"inline,omitempty"`
-	Projections map[string]ProjectionBatch `json:"-"`
-	Events      []SessionEvent             `json:"events"`
-	// Recoveries survive replay eviction until the owning window restores and
+	Views  map[string]ViewUpdate `json:"-"`
+	Events []SessionEvent        `json:"events"`
+	// Recoveries are the inputs the agent refused, until the owning window restores and
 	// acknowledges them. Their sequence may precede Next or the current cursor.
 	Recoveries []SessionEvent `json:"recoveries,omitempty"`
 	// Next is the sequence to pass as after to the next wait.
@@ -151,49 +144,18 @@ type EventBatch struct {
 	Missed bool   `json:"missed"`
 }
 
-// SessionEvent is one event of one session.
+// SessionEvent is one event of one session. Its view has what most events say, so only turnStarted,
+// turnEnded and inputResolved carry more than their kind.
 type SessionEvent struct {
 	Sequence uint64 `json:"sequence"`
 	Session  string `json:"session"`
 	Event    Event  `json:"event"`
-	// Undecoded is why the event's body could not be decoded, nil when it was. Event then holds
-	// only the kind, when that could be read.
-	Undecoded error `json:"-"`
-}
-
-// UnmarshalJSON decodes the event's sequence and session, then its body on its own. A body this
-// build cannot decode is kept as Undecoded instead of failing the batch it came in: a failed
-// batch is read again from the same cursor on every wait, so one such event would stop the
-// events of every conversation of the window for good. The sequence still moves the reader past
-// the event.
-func (s *SessionEvent) UnmarshalJSON(data []byte) error {
-	var envelope struct {
-		Sequence uint64          `json:"sequence"`
-		Session  string          `json:"session"`
-		Event    json.RawMessage `json:"event"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return err
-	}
-	*s = SessionEvent{Sequence: envelope.Sequence, Session: envelope.Session}
-	if len(envelope.Event) == 0 {
-		return nil
-	}
-	if err := json.Unmarshal(envelope.Event, &s.Event); err != nil {
-		var named struct {
-			Kind string `json:"kind"`
-		}
-		// The kind names the event in the log; a body that is not an object has none.
-		_ = json.Unmarshal(envelope.Event, &named)
-		s.Event, s.Undecoded = Event{Kind: named.Kind}, err
-	}
-	return nil
 }
 
 // Event is any event a session reports; Kind says which fields are set. Backends report
-// session, message, toolCall, plan, permissionRequested, usage, rateLimits, turnEnded, notice
-// and configOptions; Core adds started, turnStarted, permissionDecided, outputLineDropped and
-// exited.
+// session, message, toolCall, plan, permissionRequested, usage, rateLimits, turnEnded, notice,
+// configOptions, composerItems, inputResolved and what they say about questions; Lithe adds started,
+// turnStarted, permissionDecided, interactionState, outputLineDropped and exited.
 type Event struct {
 	Kind string `json:"kind"`
 	InteractionState
@@ -201,7 +163,6 @@ type Event struct {
 	Content  *QueuedInput `json:"content,omitempty"`
 	Accepted bool         `json:"accepted,omitempty"`
 	Request  string       `json:"request,omitempty"`
-	Method   string       `json:"method,omitempty"`
 
 	AgentSessionID string `json:"agentSessionID,omitempty"`
 	Model          string `json:"model,omitempty"`
@@ -255,8 +216,8 @@ type Event struct {
 	Resume   string `json:"resume,omitempty"`
 }
 
-// InteractionState is Core's projection of the actions available now. The desktop only
-// presents it; queue order, stopping and answer eligibility belong to Core.
+// InteractionState is what the user can do in a session now, and what waits for it. The windows only
+// present it.
 type InteractionState struct {
 	ActiveTurn uint64            `json:"activeTurn"`
 	CanPrompt  bool              `json:"canPrompt"`
@@ -271,7 +232,7 @@ type InteractionState struct {
 	Answering  []string          `json:"answering"`
 }
 
-// QueuedInput is user content Core keeps until dispatch or removal.
+// QueuedInput is an input of the user that waits until it is sent or removed.
 type QueuedInput struct {
 	ID          string              `json:"id"`
 	Text        string              `json:"text"`
@@ -553,13 +514,13 @@ type ReadResult struct {
 // RecordPage is a bounded whole-line window of a recorded session. Start and End are
 // cursors for Page; Size stays at the snapshot's ReadBytes while a conversation continues.
 type RecordPage struct {
-	Projection *ProjectionBatch  `json:"-"`
-	Restarted  bool              `json:"restarted,omitempty"`
-	Changed    bool              `json:"changed"`
-	TooLong    bool              `json:"tooLong"`
-	Start      uint64            `json:"start"`
-	End        uint64            `json:"end"`
-	Messages   []RecordedMessage `json:"messages"`
+	View      *ViewUpdate       `json:"-"`
+	Restarted bool              `json:"restarted,omitempty"`
+	Changed   bool              `json:"changed"`
+	TooLong   bool              `json:"tooLong"`
+	Start     uint64            `json:"start"`
+	End       uint64            `json:"end"`
+	Messages  []RecordedMessage `json:"messages"`
 }
 
 // RecordedMessage is one message of a recorded session.
@@ -657,35 +618,4 @@ type RateSnapshot struct {
 	Plan     string       `json:"plan,omitempty"`
 	PluginID string       `json:"pluginID"`
 	AgentID  string       `json:"agentID"`
-}
-
-// UnmarshalJSON decodes one Core session event. Event is one flat struct for every kind, and
-// "steering" and "questions" mean different things by kind: an interactionState event carries
-// the pending steering input and the open question requests, an interactionCapabilities event
-// carries two booleans, and a questionRequested event carries the questions of one request.
-// Only interactionState fills Steering and Questions; decoding the others into those fields
-// would fail the whole waitEvents batch, and the same batch is read again on every retry.
-// Note: .agents/notes/implemented/bug-fix/2026-12-02-agent-event-fields-decoded-by-kind.md
-func (e *Event) UnmarshalJSON(data []byte) error {
-	type fields Event
-	decoded := struct {
-		*fields
-		Steering  json.RawMessage `json:"steering"`
-		Questions json.RawMessage `json:"questions"`
-	}{fields: (*fields)(e)}
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
-	}
-	if e.Kind != "interactionState" {
-		return nil
-	}
-	if len(decoded.Steering) > 0 {
-		if err := json.Unmarshal(decoded.Steering, &e.Steering); err != nil {
-			return err
-		}
-	}
-	if len(decoded.Questions) > 0 {
-		return json.Unmarshal(decoded.Questions, &e.Questions)
-	}
-	return nil
 }

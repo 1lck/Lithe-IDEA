@@ -58,9 +58,9 @@ Lithe 的 AI 功能现在分在两处：界面在桌面端，会话、供应商�
 
 依赖 AI 模块的插件（例如 Codex 插件）在模块没装、被停用或版本不对时不运行。插件页和提示写明“依赖于 Lithe Agent Manager，请先安装它”，插件保持启用，模块可用后自动恢复。不为“没有 AI 模块”写任何替代逻辑。
 
-### 2. AI 模块内部：一个 Go 程序，Rust 部分逐块改写成 Go
+### 2. AI 模块内部：一个 Go 程序
 
-AI 模块是一个普通的插件后端进程，界面和逻辑最终都用 Go 编写。还没有改写的逻辑留在 Core 的 AI crate 里，经静态库链接进模块；`module/agent-manager/internal/agents` 通过 `Execute(命令, 参数, 结果)` 接口调用它们。
+AI 模块是一个普通的插件后端进程，界面和逻辑都用 Go 编写，模块里没有 Rust 和 C 代码。界面通过 `module/agent-manager/internal/agents` 的 `Execute(命令, 参数, 结果)` 接口使用这些逻辑。Core 的 AI crate 只剩清单校验一项还在用。
 
 2026-12-27 维护者决定：自带模块尽可能不用 Rust。理由是 Rust 库不能交叉编译，编译慢，编译时内存占用高；模块里的其他代码又几乎都是 Go，两种语言之间还要多维护一层命令和字段。因此不再把 crate 原样搬进 `library/`，而是按功能逐块改写，改完一块就切换一块，不保留两套实现：
 
@@ -68,14 +68,14 @@ AI 模块是一个普通的插件后端进程，界面和逻辑最终都用 Go �
 | --- | --- | --- |
 | 1 | `ai`：CLI 配置解析、文本和提交说明生成、供应商检测 | 已改写，在 `internal/ai/` |
 | 2 | `agent-sessions` 和 `agent-runtime` 的 `records`：会话记录和用量统计 | 已改写，在 `internal/sessions/`（缓存、索引、统计）和 `internal/records/`（命令、插件调用、用户设置） |
-| 3 | `agent-runtime`、`mcp-probe`：资源库、供应商、MCP 检查和运行中的对话 | 进行中，分三批切换：CLI 版本检查和输入框解析已改写，在 `internal/versions/` 和 `internal/agents/`；资源库、供应商、方案、MCP 检查和服务器进程共用一份状态，已一起改写，在 `internal/library/`、`internal/mcpcheck/` 和 `internal/processes/`；剩下运行中的对话 |
+| 3 | `agent-runtime`、`mcp-probe`：资源库、供应商、MCP 检查和运行中的对话 | 已改写：CLI 版本检查在 `internal/versions/`，资源库、供应商、方案、MCP 检查和服务器进程在 `internal/library/`、`internal/mcpcheck/` 和 `internal/processes/`，运行中的对话在 `internal/live/`，输入框解析在 `internal/agents/` |
 | 4 | `plugin-agents`：Agent 插件的清单校验；从 Core 删除这些 crate | 未开始 |
 
 改写时用同一批输入对照 Core 和 Go 的结果，一致后才切换。Core 里的 crate 等四块都切换后一次删除。
 
-第 2 块沿用原来的缓存文件 `agent-sessions-v7.sqlite3` 和设置文件，升级后不用重新读取会话。SQLite 用纯 Go 的 `modernc.org/sqlite`，不引入新的 C 代码。运行中的对话切换前仍在 Core：它上报额度时事件里没有内容，`agents.Client` 从该会话下一次的投影里取出额度，交给 `internal/records/`。
+第 2 块沿用原来的缓存文件 `agent-sessions-v7.sqlite3` 和设置文件，升级后不用重新读取会话。SQLite 用纯 Go 的 `modernc.org/sqlite`，不引入新的 C 代码。
 
-第 3 块的资源库沿用原来的目录和文件，升级后条目、供应商、方案和备份都在。对话的输入框要列出资源库里的技能、命令和服务器，这部分还在 Core，所以模块暂时也把资源库目录告诉 Core，只供读取；运行中的对话切换后去掉。读取进程列表用 `github.com/shirou/gopsutil/v4`，它在 macOS 上不经过 cgo。用户操作检查（`userActionRequired`）只在 Core 有意义：它防止其他插件调用这些命令，而 Go 的资源库只有模块自己的窗口能调用。
+第 3 块的资源库沿用原来的目录和文件，升级后条目、供应商、方案和备份都在。读取进程列表用 `github.com/shirou/gopsutil/v4`，它在 macOS 上不经过 cgo。用户操作检查（`userActionRequired`）只在 Core 有意义：它防止其他插件调用这些命令，而 Go 的资源库只有模块自己的窗口能调用。
 
 “不用 Rust”指模块自己的代码，不限制它使用 Core。Core 已有的通用能力可以经 C ABI 直接调用，不为此增加插件 API 或权限；几十行就能写完的文本计算可以自己用 Go 做。目前的做法：
 
@@ -91,9 +91,17 @@ AI 模块是一个普通的插件后端进程，界面和逻辑最终都用 Go �
 
 - **Go 程序用 `go.work` 加入桌面端模块**，直接引用桌面端的 `i18n`、`icons`、`coreapi` 等公共包，Viva 版本也跟着桌面端。`aiwindow`、`agentchat`、`agents`、`ai` 和测试用的 `agentstest` 只有模块在用，宿主入口删除后已搬进 `module/agent-manager/internal/`。桌面端改动公共包时，Desktop CI 会连同这些包一起检查。
 - **Go 模块路径写成 `github.com/1lck/Lithe-IDEA/desktop/module/agent-manager`。** Go 按导入路径判断 `internal` 包能不能用，前缀在 `desktop/` 下就可以。
-- **Rust 库在 `library/`**，只供还没有改写的部分使用，引用 Core 检出里的 AI crate，不把它们搬进来。产物仍叫 `liblithe_core.a`，桌面端的 cgo 代码不用改就能链接。
+- **模块链接桌面端的 Core 静态库**，用同一个脚本 `scripts/desktop/desktop-go.sh` 构建，没有自己的 Rust 库。第 4 块切换前，`scripts/go.sh` 要求这份 Core 带上清单校验。
 
-`agent-runtime` 原来就通过一个内部接口（`BackendLink`）访问插件后端，Lithe 用语言服务器引擎实现它。模块自己实现一份，走插件间通道，所以 Core 的通用部分不需要为它增加任何接口。
+#### 运行中的对话
+
+`internal/adapter/` 在插件间通道上实现接入协议，`internal/live/` 管理会话：启动和结束 CLI、排队和追加输入、权限和提问、把事件整理成界面显示的行。
+
+Core 里的写法要防备别的插件直接调用命令，也要经过 JSON 把数据交给界面。模块里的界面和会话在同一个进程，所以去掉了三样东西：
+
+- **发送确认。** 原来要等插件在 5 秒内确认收到输入，超时就撤回。现在交给通道就算发送，通道断开时会话结束。
+- **分段传输界面数据。** 原来超过大小上限的界面数据要分块读取并保留快照。现在界面直接拿到这些行，行交出去以后不再改动。
+- **按操作来源拒绝。** 别的插件调用不到这些函数，不需要再检查是不是用户发起的。
 
 ### 3. Agent 接入协议
 

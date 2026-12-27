@@ -19,7 +19,7 @@ import (
 
 func main() {
 	if os.Getenv(leaseVariable) == "1" {
-		// Core owns the session lifetime, not the plugin's CLI.
+		// This process only lasts as long as the session, whose CLI the plugin runs.
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		return
 	}
@@ -45,12 +45,9 @@ func run(state string) error {
 	if state == "" {
 		return fmt.Errorf("-state is required")
 	}
-	// Before the Rust library starts threads that read the environment.
+	// Before anything else reads the environment.
 	refresh := loginenv.Activate()
 	backend, guest := lithe.NewBackend("agent-manager"), remote.NewGuest()
-	if !carryChannels(backend.Handle().Host()) {
-		return fmt.Errorf("the library was in use before its channels were installed")
-	}
 	m, err := newModule(backend, guest, state)
 	if err != nil {
 		return err
