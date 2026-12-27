@@ -22,9 +22,9 @@ const generationLimit = 2 << 20
 var errInvalidAnswer = errors.New("invalid generation response")
 var modelSegment = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
-func (m *module) generationPlan(ctx context.Context, p ai.Provider, q generateRequest, stream bool) (ai.HTTPRequest, error) {
+func generationPlan(p ai.Provider, q generateRequest, stream bool) (ai.HTTPRequest, error) {
 	if p.Protocol != agents.WireProtocolGeminiGenerateContent {
-		plan, err := m.aiClient.PlanCompletion(ctx, ai.PlanProvider{ID: p.Source, Source: p.Source, Name: p.Name, Endpoint: p.Endpoint, Model: p.Model, APIProtocol: p.Protocol, Authentication: p.Authentication, RequiresAPIKey: true, AllowsInsecureHTTP: true}, ai.CompletionOptions{ReasoningEffort: q.ReasoningEffort}, q.System, q.Prompt)
+		plan, err := ai.PlanCompletion(p, q.ReasoningEffort, q.System, q.Prompt)
 		if err != nil {
 			return plan, err
 		}
@@ -57,7 +57,7 @@ func (m *module) generationPlan(ctx context.Context, p ai.Provider, q generateRe
 	return ai.HTTPRequest{URL: u.String(), Body: data}, err
 }
 func (m *module) providerResponse(ctx context.Context, p ai.Provider, q generateRequest, stream bool) (*http.Response, error) {
-	plan, err := m.generationPlan(ctx, p, q, stream)
+	plan, err := generationPlan(p, q, stream)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (m *module) providerResponse(ctx context.Context, p ai.Provider, q generate
 }
 func (m *module) complete(ctx context.Context, p ai.Provider, q generateRequest) (string, error) {
 	if p.Protocol != agents.WireProtocolGeminiGenerateContent {
-		return ai.DraftCompletion(ctx, m.aiClient, p, ai.CompletionOptions{ReasoningEffort: q.ReasoningEffort}, q.System, q.Prompt)
+		return ai.DraftCompletion(ctx, p, q.ReasoningEffort, q.System, q.Prompt)
 	}
 	res, err := m.providerResponse(ctx, p, q, false)
 	if err != nil {

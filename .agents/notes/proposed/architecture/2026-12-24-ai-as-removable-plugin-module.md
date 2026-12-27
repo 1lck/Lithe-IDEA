@@ -58,17 +58,26 @@ Lithe 的 AI 功能现在分在两处：界面在桌面端，会话、供应商�
 
 依赖 AI 模块的插件（例如 Codex 插件）在模块没装、被停用或版本不对时不运行。插件页和提示写明“依赖于 Lithe Agent Manager，请先安装它”，插件保持启用，模块可用后自动恢复。不为“没有 AI 模块”写任何替代逻辑。
 
-### 2. AI 模块内部：一个 Go 程序带一份 Rust 库
+### 2. AI 模块内部：一个 Go 程序，Rust 部分逐块改写成 Go
 
-AI 模块是一个普通的插件后端进程。它的界面用 Go 和 Viva 编写，逻辑是从 Core 搬来的 Rust 代码，编成静态库链接进去。
+AI 模块是一个普通的插件后端进程，界面和逻辑最终都用 Go 编写。还没有改写的逻辑留在 Core 的 AI crate 里，经静态库链接进模块；`module/agent-manager/internal/agents` 通过 `Execute(命令, 参数, 结果)` 接口调用它们。
 
-这样选是因为现有的分工就是如此：`module/agent-manager/internal/agents` 只通过一个 `Execute(命令, 参数, 结果)` 接口调用 Core。模块链接自己的 Rust 库，用同一个接口，两边的代码都不用重写。
+2026-12-27 维护者决定：自带模块尽可能不用 Rust。理由是 Rust 库不能交叉编译，编译慢，编译时内存占用高；模块里的其他代码又几乎都是 Go，两种语言之间还要多维护一层命令和字段。因此不再把 crate 原样搬进 `library/`，而是按功能逐块改写，改完一块就切换一块，不保留两套实现：
+
+| 顺序 | 内容 | 状态 |
+| --- | --- | --- |
+| 1 | `ai`：CLI 配置解析、文本和提交说明生成、供应商检测 | 已改写，在 `internal/ai/` |
+| 2 | `agent-sessions`：会话记录和用量统计 | 看过第 1 块的结果后再决定是否开始 |
+| 3 | `agent-runtime`、`mcp-probe`：资源库、供应商、MCP 检查和运行中的对话 | 未开始，分批进行 |
+| 4 | `plugin-agents`：Agent 插件的清单校验；从 Core 删除这些 crate | 未开始 |
+
+改写时用同一批输入对照 Core 和 Go 的结果，一致后才切换。模块的界面还引用 Core 的 Git 差异等通用类型，所以四块全部改完后仍会链接 Core；怎样去掉这部分依赖还没有调查。
 
 代码全部在 `module/agent-manager/`：
 
 - **Go 程序用 `go.work` 加入桌面端模块**，直接引用桌面端的 `i18n`、`icons`、`core` 等公共包，Viva 版本也跟着桌面端。`aiwindow`、`agentchat`、`agents`、`ai` 和测试用的 `agentstest` 只有模块在用，宿主入口删除后已搬进 `module/agent-manager/internal/`。桌面端改动公共包时，Desktop CI 会连同这些包一起检查。
 - **Go 模块路径写成 `github.com/1lck/Lithe-IDEA/desktop/module/agent-manager`。** Go 按导入路径判断 `internal` 包能不能用，前缀在 `desktop/` 下就可以。
-- **Rust 库在 `library/`**，现在引用 Core 检出里的 AI crate，切换时把这些 crate 搬进来。产物仍叫 `liblithe_core.a`，桌面端的 cgo 代码不用改就能链接。
+- **Rust 库在 `library/`**，只供还没有改写的部分使用，引用 Core 检出里的 AI crate，不把它们搬进来。产物仍叫 `liblithe_core.a`，桌面端的 cgo 代码不用改就能链接。
 
 `agent-runtime` 原来就通过一个内部接口（`BackendLink`）访问插件后端，Lithe 用语言服务器引擎实现它。模块自己实现一份，走插件间通道，所以 Core 的通用部分不需要为它增加任何接口。
 
@@ -211,7 +220,7 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 | 正式模块 | `module/agent-manager/` 能在 Lithe 里打开 AI 管理窗口，经通道读取 Agent 插件的会话和配置。不登记进 `official-plugins.json`，不随 Lithe 安装 | 已合入，[#3493](https://github.com/1lck/Lithe-IDEA/pull/3493) |
 | 真机验证 | 中文输入法和候选框、滚动、按键延迟、一次真实的 Codex 对话 | 滚动、延迟和组字已通过，见“正式模块的实测”。候选框的位置和真实的 Codex 对话还没有验证 |
 | 搬完其余功能 | 对话窗口、编辑器标签、提交说明、`ai.generate` 导出、模块自带 MCP 会话搜索、CLI 的安装和更新；五个 Agent 插件都接入 | 进行中。对话窗口、编辑器标签、提交说明生成与 `ai.generate` 导出均已合入（[#3507](https://github.com/1lck/Lithe-IDEA/pull/3507)、[#3519](https://github.com/1lck/Lithe-IDEA/pull/3519)）；`${stateDir}` 跨更新保留与 `tool` 安装器已合入（Core [#419](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/419)、桌面端 [#3516](https://github.com/1lck/Lithe-IDEA/pull/3516)）；`lithe-git` 已彻底断开 `lithe-ai`（Core [#420](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/420)）。剩余：Agent 接入协议收尾（CLI 自管与 `cli/status`/`cli/update`）、模块自带 MCP 入口、行内编辑弱依赖接口与五个 Agent 插件适配 |
-| 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI crate 从 Core 搬进模块，删除 API-45 和 `ai/generate` | 进行中。宿主入口已删除，旧数据导入已合入（[#3527](https://github.com/1lck/Lithe-IDEA/pull/3527)）；模块登记为随桌面预装，只有模块在用的五个 Go 包已搬进模块目录。剩余：发布五个 Agent 插件的适配版，AI crate 搬出 Core |
+| 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI 逻辑在模块里改写成 Go 后从 Core 删除这些 crate，删除 API-45 和 `ai/generate` | 进行中。宿主入口已删除，旧数据导入已合入（[#3527](https://github.com/1lck/Lithe-IDEA/pull/3527)）；模块登记为随桌面预装，只有模块在用的五个 Go 包已搬进模块目录。剩余：发布五个 Agent 插件的适配版，按第 2 节逐块改写并删除 Core 的 AI crate |
 
 通用能力分别在这些 PR 里：
 
@@ -368,7 +377,8 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 - **内存增加。** AI 界面变成单独的进程，打开时多占约 17 MB。用到时才启动，窗口都关闭且没有会话在运行时退出，所以不使用 AI 的用户反而更省。控制办法见“内存”。
 - **进程残留。** CLI 改由 Agent 插件启动后，插件被强制结束时 CLI 可能留下来。原型里已经出现：插件被强制结束时，CLI 的子进程会留下来。已由 Core #404 解决，并用合成程序验证。
 - **搬迁期间功能停滞。** 进行中的 [Agent 会话交接 #3012](https://github.com/1lck/Lithe-IDEA/pull/3012)、Core 的配套改动 [#329](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/329) 和 [Lithe Teams #2980](https://github.com/1lck/Lithe-IDEA/issues/2980) 都建立在 API-45 上。维护者 2026-12-24 决定不等它们，由作者自己适配新的协议。
-- **和现有规则冲突。** `develop-lithe` 规定可共享的逻辑必须放进 Rust Core。实施时要补一条例外：可以整体拆下的功能，它的逻辑归自己的模块。
+- **和现有规则冲突。** `develop-lithe` 规定可共享的逻辑必须放进 Rust Core。已在该 Skill 的“逻辑归属”补上例外：可以整体拆下的功能，它的逻辑归自己的模块。
+- **改写引入差异。** 会话和资源库的代码有约 4 万行，规则多，容易漏掉少见情况。控制办法是分块改写，每块都和 Core 的结果对照，不一致的地方逐条说明。
 - **回退。** 切换之前，现有功能不受影响，任何一步都可以停下。切换以后出问题，就整体回退切换的那次提交；导入数据只复制、不删除原来的文件，回退后还能用。
 
 ## 落地后要更新的决策

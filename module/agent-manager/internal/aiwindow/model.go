@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/ai"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -404,7 +405,10 @@ var refusalCode = regexp.MustCompile(`^[a-z][A-Za-z]*\.[a-z][A-Za-z]*$`)
 // "timeout" for a call that ran out of time, or "unknown".
 func errorCode(err error) string {
 	var coreErr *core.Error
+	var refused ai.Refusal
 	switch {
+	case errors.As(err, &refused):
+		return string(refused)
 	case errors.As(err, &coreErr):
 		if refusalCode.MatchString(coreErr.Details) {
 			return coreErr.Details

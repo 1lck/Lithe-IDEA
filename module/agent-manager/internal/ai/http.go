@@ -9,9 +9,8 @@ import (
 	"time"
 )
 
-// Provider requests are made here, by the platform: Core only plans the request and decodes
-// the answer. The limits follow Lithe-core-rust rust/contracts/ai-commit.md: a 45-second
-// deadline, no redirects, no cookies, and a 2 MiB cap on the answer.
+// Generation requests: a 45-second deadline, no redirects, no cookies, and a 2 MiB cap on the
+// answer.
 const (
 	// RequestTimeout bounds one provider request.
 	RequestTimeout = 45 * time.Second
@@ -40,31 +39,30 @@ var httpClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// headers are the authentication headers of one commit provider request. The
-// credential is attached here and nowhere else; it is never logged or returned.
+// headers are the headers of one generation request. The credential is attached here and
+// nowhere else; it is never logged or returned.
 func headers(protocol, authentication, key string) map[string]string {
 	out := map[string]string{"Content-Type": "application/json"}
-	switch {
-	case authentication == "apiKey":
+	if authentication == "apiKey" {
 		out["x-api-key"] = key
-	default:
+	} else {
 		out["Authorization"] = "Bearer " + key
 	}
-	if protocol == "anthropicMessages" {
-		out["anthropic-version"] = "2023-06-01"
+	if protocol == protocolAnthropic {
+		out["anthropic-version"] = anthropicAPIVersion
 	}
 	return out
 }
 
-// post sends body to url for provider and returns the answer, bounded to 2 MiB.
-func post(ctx context.Context, provider Provider, url string, headers map[string]string, body []byte) ([]byte, error) {
+// post sends request to provider and returns the answer, bounded to 2 MiB.
+func post(ctx context.Context, provider Provider, planned HTTPRequest) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, RequestTimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, planned.URL, bytes.NewReader(planned.Body))
 	if err != nil {
 		return nil, err
 	}
-	for name, value := range headers {
+	for name, value := range headers(provider.Protocol, provider.Authentication, provider.APIKey) {
 		request.Header.Set(name, value)
 	}
 	response, err := providerHTTPClient(provider.SkipTLSVerify).Do(request)

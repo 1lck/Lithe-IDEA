@@ -10,175 +10,494 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
-// Probe kinds accepted by ai.providerProbe.plan and ai.providerProbe.decode.
+// Checks of a provider the user sets up in the provider list: which protocols its address
+// speaks, which models it lists, whether one model answers, and where its icon is.
+//
+// An outcome holds a category, the HTTP status and the server's own error code. The server's
+// text stays out of it, because an error message can quote the key.
+
 const (
-	ProbeKindListModels = "listModels"
-	ProbeKindTestModel  = "testModel"
+	probeTimeout = 20 * time.Second
+	// listAnswerLimit is large because relays may describe every model at length.
+	listAnswerLimit = 8 << 20
+	testAnswerLimit = 64 << 10
+	// testOutputTokens is enough for the minimum of every protocol and costs next to nothing.
+	testOutputTokens = 16
+	testPrompt       = "Reply with OK."
+
+	maxListPages     = 10
+	maxListedModels  = 4096
+	maxModelText     = 256
+	maxPageToken     = 1024
+	maxErrorCode     = 64
+	maxContextWindow = 1_000_000_000
+
+	iconTimeout = 10 * time.Second
+	iconLimit   = 256 << 10
 )
 
-// maxListPages bounds paginated model-list fetches (Anthropic / Gemini).
-const maxListPages = 10
+// probeOrder is every protocol in the order detection shows them.
+var probeOrder = []string{protocolResponses, protocolChat, protocolAnthropic, protocolGemini}
 
-// ProbeKernel is the Core command surface for four-protocol provider probes, icon candidates
-// and model family grouping. *Client implements it.
-type ProbeKernel interface {
-	PlanProviderProbe(ctx context.Context, req ProviderProbePlanRequest) (ProviderProbePlan, error)
-	DetectProviderProtocols(ctx context.Context, req ProviderDetectRequest) (ProviderDetectPlan, error)
-	DecodeProviderProbe(ctx context.Context, req ProviderProbeDecodeRequest) (ProviderProbeDecodeAnswer, error)
-	ProviderIconCandidates(ctx context.Context, baseURL string, allowsInsecureHTTP bool) (IconCandidatesPlan, error)
-	ProviderModelFamilies(ctx context.Context, models []string) ([]ModelFamily, error)
-}
-
-var _ ProbeKernel = (*Client)(nil)
-
-// ProbeCredential tells the host which header and scheme carry the secret key.
-type ProbeCredential struct {
-	Header string `json:"header"`
-	Scheme string `json:"scheme"`
-}
-
-// ProviderProbePlanRequest asks Core to plan one listModels or testModel request.
-type ProviderProbePlanRequest struct {
-	Protocol           string `json:"protocol"`
-	BaseURL            string `json:"baseUrl"`
-	Probe              string `json:"probe"`
-	Model              string `json:"model,omitempty"`
-	PageToken          string `json:"pageToken,omitempty"`
-	AllowsInsecureHTTP bool   `json:"allowsInsecureHttp,omitempty"`
-}
-
-// ProviderProbePlan is one credential-free request planned by Core.
-type ProviderProbePlan struct {
-	Protocol             string            `json:"protocol"`
-	BaseURL              string            `json:"baseUrl,omitempty"`
-	Method               string            `json:"method"`
-	URL                  string            `json:"url"`
-	Headers              map[string]string `json:"headers"`
-	Credential           ProbeCredential   `json:"credential"`
-	Body                 json.RawMessage   `json:"body,omitempty"`
-	MaximumResponseBytes int64             `json:"maximumResponseBytes"`
-	TimeoutMilliseconds  int64             `json:"timeoutMilliseconds"`
-}
-
-// DetectEndpoint overrides the base URL for one protocol during protocol detection.
-type DetectEndpoint struct {
-	Protocol string `json:"protocol"`
-	BaseURL  string `json:"baseUrl"`
-}
-
-// ProviderDetectRequest asks Core to plan one check per wire protocol.
-type ProviderDetectRequest struct {
-	BaseURL            string           `json:"baseUrl"`
-	Endpoints          []DetectEndpoint `json:"endpoints,omitempty"`
-	Model              string           `json:"model,omitempty"`
-	AllowsInsecureHTTP bool             `json:"allowsInsecureHttp,omitempty"`
-}
-
-// ProviderDetectPlan is Core's per-protocol probe list plus any protocols that need a model ID.
-type ProviderDetectPlan struct {
-	Candidates []ProviderProbePlan `json:"candidates"`
-	NeedsModel []string            `json:"needsModel"`
-}
-
-// ProviderProbeDecodeRequest hands Core the HTTP status/body or host transport failure to decode.
-type ProviderProbeDecodeRequest struct {
-	Protocol   string `json:"protocol"`
-	Probe      string `json:"probe"`
-	Failure    string `json:"failure,omitempty"`
-	Status     int    `json:"status,omitempty"`
-	Body       string `json:"body,omitempty"`
-	DurationMs int64  `json:"durationMs"`
-}
-
-// ProbeOutcome is Core's closed-category summary of one provider exchange.
+// ProbeOutcome is what came of one exchange. Category is "ok" or why it failed.
 type ProbeOutcome struct {
-	Category   string `json:"category"`
-	Status     int    `json:"status,omitempty"`
-	Code       string `json:"code,omitempty"`
-	DurationMs int64  `json:"durationMs"`
+	Category   string
+	Status     int
+	Code       string
+	DurationMs int64
 }
 
-// ProbedProviderModel is one model decoded from a listModels answer.
+// ProbedProviderModel is one model a provider lists.
 type ProbedProviderModel struct {
-	ID            string `json:"id"`
-	Name          string `json:"name,omitempty"`
-	ContextWindow uint64 `json:"contextWindow,omitempty"`
+	ID            string
+	Name          string
+	ContextWindow uint64
 }
 
-// ProviderProbeDecodeAnswer is Core's decoded probe result plus any listed models and next page token.
-type ProviderProbeDecodeAnswer struct {
-	Result        ProbeOutcome          `json:"result"`
-	Models        []ProbedProviderModel `json:"models,omitempty"`
-	NextPageToken string                `json:"nextPageToken,omitempty"`
+// ProviderModels is the outcome of listing a provider's models and the models it listed.
+type ProviderModels struct {
+	Result ProbeOutcome
+	Models []ProbedProviderModel
 }
 
-// IconCandidatesPlan is Core's ordered list of favicon/touch-icon URLs and fetch bounds.
-type IconCandidatesPlan struct {
-	URLs                 []string `json:"urls"`
-	MaximumResponseBytes int64    `json:"maximumResponseBytes"`
-	TimeoutMilliseconds  int64    `json:"timeoutMilliseconds"`
+// DetectEndpoint is the address of one protocol where it differs from the provider's.
+type DetectEndpoint struct {
+	Protocol string
+	BaseURL  string
 }
 
-// ModelFamily is one model family returned by ai.providerModels.families, newest model first.
-type ModelFamily struct {
-	Family string   `json:"family"`
-	Models []string `json:"models"`
-}
-
-// PlanProviderProbe calls ai.providerProbe.plan.
-func (c *Client) PlanProviderProbe(ctx context.Context, req ProviderProbePlanRequest) (ProviderProbePlan, error) {
-	var out ProviderProbePlan
-	err := c.core.Execute(ctx, "ai.providerProbe.plan", req, &out)
-	return out, err
-}
-
-// DetectProviderProtocols calls ai.providerProbe.detect.
-func (c *Client) DetectProviderProtocols(ctx context.Context, req ProviderDetectRequest) (ProviderDetectPlan, error) {
-	var out ProviderDetectPlan
-	err := c.core.Execute(ctx, "ai.providerProbe.detect", req, &out)
-	return out, err
-}
-
-// DecodeProviderProbe calls ai.providerProbe.decode.
-func (c *Client) DecodeProviderProbe(ctx context.Context, req ProviderProbeDecodeRequest) (ProviderProbeDecodeAnswer, error) {
-	var out ProviderProbeDecodeAnswer
-	err := c.core.Execute(ctx, "ai.providerProbe.decode", req, &out)
-	return out, err
-}
-
-// ProviderIconCandidates calls ai.providerProbe.iconCandidates.
-func (c *Client) ProviderIconCandidates(ctx context.Context, baseURL string, allowsInsecureHTTP bool) (IconCandidatesPlan, error) {
-	var out IconCandidatesPlan
-	err := c.core.Execute(ctx, "ai.providerProbe.iconCandidates", map[string]any{
-		"baseUrl":            baseURL,
-		"allowsInsecureHttp": allowsInsecureHTTP,
-	}, &out)
-	return out, err
-}
-
-// ProviderModelFamilies calls ai.providerModels.families.
-func (c *Client) ProviderModelFamilies(ctx context.Context, models []string) ([]ModelFamily, error) {
-	if models == nil {
-		models = []string{}
-	}
-	var out struct {
-		Families []ModelFamily `json:"families"`
-	}
-	err := c.core.Execute(ctx, "ai.providerModels.families", map[string]any{"models": models}, &out)
-	return out.Families, err
-}
-
-// ProtocolDetectionRow is the outcome for one wire protocol during protocol detection.
+// ProtocolDetectionRow is the outcome of one protocol. NeedsModel means it was not checked,
+// because only a request to a model tells it from another protocol.
 type ProtocolDetectionRow struct {
 	Protocol   string
 	BaseURL    string
 	Result     ProbeOutcome
 	NeedsModel bool
+}
+
+// probe is one request to a provider, still without its key.
+type probe struct {
+	protocol string
+	method   string
+	url      string
+	body     json.RawMessage
+	limit    int64
+}
+
+// probeBase is the address of a provider's API. A path of the protocol the user pasted with it
+// is removed.
+func probeBase(raw string) (*url.URL, error) {
+	u, err := parseEndpoint(raw)
+	if err != nil {
+		return nil, err
+	}
+	path := u.EscapedPath()
+	for _, suffix := range []string{"/chat/completions", "/responses", "/messages", "/models"} {
+		if shorter, found := strings.CutSuffix(path, suffix); found {
+			path = shorter
+			break
+		}
+	}
+	if i := strings.LastIndex(path, ":generateContent"); i >= 0 {
+		if slash := strings.LastIndexByte(path[:i], '/'); slash >= 0 {
+			path = strings.TrimSuffix(path[:slash], "/models")
+		}
+	}
+	return withPath(u, strings.TrimRight(path, "/"))
+}
+
+// listProbe asks for the models a provider serves; pageToken is empty for the first page.
+func listProbe(protocol string, base *url.URL, pageToken string) (probe, error) {
+	path, size, next := base.EscapedPath(), "", ""
+	switch protocol {
+	case protocolResponses, protocolChat:
+	case protocolAnthropic:
+		size, next = "limit", "after_id"
+		if !strings.HasSuffix(path, "/v1") {
+			path += "/v1"
+		}
+	case protocolGemini:
+		size, next = "pageSize", "pageToken"
+	default:
+		return probe{}, refusedProbeProtocol
+	}
+	target, err := withPath(base, path+"/models")
+	if err != nil {
+		return probe{}, err
+	}
+	if size != "" {
+		target.RawQuery = size + "=1000"
+		if pageToken != "" {
+			target.RawQuery += "&" + next + "=" + url.QueryEscape(pageToken)
+		}
+	}
+	return probe{protocol: protocol, method: http.MethodGet, url: target.String(), limit: listAnswerLimit}, nil
+}
+
+// testProbe sends model the smallest request its protocol takes.
+func testProbe(protocol string, base *url.URL, model string) (probe, error) {
+	if !validModelID(model) {
+		return probe{}, refusedModel
+	}
+	message := []map[string]string{{"role": "user", "content": testPrompt}}
+	body := map[string]any{"model": model}
+	target, err := base, error(nil)
+	switch protocol {
+	case protocolResponses:
+		body["input"], body["max_output_tokens"], body["store"] = testPrompt, testOutputTokens, false
+	case protocolChat:
+		// Older gateways know only this field, not max_completion_tokens.
+		body["messages"], body["max_tokens"] = message, testOutputTokens
+	case protocolAnthropic:
+		body["messages"], body["max_tokens"] = message, testOutputTokens
+	case protocolGemini:
+		body = map[string]any{
+			"contents":         []any{map[string]any{"role": "user", "parts": []any{map[string]string{"text": testPrompt}}}},
+			"generationConfig": map[string]int{"maxOutputTokens": testOutputTokens},
+		}
+		// Escaped as one segment, so that a slash in the ID cannot name another resource.
+		target, err = withPath(base, base.EscapedPath()+"/models/"+url.QueryEscape(model)+":generateContent")
+	default:
+		return probe{}, refusedProbeProtocol
+	}
+	if protocol != protocolGemini {
+		target, err = requestURL(base, protocol)
+	}
+	if err != nil {
+		return probe{}, err
+	}
+	data, err := json.Marshal(body)
+	return probe{protocol: protocol, method: http.MethodPost, url: target.String(), body: data, limit: testAnswerLimit}, err
+}
+
+// validModelID reports whether id can name a model in a request.
+func validModelID(id string) bool {
+	return id != "" && len(id) <= maxModelText &&
+		!strings.ContainsFunc(id, func(c rune) bool { return unicode.IsControl(c) || unicode.IsSpace(c) })
+}
+
+// send sends the probe with key. The outcome of a 2xx answer that is JSON is "ok", and body is
+// that answer; whether it is an answer of the protocol is for the caller to check. The error
+// is only set when ctx was cancelled.
+func (p probe) send(ctx context.Context, key string, skipTLSVerify bool) (body any, outcome ProbeOutcome, err error) {
+	if strings.TrimSpace(key) == "" {
+		return nil, ProbeOutcome{Category: "noKey"}, nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(probeCtx, p.method, p.url, bytes.NewReader(p.body))
+	if err != nil {
+		return nil, ProbeOutcome{}, refusedEndpoint
+	}
+	request.Header.Set("Accept", "application/json")
+	if len(p.body) > 0 {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	switch p.protocol {
+	case protocolAnthropic:
+		request.Header.Set("x-api-key", key)
+		request.Header.Set("anthropic-version", anthropicAPIVersion)
+	case protocolGemini:
+		request.Header.Set("x-goog-api-key", key)
+	default:
+		request.Header.Set("Authorization", "Bearer "+key)
+	}
+
+	started := time.Now()
+	response, err := providerHTTPClient(skipTLSVerify).Do(request)
+	var data []byte
+	if err == nil {
+		defer response.Body.Close()
+		data, err = io.ReadAll(io.LimitReader(response.Body, p.limit+1))
+	}
+	outcome.DurationMs = time.Since(started).Milliseconds()
+	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, ProbeOutcome{}, ctx.Err()
+		}
+		outcome.Category = classifyTransportError(probeCtx, err)
+		return nil, outcome, nil
+	}
+	outcome.Status = response.StatusCode
+	decoded := json.Unmarshal(data, &body) == nil
+	switch {
+	case int64(len(data)) > p.limit:
+		outcome.Category = "responseTooLarge"
+	case response.StatusCode < 200 || response.StatusCode > 299:
+		outcome.Category = statusCategory(response.StatusCode)
+		if response.StatusCode >= 400 {
+			outcome.Code = errorCode(body)
+		}
+	case !decoded:
+		outcome.Category = "invalidResponse"
+	default:
+		outcome.Category = "ok"
+	}
+	return body, outcome, nil
+}
+
+func statusCategory(status int) string {
+	switch {
+	case status >= 300 && status < 400:
+		return "redirected"
+	case status == http.StatusUnauthorized, status == http.StatusForbidden:
+		return "unauthorized"
+	case status == http.StatusNotFound:
+		return "notFound"
+	case status == http.StatusTooManyRequests:
+		return "rateLimited"
+	case status >= 400 && status < 500:
+		return "requestRejected"
+	}
+	return "serverError"
+}
+
+// errorCode is the server's own error code: a short name, never its message.
+func errorCode(body any) string {
+	for _, field := range []string{"code", "type", "status"} {
+		code := text(at(body, "error", field))
+		if code != "" && len(code) <= maxErrorCode && !strings.ContainsFunc(code, func(c rune) bool {
+			return !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.')
+		}) {
+			return code
+		}
+	}
+	return ""
+}
+
+// listedModels are the models of one list answer and the token of the next page. It reports
+// false when the answer is not the list of the protocol.
+func listedModels(protocol string, body any) (models []ProbedProviderModel, next string, ok bool) {
+	field := "data"
+	switch protocol {
+	case protocolAnthropic:
+		// Gateways for the OpenAI protocols answer the same request with a bare "data" array.
+		// Only Anthropic says whether there are more pages and gives every entry a type.
+		more, paged := at(body, "has_more").(bool)
+		if !paged {
+			return nil, "", false
+		}
+		if more {
+			next = shortText(at(body, "last_id"), maxPageToken)
+		}
+	case protocolGemini:
+		field, next = "models", shortText(at(body, "nextPageToken"), maxPageToken)
+	}
+	items, ok := at(body, field).([]any)
+	if !ok {
+		return nil, "", false
+	}
+	if protocol == protocolAnthropic && len(items) > 0 {
+		items = slices.DeleteFunc(items, func(item any) bool { return at(item, "type") != "model" })
+		if len(items) == 0 {
+			return nil, "", false
+		}
+	}
+	seen := map[string]bool{}
+	for _, item := range items {
+		var model ProbedProviderModel
+		if protocol == protocolGemini {
+			if methods, given := at(item, "supportedGenerationMethods").([]any); given && !slices.Contains(methods, any("generateContent")) {
+				continue
+			}
+			model = ProbedProviderModel{
+				ID:            strings.TrimPrefix(shortText(at(item, "name"), maxModelText), "models/"),
+				Name:          shortText(at(item, "displayName"), maxModelText),
+				ContextWindow: contextWindow(item, "inputTokenLimit"),
+			}
+		} else {
+			model = ProbedProviderModel{
+				ID:            shortText(at(item, "id"), maxModelText),
+				Name:          shortText(at(item, "display_name"), maxModelText),
+				ContextWindow: contextWindow(item, "context_window", "context_length", "max_input_tokens"),
+			}
+			if model.Name == "" {
+				model.Name = shortText(at(item, "name"), maxModelText)
+			}
+			if model.Name == model.ID {
+				model.Name = ""
+			}
+		}
+		if !validModelID(model.ID) || seen[model.ID] {
+			continue
+		}
+		seen[model.ID] = true
+		if models = append(models, model); len(models) == maxListedModels {
+			break
+		}
+	}
+	return models, next, true
+}
+
+// shortText is a text of the server that fits on one line and in limit bytes, trimmed, or "".
+func shortText(value any, limit int) string {
+	s := strings.TrimSpace(text(value))
+	if len(s) > limit || strings.ContainsFunc(s, unicode.IsControl) {
+		return ""
+	}
+	return s
+}
+
+// contextWindow is the first of fields that holds a plausible number of tokens, or 0.
+func contextWindow(item any, fields ...string) uint64 {
+	for _, field := range fields {
+		if n, ok := at(item, field).(float64); ok && n >= 1 && n <= maxContextWindow && n == float64(uint64(n)) {
+			return uint64(n)
+		}
+	}
+	return 0
+}
+
+// answersTest reports whether body is a completion of the protocol, even one cut short.
+func answersTest(protocol string, body any) bool {
+	field := map[string]string{
+		protocolResponses: "output", protocolChat: "choices", protocolAnthropic: "content", protocolGemini: "candidates",
+	}[protocol]
+	_, ok := at(body, field).([]any)
+	return ok
+}
+
+// FetchProviderModels lists the models a provider serves, over several pages where the protocol
+// has them.
+func FetchProviderModels(ctx context.Context, protocol, baseURL, key string, skipTLSVerify bool) (ProviderModels, error) {
+	base, err := probeBase(baseURL)
+	if err != nil {
+		return ProviderModels{}, err
+	}
+	var all ProviderModels
+	seen := map[string]bool{}
+	pageToken := ""
+	for range maxListPages {
+		request, err := listProbe(protocol, base, pageToken)
+		if err != nil {
+			return ProviderModels{}, err
+		}
+		body, outcome, err := request.send(ctx, key, skipTLSVerify)
+		if err != nil {
+			return ProviderModels{}, err
+		}
+		var models []ProbedProviderModel
+		next := ""
+		if outcome.Category == "ok" {
+			listed := false
+			if models, next, listed = listedModels(protocol, body); !listed {
+				outcome.Category = "invalidResponse"
+			}
+		}
+		all.Result = outcome
+		if outcome.Category != "ok" {
+			return ProviderModels{Result: outcome}, nil
+		}
+		for _, model := range models {
+			if !seen[model.ID] {
+				seen[model.ID] = true
+				all.Models = append(all.Models, model)
+			}
+		}
+		if next == "" || next == pageToken {
+			break
+		}
+		pageToken = next
+	}
+	return all, nil
+}
+
+// TestProviderModel checks that one model of a provider answers.
+func TestProviderModel(ctx context.Context, protocol, baseURL, model, key string, skipTLSVerify bool) (ProbeOutcome, error) {
+	base, err := probeBase(baseURL)
+	if err != nil {
+		return ProbeOutcome{}, err
+	}
+	request, err := testProbe(protocol, base, model)
+	if err != nil {
+		return ProbeOutcome{}, err
+	}
+	return request.test(ctx, key, skipTLSVerify)
+}
+
+func (p probe) test(ctx context.Context, key string, skipTLSVerify bool) (ProbeOutcome, error) {
+	body, outcome, err := p.send(ctx, key, skipTLSVerify)
+	if outcome.Category == "ok" && !answersTest(p.protocol, body) {
+		outcome.Category = "invalidResponse"
+	}
+	return outcome, err
+}
+
+// DetectProtocols checks every protocol at baseURL, or at the address endpoints gives it, with
+// the key keyForProtocol returns. With a model each protocol tests it. Without one each lists
+// models, which cannot tell the two OpenAI protocols apart: Responses then needs a model.
+func DetectProtocols(
+	ctx context.Context,
+	baseURL string,
+	endpoints []DetectEndpoint,
+	model string,
+	keyForProtocol func(protocol string) string,
+	skipTLSVerify bool,
+) ([]ProtocolDetectionRow, error) {
+	model = strings.TrimSpace(model)
+	// Every address is checked before the first request leaves.
+	var rows []ProtocolDetectionRow
+	var requests []probe
+	for _, protocol := range probeOrder {
+		address := baseURL
+		for _, endpoint := range endpoints {
+			if endpoint.Protocol == protocol {
+				address = endpoint.BaseURL
+			}
+		}
+		base, err := probeBase(address)
+		if err != nil {
+			return nil, err
+		}
+		row := ProtocolDetectionRow{Protocol: protocol, BaseURL: base.String()}
+		var request probe
+		switch {
+		case model != "":
+			request, err = testProbe(protocol, base, model)
+		case protocol == protocolResponses:
+			row.NeedsModel = true
+		default:
+			request, err = listProbe(protocol, base, "")
+		}
+		if err != nil {
+			return nil, err
+		}
+		rows, requests = append(rows, row), append(requests, request)
+	}
+	for i, request := range requests {
+		row := &rows[i]
+		if row.NeedsModel {
+			continue
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		key := keyForProtocol(row.Protocol)
+		var err error
+		if model != "" {
+			row.Result, err = request.test(ctx, key, skipTLSVerify)
+		} else {
+			var body any
+			body, row.Result, err = request.send(ctx, key, skipTLSVerify)
+			if row.Result.Category == "ok" {
+				if _, _, listed := listedModels(row.Protocol, body); !listed {
+					row.Result.Category = "invalidResponse"
+				}
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
 }
 
 // providerHTTPClient builds a cookie-free, no-redirect HTTP client. When skipTLSVerify is true
@@ -195,13 +514,7 @@ func providerHTTPClient(skipTLSVerify bool) *http.Client {
 	}
 }
 
-// allowsInsecureHTTP reports whether baseURL explicitly uses plain http:// (such as local relays
-// or Ollama). Core still validates host, userinfo, query and fragment.
-func allowsInsecureHTTP(raw string) bool {
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(raw)), "http://")
-}
-
-// classifyTransportError maps an HTTP client error to one of Core's closed transport failure categories.
+// classifyTransportError maps an HTTP client error to the category the window shows.
 func classifyTransportError(ctx context.Context, err error) string {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "timeout"
@@ -231,220 +544,7 @@ func classifyTransportError(ctx context.Context, err error) string {
 	return "connectFailed"
 }
 
-// executeProbePlan sends one Core-planned request with key attached and decodes the response via Core.
-func executeProbePlan(ctx context.Context, k ProbeKernel, probe string, plan ProviderProbePlan, key string, skipTLSVerify bool) (ProviderProbeDecodeAnswer, error) {
-	if strings.TrimSpace(key) == "" {
-		return k.DecodeProviderProbe(ctx, ProviderProbeDecodeRequest{
-			Protocol: plan.Protocol,
-			Probe:    probe,
-			Failure:  "noKey",
-		})
-	}
-	timeout := time.Duration(plan.TimeoutMilliseconds) * time.Millisecond
-	if timeout <= 0 {
-		timeout = 20 * time.Second
-	}
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	var bodyReader io.Reader
-	if len(plan.Body) > 0 {
-		bodyReader = bytes.NewReader(plan.Body)
-	}
-	httpReq, err := http.NewRequestWithContext(reqCtx, plan.Method, plan.URL, bodyReader)
-	if err != nil {
-		return ProviderProbeDecodeAnswer{}, err
-	}
-	for name, value := range plan.Headers {
-		httpReq.Header.Set(name, value)
-	}
-	if plan.Credential.Header != "" {
-		value := key
-		if plan.Credential.Scheme == "bearer" {
-			value = "Bearer " + key
-		}
-		httpReq.Header.Set(plan.Credential.Header, value)
-	}
-
-	started := time.Now()
-	resp, err := providerHTTPClient(skipTLSVerify).Do(httpReq)
-	durationMs := time.Since(started).Milliseconds()
-	if err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return ProviderProbeDecodeAnswer{}, ctx.Err()
-		}
-		return k.DecodeProviderProbe(ctx, ProviderProbeDecodeRequest{
-			Protocol:   plan.Protocol,
-			Probe:      probe,
-			Failure:    classifyTransportError(reqCtx, err),
-			DurationMs: durationMs,
-		})
-	}
-	defer resp.Body.Close()
-
-	limit := plan.MaximumResponseBytes
-	if limit <= 0 {
-		limit = 64 * 1024
-	}
-	data, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	durationMs = time.Since(started).Milliseconds()
-	if readErr != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return ProviderProbeDecodeAnswer{}, ctx.Err()
-		}
-		return k.DecodeProviderProbe(ctx, ProviderProbeDecodeRequest{
-			Protocol:   plan.Protocol,
-			Probe:      probe,
-			Failure:    classifyTransportError(reqCtx, readErr),
-			DurationMs: durationMs,
-		})
-	}
-	if int64(len(data)) > limit {
-		return k.DecodeProviderProbe(ctx, ProviderProbeDecodeRequest{
-			Protocol:   plan.Protocol,
-			Probe:      probe,
-			Failure:    "responseTooLarge",
-			Status:     resp.StatusCode,
-			DurationMs: durationMs,
-		})
-	}
-	return k.DecodeProviderProbe(ctx, ProviderProbeDecodeRequest{
-		Protocol:   plan.Protocol,
-		Probe:      probe,
-		Status:     resp.StatusCode,
-		Body:       string(data),
-		DurationMs: durationMs,
-	})
-}
-
-// FetchProviderModels lists all models served by a provider using Core's four-protocol planner
-// and decoder, following bounded pagination where the protocol supports it.
-func FetchProviderModels(ctx context.Context, k ProbeKernel, protocol, baseURL, key string, skipTLSVerify bool) (ProviderProbeDecodeAnswer, error) {
-	insecure := allowsInsecureHTTP(baseURL)
-	var all []ProbedProviderModel
-	seen := map[string]bool{}
-	var pageToken string
-	var last ProviderProbeDecodeAnswer
-	for page := 0; page < maxListPages; page++ {
-		plan, err := k.PlanProviderProbe(ctx, ProviderProbePlanRequest{
-			Protocol:           protocol,
-			BaseURL:            baseURL,
-			Probe:              ProbeKindListModels,
-			PageToken:          pageToken,
-			AllowsInsecureHTTP: insecure,
-		})
-		if err != nil {
-			return ProviderProbeDecodeAnswer{}, err
-		}
-		ans, err := executeProbePlan(ctx, k, ProbeKindListModels, plan, key, skipTLSVerify)
-		if err != nil {
-			return ProviderProbeDecodeAnswer{}, err
-		}
-		last = ans
-		if ans.Result.Category != "ok" {
-			return ans, nil
-		}
-		for _, m := range ans.Models {
-			if !seen[m.ID] {
-				seen[m.ID] = true
-				all = append(all, m)
-			}
-		}
-		if ans.NextPageToken == "" || ans.NextPageToken == pageToken {
-			break
-		}
-		pageToken = ans.NextPageToken
-	}
-	last.Models = all
-	last.NextPageToken = ""
-	return last, nil
-}
-
-// TestProviderModel sends the smallest completion request for one model via Core's planner and decoder.
-func TestProviderModel(ctx context.Context, k ProbeKernel, protocol, baseURL, model, key string, skipTLSVerify bool) (ProbeOutcome, error) {
-	plan, err := k.PlanProviderProbe(ctx, ProviderProbePlanRequest{
-		Protocol:           protocol,
-		BaseURL:            baseURL,
-		Probe:              ProbeKindTestModel,
-		Model:              model,
-		AllowsInsecureHTTP: allowsInsecureHTTP(baseURL),
-	})
-	if err != nil {
-		return ProbeOutcome{}, err
-	}
-	ans, err := executeProbePlan(ctx, k, ProbeKindTestModel, plan, key, skipTLSVerify)
-	if err != nil {
-		return ProbeOutcome{}, err
-	}
-	return ans.Result, nil
-}
-
-// DetectProtocols checks all four wire protocols against baseURL (with optional per-protocol
-// endpoint overrides) using keyForProtocol to pick each protocol's key.
-func DetectProtocols(
-	ctx context.Context,
-	k ProbeKernel,
-	baseURL string,
-	endpoints []DetectEndpoint,
-	model string,
-	keyForProtocol func(protocol string) string,
-	skipTLSVerify bool,
-) ([]ProtocolDetectionRow, error) {
-	insecure := allowsInsecureHTTP(baseURL)
-	for _, ep := range endpoints {
-		if allowsInsecureHTTP(ep.BaseURL) {
-			insecure = true
-		}
-	}
-	detectPlan, err := k.DetectProviderProtocols(ctx, ProviderDetectRequest{
-		BaseURL:            baseURL,
-		Endpoints:          endpoints,
-		Model:              model,
-		AllowsInsecureHTTP: insecure,
-	})
-	if err != nil {
-		return nil, err
-	}
-	probeKind := ProbeKindListModels
-	if strings.TrimSpace(model) != "" {
-		probeKind = ProbeKindTestModel
-	}
-	rows := make([]ProtocolDetectionRow, 0, len(detectPlan.Candidates)+len(detectPlan.NeedsModel))
-	for _, proto := range detectPlan.NeedsModel {
-		epURL := baseURL
-		for _, ep := range endpoints {
-			if ep.Protocol == proto && ep.BaseURL != "" {
-				epURL = ep.BaseURL
-			}
-		}
-		rows = append(rows, ProtocolDetectionRow{
-			Protocol:   proto,
-			BaseURL:    epURL,
-			NeedsModel: true,
-		})
-	}
-	for _, candidate := range detectPlan.Candidates {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		key := ""
-		if keyForProtocol != nil {
-			key = keyForProtocol(candidate.Protocol)
-		}
-		ans, err := executeProbePlan(ctx, k, probeKind, candidate, key, skipTLSVerify)
-		if err != nil {
-			return nil, err
-		}
-		rows = append(rows, ProtocolDetectionRow{
-			Protocol: candidate.Protocol,
-			BaseURL:  candidate.BaseURL,
-			Result:   ans.Result,
-		})
-	}
-	return rows, nil
-}
-
-// isSupportedIconBytes mirrors Core's image magic check (PNG, JPEG, ICO, WebP, GIF; never SVG).
+// isSupportedIconBytes checks the first bytes of an image (PNG, JPEG, ICO, WebP, GIF; never SVG).
 func isSupportedIconBytes(b []byte) bool {
 	if bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n")) {
 		return true
@@ -464,57 +564,80 @@ func isSupportedIconBytes(b []byte) bool {
 	return false
 }
 
-// ErrNoIconFound reports that none of the provider's favicon/touch-icon candidates returned an
-// accepted raster image within the byte budget.
+// ErrNoIconFound reports that a provider's site has no icon in an accepted format and size.
 var ErrNoIconFound = errors.New("no supported provider icon found")
 
-// FetchProviderIcon downloads the first valid raster icon from Core's candidate URLs.
-// It is only called when the user explicitly clicks "Fetch icon".
-func FetchProviderIcon(ctx context.Context, k ProbeKernel, baseURL string, skipTLSVerify bool) ([]byte, error) {
-	candidates, err := k.ProviderIconCandidates(ctx, baseURL, allowsInsecureHTTP(baseURL))
+// FetchProviderIcon downloads the icon of a provider's site. It is only called when the user
+// clicks "Fetch icon".
+func FetchProviderIcon(ctx context.Context, baseURL string, skipTLSVerify bool) ([]byte, error) {
+	candidates, err := iconCandidates(baseURL)
 	if err != nil {
 		return nil, err
 	}
-	timeout := time.Duration(candidates.TimeoutMilliseconds) * time.Millisecond
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	limit := candidates.MaximumResponseBytes
-	if limit <= 0 {
-		limit = 256 * 1024
-	}
-	client := providerHTTPClient(skipTLSVerify)
-	for _, candidateURL := range candidates.URLs {
+	for _, candidate := range candidates {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		reqCtx, cancel := context.WithTimeout(ctx, timeout)
-		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, candidateURL, nil)
-		if err != nil {
-			cancel()
-			continue
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			cancel()
-			continue
-		}
-		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			// log-exempt: 预期的缺失：图标候选地址不存在时继续尝试下一个候选。
-			_ = resp.Body.Close()
-			cancel()
-			continue
-		}
-		data, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-		// log-exempt: 预期的缺失：读取完图标响应体后的关闭错误不影响已读内容。
-		_ = resp.Body.Close()
-		cancel()
-		if readErr != nil || int64(len(data)) > limit {
-			continue
-		}
-		if isSupportedIconBytes(data) {
+		if data, ok := fetchIcon(ctx, candidate, skipTLSVerify); ok {
 			return data, nil
 		}
 	}
 	return nil, ErrNoIconFound
+}
+
+func fetchIcon(ctx context.Context, address string, skipTLSVerify bool) ([]byte, bool) {
+	ctx, cancel := context.WithTimeout(ctx, iconTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, false
+	}
+	response, err := providerHTTPClient(skipTLSVerify).Do(request)
+	if err != nil {
+		return nil, false
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, iconLimit+1))
+	return data, err == nil && len(data) <= iconLimit && isSupportedIconBytes(data)
+}
+
+// iconCandidates are the addresses a provider's icon may have, most likely first. An API host
+// such as api.example.com rarely has one, so the site it belongs to comes first.
+func iconCandidates(baseURL string) ([]string, error) {
+	base, err := probeBase(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	hosts := []string{base.Host}
+	if site := siteHost(base.Hostname()); site != "" {
+		hosts = []string{site, base.Host}
+	}
+	var out []string
+	for _, host := range hosts {
+		for _, path := range []string{"/apple-touch-icon.png", "/favicon.ico"} {
+			out = append(out, base.Scheme+"://"+host+path)
+		}
+	}
+	return out, nil
+}
+
+// siteHost is the site an API host belongs to: example.com for api.example.com. An IP address
+// and a host that is a site itself have none.
+func siteHost(host string) string {
+	if _, err := netip.ParseAddr(host); err == nil {
+		return ""
+	}
+	labels := strings.Split(host, ".")
+	keep := 2
+	// example.co.uk: a country code after a short second level.
+	if n := len(labels); n >= 3 && len(labels[n-1]) == 2 && len(labels[n-2]) <= 3 {
+		keep = 3
+	}
+	if len(labels) <= keep {
+		return ""
+	}
+	return strings.Join(labels[len(labels)-keep:], ".")
 }

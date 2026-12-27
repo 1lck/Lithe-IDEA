@@ -15,7 +15,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
-	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/aiwindow"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/remote"
@@ -34,7 +33,6 @@ type module struct {
 	guest        *remote.Guest
 	client       *core.Client
 	kernel       *agents.Client
-	aiClient     ai.Kernel
 	providerKeys *credentials.ProviderKeyStore
 	settings     preferences
 	streams      generationStreams
@@ -91,7 +89,6 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string) (*modu
 	client := core.NewClient()
 	m := &module{
 		backend: backend, guest: guest, client: client, kernel: agents.NewClient(client),
-		aiClient:     ai.NewClient(client),
 		providerKeys: newProviderKeys(state, settings),
 		state:        state, home: home, syncs: make(chan struct{}, 1),
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},

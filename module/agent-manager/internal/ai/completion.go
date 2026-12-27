@@ -2,63 +2,57 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
+	"slices"
+	"strings"
 )
 
-// One-shot text generation: a plugin backend asks for one answer to one prompt through
-// lithe/host/ai/generate (API-34). Core plans the request (ai.completion.plan) and decodes the
-// answer (ai.completion.decode), sharing provider validation, the endpoint rules and the fixed
-// output-token budget with commit generation; this package sends the planned
-// request with the provider's credential, which never crosses the Core boundary.
+// One text for one prompt: what ai.generate offers other plugins.
 
-// CompletionOptions are the user preferences of one generated text. ReasoningEffort is one of
-// the commit contract's efforts, where "default" omits the field from the request.
-type CompletionOptions struct {
-	ReasoningEffort string `json:"reasoningEffort"`
-}
+const (
+	promptLimit = 32_000
+	systemLimit = 16_000
+	// defaultSystem is sent when the caller gives no instruction, so every protocol gets one.
+	defaultSystem = "You answer the user's request directly. " +
+		"Return only the requested text, without commentary, labels or Markdown fences."
+)
 
-// PlanCompletion builds the provider request for one generated text (ai.completion.plan). A
-// blank system instruction becomes Core's fixed default, so every protocol receives one.
-func (c *Client) PlanCompletion(ctx context.Context, provider PlanProvider, options CompletionOptions, system, prompt string) (HTTPRequest, error) {
-	var result HTTPRequest
-	err := c.core.Execute(ctx, "ai.completion.plan", struct {
-		Provider PlanProvider      `json:"provider"`
-		Options  CompletionOptions `json:"options"`
-		System   string            `json:"system,omitempty"`
-		Prompt   string            `json:"prompt"`
-	}{provider, options, system, prompt}, &result)
-	return result, err
-}
+// efforts a caller may ask for; "default" leaves the choice to the server.
+var efforts = []string{"default", "none", "minimal", "low", "medium", "high", "xhigh", "max"}
 
-// DecodeCompletion extracts the generated text from a provider answer
-// (ai.completion.decode). Core trims the text and removes one Markdown fence around it, and
-// refuses a truncated or blank answer.
-func (c *Client) DecodeCompletion(ctx context.Context, protocol string, response json.RawMessage) (string, error) {
-	var result struct {
-		Text string `json:"text"`
+// PlanCompletion is the request that has provider answer prompt.
+func PlanCompletion(provider Provider, effort, system, prompt string) (HTTPRequest, error) {
+	system = strings.TrimSpace(system)
+	switch {
+	case !slices.Contains(efforts, effort):
+		return HTTPRequest{}, refusedOptions
+	case strings.TrimSpace(prompt) == "":
+		return HTTPRequest{}, refusedEmptyPrompt
+	case len(prompt) > promptLimit:
+		return HTTPRequest{}, refusedLongPrompt
+	case len(system) > systemLimit:
+		return HTTPRequest{}, refusedLongSystem
+	case system == "":
+		system = defaultSystem
 	}
-	err := c.core.Execute(ctx, "ai.completion.decode", struct {
-		Protocol string          `json:"protocol"`
-		Response json.RawMessage `json:"response"`
-	}{protocol, response}, &result)
-	return result.Text, err
+	if effort == "default" {
+		effort = ""
+	}
+	return provider.request(system, prompt, effort)
 }
 
-// DraftCompletion plans, sends and decodes one generated text with provider, which the caller
-// chose before it asked. Answers over 2 MiB are refused before decoding, as for the other
-// generations.
-func DraftCompletion(ctx context.Context, k Kernel, provider Provider, options CompletionOptions, system, prompt string) (string, error) {
-	plan, err := k.PlanCompletion(ctx, provider.plan(), options, system, prompt)
+// DraftCompletion has provider answer prompt. The text comes without a Markdown fence around it.
+func DraftCompletion(ctx context.Context, provider Provider, effort, system, prompt string) (string, error) {
+	request, err := PlanCompletion(provider, effort, system, prompt)
 	if err != nil {
 		return "", err
 	}
-	answer, err := post(ctx, provider, plan.URL, headers(provider.Protocol, provider.Authentication, provider.APIKey), plan.Body)
+	answer, err := provider.ask(ctx, request)
 	if err != nil {
 		return "", err
 	}
-	if !json.Valid(answer) {
-		return "", errors.New("AI_COMPLETION_INVALID_RESPONSE")
+	answer = strings.TrimSpace(withoutFence(answer))
+	if answer == "" {
+		return "", refusedEmptyAnswer
 	}
-	return k.DecodeCompletion(ctx, provider.Protocol, answer)
+	return answer, nil
 }
