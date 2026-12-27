@@ -46,6 +46,7 @@ jobs:
       actions: write
     outputs:
       matrix: ${{ steps.packages.outputs.matrix }}
+      windows_matrix: ${{ steps.packages.outputs.windows_matrix }}
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
       timestamp: ${{ steps.time.outputs.timestamp }}
@@ -59,8 +60,9 @@ jobs:
       - name: Resolve the shared package matrix
         id: packages
         run: |
-          matrix="$(node scripts/ci/common/desktop-packages.mjs matrix)"
-          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+          matrix="$(node scripts/ci/common/desktop-packages.mjs matrix darwin linux)"
+          windows_matrix="$(node scripts/ci/common/desktop-packages.mjs matrix windows)"
+          printf 'matrix=%s\nwindows_matrix=%s\n' "$matrix" "$windows_matrix" >> "$GITHUB_OUTPUT"
 
       - name: Resolve the version and check the manifest and release notes
         id: version
@@ -108,7 +110,7 @@ jobs:
 
       # Give Desktop Release top runner priority by cancelling competing CI, AutoBuild and Core
       # cache runs as soon as the release version is validated. Preempted CI runs are resumed
-      # automatically once build finishes releasing macOS/Windows runners.
+      # automatically once packaging finishes releasing macOS/Windows runners.
       - name: Preempt competing CI runs for release priority
         id: preempt
         if: ${{ !inputs.feed_only }}
@@ -116,8 +118,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci/common/release-priority.mjs preempt
 
-  # A release runs in three stages. First the remote workspace server (linux amd64/arm64) and the
-  # Windows GNU release Core are prepared in parallel on Linux runners (no Windows runner queue).
+  # The remote workspace server (linux amd64/arm64), which every package embeds, and the Windows GNU
+  # release Core, which only the Windows package links, are prepared in parallel on Linux runners.
   remote-server:
     name: Remote server
     if: ${{ !inputs.feed_only }}
@@ -201,14 +203,14 @@ jobs:
           retention-days: 1
 
   # Then every platform builds the app with those server bytes embedded and packages it in parallel
-  # (including macOS arm64 and amd64 on separate macOS runners), and Windows links the staged Core
-  # cross-compiled on Linux above.
+  # (including macOS arm64 and amd64 on separate macOS runners). macOS and Linux do not wait for the
+  # Windows Core; build-windows below runs the same steps for Windows once that Core is ready.
   build:
     name: Package ${{ matrix.os }} ${{ matrix.arch }}
     if: >-
       ${{ !cancelled() && !inputs.feed_only && needs.prepare.result == 'success'
-      && needs.remote-server.result == 'success' && needs.windows-core.result == 'success' }}
-    needs: [prepare, remote-server, windows-core]
+      && needs.remote-server.result == 'success' }}
+    needs: [prepare, remote-server]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     defaults:
@@ -216,7 +218,7 @@ jobs:
         shell: bash
     # What About and the updater show (package-desktop.sh). The feed keys are public; the
     # private signing key never reaches a packaging runner.
-    env:
+    env: &package-env
       LITHE_BUILD_TIME: ${{ needs.prepare.outputs.timestamp }}
       LITHE_BUILD_COMMIT: ${{ github.sha }}
       LITHE_UPDATE_PUBLIC_KEYS: ${{ vars.LITHE_UPDATE_PUBLIC_KEYS }}
@@ -229,7 +231,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
 
-    steps:
+    steps: &package-steps
       - name: Check out source
         uses: actions/checkout@v7
 
@@ -425,6 +427,23 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  build-windows:
+    name: Package ${{ matrix.os }} ${{ matrix.arch }}
+    if: >-
+      ${{ !cancelled() && !inputs.feed_only && needs.prepare.result == 'success'
+      && needs.remote-server.result == 'success' && needs.windows-core.result == 'success' }}
+    needs: [prepare, remote-server, windows-core]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env: *package-env
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.windows_matrix) }}
+    steps: *package-steps
+
   # Measures the exact Viva and Core this run ships against the previous release, on Linux only.
   # Regressions are warnings with their source; the job prints the report in its log and on the run's
   # summary page before publish starts. Neither they nor a failure to measure stops the release.
@@ -544,10 +563,13 @@ jobs:
   # Last, the packages of every platform are checked together and published as one release.
   publish:
     name: Publish the release
-    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.publish) && !inputs.feed_only }}
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.build-windows.result == 'success'
+      && (github.event_name != 'workflow_dispatch' || inputs.publish) && !inputs.feed_only }}
     needs:
       - prepare
       - build
+      - build-windows
       - performance
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -740,7 +762,7 @@ jobs:
             --keep-releases 8 \
             "${protect_args[@]}"
 
-  # Runs on ubuntu-latest as soon as build releases macOS/Windows runners (independent of publish
+  # Runs on ubuntu-latest as soon as packaging releases macOS/Windows runners (independent of publish
   # and update-feed) so preempted Desktop CI / Core cache runs automatically resume.
   resume-ci:
     name: Resume preempted CI
@@ -752,6 +774,7 @@ jobs:
     needs:
       - prepare
       - build
+      - build-windows
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
