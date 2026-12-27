@@ -104,7 +104,7 @@ AutoBuild 和稳定版不直接使用 `desktop/go.mod` 固定的 Viva，而是�
 
 ### 随包插件
 
-`official-plugins.yml` 构建、签名并发布随桌面预装的插件，让桌面发版不用等插件构建。`module/official-plugins.json` 里的新版本合入 main 后自动构建和签名。发布者点 “Run workflow” 才把包追加到现有的 `official-plugins-N`，然后再运行桌面发版，见[随桌面打包](../module/README.md#随桌面打包)。
+`official-plugins.yml` 构建、签名并发布随桌面预装的插件，让桌面发版不用等插件构建。`module/official-plugins.json` 里的新版本合入 main 后自动构建。发布者点 “Run workflow” 才签名并把包追加到现有的 `official-plugins-N`，然后再运行桌面发版，见[随桌面打包](../module/README.md#随桌面打包)。
 
 ### 稳定版
 

@@ -47,10 +47,11 @@ manifest change or a mixed change gets normal checks.
 Desktop Release, including a preflight, only ships bundled plugins that are
 already published. It stops in its first job and lists the missing packages
 otherwise. [Official Plugins](../../../.github/workflows/official-plugins.yml)
-builds and signs new versions when they reach main, but does not make them
-public. Running it by hand on main publishes every unpublished version: it
-appends the packages to the existing `official-plugins-N` release with the
-highest number, and builds first whatever is missing or outdated.
+builds new versions when they reach main, but does not make them public.
+Running it by hand on main publishes every unpublished version: it signs the
+packages and appends them to the existing `official-plugins-N` release with the
+highest number. It reuses every package an earlier run built from the same
+module sources and builds only the others.
 
 1. Before tagging, compare the versions in
    [module/official-plugins.json](../../../module/official-plugins.json) at the
