@@ -14,6 +14,7 @@ var moduleStrings = map[string]msgPair{
 	"preview.empty":         {"Open a Markdown file to preview it here.", "打开 Markdown 文件即可在此原生预览。"},
 	"preview.refresh":       {"Refresh preview", "刷新预览"},
 	"preview.openTab":       {"Open in editor tab", "在编辑器标签页打开"},
+	"preview.openTabFailed": {"Could not open Markdown preview tab.", "无法在编辑器标签页中打开 Markdown 预览。"},
 	"preview.contents":      {"Contents", "目录"},
 	"code.plain":            {"Plain text", "纯文本"},
 	"preview.revealFailed":  {"Could not jump to the heading in the editor.", "无法在编辑器中跳转到该标题。"},
@@ -34,6 +35,7 @@ var moduleStrings = map[string]msgPair{
 	"settings.note":         {"Native Viva Markdown preview module preferences are stored in the module state directory.", "原生 Viva Markdown 预览模块的偏好独立保存在模块状态目录中。"},
 	"settings.defaultWrap":  {"Wrap code blocks by default", "代码块默认自动换行"},
 	"settings.defaultLines": {"Show code block line numbers by default", "代码块默认显示块内行号"},
+	"settings.saveFailed":   {"Could not save Markdown settings: {reason}", "无法保存 Markdown 设置：{reason}"},
 }
 
 func tr(lang i18n.Language, key string) string {

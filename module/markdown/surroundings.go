@@ -3,9 +3,9 @@ package main
 import (
 	"encoding/json"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/themeslot"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
@@ -104,14 +104,14 @@ func lookFromSurroundings(s *surroundings) windowLook {
 // surroundings tracks host theme, editor font, and visibility messages sent over the processView
 // connection. It belongs to the Viva window thread.
 type surroundings struct {
-	theme  *appearance.Snapshot
+	theme  *themeslot.Snapshot
 	mono   gfx.MonoFace
 	hidden bool
 }
 
 type sharedTheme struct {
 	message string
-	theme   *appearance.Snapshot
+	theme   *themeslot.Snapshot
 	mono    gfx.MonoFace
 }
 
@@ -126,7 +126,7 @@ func (m *module) hearMessage(data []byte, s *surroundings) {
 	var msg struct {
 		Type       string
 		Visible    bool
-		Theme      core.ThemeSlot
+		Theme      coreapi.ThemeSlot
 		EditorFont struct{ Family string }
 	}
 	if err := json.Unmarshal(data, &msg); err != nil {
@@ -137,7 +137,7 @@ func (m *module) hearMessage(data []byte, s *surroundings) {
 		s.hidden = !msg.Visible
 	case "theme":
 		if m.theme.message != string(data) {
-			compiled, err := appearance.Compile(msg.Theme)
+			compiled, err := themeslot.Compile(msg.Theme)
 			if err != nil {
 				return
 			}

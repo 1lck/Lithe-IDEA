@@ -323,13 +323,11 @@ func (w *previewWindow) declareToolbar(look windowLook) {
 		}
 		if w.tabKey == "" && w.path != "" {
 			if w.codeButton("open-tab", tr(w.lang, "preview.openTab"), icons.ExternalLink, false, false, look).Clicked() {
+				ref, path, lang := w.ref, w.path, w.lang
 				go func() {
-					_, _ = w.m.host().Request("editor/openView", map[string]any{
-						"context": w.ref,
-						"viewID":  previewWindowID,
-						"key":     filepath.ToSlash(w.path),
-						"title":   filepath.Base(w.path),
-					})
+					if err := w.m.openPreviewTab(ref, path); err != nil {
+						w.m.notifyError(ref, tr(lang, "preview.openTabFailed"))
+					}
 				}()
 			}
 		}

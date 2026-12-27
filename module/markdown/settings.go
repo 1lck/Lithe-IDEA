@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
 )
@@ -16,9 +17,10 @@ type moduleSettings struct {
 }
 
 type settingsStore struct {
-	mu   sync.RWMutex
-	path string
-	data moduleSettings
+	mu       sync.RWMutex
+	path     string
+	data     moduleSettings
+	reverted atomic.Uint64
 }
 
 func loadSettingsStore(stateDir string) (*settingsStore, error) {
@@ -31,7 +33,9 @@ func loadSettingsStore(stateDir string) (*settingsStore, error) {
 		return nil, err
 	}
 	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &s.data)
+		if err := json.Unmarshal(raw, &s.data); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
 }

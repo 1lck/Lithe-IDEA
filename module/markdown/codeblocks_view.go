@@ -201,19 +201,7 @@ func (w *previewWindow) declareCodeFullscreen(look windowLook) {
 		})
 		ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
 		ui.Part("fullscreen-code")
-		ui.Control(tr(w.lang, "code.fullscreen"), &ui.Handlers{
-			Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
-				result, _ := view.Scroll(e)
-				return result
-			},
-			Key: func(e gfx.KeyEvent) gfx.EventResult {
-				if !e.Release && e.Key == gfx.KeyEscape {
-					w.exitCodeFullscreen()
-					return gfx.EventResult{Handled: true, Repaint: true}
-				}
-				return gfx.EventResult{}
-			},
-		}).Fill().Draw(func(dc *ui.DrawContext) {
+		ui.Control(tr(w.lang, "code.fullscreen"), &fs.input).Fill().Draw(func(dc *ui.DrawContext) {
 			view.Paint(dc.Canvas, dc.Rect, look.editorLook())
 		})
 	})

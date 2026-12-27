@@ -8,7 +8,9 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/ui"
 )
 
 const (
@@ -45,6 +47,7 @@ type fullscreenCodeReader struct {
 	text        string
 	savedScroll float32
 	view        *editorview.View
+	input       ui.Handlers
 }
 
 type codeBlocksState struct {
@@ -65,6 +68,7 @@ func (c *codeBlocksState) closeFullscreen() {
 	c.fullscreen.open = false
 	c.fullscreen.view = nil
 	c.fullscreen.text = ""
+	c.fullscreen.input = ui.Handlers{}
 }
 
 func (w *previewWindow) defaultCodeOptions() codeBlockOptions {
@@ -181,6 +185,19 @@ func (w *previewWindow) openCodeFullscreen(info codeBlockInfo) {
 		text:        info.text,
 		savedScroll: w.scroll,
 		view:        v,
+		input: ui.Handlers{
+			Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
+				result, _ := v.Scroll(e)
+				return result
+			},
+			Key: func(e gfx.KeyEvent) gfx.EventResult {
+				if !e.Release && e.Key == gfx.KeyEscape {
+					w.exitCodeFullscreen()
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
+				return gfx.EventResult{}
+			},
+		},
 	}
 	w.wakes.Invalidate()
 }

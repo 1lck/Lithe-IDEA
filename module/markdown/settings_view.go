@@ -1,6 +1,9 @@
 package main
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
@@ -9,30 +12,55 @@ const (
 	settingsViewFunction   = "settings.view"
 	settingCodeWrap        = "codeWrap"
 	settingCodeLineNumbers = "codeLineNumbers"
+	settingsViewTextLimit  = 1000
 )
 
 func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.ViewResult, error) {
 	if event.Kind == lithe.ViewClose {
 		return lithe.Unchanged(), nil
 	}
+	var saveErr error
 	if event.Kind == lithe.ViewChange {
+		name, _, _ := strings.Cut(event.Node, ".")
 		on, _ := event.Value.(bool)
-		switch event.Node {
+		switch name {
 		case settingCodeWrap:
-			_ = m.settings.update(func(s *moduleSettings) { s.DisableCodeWrapByDefault = !on })
-			m.invalidateAll()
+			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableCodeWrapByDefault = !on })
 		case settingCodeLineNumbers:
-			_ = m.settings.update(func(s *moduleSettings) { s.CodeLineNumbersByDefault = on })
+			saveErr = m.settings.update(func(s *moduleSettings) { s.CodeLineNumbersByDefault = on })
+		}
+		if saveErr != nil {
+			m.settings.reverted.Add(1)
+		} else {
 			m.invalidateAll()
 		}
 	}
 	lang, _ := i18n.Parse(event.Language)
-	return lithe.View(m.settingsNodes(lang)...), nil
+	return lithe.View(m.settingsNodes(lang, saveErr)...), nil
 }
 
-func (m *module) settingsNodes(lang i18n.Language) []any {
+// settingID appends a generation suffix after a failed write so the host resets
+// a toggle back to its persisted value instead of keeping the unsaved choice.
+func (m *module) settingID(name string) string {
+	if n := m.settings.reverted.Load(); n > 0 {
+		return name + "." + strconv.FormatUint(n, 10)
+	}
+	return name
+}
+
+func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	cur := m.settings.get()
-	return []any{
+	nodes := make([]any, 0, 5)
+	if saveErr != nil {
+		reason := strings.Join(strings.Fields(saveErr.Error()), " ")
+		msg := []rune(trFormat(lang, "settings.saveFailed", map[string]string{"reason": reason}))
+		nodes = append(nodes, map[string]any{
+			"type": "banner",
+			"tone": "error",
+			"text": string(msg[:min(len(msg), settingsViewTextLimit)]),
+		})
+	}
+	nodes = append(nodes,
 		map[string]any{
 			"type":  "label",
 			"style": "title",
@@ -44,15 +72,16 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 		},
 		map[string]any{
 			"type":  "toggle",
-			"id":    settingCodeWrap,
+			"id":    m.settingID(settingCodeWrap),
 			"label": tr(lang, "settings.defaultWrap"),
 			"value": !cur.DisableCodeWrapByDefault,
 		},
 		map[string]any{
 			"type":  "toggle",
-			"id":    settingCodeLineNumbers,
+			"id":    m.settingID(settingCodeLineNumbers),
 			"label": tr(lang, "settings.defaultLines"),
 			"value": cur.CodeLineNumbersByDefault,
 		},
-	}
+	)
+	return nodes
 }

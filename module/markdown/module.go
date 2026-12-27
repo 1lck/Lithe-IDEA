@@ -70,6 +70,9 @@ func (m *module) shutdown() {
 }
 
 func (m *module) invalidateAll() {
+	if m.guest == nil {
+		return
+	}
 	m.mu.Lock()
 	wins := make([]*previewWindow, 0, len(m.windows))
 	for w := range m.windows {
@@ -213,6 +216,19 @@ func (m *module) revealSourceLine(ref lithe.WorkspaceContext, path string, line 
 	}()
 }
 
+func (m *module) openPreviewTab(ref lithe.WorkspaceContext, path string) error {
+	title := filepath.Base(path)
+	if title == "" || title == "." {
+		title = tr(i18n.English, "preview.title")
+	}
+	_, err := m.host().Editor().OpenView(ref, map[string]any{
+		"viewID": previewWindowID,
+		"key":    filepath.ToSlash(path),
+		"title":  title,
+	})
+	return err
+}
+
 func (m *module) openActiveTab(_ string, ref *lithe.WorkspaceContext) error {
 	if ref == nil {
 		return nil
@@ -221,16 +237,7 @@ func (m *module) openActiveTab(_ string, ref *lithe.WorkspaceContext) error {
 	if err != nil || snap == nil {
 		return err
 	}
-	title := filepath.Base(snap.Path)
-	if title == "" {
-		title = tr(i18n.English, "preview.title")
-	}
-	_, err = m.host().Editor().OpenView(*ref, map[string]any{
-		"viewID": previewWindowID,
-		"key":    filepath.ToSlash(snap.Path),
-		"title":  title,
-	})
-	return err
+	return m.openPreviewTab(*ref, snap.Path)
 }
 
 func (m *module) notifyInfo(ref lithe.WorkspaceContext, msg string) {
