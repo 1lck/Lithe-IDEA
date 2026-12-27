@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/aiwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/records"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -527,7 +528,7 @@ func (w *workspace) ResolveTool(ctx context.Context, root, plugin, tool string) 
 		Environment map[string]string
 	}
 	err := callPlugin(plugin, resolveToolFunction, params, &found, timeout)
-	var failure *pluginFailure
+	var failure *records.PluginFailure
 	if errors.As(err, &failure) && failure.Code == toolNotFound {
 		return agentchat.Tool{}, &coreapi.ToolUnavailableError{Tool: tool, Code: failure.Code}
 	}

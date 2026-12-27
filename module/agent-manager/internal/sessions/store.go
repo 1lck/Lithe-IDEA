@@ -351,8 +351,8 @@ func clearFile(tx *transaction, id int64) error {
 	return nil
 }
 
-// within says whether path is directory or below it.
-func within(directory, path string) bool {
+// Within says whether path is directory or below it.
+func Within(directory, path string) bool {
 	below, ok := strings.CutPrefix(path, directory)
 	return ok && (below == "" || os.IsPathSeparator(below[0]))
 }

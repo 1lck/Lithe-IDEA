@@ -17,6 +17,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/records"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
 
@@ -41,13 +42,8 @@ func carryChannels(host *lithe.Host) bool {
 // releaseChannels closes every channel, so Lithe may stop the agent plugins nobody uses.
 func releaseChannels() { C.lithe_agent_manager_release() }
 
-// pluginFailure is why an agent plugin did not do what it was asked.
-type pluginFailure struct{ Code, Message string }
-
-func (f *pluginFailure) Error() string { return f.Message }
-
 // callPlugin calls a function an agent plugin serves on its channel, opening one when there is
-// none, and reads its answer into result.
+// none, and reads its answer into result. It is the records.Call of the module.
 func callPlugin(plugin, function string, params, result any, timeout time.Duration) error {
 	encoded, err := json.Marshal(params)
 	if err != nil {
@@ -66,13 +62,16 @@ func callPlugin(plugin, function string, params, result any, timeout time.Durati
 	defer C.lithe_core_free_string(answered)
 	var answer struct {
 		Value json.RawMessage
-		Error *pluginFailure
+		Error *records.PluginFailure
 	}
 	if err := json.Unmarshal([]byte(C.GoString(answered)), &answer); err != nil {
 		return err
 	}
 	if answer.Error != nil {
 		return answer.Error
+	}
+	if params == nil {
+		return nil
 	}
 	return json.Unmarshal(answer.Value, result)
 }

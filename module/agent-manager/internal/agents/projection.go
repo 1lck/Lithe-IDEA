@@ -100,12 +100,28 @@ func (c *Client) ReadProjection(ctx context.Context, session string, after uint6
 			batch.Pages = nil
 		}
 		batch.Pages = append(batch.Pages, page)
+		c.takeRateLimits(session, page.Header)
 		if page.NextOffset != 0 {
 			snapshot = &page.Revision
 			offset = page.NextOffset
 			continue
 		}
 		return batch, nil
+	}
+}
+
+// takeRateLimits hands on the rate limits of a session that has reported some: the events only say
+// that it did.
+func (c *Client) takeRateLimits(session string, header *Header) {
+	if header == nil || len(header.RateLimits) == 0 || c.RateLimits == nil {
+		return
+	}
+	c.reporting.Lock()
+	reported := c.reported[session]
+	delete(c.reported, session)
+	c.reporting.Unlock()
+	if reported {
+		c.RateLimits(header.PluginID, header.AgentID, header.RateLimits, header.RatePlan)
 	}
 }
 
@@ -315,6 +331,13 @@ func (c *Client) WaitProjected(ctx context.Context, after uint64, timeoutMs int6
 		req["acknowledge"] = ack
 	}
 	err := c.core.Execute(ctx, "agents.waitEvents", req, &out)
+	c.reporting.Lock()
+	for _, event := range out.Events {
+		if event.Event.Kind == "rateLimits" {
+			c.reported[event.Session] = true
+		}
+	}
+	c.reporting.Unlock()
 	out.Projections = make(map[string]ProjectionBatch, len(out.Inline))
 	for id, suffix := range out.Inline {
 		page := projectionPage{

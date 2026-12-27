@@ -74,7 +74,7 @@ func (p *testParser) Prepare(context.Context, string) error {
 func (p *testParser) Committed() {}
 
 func (p *testParser) VerifySnapshot(path string) error {
-	_, err := readSnapshot(path)
+	_, err := ReadSnapshot(path)
 	return err
 }
 

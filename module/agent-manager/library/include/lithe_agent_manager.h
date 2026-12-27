@@ -29,7 +29,8 @@ void lithe_agent_manager_receive(uint64_t channel, const char *text, size_t leng
 void lithe_agent_manager_ended(uint64_t channel);
 /* Calls a function of plugin with the JSON text params and waits for the answer, opening a channel
    when there is none. Answers {"value": ...} or {"error": {"code": "...", "message": "..."}}, whose
-   code is the plugin's own when it gave one; free it with lithe_core_free_string. NULL when the
+   code is the plugin's own when it gave one; free it with lithe_core_free_string. With null for
+   params it only opens the channel and makes sure that the plugin has the function. NULL when the
    arguments cannot be read. */
 char *lithe_agent_manager_call(const char *plugin, const char *function, const char *params, uint64_t timeout_ms);
 /* Closes every channel, so the plugins' backends may stop. The next use opens them again. */

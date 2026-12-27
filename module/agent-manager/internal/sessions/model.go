@@ -35,8 +35,8 @@ func (t Tokens) CacheWrite() (uint64, bool) {
 	return count(t.CacheWrite5m) + count(t.CacheWrite1h), t.CacheWrite5m != nil || t.CacheWrite1h != nil
 }
 
-// reportsCache tells the calls of providers without cache data, which stay out of the hit rate.
-func (t Tokens) reportsCache() bool {
+// ReportsCache tells the calls of providers without cache data, which stay out of the hit rate.
+func (t Tokens) ReportsCache() bool {
 	return t.CacheRead != nil || t.CacheWrite5m != nil || t.CacheWrite1h != nil
 }
 
