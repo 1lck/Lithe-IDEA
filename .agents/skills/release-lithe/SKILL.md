@@ -411,14 +411,16 @@ before committing the notes.
 
 ## Read the performance report
 
-Desktop Release measures the build it ships against the previous release on
-Linux, in the job `Compare release performance`. It only warns: neither a
-regression nor a failed measurement stops the publish job. A person or agent
-therefore has to read the report before the release is announced. To read it
-before anything is published, run an authorized preflight with
-`publish=false`.
+Desktop Release starts a separate workflow, [Desktop Release
+Performance](../../../.github/workflows/desktop-release-performance.yml), which
+measures the build it ships against the previous release on Linux. The release
+does not wait for it or read its result, so the report usually arrives after the
+release is published. Do not hold a release for it. Read the report when it is
+done and tell the user the result. To read it before anything is published, run
+an authorized preflight with `publish=false`.
 
-1. Open the run summary page or the job log; the report is printed in both
+1. Open the summary page or the job log of the run `Performance of Desktop
+   <version>`; the report is printed in both
    and is not attached to the release. Tell the user the number of warnings
    of each source. Do not say performance is unchanged when the job failed or when
    scenarios are listed under "本版没有测到".
@@ -430,8 +432,8 @@ before anything is published, run an authorized preflight with
      change between the two versions.
    - 实现和依赖, 两者叠加 or 无法拆分: change one dependency at a time and
      measure the scenario again.
-3. Tell the user which warnings remain and let the user decide whether the
-   release waits. Do not raise a threshold or drop a scenario to clear one.
+3. Tell the user which warnings remain and let the user decide whether to fix
+   them in a following release. Do not raise a threshold or drop a scenario to clear one.
 
 The method and thresholds are in
 [CI builds](../../../docs/ci-builds.md#发版性能对比).
