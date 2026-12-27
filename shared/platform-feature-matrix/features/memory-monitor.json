@@ -4,8 +4,8 @@
   "group": "通知与资源",
   "capability": "查看应用、语言服务、按插件折叠聚合的插件进程及其他相关进程的内存、处理器和可用的图形处理器用量。",
   "owner": "Workbench",
-  "verification": "打开资源监控，启动和停止合成语言服务、插件后端及子进程，检查按插件聚合折叠/展开（含单进程与多进程插件）、汇总与读数刷新；检查状态栏摘要及不同平台的指标说明。",
-  "notes": "各平台内存口径不同。Linux 从 /proc 读取私有驻留内存与交换量，图形处理器数据依赖驱动提供的统计；macOS 状态栏使用图形摘要，Windows 与 Linux 使用数字摘要。",
+  "verification": "打开资源监控，启动和停止合成语言服务、插件后端及子进程，检查按插件聚合折叠/展开（含单进程与多进程插件）、汇总与读数刷新；检查状态栏摘要及不同平台的指标说明。打开详情时立即显示当时的读数，之后每秒刷新；状态栏帧率在 60 Hz 与高刷新率屏幕上空闲时等于系统报告的刷新率，换屏后随之改变。",
+  "notes": "各平台内存口径不同。Linux 从 /proc 读取私有驻留内存与交换量，图形处理器数据依赖驱动提供的统计；macOS 状态栏使用图形摘要，Windows 与 Linux 使用数字摘要。状态栏帧率在 macOS 和 Windows 上读取系统报告的刷新率，不设上限；Linux 按重绘间隔测量。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -15,7 +15,9 @@
       "desktop/internal/sysinfo/process.go",
       "desktop/internal/workbench/memory_monitor_test.go",
       "desktop/internal/workbench/memory_details_visual_test.go",
-      "desktop/internal/sysinfo/process_darwin.go"
+      "desktop/internal/sysinfo/process_darwin.go",
+      "desktop/internal/sysinfo/display_darwin.go",
+      "desktop/internal/workbench/display_rate.go"
     ]
   },
   "windows": {
@@ -27,7 +29,9 @@
       "desktop/internal/sysinfo/process.go",
       "desktop/internal/workbench/memory_monitor_test.go",
       "desktop/internal/workbench/memory_details_visual_test.go",
-      "desktop/internal/sysinfo/process_windows.go"
+      "desktop/internal/sysinfo/process_windows.go",
+      "desktop/internal/sysinfo/display_windows.go",
+      "desktop/internal/workbench/display_rate.go"
     ]
   },
   "linux": {
