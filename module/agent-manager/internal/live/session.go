@@ -63,6 +63,10 @@ type session struct {
 	turns
 	// ending is why the session ends, "" while it does not.
 	ending string
+	// Windows may report a positive exit code after a job is terminated.
+	// Only publish the CLI's own exit status, never the host's kill code.
+	forced    bool
+	killTimer *time.Timer
 	// used is when the CLI or the plugin last wrote something, tool when the agent used its first tool.
 	used, tool time.Time
 	stderr     []byte
@@ -131,19 +135,9 @@ func (r *Runtime) startable(request *agents.StartRequest) (*adapter.Agent, error
 	case agent.Declared.Native == nil:
 		return nil, agents.Refuse(coreapi.CodeNotSupported, "agents.noNativeMode", "The agent has no native session mode.")
 	}
-	r.mu.Lock()
-	running := 0
-	for _, s := range r.sessions {
-		if s.agent.Key == agent.Key {
-			running++
-		}
-	}
-	r.mu.Unlock()
 	directory, directoryErr := os.Stat(request.Cwd)
 	tool, toolErr := os.Stat(request.ToolPath)
 	switch {
-	case running >= maxSessions:
-		return nil, invalid("agents.tooManySessions", "This agent already runs as many sessions as Lithe allows.")
 	case directoryErr != nil || !directory.IsDir() || !filepath.IsAbs(request.Cwd):
 		return nil, invalid("agents.invalidDirectory", "The agent's working directory is not an existing absolute directory.")
 	case toolErr != nil || tool.IsDir() || !filepath.IsAbs(request.ToolPath):
@@ -154,6 +148,42 @@ func (r *Runtime) startable(request *agents.StartRequest) (*adapter.Agent, error
 		return nil, invalid("agents.invalidResume", "The session to resume has an overlong ID.")
 	}
 	return agent, nil
+}
+
+// reserveStart counts both running and pending sessions under the same lock.
+// Never keep the lock across a plugin call or while starting the process.
+func (r *Runtime) reserveStart(s *session) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, running := range r.sessions {
+		if running.agent.Key == s.agent.Key {
+			count++
+		}
+	}
+	for pending := range r.starting {
+		if pending.agent.Key == s.agent.Key {
+			count++
+		}
+	}
+	if count >= maxSessions {
+		return invalid("agents.tooManySessions", "This agent already runs as many sessions as Lithe allows.")
+	}
+	r.starting[s] = true
+	return nil
+}
+
+// checkStart is called with mu held. Recheck the grant on both sides of
+// process creation so a revoked launch never publishes a session.
+func (r *Runtime) checkStart(ctx context.Context, s *session) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	agent := r.plugins.Agents().Find(s.agent.Key)
+	if !r.starting[s] || agent == nil || !agent.MayRun || agent.PluginVersion != s.agent.PluginVersion {
+		return agents.Refuse(coreapi.CodePermissionDenied, "agents.runNotGranted", "The user has not allowed this plugin to run its agents.")
+	}
+	return nil
 }
 
 // launchParams are what a plugin is asked with, and told once its CLI runs.
@@ -171,20 +201,35 @@ type startedParams struct {
 	ComposerItems bool `json:"composerItems"`
 }
 
-func (r *Runtime) start(_ context.Context, request agents.StartRequest) (agents.Started, error) {
-	started, err := r.startSession(&request)
+func (r *Runtime) start(ctx context.Context, request agents.StartRequest) (agents.Started, error) {
+	started, err := r.startSession(ctx, &request)
 	if err != nil {
 		r.failed("agent_start", err)
 	}
 	return started, err
 }
 
-func (r *Runtime) startSession(request *agents.StartRequest) (agents.Started, error) {
+func (r *Runtime) startSession(ctx context.Context, request *agents.StartRequest) (agents.Started, error) {
 	var none agents.Started
+	if err := ctx.Err(); err != nil {
+		return none, err
+	}
 	agent, err := r.startable(request)
 	if err != nil {
 		return none, err
 	}
+	s := &session{agent: agent, resumed: request.Resume != ""}
+	if err := r.reserveStart(s); err != nil {
+		return none, err
+	}
+	published := false
+	defer func() {
+		if !published {
+			r.mu.Lock()
+			delete(r.starting, s)
+			r.mu.Unlock()
+		}
+	}()
 	native := agent.Declared.Native
 	link, err := r.channels.Link(agent.PluginID, native.Function)
 	if err != nil {
@@ -205,7 +250,13 @@ func (r *Runtime) startSession(request *agents.StartRequest) (agents.Started, er
 	if err != nil {
 		return none, err
 	}
-	s := &session{agent: agent, link: link, resumed: request.Resume != "", writes: make(chan []string, maxWrites), used: time.Now()}
+	r.mu.Lock()
+	err = r.checkStart(ctx, s)
+	r.mu.Unlock()
+	if err != nil {
+		return none, err
+	}
+	s.link, s.writes, s.used = link, make(chan []string, maxWrites), time.Now()
 	// What the CLI prints waits until the plugin knows the session.
 	ready := make(chan struct{})
 	defer close(ready)
@@ -216,6 +267,9 @@ func (r *Runtime) startSession(request *agents.StartRequest) (agents.Started, er
 			Executable: request.ToolPath, Arguments: arguments, WorkingDirectory: request.Cwd, Environment: request.Environment, Stdin: stdin,
 		}, func(stream buildprocess.Stream, text string) {
 			<-ready
+			if !published {
+				return
+			}
 			if stream == buildprocess.Stdout {
 				r.output(s, lines.take(text), lines.lost())
 			} else {
@@ -237,6 +291,11 @@ func (r *Runtime) startSession(request *agents.StartRequest) (agents.Started, er
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := r.checkStart(ctx, s); err != nil {
+		close(s.writes)
+		s.process.Kill()
+		return none, err
+	}
 	r.lastSession++
 	s.id = "agent-" + strconv.Itoa(r.lastSession)
 	params.startedParams = &startedParams{Session: s.id, ToolCommands: true, ComposerItems: true}
@@ -249,7 +308,9 @@ func (r *Runtime) startSession(request *agents.StartRequest) (agents.Started, er
 	if earlier := r.views[request.PreviousView]; earlier != nil && s.resumed && earlier.owner == v.owner {
 		v.resume(earlier, r.readable(v.owner))
 	}
+	delete(r.starting, s)
 	r.views[s.id], r.sessions[s.id] = v, s
+	published = true
 	r.push(s.id, agents.Event{Kind: "started", PluginID: agent.PluginID, AgentID: agent.AgentID, Mode: "native", Resume: request.Resume})
 	r.publish(s)
 	go func() {
@@ -358,9 +419,22 @@ func (r *Runtime) end(s *session, reason string, force bool) {
 		close(s.writes)
 	}
 	if force {
-		s.process.Kill()
-	} else {
-		time.AfterFunc(closeGrace, s.process.Kill)
+		if s.killTimer != nil {
+			s.killTimer.Stop()
+			s.killTimer = nil
+		}
+		if reason != endExited && !s.forced {
+			s.forced = true
+			s.process.Kill()
+		}
+	} else if s.killTimer == nil && !s.forced {
+		s.killTimer = time.AfterFunc(closeGrace, func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.sessions[s.id] == s {
+				r.end(s, s.ending, true)
+			}
+		})
 	}
 }
 
@@ -382,7 +456,7 @@ func (r *Runtime) finish(s *session, err error) {
 	defer r.mu.Unlock()
 	r.end(s, endExited, true)
 	delete(r.sessions, s.id)
-	event := agents.Event{Kind: "exited", Reason: s.ending, ExitCode: exitCode(err)}
+	event := agents.Event{Kind: "exited", Reason: s.ending, ExitCode: exitCode(err, s.forced)}
 	if s.ending != endBackendEnded {
 		params := map[string]any{"session": s.id}
 		if event.ExitCode != nil {
@@ -397,7 +471,10 @@ func (r *Runtime) finish(s *session, err error) {
 }
 
 // exitCode is what a process ended with, nil when it was killed.
-func exitCode(err error) *int {
+func exitCode(err error, forced bool) *int {
+	if forced {
+		return nil
+	}
 	code := 0
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
 		code = exit.ExitCode()

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -75,7 +76,16 @@ func runCLI() {
 		}
 	}
 	if stay {
-		time.Sleep(deadline)
+		// A stubborn CLI survives EOF until the host terminates it. The
+		// deadline prevents an orphan if the test host itself disappears.
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, os.Interrupt)
+		select {
+		case <-stop:
+			signal.Stop(stop)
+		case <-time.After(deadline):
+			os.Exit(6)
+		}
 	}
 	os.Exit(0)
 }
@@ -540,5 +550,79 @@ func TestResuming(t *testing.T) {
 	f.refused(err, "agents.retryUnavailable")
 	if rows := f.view(second).Rows; len(rows) != 3 || rows[2].Turn != 1 || rows[2].Serial <= rows[1].Serial {
 		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+// duringLaunch runs change while the plugin is preparing the first start.
+// A second request can reach the same plugin without waiting on the first.
+func (f *fixture) duringLaunch(ctx context.Context, change func()) error {
+	f.Helper()
+	prepare := f.launch
+	entered := make(chan struct{}, 1)
+	entered <- struct{}{}
+	f.launch = func(params json.RawMessage) (any, error) {
+		select {
+		case <-entered:
+			change()
+		default:
+		}
+		return prepare(params)
+	}
+	_, err := f.client.Start(ctx, f.request())
+	return err
+}
+
+func TestPendingLaunchCountsTowardSessionLimit(t *testing.T) {
+	f := newFixture(t)
+	for range maxSessions - 1 {
+		f.start()
+	}
+	other := make(chan error, 1)
+	err := f.duringLaunch(t.Context(), func() {
+		_, err := f.client.Start(t.Context(), f.request())
+		other <- err
+	})
+	f.ok(err)
+	select {
+	case err := <-other:
+		f.refused(err, "agents.tooManySessions")
+	case <-time.After(deadline):
+		t.Fatal("overlapping launch did not return")
+	}
+	f.equal(len(f.running()), maxSessions)
+}
+
+func TestPendingLaunchLosesRunPermission(t *testing.T) {
+	f := newFixture(t)
+	err := f.duringLaunch(t.Context(), func() {
+		if err := f.plugins.Configure(nil, nil); err != nil {
+			t.Error(err)
+		}
+		f.AgentsChanged()
+	})
+	f.refused(err, "agents.runNotGranted")
+	f.equal(len(f.running()), 0)
+}
+
+func TestCancelledLaunchReturnsItsSlot(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := f.duringLaunch(ctx, cancel); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled launch returned %v", err)
+	}
+	f.equal(len(f.running()), 0)
+	for range maxSessions {
+		f.start()
+	}
+}
+
+func TestForcedTerminationDoesNotPublishAnExitCode(t *testing.T) {
+	// A process status alone cannot tell us who ended the session.
+	if got := exitCode(nil, true); got != nil {
+		t.Fatalf("forced exit reported %d", *got)
+	}
+	if got := exitCode(nil, false); got == nil || *got != 0 {
+		t.Fatal("lost normal exit code")
 	}
 }
