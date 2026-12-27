@@ -53,8 +53,9 @@ type sessionsModel struct {
 	detail  *sessionRef
 	command sessionCommand
 	export  sessionExport
-	// subagents are the subagents of the open session, read when its panel opens.
-	subagents sessionSubagents
+	// subagents are the sessions whose subagents show under their row, with what was read of
+	// them; a session folded again has none.
+	subagents map[sessionRef]*sessionSubagents
 	// menu is the directory of the folder whose menu is open, when menuOpen.
 	menu     string
 	menuOpen bool
@@ -145,6 +146,7 @@ func (m *Model) reloadSessions() {
 		s.usageRequested = nil
 		s.setFolders(folders(list))
 		m.loadSessionUsageFor(list.Sessions, true)
+		m.reloadSubagents()
 		if first {
 			m.openLatestFolder()
 		}
@@ -588,12 +590,10 @@ func (m *Model) toggleDetail(session agents.RecordedSession) {
 	if s.detail != nil && *s.detail == ref {
 		s.detail = nil
 		s.command = sessionCommand{seq: s.command.seq + 1}
-		s.subagents = sessionSubagents{loadState: loadState{seq: s.subagents.seq + 1}}
 		return
 	}
 	s.detail = &ref
 	m.loadResumeCommand(session)
-	m.loadSubagents(session)
 }
 
 // sessionRequests shows the Usage page's requests of one session over all time, since the

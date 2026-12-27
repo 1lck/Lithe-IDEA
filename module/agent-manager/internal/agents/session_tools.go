@@ -103,3 +103,49 @@ func (c *Client) Subagents(ctx context.Context, agent, sessionID string) (Subage
 	err := c.core.Execute(ctx, "agentSessions.subagents", map[string]any{"agent": agent, "sessionID": sessionID}, &out)
 	return out, err
 }
+
+// NestedSubagent is a subagent and how many subagents it runs under.
+type NestedSubagent struct {
+	Subagent
+	Level int
+}
+
+// NestSubagents puts each subagent after the one that started it, with its level. Core lists
+// them by their start; one whose parent is not listed counts as the session's own.
+func NestSubagents(list []Subagent) []NestedSubagent {
+	children := make(map[string][]int, len(list))
+	known := make(map[string]bool, len(list))
+	for _, subagent := range list {
+		known[subagent.ThreadID] = true
+	}
+	for i, subagent := range list {
+		parent := subagent.ParentThreadID
+		if parent == subagent.ThreadID || !known[parent] {
+			parent = ""
+		}
+		children[parent] = append(children[parent], i)
+	}
+	rows := make([]NestedSubagent, 0, len(list))
+	placed := make([]bool, len(list))
+	var place func(parent string, level int)
+	place = func(parent string, level int) {
+		for _, i := range children[parent] {
+			if placed[i] {
+				continue
+			}
+			placed[i] = true
+			rows = append(rows, NestedSubagent{Subagent: list[i], Level: level})
+			if list[i].ThreadID != "" {
+				place(list[i].ThreadID, level+1)
+			}
+		}
+	}
+	place("", 0)
+	// Subagents that name each other as parents hang under none.
+	for i := range list {
+		if !placed[i] {
+			rows = append(rows, NestedSubagent{Subagent: list[i]})
+		}
+	}
+	return rows
+}

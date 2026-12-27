@@ -25,6 +25,11 @@ type RecordCore struct {
 	Message  func(int) agents.RecordedMessage
 	// Text is the text of line i that agentSessions.read answers; nil answers "line i".
 	Text func(int) string
+	// Subagents answers agentSessions.subagents by session ID, SubagentsError fails it, and
+	// SubagentReads are the sessions it was asked for.
+	Subagents      map[string]agents.Subagents
+	SubagentsError error
+	SubagentReads  []string
 }
 
 // Size is the length of the session file.
@@ -104,6 +109,13 @@ func (f *RecordCore) Execute(ctx context.Context, command string, params, result
 			at += length
 		}
 		answer = read
+	case "agentSessions.subagents":
+		session := params.(map[string]any)["sessionID"].(string)
+		f.SubagentReads = append(f.SubagentReads, session)
+		if f.SubagentsError != nil {
+			return f.SubagentsError
+		}
+		answer = f.Subagents[session]
 	default:
 		answer = map[string]any{}
 	}

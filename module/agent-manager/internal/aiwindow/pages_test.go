@@ -62,14 +62,16 @@ func pageScenarios() []pageScenario {
 			m.opts.SaveFile = func(string, string) (string, error) { return "", nil }
 			m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0])
 		}},
-		// The panel of a session with two subagents: a reviewer with its title and what it used, and
-		// one its plugin names nothing for.
-		{id: "sessions-detail-subagents", page: PageSessions, captured: true, setUp: func(m *Model) {
+		// A session with its subagents unfolded under it, one started by another and some without a
+		// kind or a title, and after it a session forked from another.
+		{id: "sessions-subagents-forks", page: PageSessions, captured: true, setUp: func(m *Model) {
 			source := m.opts.Source.(*fakeSource)
 			source.mu.Lock()
 			source.withSubagents = true
 			source.mu.Unlock()
-			m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0])
+			sessions := m.sessions.folderSessions(testHome + "/work/atlas")
+			sessions[1].ParentSessionID = sessions[0].SessionID
+			m.toggleSubagents(sessions[0])
 		}},
 		{id: "sessions-agent", page: PageSessions, setUp: func(m *Model) { m.showAgent(alphaKey) }},
 		// The latest sessions ran in a worktree under a hidden folder, in temporary folders and at the

@@ -24,6 +24,13 @@ func TestVisualAIWindowSessionsNarrow(t *testing.T) {
 	}
 	scenarios := map[string]func(m *Model){
 		"sessions-detail": func(m *Model) { m.toggleDetail(m.sessions.folderSessions(testHome + "/work/atlas")[0]) },
+		"sessions-subagents": func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			source.withSubagents = true
+			source.mu.Unlock()
+			m.toggleSubagents(m.sessions.folderSessions(testHome + "/work/atlas")[0])
+		},
 		"sessions-search": func(m *Model) {
 			withSearchHits(m)
 			m.showAgent(alphaKey)

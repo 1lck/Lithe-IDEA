@@ -3498,13 +3498,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.sessions.detailSubagents",
-      "description": "Label of a session's subagent count",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.sessions.detailTime",
       "description": "Label of when a session ran",
       "platforms": [
@@ -8948,7 +8941,6 @@
       "desktop.aiWindow.sessions.detailID": "Session ID",
       "desktop.aiWindow.sessions.detailMessages": "Messages",
       "desktop.aiWindow.sessions.detailModel": "Model",
-      "desktop.aiWindow.sessions.detailSubagents": "Subagents",
       "desktop.aiWindow.sessions.detailTime": "Time",
       "desktop.aiWindow.sessions.emptyText": "Conversations with agents appear here once they start.",
       "desktop.aiWindow.sessions.emptyTitle": "No sessions yet",
@@ -10057,7 +10049,6 @@
       "desktop.aiWindow.sessions.detailID": "会话 ID",
       "desktop.aiWindow.sessions.detailMessages": "消息",
       "desktop.aiWindow.sessions.detailModel": "模型",
-      "desktop.aiWindow.sessions.detailSubagents": "子代理",
       "desktop.aiWindow.sessions.detailTime": "时间",
       "desktop.aiWindow.sessions.emptyText": "与 Agent 的对话开始后会显示在这里。",
       "desktop.aiWindow.sessions.emptyTitle": "还没有会话",
