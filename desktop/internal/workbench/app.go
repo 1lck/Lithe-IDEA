@@ -1898,6 +1898,7 @@ const (
 // (operation.go): what the action records and the Core requests it sends share its op.
 func (a *App) performed(action string, surface actionSurface) {
 	a.op = operation{id: core.NewOperation(), trigger: action}
+	a.noteFrameOperation(a.op.id)
 	a.emit(core.LevelInfo, "app.action.performed", map[string]any{"action": action, "surface": string(surface)})
 }
 

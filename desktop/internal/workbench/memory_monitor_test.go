@@ -14,6 +14,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
@@ -346,5 +347,95 @@ func TestMemoryRolesIncludeBuildAndVcsBackendsGroupedByPlugin(t *testing.T) {
 	}
 	if !reflect.DeepEqual(roles, want) {
 		t.Fatalf("memoryRoles() = %+v, want %+v", roles, want)
+	}
+}
+
+// TestOpeningMemoryDetailsReadsTheProcessesOnce is the regression of the details showing tens of
+// megabytes too many for seconds after they opened: the plugin names arriving read the processes
+// again while the popover came in. The names must be put on the reading taken at the click, and
+// shutting the details must read nothing.
+func TestOpeningMemoryDetailsReadsTheProcessesOnce(t *testing.T) {
+	fixture := memorySummaryFixture(i18n.Chinese)
+	kernel := &memoryKernel{Client: core.NewClient(), summary: fixture}
+	h := newHarness(t, kernel)
+	service, err := pluginservice.Open(kernel, h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	h.open(t.TempDir())
+	h.await("the first reading", func() bool { return h.app.memory.read && !h.app.memory.sampling })
+	_, before := kernel.last()
+	settled := func() {
+		t.Helper()
+		h.await("the names", func() bool { return !h.app.memory.naming && !h.app.memory.sampling })
+		h.app.wait()
+		if err := h.driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h.app.toggleMemoryDetails()
+	if !h.app.memory.sampling {
+		t.Fatal("the details did not start their reading at the click, before the popover paints")
+	}
+	settled()
+	kernel.mu.Lock()
+	opened := append([]core.MemoryRequest(nil), kernel.requests[before:]...)
+	kernel.mu.Unlock()
+	if len(opened) != 2 {
+		t.Fatalf("opening sent %d requests, want the reading and its naming", len(opened))
+	}
+	if *opened[0].SampledAt != *opened[1].SampledAt || !reflect.DeepEqual(opened[0].Processes, opened[1].Processes) {
+		t.Fatal("the names arriving read the processes again")
+	}
+	if h.app.memory.request != nil {
+		t.Fatal("the table is kept after the names arrived")
+	}
+
+	// Opened again with the same names, there is nothing to name.
+	_, before = kernel.last()
+	h.app.toggleMemoryDetails()
+	settled()
+	if _, after := kernel.last(); after != before {
+		t.Fatalf("shutting the details sent %d requests, want none", after-before)
+	}
+	h.app.toggleMemoryDetails()
+	settled()
+	if _, after := kernel.last(); after != before+1 {
+		t.Fatalf("opening the details again sent %d requests, want one", after-before)
+	}
+}
+
+// TestOpenMemoryDetailsReadEveryInterval checks that the open details take one reading an
+// interval. Asked for a whole interval from each paint, a paint a moment early took no reading
+// and left the figures standing for two.
+func TestOpenMemoryDetailsReadEveryInterval(t *testing.T) {
+	kernel := &memoryKernel{Client: core.NewClient(), summary: memorySummaryFixture(i18n.Chinese)}
+	h := newHarness(t, kernel)
+	h.open(t.TempDir())
+	h.await("the first reading", func() bool { return h.app.memory.read && !h.app.memory.sampling })
+	openMemoryDetails(h, "Quill Tools")
+	h.await("the reading of the open details", func() bool { return !h.app.memory.sampling })
+	for range 3 {
+		_, before := kernel.last()
+		last := h.app.memory.sampledAt
+		// A paint just before the reading is due takes none, and asks for the rest of the time.
+		if err := h.driver.Advance(last.Add(memoryDetailInterval - time.Millisecond).Sub(h.app.now())); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		if _, after := kernel.last(); after != before {
+			t.Fatal("the details read before the interval passed")
+		}
+		if err := h.driver.Advance(5 * memoryPaintMargin); err != nil {
+			t.Fatal(err)
+		}
+		h.await("the next reading", func() bool { _, after := kernel.last(); return after > before && !h.app.memory.sampling })
+		if gap := h.app.memory.sampledAt.Sub(last); gap > memoryDetailInterval+5*memoryPaintMargin {
+			t.Fatalf("a reading came %v after the last, want about %v", gap, memoryDetailInterval)
+		}
 	}
 }

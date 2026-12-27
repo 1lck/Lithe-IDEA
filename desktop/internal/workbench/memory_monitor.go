@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 	"runtime"
 	"sort"
 	"strconv"
@@ -40,8 +41,11 @@ const (
 	// and memoryDetailInterval while they are open. A reading only starts from a paint of the
 	// status item, so a window that does not paint does not read.
 	memorySampleInterval = 10 * time.Second
-	memoryDetailInterval = 2 * time.Second
+	memoryDetailInterval = time.Second
 	memorySampleTimeout  = 5 * time.Second
+	// memoryPaintMargin is how long after a reading is due the paint that takes it is asked for,
+	// as a paint can come a moment before the time it was asked for.
+	memoryPaintMargin = 10 * time.Millisecond
 
 	memoryPanelWidth  = 540
 	memoryListHeight  = 220
@@ -84,6 +88,12 @@ type memoryState struct {
 	// names are the display names of the installed plugins, read as the details open; nil
 	// until then, which names a process by its plugin ID.
 	names *memoryNames
+	// naming says the names are being read. The request of the last reading is kept meanwhile,
+	// so they can be put on its figures without reading the processes again; readings counts
+	// the readings kept, which tells such a naming that a newer one came first.
+	naming   bool
+	request  *core.MemoryRequest
+	readings int
 	// expanded records which grouped entries (by GroupID) are unfolded in the process list.
 	expanded map[string]bool
 }
@@ -145,23 +155,31 @@ func (a *App) toggleMemoryGroup(groupID string) {
 	a.memory.expanded[groupID] = !a.memory.expanded[groupID]
 }
 
-// toggleMemoryDetails opens or shuts the details. Opening them reads at once and reads the
-// plugin names again, so a plugin installed since is named.
+// toggleMemoryDetails opens or shuts the details. Opening them reads at once, before the popover
+// is painted, so the figures of that moment show and not the last ones; a reading that runs
+// already serves as well. Opening also reads the plugin names again, so a plugin installed since
+// is named. Shutting them reads nothing.
 func (a *App) toggleMemoryDetails() {
 	m := &a.memory
 	m.open = !m.open
-	m.sampledAt = time.Time{}
-	if m.open {
-		a.readMemoryNames()
+	if !m.open {
+		return
 	}
+	if !m.sampling {
+		m.sampledAt = time.Time{}
+		a.sampleMemory(a.now())
+	}
+	a.readMemoryNames()
 }
 
 // readMemoryNames reads the installed plugins' manifests in the background for the names of
-// the processes started for them, then reads the memory again with those names.
+// the processes started for them, then names the last reading's processes by them. It does not
+// read the processes again: names change no figure.
 func (a *App) readMemoryNames() {
 	if a.plugins == nil {
 		return
 	}
+	a.memory.naming = true
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		entries, err := a.plugins.CurrentInstalled(ctx)
 		facts, factsErr := installedPluginFacts(ctx, a.plugins, entries, nil)
@@ -171,21 +189,56 @@ func (a *App) readMemoryNames() {
 			if err != nil {
 				a.backgroundFailed("memory_plugin_names", err)
 			}
-			a.memory.names = names
-			a.memory.sampledAt = time.Time{}
+			m := &a.memory
+			request := m.request
+			m.naming, m.request = false, nil
+			if reflect.DeepEqual(names, m.names) {
+				return
+			}
+			m.names = names
+			if request != nil {
+				a.nameMemoryReading(*request)
+			}
 		}
 	})
+}
+
+// nameMemoryReading has Core sum the last reading's table again with the names now known. The
+// table and its baseline are the same, so only the names change.
+func (a *App) nameMemoryReading(request core.MemoryRequest) {
+	request.Roles = a.memoryRoles()
+	kernel, reading := a.kernel, a.memory.readings
+	a.background(nil, memorySampleTimeout, func(ctx context.Context) func(*App) {
+		summary, err := kernel.SummarizeProcessMemory(ctx, request)
+		return func(a *App) {
+			if err != nil {
+				a.backgroundFailed("memory_names", err)
+				return
+			}
+			if m := &a.memory; m.readings == reading && !m.failed {
+				m.summary = summary
+			}
+		}
+	})
+}
+
+// due is how long after now the next reading is due, zero or less when it is.
+func (m *memoryState) due(now time.Time) time.Duration {
+	if m.sampledAt.IsZero() {
+		return 0
+	}
+	interval := memorySampleInterval
+	if m.open {
+		interval = memoryDetailInterval
+	}
+	return m.sampledAt.Add(interval).Sub(now)
 }
 
 // sampleMemory starts a background reading when the last one is old enough. The status item
 // calls it as it is declared, so a hidden item reads nothing.
 func (a *App) sampleMemory(now time.Time) {
 	m := &a.memory
-	interval := memorySampleInterval
-	if m.open {
-		interval = memoryDetailInterval
-	}
-	if m.sampling || (!m.sampledAt.IsZero() && now.Sub(m.sampledAt) < interval) {
+	if m.sampling || m.due(now) > 0 {
 		return
 	}
 	m.sampling, m.sampledAt = true, now
@@ -202,10 +255,24 @@ func (a *App) sampleMemory(now time.Time) {
 		// Task Manager shows a process's processor use as a share of every logical processor.
 		reading.logicalProcessors = runtime.NumCPU()
 	}
-	kernel := a.kernel
+	kernel, names := a.kernel, m.names
 	a.background(nil, memorySampleTimeout, func(ctx context.Context) func(*App) {
-		summary, err := readProcessMemory(ctx, kernel, reading)
-		return func(a *App) { a.memorySampled(summary, err) }
+		request, err := readMemoryRequest(reading)
+		var summary core.MemorySummary
+		if err == nil {
+			summary, err = kernel.SummarizeProcessMemory(ctx, request)
+		}
+		return func(a *App) {
+			a.memorySampled(summary, err)
+			switch m := &a.memory; {
+			case err != nil:
+			case m.names != names:
+				// The names arrived while the processes were read.
+				a.nameMemoryReading(request)
+			case m.naming:
+				m.request = &request
+			}
+		}
 	})
 }
 
@@ -234,15 +301,16 @@ func (a *App) memorySampled(summary core.MemorySummary, err error) {
 		return
 	}
 	m.summary, m.read, m.failed = summary, true, false
+	m.readings++
 }
 
-// readProcessMemory reads the process table and has Core sum what the instance of the host
-// holds and how much it used since the previous reading.
-func readProcessMemory(ctx context.Context, kernel processMemoryKernel, reading memoryReading) (core.MemorySummary, error) {
+// readMemoryRequest reads the process table and makes the request that has Core sum what the
+// instance of the host holds and how much it used since the previous reading.
+func readMemoryRequest(reading memoryReading) (core.MemoryRequest, error) {
 	before := time.Since(memoryEpoch)
 	table, err := sysinfo.Processes(sysinfo.Options{GPU: reading.gpu})
 	if err != nil {
-		return core.MemorySummary{}, err
+		return core.MemoryRequest{}, err
 	}
 	// The table is timed by the middle of its reading, which takes some milliseconds.
 	sampledAt := uint64((before + (time.Since(memoryEpoch)-before)/2) / time.Microsecond)
@@ -256,7 +324,7 @@ func readProcessMemory(ctx context.Context, kernel processMemoryKernel, reading 
 	if reading.logicalProcessors > 0 {
 		request.LogicalProcessors = &reading.logicalProcessors
 	}
-	return kernel.SummarizeProcessMemory(ctx, request)
+	return request, nil
 }
 
 // memoryProcesses converts a native process table into the rows Core summarizes.
@@ -517,8 +585,12 @@ func (a *App) memoryDetails(anchor ui.Box) {
 	if !m.open {
 		return
 	}
-	// The details refresh on their own: the next paint takes the next reading.
-	ui.Canvas().RequestFrameIn(memoryDetailInterval)
+	// The details refresh on their own: the paint asked for takes the next reading, and one that
+	// comes early asks for the rest of the time. A reading that runs repaints the window itself
+	// when it ends.
+	if !m.sampling {
+		ui.Canvas().RequestFrameIn(max(m.due(a.now()), 0) + memoryPaintMargin)
+	}
 	language := a.language()
 	spec := ui.PopoverSpec{Side: components.PopoverTop, Align: ui.End, Offset: chromeMenuOffset, Width: memoryPanelWidth, ConsumeOutsidePress: true}
 	ui.Key("memoryDetails")

@@ -204,6 +204,11 @@ func TestFrameMeterMeasuresTheDisplayRate(t *testing.T) {
 		{time.Second / 144, 144},
 		{time.Second / 75, 75},
 		{time.Second / 72, 72},
+		{time.Second / 175, 175},
+		// The rate has no upper limit.
+		{time.Second / 360, 360},
+		{time.Second / 540, 540},
+		{time.Second / 750, 750},
 		// A 59.94 Hz display reads 60.
 		{16_683_350 * time.Nanosecond, 60},
 	} {
@@ -211,9 +216,11 @@ func TestFrameMeterMeasuresTheDisplayRate(t *testing.T) {
 		// A transition runs: every redraw asks for the next on the display's beat.
 		for range 20 {
 			w.wake()
-			w.paint(time.Millisecond, true)
-			w.wait(test.period - time.Millisecond)
+			w.paint(200*time.Microsecond, true)
+			w.wait(test.period - 200*time.Microsecond)
 		}
+		// The transition ends with a frame on the beat.
+		w.redraw(200 * time.Microsecond)
 		w.wait(time.Second)
 		if got := w.redraw(time.Millisecond); got != test.want {
 			t.Errorf("a window on a %v beat reads %d at rest, want %d", test.period, got, test.want)
@@ -227,8 +234,8 @@ func TestFrameMeterIgnoresIntervalsNoDisplayRuns(t *testing.T) {
 	// the display's beat.
 	for range 20 {
 		w.wake()
-		w.paint(500*time.Microsecond, true)
-		w.wait(2 * time.Millisecond)
+		w.paint(300*time.Microsecond, true)
+		w.wait(400 * time.Microsecond)
 	}
 	for range 20 {
 		w.wake()
@@ -298,5 +305,115 @@ func TestStatusBarFrameReadoutIsTheBareRate(t *testing.T) {
 	}
 	if !h.shows(got) {
 		t.Fatalf("the status bar does not show the frame readout %q", got)
+	}
+}
+
+// TestFrameMeterTakesTheReportedRateOverTheIntervals is the regression of a 60 Hz display that
+// read 165: on macOS a window repaints about every 5 ms while a transition runs, whatever the
+// display's rate is.
+func TestFrameMeterTakesTheReportedRateOverTheIntervals(t *testing.T) {
+	for _, rate := range []int{0, 60, 165, 360, 540} {
+		w := newMeterWindow()
+		w.meter.reported, w.meter.display = true, rate
+		for range 40 {
+			w.wake()
+			w.paint(time.Millisecond, true)
+			w.wait(4 * time.Millisecond)
+		}
+		// The transition ends with a frame in time.
+		w.redraw(time.Millisecond)
+		w.wait(time.Second)
+		want := rate
+		if rate == 0 {
+			// Not read yet.
+			want = frameRateAssumed
+		}
+		if got := w.redraw(time.Millisecond); got != want {
+			t.Errorf("a window on a display reported at %d Hz reads %d, want %d", rate, got, want)
+		}
+	}
+}
+
+// TestFrameMeterCountsHeldFramesAtAHighRate checks that a stall takes its frames off a high rate.
+func TestFrameMeterCountsHeldFramesAtAHighRate(t *testing.T) {
+	w := newMeterWindow()
+	w.meter.reported, w.meter.display = true, 360
+	w.event(500 * time.Millisecond)
+	w.wait(5 * time.Millisecond)
+	if got := w.redraw(time.Millisecond); got != 181 {
+		t.Fatalf("the paint after a half-second stall at 360 Hz reads %d, want 181", got)
+	}
+}
+
+// TestFrameMeterCountsFramesTheRendererDropped checks that a transition whose frames come late
+// lowers the readout though every callback was short, as when the renderer or the graphics
+// processor is slow, and that the readout recovers a second later.
+func TestFrameMeterCountsFramesTheRendererDropped(t *testing.T) {
+	for _, test := range []struct {
+		rate   int
+		period time.Duration
+		want   int
+	}{
+		{60, 5 * time.Millisecond, 60},   // Viva paints ahead of the display.
+		{60, time.Second / 60, 60},       // On the beat.
+		{60, 20 * time.Millisecond, 60},  // Jitter.
+		{60, time.Second / 30, 30},       // Every second frame is dropped.
+		{165, 2 * time.Second / 165, 83}, // The same at 165 Hz.
+		{540, time.Second / 240, 540},    // As fast as Viva paints.
+	} {
+		w := newMeterWindow()
+		w.meter.reported, w.meter.display = true, test.rate
+		shown := 0
+		for elapsed := time.Duration(0); elapsed < 2*time.Second; elapsed += test.period {
+			w.wake()
+			shown = w.paint(time.Millisecond, true)
+			w.wait(test.period - time.Millisecond)
+		}
+		if shown < test.want-2 || shown > test.want+2 {
+			t.Errorf("a transition painted every %v at %d Hz reads %d, want about %d", test.period, test.rate, shown, test.want)
+		}
+		w.redraw(time.Millisecond)
+		w.wait(frameWindow + 2*frameJoin)
+		if got := w.redraw(time.Millisecond); got != test.rate {
+			t.Errorf("a second after the transition at %d Hz the readout is %d", test.rate, got)
+		}
+	}
+}
+
+// TestFrameMeterCountsAStallInATransitionOnce checks that a slow callback, which makes the next
+// frame late as well, is not counted by both.
+func TestFrameMeterCountsAStallInATransitionOnce(t *testing.T) {
+	w := newMeterWindow()
+	w.meter.reported, w.meter.display = true, 60
+	w.wake()
+	w.paint(time.Millisecond, true)
+	w.wait(5 * time.Millisecond)
+	w.event(500 * time.Millisecond)
+	w.wait(5 * time.Millisecond)
+	w.wake()
+	if got := w.paint(time.Millisecond, false); got < 30 || got > 31 {
+		t.Fatalf("a half-second stall in a transition reads %d, want 30 or 31", got)
+	}
+}
+
+// TestFrameMeterDoesNotCountUnpaintedTime checks that neither a pause without a transition nor
+// the time a window is hidden in the middle of one reads as dropped frames.
+func TestFrameMeterDoesNotCountUnpaintedTime(t *testing.T) {
+	w := newMeterWindow()
+	w.meter.reported, w.meter.display = true, 60
+	w.redraw(time.Millisecond)
+	w.wait(400 * time.Millisecond)
+	if got := w.redraw(time.Millisecond); got != 60 {
+		t.Fatalf("a pause at rest reads %d", got)
+	}
+	w.wake()
+	w.paint(time.Millisecond, true)
+	// Hidden: the wake of the transition is not painted, nor is an event's.
+	w.wait(16 * time.Millisecond)
+	w.wake()
+	w.event(time.Millisecond)
+	w.wait(500 * time.Millisecond)
+	if got := w.redraw(time.Millisecond); got != 60 {
+		t.Fatalf("a window shown again reads %d, want 60", got)
 	}
 }

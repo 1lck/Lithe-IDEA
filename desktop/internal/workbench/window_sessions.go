@@ -66,6 +66,8 @@ type windowSessions struct {
 	// meter times the window thread for the status bar's frame readout (frame_meter.go). Every
 	// callback of the window starts in config, so that is where it is timed.
 	meter frameMeter
+	// display reads the rate of the display the window is on for the meter (display_rate.go).
+	display displayRateReader
 	// geometry tracks the window's floating size and maximized state so the next window opens
 	// at the size the user left this one in (window_size.go).
 	geometry         windowGeometryState
@@ -117,6 +119,8 @@ func newWindowSessions(first *App, options Options) *windowSessions {
 		workspaceNumberRelease: releaseNumber,
 		workspaceNumberErr:     numberErr,
 	}
+	s.display = newDisplayRateReader()
+	s.meter.reported = s.display.read != nil
 	s.web.OnReady = func() {
 		s.webReady = true
 		s.active.invalidator.Invalidate()
@@ -136,6 +140,7 @@ func (s *windowSessions) config() app.Config {
 	window.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
 		meter.beginPaint()
 		defer meter.endPaint(canvas)
+		s.active.sampleDisplayRate(meter.clock())
 		shown().Paint(canvas, size)
 	}
 	window.TextInput = func(context app.TextInputContext) *app.TextInput {
@@ -172,6 +177,7 @@ func (s *windowSessions) config() app.Config {
 		return timedEvent(meter, shown().OnAccess, request)
 	}
 	window.OnWake = func() {
+		s.logDroppedFrames(false)
 		meter.begin(false)
 		defer meter.end()
 		// A retired workbench still finishes work it began, such as stopping a debug session.
@@ -230,15 +236,18 @@ func (s *windowSessions) config() app.Config {
 		meter.begin(true)
 		defer meter.end()
 		s.geometry.framed(frame)
+		s.display.moved = true
 	}
 	window.OnMaximize = func(maximized bool) {
 		meter.begin(true)
 		defer meter.end()
 		s.geometry.setMaximized(maximized)
+		s.display.moved = true
 	}
 	window.OnFullscreen = func(fullscreen bool) {
 		meter.begin(true)
 		defer meter.end()
+		s.display.moved = true
 		for _, a := range s.list {
 			a.fullscreen = fullscreen
 		}
@@ -261,6 +270,7 @@ func (s *windowSessions) config() app.Config {
 		if err := s.releaseWorkspaceNumber(); err != nil {
 			s.list[0].backgroundFailed("workspace_number_release", err)
 		}
+		s.logDroppedFrames(true)
 		if logs := s.list[0].logs; logs != nil {
 			logs.Close()
 		}
