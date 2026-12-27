@@ -10,8 +10,9 @@ import (
 // ProjectGeneratorPlugin is one installed plugin as the generator catalog
 // reads it. Disabled plugins are listed too, so the host can offer to enable one.
 type ProjectGeneratorPlugin struct {
-	Manifest json.RawMessage `json:"manifest"`
-	Enabled  bool            `json:"enabled"`
+	Localizations map[string]string `json:"localizations,omitempty"`
+	Manifest      json.RawMessage   `json:"manifest"`
+	Enabled       bool              `json:"enabled"`
 }
 
 // ProjectGeneratorIcon is the icon a generator declares, relative to its package.
@@ -23,9 +24,10 @@ type ProjectGeneratorIcon struct {
 
 // ProjectGeneratorOption is one choice of an enum or multiSelect field.
 type ProjectGeneratorOption struct {
-	Value string `json:"value"`
-	Title string `json:"title"`
-	Group string `json:"group,omitempty"`
+	Value       string `json:"value"`
+	Title       string `json:"title"`
+	Group       string `json:"group,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // ProjectGeneratorField is one input a generator declares. Core evaluates
@@ -44,15 +46,33 @@ type ProjectGeneratorField struct {
 	MinimumVersion string                   `json:"minimumVersion,omitempty"`
 }
 
+// ProjectOptionSource delegates service metadata to the declaring plugin.
+// The server address comes from Core's field evaluation.
+type ProjectOptionSource struct {
+	URLField string `json:"urlField"`
+	Accept   string `json:"accept"`
+	Function string `json:"function"`
+	Selector string `json:"selector"`
+	Items    string `json:"items"`
+}
+
+// ProjectOptionSnapshot belongs to one validated server URL. Core validates
+// the data again for each form evaluation and before generating the project.
+type ProjectOptionSnapshot struct {
+	URL     string          `json:"url"`
+	Catalog json.RawMessage `json:"catalog"`
+}
+
 // ProjectGeneratorDeclaration is the part of a generator the window draws.
 type ProjectGeneratorDeclaration struct {
-	ID          string                  `json:"id"`
-	DisplayName string                  `json:"displayName"`
-	Description string                  `json:"description,omitempty"`
-	Section     string                  `json:"section"`
-	Icon        *ProjectGeneratorIcon   `json:"icon,omitempty"`
-	Order       int                     `json:"order"`
-	Fields      []ProjectGeneratorField `json:"fields,omitempty"`
+	ID           string                  `json:"id"`
+	DisplayName  string                  `json:"displayName"`
+	Description  string                  `json:"description,omitempty"`
+	Section      string                  `json:"section"`
+	Icon         *ProjectGeneratorIcon   `json:"icon,omitempty"`
+	Order        int                     `json:"order"`
+	Fields       []ProjectGeneratorField `json:"fields,omitempty"`
+	OptionSource *ProjectOptionSource    `json:"optionSource,omitempty"`
 }
 
 // ProjectGeneratorProvider is a plugin that provides a requirement or a tool.
@@ -96,8 +116,9 @@ type ProjectGeneratorIssue struct {
 // ProjectGeneratorCatalog is every generator Core accepted, sorted by section,
 // order and name, plus the plugins it refused.
 type ProjectGeneratorCatalog struct {
-	Generators []ProjectGeneratorEntry `json:"generators"`
-	Issues     []ProjectGeneratorIssue `json:"issues"`
+	Localizations []PluginUILocalization  `json:"localizations,omitempty"`
+	Generators    []ProjectGeneratorEntry `json:"generators"`
+	Issues        []ProjectGeneratorIssue `json:"issues"`
 }
 
 // ProjectRejection is a refusal of a declaration or an input by Core.
@@ -119,6 +140,7 @@ type ProjectToolInstallation struct {
 // ProjectGeneratorFormInput is what the user has entered so far. A text value
 // counts only when its ID is in Edited; a tool field's value is its home.
 type ProjectGeneratorFormInput struct {
+	Choices     *ProjectOptionSnapshot               `json:"choices,omitempty"`
 	ProjectName string                               `json:"projectName"`
 	Values      map[string]any                       `json:"values"`
 	Edited      []string                             `json:"edited"`
@@ -160,6 +182,8 @@ type ProjectFieldState struct {
 
 // ProjectGeneratorForm is the evaluated form: derived defaults, visibility and problems.
 type ProjectGeneratorForm struct {
+	OptionURL   string                              `json:"optionURL,omitempty"`
+	ChoiceLists map[string][]ProjectGeneratorOption `json:"choiceLists,omitempty"`
 	ProjectName struct {
 		Problem *string `json:"problem"`
 	} `json:"projectName"`
@@ -226,7 +250,7 @@ func (o projectOutcome) failure(command string) error {
 }
 
 // ProjectGeneratorCatalogOf lists the generators of the given plugins.
-func (c *Client) ProjectGeneratorCatalogOf(ctx context.Context, plugins []ProjectGeneratorPlugin) (ProjectGeneratorCatalog, error) {
+func (c *Client) ProjectGeneratorCatalogOf(ctx context.Context, plugins []ProjectGeneratorPlugin, language string) (ProjectGeneratorCatalog, error) {
 	const command = "project.generatorCatalog"
 	if plugins == nil {
 		plugins = []ProjectGeneratorPlugin{}
@@ -236,8 +260,9 @@ func (c *Client) ProjectGeneratorCatalogOf(ctx context.Context, plugins []Projec
 		Catalog *ProjectGeneratorCatalog `json:"catalog"`
 	}
 	if err := c.Execute(ctx, command, struct {
-		Plugins []ProjectGeneratorPlugin `json:"plugins"`
-	}{plugins}, &result); err != nil {
+		Plugins  []ProjectGeneratorPlugin `json:"plugins"`
+		Language string                   `json:"language,omitempty"`
+	}{plugins, language}, &result); err != nil {
 		return ProjectGeneratorCatalog{}, err
 	}
 	if err := result.failure(command); err != nil {

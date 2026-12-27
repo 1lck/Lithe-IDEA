@@ -24,6 +24,7 @@ type runConfigState struct {
 	refreshCancel context.CancelFunc
 	loading       bool
 	list          []core.RunConfiguration
+	presentations map[string]runPresentation
 	selected      string
 	failure       string
 	// hidden counts the saved configurations left out of list because nothing here starts
@@ -74,6 +75,9 @@ type runConfigState struct {
 	// currentFile says the user chose Current File in the title bar, so its Run and Debug act
 	// on the open file instead of the selected configuration (title_run.go).
 	currentFile bool
+	// temporary overrides the saved selection until a different target is chosen.
+	temporary *temporaryLaunch
+	recent    []*temporaryLaunch
 	// pending is the title bar's Run or Debug waiting for the configurations to be read.
 	pending titleAction
 	// pendingCurrentFile is a Current File Run or Debug requested while currentFile is false
@@ -346,8 +350,12 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 		}
 	}
 	s.ignored = ignored
+	clear(s.presentations)
 	s.list = slices.DeleteFunc(resolved.Configurations, func(c core.RunConfiguration) bool {
-		_, ok := c.BuildReference()
+		reference, ok := c.BuildReference()
+		if ok && !c.Disabled {
+			a.indexRunPresentation(p, c.ID, reference)
+		}
 		_, declared := c.RunTypeReference()
 		ok = ok || declared || c.IsProcess() || c.Unavailable()
 		if !ok && !c.Disabled {
@@ -355,6 +363,7 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 		}
 		return !ok || c.Disabled
 	})
+	a.reconcileServiceTool(p)
 	s.manualOrder = !resolved.SortAlphabetically
 	a.settleRunConfigDialog(p)
 	if s.reveal != "" && s.configuration(s.reveal) != nil {
@@ -392,14 +401,16 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 
 // runConfiguration is a press that runs configuration id, from the editor, the list of run
 // configurations or a session's Rerun: it starts the run with the launch options Core
-// resolves from the saved layers and brings the Run window forward on its console, since
-// that is where the run prints. A refusal was already told the user or is a press on a
+// resolves from the saved layers and shows its console in Services or Run.
+// A refusal was already told the user or is a press on a
 // button that is disabled; the IDE API reports it through startRunConfiguration, which
 // leaves the windows as they are.
 func (a *App) runConfiguration(p *project, id string) {
 	start := func(a *App, p *project) {
 		if _, err := a.startRunConfiguration(p, id); err == nil {
-			a.showBuildConsole(p)
+			if !a.showService(p, p.runConfigs.configuration(id)) {
+				a.showBuildConsole(p)
+			}
 		}
 	}
 	// A configuration that allows several instances starts beside the ones that run; any
@@ -452,18 +463,24 @@ func (a *App) startRunConfigurationWith(p *project, id string, debug *connection
 		if debug != nil {
 			return nil, refuseBuild(refusalNotSupported, "a built-in process run has no debugger")
 		}
-		return a.startProcessRun(p, *configuration), nil
+		return a.startProcessRun(p, *configuration, nil), nil
 	}
 	if key, ok := configuration.RunTypeReference(); ok {
+		if launcher := p.applicationLauncher(key); launcher != nil {
+			if debug != nil && (launcher.DebugConfigurationType == "" || launcher.DebugConfigurationType != debug.launch.ConfigurationType) {
+				return nil, refuseBuild(refusalNotSupported, "incompatible application debugger")
+			}
+			return a.startProcessRun(p, *configuration, debug), nil
+		}
 		if debug != nil {
-			return nil, refuseBuild(refusalNotSupported, "a run configuration a plugin declares has no debugger")
+			return nil, refuseBuild(refusalNotSupported, "a build-system run type has no debugger")
 		}
 		if !p.hasRunTypeInstance(key) {
 			a.operationRejected("run_configuration", "target_missing")
 			a.notifyError(a.text.Build.TargetMissing)
 			return nil, refuseBuild(refusalNotReady, a.text.Build.TargetMissing)
 		}
-		return a.startProcessRun(p, *configuration), nil
+		return a.startProcessRun(p, *configuration, nil), nil
 	}
 	reference, ok := configuration.BuildReference()
 	if !ok {
@@ -551,8 +568,8 @@ func (p *project) buildInstanceIndex(reference core.RunProviderReference) int {
 }
 
 // runConfigurationReady reports whether a configuration can start now: a built-in process
-// run always can unless it is unavailable; one of a kind a plugin declares once its build
-// system is detected; a build provider run once its build instance has a loaded model.
+// run always can unless it is unavailable; an application when its launcher is installed,
+// a build type once its system is detected, a build provider run once its build instance has a loaded model.
 func (p *project) runConfigurationReady(configuration core.RunConfiguration) bool {
 	if configuration.Unavailable() {
 		return false
@@ -561,7 +578,7 @@ func (p *project) runConfigurationReady(configuration core.RunConfiguration) boo
 		return true
 	}
 	if key, ok := configuration.RunTypeReference(); ok {
-		return p.hasRunTypeInstance(key)
+		return p.applicationLauncher(key) != nil || p.hasRunTypeInstance(key)
 	}
 	reference, ok := configuration.BuildReference()
 	if !ok {

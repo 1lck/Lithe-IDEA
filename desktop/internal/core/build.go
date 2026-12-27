@@ -178,6 +178,10 @@ type BuildProviderRequest struct {
 // BuildPlan is either a command plan or a provider request. A provider plan has
 // no Arguments; the plugin owns the build semantics.
 type BuildPlan struct {
+	RuntimeVersion      string                `json:"runtimeVersion,omitempty"`
+	Launcher            *ApplicationLauncher  `json:"launcher,omitempty"`
+	RunType             *RunTypeKey           `json:"runType,omitempty"`
+	Values              json.RawMessage       `json:"values,omitempty"`
 	BuildSystemID       string                `json:"buildSystemID"`
 	Root                string                `json:"root"`
 	Arguments           []string              `json:"arguments"`

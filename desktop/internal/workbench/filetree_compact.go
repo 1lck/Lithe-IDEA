@@ -37,6 +37,13 @@ func (a *App) setCompactFolders(compact bool) {
 // rowLabel is what the row of n shows: its name, or, for the last folder of a compact chain,
 // its path from the folder above the chain's head.
 func (n *treeNode) rowLabel() string {
+	if n.packageLabel != "" {
+		return n.packageLabel
+	}
+	return n.folderLabel()
+}
+
+func (n *treeNode) folderLabel() string {
 	h := n.head
 	if h == nil || h == n {
 		return n.name
@@ -90,7 +97,8 @@ func (p *project) keepsOwnRow(n *treeNode) bool {
 	if !n.dir || n.path == "" {
 		return false
 	}
-	return p.tree.isModuleRoot(n) || marksRow(p.indexing.presentation[n.path])
+	entry := p.indexing.presentation[n.path]
+	return p.tree.isModuleRoot(n) || (marksRow(entry) && !(pluginPackage(entry) && p.packagePath(n)))
 }
 
 // marksRow says whether a folder is marked itself, with a role (sources, excluded and the like)
@@ -110,7 +118,7 @@ func marksRow(entry core.ResolvedDirectoryEntry) bool {
 func ownRowsChanged(before, after map[string]core.ResolvedDirectoryEntry, paths []string) bool {
 	for _, path := range paths {
 		was, is := before[path], after[path]
-		if marksRow(was) != marksRow(is) {
+		if marksRow(was) != marksRow(is) || packageRoot(was) != packageRoot(is) || pluginPackage(was) != pluginPackage(is) {
 			return true
 		}
 	}

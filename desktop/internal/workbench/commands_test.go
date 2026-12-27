@@ -349,3 +349,27 @@ func TestActionSearchFailureFailsClosedAndLogsOncePerSnapshot(t *testing.T) {
 		t.Fatalf("oversized query failure logs = %d, want 1 (entries=%+v)", oversizedLogs, afterEntries)
 	}
 }
+
+func TestProjectStructureCommandFollowsLocalWorkspace(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	available := func() bool {
+		for _, c := range h.app.commands() {
+			if c.id == "project.structure" {
+				return c.enabled && c.runFrom != nil && c.title == h.app.text.Commands.ProjectStructure && c.shortcut != ""
+			}
+		}
+		return false
+	}
+	if available() {
+		t.Fatal("offered project SDK editing without a project")
+	}
+	h.open(t.TempDir())
+	if !available() {
+		t.Fatal("local project lacks Project Structure in Find Action")
+	}
+	h.app.project.standalone = true
+	defer func() { h.app.project.standalone = false }()
+	if available() {
+		t.Fatal("offered project SDK editing to a standalone document")
+	}
+}

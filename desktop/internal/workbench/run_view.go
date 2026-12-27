@@ -719,21 +719,28 @@ func (a *App) runStatusText(run *runEntry) string {
 // clear drops the lines the console holds, as trimming does, so a reader of the IDE API that
 // asks past them is told of the gap.
 func (a *App) runConsole(p *project, run *runEntry) {
-	if run.find.refocus {
-		if !run.find.returnFocus.IsZero() {
-			ui.Canvas().RequestFocus(run.find.returnFocus)
+	a.runConsoleView(p, run, &run.runConsoleState, "runconsole/")
+}
+
+func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, key string) {
+	if view.find.refocus {
+		if !view.find.returnFocus.IsZero() {
+			ui.Canvas().RequestFocus(view.find.returnFocus)
 		}
-		run.find.refocus = false
+		view.find.refocus = false
 	}
 	clearConsole := func() {
 		run.output.clear()
 		run.find.invalidate()
+		if services := &p.panels.services; services.logID == run.id {
+			services.log.find.invalidate()
+		}
 	}
 	ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
 		a.runPerformanceChart(p, run)
-		if run.find.open {
+		if view.find.open {
 			ui.Part("find")
-			a.outputFindBar(p, &run.find, &run.output, &run.console)
+			a.outputFindBar(p, &view.find, &run.output, &view.console)
 		}
 		if run.output.empty() {
 			ui.Row().FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).Children(func() {
@@ -742,7 +749,7 @@ func (a *App) runConsole(p *project, run *runEntry) {
 			return
 		}
 		menu := &outputMenu{
-			key:        "runconsole/" + run.id,
+			key:        key + run.id,
 			all:        run.output.all,
 			clear:      clearConsole,
 			wrap:       a.runWrap,
@@ -772,15 +779,15 @@ func (a *App) runConsole(p *project, run *runEntry) {
 				}
 			},
 		}
-		a.outputListWithScroll(p, &run.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &run.scrollToEnd, &run.find, menu).Grow(1)
+		a.outputListWithScroll(p, &view.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &view.scrollToEnd, &view.find, menu).Grow(1)
 	})
 	ui.Divider()
-	a.runConsoleActions(p, run.output.empty(), &run.find, &run.console, func() {
+	a.runConsoleActions(p, run.output.empty(), &view.find, &view.console, func() {
 		if run.output.empty() {
 			return
 		}
-		run.console.ScrollToEnd()
-		run.scrollToEnd = true
+		view.console.ScrollToEnd()
+		view.scrollToEnd = true
 	}, func() {
 		if run.output.empty() {
 			return

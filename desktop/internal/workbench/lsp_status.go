@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -39,12 +40,27 @@ const (
 	lspLogTab = "    "
 )
 
+const pluginServerReadinessChanged = "pluginServerReadinessChanged"
+
 // recordServerEvent keeps what one session state event says about the server, on the window thread.
 func (a *App) recordServerEvent(server *pluginServer, event core.BackendEvent) {
 	if server == nil || !a.isCurrentPluginServer(server.session.PluginID, server) {
 		return
 	}
+	if event.Type == pluginServerReadinessChanged {
+		var progress struct {
+			Waiting *bool `json:"waiting"`
+		}
+		phase := server.phase()
+		if json.Unmarshal(event.Result, &progress) == nil && progress.Waiting != nil &&
+			(phase == lspReady || phase == lspPreparing) && server.preparingProject != *progress.Waiting {
+			server.preparingProject = *progress.Waiting
+			a.invalidator.Invalidate()
+		}
+		return
+	}
 	if event.Type == "stateChanged" && event.State != "" {
+		server.preparingProject = false
 		server.state = event.State
 		state := event.State
 		server.sharedState.Store(&state)
@@ -121,6 +137,7 @@ type lspPhase uint8
 
 const (
 	lspStarting lspPhase = iota
+	lspPreparing
 	lspReady
 	lspFailed
 	lspStopped
@@ -134,6 +151,9 @@ func (s *pluginServer) phase() lspPhase {
 	case s.state == "stopped":
 		return lspStopped
 	case s.isReady():
+		if s.preparingProject {
+			return lspPreparing
+		}
 		return lspReady
 	}
 	return lspStarting
@@ -143,6 +163,8 @@ func (s *pluginServer) phase() lspPhase {
 func (a *App) lspPhaseText(server *pluginServer) string {
 	language := a.language()
 	switch server.phase() {
+	case lspPreparing:
+		return i18n.Shared(language, "desktop.status.lspStarting")
 	case lspReady:
 		return i18n.Shared(language, "desktop.status.lspReady")
 	case lspFailed:

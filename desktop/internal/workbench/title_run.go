@@ -19,11 +19,10 @@ const (
 	titleActionDebug
 )
 
-// titleConfiguration is the run configuration the title bar's Run and Debug start, nil when
-// they act on the current file: the user chose Current File, or the project has no
-// configuration.
+// titleConfiguration returns the saved selection, or nil for a temporary
+// plugin target, Current File, or a project with no saved configuration.
 func (p *project) titleConfiguration() *core.RunConfiguration {
-	if p == nil || p.runConfigs.currentFile {
+	if p == nil || p.runConfigs.currentFile || p.runConfigs.temporary != nil {
 		return nil
 	}
 	return p.runConfigs.configuration(p.runConfigs.selected)
@@ -32,6 +31,9 @@ func (p *project) titleConfiguration() *core.RunConfiguration {
 // titleRunLabel is what the title bar's run configuration button reads: the chosen
 // configuration, or Current File.
 func (a *App) titleRunLabel() string {
+	if p := a.project; p != nil && p.runConfigs.temporary != nil {
+		return p.runConfigs.temporary.name
+	}
 	if configuration := a.project.titleConfiguration(); configuration != nil {
 		return configuration.Name
 	}
@@ -43,6 +45,16 @@ func (a *App) titleRunLabel() string {
 func (p *project) runConfigsSettled() bool {
 	if !p.build.loaded || p.build.loading || p.runConfigs.loading {
 		return false
+	}
+	// On reopen Core can resolve a saved selection before its plugin's
+	// launcher descriptors arrive. Keep a press for that selection queued
+	// instead of interpreting it as a missing build system.
+	if p.runConfigs.typesLoading {
+		if cfg := p.titleConfiguration(); cfg != nil {
+			if _, declared := cfg.RunTypeReference(); declared {
+				return false
+			}
+		}
 	}
 	for index := range p.build.instances {
 		if p.build.instances[index].modelLoading {
@@ -93,12 +105,14 @@ func (a *App) chooseTitleConfiguration(p *project, id string) {
 		return
 	}
 	if id == "" {
+		p.runConfigs.temporary = nil
 		p.runConfigs.currentFile = true
 		return
 	}
 	if p.runConfigs.configuration(id) == nil {
 		return
 	}
+	p.runConfigs.temporary = nil
 	p.runConfigs.currentFile = false
 	p.runConfigs.selected = id
 }
@@ -119,8 +133,8 @@ func (a *App) editRunConfigurations(p *project) {
 
 // openToolWindow shows tool window id, leaving it open when it already is.
 func (a *App) openToolWindow(id string) {
-	if !a.chrome.isOpen(catalogIndex[id]) {
-		a.reduceChrome(core.ToggleChrome(id))
+	if index, found := a.chrome.index[id]; found && !a.chrome.isOpen(index) {
+		a.togglePanel(id)
 	}
 }
 
@@ -133,10 +147,19 @@ func (a *App) titleRun(p *project) {
 		return
 	}
 	a.performed("title.run", surfaceToolbar)
-	if !p.runConfigs.currentFile && (!p.runConfigsSettled() || p.titleConfiguration() != nil) {
-		a.openToolWindow(itemRun)
+	a.launchSelection(p, titleActionRun)
+}
+
+// The command palette, keymap and title controls must launch the same target.
+func (a *App) launchSelection(p *project, action titleAction) {
+	if action == titleActionDebug {
+		a.openToolWindow(itemDebug)
+	} else if !p.runConfigs.currentFile && (!p.runConfigsSettled() || p.titleConfiguration() != nil) {
+		if !a.showService(p, p.titleConfiguration()) {
+			a.openToolWindow(itemRun)
+		}
 	}
-	a.titleStart(p, titleActionRun)
+	a.titleStart(p, action)
 }
 
 // titleDebug is a press on the Debug button, in the title bar or on the stripe the user moved
@@ -147,8 +170,7 @@ func (a *App) titleDebug(p *project) {
 		return
 	}
 	a.performed("title.debug", a.chromeSurface(catalogIndex[itemTitleDebug]))
-	a.openToolWindow(itemDebug)
-	a.titleStart(p, titleActionDebug)
+	a.launchSelection(p, titleActionDebug)
 }
 
 // titleStart is a press on Run or Debug. Unless the user chose Current File, the press waits
@@ -158,6 +180,10 @@ func (a *App) titleStart(p *project, action titleAction) {
 	// A remote workspace's project runs on its host, where Run starts a built-in configuration
 	// (remote_run.go); Debug and the current file's run do not reach it yet.
 	if (action == titleActionDebug || p.runConfigs.currentFile) && a.refuseRemote(p, "title_run") {
+		return
+	}
+	if launch := p.runConfigs.temporary; launch != nil {
+		a.repeatPluginLaunch(p, launch.request(action))
 		return
 	}
 	if !p.runConfigs.currentFile {
@@ -171,7 +197,7 @@ func (a *App) titleStart(p *project, action titleAction) {
 }
 
 // settleTitleAction asks again for the press that waited, after every answer that can settle
-// the configurations: detection, a model and the configurations.
+// the configurations, including a late response with their available launchers.
 func (a *App) settleTitleAction(p *project) {
 	if p == nil || a.project != p {
 		return
@@ -224,6 +250,11 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 			// A kind a plugin declares starts like a built-in run once its build system is
 			// detected, without a model.
 			if key, declared := configuration.RunTypeReference(); declared {
+				if launcher := p.applicationLauncher(key); launcher != nil {
+					debuggable := launcher.DebugConfigurationType != ""
+					facts.Configuration = &core.TitleConfiguration{Kind: "application", Debuggable: &debuggable}
+					break
+				}
 				facts.Configuration = &core.TitleConfiguration{Kind: "process"}
 				if !p.hasRunTypeInstance(key) {
 					facts.Configuration = &core.TitleConfiguration{Kind: "instanceMissing"}
@@ -268,6 +299,12 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 	case "run":
 		a.runConfiguration(p, configuration.ID)
 	case "debug":
+		if key, ok := configuration.RunTypeReference(); ok {
+			if launcher := p.applicationLauncher(key); launcher != nil && launcher.DebugConfigurationType != "" {
+				a.debugRunConfiguration(p, configuration.ID, launcher.DebugConfigurationType)
+			}
+			return
+		}
 		// A run that names a public debug type starts suspended so the registered
 		// adapter can attach. A run that names a native adapter prepares a launch.
 		if run, ok := buildRunDeclaration(p.build.instances[index].System, reference.Run); ok && run.DebugAdapter == "" && run.DebugConfigurationType != "" {

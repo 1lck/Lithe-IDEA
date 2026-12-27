@@ -38,6 +38,7 @@ func TestToolWindowShortcutsFollowIDEADefaults(t *testing.T) {
 		{"tool.project", modifier, "1"},
 		{"tool.find", modifier, "3"},
 		{"tool.run", modifier, "4"},
+		{"tool.services", modifier, "8"},
 		{"tool.debug", modifier, "5"},
 		{"tool.problems", modifier, "6"},
 		{"tool.structure", modifier, "7"},
@@ -140,5 +141,24 @@ func TestEncodeDecodeSpaceRoundTripAndLegacy(t *testing.T) {
 	normalized := Normalize(Overrides{"settings.open": {"ctrl+alt+ "}})
 	if got := normalized["settings.open"]; !slices.Equal(got, []string{"ctrl+alt+space"}) {
 		t.Fatalf("Normalize legacy space = %v, want [ctrl+alt+space]", got)
+	}
+}
+
+func TestProjectStructureBindingIsDiscoverableAndRebindable(t *testing.T) {
+	action, ok := Find("project.structure")
+	if !ok || action.Group != GroupProject || action.Title(i18n.For(i18n.English)) != "Project Structure" {
+		t.Fatal("Project Structure missing in Keymap")
+	}
+	mod, key := gfx.ModifierAlt|gfx.ModifierControl|gfx.ModifierShift, "s"
+	if runtime.GOOS == "darwin" {
+		mod, key = gfx.ModifierMeta, ";"
+	}
+	want, ok := keymap.Parse(mod, key)
+	if !ok || !slices.Equal(action.Defaults, []keymap.Chord{want}) {
+		t.Fatalf("Project Structure default %v, want %v", action.Defaults, want)
+	}
+	overrides := Overrides{action.ID: nil}
+	if len(overrides.Effective(action)) != 0 {
+		t.Fatal("a cleared shortcut is still active")
 	}
 }

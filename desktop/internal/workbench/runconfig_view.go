@@ -28,6 +28,11 @@ func (a *App) runConfigList(p *project) {
 	// The list shares the Build window with the build tree, so its rows are keyed under a part
 	// of their own.
 	ui.Part("run-configs")
+	if b.collapsed {
+		ui.Column().FillWidth().Shrink(0).Children(func() { a.drawRunConfigHeader(p, title, nil) })
+		ui.Divider()
+		return
+	}
 	if len(s.list) == 0 {
 		ui.Column().FillWidth().Shrink(0).Children(func() {
 			a.drawRunConfigHeader(p, title, nil)
@@ -54,7 +59,7 @@ func (a *App) runConfigList(p *project) {
 	}
 	ui.Column().FillWidth().Height(b.split.Pos).Shrink(0).Clip().Children(func() {
 		a.drawRunConfigHeader(p, title, scopes)
-		a.drawRunConfigRows(p, title)
+		a.drawRunConfigRows(p, &p.runConfigs.browser, &p.runConfigs.selected, title)
 	})
 	ui.Splitter(&b.split).Mins(runConfigListMin, runConfigRestMin).Label(a.text.Panel.Resize)
 }
@@ -64,28 +69,39 @@ func (a *App) runConfigList(p *project) {
 func (a *App) drawRunConfigHeader(p *project, title string, scopes []string) {
 	s := &p.runConfigs
 	b := &s.browser
-	language, small := a.language(), a.theme.Metrics.FontSizeS
 	ui.Part("header")
 	ui.Row().Height(panelHeaderHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(8).Children(func() {
-		ui.Text(title).FontSize(small).Weight(gfx.WeightSemibold).Color(a.colors.Subtle).Shrink(0)
+		arrow := icons.ChevronDown
+		if b.collapsed {
+			arrow = icons.ChevronRight
+		}
+		ui.Part("toggle")
+		if ui.Button(title).Icon(arrow).Small().Ghost().Clicked() {
+			ui.After(func() { b.collapsed = !b.collapsed })
+		}
 		if scopes != nil {
 			ui.Part("scope")
 			ui.Select(&b.scope, scopes, func(scope string) string { return a.runScopeLabel(s, scope) }).
 				Label(title).Shrink(1).MinWidth(0).MaxWidth(240)
 		}
 		ui.Spacer()
-		label := i18n.Shared(language, "desktop.runConfig.newConfigurationEllipsis")
-		ui.Part("new")
-		if _, clicked := a.toolIconButton(label, icons.Plus, false, false); clicked {
-			ui.After(func() {
-				if a.project != p {
-					return
-				}
-				a.performed("run.configuration.dialog", surfaceButton)
-				a.openRunConfigDialog(p, "")
-			})
-		}
+		a.newRunConfigButton(p)
 	})
+}
+
+func (a *App) newRunConfigButton(p *project) {
+	language := a.language()
+	label := i18n.Shared(language, "desktop.runConfig.newConfigurationEllipsis")
+	ui.Part("new")
+	if _, clicked := a.toolIconButton(label, icons.Plus, false, false); clicked {
+		ui.After(func() {
+			if a.project != p {
+				return
+			}
+			a.performed("run.configuration.dialog", surfaceButton)
+			a.openRunConfigDialog(p, "")
+		})
+	}
 }
 
 // editRunConfiguration opens the Run/Debug Configurations dialog with configuration id selected.
@@ -115,10 +131,9 @@ func runConfigPluginUnavailable(code string) bool {
 // drawRunConfigRows declares the rows of the scope. Selecting a row keeps it selected; Enter
 // or a double click runs a configuration, when nothing runs and its build model has loaded,
 // and on a group opens or closes it.
-func (a *App) drawRunConfigRows(p *project, title string) {
+func (a *App) drawRunConfigRows(p *project, b *runConfigBrowser, target *string, title string) {
 	s := &p.runConfigs
-	b := &s.browser
-	p.collectRunConfigRows(a.language())
+	b.collectRunConfigRows(p, a.language())
 	if len(b.rows) == 0 {
 		a.gitEmpty(i18n.Shared(a.language(), "native.noConfigurationsInThisScope"))
 		return
@@ -139,15 +154,15 @@ func (a *App) drawRunConfigRows(p *project, title string) {
 			return b.groups[b.rows[i].group].title
 		}
 	}
-	selected := p.selectedRunConfigRow()
+	selected := b.selectedRunConfigRow(s, *target)
 	if !b.view.Changed() && b.view.Selected() != selected {
 		b.view.Select(selected)
 	}
-	ui.List(&b.view, len(b.rows), func(row ui.ListRow) { a.drawRunConfigRow(p, row, row.Index == selected) }).Scrollbars().Label(title).Grow(1).FillWidth()
+	ui.List(&b.view, len(b.rows), func(row ui.ListRow) { a.drawRunConfigRow(p, b, target, row, row.Index == selected) }).Scrollbars().Label(title).Grow(1).FillWidth()
 	if b.view.Changed() {
 		if i := b.view.Selected(); i >= 0 && i < len(b.rows) {
 			if row := b.rows[i]; row.configuration >= 0 {
-				s.selected, b.group = s.list[row.configuration].ID, ""
+				*target, b.group = s.list[row.configuration].ID, ""
 			} else {
 				b.group = b.groups[row.group].key
 			}
@@ -161,7 +176,7 @@ func (a *App) drawRunConfigRows(p *project, title string) {
 				if a.project != p {
 					return
 				}
-				s.toggleRunConfigGroup(key)
+				b.toggleRunConfigGroup(p.runConfigs.treeGroup(p.runConfigs.configuration(*target)), key)
 			})
 		} else if configuration := s.list[row.configuration]; p.runConfigurationReady(configuration) {
 			id := configuration.ID
@@ -183,9 +198,8 @@ func (a *App) drawRunConfigRows(p *project, title string) {
 // drawRunConfigRow declares one row: a group's arrow, title and count, or a configuration's
 // kind, name and pin with the button that runs it or stops its run, and the context menu of
 // its actions.
-func (a *App) drawRunConfigRow(p *project, row ui.ListRow, selected bool) {
+func (a *App) drawRunConfigRow(p *project, b *runConfigBrowser, target *string, row ui.ListRow, selected bool) {
 	s := &p.runConfigs
-	b := &s.browser
 	r, small := b.rows[row.Index], a.theme.Metrics.FontSizeS
 	box := row.Element.Height(buildRowHeight).Items(ui.Center).Gap(6).PadX(6).Radius(a.theme.Metrics.RadiusItem())
 	if selected {
@@ -196,7 +210,7 @@ func (a *App) drawRunConfigRow(p *project, row ui.ListRow, selected bool) {
 	if r.configuration < 0 {
 		group := b.groups[r.group]
 		box.Children(func() {
-			a.drawRunConfigGroupArrow(p, s, group)
+			a.drawRunConfigGroupArrow(p, b, target, group)
 			ui.Text(group.title).FontSize(small).Weight(gfx.WeightSemibold).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 			ui.Text(strconv.Itoa(len(group.configurations))).FontSize(small).Color(a.colors.Subtle).Shrink(0)
 		})
@@ -212,16 +226,13 @@ func (a *App) drawRunConfigRow(p *project, row ui.ListRow, selected bool) {
 	box.Children(func() {
 		ui.Part("arrow")
 		ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
-		icon, name := runExecutionIcon(configuration.Execution), a.colors.Text
-		if kind, ok := runConfigKindOf(configuration); ok {
-			icon = s.kindIcon(kind, &a.pluginIcons, a.colors.Dark)
-		}
+		icon, name := a.configurationIcon(p, &configuration), a.colors.Text
 		if unavailable {
 			icon, name = icons.CircleAlert, a.colors.Subtle
 		}
 		ui.Icon(icon).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
 		ui.Text(configuration.Name).Color(name).Ellipsis().Shrink(1).MinWidth(0)
-		if b.pins[configuration.ID] {
+		if s.browser.pins[configuration.ID] {
 			ui.Icon(icons.Pin).Size(12, 12).Shrink(0).Color(a.colors.Subtle)
 		}
 		ui.Spacer()
@@ -269,8 +280,8 @@ func runStopLabel(language i18n.Language, op *buildOperation) string {
 }
 
 // drawRunConfigGroupArrow declares the arrow that opens or closes a group of the list.
-func (a *App) drawRunConfigGroupArrow(p *project, s *runConfigState, group runConfigGroup) {
-	open := !s.browser.closed[group.key]
+func (a *App) drawRunConfigGroupArrow(p *project, b *runConfigBrowser, target *string, group runConfigGroup) {
+	open := !b.closed[group.key]
 	name, chevron := i18n.Shared(a.language(), "native.collapseSection"), icons.ChevronDown
 	if !open {
 		name, chevron = i18n.Shared(a.language(), "native.expandSection"), icons.ChevronRight
@@ -290,7 +301,7 @@ func (a *App) drawRunConfigGroupArrow(p *project, s *runConfigState, group runCo
 			if a.project != p {
 				return
 			}
-			s.toggleRunConfigGroup(key)
+			b.toggleRunConfigGroup(p.runConfigs.treeGroup(p.runConfigs.configuration(*target)), key)
 		})
 	}
 }
@@ -324,6 +335,13 @@ func (a *App) runConfigMenu(row ui.Box, p *project, configuration core.RunConfig
 				a.performed("run.configuration.run", surfaceContextMenu)
 				a.runConfiguration(p, id)
 			})
+		}
+		if p.debuggableRun(&configuration) {
+			attached := running != nil && running.debugSession != nil
+			disabled := !attached && (!p.runConfigurationReady(configuration) || p.debug.preparing)
+			if menu.Item(a.text.Title.Debug).Disabled(disabled).Clicked() {
+				ui.After(func() { a.debugService(p, id, running) })
+			}
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(language, "native.editConfiguration")).Disabled(!runConfigEditable(configuration)).Clicked() {
@@ -383,59 +401,76 @@ func (a *App) drawRunConfigEditorPane(p *project, e *runConfigEditor, ready bool
 	}
 	ui.Part("run-config-editor")
 	ui.Column().FillWidth().Gap(10).Children(func() {
-		ui.Part("arguments")
-		ui.TextField(&e.arguments, i18n.Shared(language, "desktop.runConfig.arguments"), i18n.Shared(language, "desktop.runConfig.argumentsPlaceholder")).
-			FillWidth().Disabled(!ready)
-		ui.Part("directory")
-		ui.TextField(&e.directory, i18n.Shared(language, "desktop.runConfig.workingDirectory"), i18n.Shared(language, "desktop.runConfig.workingDirectoryPlaceholder")).
-			FillWidth().Disabled(!ready)
-		ui.Part("environment")
-		ui.TextArea(&e.environment, i18n.Shared(language, "desktop.runConfig.environment"), i18n.Shared(language, "desktop.runConfig.environmentPlaceholder")).
-			FillWidth().Height(96).Disabled(!ready)
-		if e.provider {
-			ui.Part("runtime-arguments")
-			ui.TextArea(&e.runtimeArguments, i18n.Shared(language, "desktop.runConfig.runtimeArguments"), i18n.Shared(language, "desktop.runConfig.runtimeArgumentsPlaceholder")).
-				FillWidth().Height(72).Disabled(!ready)
-			ui.Part("entrypoint")
-			ui.TextField(&e.entrypoint, i18n.Shared(language, "desktop.runConfig.entrypoint"), i18n.Shared(language, "desktop.runConfig.entrypointPlaceholder")).
-				FillWidth().Disabled(!ready)
-			if len(e.installs) > 0 {
-				labels := []string{i18n.Shared(language, "desktop.runConfig.toolPickNone")}
-				for _, install := range e.installs {
-					labels = append(labels, install.toolName+": "+install.path+" "+install.version)
-				}
-				toolPickLabel := i18n.Shared(language, "desktop.runConfig.toolPick")
-				if !ready {
-					// Separate identity bound to a local copy closes an open popup immediately when busy.
-					shown := e.pick
-					ui.Part("tool-pick-disabled")
-					ui.Select(&shown, indexRange(len(labels)), func(index int) string { return labels[index] }).
-						Label(toolPickLabel).FillWidth().Disabled(true)
-				} else {
-					ui.Part("tool-pick")
-					ui.Select(&e.pick, indexRange(len(labels)), func(index int) string { return labels[index] }).
-						Label(toolPickLabel).FillWidth()
-					if e.pick > 0 && e.pick <= len(e.installs) {
-						e.pickRunConfigInstall(e.installs[e.pick-1])
-					}
-					e.pick = 0
-				}
+		info := e.presentation
+		separateOptions := info != nil && info.OptionsTab != "" && len(e.optionFields) > 0
+		if separateOptions {
+			first := info.ConfigurationTab
+			if first == "" {
+				first = i18n.Shared(language, "desktop.launch.configuration")
 			}
-			for index := range e.tools {
-				tool := &e.tools[index]
-				label := i18n.SharedFormat(language, "desktop.runConfig.toolPath", map[string]string{"arg1": tool.id, "arg2": tool.kind})
-				ui.Part("tool-" + strconv.Itoa(index))
-				ui.TextField(&tool.path, label, i18n.Shared(language, "desktop.runConfig.toolPathPlaceholder")).
-					FillWidth().Disabled(!ready)
+			ui.Part("launch-pages")
+			a.toolTabsWith(e.page, []string{first, info.OptionsTab}, func(page int) { e.page = page })
+			ui.Divider()
+		}
+		// Both tabs share the same draft. A hidden control keeps its value
+		// and is still saved through the provider's ordinary options.
+		drawOptions := func(primary bool) {
+			if !e.provider {
+				return
 			}
 			for index := range e.optionFields {
+				option := &e.optionFields[index]
+				if (separateOptions && slices.Contains(info.ConfigurationOptions, option.id)) != primary {
+					continue
+				}
 				ui.Part("option-" + strconv.Itoa(index))
-				a.drawRunOptionField(p, language, &e.optionFields[index], ready, canEdit)
+				a.drawRunOptionField(p, language, option, ready, canEdit)
 			}
+		}
+		if !separateOptions || e.page == 0 {
+			if separateOptions {
+				drawOptions(true)
+			}
+			e.drawLaunchFields(language, ready)
+			if e.provider {
+				if len(e.installs) > 0 {
+					labels := []string{i18n.Shared(language, "desktop.runConfig.toolPickNone")}
+					for _, install := range e.installs {
+						labels = append(labels, install.toolName+": "+install.path+" "+install.version)
+					}
+					toolPickLabel := i18n.Shared(language, "desktop.runConfig.toolPick")
+					if !ready {
+						// Separate identity bound to a local copy closes an open popup immediately when busy.
+						shown := e.pick
+						ui.Part("tool-pick-disabled")
+						ui.Select(&shown, indexRange(len(labels)), func(index int) string { return labels[index] }).
+							Label(toolPickLabel).FillWidth().Disabled(true)
+					} else {
+						ui.Part("tool-pick")
+						ui.Select(&e.pick, indexRange(len(labels)), func(index int) string { return labels[index] }).
+							Label(toolPickLabel).FillWidth()
+						if e.pick > 0 && e.pick <= len(e.installs) {
+							e.pickRunConfigInstall(e.installs[e.pick-1])
+						}
+						e.pick = 0
+					}
+				}
+				for index := range e.tools {
+					tool := &e.tools[index]
+					label := i18n.SharedFormat(language, "desktop.runConfig.toolPath", map[string]string{"arg1": tool.id, "arg2": tool.kind})
+					ui.Part("tool-" + strconv.Itoa(index))
+					ui.TextField(&tool.path, label, i18n.Shared(language, "desktop.runConfig.toolPathPlaceholder")).
+						FillWidth().Disabled(!ready)
+				}
+			}
+		}
+		if !separateOptions || e.page == 1 {
+			drawOptions(false)
 		}
 		labels := map[string]string{"local": i18n.Shared(language, "desktop.runConfig.scopeLocal"), "project": i18n.Shared(language, "desktop.runConfig.scopeProject")}
 		scopeLabel := i18n.Shared(language, "desktop.runConfig.scope")
-		if !ready {
+		draft := p.runConfigs.dialog.drafts[selected]
+		if !ready || draft != nil && draft.copyOf != "" {
 			// Separate identity bound to a local copy closes an open popup immediately when busy.
 			shown := e.scope
 			ui.Part("scope-disabled")

@@ -315,10 +315,11 @@ type RunOptionsEdit struct {
 // the tool choices by qualified tool ID. A tool choice is {home} or {executable}; a nil
 // entry clears an inherited choice.
 type ProviderRunOptionsSnapshot struct {
-	RuntimeArguments []string                     `json:"runtimeArguments"`
-	Entrypoint       string                       `json:"entrypoint"`
-	Options          map[string]json.RawMessage   `json:"options"`
-	Tools            map[string]map[string]string `json:"tools"`
+	RuntimeArguments    []string                     `json:"runtimeArguments,omitempty"`
+	RuntimeArgumentText *string                      `json:"runtimeArgumentText,omitempty"`
+	Entrypoint          string                       `json:"entrypoint"`
+	Options             map[string]json.RawMessage   `json:"options"`
+	Tools               map[string]map[string]string `json:"tools"`
 }
 
 // UpdateRunConfigurationOptions returns the file changes that apply the edit.
@@ -329,6 +330,18 @@ func (c *Client) UpdateRunConfigurationOptions(ctx context.Context, edit RunOpti
 	}
 	err := c.Execute(ctx, "runConfig.updateOptions", edit, &result)
 	return result.Changes, err
+}
+
+// SaveProviderCopy stages a local configuration and its edited settings
+// together. A runtime without localCopy support must reject the request.
+func (c *Client) SaveProviderCopy(ctx context.Context, edit RunOptionsEdit, name string) (string, []RunConfigChange, error) {
+	edit.Scope = "localCopy"
+	var saved RunConfigurationSaved
+	err := c.Execute(ctx, "runConfig.updateOptions", struct {
+		RunOptionsEdit
+		Name string `json:"copyName"`
+	}{edit, name}, &saved)
+	return saved.ID, saved.Changes, err
 }
 
 // RunArgumentText formats each argument vector as the editor text that

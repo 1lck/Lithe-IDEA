@@ -709,7 +709,7 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 			probeTargets = append(probeTargets, executable)
 		}
 	}
-	prepared.probes = workspace.probeAll(ctx, definition, probeTargets, projectCodeAllowed)
+	prepared.probes = workspace.probeAll(ctx, definition, probeTargets, projectCodeAllowed, prepared.managedHomes...)
 	if ctx.Err() != nil {
 		return prepared, nil, "", ctx.Err()
 	}
@@ -780,7 +780,7 @@ func resolveTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 	if len(missing) == 0 {
 		return resolution, nil
 	}
-	extra := workspace.probeAll(ctx, prepared.definition, missing, projectCodeAllowed)
+	extra := workspace.probeAll(ctx, prepared.definition, missing, projectCodeAllowed, prepared.managedHomes...)
 	if ctx.Err() != nil {
 		return resolution, ctx.Err()
 	}

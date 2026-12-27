@@ -10,11 +10,9 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/gitmetadata"
 )
 
-// gearMenuWidth is the minimum width of the settings button's menu, which holds five short items
-// and their shortcuts; gearMenuMaxWidth lets longer plugin-contributed menu titles read without
-// clipping when plugins add entries.
+// Keep room for the project shortcuts. Longer plugin titles can widen the menu.
 const (
-	gearMenuWidth    = 224
+	gearMenuWidth    = 264
 	gearMenuMaxWidth = 320
 )
 
@@ -101,6 +99,8 @@ type titleState struct {
 	gearOpen bool
 	// runConfigOpen says the run configuration menu is open (title_run.go).
 	runConfigOpen bool
+	stopMenu      bool
+	launchHints   titleLaunchHints
 	// menuOpen says the compact menu of the title bar is open (compact_menu.go).
 	menuOpen bool
 	// branches is the branch of each recent project the project menu has read, by path. The

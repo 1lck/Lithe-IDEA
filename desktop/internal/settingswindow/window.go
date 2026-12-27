@@ -36,21 +36,9 @@ const (
 
 	// rowHeight is the height of a row of the sidebar.
 	rowHeight = 24
-	// chevronSlot is the room a group's chevron takes in front of a row, which is the column
-	// Viva's Tree gives its own chevrons; the rows that are not groups keep it empty so every
-	// tile lines up.
+	// Keep leaf labels aligned with branches at the same depth.
 	chevronSlot = 24
-	// tileSize is the rounded square in front of a top-level row, tileGlyph the white glyph
-	// in it, and tileGap the space between the tile and the title.
-	tileSize   = 20
-	tileRadius = 4
-	tileGlyph  = 12
-	tileGap    = 8
-	// childIndent is where the title of a row inside a group starts, under the title of the
-	// group. levelIndent is the Tree's step of a level, which a row's content pads up to where
-	// its title starts.
-	childIndent = chevronSlot + tileSize + tileGap
-	levelIndent = childIndent / 2
+	levelIndent = 16
 	// sectionHeight is the height of a section's title in the search, the prototype's .hd.
 	sectionHeight = 26
 	// crumbHeight is the height of the breadcrumb, the prototype's .crumb.
@@ -90,6 +78,7 @@ const (
 // window is one open settings window and the model of its Page. Everything in it runs on
 // its window thread, but for the fields that say so.
 type window struct {
+	structure                *projectStructure
 	appearance               *appearance.Snapshot
 	themeEditor              themeEditor
 	preferenceCache          core.WorkbenchPreferenceCache
@@ -181,7 +170,8 @@ type window struct {
 	apply buildApply
 	// kinds is the list of each kind of plugin pages under Build, by the kind's place in
 	// buildKinds: its filter, its rows and the page it last showed.
-	kinds [len(buildKinds)]kindState
+	kinds         [len(buildKinds)]kindState
+	expandedKinds [len(buildKinds)]bool
 	// languages is the directory of the Languages & Frameworks page (languages_view.go).
 	languages      ui.ListState
 	pluginSettings *pluginSettingsForm
@@ -284,9 +274,10 @@ type window struct {
 
 // rowsKey is everything Core's projection of the sidebar is computed from.
 type rowsKey struct {
-	text  *i18n.Messages
-	query string
-	open  [pageCount]bool
+	expandedKinds [len(buildKinds)]bool
+	text          *i18n.Messages
+	query         string
+	open          [pageCount]bool
 }
 
 // sidebarKey is everything the sidebar's rows are computed from: Core's projection, and while
@@ -390,6 +381,10 @@ func (w *window) config() app.Config {
 		// A transparent border color hides Viva's inner stroke and keeps the native window frame.
 		config.WindowBorderColor = func() app.Color { return app.Color{} }
 	}
+	if w.structure != nil {
+		config.Title = w.ctrl.text().Commands.ProjectStructure
+		config.OnActivate = nil
+	}
 	w.applyState(&config)
 	paint := config.Paint
 	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
@@ -491,6 +486,12 @@ func (w *window) takeQuery() (string, bool) {
 // wake runs on the window thread right before each repaint an Invalidate requested. It
 // takes a page request and what the plugin registry and the settings sources changed.
 func (w *window) wake() {
+	if w.structure != nil {
+		if w.pluginRegistryChanged.Swap(false) || w.settingsChanged.Swap(false) {
+			w.structure.refresh()
+		}
+		return
+	}
 	w.takeEditorPreferences()
 	w.takePublishedValues()
 	if q, ok := w.takeQuery(); ok {
@@ -575,7 +576,7 @@ func (w *window) closed() {
 	w.closeRegion()
 	w.closeTerminalSettings()
 	w.dismissPluginInstall()
-	if w.ctrl.opts.PluginInstallsClosed != nil {
+	if w.structure == nil && w.ctrl.opts.PluginInstallsClosed != nil {
 		w.ctrl.opts.PluginInstallsClosed()
 	}
 	w.sess.finished.Store(true)
@@ -587,12 +588,15 @@ func (w *window) closed() {
 	if c.current == w {
 		c.current = nil
 	}
+	if c.structure == w {
+		c.structure = nil
+	}
 	state, changed := w.changedState()
 	c.mu.Unlock()
 	if stop != nil {
 		stop()
 	}
-	if changed && c.opts.WindowLeft != nil {
+	if w.structure == nil && changed && c.opts.WindowLeft != nil {
 		c.opts.WindowLeft(state)
 	}
 }
@@ -647,6 +651,9 @@ func (w *window) prepare(size gfx.Size) {
 		w.theme, w.themed, w.themedDark = windowTheme(w.dark, w.pal), true, w.dark
 	}
 	w.background = w.pal.window
+	if w.structure != nil {
+		return
+	}
 	w.query = foldQuery(w.searchField.Text())
 	w.refreshRows()
 	w.refreshLabels()
@@ -654,6 +661,11 @@ func (w *window) prepare(size gfx.Size) {
 
 // collect takes the result of each background request on the window thread.
 func (w *window) collect() {
+	if w.structure != nil {
+		w.advanceApply(w.toolchains.take(), steppingResult{})
+		w.collectStructure()
+		return
+	}
 	w.marketIcons.take()
 	toolchainFailed := w.toolchains.take()
 	saved, err, done := w.stepping.take()
@@ -791,7 +803,7 @@ func (w *window) declareWork() {
 // refreshRows rebuilds the sidebar's rows when the language, the search or the expanded
 // groups have changed since they were built.
 func (w *window) refreshRows() {
-	key := rowsKey{text: w.text, query: w.query, open: w.sess.open}
+	key := rowsKey{expandedKinds: w.expandedKinds, text: w.text, query: w.query, open: w.sess.open}
 	projected := w.ctrl.opts.SettingsNavigation != nil
 	if projected {
 		w.dynamic.request(key)

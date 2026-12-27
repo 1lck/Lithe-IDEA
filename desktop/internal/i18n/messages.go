@@ -128,6 +128,7 @@ type ToolMessages struct {
 	Problems      string
 	References    string
 	Run           string
+	Services      string
 	Build         string
 	Agents        string
 	Tests         string

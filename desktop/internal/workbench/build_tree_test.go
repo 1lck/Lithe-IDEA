@@ -158,7 +158,7 @@ func laidOutBuildRows(t *testing.T, h *harness, p *project) []buildRow {
 		rows, out := h.app.buildTreeRows(p)
 		for index := range p.build.instances {
 			trees := &p.build.instances[index].trees
-			out = out || trees.wholeOut || trees.filteredOut
+			out = out || trees.wholeOut || trees.filtered.pending
 		}
 		if !out {
 			return slices.Clone(rows)
@@ -227,7 +227,7 @@ func twoEngines() []buildInstance {
 
 // openBuildTree opens a workspace whose detected build systems are instances, each declared by
 // a manifest of its own unless it has one.
-func openBuildTree(t *testing.T, kernel Kernel, instances []buildInstance) (*harness, *project) {
+func openBuildTree(t testing.TB, kernel Kernel, instances []buildInstance) (*harness, *project) {
 	t.Helper()
 	for index := range instances {
 		if instances[index].Manifest == nil {

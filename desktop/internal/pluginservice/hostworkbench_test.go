@@ -417,6 +417,14 @@ func TestContentProviderRegistrationRules(t *testing.T) {
 	if _, refusal = respond(t, service, "a", "documents/registerContentProvider", `{`+contextJSONOf(workspace)+`,"scheme":"jdt","function":"documents.read"}`); refusal == nil || refusal.Code != CodePreconditionFailed {
 		t.Fatalf("second registration = %+v", refusal)
 	}
+	// A Project root cannot activate another plugin's scheme, even if a
+	// regular navigation could open the URI.
+	if err := service.OpenProjectContent(t.Context(), workspace.Path, "b", "jdt://x/y"); err != ErrNoContentProvider {
+		t.Fatalf("foreign Project leaf got %v", err)
+	}
+	if err := service.OpenProjectContent(t.Context(), workspace.Path, "", "jdt://x/y"); err != ErrNoContentProvider {
+		t.Fatalf("missing owner got %v", err)
+	}
 	// Another plugin cannot dispose it; the owner can.
 	respond(t, service, "b", "subscriptions/dispose", `{"subscriptionID":"`+registered.SubscriptionID+`"}`)
 	if !service.HasContentProvider(workspace.Path, "jdt://x") {

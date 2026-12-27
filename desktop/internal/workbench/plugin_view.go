@@ -120,6 +120,12 @@ func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, editor
 	v := &pluginViewState{window: current, language: language, images: pluginview.NewImages(current.Package, wake, imageFailed)}
 	v.session = pluginview.NewSession(pluginview.Options{
 		Call: func(ctx context.Context, event, view json.RawMessage, closing bool) (json.RawMessage, bool, error) {
+			if !closing && current.Placement == "project" && current.LanguageID != "" && len(view) == 0 {
+				if err := a.prepareProjectView(ctx, p, &current); err != nil {
+					a.viewCallFailed(ctx, pluginViewOperation, err)
+					return nil, false, err
+				}
+			}
 			drawn, changed, err := plugins.CallView(ctx, pluginservice.ToolWindowViewCall(current, root, event, view, closing))
 			a.viewCallFailed(ctx, pluginViewOperation, err)
 			return drawn, changed, err

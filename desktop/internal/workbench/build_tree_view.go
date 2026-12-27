@@ -21,42 +21,44 @@ import (
 // running build operation, detect the build systems again, open and close every group, and open
 // the Build options of the project. The run waits for a task or a runnable target to be chosen;
 // folding waits for the filter to be cleared, because a filter shows every match open.
-func (a *App) buildToolActions(p *project) {
+func (a *App) buildToolActions(p *project, tool *buildToolWindow) {
 	b, t, language := &p.build, a.text.Build, a.language()
 	ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
-		label, _, ok := a.buildChosenAction(p)
-		if !ok {
-			label = t.ChooseTask
-		}
-		ui.Part("run")
-		if _, hit := a.toolIconButton(label, icons.Play, false, !ok || b.taskID != "" && b.operation != nil); hit {
-			ui.After(func() {
-				if a.project != p {
-					return
-				}
-				_, liveRun, liveOK := a.buildChosenAction(p)
-				if !liveOK || liveRun == nil || p.build.taskID != "" && p.build.operation != nil {
-					return
-				}
-				a.performed("build.runChosen", surfaceButton)
-				liveRun()
-				a.showBuildConsole(p)
-			})
-		}
-		ui.Part("stop")
-		if _, hit := a.toolIconButton(runStopLabel(language, b.latest()), icons.Square, false, !b.active()); hit {
-			ui.After(func() {
-				if a.project != p || !p.build.active() {
-					return
-				}
-				a.performed("build.stop", surfaceButton)
-				a.stopBuildOperation(p)
-			})
+		if tool == nil {
+			label, _, ok := a.buildChosenAction(p)
+			if !ok {
+				label = t.ChooseTask
+			}
+			ui.Part("run")
+			if _, hit := a.toolIconButton(label, icons.Play, false, !ok || b.taskID != "" && b.operation != nil); hit {
+				ui.After(func() {
+					if a.project != p {
+						return
+					}
+					_, liveRun, liveOK := a.buildChosenAction(p)
+					if !liveOK || liveRun == nil || p.build.taskID != "" && p.build.operation != nil {
+						return
+					}
+					a.performed("build.runChosen", surfaceButton)
+					liveRun()
+					a.showBuildConsole(p)
+				})
+			}
+			ui.Part("stop")
+			if _, hit := a.toolIconButton(runStopLabel(language, b.latest()), icons.Square, false, !b.active()); hit {
+				ui.After(func() {
+					if a.project != p || !p.build.active() {
+						return
+					}
+					a.performed("build.stop", surfaceButton)
+					a.stopBuildOperation(p)
+				})
+			}
 		}
 		pending := false
 		for i := range b.instances {
 			instance := &b.instances[i]
-			if instance.pendingOptions != nil {
+			if tool.matches(instance) && instance.pendingOptions != nil {
 				pending = true
 				break
 			}
@@ -83,36 +85,59 @@ func (a *App) buildToolActions(p *project) {
 				})
 			}
 		}
-		foldable := len(b.instances) != 0 && p.buildFilterQuery() == ""
+		foldable := len(b.instances) != 0 && tool.query(p) == ""
 		ui.Part("expand")
 		if _, hit := a.toolIconButton(i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !foldable); hit {
 			ui.After(func() {
-				if a.project != p || len(p.build.instances) == 0 || p.buildFilterQuery() != "" {
+				if a.project != p || len(p.build.instances) == 0 || tool.query(p) != "" {
 					return
 				}
 				a.performed("build.expandAll", surfaceButton)
-				p.setAllBuildGroups(true)
+				if tool == nil {
+					p.setAllBuildGroups(true)
+				} else {
+					p.foldBuildTools(tool, true)
+				}
 			})
 		}
 		ui.Part("collapse")
 		if _, hit := a.toolIconButton(i18n.Shared(language, "outline.collapseAll"), icons.ChevronsDownUp, false, !foldable); hit {
 			ui.After(func() {
-				if a.project != p || len(p.build.instances) == 0 || p.buildFilterQuery() != "" {
+				if a.project != p || len(p.build.instances) == 0 || tool.query(p) != "" {
 					return
 				}
 				a.performed("build.collapseAll", surfaceButton)
-				p.setAllBuildGroups(false)
+				if tool == nil {
+					p.setAllBuildGroups(false)
+				} else {
+					p.foldBuildTools(tool, false)
+				}
 			})
 		}
-		a.buildToolbarToggles(p)
+		optionsTitle := i18n.Shared(language, "desktop.build.ignoredPaths")
+		if at := tool.instanceIndex(p); at >= 0 {
+			instance := &b.instances[at]
+			a.buildToolbarToggles(p, instance)
+			if tool != nil {
+				optionsTitle = i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": buildSystemName(instance)})
+			}
+		}
 		ui.Part("options")
-		if _, hit := a.toolIconButton(i18n.Shared(language, "desktop.build.ignoredPaths"), icons.Settings, false, false); hit {
+		if _, hit := a.toolIconButton(optionsTitle, icons.Settings, false, false); hit {
 			ui.After(func() {
 				if a.project != p {
 					return
 				}
 				a.performed("build.options.open", surfaceButton)
-				a.openBuildOptions(p, nil)
+				var instance *buildInstance
+				if tool != nil {
+					at := tool.instanceIndex(p)
+					if at < 0 {
+						return
+					}
+					instance = &p.build.instances[at]
+				}
+				a.openBuildOptions(p, instance)
 			})
 		}
 	})
@@ -134,7 +159,7 @@ func (a *App) buildToolView(p *project) {
 		// second of the splitter under the run configurations, so the splitter's limits count
 		// the whole tree and not the field alone.
 		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			a.buildSystemsPane(p)
+			a.buildSystemsPane(p, nil)
 		})
 	})
 	if b.loaded && b.failed == "" && len(b.instances) > 0 {
@@ -144,7 +169,7 @@ func (a *App) buildToolView(p *project) {
 
 // buildSystemsPane declares the build systems' part of the Build window: the filter field and
 // the tree, or why there is none.
-func (a *App) buildSystemsPane(p *project) {
+func (a *App) buildSystemsPane(p *project, tool *buildToolWindow) {
 	b, t, language := &p.build, a.text.Build, a.language()
 	switch {
 	case b.loading || !b.loaded:
@@ -194,10 +219,18 @@ func (a *App) buildSystemsPane(p *project) {
 		})
 		return
 	}
-	a.buildFilter(p)
+	a.buildFilter(p, tool.filterText(p))
 	// The rows are listed after the filter field took this frame's typing, so the tree
 	// already shows what was typed.
-	rows, pending := a.buildTreeRows(p)
+	var rows []buildRow
+	var pending bool
+	list := &p.panels.choices
+	if tool == nil {
+		rows, pending = a.buildTreeRows(p)
+	} else {
+		list = &tool.list
+		rows, pending = a.buildWindowRows(p, tool)
+	}
 	if len(rows) == 0 {
 		// A filter whose trees are still being laid out shows nothing rather than no match.
 		if !pending {
@@ -205,7 +238,6 @@ func (a *App) buildSystemsPane(p *project) {
 		}
 		return
 	}
-	list := &p.panels.choices
 	// Groups and folders open and close by a click, so none of them is a pinned header.
 	list.Header = nil
 	list.Label = func(i int) string {
@@ -221,12 +253,12 @@ func (a *App) buildSystemsPane(p *project) {
 
 // buildFilter declares the field that narrows the tree to the build systems, projects,
 // targets, tasks and tests whose name or detail holds what is typed.
-func (a *App) buildFilter(p *project) {
+func (a *App) buildFilter(p *project, filter *string) {
 	language := a.language()
 	label := i18n.Shared(language, "desktop.build.filter")
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadSides(6, 8, 4, 8).Children(func() {
-		field := ui.TextField(&p.panels.buildFilter, label, label).Icon(icons.Search).Grow(1).MinWidth(0)
-		if p.panels.buildFilter != "" {
+		field := ui.TextField(filter, label, label).Icon(icons.Search).Grow(1).MinWidth(0)
+		if *filter != "" {
 			field = field.Action(icons.X, i18n.Shared(language, "native.clearSearch"))
 			if field.ActionClicked() {
 				ui.After(func() {
@@ -234,7 +266,7 @@ func (a *App) buildFilter(p *project) {
 						return
 					}
 					a.performed("build.filter.clear", surfaceButton)
-					p.panels.buildFilter = ""
+					*filter = ""
 				})
 			}
 		}

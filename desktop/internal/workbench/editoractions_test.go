@@ -227,6 +227,12 @@ func TestEditorGutterClickOpensActionMenuAndShowsStartingFeedback(t *testing.T) 
 	sawToast := false
 	for _, entry := range h.app.notifications.list {
 		if entry.text == wantToast {
+			toaster := &h.app.overlay.toaster
+			before := toaster.Len()
+			toaster.Close(entry.toast)
+			if toaster.Len() != before {
+				t.Fatal("launch toast still covered the editor after the action completed")
+			}
 			sawToast = true
 			break
 		}

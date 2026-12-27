@@ -24,7 +24,7 @@ func TestVisualEditorEssentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
-		for _, scene := range []string{"find-replace", "recovery-conflict", "recent-edits", "recent-edits-hovered-selection", "scratch-editor", "scratch-list"} {
+		for _, scene := range []string{"find-replace", "recovery-conflict", "recent-edits", "recent-edits-hovered-selection", "scratch-editor", "scratch-list", "scratch-tree"} {
 			t.Run(scene+"-"+look.theme, func(t *testing.T) {
 				prefs := store.At(t.TempDir())
 				if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
@@ -108,12 +108,20 @@ func TestVisualEditorEssentials(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-				case "scratch-editor", "scratch-list":
+				case "scratch-editor", "scratch-list", "scratch-tree":
 					h.app.newScratch(p)
 					scratch := p.selectedDocument(p.docs.group)
 					h.app.insertForTest(scratch, "# Working notes\n\nWrite before choosing a destination.\n\n- Search and replace\n- Durable recovery\n- Independent keymap schemes\n\n中文与 emoji 😀 are preserved.\n")
 					h.app.flushCheckpoint(p, scratch, false)
 					h.settleChain()
+					if scene == "scratch-tree" {
+						h.chromeAction(core.SetChromeOpen(itemProject, true))
+						h.await("scratch tree", func() bool { return h.shows(h.shared("desktop.project.scratchesAndConsoles")) })
+						h.clickNamed(h.shared("desktop.project.scratchesAndConsoles"))
+						h.clickNamed(h.shared("desktop.project.scratches"))
+						h.await("draft in the project tree", func() bool { return h.shows(h.shared("desktop.project.manageScratches")) })
+						h.clickNamed(h.shared("desktop.project.consoles"))
+					}
 					if scene == "scratch-list" {
 						h.app.closeDocument(p, scratch.id)
 						h.settleChain()

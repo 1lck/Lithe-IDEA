@@ -32,16 +32,45 @@ func (a *App) titleRunConfigMenu(anchor ui.Box) {
 	ui.Menu(anchor, &open, func(menu *ui.MenuItems) {
 		menu.WidthRange(runConfigMenuMin, runConfigMenuMax)
 		chosen := p.titleConfiguration()
-		if menu.Item(a.text.Title.CurrentFile).Icon(icons.FileCode).Chosen(chosen == nil).Clicked() {
+		if menu.Item(a.text.Title.CurrentFile).Icon(icons.FileCode).Chosen(chosen == nil && p.runConfigs.temporary == nil).Clicked() {
 			ui.After(func() { a.chooseTitleConfiguration(p, "") })
 		}
-		menu.Separator()
-		menu.Label(i18n.Shared(lang, "native.runConfigurations"))
+		if doc := a.selectedEditorDocument(); doc != nil && p.remote == nil && !p.standalone {
+			for _, action := range []titleAction{titleActionRun, titleActionDebug} {
+				label, icon := i18n.SharedFormat(lang, "desktop.contextMenu.runFile", map[string]string{"name": doc.name}), icons.Play
+				if action == titleActionDebug {
+					label, icon = i18n.SharedFormat(lang, "desktop.contextMenu.debugFile", map[string]string{"name": doc.name}), icons.Bug
+				}
+				if menu.Item(label).Icon(icon).Clicked() {
+					ui.After(func() {
+						if a.project == p && a.selectedEditorDocument() == doc {
+							if action == titleActionDebug {
+								a.openToolWindow(itemDebug)
+							}
+							a.performCurrentFileAction(p, action)
+						}
+					})
+				}
+			}
+		}
 		s := &p.runConfigs
+		if len(s.recent) > 0 {
+			menu.Separator()
+			menu.Label(i18n.Shared(lang, "desktop.launch.temporary"))
+			for _, launch := range s.recent {
+				if menu.Item(launch.name).Icon(icons.Play).Chosen(launch == s.temporary).Clicked() {
+					ui.After(func() { a.chooseTemporaryLaunch(p, launch) })
+				}
+			}
+		}
+		if len(s.list) != 0 || len(s.recent) == 0 {
+			menu.Separator()
+			menu.Label(i18n.Shared(lang, "native.runConfigurations"))
+		}
 		for index := range s.list {
 			configuration := &s.list[index]
 			id := configuration.ID
-			item := menu.Item(configuration.Name).Icon(icons.Play).Chosen(chosen != nil && chosen.ID == id)
+			item := menu.Item(configuration.Name).Icon(a.configurationIcon(p, configuration)).Chosen(chosen != nil && chosen.ID == id)
 			// A configuration that cannot run here stays choosable, so it can be edited from the
 			// title bar, and says why Run will not start it.
 			if configuration.Unavailable() {
@@ -94,7 +123,7 @@ func (a *App) titleRunConfigMenu(anchor ui.Box) {
 				}
 			}
 			if len(s.list) == 0 {
-				if !hasModelIssue {
+				if !hasModelIssue && len(s.recent) == 0 {
 					menu.Item(i18n.Shared(lang, "desktop.title.noRunConfigurations")).Disabled(true)
 				}
 				if s.hidden > 0 {

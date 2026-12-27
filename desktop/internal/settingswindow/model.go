@@ -19,16 +19,16 @@ import (
 type pageID uint8
 
 const (
-	// pageAppearance is the group "Appearance & Behavior"; the six pages after it belong to it.
+	// pageAppearance is the group "Appearance & Behavior"; the four pages after it belong to it.
 	pageAppearance pageID = iota
 	pageGeneral
 	pageNetwork
-	pageEditor
-	pageFileTypeMappings
 	pageDirectoryMarks
-	pageFonts
-	pageKeymap
 	pageProcessTermination
+	pageKeymap
+	pageEditor
+	pageFonts
+	pageFileTypeMappings
 	// pagePlugins is a page on the top level of the sidebar.
 	pagePlugins
 	// pageVersionControl is the group "Version Control", which also has a page of its own:
@@ -73,11 +73,11 @@ var parents = [pageCount]pageID{
 	pageAppearance:         noPage,
 	pageGeneral:            pageAppearance,
 	pageNetwork:            pageAppearance,
-	pageEditor:             pageAppearance,
-	pageFileTypeMappings:   pageAppearance,
+	pageEditor:             noPage,
+	pageFileTypeMappings:   pageEditor,
 	pageDirectoryMarks:     pageAppearance,
-	pageFonts:              pageAppearance,
-	pageKeymap:             pageAppearance,
+	pageFonts:              pageEditor,
+	pageKeymap:             noPage,
 	pageProcessTermination: pageAppearance,
 	pagePlugins:            noPage,
 	pageVersionControl:     noPage,
@@ -120,12 +120,12 @@ func isGroup(id pageID) bool {
 }
 
 // ownsPage says whether the group id also opens a page of its own when its row is
-// chosen, instead of only expanding and collapsing: Version Control, Build, Execution,
+// chosen. Editor shows its preferences. Version Control, Build, Execution,
 // Deployment and Languages & Frameworks open the directory of their pages
 // (version_control_view.go, build_directory_view.go, languages_view.go), which the
 // breadcrumb above one of those pages links to as well.
 func ownsPage(id pageID) bool {
-	return id == pageVersionControl || id == pageBuild || id == pageLanguages
+	return id == pageEditor || id == pageVersionControl || id == pageBuild || id == pageLanguages
 }
 
 // titleOf is the name of an entry in the language of messages.
@@ -552,8 +552,7 @@ func newSession(current Values) *session {
 }
 
 // show opens page and expands the group it is in, so the row that is selected is on the
-// screen. An entry that is a group or does not exist is left alone: a group has no page of
-// its own.
+// screen. Ignore unknown entries and groups without their own page.
 func (s *session) show(page pageID) {
 	if page >= pageCount || (isGroup(page) && !ownsPage(page)) {
 		return

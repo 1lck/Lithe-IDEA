@@ -3,6 +3,8 @@ package pluginservice
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"time"
 )
 
 // GeneratorPlugin is one installed plugin as the New Project window reads it:
@@ -54,4 +56,29 @@ func (snapshot InstalledSnapshot) GeneratorPlugins() []GeneratorPlugin {
 		})
 	}
 	return plugins
+}
+
+// DecodeGeneratorOptions runs the packaged decoder as the selected plugin
+// version, without providing a workspace. The caller must pass its result to
+// Core before accepting any option.
+func (s *Service) DecodeGeneratorOptions(ctx context.Context, plugin GeneratorPlugin, function string, metadata json.RawMessage) (json.RawMessage, error) {
+	if s == nil || s.Host == nil || !plugin.Enabled || plugin.Version == "" || function == "" {
+		return nil, ErrBackendUnavailable
+	}
+	session, err := s.Host.EnsureBackendVersion(ctx, plugin.PluginID, plugin.Version)
+	if err != nil {
+		return nil, err
+	}
+	params, err := json.Marshal(map[string]json.RawMessage{"metadata": metadata})
+	if err != nil {
+		return nil, err
+	}
+	raw, err := session.Call(ctx, function, params, nil, 5*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > 512<<10 || !json.Valid(raw) {
+		return nil, errors.New("invalid generator option catalog")
+	}
+	return raw, nil
 }

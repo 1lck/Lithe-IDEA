@@ -274,20 +274,31 @@ func (p *sourceSettingsForm) take() {
 
 func (w *window) sourceSettingsPanel(p *sourceSettingsForm) {
 	language := w.marketLanguage()
-	ui.Column().FillWidth().Grow(1).Gap(10).Children(func() {
-		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.Text(p.editor.State.Snapshot.Title).FontSize(14).Weight(gfx.WeightSemibold).Color(w.pal.text)
-			ui.Spacer()
-			if ui.Button(i18n.Shared(language, "desktop.pluginSettings.reload")).Outline().Disabled(p.busy).Clicked() {
-				p.start(true)
-			}
-			if ui.Button(i18n.Shared(language, "desktop.pluginSettings.save")).Primary().Disabled(p.busy || p.stale || len(p.pending) == 0).Clicked() {
-				p.start(false)
-			}
-			if ui.Button(i18n.Shared(language, "desktop.sourceSettings.close")).Outline().Disabled(p.busy).Clicked() {
-				w.pluginSettings.sources = nil
-			}
-		})
+	// Constrain both vertical containers to the remaining window height.
+	// Otherwise the module tree receives its entire content height as a
+	// viewport and even off-screen rows participate in every frame.
+	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Gap(10).Children(func() {
+		modules := len(p.nav) > 0
+		actions := func() {
+			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
+				if !modules {
+					ui.Text(p.editor.State.Snapshot.Title).FontSize(14).Weight(gfx.WeightSemibold).Color(w.pal.text)
+				}
+				ui.Spacer()
+				if ui.Button(i18n.Shared(language, "desktop.pluginSettings.reload")).Outline().Disabled(p.busy).Clicked() {
+					p.start(true)
+				}
+				if ui.Button(i18n.Shared(language, "desktop.pluginSettings.save")).Primary().Disabled(p.busy || p.stale || len(p.pending) == 0).Clicked() {
+					p.start(false)
+				}
+				if ui.Button(i18n.Shared(language, "desktop.sourceSettings.close")).Outline().Disabled(p.busy).Clicked() {
+					w.pluginSettings.sources = nil
+				}
+			})
+		}
+		if !modules && w.structure == nil {
+			actions()
+		}
 		if p.busy {
 			ui.Text(i18n.Shared(language, "native.loading")).FontSize(12).Color(w.pal.muted)
 		}
@@ -304,13 +315,13 @@ func (w *window) sourceSettingsPanel(p *sourceSettingsForm) {
 		rows := func() {
 			ui.List(&p.list, len(p.rows), func(row ui.ListRow) {
 				row.Element.FillWidth().Children(func() { w.sourceSettingsRow(p, p.rows[row.Index]) })
-			}).Scrollbars().FillWidth().Grow(1).MinHeight(settingsListMinHeight).Label(p.editor.State.Snapshot.Title)
+			}).Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(settingsListMinHeight).Label(p.editor.State.Snapshot.Title)
 		}
 		if len(p.nav) == 0 {
 			rows()
 			return
 		}
-		ui.Row().FillWidth().Grow(1).MinHeight(settingsListMinHeight).Children(func() {
+		ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(settingsListMinHeight).Children(func() {
 			ui.Tree(&p.navTree, len(p.nav), p.navLabel, func(i int) { w.sourceNavContent(p, i) }).
 				Scrollbars().Width(sourceNavWidth).FillHeight().Shrink(0).Label(i18n.Shared(language, "desktop.sourceSettings.modules"))
 			if i, ok := p.navTree.Chosen(); ok && i < len(p.nav) && !p.nav[i].heading {
@@ -319,6 +330,10 @@ func (w *window) sourceSettingsPanel(p *sourceSettingsForm) {
 			ui.Column().Width(1).FillHeight().Shrink(0).Background(w.pal.line)
 			ui.Column().Grow(1).MinWidth(0).FillHeight().PadLeft(14).Children(rows)
 		})
+		if w.structure == nil {
+			ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line)
+			actions()
+		}
 	})
 	w.sourceEntryChooser(p)
 	// A click that selected a module or tab or changed an entry list changed the

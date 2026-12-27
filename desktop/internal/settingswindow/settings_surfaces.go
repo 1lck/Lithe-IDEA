@@ -195,8 +195,7 @@ func (s *settingsSurfaces) run(parent context.Context) (surfacesResult, error) {
 		lookup[name] = row{page: id}
 	}
 	// The build system and compiler pages are each under one row of their kind, which opens
-	// the kind's page that lists them (build_kind_view.go). The row is a group that never
-	// expands, so its pages are in the sidebar only while a search matches them.
+	// the kind's page that lists them (build_kind_view.go). Its disclosure also exposes individual pages directly.
 	kinds := make(map[string]int)
 	for _, page := range result.pages {
 		kinds[page.Kind]++
@@ -208,7 +207,7 @@ func (s *settingsSurfaces) run(parent context.Context) (surfacesResult, error) {
 		}
 		name := "kind:" + kind
 		title := kindTitle(job.language, kind)
-		items = append(items, core.SettingsNavigationItem{ID: name, Title: title, Parent: &buildID, Group: true})
+		items = append(items, core.SettingsNavigationItem{ID: name, Title: title, Parent: &buildID, Group: true, Expanded: key.expandedKinds[index]})
 		lookup[name] = row{page: pageBuild, kind: kind, title: title, hit: kindHit + index, count: kinds[kind]}
 	}
 	for index, page := range result.pages {
@@ -237,8 +236,8 @@ func (s *settingsSurfaces) run(parent context.Context) (surfacesResult, error) {
 				continue
 			}
 			// A kind's row opens its page, which lists the pages under it.
-			r.group = item.Group && r.kind == ""
-			r.expanded = item.Expanded && r.kind == ""
+			r.group = item.Group
+			r.expanded = item.Expanded
 			r.level = item.Level
 			result.rows = append(result.rows, r)
 		}

@@ -14,7 +14,7 @@ import (
 // The page of a kind of plugin pages under Build, Execution, Deployment, build systems or
 // compilers, is laid out as the Toolchains and Debuggers pages are: the kind's pages on the
 // left, with a filter and their count, and the chosen page's settings on the right. The
-// sidebar has one row for the kind however many pages plugins contribute to it, and the list
+// sidebar can expand the kind for direct navigation. The filtered list
 // shows only the rows on the screen, so thousands of pages cost what a few do.
 //
 // The page aggregates: a plugin's settings stay on its detail's Settings tab, and the page
@@ -61,6 +61,7 @@ func (w *window) openKind(kind string) {
 	if key == "" {
 		return
 	}
+	w.expandedKinds[index] = false
 	w.sess.open[pageBuild] = true
 	w.selectSettingsPage(pageBuild, key)
 }
@@ -76,22 +77,25 @@ func (w *window) buildKindPage(kind string) {
 		width = max(220, room)
 	}
 	ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(b.surface).Children(func() {
-		ui.Column().Width(width).Shrink(0).FillHeight().MinHeight(0).Children(func() {
-			ui.Row().FillWidth().Shrink(0).PadX(10).PadY(10).Children(func() {
-				label := i18n.Shared(language, "desktop.buildSettings.kindFilter")
-				ui.Part("filter")
-				w.filterField(&state.query, label, label, true)
+		// The navigation tree and the filter list are alternate ways to select the same page.
+		if !w.expandedKinds[kindIndex(kind)] {
+			ui.Column().Width(width).Shrink(0).FillHeight().MinHeight(0).Children(func() {
+				ui.Row().FillWidth().Shrink(0).PadX(10).PadY(10).Children(func() {
+					label := i18n.Shared(language, "desktop.buildSettings.kindFilter")
+					ui.Part("filter")
+					w.filterField(&state.query, label, label, true)
+				})
+				ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
+				ui.Part("list")
+				w.kindList(language, kind, state)
+				ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
+				ui.Row().FillWidth().Shrink(0).PadX(12).PadY(5).Children(func() {
+					ui.Text(kindPageCount(language, w.dynamic.kindCount(kind))).
+						FontSize(11).Color(b.faint).Ellipsis()
+				})
 			})
-			ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
-			ui.Part("list")
-			w.kindList(language, kind, state)
-			ui.Row().FillWidth().Height(1).Shrink(0).Background(b.line)
-			ui.Row().FillWidth().Shrink(0).PadX(12).PadY(5).Children(func() {
-				ui.Text(kindPageCount(language, w.dynamic.kindCount(kind))).
-					FontSize(11).Color(b.faint).Ellipsis()
-			})
-		})
-		ui.Row().Width(1).Shrink(0).FillHeight().Background(b.line)
+			ui.Row().Width(1).Shrink(0).FillHeight().Background(b.line)
+		}
 		// The detail scrolls, named by the page so it starts at its top each time a page is
 		// chosen, and grows its content to its height, which the plugin's form fills.
 		ui.Key("page:" + w.dynamicPage)

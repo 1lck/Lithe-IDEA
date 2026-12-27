@@ -158,6 +158,7 @@ const (
 	itemProblems   = "problems"
 	itemReferences = "references"
 	itemRun        = "run"
+	itemServices   = "services"
 	// "output" named the plugins' output channels, which the Run window's Output tab shows now
 	// (runOutputTab); the kernel drops it from a saved layout, and the value is not reused.
 	itemBuild         = "build"
@@ -214,6 +215,8 @@ type item struct {
 	stripes bool
 	// tool is the plugin tool window the item shows; nil for a built-in item.
 	tool *pluginservice.ToolWindow
+	// build is a detected build tool with a dedicated project tree.
+	build *buildToolWindow
 	// vcs is the plugin version control provider whose window the item shows (vcs.go); nil for
 	// any other item.
 	vcs *vcsWindow

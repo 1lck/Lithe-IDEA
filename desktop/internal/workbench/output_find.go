@@ -583,6 +583,11 @@ func (a *App) closeOutputFindOnEscape(target gfx.ID) bool {
 		}
 		return false
 	}
+	if at, ok := a.chrome.index[itemServices]; ok && a.chrome.isOpen(at) {
+		if v := &p.panels.services.log; tryClose(&v.find, &v.console) {
+			return true
+		}
+	}
 	if a.chrome.isOpen(catalogIndex[itemRun]) {
 		if p.runShowsOutput() {
 			for _, output := range p.workflow.outputs {

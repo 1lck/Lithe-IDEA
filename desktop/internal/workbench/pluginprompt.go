@@ -17,9 +17,10 @@ import (
 
 // pluginPrompt is one question to the user.
 type pluginPrompt struct {
-	quick *quickInputState
-	title string
-	text  string
+	quick   *quickInputState
+	compact bool
+	title   string
+	text    string
 	// mono shows the text in a fixed-pitch font, for commands and paths.
 	mono    bool
 	actions []string
@@ -134,7 +135,11 @@ func (a *App) pluginPromptView() {
 	// The modal is named by the prompt's own open flag, so a following prompt
 	// is a new dialog; it is raised again for each paint the prompt is first.
 	prompt.open = true
-	dismissed := ui.Modal(&prompt.open, prompt.title, ui.ModalSpec{Width: 520, Height: 320}, func() {
+	height := float32(320)
+	if prompt.compact {
+		height = 180
+	}
+	dismissed := ui.Modal(&prompt.open, prompt.title, ui.ModalSpec{Width: 520, Height: height}, func() {
 		if prompt.quick != nil {
 			if a.quickInputBody(prompt.quick) {
 				chosen = 1

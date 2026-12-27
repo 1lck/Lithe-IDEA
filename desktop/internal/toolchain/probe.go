@@ -18,6 +18,26 @@ import (
 // output; a tool that hangs must not hold the settings page or a run.
 const probeTimeout = 5 * time.Second
 
+// A newly unpacked runtime may need a platform first-launch check. Give
+// only managed installations extra time, preserving caller cancellation
+// and the short budget for system tools and workspace commands.
+const managedProbeTimeout = 15 * time.Second
+
+func (w *workspace) probeVersion(ctx context.Context, executable string, arguments []string, managedHomes []string) (string, int, error) {
+	timeout := probeTimeout
+	for _, home := range managedHomes {
+		if w.insidePath(home, executable) {
+			if actual, err := canonicalPath(executable); err == nil && w.insidePath(home, actual) {
+				timeout = managedProbeTimeout
+			}
+			break
+		}
+	}
+	bounded, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return w.probe(bounded, executable, arguments)
+}
+
 // probeOutputLimit keeps a talkative tool inside Core's 128 KiB probe budget.
 const probeOutputLimit = 128 << 10
 
@@ -138,11 +158,9 @@ func runProbe(ctx context.Context, executable string, arguments []string, workin
 	if ctx.Err() != nil {
 		return "", -1, ctx.Err()
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
 	var output strings.Builder
 	var mu sync.Mutex
-	process, err := buildprocess.Start(probeCtx, buildprocess.Spec{
+	process, err := buildprocess.Start(ctx, buildprocess.Spec{
 		Executable:       executable,
 		Arguments:        arguments,
 		WorkingDirectory: workingDirectory,
@@ -160,7 +178,7 @@ func runProbe(ctx context.Context, executable string, arguments []string, workin
 	if err != nil {
 		return "", -1, err
 	}
-	if probeCtx.Err() != nil {
+	if ctx.Err() != nil {
 		process.Stop()
 	}
 	waitErr := process.Wait()
@@ -172,8 +190,8 @@ func runProbe(ctx context.Context, executable string, arguments []string, workin
 		var exit *exec.ExitError
 		if errors.As(waitErr, &exit) {
 			code = exit.ExitCode()
-		} else if probeCtx.Err() != nil {
-			return "", -1, probeCtx.Err()
+		} else if ctx.Err() != nil {
+			return "", -1, ctx.Err()
 		} else {
 			return "", -1, waitErr
 		}

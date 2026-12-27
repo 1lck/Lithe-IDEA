@@ -43,11 +43,16 @@ var errRunProgramNotFound = errors.New("run program not found")
 // startProcessRun begins the run of a built-in process configuration, or of one of a kind a
 // plugin declares, beside the window's other executions and starts it once unsaved documents
 // are saved, so the process reads the files on disk. Rerun starts it again.
-func (a *App) startProcessRun(p *project, configuration core.RunConfiguration) *buildOperation {
+func (a *App) startProcessRun(p *project, configuration core.RunConfiguration, debug *connectionDebug) *buildOperation {
 	id := configuration.ID
 	op := a.beginRunOperation(p, configuration.Name, id, configurationRunKey(id), func(a *App, p *project) {
+		if debug != nil {
+			a.debugRunConfiguration(p, id, debug.launch.ConfigurationType)
+			return
+		}
 		a.runConfiguration(p, id)
 	})
+	op.debug = debug
 	a.saveProjectDocuments(p, func(ok bool) {
 		if op.cancelled {
 			a.finishBuildError(p, op, context.Canceled)
@@ -59,7 +64,13 @@ func (a *App) startProcessRun(p *project, configuration core.RunConfiguration) *
 		}
 		a.runBeforeLaunch(p, op, id, func() {
 			if key, ok := configuration.RunTypeReference(); ok {
-				a.launchDeclaredRun(p, op, id, key)
+				if launcher := p.applicationLauncher(key); launcher != nil {
+					a.launchApplicationRun(p, op, id, key, *launcher)
+				} else if debug != nil {
+					a.finishBuildError(p, op, errors.New(a.text.Build.TargetMissing))
+				} else {
+					a.launchDeclaredRun(p, op, id, key)
+				}
 				return
 			}
 			if p.remote != nil {
@@ -188,7 +199,7 @@ func (a *App) processRunSpec(ctx context.Context, root string, plan core.RunLaun
 			}
 		}
 	case executable.Toolchain != "":
-		selection, err := a.resolveToolchainSelection(ctx, root, plan.WorkingDirectory, executable.Toolchain, "")
+		selection, err := a.resolveRunRuntime(ctx, root, plan.WorkingDirectory, executable)
 		if err != nil {
 			return buildprocess.Spec{}, err
 		}

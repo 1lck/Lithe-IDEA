@@ -31,8 +31,7 @@ func (instance *buildInstance) optionOn(id string) bool {
 // buildToolbarToggles declares the toolbar toggles of the selected instance. An icon not read yet
 // is read off the window thread once; until then, or when it cannot be read, the toggle shows a
 // generic icon.
-func (a *App) buildToolbarToggles(p *project) {
-	instance := p.selectedBuildInstance()
+func (a *App) buildToolbarToggles(p *project, instance *buildInstance) {
 	if instance == nil {
 		return
 	}

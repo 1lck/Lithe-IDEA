@@ -171,12 +171,13 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 		t.Fatalf("run request %+v, want the service run of the main target", request)
 	}
 	h.settle()
-	// The run's console comes forward in the Run window. Its tab is named as the
-	// configuration is, so the window is closed again before the row is pressed by name.
-	if !h.app.chrome.isOpen(catalogIndex[itemRun]) {
-		t.Fatal("the run did not bring the Run window forward")
+	// Services shows the selected service's console and shares its stop action
+	// with Build. Close it before looking up that same row in Build by name.
+	index, found := h.app.chrome.index[itemServices]
+	if !found || !h.app.chrome.isOpen(index) || p.panels.services.selected != serve || p.serviceRun(serve) == nil {
+		t.Fatal("the service run did not bring its console forward in Services")
 	}
-	h.app.post(func(a *App) { a.reduceChrome(core.ToggleChrome(itemRun)) })
+	h.app.post(func(a *App) { a.reduceChrome(core.ToggleChrome(itemServices)) })
 	h.settle()
 
 	// The row of the configuration that runs shows it running, and its button stops it.

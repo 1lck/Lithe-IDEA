@@ -150,6 +150,22 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 			case tool.id == itemTerminal && p != nil:
 				// The tabs of the open project's terminals take the room a spacer would.
 				a.terminalTabs()
+			case tool.id == itemDebug && p != nil && len(p.debug.sessions) > 0:
+				if len(p.debug.sessions) > 1 {
+					a.debugSessionRow(p)
+				} else {
+					session := p.debug.sessions[0]
+					name := a.debugSessionLabel(session)
+					for _, op := range p.build.running {
+						if op.debugSession == session && op.session != nil {
+							name = op.session.label
+							break
+						}
+					}
+					ui.Icon(icons.Bug).Size(15, 15).Color(a.colors.Success)
+					ui.Text(name).Ellipsis().Shrink(1)
+					ui.Spacer()
+				}
 			case tool.id == itemRun && p != nil:
 				// So do the tabs of the Run window's executions.
 				a.runSessionTabs(p)
@@ -169,8 +185,8 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 			if tool.id == itemStructure && p != nil {
 				a.outlineActions(p)
 			}
-			if tool.id == itemBuild && p != nil {
-				a.buildToolActions(p)
+			if (tool.id == itemBuild || tool.build != nil) && p != nil {
+				a.buildToolActions(p, tool.build)
 			}
 			if tool.id == itemNotifications {
 				a.notificationClearButton()
@@ -282,6 +298,8 @@ func (a *App) toolBody(tool item, p *project) {
 			a.problemsPanel(p)
 		case itemBuild:
 			a.buildToolView(p)
+		case itemServices:
+			a.servicesView(p)
 		case itemRun:
 			a.runView(p)
 		case itemTests:
@@ -295,6 +313,8 @@ func (a *App) toolBody(tool item, p *project) {
 			a.remotePortsView(p)
 		default:
 			switch {
+			case tool.build != nil:
+				a.buildSystemTool(p, tool.build)
 			case tool.tool != nil && (tool.tool.View != "" || tool.tool.NativeView != nil):
 				a.pluginViewBody(p, tool.tool)
 			case tool.tool != nil && tool.tool.ProcessView != nil:

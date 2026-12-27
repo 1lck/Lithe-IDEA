@@ -23,6 +23,7 @@ type runPanels struct {
 	// execution keeps its own console (runEntry.console).
 	choices  ui.ListState
 	runSplit ui.SplitterState
+	services servicePanel
 	// runExpanded records which execution nodes in the Run tree the user explicitly expanded
 	// or collapsed, by runEntry.id. Absent entries default to collapsed unless running with
 	// live listening ports. runGroupLast remembers the last viewed session per plugin group.
@@ -35,6 +36,8 @@ type runPanels struct {
 	testResults      ui.ListState
 	declarativeTests ui.ListState
 	testOutput       textview.View
+	debugLaunchID    string
+	debugLaunchLog   textview.View
 	testSide         ui.SplitterState
 	testStack        ui.SplitterState
 	// breakpoints and frames are the Debug tool window's lists and debugSplit the divider

@@ -588,7 +588,7 @@ func (a *App) refreshRowPresentation(p *project, changed []*treeNode) {
 				}
 				maps.Copy(ix.presentation, res.Entries)
 			}
-			if regroup && a.compactFolders() {
+			if regroup {
 				p.tree.invalidateRows(nil)
 			}
 			if p.tree.wake != nil {

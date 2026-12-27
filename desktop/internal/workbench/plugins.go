@@ -649,6 +649,8 @@ func (a *App) reloadPluginLanguages() {
 		windows, windowsErr := snapshot.ToolWindows()
 		applicationWindows := snapshot.ApplicationWindows()
 		commitActions := snapshot.CommitActions()
+		newItems := snapshot.NewItems()
+		projectFiles := snapshot.ProjectFileNames()
 		inlineGenerators := snapshot.WorkspaceExporters("ai.generate", 1)
 		readIcon := func(pluginID, directory string, icon pluginicons.Declaration) {
 			if icon.Path == "" {
@@ -663,6 +665,12 @@ func (a *App) reloadPluginLanguages() {
 				return nil
 			}
 			readIcon(window.PluginID, window.Package, window.Icon)
+		}
+		for _, item := range newItems {
+			if ctx.Err() != nil || a.pluginReloadGeneration.Load() != generation {
+				return nil
+			}
+			readIcon(item.PluginID, item.Package, item.Asset)
 		}
 		for _, action := range commitActions {
 			if ctx.Err() != nil || a.pluginReloadGeneration.Load() != generation {
@@ -702,6 +710,11 @@ func (a *App) reloadPluginLanguages() {
 			}
 			a.pluginCommands = commands
 			a.pluginCommitActions = commitActions
+			a.pluginNewItems = newItems
+			a.projectFileNames = projectFiles
+			if p := a.project; p != nil && entries != nil {
+				p.runConfigs.pruneLaunches(entries)
+			}
 			a.inlineGenerators = inlineGenerators
 			a.publishInlineChoices()
 			a.invalidateSettingsWindow()

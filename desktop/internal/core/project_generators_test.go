@@ -148,7 +148,7 @@ func TestProjectGeneratorCatalogListsSectionsInOrderWithProviders(t *testing.T) 
 		{Manifest: projectFixture(t, "project-generator.plugin.json"), Enabled: true},
 		{Manifest: json.RawMessage(`{"not":"a manifest"}`), Enabled: true},
 	}
-	catalog, err := NewClient().ProjectGeneratorCatalogOf(projectContext(t), plugins)
+	catalog, err := NewClient().ProjectGeneratorCatalogOf(projectContext(t), plugins, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,5 +226,30 @@ func TestExtractProjectArchiveRejectsANonArchive(t *testing.T) {
 	var rejection *ProjectRejection
 	if !errors.As(err, &rejection) || rejection.Code != "plugin.project.archiveInvalid" {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestProjectGeneratorLocalizationUsesCatalogLabelsOnly(t *testing.T) {
+	client := NewClient()
+	ctx := projectContext(t)
+	plugins := []ProjectGeneratorPlugin{{Manifest: projectFixture(t, "project-generator-options.plugin.json"), Enabled: true}}
+	plain, err := client.ProjectGeneratorCatalogOf(ctx, plugins, "zh-Hans")
+	if err != nil || len(plain.Localizations) != 1 || !plain.Localizations[0].ReadRequired || len(plain.Generators) != 1 {
+		t.Fatalf("reading generator translation candidates: %+v, %v", plain, err)
+	}
+	const path = "l10n/zh-Hans.json"
+	plugins[0].Localizations = map[string]string{path: `{"projectGenerators":{"starter":{"fields":{"features":{"title":"功能","options":{"base":{"title":"基础"}}}}}}}`}
+	localized, err := client.ProjectGeneratorCatalogOf(ctx, plugins, "zh-Hans")
+	if err != nil || len(localized.Generators) != 1 {
+		t.Fatalf("reading translated generator: %+v %v", localized, err)
+	}
+	feature := localized.Generators[0].Generator.Fields[2]
+	if feature.Title != "功能" || feature.Options[0].Value != "base" || feature.Options[0].Title != "基础" {
+		t.Fatalf("translated generator option = %+v", feature)
+	}
+	plugins[0].Localizations[path] = `{"projectGenerators":{"starter":{"steps":[]}}}`
+	fallback, err := client.ProjectGeneratorCatalogOf(ctx, plugins, "zh-Hans")
+	if err != nil || len(fallback.Localizations) != 1 || len(fallback.Localizations[0].Rejected) != 1 || fallback.Generators[0].Generator.Fields[2].Title != "Features" {
+		t.Fatalf("invalid translation must leave the original form intact: %+v, %v", fallback, err)
 	}
 }

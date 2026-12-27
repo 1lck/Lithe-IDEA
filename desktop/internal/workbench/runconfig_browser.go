@@ -59,6 +59,7 @@ const (
 // runConfigBrowser is the state of the list of run configurations. Only the window thread
 // reads or writes it.
 type runConfigBrowser struct {
+	collapsed bool
 	// scope is the scope the list shows; see runScopePinned.
 	scope string
 	// pins are the pinned configuration ids, read from the data store once the first
@@ -162,16 +163,15 @@ func (a *App) runScopeLabel(s *runConfigState, scope string) string {
 // collectRunConfigRows groups the configurations of the scope under their build systems, the
 // groups by title and the configurations by name, and lists the rows as they show: each
 // group, then its configurations unless the user closed it.
-func (p *project) collectRunConfigRows(language i18n.Language) {
+func (b *runConfigBrowser) collectRunConfigRows(p *project, language i18n.Language) {
 	s := &p.runConfigs
-	b := &s.browser
 	b.groups, b.rows = b.groups[:0], b.rows[:0]
 	for index := range s.list {
 		configuration := &s.list[index]
 		if !b.inScope(configuration, b.scope) {
 			continue
 		}
-		key := runConfigGroupKey(configuration)
+		key := s.treeGroup(configuration)
 		g := slices.IndexFunc(b.groups, func(group runConfigGroup) bool { return group.key == key })
 		if g < 0 {
 			g = len(b.groups)
@@ -201,6 +201,9 @@ func (p *project) collectRunConfigRows(language i18n.Language) {
 // name its detected build system gives itself, else the build system's identity, or the name
 // of the plugin a run that cannot resolve needs.
 func (p *project) runConfigGroupTitle(language i18n.Language, configuration *core.RunConfiguration) string {
+	if meta, ok := p.runConfigs.presentations[configuration.ID]; ok {
+		return meta.editor.DisplayName
+	}
 	if configuration.IsProcess() {
 		return i18n.Shared(language, "desktop.runConfig.builtInGroup")
 	}
@@ -225,15 +228,13 @@ func (p *project) runConfigGroupTitle(language i18n.Language, configuration *cor
 
 // selectedRunConfigRow is the index of the selected row among the rows as they show, -1 when
 // the selection is hidden in a closed group or outside the scope.
-func (p *project) selectedRunConfigRow() int {
-	s := &p.runConfigs
-	b := &s.browser
+func (b *runConfigBrowser) selectedRunConfigRow(s *runConfigState, id string) int {
 	for index, row := range b.rows {
 		if row.configuration < 0 {
 			if b.group != "" && b.groups[row.group].key == b.group {
 				return index
 			}
-		} else if b.group == "" && s.list[row.configuration].ID == s.selected {
+		} else if b.group == "" && s.list[row.configuration].ID == id {
 			return index
 		}
 	}
@@ -242,8 +243,7 @@ func (p *project) selectedRunConfigRow() int {
 
 // toggleRunConfigGroup closes the group key when it is open and opens it when it is closed.
 // Closing the group of the selected configuration leaves the selection on the group's row.
-func (s *runConfigState) toggleRunConfigGroup(key string) {
-	b := &s.browser
+func (b *runConfigBrowser) toggleRunConfigGroup(selectedGroup, key string) {
 	if b.closed[key] {
 		delete(b.closed, key)
 		return
@@ -252,7 +252,7 @@ func (s *runConfigState) toggleRunConfigGroup(key string) {
 		b.closed = map[string]bool{}
 	}
 	b.closed[key] = true
-	if configuration := s.configuration(s.selected); b.group == "" && configuration != nil && runConfigGroupKey(configuration) == key {
+	if b.group == "" && selectedGroup == key {
 		b.group = key
 	}
 }

@@ -528,7 +528,7 @@ func (a *App) revokeModelInputConsumers(p *project, changedSlots []core.BuildMod
 		if inst.modelLoaded {
 			p.unloadBuildModel(inst)
 			inst.Model = core.BuildModel{}
-			inst.trees.whole, inst.trees.filtered = nil, nil
+			inst.trees.invalidate()
 			inst.modelStale = true
 			unloadedAny = true
 		}

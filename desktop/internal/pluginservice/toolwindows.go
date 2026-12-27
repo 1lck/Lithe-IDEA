@@ -24,9 +24,11 @@ type ToolWindow struct {
 	Manifest json.RawMessage
 	ID       string
 	Title    string
-	// Placement is the initial dock: "left", "bottom" or "right".
+	// Placement is the initial dock or a root in Project.
 	Placement string
-	Order     int
+	// LanguageID starts this plugin’s declared language server when a Project root opens.
+	LanguageID string
+	Order      int
 	// Text is the literal content of a text window.
 	Text string
 	// Web is the package-relative entry document of a web window.
@@ -60,7 +62,7 @@ func (snapshot InstalledSnapshot) ToolWindows() ([]ToolWindow, error) {
 		installed := snapshot.manifests[window.PluginIndex]
 		declared := ToolWindow{
 			PluginID: window.PluginID, PluginVersion: installed.entry.Installed.Version, PluginName: window.PluginName, Package: installed.entry.Installed.Path,
-			Manifest: installed.manifest, ID: window.ID, Title: window.Title, Placement: window.Placement,
+			Manifest: installed.manifest, ID: window.ID, Title: window.Title, Placement: window.Placement, LanguageID: window.LanguageID,
 			Order: window.Order, Text: window.Text, Web: window.Web, View: window.View, NativeView: window.NativeView,
 			ProcessView: window.ProcessView, Header: window.Header,
 		}

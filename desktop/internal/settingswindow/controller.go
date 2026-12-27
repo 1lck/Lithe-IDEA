@@ -788,8 +788,9 @@ type Controller struct {
 
 	// mu guards current: Open runs on the window thread of the window that asks, and
 	// OnClosed on the settings window's.
-	mu      sync.Mutex
-	current *window
+	mu        sync.Mutex
+	current   *window
+	structure *window
 	// Only immutable artwork survives a settings window, never its effects or catalog.
 	installedIcons map[string]*installedIconPreview // guarded by mu
 }
@@ -935,6 +936,21 @@ func (c *Controller) OpenGit(application *app.Application, current Values) error
 	return c.open(application, current, pageGit)
 }
 
+// OpenBuild opens the Build page from the workbench.
+func (c *Controller) OpenBuild(application *app.Application, current Values) error {
+	return c.open(application, current, pageBuild)
+}
+
+// OpenDebuggers opens the Debuggers page from the workbench.
+func (c *Controller) OpenDebuggers(application *app.Application, current Values) error {
+	return c.open(application, current, pageDebuggers)
+}
+
+// OpenLanguages opens the Languages page from the workbench.
+func (c *Controller) OpenLanguages(application *app.Application, current Values) error {
+	return c.open(application, current, pageLanguages)
+}
+
 // OpenToolchains shows the window on the Toolchains page under Build, Execution, Deployment,
 // where a build's options dialog leads to choose the project's runtime.
 func (c *Controller) OpenToolchains(application *app.Application, current Values) error {
@@ -997,6 +1013,7 @@ func (c *Controller) open(application *app.Application, current Values, page pag
 // Close closes the open window, if any, without undoing settings. It is safe from any
 // goroutine.
 func (c *Controller) Close() {
+	c.CloseProjectStructure()
 	c.mu.Lock()
 	current := c.current
 	c.mu.Unlock()
@@ -1022,6 +1039,9 @@ func (c *Controller) LeftWindow() (WindowState, bool) {
 func (c *Controller) Invalidate() {
 	c.mu.Lock()
 	current := c.current
+	if c.structure != nil {
+		c.structure.inv.Invalidate()
+	}
 	c.mu.Unlock()
 	if current != nil {
 		current.inv.Invalidate()
@@ -1033,6 +1053,10 @@ func (c *Controller) Invalidate() {
 func (c *Controller) PluginRegistryChanged() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.structure != nil {
+		c.structure.pluginRegistryChanged.Store(true)
+		c.structure.inv.Invalidate()
+	}
 	if c.current != nil {
 		c.current.pluginRegistryChanged.Store(true)
 		c.current.inv.Invalidate()
@@ -1044,6 +1068,10 @@ func (c *Controller) PluginRegistryChanged() {
 func (c *Controller) PluginSettingsChanged(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.structure != nil {
+		c.structure.settingsChanged.Store(true)
+		c.structure.inv.Invalidate()
+	}
 	if c.current != nil {
 		select {
 		case c.current.settingsNotices <- id:

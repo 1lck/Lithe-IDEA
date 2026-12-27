@@ -85,6 +85,8 @@ func runConfigKindOfType(kind core.RunConfigurationType) runConfigKind {
 // plugin declares, in the Run/Debug Configurations dialog (runconfig_dialog.go). Each configuration the dialog shows has its own, so edits to
 // several configurations wait together for Apply or OK.
 type runConfigForm struct {
+	application *applicationPicker
+	runtimes    *applicationRuntimes
 	// open is cleared when the dialog drops the form; answers still out are then ignored.
 	open bool
 	// generation rejects the answer of a form that was dropped or reopened since.
@@ -188,17 +190,26 @@ func (a *App) loadRunConfigTypes(p *project, reload bool) {
 				// Only kinds this host can name are offered: the built-in ones it has a title
 				// for, and declared ones that bring theirs. The list is never nil once read.
 				s.types = make([]core.RunConfigurationType, 0, len(kinds.types))
-				for _, kind := range kinds.types {
-					_, named := runConfigTypeLabel(language, kind.Provider)
-					if named || kind.RunType != nil && kind.DisplayName != "" {
-						s.types = append(s.types, kind)
+				// Place workspace launchers ahead of generic process types.
+				// Retain the order Core supplied within each group.
+				for _, launcher := range []bool{true, false} {
+					for _, kind := range kinds.types {
+						if (kind.Launcher != nil) != launcher {
+							continue
+						}
+						_, named := runConfigTypeLabel(language, kind.Provider)
+						if named || kind.RunType != nil && kind.DisplayName != "" {
+							s.types = append(s.types, kind)
+						}
 					}
 				}
 				s.typePlugins, s.typeDirectories = kinds.plugins, kinds.directories
 			}
 			if s.typesStale {
 				a.loadRunConfigTypes(p, true)
+				return
 			}
+			a.settleTitleAction(p)
 		}
 	})
 }
@@ -218,6 +229,11 @@ func (a *App) openRunConfigForm(p *project, kind runConfigKind, id string, value
 
 // close drops the form; answers still out are ignored.
 func (f *runConfigForm) close() {
+	f.closeApplicationPicker()
+	if f.runtimes != nil && f.runtimes.cancel != nil {
+		f.runtimes.cancel()
+	}
+	f.runtimes = nil
 	f.generation++
 	f.open, f.loading, f.saving, f.refreshing, f.stale = false, false, false, false, false
 }
@@ -272,6 +288,12 @@ func (a *App) requestRunConfigForm(p *project, f *runConfigForm, generation uint
 			}
 			f.texts, f.flags = map[string]*string{}, map[string]*bool{}
 			f.readValues(form.Fields, form.Values)
+			if f.kind.declared() {
+				kind := read.runTypeKind(f.kind.runType)
+				if kind != nil && kind.Launcher != nil && kind.Launcher.RuntimeVersionField != "" {
+					a.loadApplicationRuntimes(p, f, kind.Launcher.Tool)
+				}
+			}
 		}
 	})
 }

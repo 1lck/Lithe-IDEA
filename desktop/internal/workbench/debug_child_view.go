@@ -19,10 +19,10 @@ func (a *App) debugSessionRow(p *project) {
 	}
 	selected := d.current
 	label := i18n.Shared(a.language(), "desktop.debug.session")
-	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
 		if ui.Select(&selected, indexes, func(index int) string {
 			return a.debugSessionLabel(d.sessions[index])
-		}).Label(label).Grow(1); selected != d.current {
+		}).Label(label).Grow(1).MaxWidth(320); selected != d.current {
 			// Keyboard confirmation arrives on a normal repaint frame where ui.After is dropped.
 			a.selectDebugSession(p, selected)
 			if canvas := ui.Canvas(); canvas != nil {

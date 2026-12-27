@@ -199,8 +199,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 							if cfg == nil || cfg.Disabled || cfg.Unavailable() {
 								return
 							}
-							s.currentFile = false
-							s.selected = id
+							a.chooseTitleConfiguration(p, id)
 							if action == titleActionDebug {
 								a.titleStart(p, action)
 							} else {
@@ -442,6 +441,7 @@ func (a *App) saveEntrypointConfiguration(ctx context.Context, p *project, kerne
 func (a *App) startEntrypointConfiguration(p *project, id string, action titleAction) {
 	s := &p.runConfigs
 	s.findingEntrypoint = false
+	s.temporary = nil
 	s.currentFile = false
 	s.reveal, s.start, s.startAction = id, id, action
 	a.refreshRunConfigurations(p)

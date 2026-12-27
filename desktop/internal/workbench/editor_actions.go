@@ -813,8 +813,10 @@ func (a *App) runEditorActionAt(p *project, d *document, action pluginservice.Ed
 		label = action.Alternatives[alternative].Title
 	}
 	a.performed("editor.action.invoke", surfaceButton)
+	var starting ui.ToastID
 	if label != "" && !isNavigationLane(lane) {
-		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.editorActions.starting", map[string]string{"label": label}))
+		message := i18n.SharedFormat(a.language(), "desktop.editorActions.starting", map[string]string{"label": label})
+		starting = a.recordNotification(message, "", ui.ToastInfo, "", nil, "", nil, true)
 	}
 	plugins := a.plugins
 	var anchorCopy *gfx.Rect
@@ -829,6 +831,12 @@ func (a *App) runEditorActionAt(p *project, d *document, action pluginservice.Ed
 			targets, err = a.editorLocationTargets(ctx, locations)
 		}
 		return func(a *App) {
+			// Keep history but do not obscure results with a stale launch toast.
+			// A second click gets its own ID, even for an identical title.
+			if starting != 0 {
+				a.overlay.toaster.Close(starting)
+				a.invalidator.Invalidate()
+			}
 			if err != nil {
 				a.notifyError(i18n.Shared(a.language(), "desktop.editorActions.failed"))
 				a.operationFailed("editor_action", err)

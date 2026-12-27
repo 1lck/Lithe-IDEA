@@ -100,6 +100,9 @@ func (p *project) selectedPluginViewTab(group string) *pluginViewTab {
 // pluginToolWindow is the declaration of the tool window viewID of pluginID among the tool
 // windows of the enabled plugins, which the window's catalog holds.
 func (a *App) pluginToolWindow(pluginID, viewID string) *pluginservice.ToolWindow {
+	if root := a.projectViewByID(viewID); root != nil && root.PluginID == pluginID {
+		return root
+	}
 	for index := range a.chrome.catalog {
 		if tool := a.chrome.catalog[index].tool; tool != nil && tool.PluginID == pluginID && tool.ID == viewID {
 			return tool

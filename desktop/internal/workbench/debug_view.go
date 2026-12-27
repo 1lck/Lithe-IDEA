@@ -28,7 +28,7 @@ const (
 )
 
 // debugView declares the Debug tool window the way IntelliJ IDEA lays it out: one row of icon
-// actions for the session that ends with the adapter picker, the session picker, then the
+// actions for the session that ends with the adapter picker, then the
 // tabs of the shown session (see debugSections): its threads and variables, its console, and
 // the disassembly and memory where the adapter serves them.
 func (a *App) debugView(p *project) {
@@ -39,10 +39,8 @@ func (a *App) debugView(p *project) {
 	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
 		a.debugToolbar(p)
 		ui.Divider()
-		if len(d.sessions) > 1 {
-			a.debugSessionRow(p)
-		}
-		if d.activeSession() == nil && len(d.adapters) > 0 && debugAttachOnly(d.adapters[d.selectedAdapter]) {
+		waiting := p.waitingForDebug()
+		if !waiting && d.activeSession() == nil && len(d.adapters) > 0 && debugAttachOnly(d.adapters[d.selectedAdapter]) {
 			a.debugAttachForm(p)
 		}
 		a.debugRemotePrompt(p)
@@ -54,6 +52,10 @@ func (a *App) debugView(p *project) {
 			ui.Column().FillWidth().Shrink(0).PadX(shellContentPad).PadY(6).Children(func() {
 				ui.Paragraph(d.failure, 3).Color(a.theme.Danger)
 			})
+		}
+		if waiting {
+			a.debugPreparationView(p)
+			return
 		}
 		if len(d.adapters) == 0 && !d.loading {
 			a.panelMessage(t.NoAdapters, a.colors.Subtle)
@@ -73,14 +75,15 @@ func (a *App) debugToolbar(p *project) {
 	t, d := a.text.Debug, &p.debug
 	lang := a.language()
 	session := d.activeSession()
+	pending := p.pendingDebugOperation()
 	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(2).PadX(6).Children(func() {
 		ui.Part("rerun")
-		if _, clicked := a.toolIconButton(i18n.Shared(lang, "native.rerun"), icons.RotateCcw, false, d.rerun == nil || d.preparing || d.remote != nil); clicked {
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "native.rerun"), icons.RotateCcw, false, d.rerun == nil || p.waitingForDebug() || d.remote != nil); clicked {
 			ui.After(func() { a.rerunDebug(p) })
 		}
-		if session == nil {
+		if session == nil && pending == nil {
 			ui.Part("start")
-			if _, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, len(d.adapters) == 0 || d.preparing || d.remote != nil); clicked {
+			if _, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, len(d.adapters) == 0 || p.waitingForDebug() || d.remote != nil); clicked {
 				ui.After(func() {
 					a.performed("debug.start", surfaceButton)
 					a.startDebug(p)
@@ -88,8 +91,12 @@ func (a *App) debugToolbar(p *project) {
 			}
 		} else {
 			ui.Part("stop")
-			if _, clicked := a.toolIconButtonWithShortcut(t.Stop, shortcuts.Stop, icons.Square, false, false); clicked {
-				ui.After(func() { a.stopDebugByUser(p) })
+			if _, clicked := a.toolIconButtonWithShortcut(t.Stop, shortcuts.Stop, icons.Square, false, pending != nil && pending.cancelled); clicked {
+				ui.After(func() {
+					if a.project == p && p.debug.activeSession() == session && p.pendingDebugOperation() == pending {
+						a.stopDebugByUser(p)
+					}
+				})
 			}
 		}
 		a.debugToolbarDivider()
@@ -143,7 +150,7 @@ func (a *App) debugToolbar(p *project) {
 			a.debugMoreMenu(more, p)
 		}
 		ui.Spacer()
-		if d.status != "" {
+		if d.status != "" && !p.waitingForDebug() {
 			status := d.status
 			// The picker names the session's adapter while it shows that adapter; a child
 			// session, or a session whose adapter the user switched away from, is named here.

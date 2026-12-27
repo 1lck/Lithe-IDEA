@@ -31,6 +31,7 @@ type InstalledContributions struct {
 	ToolWindows   []ContributedToolWindow   `json:"toolWindows"`
 	Windows       []ContributedWindow       `json:"windows"`
 	ToolCommands  []ContributedCommand      `json:"toolCommands"`
+	NewItems      []ContributedNewItem      `json:"newItems"`
 	CommitActions []ContributedCommitAction `json:"commitActions"`
 	AgentPlugins  []ContributedAgents       `json:"agentPlugins"`
 	Summaries     []PluginSummary           `json:"summaries"`
@@ -153,14 +154,34 @@ type ContributedBuildTask struct {
 	Source                string   `json:"source"`
 }
 
+// ProviderRunEditor labels existing launch options. Core validates all labels,
+// icon paths and unique variable names before returning this catalog.
+type ProviderRunEditor struct {
+	DisplayName           string                        `json:"displayName"`
+	Icon                  *RunTypeIcon                  `json:"icon"`
+	EntrypointTitle       string                        `json:"entrypointTitle"`
+	RuntimeArgumentsTitle string                        `json:"runtimeArgumentsTitle"`
+	OptionsTab            string                        `json:"optionsTab"`
+	ConfigurationTab      string                        `json:"configurationTab"`
+	ConfigurationOptions  []string                      `json:"configurationOptions"`
+	HideProgramArguments  bool                          `json:"hideProgramArguments"`
+	EnvironmentFields     []ProviderRunEnvironmentField `json:"environmentFields"`
+}
+
+type ProviderRunEnvironmentField struct {
+	Variable    string `json:"variable"`
+	DisplayName string `json:"displayName"`
+}
+
 // ContributedBuildRun is one provider run: a target run with Tags, or an entrypoint run.
 type ContributedBuildRun struct {
-	ID                     string   `json:"id"`
-	Name                   string   `json:"name"`
-	Execution              string   `json:"execution"`
-	Tags                   []string `json:"tags"`
-	DebugAdapter           string   `json:"debugAdapter"`
-	DebugConfigurationType string   `json:"debugConfigurationType"`
+	Editor                 *ProviderRunEditor `json:"editor"`
+	ID                     string             `json:"id"`
+	Name                   string             `json:"name"`
+	Execution              string             `json:"execution"`
+	Tags                   []string           `json:"tags"`
+	DebugAdapter           string             `json:"debugAdapter"`
+	DebugConfigurationType string             `json:"debugConfigurationType"`
 }
 
 // ContributedBuildTest is a build system's declared test entry; Source is empty for commands.
@@ -232,6 +253,7 @@ type ContributedToolWindow struct {
 	ID          string             `json:"id"`
 	Title       string             `json:"title"`
 	Placement   string             `json:"placement"`
+	LanguageID  string             `json:"languageID,omitempty"`
 	Order       int                `json:"order"`
 	Text        string             `json:"text"`
 	Web         string             `json:"web"`
@@ -380,6 +402,11 @@ func (c *Client) InstalledContributionsLocalized(ctx context.Context, plugins []
 	for _, item := range result.ToolCommands {
 		if !valid(item.PluginIndex) {
 			return InstalledContributions{}, newParseError(command, "invalid command plugin index", "")
+		}
+	}
+	for _, item := range result.NewItems {
+		if !valid(item.PluginIndex) || item.PluginID != plugins[item.PluginIndex].PluginID {
+			return InstalledContributions{}, newParseError(command, "invalid new item plugin index", "")
 		}
 	}
 	for _, action := range result.CommitActions {

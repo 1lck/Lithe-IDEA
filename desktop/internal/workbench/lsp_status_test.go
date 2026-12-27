@@ -124,6 +124,35 @@ func awaitLSPLogShows(t *testing.T, h *harness, text string) {
 	h.await("lsp log text "+text, func() bool { return h.shows(text) })
 }
 
+func TestProjectReadinessDoesNotBlockTheProtocolOrOutliveTheServer(t *testing.T) {
+	fx := newLSPLogHarness(t)
+	a := fx.h.app
+	fx.server.session.PluginName = "Compiler"
+	pending := core.BackendEvent{Type: "pluginServerReadinessChanged", Result: json.RawMessage(`{"waiting":true}`)}
+	a.recordServerEvent(fx.server, pending)
+	if !fx.server.isReady() || a.lspStatusText() == "LSP 就绪" {
+		t.Fatal("a connected server still preparing the project must stay usable and show its progress")
+	}
+	tasks := a.activeBackgroundTasks(fx.p)
+	if len(tasks) != 1 || tasks[0].title != "正在准备项目…" || tasks[0].detail != "Compiler" || tasks[0].cancel != nil {
+		t.Fatalf("readiness tasks = %+v", tasks)
+	}
+	a.recordServerEvent(fx.server, core.BackendEvent{Type: pending.Type})
+	if len(a.activeBackgroundTasks(fx.p)) != 1 {
+		t.Fatal("an invalid readiness event cleared the task")
+	}
+	a.recordServerEvent(fx.server, core.BackendEvent{Type: pending.Type, Result: json.RawMessage(`{"waiting":false}`)})
+	if len(a.activeBackgroundTasks(fx.p)) != 0 || a.lspStatusText() != "LSP 就绪" {
+		t.Fatal("the task did not clear when the project was ready")
+	}
+	a.recordServerEvent(fx.server, pending)
+	a.recordServerEvent(fx.server, core.BackendEvent{Type: "stateChanged", State: "failed"})
+	a.recordServerEvent(fx.server, pending)
+	if len(a.activeBackgroundTasks(fx.p)) != 0 || a.lspStatusText() != "LSP 出错" {
+		t.Fatal("late readiness event replaced the terminal state")
+	}
+}
+
 func TestLSPStatusFollowsStateAndLogOpensAsAnEditorTab(t *testing.T) {
 	fx := newLSPLogHarness(t)
 	a := fx.h.app

@@ -16,13 +16,14 @@ const RunFormVersion = 1
 // such as a batch script outside Windows; its configurations are still created and
 // edited.
 type RunConfigurationType struct {
-	Provider     string           `json:"provider"`
-	Availability *RunAvailability `json:"availability,omitempty"`
-	RunType      *RunTypeKey      `json:"runType,omitempty"`
-	DisplayName  string           `json:"displayName,omitempty"`
-	Execution    string           `json:"execution,omitempty"`
-	Description  string           `json:"description,omitempty"`
-	Icon         *RunTypeIcon     `json:"icon,omitempty"`
+	Launcher     *ApplicationLauncher `json:"launcher,omitempty"`
+	Provider     string               `json:"provider"`
+	Availability *RunAvailability     `json:"availability,omitempty"`
+	RunType      *RunTypeKey          `json:"runType,omitempty"`
+	DisplayName  string               `json:"displayName,omitempty"`
+	Execution    string               `json:"execution,omitempty"`
+	Description  string               `json:"description,omitempty"`
+	Icon         *RunTypeIcon         `json:"icon,omitempty"`
 }
 
 // RunTypeProvider is the provider of every configuration of a plugin-declared kind.
@@ -267,6 +268,8 @@ type RunPlanExecutable struct {
 	Command   string `json:"command,omitempty"`
 	Path      string `json:"path,omitempty"`
 	Toolchain string `json:"toolchain,omitempty"`
+	// An exact version from Core's application plan. Backends cannot set this.
+	RuntimeVersion string `json:"-"`
 }
 
 // RunInlineScript is a script saved as text: the host writes Content to Path

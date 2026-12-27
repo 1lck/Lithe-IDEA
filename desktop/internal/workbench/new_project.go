@@ -1,8 +1,10 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/projectgen"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
@@ -27,8 +30,10 @@ type projectChoice struct {
 	key     string
 	name    string
 	section string
-	entry   *core.ProjectGeneratorEntry
-	plugin  pluginservice.GeneratorPlugin
+	// A language row can show sibling build systems in the form's segmented control.
+	builds *generatorBuilds
+	entry  *core.ProjectGeneratorEntry
+	plugin pluginservice.GeneratorPlugin
 }
 
 // catalogResult is what the catalog load found.
@@ -106,7 +111,7 @@ type newProjectState struct {
 	// progress is the last run's step and output, kept so a failure stays explained.
 	progress *runProgress
 
-	catalogFx *keyedEffect[catalogResult, struct{}]
+	catalogFx *keyedEffect[catalogResult, string]
 	toolsFx   *keyedEffect[map[string]toolList, []string]
 	formFx    *keyedEffect[formResult, formRequest]
 	checkFx   *keyedEffect[precheck, checkRequest]
@@ -154,6 +159,7 @@ func (a *App) openNewProject(surface actionSurface) {
 	n.choices = []projectChoice{{key: emptyProjectKey, name: i18n.Shared(a.language(), "desktop.newProject.empty"), section: "project"}}
 	n.forms = map[string]*generatorForm{}
 	n.list = ui.ListState{}
+	n.advancedOpen = false
 	n.catalogLoaded, n.catalogFailed, n.issues = false, false, nil
 	n.visible, n.checked, n.progress, n.toolsFor = nil, false, nil, ""
 	n.newEffects(a)
@@ -298,7 +304,7 @@ func createEmptyProject(ctx context.Context, kernel Kernel, parent, name string,
 
 // loadProjectCatalog reads the installed plugins and asks Core for their
 // generators. It runs off the window thread as a page effect.
-func (a *App) loadProjectCatalog(ctx context.Context, _ struct{}) (catalogResult, error) {
+func (a *App) loadProjectCatalog(ctx context.Context, language string) (catalogResult, error) {
 	var plugins []pluginservice.GeneratorPlugin
 	var readErr error
 	switch {
@@ -316,9 +322,23 @@ func (a *App) loadProjectCatalog(ctx context.Context, _ struct{}) (catalogResult
 		result.plugins[plugin.PluginID] = plugin
 		request = append(request, core.ProjectGeneratorPlugin{Manifest: plugin.Manifest, Enabled: plugin.Enabled})
 	}
-	catalog, err := a.kernel.ProjectGeneratorCatalogOf(ctx, request)
+	catalog, err := a.projectGeneratorCatalog(ctx, request, plugins, language)
 	if err != nil {
 		return catalogResult{}, err
+	}
+	// Read assets with the catalog worker. Rendering only looks up the compiled icon.
+	for _, entry := range catalog.Generators {
+		icon := entry.Generator.Icon
+		if !entry.PluginEnabled || icon == nil || icon.Path == "" {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return catalogResult{}, err
+		}
+		plugin := result.plugins[entry.PluginID]
+		if err := a.pluginIcons.Read(entry.PluginID, plugin.Path, pluginicons.Declaration(*icon)); err != nil {
+			a.backgroundFailedIn(ctx, "plugin_icon", fmt.Errorf("%s: %w", entry.PluginID, err))
+		}
 	}
 	result.catalog = catalog
 	return result, readErr
@@ -429,12 +449,14 @@ func (n *newProjectState) applyCatalog(a *App, result catalogResult) {
 		}
 	}
 	empty := projectChoice{key: emptyProjectKey, name: i18n.Shared(a.language(), "desktop.newProject.empty"), section: "project"}
+	arrangeBuildChoices(projects)
 	n.choices = append(append(projects, empty), generators...)
 	// A generator whose plugin was removed or changed cannot keep a stale form.
 	for key, form := range n.forms {
 		kept := false
 		for _, choice := range n.choices {
-			if choice.key == key && choice.entry != nil && form.entry.PluginID == choice.entry.PluginID {
+			if choice.key == key && choice.entry != nil && form.entry.PluginID == choice.entry.PluginID &&
+				form.plugin.Version == choice.plugin.Version && form.plugin.Path == choice.plugin.Path && bytes.Equal(form.plugin.Manifest, choice.plugin.Manifest) {
 				kept = true
 			}
 		}
@@ -542,6 +564,12 @@ func (a *App) submitNewProject() {
 		path := n.created
 		a.closeNewProject()
 		a.openProject(path)
+		return
+	}
+	if g := n.form(); g != nil && g.hasOptionPage() && !g.nextPage {
+		if g.canAdvance() && !(n.checked && n.check.key == n.parent+"\x00"+n.name && n.check.problem != "") {
+			g.nextPage = true
+		}
 		return
 	}
 	parent := n.parent

@@ -10,7 +10,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/gfx"
 )
 
 // The tests here cover the logic that needs no screen: which pages a search lists, what the
@@ -69,9 +68,9 @@ func TestParentsTableKeepsGroupsBesideTheirPages(t *testing.T) {
 	}
 }
 
-func TestOnlyAppearanceVersionControlBuildToolsAndAIAreGroups(t *testing.T) {
+func TestOnlyAppearanceEditorVersionControlBuildToolsAndAIAreGroups(t *testing.T) {
 	for id := pageID(0); id < pageCount; id++ {
-		if got, want := isGroup(id), id == pageAppearance || id == pageVersionControl || id == pageBuild || id == pageTools || id == pageAI; got != want {
+		if got, want := isGroup(id), id == pageAppearance || id == pageEditor || id == pageVersionControl || id == pageBuild || id == pageTools || id == pageAI; got != want {
 			t.Errorf("isGroup(%d) = %v, want %v", id, got, want)
 		}
 	}
@@ -150,12 +149,10 @@ func TestDefaultSidebarListsTheTopLevelWithAppearanceExpanded(t *testing.T) {
 		{page: pageAppearance, group: true, expanded: true},
 		{page: pageGeneral, level: 1},
 		{page: pageNetwork, level: 1},
-		{page: pageEditor, level: 1},
-		{page: pageFileTypeMappings, level: 1},
 		{page: pageDirectoryMarks, level: 1},
-		{page: pageFonts, level: 1},
-		{page: pageKeymap, level: 1},
 		{page: pageProcessTermination, level: 1},
+		{page: pageKeymap},
+		{page: pageEditor, group: true},
 		{page: pagePlugins},
 		{page: pageVersionControl, group: true},
 		{page: pageBuild, group: true},
@@ -172,14 +169,14 @@ func TestDefaultSidebarListsTheTopLevelWithAppearanceExpanded(t *testing.T) {
 func TestCollapsedGroupHidesItsPages(t *testing.T) {
 	var open [pageCount]bool
 	rows := appendVisible(nil, english(), &open, "")
-	if len(rows) != 8 {
-		t.Fatalf("rows = %v, want the five groups and the three pages on the top level", rows)
+	if len(rows) != 10 {
+		t.Fatalf("rows = %v, want the six groups and the four pages on the top level", rows)
 	}
 	for _, r := range rows {
 		if r.level != 0 || r.expanded {
 			t.Fatalf("row %+v should be on the top level and not expanded", r)
 		}
-		if want := r.page == pageAppearance || r.page == pageVersionControl || r.page == pageBuild || r.page == pageTools || r.page == pageAI; r.group != want {
+		if want := r.page == pageAppearance || r.page == pageEditor || r.page == pageVersionControl || r.page == pageBuild || r.page == pageTools || r.page == pageAI; r.group != want {
 			t.Fatalf("row %+v: group = %v, want %v", r, r.group, want)
 		}
 	}
@@ -189,8 +186,8 @@ func TestExpandedToolsGroupListsTerminal(t *testing.T) {
 	open := initialOpen()
 	open[pageTools] = true
 	rows := appendVisible(nil, english(), &open, "")
-	if len(rows) != 21 {
-		t.Fatalf("rows = %v, want the 16 of the default sidebar and the five pages of Tools", rows)
+	if len(rows) != 19 {
+		t.Fatalf("rows = %v, want the 14 of the default sidebar and the five pages of Tools", rows)
 	}
 	for i, r := range rows {
 		if r.page != pageTools {
@@ -252,7 +249,7 @@ func TestSearchKeepsTheGroupOfAMatchingPageExpanded(t *testing.T) {
 func TestSearchOnAGroupTitleKeepsAllItsPages(t *testing.T) {
 	var open [pageCount]bool
 	rows := appendVisible(nil, english(), &open, foldQuery("appearance"))
-	want := []pageID{pageAppearance, pageGeneral, pageNetwork, pageEditor, pageFileTypeMappings, pageDirectoryMarks, pageFonts, pageKeymap, pageProcessTermination}
+	want := []pageID{pageAppearance, pageGeneral, pageNetwork, pageDirectoryMarks, pageProcessTermination}
 	if got := pagesOf(rows); !slices.Equal(got, want) {
 		t.Fatalf("pages = %v, want %v", got, want)
 	}
@@ -307,8 +304,8 @@ func TestAppendVisibleKeepsWhatIsAlreadyInDst(t *testing.T) {
 	open := initialOpen()
 	dst := []row{{page: pageAI}}
 	rows := appendVisible(dst, english(), &open, "")
-	if len(rows) != 17 || rows[0] != (row{page: pageAI}) {
-		t.Fatalf("rows = %v, want the old row followed by the 16 of the sidebar", rows)
+	if len(rows) != 15 || rows[0] != (row{page: pageAI}) {
+		t.Fatalf("rows = %v, want the old row followed by the 14 of the sidebar", rows)
 	}
 }
 
@@ -327,7 +324,7 @@ func TestBreadcrumb(t *testing.T) {
 		want []string
 	}{
 		{pageGeneral, []string{"Appearance & Behavior", "General"}},
-		{pageFonts, []string{"Appearance & Behavior", "Fonts"}},
+		{pageFonts, []string{"Editor", "Fonts"}},
 		{pageProcessTermination, []string{"Appearance & Behavior", "Process Termination Policy"}},
 		{pageAppearance, []string{"Appearance & Behavior"}},
 		{pagePlugins, []string{"Plugins"}},
@@ -613,15 +610,6 @@ func TestDecideKey(t *testing.T) {
 	for _, tc := range cases {
 		if got := decideKey(tc.key, tc.ctx); got != tc.want {
 			t.Errorf("%s: decideKey = %d, want %d", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestTilesColorTheTopLevelOnly(t *testing.T) {
-	for id := pageID(0); id < pageCount; id++ {
-		colored := tiles[id].color != (gfx.Color{})
-		if want := parents[id] == noPage; colored != want {
-			t.Errorf("page %d has a tile color: %v, want %v", id, colored, want)
 		}
 	}
 }

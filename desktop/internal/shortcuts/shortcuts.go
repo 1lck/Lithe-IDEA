@@ -119,6 +119,13 @@ func selectAllOccurrencesDefault() keymap.Chord {
 	return chord(gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift, "j")
 }
 
+func projectStructureDefault() keymap.Chord {
+	if runtime.GOOS == "darwin" {
+		return chord(gfx.ModifierMeta, ";")
+	}
+	return chord(gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift, "s")
+}
+
 // navigateDefault is Go to Line: Command-L on macOS, Control-G elsewhere.
 func navigateDefault() keymap.Chord {
 	if runtime.GOOS == "darwin" {
@@ -185,6 +192,7 @@ var Catalog = append([]Action{
 	{ID: "tool.problems", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Problems) }, Defaults: chords(toolWindowDefault("6"))},
 	{ID: "tool.run", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Run) }, Defaults: chords(toolWindowDefault("4"))},
 	{ID: "tool.debug", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Debug) }, Defaults: chords(toolWindowDefault("5"))},
+	{ID: "tool.services", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Services) }, Defaults: chords(toolWindowDefault("8"))},
 	{ID: "tool.build", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Build) }},
 	{ID: "tool.references", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.References) }},
 	{ID: "tool.tests", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Tests) }},
@@ -195,6 +203,7 @@ var Catalog = append([]Action{
 	{ID: "project.open", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.OpenProject }, Defaults: chords(chord(keymap.Primary, "o"))},
 	{ID: "project.new", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.NewProject }},
 	{ID: "project.clone", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.Clone }},
+	{ID: "project.structure", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.ProjectStructure }, Defaults: chords(projectStructureDefault())},
 	{ID: "project.close", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.CloseProject }},
 	{ID: CloseTab, Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Editor.CloseTab }, Defaults: closeTabDefaults(), Gesture: func(m *i18n.Messages) string { return m.Keymap.GestureMiddleClickTab }},
 	{ID: "documents.saveAll", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.SaveAll }},

@@ -19,6 +19,10 @@ var searchID = gfx.Item(1)
 // the footer. It only reads the model, declares what is on screen and writes the values the
 // controls were given; what the user did is applied where the control is declared.
 func (w *window) view() {
+	if w.structure != nil {
+		w.structureView()
+		return
+	}
 	w.checkRestoredPluginPage()
 	w.checkTerminalPageAvailability()
 	defer w.notePage()
@@ -27,6 +31,13 @@ func (w *window) view() {
 	w.keys()
 	ui.Column().Fill().Children(func() {
 		w.title()
+		if w.moduleEditorVisible() {
+			ui.Part("module-editor")
+			ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Pad(16).Background(w.pal.window).Children(func() {
+				w.sourceSettingsPanel(w.pluginSettings.sources)
+			})
+			return
+		}
 		ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			w.sidebar()
 			ui.Row().Width(1).FillHeight().Shrink(0).Background(w.pal.line)
@@ -45,6 +56,20 @@ func (w *window) view() {
 	w.endTerminalSettings()
 }
 
+// Module editors supply their own tree, title and actions. Keep the originating
+// page selected so Back restores its filters, scroll position and drafts.
+func (w *window) moduleEditorVisible() bool {
+	p := w.pluginSettings
+	if p == nil || p.sources == nil || len(p.sources.nav) == 0 || p.id == "" {
+		return false
+	}
+	if w.dynamicPage != "" {
+		page := w.dynamic.selected(w.dynamicPage)
+		return page != nil && w.contributorID == p.id && w.contributionOf(page) >= 0
+	}
+	return w.sess.page == pagePlugins && w.pluginTab == pluginTabInstalled && w.installed.tab == installedSettings && w.installed.selected == p.id
+}
+
 // keys gives Escape its meaning of Cancel, or of emptying the search while the search has
 // the text, and Enter its meaning of OK while no control holds the focus. An open list or
 // help takes Escape first, as it claims a deeper focus scope; Enter on a control is the
@@ -56,6 +81,17 @@ func (w *window) keys() {
 	escape := ui.ID()
 	canvas.SetEscapeTarget(escape)
 	recording := w.keymap.recording != ""
+	if w.moduleEditorVisible() {
+		// The form owns its explicit Save and Back actions. Do not submit the outer
+		// settings window with Enter or focus a search field that is not visible.
+		if canvas.Clicked(escape) {
+			form := w.pluginSettings.sources
+			if !form.busy && !form.chooser.open && len(form.pending) == 0 {
+				w.pluginSettings.sources = nil
+			}
+		}
+		return
+	}
 	if canvas.Clicked(escape) {
 		switch decideKey(keyEscape, keyContext{searching: canvas.Focused() == searchID, queryEmpty: w.searchField.Text() == "", recording: recording}) {
 		case actionCancel:
@@ -85,7 +121,13 @@ func (w *window) title() {
 	leading, trailing := ui.TitlebarInsets()
 	ui.Stack().FillWidth().Height(titleHeight).Shrink(0).Background(w.pal.titleBar).MovesWindow().Children(func() {
 		ui.Row().Fill().PadSides(0, max(8, trailing), 0, max(80, leading+10)).Items(ui.Center).Children(func() {
-			ui.Text(w.text.Settings.Title).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
+			title := w.text.Settings.Title
+			if w.structure != nil {
+				title = w.text.Commands.ProjectStructure
+			} else if w.moduleEditorVisible() {
+				title = w.pluginSettings.sources.editor.State.Snapshot.Title
+			}
+			ui.Text(title).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
 		})
 	})
 }
@@ -135,8 +177,7 @@ func (w *window) sidebar() {
 }
 
 // chooseRow opens what row r stands for. A group without a page of its own folds; one with a
-// page, which Version Control, Build and Languages & Frameworks are and plugins' pages make
-// any entry they are under, opens it, and a group that owns its page lists its pages as it opens. A kind's row opens the kind's page. A search ends once its row
+// page, including Editor and Build, opens it and shows its children. A kind's row opens the kind's page. A search ends once its row
 // is chosen, with the rows above the page opened so the page's row is on the screen.
 func (w *window) chooseRow(r row) {
 	if w.chooseSearchRow(r) {
@@ -186,6 +227,11 @@ func (w *window) revealPage(r row) {
 		w.sess.open[page] = true
 	}
 	if r.dynamic != "" {
+		if page := w.dynamic.selected(r.dynamic); page != nil {
+			if i := kindIndex(page.Kind); i >= 0 {
+				w.expandedKinds[i] = true
+			}
+		}
 		w.sess.open[r.page] = true
 	}
 }
@@ -199,6 +245,10 @@ func (w *window) clearSearch() {
 
 // toggleRow expands or collapses the group of row r. While searching every group is open.
 func (w *window) toggleRow(r row) {
+	if i := kindIndex(r.kind); i >= 0 && w.query == "" {
+		w.expandedKinds[i] = !w.expandedKinds[i]
+		return
+	}
 	toggleGroup(&w.sess.open, r.page, r.group, w.query != "")
 }
 
@@ -233,7 +283,7 @@ func (w *window) rowSelected(r row) bool {
 	case r.special != rowPage:
 		return false
 	case r.kind != "":
-		return w.shownKind() == r.kind
+		return w.shownKind() == r.kind && !r.expanded
 	case r.group && isGroup(r.page) && !ownsPage(r.page):
 		return false
 	}
@@ -269,7 +319,7 @@ func (w *window) rowLabel(r row) string {
 	return w.rowTitle(r)
 }
 
-// navContent declares what row i holds after its chevron: the page's tile on the top level,
+// navContent declares what row i holds after its chevron:
 // its title, then what the prototype ends it with: a count of problems, a mark of drafts, a
 // kind's count of pages or where a search's match lives.
 func (w *window) navContent(i int) {
@@ -309,28 +359,11 @@ func (w *window) navContent(i int) {
 		ui.Spacer()
 		w.navTrailing(r)
 	}
-	if r.level != 0 {
-		pad := childIndent - float32(r.level)*levelIndent
-		if r.group {
-			pad -= chevronSlot
-		}
-		ui.Row().Grow(1).Shrink(1).MinWidth(0).PadLeft(pad).Gap(6).Items(ui.Center).Children(title)
-		return
-	}
-	// The tile and the title are in a row of their own, which spaces them by tileGap rather
-	// than by the gap of the Tree's row, so childIndent can name where the title starts. A
-	// page that is not a group keeps the room of the chevron, so every tile lines up.
 	var lead float32
 	if !r.group {
 		lead = chevronSlot
 	}
-	t := tiles[r.page]
-	ui.Row().Grow(1).Shrink(1).MinWidth(0).PadLeft(lead).Gap(tileGap).Items(ui.Center).Children(func() {
-		ui.Row().Size(tileSize, tileSize).Shrink(0).Radius(tileRadius).Background(t.color).Center().Children(func() {
-			ui.Icon(t.icon).Size(tileGlyph, tileGlyph).Color(w.pal.white)
-		})
-		ui.Row().Grow(1).Shrink(1).MinWidth(0).Gap(6).Items(ui.Center).Children(title)
-	})
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).PadLeft(lead).Gap(6).Items(ui.Center).Children(title)
 }
 
 // navTrailing ends a row as the prototype does: Build folded and the Toolchains page count the
@@ -524,6 +557,10 @@ func (w *window) appendCrumbs(dst []crumb) []crumb {
 	title := page.Title
 	if kind := w.shownKind(); kind != "" {
 		title = kindTitle(w.marketLanguage(), kind)
+		if w.expandedKinds[kindIndex(kind)] {
+			dst = append(dst, crumb{title: title, page: w.sess.page})
+			title = page.Title
+		}
 	}
 	return append(dst, crumb{title: title, page: w.sess.page})
 }

@@ -44,6 +44,8 @@ type LanguageSession struct {
 	// PluginID and Version identify the package that is running.
 	PluginID string
 	Version  string
+	// PluginName labels workspace preparation when there is no editor yet.
+	PluginName string
 	// LanguageID identifies the exact declaration used by this session.
 	LanguageID string
 	// Warnings preserves partial discovery failures for the owning log boundary.
@@ -212,6 +214,7 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		PluginID:          entry.Installed.ID,
 		Version:           entry.Installed.Version,
 		LanguageID:        languageID,
+		PluginName:        provider.declared.Identity.DisplayName,
 		Warnings:          err,
 		manifest:          append(json.RawMessage(nil), manifest...),
 		workspace:         request.WorkingDirectory,
