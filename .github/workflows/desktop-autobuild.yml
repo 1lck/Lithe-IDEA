@@ -7,8 +7,8 @@ name: Desktop AutoBuild
 # tag that the SwiftUI and Tauri clients' updaters read, and the release is never marked latest.
 on:
   schedule:
-    # 10:00 UTC, which is 18:00 in China (UTC+8).
-    - cron: "0 10 * * *"
+    # 04:00 UTC, which is 12:00 noon in China (UTC+8).
+    - cron: "0 4 * * *"
   workflow_dispatch:
     inputs:
       source_branch:
