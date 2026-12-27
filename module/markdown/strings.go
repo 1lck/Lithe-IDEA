@@ -16,6 +16,7 @@ var moduleStrings = map[string]msgPair{
 	"preview.openTab":       {"Open in editor tab", "在编辑器标签页打开"},
 	"preview.contents":      {"Contents", "目录"},
 	"code.plain":            {"Plain text", "纯文本"},
+	"preview.revealFailed":  {"Could not jump to the heading in the editor.", "无法在编辑器中跳转到该标题。"},
 	"code.fold":             {"Collapse code block", "折叠代码块"},
 	"code.expand":           {"Expand code block", "展开代码块"},
 	"code.copy":             {"Copy code", "复制代码"},

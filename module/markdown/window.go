@@ -216,7 +216,7 @@ func (w *previewWindow) refreshAsync() {
 }
 
 func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
-	if w.path == snap.Path && w.version == snap.Version && w.rawSource == snap.Text {
+	if w.docID == snap.DocumentID && w.path == snap.Path && w.version == snap.Version && w.rawSource == snap.Text {
 		return
 	}
 	if w.path != snap.Path {
@@ -272,7 +272,7 @@ func (w *previewWindow) jumpHeading(idx int) {
 	if y, ok := w.view.YAtSource(w.source, h.start); ok {
 		w.scroll = w.clampScroll(y)
 	}
-	w.m.revealSourceLine(w.ref, w.docID, h.line)
+	w.m.revealSourceLine(w.ref, w.path, h.line, w.lang)
 	w.wakes.Invalidate()
 }
 

@@ -7,4 +7,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 GOWORK="$PWD/go.work"
 if command -v cygpath >/dev/null; then GOWORK=$(cygpath -m "$GOWORK"); fi
 export GOWORK
-exec go "$@"
+# The shared appearance package imports Core. Use the desktop wrapper to
+# stage the pinned headers and library, then select this module from desktop/.
+exec ../../scripts/desktop/desktop-go.sh -C ../module/markdown "$@"
