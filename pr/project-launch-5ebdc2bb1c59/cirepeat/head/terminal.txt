@@ -1,0 +1,18 @@
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteCJKText-10     	     243	    849904 ns/op	       231.6 cpu-MB/s	    850523 cpu-ns/op	    5451 B/op	      41 allocs/op
+BenchmarkWriteCJKText-10     	     314	    761179 ns/op	       258.7 cpu-MB/s	    761487 cpu-ns/op	    4218 B/op	      31 allocs/op
+BenchmarkWriteCJKText-10     	     313	    762040 ns/op	       258.3 cpu-MB/s	    762550 cpu-ns/op	    4232 B/op	      31 allocs/op
+BenchmarkWriteCJKText-10     	     308	    765138 ns/op	       257.4 cpu-MB/s	    765477 cpu-ns/op	    4300 B/op	      32 allocs/op
+BenchmarkWriteCJKText-10     	     312	    765501 ns/op	       257.1 cpu-MB/s	    766157 cpu-ns/op	    4245 B/op	      32 allocs/op
+BenchmarkWriteCJKText-10     	     312	    757340 ns/op	       260.0 cpu-MB/s	    757692 cpu-ns/op	    4245 B/op	      32 allocs/op
+BenchmarkResizeHistory-10    	     114	   2055830 ns/op	 2647720 B/op	   15255 allocs/op
+BenchmarkResizeHistory-10    	     115	   2043001 ns/op	 2649954 B/op	   15296 allocs/op
+BenchmarkResizeHistory-10    	     115	   2035746 ns/op	 2649896 B/op	   15296 allocs/op
+BenchmarkResizeHistory-10    	     116	   2034589 ns/op	 2647070 B/op	   15251 allocs/op
+BenchmarkResizeHistory-10    	     116	   2032203 ns/op	 2647053 B/op	   15251 allocs/op
+BenchmarkResizeHistory-10    	     117	   2027212 ns/op	 2649308 B/op	   15292 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	3.289s

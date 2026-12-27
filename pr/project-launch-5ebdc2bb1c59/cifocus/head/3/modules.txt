@@ -1,0 +1,19 @@
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	0.434s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/logwindow	0.656s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/core
+cpu: Apple M4
+BenchmarkCoreCommand/GitDiff/2000lines-10         	      19	  13082737 ns/op	 2030995 B/op	   12805 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/core	1.969s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate	0.393s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	0.396s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	0.698s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin	0.650s

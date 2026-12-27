@@ -1,0 +1,1152 @@
+goos: linux
+goarch: amd64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkEditorRopeBuild/go/100KiB-4 	   10938	     21811 ns/op	4696.09 MB/s	  114234 B/op	      69 allocs/op
+BenchmarkEditorRopeBuild/go/100KiB-4 	   11076	     21679 ns/op	4724.66 MB/s	  114234 B/op	      69 allocs/op
+BenchmarkEditorRopeBuild/go/100KiB-4 	   11250	     21213 ns/op	4828.55 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorRopeBuild/go/100KiB-4 	    9703	     21321 ns/op	4803.90 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorRopeBuild/go/100KiB-4 	   10000	     21520 ns/op	4759.63 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorRopeBuild/go/100KiB-4 	   10840	     21918 ns/op	4673.08 MB/s	  114234 B/op	      69 allocs/op
+BenchmarkEditorRopeBuild/go/10MiB-4  	      72	   3079707 ns/op	3404.79 MB/s	11315251 B/op	    5897 allocs/op
+BenchmarkEditorRopeBuild/go/10MiB-4  	      88	   2445842 ns/op	4287.18 MB/s	11315251 B/op	    5897 allocs/op
+BenchmarkEditorRopeBuild/go/10MiB-4  	      93	   2538995 ns/op	4129.89 MB/s	11315251 B/op	    5897 allocs/op
+BenchmarkEditorRopeBuild/go/10MiB-4  	      84	   2499493 ns/op	4195.16 MB/s	11315250 B/op	    5897 allocs/op
+BenchmarkEditorRopeBuild/go/10MiB-4  	      88	   2425427 ns/op	4323.27 MB/s	11315254 B/op	    5897 allocs/op
+BenchmarkEditorRopeBuild/go/10MiB-4  	      85	   2459535 ns/op	4263.31 MB/s	11315254 B/op	    5897 allocs/op
+BenchmarkEditorRopeTypePair/go/100KiB-4         	  554894	       430.3 ns/op	    2528 B/op	       6 allocs/op
+BenchmarkEditorRopeTypePair/go/100KiB-4         	  563640	       431.4 ns/op	    2528 B/op	       6 allocs/op
+BenchmarkEditorRopeTypePair/go/100KiB-4         	  559526	       433.5 ns/op	    2528 B/op	       6 allocs/op
+BenchmarkEditorRopeTypePair/go/100KiB-4         	  548545	       429.8 ns/op	    2528 B/op	       6 allocs/op
+BenchmarkEditorRopeTypePair/go/100KiB-4         	  526020	       430.1 ns/op	    2528 B/op	       6 allocs/op
+BenchmarkEditorRopeTypePair/go/100KiB-4         	  489955	       431.3 ns/op	    2528 B/op	       6 allocs/op
+BenchmarkEditorRopeTypePair/go/10MiB-4          	  351504	       661.4 ns/op	    2976 B/op	      10 allocs/op
+BenchmarkEditorRopeTypePair/go/10MiB-4          	  369240	       647.2 ns/op	    2976 B/op	      10 allocs/op
+BenchmarkEditorRopeTypePair/go/10MiB-4          	  365204	       650.9 ns/op	    2976 B/op	      10 allocs/op
+BenchmarkEditorRopeTypePair/go/10MiB-4          	  369356	       644.0 ns/op	    2976 B/op	      10 allocs/op
+BenchmarkEditorRopeTypePair/go/10MiB-4          	  383647	       646.5 ns/op	    2976 B/op	      10 allocs/op
+BenchmarkEditorRopeTypePair/go/10MiB-4          	  375492	       640.4 ns/op	    2976 B/op	      10 allocs/op
+BenchmarkEditorRopeLineStart/go/100KiB-4        	  659502	       323.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/100KiB-4        	  716352	       323.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/100KiB-4        	  717166	       323.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/100KiB-4        	  714891	       323.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/100KiB-4        	  723456	       322.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/100KiB-4        	  686428	       323.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/10MiB-4         	  399133	       595.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/10MiB-4         	  395636	       596.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/10MiB-4         	  387966	       595.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/10MiB-4         	  386347	       596.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/10MiB-4         	  392155	       603.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineStart/go/10MiB-4         	  396037	       594.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/100KiB-4           	 7112293	        33.87 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/100KiB-4           	 6903097	        34.44 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/100KiB-4           	 6908404	        34.12 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/100KiB-4           	 6997395	        33.95 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/100KiB-4           	 7016787	        33.86 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/100KiB-4           	 7086505	        34.26 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/10MiB-4            	 2199651	       108.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/10MiB-4            	 2205028	       107.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/10MiB-4            	 2197020	       108.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/10MiB-4            	 2191620	       107.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/10MiB-4            	 2193822	       108.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeLineOf/go/10MiB-4            	 2156262	       110.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/100KiB-4    	    7399	     30820 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/100KiB-4    	    7770	     30728 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/100KiB-4    	    7732	     30818 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/100KiB-4    	    7722	     30884 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/100KiB-4    	    7776	     30870 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/100KiB-4    	    7513	     30812 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/10MiB-4     	    5287	     45467 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/10MiB-4     	    5287	     45470 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/10MiB-4     	    5263	     45585 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/10MiB-4     	    5266	     45419 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/10MiB-4     	    5262	     45531 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeViewportLines/go/10MiB-4     	    5281	     45663 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorRopeBytes/go/100KiB-4            	   22771	      8832 ns/op	11597.30 MB/s	  106496 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/100KiB-4            	   25717	      8785 ns/op	11659.67 MB/s	  106496 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/100KiB-4            	   26451	      8574 ns/op	11945.52 MB/s	  106496 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/100KiB-4            	   28935	      9188 ns/op	11147.47 MB/s	  106496 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/100KiB-4            	   22438	      9828 ns/op	10422.19 MB/s	  106496 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/100KiB-4            	   28238	      8416 ns/op	12170.04 MB/s	  106496 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/10MiB-4             	     175	   1334141 ns/op	7859.56 MB/s	10493952 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/10MiB-4             	     182	   1264292 ns/op	8293.79 MB/s	10493952 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/10MiB-4             	     182	   1275885 ns/op	8218.43 MB/s	10493952 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/10MiB-4             	     180	   1268678 ns/op	8265.11 MB/s	10493952 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/10MiB-4             	     184	   1252172 ns/op	8374.06 MB/s	10493952 B/op	       1 allocs/op
+BenchmarkEditorRopeBytes/go/10MiB-4             	     183	   1263350 ns/op	8299.97 MB/s	10493952 B/op	       1 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope	17.051s
+goos: linux
+goarch: amd64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkEditorSyntaxCandidates/go/100KiB-4         	    1399	    164838 ns/op	   17984 B/op	      54 allocs/op
+BenchmarkEditorSyntaxCandidates/go/100KiB-4         	    1418	    163272 ns/op	   17993 B/op	      54 allocs/op
+BenchmarkEditorSyntaxCandidates/go/100KiB-4         	    1446	    162883 ns/op	   17989 B/op	      54 allocs/op
+BenchmarkEditorSyntaxCandidates/go/100KiB-4         	    1358	    163857 ns/op	   17979 B/op	      54 allocs/op
+BenchmarkEditorSyntaxCandidates/go/100KiB-4         	    1459	    162475 ns/op	   17986 B/op	      54 allocs/op
+BenchmarkEditorSyntaxCandidates/go/100KiB-4         	    1431	    164295 ns/op	   17983 B/op	      54 allocs/op
+BenchmarkEditorSyntaxCandidates/go/1MiB-4           	    1448	    162701 ns/op	   18441 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/go/1MiB-4           	    1447	    162263 ns/op	   18446 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/go/1MiB-4           	    1460	    162209 ns/op	   18439 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/go/1MiB-4           	    1497	    162070 ns/op	   18442 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/go/1MiB-4           	    1503	    161456 ns/op	   18442 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/go/1MiB-4           	    1470	    161849 ns/op	   18439 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/java/100KiB-4       	    1608	    148277 ns/op	   17186 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/java/100KiB-4       	    1646	    147914 ns/op	   17175 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/java/100KiB-4       	    1626	    148494 ns/op	   17182 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/java/100KiB-4       	    1564	    148772 ns/op	   17192 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/java/100KiB-4       	    1545	    149273 ns/op	   17181 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/java/100KiB-4       	    1544	    151767 ns/op	   17183 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/java/1MiB-4         	    1630	    148819 ns/op	   17644 B/op	      62 allocs/op
+BenchmarkEditorSyntaxCandidates/java/1MiB-4         	    1666	    147357 ns/op	   17639 B/op	      62 allocs/op
+BenchmarkEditorSyntaxCandidates/java/1MiB-4         	    1628	    147806 ns/op	   17641 B/op	      62 allocs/op
+BenchmarkEditorSyntaxCandidates/java/1MiB-4         	    1626	    157967 ns/op	   17640 B/op	      62 allocs/op
+BenchmarkEditorSyntaxCandidates/java/1MiB-4         	    1407	    164556 ns/op	   17651 B/op	      62 allocs/op
+BenchmarkEditorSyntaxCandidates/java/1MiB-4         	    1575	    148377 ns/op	   17646 B/op	      62 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-4   	    1534	    156670 ns/op	   11016 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-4   	    1480	    157429 ns/op	   11015 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-4   	    1527	    156004 ns/op	   11015 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-4   	    1522	    156938 ns/op	   11018 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-4   	    1537	    157044 ns/op	   11018 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-4   	    1537	    156462 ns/op	   11018 B/op	     170 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-4     	    1518	    157655 ns/op	   11446 B/op	     174 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-4     	    1512	    157325 ns/op	   11447 B/op	     174 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-4     	    1486	    157916 ns/op	   11446 B/op	     174 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-4     	    1510	    157652 ns/op	   11446 B/op	     174 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-4     	    1512	    159074 ns/op	   11446 B/op	     174 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/1MiB-4     	    1513	    157869 ns/op	   11447 B/op	     174 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/100KiB-4       	    1360	    173579 ns/op	   92292 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/100KiB-4       	    1293	    174906 ns/op	   92293 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/100KiB-4       	    1360	    186181 ns/op	   92292 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/100KiB-4       	    1278	    173961 ns/op	   92289 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/100KiB-4       	    1291	    173948 ns/op	   92293 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/100KiB-4       	    1268	    174143 ns/op	   92289 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/10MiB-4        	    1309	    190539 ns/op	  111599 B/op	      84 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/10MiB-4        	    1244	    186738 ns/op	  111600 B/op	      84 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/10MiB-4        	    1208	    194448 ns/op	  111593 B/op	      84 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/10MiB-4        	    1208	    194087 ns/op	  111597 B/op	      84 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/10MiB-4        	    1236	    186744 ns/op	  111596 B/op	      84 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/10MiB-4        	    1233	    185285 ns/op	  111596 B/op	      84 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/100KiB-4     	    1257	    191997 ns/op	  111854 B/op	      83 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/100KiB-4     	    1232	    194521 ns/op	  111862 B/op	      83 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/100KiB-4     	    1131	    197309 ns/op	  111860 B/op	      83 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/100KiB-4     	    1208	    193633 ns/op	  111870 B/op	      83 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/100KiB-4     	    1285	    190214 ns/op	  111854 B/op	      83 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/100KiB-4     	    1209	    193116 ns/op	  111850 B/op	      83 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/10MiB-4      	    1372	    185951 ns/op	   95585 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/10MiB-4      	    1345	    184173 ns/op	   95582 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/10MiB-4      	    1366	    181106 ns/op	   95582 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/10MiB-4      	    1377	    182264 ns/op	   95585 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/10MiB-4      	    1357	    186507 ns/op	   95585 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/10MiB-4      	    1231	    189694 ns/op	   95586 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/100KiB-4 	    1414	    170126 ns/op	  110933 B/op	     224 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/100KiB-4 	    1381	    170093 ns/op	  110930 B/op	     224 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/100KiB-4 	    1414	    173928 ns/op	  110933 B/op	     224 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/100KiB-4 	    1428	    173887 ns/op	  110933 B/op	     224 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/100KiB-4 	    1395	    174618 ns/op	  110930 B/op	     224 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/100KiB-4 	    1383	    171629 ns/op	  110928 B/op	     224 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/10MiB-4  	    1641	    158671 ns/op	  101895 B/op	     166 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/10MiB-4  	    1646	    152659 ns/op	  101893 B/op	     166 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/10MiB-4  	    1650	    151415 ns/op	  101894 B/op	     166 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/10MiB-4  	    1627	    151106 ns/op	  101894 B/op	     166 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/10MiB-4  	    1646	    152845 ns/op	  101897 B/op	     166 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/10MiB-4  	    1602	    152334 ns/op	  101894 B/op	     166 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/100KiB-4       	  110545	      2163 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/100KiB-4       	  109843	      2161 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/100KiB-4       	  106704	      2187 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/100KiB-4       	  110791	      2169 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/100KiB-4       	  110407	      2163 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/100KiB-4       	  108333	      2164 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/10MiB-4        	  107083	      2263 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/10MiB-4        	  107024	      2242 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/10MiB-4        	  106887	      2242 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/10MiB-4        	  106765	      2243 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/10MiB-4        	  106792	      2242 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/10MiB-4        	   99206	      2264 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/100KiB-4     	  105822	      2206 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/100KiB-4     	  105270	      2223 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/100KiB-4     	  108168	      2213 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/100KiB-4     	  108607	      2225 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/100KiB-4     	  108133	      2206 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/100KiB-4     	  108265	      2214 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/10MiB-4      	  111408	      2159 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/10MiB-4      	  111234	      2173 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/10MiB-4      	  111494	      2146 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/10MiB-4      	  111973	      2148 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/10MiB-4      	  113443	      2147 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/10MiB-4      	  111402	      2159 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/100KiB-4 	  114404	      2068 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/100KiB-4 	  115915	      2066 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/100KiB-4 	  115344	      2064 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/100KiB-4 	  114776	      2085 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/100KiB-4 	  115389	      2074 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/100KiB-4 	  115783	      2065 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/10MiB-4  	  115315	      2061 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/10MiB-4  	  116898	      2055 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/10MiB-4  	  115389	      2108 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/10MiB-4  	  116162	      2066 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/10MiB-4  	  116125	      2058 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/10MiB-4  	  115383	      2084 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/100KiB-4         	   37261	      5642 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/100KiB-4         	   47187	      5148 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/100KiB-4         	   44715	      5275 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/100KiB-4         	   46458	      5224 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/100KiB-4         	   46648	      5246 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/100KiB-4         	   46983	      5257 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/10MiB-4          	   40245	      5777 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/10MiB-4          	   40197	      5912 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/10MiB-4          	   45600	      5637 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/10MiB-4          	   44859	      5504 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/10MiB-4          	   45514	      5525 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/10MiB-4          	   45397	      5486 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/100KiB-4       	   48993	      4958 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/100KiB-4       	   48612	      5012 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/100KiB-4       	   48058	      5034 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/100KiB-4       	   48489	      5021 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/100KiB-4       	   47112	      5080 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/100KiB-4       	   45616	      5116 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/10MiB-4        	   42678	      5532 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/10MiB-4        	   41676	      5669 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/10MiB-4        	   47205	      5455 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/10MiB-4        	   46824	      5248 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/10MiB-4        	   46898	      5285 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/10MiB-4        	   47287	      5231 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-4   	   48969	      4995 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-4   	   48478	      4987 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-4   	   48903	      5041 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-4   	   46490	      5154 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-4   	   45222	      5190 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-4   	   46579	      5136 ns/op	    2530 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-4    	   42080	      5601 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-4    	   41504	      5681 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-4    	   47016	      5385 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-4    	   47456	      5233 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-4    	   46418	      5259 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-4    	   47056	      5292 ns/op	    2962 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/100KiB-4        	    3168	     75921 ns/op	    3091 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/100KiB-4        	    3153	     76204 ns/op	    3091 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/100KiB-4        	    3218	     74751 ns/op	    3091 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/100KiB-4        	    3168	     79433 ns/op	    3091 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/100KiB-4        	    3156	     75199 ns/op	    3091 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/100KiB-4        	    3181	     75119 ns/op	    3091 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/10MiB-4         	    2828	     84150 ns/op	    3586 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/10MiB-4         	    2838	     84623 ns/op	    3586 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/10MiB-4         	    2805	     85369 ns/op	    3586 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/10MiB-4         	    2851	     84710 ns/op	    3585 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/10MiB-4         	    2636	     88983 ns/op	    3590 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/10MiB-4         	    2848	     84075 ns/op	    3586 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/100KiB-4      	    2756	     85382 ns/op	    3129 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/100KiB-4      	    2814	     86426 ns/op	    3128 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/100KiB-4      	    2803	     85222 ns/op	    3128 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/100KiB-4      	    2797	     85641 ns/op	    3129 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/100KiB-4      	    2798	     85260 ns/op	    3129 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/100KiB-4      	    2764	     85385 ns/op	    3129 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/10MiB-4       	    3472	     68841 ns/op	    3571 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/10MiB-4       	    3490	     68678 ns/op	    3571 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/10MiB-4       	    3488	     68910 ns/op	    3571 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/10MiB-4       	    3373	     68973 ns/op	    3572 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/10MiB-4       	    3472	     68687 ns/op	    3571 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/10MiB-4       	    3486	     68579 ns/op	    3571 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-4  	    2839	     78230 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-4  	    2862	     79708 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-4  	    3044	     78120 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-4  	    3064	     77465 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-4  	    3067	     77939 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-4  	    3073	     77794 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-4   	    3472	     68521 ns/op	    4649 B/op	      83 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-4   	    3514	     68313 ns/op	    4649 B/op	      83 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-4   	    3496	     68222 ns/op	    4649 B/op	      83 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-4   	    3513	     68078 ns/op	    4649 B/op	      83 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-4   	    3463	     68394 ns/op	    4649 B/op	      83 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-4   	    3493	     68403 ns/op	    4649 B/op	      83 allocs/op
+BenchmarkEditorSyntaxFullPass/go/100KiB-4           	      91	   2572196 ns/op	  39.82 MB/s	  122728 B/op	     599 allocs/op
+BenchmarkEditorSyntaxFullPass/go/100KiB-4           	      91	   2525632 ns/op	  40.55 MB/s	  122728 B/op	     599 allocs/op
+BenchmarkEditorSyntaxFullPass/go/100KiB-4           	      91	   2533792 ns/op	  40.42 MB/s	  122728 B/op	     599 allocs/op
+BenchmarkEditorSyntaxFullPass/go/100KiB-4           	      91	   2508207 ns/op	  40.84 MB/s	  122728 B/op	     599 allocs/op
+BenchmarkEditorSyntaxFullPass/go/100KiB-4           	      92	   2515412 ns/op	  40.72 MB/s	  122728 B/op	     599 allocs/op
+BenchmarkEditorSyntaxFullPass/go/100KiB-4           	      81	   2523037 ns/op	  40.60 MB/s	  122728 B/op	     599 allocs/op
+BenchmarkEditorSyntaxFullPass/java/100KiB-4         	      94	   2370386 ns/op	  43.21 MB/s	  104712 B/op	     573 allocs/op
+BenchmarkEditorSyntaxFullPass/java/100KiB-4         	      96	   2417801 ns/op	  42.36 MB/s	  104712 B/op	     573 allocs/op
+BenchmarkEditorSyntaxFullPass/java/100KiB-4         	      93	   2360140 ns/op	  43.40 MB/s	  104712 B/op	     573 allocs/op
+BenchmarkEditorSyntaxFullPass/java/100KiB-4         	      94	   2352169 ns/op	  43.54 MB/s	  104712 B/op	     573 allocs/op
+BenchmarkEditorSyntaxFullPass/java/100KiB-4         	      96	   2354414 ns/op	  43.50 MB/s	  104712 B/op	     573 allocs/op
+BenchmarkEditorSyntaxFullPass/java/100KiB-4         	      98	   2393748 ns/op	  42.79 MB/s	  104712 B/op	     573 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-4     	     183	   1323283 ns/op	  77.46 MB/s	   98840 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-4     	     183	   1298035 ns/op	  78.97 MB/s	   98841 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-4     	     183	   1296655 ns/op	  79.05 MB/s	   98840 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-4     	     183	   1302481 ns/op	  78.70 MB/s	   98840 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-4     	     184	   1292831 ns/op	  79.28 MB/s	   98840 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-4     	     184	   1297999 ns/op	  78.97 MB/s	   98840 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxFirstUse/go-4                  	    2482	     98872 ns/op	   80200 B/op	      92 allocs/op
+BenchmarkEditorSyntaxFirstUse/go-4                  	    2451	     98040 ns/op	   80202 B/op	      92 allocs/op
+BenchmarkEditorSyntaxFirstUse/go-4                  	    2552	     95329 ns/op	   80202 B/op	      92 allocs/op
+BenchmarkEditorSyntaxFirstUse/go-4                  	    2566	     94229 ns/op	   80198 B/op	      92 allocs/op
+BenchmarkEditorSyntaxFirstUse/go-4                  	    2577	     94354 ns/op	   80198 B/op	      92 allocs/op
+BenchmarkEditorSyntaxFirstUse/go-4                  	    2574	     94993 ns/op	   80200 B/op	      92 allocs/op
+BenchmarkEditorSyntaxFirstUse/java-4                	    2440	     98453 ns/op	   86360 B/op	      93 allocs/op
+BenchmarkEditorSyntaxFirstUse/java-4                	    2460	     99065 ns/op	   86362 B/op	      93 allocs/op
+BenchmarkEditorSyntaxFirstUse/java-4                	    2418	    100303 ns/op	   86356 B/op	      93 allocs/op
+BenchmarkEditorSyntaxFirstUse/java-4                	    2448	     99207 ns/op	   86360 B/op	      93 allocs/op
+BenchmarkEditorSyntaxFirstUse/java-4                	    2462	     98186 ns/op	   86360 B/op	      93 allocs/op
+BenchmarkEditorSyntaxFirstUse/java-4                	    2313	    100895 ns/op	   86361 B/op	      93 allocs/op
+BenchmarkEditorSyntaxFirstUse/markdown-4            	    2522	     92951 ns/op	   76691 B/op	     100 allocs/op
+BenchmarkEditorSyntaxFirstUse/markdown-4            	    2601	     92571 ns/op	   76684 B/op	     100 allocs/op
+BenchmarkEditorSyntaxFirstUse/markdown-4            	    2601	     92084 ns/op	   76690 B/op	     100 allocs/op
+BenchmarkEditorSyntaxFirstUse/markdown-4            	    2626	     91346 ns/op	   76687 B/op	     100 allocs/op
+BenchmarkEditorSyntaxFirstUse/markdown-4            	    2704	     92000 ns/op	   76684 B/op	     100 allocs/op
+BenchmarkEditorSyntaxFirstUse/markdown-4            	    2660	     91515 ns/op	   76684 B/op	     100 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/100KiB-4      	    3702	     63408 ns/op	   36272 B/op	     157 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/100KiB-4      	    3898	     61481 ns/op	   36272 B/op	     157 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/100KiB-4      	    3842	     61327 ns/op	   36272 B/op	     157 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/100KiB-4      	    3900	     61782 ns/op	   36272 B/op	     157 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/100KiB-4      	    3951	     62668 ns/op	   36272 B/op	     157 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/100KiB-4      	    3861	     63499 ns/op	   36272 B/op	     157 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/10MiB-4       	      30	   8226075 ns/op	 3543920 B/op	   13853 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/10MiB-4       	      30	   8292861 ns/op	 3543920 B/op	   13853 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/10MiB-4       	      30	   8266117 ns/op	 3543920 B/op	   13853 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/10MiB-4       	      30	   8162866 ns/op	 3543920 B/op	   13853 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/10MiB-4       	      30	   8098308 ns/op	 3543920 B/op	   13853 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/10MiB-4       	      28	   8412044 ns/op	 3543920 B/op	   13853 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/longline/100KiB-4         	    1299	    174172 ns/op	  622976 B/op	      16 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/longline/100KiB-4         	    1346	    171642 ns/op	  622976 B/op	      16 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/longline/100KiB-4         	    1306	    173737 ns/op	  622976 B/op	      16 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/longline/100KiB-4         	    1442	    173965 ns/op	  622976 B/op	      16 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/longline/100KiB-4         	    1434	    171034 ns/op	  622976 B/op	      16 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/longline/100KiB-4         	    1371	    173128 ns/op	  622976 B/op	      16 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	57.025s
+goos: linux
+goarch: amd64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editorview
+cpu: AMD EPYC 7763 64-Core Processor                
+BenchmarkEditorViewFrameJitter/idle-4         	    8640	     27507 ns/op	         0 gc-pause-max-ns	     70101 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2192 seconds	     66894 worst-cpu-ns	    115187 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/idle-4         	    8047	     27598 ns/op	         0 gc-pause-max-ns	     63839 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2048 seconds	     63198 worst-cpu-ns	     82215 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/idle-4         	    8860	     27612 ns/op	         0 gc-pause-max-ns	     74148 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2256 seconds	     73196 worst-cpu-ns	     96241 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/idle-4         	    8580	     27571 ns/op	         0 gc-pause-max-ns	     71335 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2181 seconds	     71335 worst-cpu-ns	     85611 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/idle-4         	    7963	     27736 ns/op	         0 gc-pause-max-ns	     67435 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2037 seconds	     44674 worst-cpu-ns	    117090 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/idle-4         	    8594	     27699 ns/op	         0 gc-pause-max-ns	     91080 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2196 seconds	     91080 worst-cpu-ns	     89448 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/busy-4         	    8736	     29274 ns/op	         0 gc-pause-max-ns	     77865 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2364 seconds	     76774 worst-cpu-ns	     84209 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/busy-4         	    8870	     28356 ns/op	         0 gc-pause-max-ns	     75732 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2322 seconds	     60673 worst-cpu-ns	     76825 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/busy-4         	    8265	     28462 ns/op	         0 gc-pause-max-ns	     70330 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2172 seconds	     68437 worst-cpu-ns	     84429 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/busy-4         	    6141	     38806 ns/op	         0 gc-pause-max-ns	     88004 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2229 seconds	     88004 worst-cpu-ns	    112602 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/busy-4         	    8806	     31181 ns/op	         0 gc-pause-max-ns	     82273 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2546 seconds	     82273 worst-cpu-ns	     80983 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewFrameJitter/busy-4         	    8746	     30866 ns/op	         0 gc-pause-max-ns	     69841 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	         0.2503 seconds	     68458 worst-cpu-ns	     76894 worst-ns	      16 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/type/100KiB-4  	     505	    475742 ns/op	    320000 minimap-px/op	       373.5 minimap-rows/op	    3365 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/type/100KiB-4  	     506	    474470 ns/op	    320000 minimap-px/op	       373.5 minimap-rows/op	    3363 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/type/100KiB-4  	     502	    473338 ns/op	    320000 minimap-px/op	       373.5 minimap-rows/op	    3398 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/type/100KiB-4  	     505	    473068 ns/op	    320000 minimap-px/op	       373.5 minimap-rows/op	    3393 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/type/100KiB-4  	     505	    472371 ns/op	    320000 minimap-px/op	       373.5 minimap-rows/op	    3393 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/type/100KiB-4  	     506	    475214 ns/op	    320000 minimap-px/op	       373.5 minimap-rows/op	    3391 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/type/10MiB-4   	     505	    475037 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4072 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/type/10MiB-4   	     496	    479354 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4092 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/type/10MiB-4   	     498	    480388 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4088 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/type/10MiB-4   	     499	    479414 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4057 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/type/10MiB-4   	     496	    479330 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4092 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/type/10MiB-4   	     500	    478089 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4055 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/100KiB-4 	     501	    474748 ns/op	    320000 minimap-px/op	       372.5 minimap-rows/op	    3400 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/100KiB-4 	     500	    478156 ns/op	    320000 minimap-px/op	       372.5 minimap-rows/op	    3402 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/100KiB-4 	     498	    475951 ns/op	    320000 minimap-px/op	       372.5 minimap-rows/op	    3405 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/100KiB-4 	     504	    474909 ns/op	    320000 minimap-px/op	       372.5 minimap-rows/op	    3395 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/100KiB-4 	     499	    476587 ns/op	    320000 minimap-px/op	       372.5 minimap-rows/op	    3403 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/100KiB-4 	     505	    474422 ns/op	    320000 minimap-px/op	       372.5 minimap-rows/op	    3393 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/10MiB-4  	     498	    480294 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4059 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/10MiB-4  	     499	    482069 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4057 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/10MiB-4  	     500	    480361 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4055 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/10MiB-4  	     492	    499772 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4072 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/10MiB-4  	     498	    491743 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4088 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/10MiB-4  	     495	    481429 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4065 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/100KiB-4 	    6416	     34513 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/100KiB-4 	    6351	     34653 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/100KiB-4 	    6430	     34403 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/100KiB-4 	    6391	     34403 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/100KiB-4 	    6325	     34429 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/100KiB-4 	    6346	     34581 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/10MiB-4  	    7059	     30933 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/10MiB-4  	    7012	     30766 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/10MiB-4  	    7030	     30831 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/10MiB-4  	    6997	     31008 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/10MiB-4  	    7143	     30832 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/10MiB-4  	    7090	     30872 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/100KiB-4         	       1	 242229565 ns/op	         0 dropped	        30.00 frames	   1325917 late-max-ns	    631577 paint-max-ns	   1045317 wake-max-ns	 1183784 B/op	    3041 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/100KiB-4         	       1	 242324656 ns/op	         0 dropped	        30.00 frames	   1170339 late-max-ns	    650413 paint-max-ns	   1057876 wake-max-ns	 1168384 B/op	    2999 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/100KiB-4         	       1	 242417965 ns/op	         0 dropped	        30.00 frames	   1136399 late-max-ns	    675480 paint-max-ns	   1047141 wake-max-ns	 1170768 B/op	    3036 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/100KiB-4         	       1	 242240527 ns/op	         0 dropped	        30.00 frames	   1113460 late-max-ns	    751393 paint-max-ns	   1028991 wake-max-ns	 1164016 B/op	    2985 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/100KiB-4         	       1	 242222855 ns/op	         0 dropped	        30.00 frames	   1090064 late-max-ns	    654491 paint-max-ns	   1022477 wake-max-ns	 1164400 B/op	    2995 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/100KiB-4         	       1	 242403573 ns/op	         0 dropped	        30.00 frames	   1243763 late-max-ns	    765489 paint-max-ns	   1051695 wake-max-ns	 1178640 B/op	    3038 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/10MiB-4          	       1	 241950042 ns/op	         0 dropped	        30.00 frames	   1202001 late-max-ns	    421493 paint-max-ns	   1031868 wake-max-ns	 3481440 B/op	    3722 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/10MiB-4          	       1	 242777359 ns/op	         0 dropped	        30.00 frames	   1230883 late-max-ns	    463361 paint-max-ns	   1035750 wake-max-ns	 3464704 B/op	    3713 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/10MiB-4          	       1	 242707859 ns/op	         0 dropped	        30.00 frames	   1202842 late-max-ns	    428205 paint-max-ns	   1061217 wake-max-ns	 3462080 B/op	    3711 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/10MiB-4          	       1	 242522761 ns/op	         0 dropped	        30.00 frames	   1173105 late-max-ns	    384222 paint-max-ns	   1068098 wake-max-ns	 3476048 B/op	    3719 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/10MiB-4          	       1	 242551010 ns/op	         0 dropped	        30.00 frames	   1186294 late-max-ns	    410211 paint-max-ns	   1033111 wake-max-ns	 3461088 B/op	    3676 allocs/op
+BenchmarkEditorViewPacedFrames/open-wrap/10MiB-4          	       1	 242771703 ns/op	         0 dropped	        30.00 frames	   1103563 late-max-ns	    384042 paint-max-ns	    995650 wake-max-ns	 3475952 B/op	    3717 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/100KiB-4            	       1	 992644241 ns/op	         0 dropped	       120.0 frames	   1166327 late-max-ns	    310269 paint-max-ns	   1065289 wake-max-ns	 3504880 B/op	    9964 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/100KiB-4            	       1	 992448715 ns/op	         0 dropped	       120.0 frames	   1232655 late-max-ns	    423886 paint-max-ns	   1065230 wake-max-ns	 3558000 B/op	   10063 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/100KiB-4            	       1	 992111535 ns/op	         0 dropped	       120.0 frames	   1152310 late-max-ns	    258800 paint-max-ns	   1063060 wake-max-ns	 3537096 B/op	   10023 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/100KiB-4            	       1	 992539894 ns/op	         0 dropped	       120.0 frames	   1187820 late-max-ns	    354508 paint-max-ns	   1054559 wake-max-ns	 3505816 B/op	   10000 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/100KiB-4            	       1	 992376655 ns/op	         0 dropped	       120.0 frames	   1268886 late-max-ns	    404660 paint-max-ns	   1064012 wake-max-ns	 3557224 B/op	   10049 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/100KiB-4            	       1	 992181055 ns/op	         0 dropped	       120.0 frames	   1295865 late-max-ns	    355129 paint-max-ns	   1061854 wake-max-ns	 3503608 B/op	    9998 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/10MiB-4             	       1	 992564942 ns/op	         0 dropped	       120.0 frames	   1353690 late-max-ns	    388973 paint-max-ns	   1082727 wake-max-ns	 2567536 B/op	    1204 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/10MiB-4             	       1	 992460776 ns/op	         0 dropped	       120.0 frames	   1185068 late-max-ns	    429539 paint-max-ns	   1060918 wake-max-ns	 2511376 B/op	    1176 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/10MiB-4             	       1	 992692127 ns/op	         0 dropped	       120.0 frames	   1172433 late-max-ns	    281260 paint-max-ns	   1067425 wake-max-ns	 2515552 B/op	    1177 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/10MiB-4             	       1	 992340853 ns/op	         0 dropped	       120.0 frames	   1150080 late-max-ns	    243349 paint-max-ns	   1064509 wake-max-ns	 2545920 B/op	    1185 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/10MiB-4             	       1	 992047587 ns/op	         0 dropped	       120.0 frames	   1133161 late-max-ns	    267845 paint-max-ns	   1065504 wake-max-ns	 2511360 B/op	    1176 allocs/op
+BenchmarkEditorViewPacedFrames/scroll/10MiB-4             	       1	 992399829 ns/op	         0 dropped	       120.0 frames	   1164488 late-max-ns	    280979 paint-max-ns	   1083725 wake-max-ns	 2510896 B/op	    1175 allocs/op
+BenchmarkEditorViewPaint/plain/100KiB-4                   	    9604	     24730 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/100KiB-4                   	    9650	     24671 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/100KiB-4                   	    9619	     24693 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/100KiB-4                   	    9308	     24660 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/100KiB-4                   	    9162	     24652 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/100KiB-4                   	    9637	     24629 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/10MiB-4                    	   10000	     21343 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/10MiB-4                    	   10000	     21457 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/10MiB-4                    	   10000	     22053 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/10MiB-4                    	   10000	     21374 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/10MiB-4                    	   10000	     21450 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/plain/10MiB-4                    	   10000	     21486 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/100KiB-4              	    5983	     38109 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/100KiB-4              	    6202	     38055 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/100KiB-4              	    6297	     37912 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/100KiB-4              	    6211	     37970 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/100KiB-4              	    6313	     37964 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/100KiB-4              	    6337	     40212 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/10MiB-4               	    6006	     39661 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/10MiB-4               	    5048	     40053 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/10MiB-4               	    5960	     39627 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/10MiB-4               	    5977	     39887 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/10MiB-4               	    6043	     39595 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/10MiB-4               	    5971	     40086 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/100KiB-4                      	    6018	     35271 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/100KiB-4                      	    6769	     35245 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/100KiB-4                      	    6751	     35285 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/100KiB-4                      	    6771	     35340 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/100KiB-4                      	    6746	     35346 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/100KiB-4                      	    6762	     35166 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/10MiB-4                       	    8823	     27057 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/10MiB-4                       	    8305	     27225 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/10MiB-4                       	    8659	     27565 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/10MiB-4                       	    8758	     27283 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/10MiB-4                       	    8780	     27247 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/10MiB-4                       	    8738	     27359 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/100KiB-4           	    5772	     40793 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/100KiB-4           	    6000	     40083 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/100KiB-4           	    5991	     40034 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/100KiB-4           	    6020	     39993 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/100KiB-4           	    5886	     40346 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/100KiB-4           	    5997	     40013 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/10MiB-4            	    7378	     32591 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/10MiB-4            	    7284	     32960 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/10MiB-4            	    7308	     32572 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/10MiB-4            	    7316	     32595 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/10MiB-4            	    7288	     32666 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/indent-guides/10MiB-4            	    7290	     33164 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/100KiB-4                    	    6079	     37903 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/100KiB-4                    	    6319	     38116 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/100KiB-4                    	    6260	     37769 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/100KiB-4                    	    6256	     37875 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/100KiB-4                    	    6289	     37965 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/100KiB-4                    	    6300	     37982 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/10MiB-4                     	    8800	     27066 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/10MiB-4                     	    8773	     27334 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/10MiB-4                     	    8331	     28042 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/10MiB-4                     	    8828	     27082 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/10MiB-4                     	    8835	     27047 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/10MiB-4                     	    8875	     27112 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/100KiB-4                    	    6646	     35529 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/100KiB-4                    	    6871	     35146 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/100KiB-4                    	    6847	     35157 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/100KiB-4                    	    6758	     35095 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/100KiB-4                    	    6798	     35380 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/100KiB-4                    	    6816	     35215 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/10MiB-4                     	    8768	     27598 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/10MiB-4                     	    8494	     28108 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/10MiB-4                     	    8664	     28117 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/10MiB-4                     	    8391	     27611 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/10MiB-4                     	    8624	     27581 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/wrap/10MiB-4                     	    8616	     27811 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/100KiB-4                 	    6777	     35609 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/100KiB-4                 	    6404	     35702 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/100KiB-4                 	    6740	     35841 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/100KiB-4                 	    6633	     35731 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/100KiB-4                 	    6666	     35801 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/100KiB-4                 	    6711	     35755 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/10MiB-4                  	    8674	     27516 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/10MiB-4                  	    8706	     27718 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/10MiB-4                  	    8665	     27459 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/10MiB-4                  	    8678	     27547 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/10MiB-4                  	    8698	     27568 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/10MiB-4                  	    8685	     27519 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/100KiB-4                	   29520	      8184 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/100KiB-4                	   29492	      8167 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/100KiB-4                	   29835	      8038 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/100KiB-4                	   29794	      8037 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/100KiB-4                	   29673	      8130 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/100KiB-4                	   29851	      8059 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/10MiB-4                 	   29833	      8060 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/10MiB-4                 	   29080	      8131 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/10MiB-4                 	   29773	      8062 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/10MiB-4                 	   29583	      8068 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/10MiB-4                 	   29806	      8073 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/10MiB-4                 	   29598	      8061 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/100KiB-4           	    3644	     64390 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/100KiB-4           	    3409	     64515 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/100KiB-4           	    3680	     64457 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/100KiB-4           	    3711	     64456 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/100KiB-4           	    3712	     64408 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/100KiB-4           	    3736	     64282 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/10MiB-4            	    3292	     73004 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/10MiB-4            	    3285	     73101 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/10MiB-4            	    3229	     73365 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/10MiB-4            	    3270	     73274 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/10MiB-4            	    3241	     73256 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline-wrap/10MiB-4            	    3280	     73730 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/100KiB-4                     	    5643	     41578 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/100KiB-4                     	    5736	     41774 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/100KiB-4                     	    5702	     41572 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/100KiB-4                     	    5724	     41565 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/100KiB-4                     	    5768	     41620 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/100KiB-4                     	    5719	     41746 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/10MiB-4                      	    6781	     34687 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/10MiB-4                      	    6859	     34752 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/10MiB-4                      	    6798	     34749 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/10MiB-4                      	    6781	     34841 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/10MiB-4                      	    6778	     34719 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/10MiB-4                      	    6878	     34823 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/100KiB-4                   	    4977	     42422 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/100KiB-4                   	    5685	     41884 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/100KiB-4                   	    5512	     42451 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/100KiB-4                   	    5666	     41920 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/100KiB-4                   	    5742	     41815 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/100KiB-4                   	    5740	     41927 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/10MiB-4                    	    5358	     44279 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/10MiB-4                    	    5467	     44146 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/10MiB-4                    	    5343	     44121 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/10MiB-4                    	    5419	     44149 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/10MiB-4                    	    5456	     44031 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/10MiB-4                    	    5473	     43886 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/100KiB-4               	    6732	     35750 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/100KiB-4               	    6764	     35684 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/100KiB-4               	    6714	     35818 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/100KiB-4               	    6708	     35838 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/100KiB-4               	    6723	     35796 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/100KiB-4               	    6730	     36029 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/10MiB-4                	    8659	     27657 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/10MiB-4                	    8576	     27753 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/10MiB-4                	    8550	     27557 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/10MiB-4                	    8654	     27586 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/10MiB-4                	    8533	     27763 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/10MiB-4                	    8698	     27463 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/100KiB-4                 	    5403	     44270 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/100KiB-4                 	    5443	     44372 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/100KiB-4                 	    5452	     44022 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/100KiB-4                 	    5450	     43971 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/100KiB-4                 	    5430	     44089 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/100KiB-4                 	    5426	     44507 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/10MiB-4                  	    6770	     35219 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/10MiB-4                  	    6714	     35631 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/10MiB-4                  	    6798	     35104 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/10MiB-4                  	    6652	     35087 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/10MiB-4                  	    6864	     35065 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/10MiB-4                  	    6787	     35154 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/100KiB-4                  	    6415	     37457 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/100KiB-4                  	    6304	     37432 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/100KiB-4                  	    6454	     37440 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/100KiB-4                  	    6410	     37537 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/100KiB-4                  	    6351	     39794 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/100KiB-4                  	    6432	     37980 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/10MiB-4                   	    8371	     28516 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/10MiB-4                   	    8403	     28510 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/10MiB-4                   	    8349	     28629 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/10MiB-4                   	    8454	     28525 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/10MiB-4                   	    8287	     28704 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/colors/10MiB-4                   	    8373	     28710 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/100KiB-4                  	    6063	     39768 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/100KiB-4                  	    5506	     40071 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/100KiB-4                  	    5948	     40269 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/100KiB-4                  	    6058	     39798 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/100KiB-4                  	    6048	     39988 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/100KiB-4                  	    6050	     39978 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/10MiB-4                   	    7698	     31605 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/10MiB-4                   	    7658	     31493 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/10MiB-4                   	    7705	     31169 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/10MiB-4                   	    7611	     31463 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/10MiB-4                   	    7666	     32145 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/gutter/10MiB-4                   	    7731	     31254 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewType/go/100KiB-4                       	    3832	     63800 ns/op	    2931 B/op	       6 allocs/op
+BenchmarkEditorViewType/go/100KiB-4                       	    3826	     62172 ns/op	    2932 B/op	       6 allocs/op
+BenchmarkEditorViewType/go/100KiB-4                       	    3830	     62372 ns/op	    2931 B/op	       6 allocs/op
+BenchmarkEditorViewType/go/100KiB-4                       	    3826	     61884 ns/op	    2932 B/op	       6 allocs/op
+BenchmarkEditorViewType/go/100KiB-4                       	    3842	     62150 ns/op	    2930 B/op	       6 allocs/op
+BenchmarkEditorViewType/go/100KiB-4                       	    3855	     62058 ns/op	    2928 B/op	       6 allocs/op
+BenchmarkEditorViewType/go/10MiB-4                        	    4492	     53367 ns/op	    3348 B/op	      10 allocs/op
+BenchmarkEditorViewType/go/10MiB-4                        	    4482	     52508 ns/op	    3349 B/op	      10 allocs/op
+BenchmarkEditorViewType/go/10MiB-4                        	    4472	     52669 ns/op	    3349 B/op	      10 allocs/op
+BenchmarkEditorViewType/go/10MiB-4                        	    4461	     52377 ns/op	    3350 B/op	      10 allocs/op
+BenchmarkEditorViewType/go/10MiB-4                        	    4502	     52616 ns/op	    3347 B/op	      10 allocs/op
+BenchmarkEditorViewType/go/10MiB-4                        	    4478	     52315 ns/op	    3349 B/op	      10 allocs/op
+BenchmarkEditorViewType/longline/100KiB-4                 	   17644	     13606 ns/op	    1924 B/op	       6 allocs/op
+BenchmarkEditorViewType/longline/100KiB-4                 	   17800	     13522 ns/op	    1922 B/op	       6 allocs/op
+BenchmarkEditorViewType/longline/100KiB-4                 	   17859	     13402 ns/op	    1921 B/op	       6 allocs/op
+BenchmarkEditorViewType/longline/100KiB-4                 	   17661	     13527 ns/op	    1924 B/op	       6 allocs/op
+BenchmarkEditorViewType/longline/100KiB-4                 	   17820	     13456 ns/op	    1921 B/op	       6 allocs/op
+BenchmarkEditorViewType/longline/100KiB-4                 	   17786	     13486 ns/op	    1922 B/op	       6 allocs/op
+BenchmarkEditorViewType/longline/10MiB-4                  	   15781	     15860 ns/op	    2376 B/op	      10 allocs/op
+BenchmarkEditorViewType/longline/10MiB-4                  	   15133	     15932 ns/op	    2381 B/op	      10 allocs/op
+BenchmarkEditorViewType/longline/10MiB-4                  	   16005	     15051 ns/op	    2372 B/op	      10 allocs/op
+BenchmarkEditorViewType/longline/10MiB-4                  	   15856	     15081 ns/op	    2375 B/op	      10 allocs/op
+BenchmarkEditorViewType/longline/10MiB-4                  	   16046	     14965 ns/op	    2379 B/op	      10 allocs/op
+BenchmarkEditorViewType/longline/10MiB-4                  	   15996	     14984 ns/op	    2372 B/op	      10 allocs/op
+BenchmarkEditorViewType/longline-wrap/100KiB-4            	    2710	     87133 ns/op	    2431 B/op	       8 allocs/op
+BenchmarkEditorViewType/longline-wrap/100KiB-4            	    2721	     87923 ns/op	    2449 B/op	       8 allocs/op
+BenchmarkEditorViewType/longline-wrap/100KiB-4            	    2714	     87498 ns/op	    2451 B/op	       8 allocs/op
+BenchmarkEditorViewType/longline-wrap/100KiB-4            	    2762	     87137 ns/op	    2442 B/op	       8 allocs/op
+BenchmarkEditorViewType/longline-wrap/100KiB-4            	    2732	     87377 ns/op	    2447 B/op	       8 allocs/op
+BenchmarkEditorViewType/longline-wrap/100KiB-4            	    2730	     87263 ns/op	    2448 B/op	       8 allocs/op
+BenchmarkEditorViewType/longline-wrap/10MiB-4             	    2331	    103951 ns/op	    3073 B/op	      13 allocs/op
+BenchmarkEditorViewType/longline-wrap/10MiB-4             	    2326	    103234 ns/op	    3074 B/op	      13 allocs/op
+BenchmarkEditorViewType/longline-wrap/10MiB-4             	    2324	    102014 ns/op	    3075 B/op	      13 allocs/op
+BenchmarkEditorViewType/longline-wrap/10MiB-4             	    2337	    101882 ns/op	    3072 B/op	      13 allocs/op
+BenchmarkEditorViewType/longline-wrap/10MiB-4             	    2328	    101865 ns/op	    3074 B/op	      13 allocs/op
+BenchmarkEditorViewType/longline-wrap/10MiB-4             	    2324	    101810 ns/op	    3075 B/op	      13 allocs/op
+BenchmarkEditorViewType/minimap/100KiB-4                  	     481	    475854 ns/op	    3351 B/op	       6 allocs/op
+BenchmarkEditorViewType/minimap/100KiB-4                  	     500	    471907 ns/op	    3320 B/op	       6 allocs/op
+BenchmarkEditorViewType/minimap/100KiB-4                  	     508	    471377 ns/op	    3307 B/op	       6 allocs/op
+BenchmarkEditorViewType/minimap/100KiB-4                  	     506	    471491 ns/op	    3310 B/op	       6 allocs/op
+BenchmarkEditorViewType/minimap/100KiB-4                  	     510	    470466 ns/op	    3304 B/op	       6 allocs/op
+BenchmarkEditorViewType/minimap/100KiB-4                  	     507	    470452 ns/op	    3309 B/op	       6 allocs/op
+BenchmarkEditorViewType/minimap/10MiB-4                   	     508	    468766 ns/op	    3957 B/op	      10 allocs/op
+BenchmarkEditorViewType/minimap/10MiB-4                   	     505	    468657 ns/op	    3963 B/op	      10 allocs/op
+BenchmarkEditorViewType/minimap/10MiB-4                   	     514	    465496 ns/op	    3946 B/op	      10 allocs/op
+BenchmarkEditorViewType/minimap/10MiB-4                   	     514	    466003 ns/op	    3946 B/op	      10 allocs/op
+BenchmarkEditorViewType/minimap/10MiB-4                   	     516	    464341 ns/op	    3970 B/op	      10 allocs/op
+BenchmarkEditorViewType/minimap/10MiB-4                   	     508	    466494 ns/op	    3957 B/op	      10 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/100KiB-4    	     339	    708994 ns/op	    3919 B/op	      20 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/100KiB-4    	     338	    705561 ns/op	    3922 B/op	      20 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/100KiB-4    	     339	    704271 ns/op	    3919 B/op	      20 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/100KiB-4    	     328	    719403 ns/op	    3949 B/op	      20 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/100KiB-4    	     333	    734415 ns/op	    3935 B/op	      20 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/100KiB-4    	     337	    706340 ns/op	    3925 B/op	      20 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/10MiB-4     	     327	    728998 ns/op	    4848 B/op	      31 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/10MiB-4     	     330	    725289 ns/op	    4840 B/op	      31 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/10MiB-4     	     330	    723335 ns/op	    4840 B/op	      31 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/10MiB-4     	     331	    723026 ns/op	    4837 B/op	      31 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/10MiB-4     	     328	    726742 ns/op	    4845 B/op	      31 allocs/op
+BenchmarkEditorViewType/longline-wrap-minimap/10MiB-4     	     331	    723262 ns/op	    4837 B/op	      31 allocs/op
+BenchmarkEditorViewType/colors/100KiB-4                   	    3565	     66796 ns/op	    2935 B/op	       6 allocs/op
+BenchmarkEditorViewType/colors/100KiB-4                   	    3508	     66902 ns/op	    2941 B/op	       6 allocs/op
+BenchmarkEditorViewType/colors/100KiB-4                   	    3523	     66981 ns/op	    2940 B/op	       6 allocs/op
+BenchmarkEditorViewType/colors/100KiB-4                   	    3559	     66776 ns/op	    2936 B/op	       6 allocs/op
+BenchmarkEditorViewType/colors/100KiB-4                   	    3558	     67507 ns/op	    2936 B/op	       6 allocs/op
+BenchmarkEditorViewType/colors/100KiB-4                   	    3549	     67360 ns/op	    2937 B/op	       6 allocs/op
+BenchmarkEditorViewType/colors/10MiB-4                    	    4034	     58155 ns/op	    3367 B/op	      10 allocs/op
+BenchmarkEditorViewType/colors/10MiB-4                    	    3934	     58288 ns/op	    3377 B/op	      10 allocs/op
+BenchmarkEditorViewType/colors/10MiB-4                    	    4032	     58447 ns/op	    3367 B/op	      10 allocs/op
+BenchmarkEditorViewType/colors/10MiB-4                    	    4054	     58107 ns/op	    3365 B/op	      10 allocs/op
+BenchmarkEditorViewType/colors/10MiB-4                    	    3956	     58031 ns/op	    3375 B/op	      10 allocs/op
+BenchmarkEditorViewType/colors/10MiB-4                    	    4069	     58189 ns/op	    3364 B/op	      10 allocs/op
+BenchmarkEditorViewType/wrap/100KiB-4                     	    4230	     55931 ns/op	    2910 B/op	       7 allocs/op
+BenchmarkEditorViewType/wrap/100KiB-4                     	    3914	     56500 ns/op	    2939 B/op	       7 allocs/op
+BenchmarkEditorViewType/wrap/100KiB-4                     	    4240	     56590 ns/op	    2909 B/op	       7 allocs/op
+BenchmarkEditorViewType/wrap/100KiB-4                     	    4233	     55953 ns/op	    2909 B/op	       7 allocs/op
+BenchmarkEditorViewType/wrap/100KiB-4                     	    4275	     55777 ns/op	    2934 B/op	       7 allocs/op
+BenchmarkEditorViewType/wrap/100KiB-4                     	    4191	     56349 ns/op	    2913 B/op	       7 allocs/op
+BenchmarkEditorViewType/wrap/10MiB-4                      	    4294	     54952 ns/op	    3365 B/op	      10 allocs/op
+BenchmarkEditorViewType/wrap/10MiB-4                      	    4300	     55128 ns/op	    3365 B/op	      10 allocs/op
+BenchmarkEditorViewType/wrap/10MiB-4                      	    4240	     54903 ns/op	    3341 B/op	      10 allocs/op
+BenchmarkEditorViewType/wrap/10MiB-4                      	    4321	     54650 ns/op	    3363 B/op	      10 allocs/op
+BenchmarkEditorViewType/wrap/10MiB-4                      	    4282	     56173 ns/op	    3366 B/op	      10 allocs/op
+BenchmarkEditorViewType/wrap/10MiB-4                      	    4318	     54799 ns/op	    3376 B/op	      10 allocs/op
+BenchmarkEditorViewEnter/go/100KiB-4                      	    4320	     56240 ns/op	    2914 B/op	       6 allocs/op
+BenchmarkEditorViewEnter/go/100KiB-4                      	    4316	     54784 ns/op	    2914 B/op	       6 allocs/op
+BenchmarkEditorViewEnter/go/100KiB-4                      	    4342	     54698 ns/op	    2912 B/op	       6 allocs/op
+BenchmarkEditorViewEnter/go/100KiB-4                      	    4345	     54549 ns/op	    2912 B/op	       6 allocs/op
+BenchmarkEditorViewEnter/go/100KiB-4                      	    4347	     54815 ns/op	    2911 B/op	       6 allocs/op
+BenchmarkEditorViewEnter/go/100KiB-4                      	    4358	     54643 ns/op	    2910 B/op	       6 allocs/op
+BenchmarkEditorViewEnter/go/10MiB-4                       	    4648	     50624 ns/op	    3335 B/op	      10 allocs/op
+BenchmarkEditorViewEnter/go/10MiB-4                       	    4677	     50267 ns/op	    3333 B/op	      10 allocs/op
+BenchmarkEditorViewEnter/go/10MiB-4                       	    4713	     50242 ns/op	    3330 B/op	      10 allocs/op
+BenchmarkEditorViewEnter/go/10MiB-4                       	    4722	     50021 ns/op	    3330 B/op	      10 allocs/op
+BenchmarkEditorViewEnter/go/10MiB-4                       	    4724	     50578 ns/op	    3329 B/op	      10 allocs/op
+BenchmarkEditorViewEnter/go/10MiB-4                       	    4682	     51228 ns/op	    3333 B/op	      10 allocs/op
+BenchmarkEditorViewUndoRedo/go/100KiB-4                   	    3721	     60888 ns/op	      21 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/100KiB-4                   	    3950	     60733 ns/op	      20 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/100KiB-4                   	    3932	     61150 ns/op	      20 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/100KiB-4                   	    3962	     60689 ns/op	      20 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/100KiB-4                   	    3931	     60507 ns/op	      20 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/100KiB-4                   	    3956	     60849 ns/op	      20 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/10MiB-4                    	    4743	     50365 ns/op	      17 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/10MiB-4                    	    4749	     50179 ns/op	      17 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/10MiB-4                    	    4736	     50349 ns/op	      17 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/10MiB-4                    	    4747	     50438 ns/op	      17 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/10MiB-4                    	    4753	     50155 ns/op	      17 B/op	       0 allocs/op
+BenchmarkEditorViewUndoRedo/go/10MiB-4                    	    4756	     50168 ns/op	      17 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/100KiB-4                  	    6445	     37108 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/100KiB-4                  	    6385	     37002 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/100KiB-4                  	    6481	     37058 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/100KiB-4                  	    6381	     37156 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/100KiB-4                  	    6444	     37009 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/100KiB-4                  	    6370	     37300 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/10MiB-4                   	    7429	     31884 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/10MiB-4                   	    7412	     32151 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/10MiB-4                   	    7449	     31920 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/10MiB-4                   	    7406	     32040 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/10MiB-4                   	    7477	     32020 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewCaretMove/go/10MiB-4                   	    7452	     32114 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/100KiB-4                   	    6470	     36906 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/100KiB-4                   	    6400	     37011 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/100KiB-4                   	    6460	     36976 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/100KiB-4                   	    6454	     37648 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/100KiB-4                   	    6487	     36929 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/100KiB-4                   	    6442	     37175 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/10MiB-4                    	    6781	     35216 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/10MiB-4                    	    6704	     35797 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/10MiB-4                    	    6754	     35495 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/10MiB-4                    	    6751	     35345 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/10MiB-4                    	    6640	     35988 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPageMove/go/10MiB-4                    	    6752	     35335 ns/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/100KiB-4                     	    6570	     36531 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/100KiB-4                     	    6556	     36471 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/100KiB-4                     	    6574	     36581 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/100KiB-4                     	    6562	     36574 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/100KiB-4                     	    6615	     36557 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/100KiB-4                     	    6477	     36496 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/10MiB-4                      	    8346	     28931 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/10MiB-4                      	    8292	     28979 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/10MiB-4                      	    8217	     29145 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/10MiB-4                      	    8290	     34028 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/10MiB-4                      	    8198	     28900 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/go/10MiB-4                      	    8265	     28842 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/100KiB-4             	    5893	     39680 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/100KiB-4             	    5302	     39772 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/100KiB-4             	    5977	     39725 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/100KiB-4             	    6001	     39788 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/100KiB-4             	    5857	     39673 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/100KiB-4             	    6031	     39806 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/10MiB-4              	    5714	     41568 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/10MiB-4              	    5698	     41810 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/10MiB-4              	    5682	     41634 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/10MiB-4              	    5740	     41631 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/10MiB-4              	    5754	     41668 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewScroll/large-fold/10MiB-4              	    5776	     42208 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaste/go/100KiB-4                      	     163	   1331810 ns/op	 1145085 B/op	     666 allocs/op
+BenchmarkEditorViewPaste/go/100KiB-4                      	     199	   1160856 ns/op	 1144976 B/op	     666 allocs/op
+BenchmarkEditorViewPaste/go/100KiB-4                      	     187	   1203033 ns/op	 1145008 B/op	     666 allocs/op
+BenchmarkEditorViewPaste/go/100KiB-4                      	     206	   1141233 ns/op	 1144959 B/op	     666 allocs/op
+BenchmarkEditorViewPaste/go/100KiB-4                      	     187	   1204491 ns/op	 1145008 B/op	     666 allocs/op
+BenchmarkEditorViewPaste/go/100KiB-4                      	     201	   1153361 ns/op	 1144971 B/op	     666 allocs/op
+BenchmarkEditorViewPaste/go/10MiB-4                       	     169	   1312736 ns/op	 1151195 B/op	     727 allocs/op
+BenchmarkEditorViewPaste/go/10MiB-4                       	     181	   1300274 ns/op	 1151153 B/op	     727 allocs/op
+BenchmarkEditorViewPaste/go/10MiB-4                       	     192	   1278510 ns/op	 1151120 B/op	     727 allocs/op
+BenchmarkEditorViewPaste/go/10MiB-4                       	     194	   1250918 ns/op	 1151114 B/op	     727 allocs/op
+BenchmarkEditorViewPaste/go/10MiB-4                       	     204	   1215481 ns/op	 1151087 B/op	     727 allocs/op
+BenchmarkEditorViewPaste/go/10MiB-4                       	     198	   1228883 ns/op	 1151103 B/op	     727 allocs/op
+BenchmarkEditorViewOpen/go/100KiB-4                       	    1324	    184116 ns/op	  123640 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/go/100KiB-4                       	    1338	    181059 ns/op	  123635 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/go/100KiB-4                       	    1312	    192847 ns/op	  123641 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/go/100KiB-4                       	    1329	    191501 ns/op	  123631 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/go/100KiB-4                       	    1330	    189417 ns/op	  123635 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/go/100KiB-4                       	    1345	    188610 ns/op	  123647 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/go/10MiB-4                        	    1326	    196812 ns/op	  123516 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/go/10MiB-4                        	    1333	    182519 ns/op	  123515 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/go/10MiB-4                        	    1335	    185523 ns/op	  123511 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/go/10MiB-4                        	    1315	    182950 ns/op	  123503 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/go/10MiB-4                        	    1339	    184793 ns/op	  123506 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/go/10MiB-4                        	    1292	    183034 ns/op	  123509 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/java/100KiB-4                     	    1288	    186769 ns/op	  123620 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/java/100KiB-4                     	    1309	    185290 ns/op	  123615 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/java/100KiB-4                     	    1300	    190689 ns/op	  123611 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/java/100KiB-4                     	    1263	    191629 ns/op	  123603 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/java/100KiB-4                     	    1309	    187797 ns/op	  123615 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/java/100KiB-4                     	    1297	    192313 ns/op	  123620 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/java/10MiB-4                      	    1285	    202878 ns/op	  123497 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/java/10MiB-4                      	    1281	    191652 ns/op	  123493 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/java/10MiB-4                      	    1276	    193526 ns/op	  123493 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/java/10MiB-4                      	    1300	    192857 ns/op	  123496 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/java/10MiB-4                      	    1309	    191892 ns/op	  123487 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/java/10MiB-4                      	    1287	    190521 ns/op	  123484 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/json/100KiB-4                     	    1494	    158906 ns/op	  122494 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/json/100KiB-4                     	    1534	    160079 ns/op	  122490 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/json/100KiB-4                     	    1520	    164107 ns/op	  122498 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/json/100KiB-4                     	    1495	    163972 ns/op	  122498 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/json/100KiB-4                     	    1524	    165250 ns/op	  122494 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/json/100KiB-4                     	    1552	    163342 ns/op	  122501 B/op	     515 allocs/op
+BenchmarkEditorViewOpen/json/10MiB-4                      	    1539	    170904 ns/op	  122370 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/json/10MiB-4                      	    1522	    169249 ns/op	  122366 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/json/10MiB-4                      	    1521	    167890 ns/op	  122370 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/json/10MiB-4                      	    1527	    168472 ns/op	  122362 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/json/10MiB-4                      	    1536	    165543 ns/op	  122359 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/json/10MiB-4                      	    1526	    166000 ns/op	  122370 B/op	     514 allocs/op
+BenchmarkEditorViewOpen/markdown/100KiB-4                 	    1220	    200939 ns/op	  128189 B/op	     521 allocs/op
+BenchmarkEditorViewOpen/markdown/100KiB-4                 	    1200	    197091 ns/op	  128195 B/op	     521 allocs/op
+BenchmarkEditorViewOpen/markdown/100KiB-4                 	    1230	    195913 ns/op	  128202 B/op	     521 allocs/op
+BenchmarkEditorViewOpen/markdown/100KiB-4                 	    1222	    198262 ns/op	  128194 B/op	     521 allocs/op
+BenchmarkEditorViewOpen/markdown/100KiB-4                 	    1190	    196784 ns/op	  128196 B/op	     521 allocs/op
+BenchmarkEditorViewOpen/markdown/100KiB-4                 	    1227	    195403 ns/op	  128189 B/op	     521 allocs/op
+BenchmarkEditorViewOpen/markdown/10MiB-4                  	    1226	    205690 ns/op	  128065 B/op	     520 allocs/op
+BenchmarkEditorViewOpen/markdown/10MiB-4                  	    1231	    205169 ns/op	  128065 B/op	     520 allocs/op
+BenchmarkEditorViewOpen/markdown/10MiB-4                  	    1201	    203655 ns/op	  128062 B/op	     520 allocs/op
+BenchmarkEditorViewOpen/markdown/10MiB-4                  	    1186	    207521 ns/op	  128068 B/op	     520 allocs/op
+BenchmarkEditorViewOpen/markdown/10MiB-4                  	    1228	    205542 ns/op	  128070 B/op	     520 allocs/op
+BenchmarkEditorViewOpen/markdown/10MiB-4                  	    1209	    205369 ns/op	  128062 B/op	     520 allocs/op
+BenchmarkEditorViewOpen/log/100KiB-4                      	    1036	    231028 ns/op	  123179 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/100KiB-4                      	    1038	    243638 ns/op	  123174 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/100KiB-4                      	    1028	    242650 ns/op	  123180 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/100KiB-4                      	    1008	    242493 ns/op	  123176 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/100KiB-4                      	    1012	    246301 ns/op	  123176 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/100KiB-4                      	    1008	    249628 ns/op	  123187 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/10MiB-4                       	    1038	    253700 ns/op	  123168 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/10MiB-4                       	     976	    242217 ns/op	  123179 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/10MiB-4                       	    1035	    235795 ns/op	  123174 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/10MiB-4                       	    1005	    249246 ns/op	  123182 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/10MiB-4                       	    1041	    234279 ns/op	  123174 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/log/10MiB-4                       	    1008	    252244 ns/op	  123176 B/op	     512 allocs/op
+BenchmarkEditorViewOpen/mixed/100KiB-4                    	    1174	    205340 ns/op	  125452 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/100KiB-4                    	    1166	    214382 ns/op	  125453 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/100KiB-4                    	    1158	    217773 ns/op	  125449 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/100KiB-4                    	    1122	    219196 ns/op	  125458 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/100KiB-4                    	    1147	    219392 ns/op	  125445 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/100KiB-4                    	    1155	    216679 ns/op	  125445 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/10MiB-4                     	    1176	    224969 ns/op	  125438 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/10MiB-4                     	    1016	    222780 ns/op	  125472 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/10MiB-4                     	    1166	    220711 ns/op	  125448 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/10MiB-4                     	    1168	    218249 ns/op	  125448 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/10MiB-4                     	    1170	    217351 ns/op	  125443 B/op	     517 allocs/op
+BenchmarkEditorViewOpen/mixed/10MiB-4                     	    1050	    224087 ns/op	  125467 B/op	     517 allocs/op
+BenchmarkEditorViewPrepareReload/go/100KiB-4              	    1687	    144356 ns/op	 709.54 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/go/100KiB-4              	    1676	    143455 ns/op	 714.00 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/go/100KiB-4              	    1680	    145654 ns/op	 703.22 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/go/100KiB-4              	    1678	    144347 ns/op	 709.58 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/go/100KiB-4              	    1700	    144232 ns/op	 710.15 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/go/100KiB-4              	    1627	    149389 ns/op	 685.63 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/go/10MiB-4               	      37	   8051854 ns/op	1302.28 MB/s	11503973 B/op	    5907 allocs/op
+BenchmarkEditorViewPrepareReload/go/10MiB-4               	      37	   7070387 ns/op	1483.05 MB/s	11503976 B/op	    5907 allocs/op
+BenchmarkEditorViewPrepareReload/go/10MiB-4               	      37	   7331025 ns/op	1430.33 MB/s	11503976 B/op	    5907 allocs/op
+BenchmarkEditorViewPrepareReload/go/10MiB-4               	      28	   7967709 ns/op	1316.03 MB/s	11503973 B/op	    5907 allocs/op
+BenchmarkEditorViewPrepareReload/go/10MiB-4               	      37	   6783531 ns/op	1545.77 MB/s	11503973 B/op	    5907 allocs/op
+BenchmarkEditorViewPrepareReload/go/10MiB-4               	      37	   7716506 ns/op	1358.88 MB/s	11503973 B/op	    5907 allocs/op
+BenchmarkEditorViewPrepareReload/java/100KiB-4            	    1516	    144872 ns/op	 706.97 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/java/100KiB-4            	    1809	    133156 ns/op	 769.17 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/java/100KiB-4            	    1814	    139394 ns/op	 734.75 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/java/100KiB-4            	    1824	    138900 ns/op	 737.37 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/java/100KiB-4            	    1818	    136863 ns/op	 748.34 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/java/100KiB-4            	    1795	    139199 ns/op	 735.78 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/java/10MiB-4             	      40	   7572587 ns/op	1384.71 MB/s	11495447 B/op	    5904 allocs/op
+BenchmarkEditorViewPrepareReload/java/10MiB-4             	      40	   7026693 ns/op	1492.28 MB/s	11495448 B/op	    5904 allocs/op
+BenchmarkEditorViewPrepareReload/java/10MiB-4             	      42	   7109932 ns/op	1474.81 MB/s	11495451 B/op	    5904 allocs/op
+BenchmarkEditorViewPrepareReload/java/10MiB-4             	      39	   6513313 ns/op	1609.90 MB/s	11495447 B/op	    5904 allocs/op
+BenchmarkEditorViewPrepareReload/java/10MiB-4             	      39	   6961893 ns/op	1506.17 MB/s	11495451 B/op	    5904 allocs/op
+BenchmarkEditorViewPrepareReload/java/10MiB-4             	      42	   7237816 ns/op	1448.75 MB/s	11495446 B/op	    5904 allocs/op
+BenchmarkEditorViewPrepareReload/json/100KiB-4            	     693	    349260 ns/op	 293.31 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/json/100KiB-4            	     738	    335570 ns/op	 305.27 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/json/100KiB-4            	     696	    356746 ns/op	 287.15 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/json/100KiB-4            	     738	    346496 ns/op	 295.65 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/json/100KiB-4            	     722	    346849 ns/op	 295.35 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/json/100KiB-4            	     736	    346854 ns/op	 295.34 MB/s	  114233 B/op	      69 allocs/op
+BenchmarkEditorViewPrepareReload/json/10MiB-4             	       6	  40382674 ns/op	 259.66 MB/s	11307901 B/op	    5836 allocs/op
+BenchmarkEditorViewPrepareReload/json/10MiB-4             	       6	  37255000 ns/op	 281.46 MB/s	11307904 B/op	    5836 allocs/op
+BenchmarkEditorViewPrepareReload/json/10MiB-4             	       6	  37264860 ns/op	 281.39 MB/s	11307901 B/op	    5836 allocs/op
+BenchmarkEditorViewPrepareReload/json/10MiB-4             	       6	  37757745 ns/op	 277.71 MB/s	11307901 B/op	    5836 allocs/op
+BenchmarkEditorViewPrepareReload/json/10MiB-4             	       6	  38256326 ns/op	 274.09 MB/s	11307901 B/op	    5836 allocs/op
+BenchmarkEditorViewPrepareReload/json/10MiB-4             	       6	  37083672 ns/op	 282.76 MB/s	11307901 B/op	    5836 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/100KiB-4        	    1944	    121604 ns/op	 842.92 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/100KiB-4        	    2149	    115143 ns/op	 890.22 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/100KiB-4        	    2161	    111653 ns/op	 918.04 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/100KiB-4        	    2169	    112267 ns/op	 913.02 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/100KiB-4        	    2148	    112567 ns/op	 910.59 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/100KiB-4        	    2150	    112222 ns/op	 913.39 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/10MiB-4         	      34	   7616017 ns/op	1376.81 MB/s	11434453 B/op	    5993 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/10MiB-4         	      40	   6116970 ns/op	1714.21 MB/s	11434452 B/op	    5993 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/10MiB-4         	      49	   5640363 ns/op	1859.06 MB/s	11434453 B/op	    5993 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/10MiB-4         	      49	   5877616 ns/op	1784.02 MB/s	11434453 B/op	    5993 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/10MiB-4         	      49	   5590474 ns/op	1875.65 MB/s	11434453 B/op	    5993 allocs/op
+BenchmarkEditorViewPrepareReload/markdown/10MiB-4         	      38	   6412446 ns/op	1635.23 MB/s	11434453 B/op	    5993 allocs/op
+BenchmarkEditorViewPrepareReload/log/100KiB-4             	    3673	     64374 ns/op	1591.62 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/log/100KiB-4             	    4081	     60425 ns/op	1695.63 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/log/100KiB-4             	    3970	     61001 ns/op	1679.62 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/log/100KiB-4             	    3982	     60882 ns/op	1682.92 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/log/100KiB-4             	    4056	     61847 ns/op	1656.66 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/log/100KiB-4             	    4077	     61088 ns/op	1677.24 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/log/10MiB-4              	      66	   4440741 ns/op	2361.28 MB/s	11380104 B/op	    6007 allocs/op
+BenchmarkEditorViewPrepareReload/log/10MiB-4              	      70	   4059259 ns/op	2583.19 MB/s	11380101 B/op	    6007 allocs/op
+BenchmarkEditorViewPrepareReload/log/10MiB-4              	      60	   3837278 ns/op	2732.63 MB/s	11380101 B/op	    6007 allocs/op
+BenchmarkEditorViewPrepareReload/log/10MiB-4              	      57	   4012466 ns/op	2613.32 MB/s	11380103 B/op	    6007 allocs/op
+BenchmarkEditorViewPrepareReload/log/10MiB-4              	      72	   3935032 ns/op	2664.74 MB/s	11380104 B/op	    6007 allocs/op
+BenchmarkEditorViewPrepareReload/log/10MiB-4              	      73	   3971018 ns/op	2640.59 MB/s	11380101 B/op	    6007 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/100KiB-4           	    1927	    111178 ns/op	 921.49 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/100KiB-4           	    2352	    101848 ns/op	1005.90 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/100KiB-4           	    2336	    103158 ns/op	 993.13 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/100KiB-4           	    2276	    102614 ns/op	 998.39 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/100KiB-4           	    2371	    104153 ns/op	 983.64 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/100KiB-4           	    2378	    102746 ns/op	 997.11 MB/s	  114361 B/op	      70 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/10MiB-4            	      42	   6965024 ns/op	1505.50 MB/s	11402403 B/op	    6005 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/10MiB-4            	      34	   6089966 ns/op	1721.82 MB/s	11402404 B/op	    6005 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/10MiB-4            	      37	   6482306 ns/op	1617.61 MB/s	11402403 B/op	    6005 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/10MiB-4            	      48	   6164624 ns/op	1700.97 MB/s	11402403 B/op	    6005 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/10MiB-4            	      48	   5900179 ns/op	1777.21 MB/s	11402414 B/op	    6005 allocs/op
+BenchmarkEditorViewPrepareReload/mixed/10MiB-4            	      37	   6056844 ns/op	1731.24 MB/s	11402403 B/op	    6005 allocs/op
+BenchmarkEditorViewRewrap/go/100KiB-4                     	    2096	    113570 ns/op	     256 B/op	      15 allocs/op
+BenchmarkEditorViewRewrap/go/100KiB-4                     	    2092	    114038 ns/op	     256 B/op	      15 allocs/op
+BenchmarkEditorViewRewrap/go/100KiB-4                     	    2091	    113969 ns/op	     255 B/op	      15 allocs/op
+BenchmarkEditorViewRewrap/go/100KiB-4                     	    2083	    114531 ns/op	     255 B/op	      15 allocs/op
+BenchmarkEditorViewRewrap/go/100KiB-4                     	    2044	    114207 ns/op	     256 B/op	      15 allocs/op
+BenchmarkEditorViewRewrap/go/100KiB-4                     	    2078	    114341 ns/op	     256 B/op	      15 allocs/op
+BenchmarkEditorViewRewrap/go/10MiB-4                      	    5895	     40298 ns/op	     151 B/op	       9 allocs/op
+BenchmarkEditorViewRewrap/go/10MiB-4                      	    6062	     39697 ns/op	     152 B/op	       9 allocs/op
+BenchmarkEditorViewRewrap/go/10MiB-4                      	    5996	     39457 ns/op	     152 B/op	       9 allocs/op
+BenchmarkEditorViewRewrap/go/10MiB-4                      	    6085	     40030 ns/op	     151 B/op	       9 allocs/op
+BenchmarkEditorViewRewrap/go/10MiB-4                      	    5954	     39548 ns/op	     152 B/op	       9 allocs/op
+BenchmarkEditorViewRewrap/go/10MiB-4                      	    5934	     39682 ns/op	     152 B/op	       9 allocs/op
+BenchmarkEditorViewMemory/go/100KiB-4                     	      82	   2889246 ns/op	     77872 retained-B	         0.7603 retained/text-byte	  243921 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/go/100KiB-4                     	      87	   2815476 ns/op	     77872 retained-B	         0.7603 retained/text-byte	  243922 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/go/100KiB-4                     	      84	   2864073 ns/op	     77872 retained-B	         0.7603 retained/text-byte	  243922 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/go/100KiB-4                     	      85	   2838509 ns/op	     77872 retained-B	         0.7603 retained/text-byte	  243929 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/go/100KiB-4                     	      75	   2853843 ns/op	     77872 retained-B	         0.7603 retained/text-byte	  243927 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/go/100KiB-4                     	      82	   2844075 ns/op	     77872 retained-B	         0.7603 retained/text-byte	  243930 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/go/10MiB-4                      	      15	  16069965 ns/op	    923136 retained-B	         0.08804 retained/text-byte	11633640 B/op	    6460 allocs/op
+BenchmarkEditorViewMemory/go/10MiB-4                      	      24	  13058335 ns/op	    923136 retained-B	         0.08804 retained/text-byte	11633606 B/op	    6460 allocs/op
+BenchmarkEditorViewMemory/go/10MiB-4                      	      18	  12718002 ns/op	    923248 retained-B	         0.08805 retained/text-byte	11633668 B/op	    6461 allocs/op
+BenchmarkEditorViewMemory/go/10MiB-4                      	      18	  13056989 ns/op	    923360 retained-B	         0.08806 retained/text-byte	11633624 B/op	    6460 allocs/op
+BenchmarkEditorViewMemory/go/10MiB-4                      	      18	  13051212 ns/op	    923136 retained-B	         0.08804 retained/text-byte	11633617 B/op	    6460 allocs/op
+BenchmarkEditorViewMemory/go/10MiB-4                      	      19	  12298846 ns/op	    923248 retained-B	         0.08805 retained/text-byte	11633655 B/op	    6461 allocs/op
+BenchmarkEditorViewMemory/json/100KiB-4                   	      79	   3011039 ns/op	     77792 retained-B	         0.7594 retained/text-byte	  242841 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/json/100KiB-4                   	      76	   2996873 ns/op	     77792 retained-B	         0.7594 retained/text-byte	  242836 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/json/100KiB-4                   	      78	   2999860 ns/op	     77792 retained-B	         0.7594 retained/text-byte	  242842 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/json/100KiB-4                   	      72	   3001772 ns/op	     77792 retained-B	         0.7594 retained/text-byte	  242841 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/json/100KiB-4                   	      82	   2978233 ns/op	     77792 retained-B	         0.7594 retained/text-byte	  242852 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/json/100KiB-4                   	      79	   2983517 ns/op	     77792 retained-B	         0.7594 retained/text-byte	  242840 B/op	     623 allocs/op
+BenchmarkEditorViewMemory/json/10MiB-4                    	       6	  39823945 ns/op	    727088 retained-B	         0.06934 retained/text-byte	11436405 B/op	    6389 allocs/op
+BenchmarkEditorViewMemory/json/10MiB-4                    	       5	  40080344 ns/op	    727088 retained-B	         0.06934 retained/text-byte	11436390 B/op	    6389 allocs/op
+BenchmarkEditorViewMemory/json/10MiB-4                    	       6	  39303800 ns/op	    727088 retained-B	         0.06934 retained/text-byte	11436469 B/op	    6389 allocs/op
+BenchmarkEditorViewMemory/json/10MiB-4                    	       5	  40129940 ns/op	    727200 retained-B	         0.06935 retained/text-byte	11436412 B/op	    6389 allocs/op
+BenchmarkEditorViewMemory/json/10MiB-4                    	       6	  39462834 ns/op	    727088 retained-B	         0.06934 retained/text-byte	11436429 B/op	    6389 allocs/op
+BenchmarkEditorViewMemory/json/10MiB-4                    	       5	  40224431 ns/op	    727200 retained-B	         0.06935 retained/text-byte	11436483 B/op	    6390 allocs/op
+BenchmarkEditorViewMemory/markdown/100KiB-4               	      73	   2864174 ns/op	     80256 retained-B	         0.7830 retained/text-byte	  248601 B/op	     630 allocs/op
+BenchmarkEditorViewMemory/markdown/100KiB-4               	      81	   2812592 ns/op	     80256 retained-B	         0.7830 retained/text-byte	  248597 B/op	     630 allocs/op
+BenchmarkEditorViewMemory/markdown/100KiB-4               	      82	   2834464 ns/op	     80256 retained-B	         0.7830 retained/text-byte	  248607 B/op	     630 allocs/op
+BenchmarkEditorViewMemory/markdown/100KiB-4               	      81	   2856647 ns/op	     80256 retained-B	         0.7830 retained/text-byte	  248598 B/op	     630 allocs/op
+BenchmarkEditorViewMemory/markdown/100KiB-4               	      88	   2820821 ns/op	     80256 retained-B	         0.7830 retained/text-byte	  248602 B/op	     630 allocs/op
+BenchmarkEditorViewMemory/markdown/100KiB-4               	      84	   2805940 ns/op	     80256 retained-B	         0.7830 retained/text-byte	  248594 B/op	     630 allocs/op
+BenchmarkEditorViewMemory/markdown/10MiB-4                	      20	  11527112 ns/op	    855872 retained-B	         0.08162 retained/text-byte	11568644 B/op	    6552 allocs/op
+BenchmarkEditorViewMemory/markdown/10MiB-4                	      20	  11496455 ns/op	    855984 retained-B	         0.08163 retained/text-byte	11568661 B/op	    6552 allocs/op
+BenchmarkEditorViewMemory/markdown/10MiB-4                	      20	  11060769 ns/op	    855984 retained-B	         0.08163 retained/text-byte	11568682 B/op	    6553 allocs/op
+BenchmarkEditorViewMemory/markdown/10MiB-4                	      20	  11502513 ns/op	    855872 retained-B	         0.08162 retained/text-byte	11568599 B/op	    6552 allocs/op
+BenchmarkEditorViewMemory/markdown/10MiB-4                	      20	  11417153 ns/op	    855872 retained-B	         0.08162 retained/text-byte	11568661 B/op	    6552 allocs/op
+BenchmarkEditorViewMemory/markdown/10MiB-4                	      21	  11073017 ns/op	    855872 retained-B	         0.08162 retained/text-byte	11568712 B/op	    6552 allocs/op
+BenchmarkEditorViewMemory/mixed/100KiB-4                  	      84	   2834108 ns/op	     78624 retained-B	         0.7674 retained/text-byte	  245812 B/op	     626 allocs/op
+BenchmarkEditorViewMemory/mixed/100KiB-4                  	      82	   2858552 ns/op	     78624 retained-B	         0.7674 retained/text-byte	  245812 B/op	     626 allocs/op
+BenchmarkEditorViewMemory/mixed/100KiB-4                  	      79	   2857865 ns/op	     78624 retained-B	         0.7674 retained/text-byte	  245815 B/op	     626 allocs/op
+BenchmarkEditorViewMemory/mixed/100KiB-4                  	      81	   2853708 ns/op	     78624 retained-B	         0.7674 retained/text-byte	  245819 B/op	     626 allocs/op
+BenchmarkEditorViewMemory/mixed/100KiB-4                  	      80	   2848585 ns/op	     78624 retained-B	         0.7674 retained/text-byte	  245819 B/op	     626 allocs/op
+BenchmarkEditorViewMemory/mixed/100KiB-4                  	      79	   2883229 ns/op	     78624 retained-B	         0.7674 retained/text-byte	  245819 B/op	     626 allocs/op
+BenchmarkEditorViewMemory/mixed/10MiB-4                   	      20	  11147108 ns/op	    822320 retained-B	         0.07842 retained/text-byte	11533924 B/op	    6561 allocs/op
+BenchmarkEditorViewMemory/mixed/10MiB-4                   	      19	  12121400 ns/op	    822432 retained-B	         0.07843 retained/text-byte	11533933 B/op	    6561 allocs/op
+BenchmarkEditorViewMemory/mixed/10MiB-4                   	      28	  11202028 ns/op	    822432 retained-B	         0.07843 retained/text-byte	11533921 B/op	    6561 allocs/op
+BenchmarkEditorViewMemory/mixed/10MiB-4                   	      20	  11486335 ns/op	    822320 retained-B	         0.07842 retained/text-byte	11534002 B/op	    6561 allocs/op
+BenchmarkEditorViewMemory/mixed/10MiB-4                   	      19	  11735075 ns/op	    822320 retained-B	         0.07842 retained/text-byte	11533906 B/op	    6561 allocs/op
+BenchmarkEditorViewMemory/mixed/10MiB-4                   	      25	  10807766 ns/op	    822320 retained-B	         0.07842 retained/text-byte	11533979 B/op	    6561 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/100KiB-4         	      15	  14754464 ns/op	    188792 edit-delta-B/doc	    363999 retained-B	         3.554 retained/text-byte	  931280 B/op	    2792 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/100KiB-4         	      15	  14689108 ns/op	    188792 edit-delta-B/doc	    363999 retained-B	         3.554 retained/text-byte	  931287 B/op	    2792 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/100KiB-4         	      16	  14576239 ns/op	    188799 edit-delta-B/doc	    364441 retained-B	         3.558 retained/text-byte	  931287 B/op	    2792 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/100KiB-4         	      15	  14628806 ns/op	    188799 edit-delta-B/doc	    364007 retained-B	         3.554 retained/text-byte	  931287 B/op	    2792 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/100KiB-4         	      15	  14633411 ns/op	    188792 edit-delta-B/doc	    364007 retained-B	         3.554 retained/text-byte	  931287 B/op	    2792 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/100KiB-4         	      15	  14609385 ns/op	    188792 edit-delta-B/doc	    363999 retained-B	         3.554 retained/text-byte	  931280 B/op	    2792 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/100KiB-4          	       2	 112542036 ns/op	   1479032 edit-delta-B/doc	   1666408 retained-B	        16.27 retained/text-byte	 3669440 B/op	    2810 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/100KiB-4          	       2	 112097304 ns/op	   1479032 edit-delta-B/doc	   1666408 retained-B	        16.27 retained/text-byte	 3669440 B/op	    2810 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/100KiB-4          	       2	 112213602 ns/op	   1479032 edit-delta-B/doc	   1666408 retained-B	        16.27 retained/text-byte	 3669440 B/op	    2810 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/100KiB-4          	       2	 112982018 ns/op	   1479032 edit-delta-B/doc	   1666408 retained-B	        16.27 retained/text-byte	 3669440 B/op	    2810 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/100KiB-4          	       2	 112285700 ns/op	   1479032 edit-delta-B/doc	   1666408 retained-B	        16.27 retained/text-byte	 3669440 B/op	    2810 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/100KiB-4          	       2	 111902266 ns/op	   1479032 edit-delta-B/doc	   1666408 retained-B	        16.27 retained/text-byte	 3669440 B/op	    2810 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/100KiB-4        	      39	   5364141 ns/op	    920862 edit-delta-B/doc	    997243 retained-B	         9.736 retained/text-byte	 2895217 B/op	    1230 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/100KiB-4        	      44	   5333616 ns/op	    920859 edit-delta-B/doc	    997237 retained-B	         9.736 retained/text-byte	 2895212 B/op	    1230 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/100KiB-4        	      42	   5325652 ns/op	    920859 edit-delta-B/doc	    997231 retained-B	         9.736 retained/text-byte	 2895205 B/op	    1230 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/100KiB-4        	      43	   5312170 ns/op	    920859 edit-delta-B/doc	    997233 retained-B	         9.736 retained/text-byte	 2895205 B/op	    1230 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/100KiB-4        	      44	   5330677 ns/op	    920859 edit-delta-B/doc	    997232 retained-B	         9.736 retained/text-byte	 2895207 B/op	    1230 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/100KiB-4        	      45	   5287653 ns/op	    920861 edit-delta-B/doc	    997241 retained-B	         9.736 retained/text-byte	 2895222 B/op	    1230 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/100KiB-4         	      24	   9224202 ns/op	   2235693 edit-delta-B/doc	   2369457 retained-B	        23.13 retained/text-byte	 5703646 B/op	    1263 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/100KiB-4         	      25	   9159478 ns/op	   2235688 edit-delta-B/doc	   2369450 retained-B	        23.13 retained/text-byte	 5703636 B/op	    1263 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/100KiB-4         	      26	   9033754 ns/op	   2235692 edit-delta-B/doc	   2369447 retained-B	        23.13 retained/text-byte	 5703636 B/op	    1263 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/100KiB-4         	      26	   8955004 ns/op	   2235697 edit-delta-B/doc	   2369452 retained-B	        23.13 retained/text-byte	 5703640 B/op	    1263 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/100KiB-4         	      26	   9043415 ns/op	   2235692 edit-delta-B/doc	   2369447 retained-B	        23.13 retained/text-byte	 5703636 B/op	    1263 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/100KiB-4         	      25	   9039112 ns/op	   2235688 edit-delta-B/doc	   2369450 retained-B	        23.13 retained/text-byte	 5703636 B/op	    1263 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/100KiB-4         	      51	   4802782 ns/op	    353568 edit-delta-B/doc	    533851 retained-B	         5.212 retained/text-byte	 1583229 B/op	     953 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/100KiB-4         	      48	   4866501 ns/op	    353582 edit-delta-B/doc	    533733 retained-B	         5.211 retained/text-byte	 1583245 B/op	     953 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/100KiB-4         	      49	   4862475 ns/op	    353569 edit-delta-B/doc	    533764 retained-B	         5.211 retained/text-byte	 1583236 B/op	     953 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/100KiB-4         	      48	   4881913 ns/op	    353577 edit-delta-B/doc	    533726 retained-B	         5.211 retained/text-byte	 1583242 B/op	     953 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/100KiB-4         	      46	   4837894 ns/op	    353581 edit-delta-B/doc	    533635 retained-B	         5.210 retained/text-byte	 1583250 B/op	     953 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/100KiB-4         	      49	   4838169 ns/op	    353425 edit-delta-B/doc	    533620 retained-B	         5.210 retained/text-byte	 1583239 B/op	     953 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/100KiB-4          	      30	   7723961 ns/op	   1662411 edit-delta-B/doc	   1898613 retained-B	        18.54 retained/text-byte	 4374066 B/op	     984 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/100KiB-4          	      27	   7730547 ns/op	   1662425 edit-delta-B/doc	   1898245 retained-B	        18.53 retained/text-byte	 4374098 B/op	     984 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/100KiB-4          	      31	   7741184 ns/op	   1662407 edit-delta-B/doc	   1898718 retained-B	        18.54 retained/text-byte	 4374061 B/op	     984 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/100KiB-4          	      30	   7925533 ns/op	   1662407 edit-delta-B/doc	   1898613 retained-B	        18.54 retained/text-byte	 4374073 B/op	     984 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/100KiB-4          	      31	   7732054 ns/op	   1662407 edit-delta-B/doc	   1898722 retained-B	        18.54 retained/text-byte	 4374054 B/op	     984 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/100KiB-4          	      28	   7846113 ns/op	   1662420 edit-delta-B/doc	   1898378 retained-B	        18.53 retained/text-byte	 4374092 B/op	     984 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/100KiB-4      	      45	   4920294 ns/op	    464008 edit-delta-B/doc	    540383 retained-B	         5.276 retained/text-byte	 1576012 B/op	     936 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/100KiB-4      	      49	   4902228 ns/op	    464001 edit-delta-B/doc	    540373 retained-B	         5.276 retained/text-byte	 1575997 B/op	     936 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/100KiB-4      	      50	   4859756 ns/op	    464001 edit-delta-B/doc	    540375 retained-B	         5.276 retained/text-byte	 1575999 B/op	     936 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/100KiB-4      	      51	   4970483 ns/op	    464000 edit-delta-B/doc	    540368 retained-B	         5.276 retained/text-byte	 1576000 B/op	     936 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/100KiB-4      	      48	   4905949 ns/op	    464009 edit-delta-B/doc	    540380 retained-B	         5.276 retained/text-byte	 1576008 B/op	     936 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/100KiB-4      	      48	   4858080 ns/op	    464000 edit-delta-B/doc	    540375 retained-B	         5.276 retained/text-byte	 1576006 B/op	     936 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/100KiB-4       	      28	   8153372 ns/op	   1777588 edit-delta-B/doc	   1911339 retained-B	        18.66 retained/text-byte	 4380412 B/op	     969 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/100KiB-4       	      28	   8236197 ns/op	   1777588 edit-delta-B/doc	   1911351 retained-B	        18.66 retained/text-byte	 4380428 B/op	     969 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/100KiB-4       	      28	   8329225 ns/op	   1777592 edit-delta-B/doc	   1911343 retained-B	        18.66 retained/text-byte	 4380420 B/op	     969 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/100KiB-4       	      28	   8135904 ns/op	   1777584 edit-delta-B/doc	   1911335 retained-B	        18.66 retained/text-byte	 4380408 B/op	     969 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/100KiB-4       	      28	   8190149 ns/op	   1777584 edit-delta-B/doc	   1911339 retained-B	        18.66 retained/text-byte	 4380416 B/op	     969 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/100KiB-4       	      28	   8162821 ns/op	   1777592 edit-delta-B/doc	   1911347 retained-B	        18.66 retained/text-byte	 4380420 B/op	     969 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/100KiB-4 	      33	   7032259 ns/op	        56.73 after-close-B	    232870 edit-delta-B/doc	    381948 retained-B	         3.729 retained/text-byte	 2722796 B/op	    2286 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/100KiB-4 	      33	   7082553 ns/op	        63.52 after-close-B	    232870 edit-delta-B/doc	    381948 retained-B	         3.729 retained/text-byte	 2722792 B/op	    2286 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/100KiB-4 	      34	   7000400 ns/op	        55.06 after-close-B	    232873 edit-delta-B/doc	    381949 retained-B	         3.729 retained/text-byte	 2722792 B/op	    2286 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/100KiB-4 	      34	   7004934 ns/op	        48.47 after-close-B	    232870 edit-delta-B/doc	    381947 retained-B	         3.729 retained/text-byte	 2722785 B/op	    2286 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/100KiB-4 	      34	   7151002 ns/op	        51.76 after-close-B	    232870 edit-delta-B/doc	    381947 retained-B	         3.729 retained/text-byte	 2722785 B/op	    2286 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/100KiB-4 	      33	   7025551 ns/op	        46.55 after-close-B	    232869 edit-delta-B/doc	    381946 retained-B	         3.729 retained/text-byte	 2722779 B/op	    2286 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/100KiB-4  	      15	  14347903 ns/op	       147.2 after-close-B	   1533349 edit-delta-B/doc	   2597234 retained-B	        25.36 retained/text-byte	11012956 B/op	    2349 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/100KiB-4  	      14	  14403052 ns/op	       133.7 after-close-B	   1533349 edit-delta-B/doc	   2597237 retained-B	        25.36 retained/text-byte	11012936 B/op	    2349 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/100KiB-4  	      15	  14375485 ns/op	       147.2 after-close-B	   1533352 edit-delta-B/doc	   2597237 retained-B	        25.36 retained/text-byte	11012956 B/op	    2349 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/100KiB-4  	      15	  14486841 ns/op	       139.7 after-close-B	   1533349 edit-delta-B/doc	   2597234 retained-B	        25.36 retained/text-byte	11012941 B/op	    2349 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/100KiB-4  	      14	  14458366 ns/op	       149.7 after-close-B	   1533349 edit-delta-B/doc	   2597242 retained-B	        25.36 retained/text-byte	11012944 B/op	    2349 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/100KiB-4  	      15	  14462254 ns/op	       109.9 after-close-B	   1533349 edit-delta-B/doc	   2597234 retained-B	        25.36 retained/text-byte	11012911 B/op	    2349 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/10MiB-4          	       8	  25061150 ns/op	    220136 edit-delta-B/doc	  10325354 retained-B	         0.9847 retained/text-byte	12451888 B/op	    9714 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/10MiB-4          	       8	  25918497 ns/op	    220136 edit-delta-B/doc	  10326676 retained-B	         0.9848 retained/text-byte	12452490 B/op	    9715 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/10MiB-4          	       8	  25951204 ns/op	    220136 edit-delta-B/doc	  10326292 retained-B	         0.9848 retained/text-byte	12451962 B/op	    9714 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/10MiB-4          	       8	  25211898 ns/op	    220136 edit-delta-B/doc	  10326334 retained-B	         0.9848 retained/text-byte	12452006 B/op	    9715 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/10MiB-4          	       8	  26246628 ns/op	    220136 edit-delta-B/doc	  10326278 retained-B	         0.9848 retained/text-byte	12451934 B/op	    9714 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-off/10MiB-4          	       8	  25026776 ns/op	    220136 edit-delta-B/doc	  10326292 retained-B	         0.9848 retained/text-byte	12451934 B/op	    9714 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/10MiB-4           	       2	 128051988 ns/op	   1511240 edit-delta-B/doc	   7739144 retained-B	         0.7381 retained/text-byte	15190152 B/op	    9733 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/10MiB-4           	       2	 127094188 ns/op	   1511240 edit-delta-B/doc	   7739312 retained-B	         0.7381 retained/text-byte	15190208 B/op	    9733 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/10MiB-4           	       2	 127277188 ns/op	   1511240 edit-delta-B/doc	   7739144 retained-B	         0.7381 retained/text-byte	15190040 B/op	    9732 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/10MiB-4           	       2	 127266948 ns/op	   1511240 edit-delta-B/doc	   7739200 retained-B	         0.7381 retained/text-byte	15190096 B/op	    9732 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/10MiB-4           	       2	 131035018 ns/op	   1511240 edit-delta-B/doc	   7739200 retained-B	         0.7381 retained/text-byte	15190096 B/op	    9732 allocs/op
+BenchmarkEditorViewMemory/history-typing-minimap-on/10MiB-4           	       2	 127299179 ns/op	   1511240 edit-delta-B/doc	   7739256 retained-B	         0.7381 retained/text-byte	15190152 B/op	    9733 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/10MiB-4         	       1	 211630231 ns/op	  44646560 edit-delta-B/doc	  45569696 retained-B	         4.346 retained/text-byte	270094400 B/op	   53683 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/10MiB-4         	       2	 185073819 ns/op	  44646560 edit-delta-B/doc	  45568656 retained-B	         4.346 retained/text-byte	270094512 B/op	   53684 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/10MiB-4         	       2	 183258143 ns/op	  44646560 edit-delta-B/doc	  45568712 retained-B	         4.346 retained/text-byte	270094680 B/op	   53685 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/10MiB-4         	       2	 164647823 ns/op	  44646560 edit-delta-B/doc	  45568768 retained-B	         4.346 retained/text-byte	270094624 B/op	   53685 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/10MiB-4         	       2	 185678177 ns/op	  44646560 edit-delta-B/doc	  45569008 retained-B	         4.346 retained/text-byte	270094912 B/op	   53686 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-off/10MiB-4         	       2	 170194800 ns/op	  44646560 edit-delta-B/doc	  45568768 retained-B	         4.346 retained/text-byte	270094736 B/op	   53686 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/10MiB-4          	       2	 183535710 ns/op	  45961392 edit-delta-B/doc	  46940792 retained-B	         4.477 retained/text-byte	272902984 B/op	   53717 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/10MiB-4          	       2	 182783674 ns/op	  45961392 edit-delta-B/doc	  46940792 retained-B	         4.477 retained/text-byte	272903000 B/op	   53717 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/10MiB-4          	       2	 182901289 ns/op	  45961392 edit-delta-B/doc	  46940792 retained-B	         4.477 retained/text-byte	272902936 B/op	   53717 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/10MiB-4          	       2	 185671790 ns/op	  45961448 edit-delta-B/doc	  46941200 retained-B	         4.477 retained/text-byte	272903408 B/op	   53719 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/10MiB-4          	       2	 182824068 ns/op	  45961392 edit-delta-B/doc	  46940848 retained-B	         4.477 retained/text-byte	272902984 B/op	   53717 allocs/op
+BenchmarkEditorViewMemory/history-replace-minimap-on/10MiB-4          	       2	 174774016 ns/op	  45961392 edit-delta-B/doc	  46940904 retained-B	         4.477 retained/text-byte	272903000 B/op	   53717 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/10MiB-4          	       3	 100558761 ns/op	  33491728 edit-delta-B/doc	  41409691 retained-B	         3.949 retained/text-byte	140888069 B/op	   30115 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/10MiB-4          	       2	 112079691 ns/op	  33492368 edit-delta-B/doc	  39661456 retained-B	         3.782 retained/text-byte	140889048 B/op	   30113 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/10MiB-4          	       2	 110734513 ns/op	  33492368 edit-delta-B/doc	  39661568 retained-B	         3.782 retained/text-byte	140889152 B/op	   30114 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/10MiB-4          	       2	 114432744 ns/op	  33492368 edit-delta-B/doc	  39661512 retained-B	         3.782 retained/text-byte	140889160 B/op	   30114 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/10MiB-4          	       2	 109459728 ns/op	  33492368 edit-delta-B/doc	  39661680 retained-B	         3.782 retained/text-byte	140889384 B/op	   30116 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-off/10MiB-4          	       2	 112226739 ns/op	  33492368 edit-delta-B/doc	  39661512 retained-B	         3.782 retained/text-byte	140889168 B/op	   30114 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/10MiB-4           	       2	 113533382 ns/op	  34801040 edit-delta-B/doc	  41027544 retained-B	         3.913 retained/text-byte	143679600 B/op	   30144 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/10MiB-4           	       2	 114815995 ns/op	  34801040 edit-delta-B/doc	  41027712 retained-B	         3.913 retained/text-byte	143679768 B/op	   30145 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/10MiB-4           	       2	 114942514 ns/op	  34801040 edit-delta-B/doc	  41027544 retained-B	         3.913 retained/text-byte	143679768 B/op	   30145 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/10MiB-4           	       2	 112243226 ns/op	  34801040 edit-delta-B/doc	  41027488 retained-B	         3.913 retained/text-byte	143679552 B/op	   30143 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/10MiB-4           	       2	 111472956 ns/op	  34801040 edit-delta-B/doc	  41027488 retained-B	         3.913 retained/text-byte	143679552 B/op	   30143 allocs/op
+BenchmarkEditorViewMemory/history-branch-minimap-on/10MiB-4           	       2	 114061011 ns/op	  34801040 edit-delta-B/doc	  41027488 retained-B	         3.913 retained/text-byte	143679552 B/op	   30143 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/10MiB-4       	       2	 115726743 ns/op	  44645376 edit-delta-B/doc	  45567472 retained-B	         4.346 retained/text-byte	140876944 B/op	   30089 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/10MiB-4       	       2	 112230138 ns/op	  44645376 edit-delta-B/doc	  45567416 retained-B	         4.346 retained/text-byte	140876936 B/op	   30089 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/10MiB-4       	       2	 110858412 ns/op	  44645376 edit-delta-B/doc	  45567360 retained-B	         4.346 retained/text-byte	140876872 B/op	   30088 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/10MiB-4       	       2	 107302416 ns/op	  44645376 edit-delta-B/doc	  45567528 retained-B	         4.346 retained/text-byte	140876992 B/op	   30089 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/10MiB-4       	       2	 110711542 ns/op	  44645376 edit-delta-B/doc	  45567528 retained-B	         4.346 retained/text-byte	140877112 B/op	   30090 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-off/10MiB-4       	       2	 112912423 ns/op	  44645376 edit-delta-B/doc	  45567528 retained-B	         4.346 retained/text-byte	140877104 B/op	   30090 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/10MiB-4        	       2	 125597198 ns/op	  45958784 edit-delta-B/doc	  46938184 retained-B	         4.476 retained/text-byte	143680944 B/op	   30121 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/10MiB-4        	       2	 118915868 ns/op	  45958784 edit-delta-B/doc	  46938184 retained-B	         4.476 retained/text-byte	143681056 B/op	   30122 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/10MiB-4        	       2	 115571545 ns/op	  45958784 edit-delta-B/doc	  46938184 retained-B	         4.476 retained/text-byte	143681064 B/op	   30122 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/10MiB-4        	       2	 113166784 ns/op	  45958784 edit-delta-B/doc	  46938296 retained-B	         4.476 retained/text-byte	143681112 B/op	   30122 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/10MiB-4        	       2	 114694541 ns/op	  45958784 edit-delta-B/doc	  46938184 retained-B	         4.476 retained/text-byte	143680944 B/op	   30121 allocs/op
+BenchmarkEditorViewMemory/history-undo-redo-minimap-on/10MiB-4        	       2	 122298648 ns/op	  45958784 edit-delta-B/doc	  46938408 retained-B	         4.476 retained/text-byte	143681224 B/op	   30123 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/10MiB-4  	       2	 168485300 ns/op	      1208 after-close-B	  22323525 edit-delta-B/doc	  30242981 retained-B	         2.884 retained/text-byte	228764344 B/op	   54806 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/10MiB-4  	       2	 157807304 ns/op	      1152 after-close-B	  22323525 edit-delta-B/doc	  30242981 retained-B	         2.884 retained/text-byte	228764224 B/op	   54805 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/10MiB-4  	       2	 169564750 ns/op	      1208 after-close-B	  22323525 edit-delta-B/doc	  30243000 retained-B	         2.884 retained/text-byte	228764288 B/op	   54805 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/10MiB-4  	       2	 167342878 ns/op	      1152 after-close-B	  22323528 edit-delta-B/doc	  30242984 retained-B	         2.884 retained/text-byte	228764344 B/op	   54806 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/10MiB-4  	       2	 171948395 ns/op	      1320 after-close-B	  22323525 edit-delta-B/doc	  30243016 retained-B	         2.884 retained/text-byte	228767240 B/op	   54825 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-off/10MiB-4  	       2	 167968714 ns/op	      1264 after-close-B	  22323525 edit-delta-B/doc	  30243000 retained-B	         2.884 retained/text-byte	228764448 B/op	   54807 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/10MiB-4   	       2	 169913270 ns/op	      1208 after-close-B	  23624005 edit-delta-B/doc	  32458269 retained-B	         3.095 retained/text-byte	237054536 B/op	   54869 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/10MiB-4   	       2	 166102578 ns/op	      1264 after-close-B	  23624008 edit-delta-B/doc	  32458272 retained-B	         3.095 retained/text-byte	237054496 B/op	   54869 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/10MiB-4   	       2	 172037390 ns/op	      1152 after-close-B	  23624005 edit-delta-B/doc	  32458251 retained-B	         3.095 retained/text-byte	237054424 B/op	   54868 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/10MiB-4   	       2	 170465320 ns/op	      1264 after-close-B	  23624005 edit-delta-B/doc	  32458251 retained-B	         3.095 retained/text-byte	237054536 B/op	   54869 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/10MiB-4   	       2	 174409518 ns/op	      1432 after-close-B	  23624005 edit-delta-B/doc	  32458288 retained-B	         3.095 retained/text-byte	237054824 B/op	   54872 allocs/op
+BenchmarkEditorViewMemory/history-close-multiple-minimap-on/10MiB-4   	       2	 177538462 ns/op	      1264 after-close-B	  23624005 edit-delta-B/doc	  32458269 retained-B	         3.095 retained/text-byte	237054480 B/op	   54869 allocs/op
+BenchmarkEditorViewReload/go/100KiB-4                                 	  639474	       378.6 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/100KiB-4                                 	  633076	       382.2 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/100KiB-4                                 	  666778	       373.8 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/100KiB-4                                 	  667426	       374.0 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/100KiB-4                                 	  661665	       371.0 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/100KiB-4                                 	  637708	       375.7 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/10MiB-4                                  	  548248	       480.0 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/10MiB-4                                  	  551833	       474.3 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/10MiB-4                                  	  546217	       455.7 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/10MiB-4                                  	  553868	       458.8 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/10MiB-4                                  	  553903	       452.8 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewReload/go/10MiB-4                                  	  540972	       466.8 ns/op	     229 B/op	       0 allocs/op
+BenchmarkEditorViewWrapSettle/100KiB-4                                	     385	    644268 ns/op	         1.000 frames	    335984 gc-pause-max-ns	   1213626 max-cpu-ns	    701168 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	   1213626 worst-cpu-ns	   1410352 worst-ns	  189709 B/op	     613 allocs/op
+BenchmarkEditorViewWrapSettle/100KiB-4                                	     361	    691513 ns/op	         1.000 frames	    231394 gc-pause-max-ns	    986982 max-cpu-ns	    516208 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	    902253 worst-cpu-ns	   1146567 worst-ns	  184869 B/op	     606 allocs/op
+BenchmarkEditorViewWrapSettle/100KiB-4                                	     375	    696311 ns/op	         1.000 frames	    323638 gc-pause-max-ns	   1183358 max-cpu-ns	    328848 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	   1183358 worst-cpu-ns	   1385429 worst-ns	  186580 B/op	     608 allocs/op
+BenchmarkEditorViewWrapSettle/100KiB-4                                	     366	    704442 ns/op	         1.000 frames	    317636 gc-pause-max-ns	   1070127 max-cpu-ns	    425544 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	   1070127 worst-cpu-ns	   1156678 worst-ns	  186794 B/op	     607 allocs/op
+BenchmarkEditorViewWrapSettle/100KiB-4                                	     369	    687285 ns/op	         1.000 frames	     80090 gc-pause-max-ns	   1229756 max-cpu-ns	    630856 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	   1229756 worst-cpu-ns	   1341181 worst-ns	  182129 B/op	     603 allocs/op
+BenchmarkEditorViewWrapSettle/100KiB-4                                	     369	    682973 ns/op	         1.000 frames	     74119 gc-pause-max-ns	   1391797 max-cpu-ns	    352784 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	   1391797 worst-cpu-ns	   1574298 worst-ns	  187176 B/op	     609 allocs/op
+BenchmarkEditorViewWrapSettle/10MiB-4                                 	       6	  37988321 ns/op	       813.2 frames	         0 gc-pause-max-ns	    448768 max-cpu-ns	     69304 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	    448768 worst-cpu-ns	    446318 worst-ns	 2647434 B/op	    2214 allocs/op
+BenchmarkEditorViewWrapSettle/10MiB-4                                 	       6	  37236209 ns/op	       803.8 frames	         0 gc-pause-max-ns	    453166 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	    453166 worst-cpu-ns	    450967 worst-ns	 2643061 B/op	    2194 allocs/op
+BenchmarkEditorViewWrapSettle/10MiB-4                                 	       6	  35687774 ns/op	       796.0 frames	         0 gc-pause-max-ns	    395138 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	    395138 worst-cpu-ns	    393098 worst-ns	 2643061 B/op	    2194 allocs/op
+BenchmarkEditorViewWrapSettle/10MiB-4                                 	       6	  34661664 ns/op	       801.8 frames	         0 gc-pause-max-ns	    404065 max-cpu-ns	     81016 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	    404065 worst-cpu-ns	    401715 worst-ns	 2643992 B/op	    2201 allocs/op
+BenchmarkEditorViewWrapSettle/10MiB-4                                 	       6	  37078696 ns/op	       805.8 frames	         0 gc-pause-max-ns	    404856 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	    404856 worst-cpu-ns	    402797 worst-ns	 2643992 B/op	    2201 allocs/op
+BenchmarkEditorViewWrapSettle/10MiB-4                                 	       5	  41325270 ns/op	       810.6 frames	         0 gc-pause-max-ns	    379448 max-cpu-ns	         0 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	    379448 worst-cpu-ns	    461096 worst-ns	 2648056 B/op	    2210 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/100KiB-4                      	     337	    771784 ns/op	   1078645 p99-ns	   1220464 worst-ns	  188786 B/op	     613 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/100KiB-4                      	     346	    741018 ns/op	    867781 p99-ns	   1321135 worst-ns	  184180 B/op	     609 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/100KiB-4                      	     337	    744489 ns/op	    784104 p99-ns	   1235497 worst-ns	  189240 B/op	     614 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/100KiB-4                      	     332	    760024 ns/op	    781809 p99-ns	   1226953 worst-ns	  191401 B/op	     616 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/100KiB-4                      	     342	    767341 ns/op	    800815 p99-ns	   1590111 worst-ns	  188295 B/op	     614 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/100KiB-4                      	     340	    755231 ns/op	    798821 p99-ns	   1266576 worst-ns	  188095 B/op	     614 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/10MiB-4                       	      66	   3533480 ns/op	    563329 p99-ns	    563329 worst-ns	  275817 B/op	     606 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/10MiB-4                       	      75	   3781407 ns/op	    424007 p99-ns	    424007 worst-ns	  276101 B/op	     605 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/10MiB-4                       	      64	   3688309 ns/op	    390193 p99-ns	    390193 worst-ns	  275405 B/op	     603 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/10MiB-4                       	      76	   3815700 ns/op	    419458 p99-ns	    419458 worst-ns	  276756 B/op	     606 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/10MiB-4                       	      54	   3724052 ns/op	    384983 p99-ns	    384983 worst-ns	  275752 B/op	     604 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/10MiB-4                       	      54	   3738446 ns/op	    413437 p99-ns	    413437 worst-ns	  274138 B/op	     603 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/100KiB-4                    	     712	    333363 ns/op	    437582 p99-ns	    554411 worst-ns	     679 B/op	      30 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/100KiB-4                    	     741	    331819 ns/op	    458772 p99-ns	    542098 worst-ns	     684 B/op	      30 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/100KiB-4                    	     739	    327541 ns/op	    422744 p99-ns	    491894 worst-ns	     681 B/op	      30 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/100KiB-4                    	     718	    333440 ns/op	    428435 p99-ns	    553880 worst-ns	     678 B/op	      30 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/100KiB-4                    	     730	    332711 ns/op	    425730 p99-ns	    517452 worst-ns	     671 B/op	      30 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/100KiB-4                    	     718	    330988 ns/op	    424047 p99-ns	    565312 worst-ns	     679 B/op	      30 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/10MiB-4                     	    2371	     97677 ns/op	    139603 p99-ns	    162585 worst-ns	     607 B/op	      29 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/10MiB-4                     	    2768	    102486 ns/op	    178134 p99-ns	    216817 worst-ns	     611 B/op	      29 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/10MiB-4                     	    2234	    106915 ns/op	    138440 p99-ns	    185759 worst-ns	     633 B/op	      29 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/10MiB-4                     	    2210	     96542 ns/op	    137709 p99-ns	    160572 worst-ns	     606 B/op	      29 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/10MiB-4                     	    2216	    108176 ns/op	    139331 p99-ns	    148960 worst-ns	     632 B/op	      30 allocs/op
+BenchmarkEditorViewWorstFrame/resize-wrap/10MiB-4                     	    2232	    107002 ns/op	    140474 p99-ns	    154000 worst-ns	     630 B/op	      29 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/100KiB-4                      	    2643	     99738 ns/op	    256372 p99-ns	    511593 worst-ns	    5387 B/op	      52 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/100KiB-4                      	    3102	     84573 ns/op	    246223 p99-ns	    383148 worst-ns	    5298 B/op	      59 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/100KiB-4                      	    2773	     93296 ns/op	    246672 p99-ns	    405722 worst-ns	    5198 B/op	      48 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/100KiB-4                      	    2654	    110905 ns/op	    239302 p99-ns	    457073 worst-ns	    4853 B/op	      31 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/100KiB-4                      	    3093	     90649 ns/op	    243377 p99-ns	    319645 worst-ns	    5209 B/op	      55 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/100KiB-4                      	    2653	    104286 ns/op	    246683 p99-ns	    341221 worst-ns	    5118 B/op	      40 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/10MiB-4                       	    2371	     99818 ns/op	    211337 p99-ns	    474081 worst-ns	    7459 B/op	      46 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/10MiB-4                       	    2031	    111844 ns/op	    233598 p99-ns	    540908 worst-ns	    7963 B/op	      46 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/10MiB-4                       	    1976	    102660 ns/op	    213989 p99-ns	    550334 worst-ns	    7914 B/op	      48 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/10MiB-4                       	    2257	    102027 ns/op	    212819 p99-ns	    524946 worst-ns	    7512 B/op	      45 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/10MiB-4                       	    1965	    105724 ns/op	    213613 p99-ns	    414929 worst-ns	    8001 B/op	      51 allocs/op
+BenchmarkEditorViewWorstFrame/jump-wrap/10MiB-4                       	    2340	    102636 ns/op	    204784 p99-ns	    664699 worst-ns	    7693 B/op	      48 allocs/op
+BenchmarkEditorViewWorstFrame/jump/100KiB-4                           	    4192	    121826 ns/op	    206217 p99-ns	    310611 worst-ns	    2254 B/op	      13 allocs/op
+BenchmarkEditorViewWorstFrame/jump/100KiB-4                           	    4260	     71454 ns/op	    199385 p99-ns	   1008733 worst-ns	    2313 B/op	      14 allocs/op
+BenchmarkEditorViewWorstFrame/jump/100KiB-4                           	    3354	    109027 ns/op	    198032 p99-ns	    303590 worst-ns	    2231 B/op	      16 allocs/op
+BenchmarkEditorViewWorstFrame/jump/100KiB-4                           	    4424	    109556 ns/op	    191380 p99-ns	    242015 worst-ns	    2230 B/op	      16 allocs/op
+BenchmarkEditorViewWorstFrame/jump/100KiB-4                           	    2799	     73918 ns/op	    188695 p99-ns	    235883 worst-ns	    2213 B/op	      14 allocs/op
+BenchmarkEditorViewWorstFrame/jump/100KiB-4                           	    4464	     53474 ns/op	    144685 p99-ns	    209860 worst-ns	    2073 B/op	      14 allocs/op
+BenchmarkEditorViewWorstFrame/jump/10MiB-4                            	    4579	     51772 ns/op	     87625 p99-ns	    153829 worst-ns	    2823 B/op	      13 allocs/op
+BenchmarkEditorViewWorstFrame/jump/10MiB-4                            	    4774	     50138 ns/op	     71304 p99-ns	    152607 worst-ns	    2814 B/op	      13 allocs/op
+BenchmarkEditorViewWorstFrame/jump/10MiB-4                            	    4780	     51834 ns/op	     89728 p99-ns	    151705 worst-ns	    2823 B/op	      14 allocs/op
+BenchmarkEditorViewWorstFrame/jump/10MiB-4                            	    4730	     50134 ns/op	     72366 p99-ns	    167705 worst-ns	    2823 B/op	      14 allocs/op
+BenchmarkEditorViewWorstFrame/jump/10MiB-4                            	    4761	     60698 ns/op	    101872 p99-ns	    494361 worst-ns	    2854 B/op	      13 allocs/op
+BenchmarkEditorViewWorstFrame/jump/10MiB-4                            	    4646	     50195 ns/op	     71494 p99-ns	    139242 worst-ns	    2819 B/op	      14 allocs/op
+BenchmarkEditorViewWorstFrame/fold/100KiB-4                           	    3537	     67583 ns/op	    191280 p99-ns	    217950 worst-ns	    3637 B/op	      24 allocs/op
+BenchmarkEditorViewWorstFrame/fold/100KiB-4                           	    3176	     67371 ns/op	    189195 p99-ns	    268552 worst-ns	    3619 B/op	      24 allocs/op
+BenchmarkEditorViewWorstFrame/fold/100KiB-4                           	    3206	     66778 ns/op	    185689 p99-ns	    317226 worst-ns	    3630 B/op	      24 allocs/op
+BenchmarkEditorViewWorstFrame/fold/100KiB-4                           	    3255	     66564 ns/op	    182919 p99-ns	    295365 worst-ns	    3622 B/op	      24 allocs/op
+BenchmarkEditorViewWorstFrame/fold/100KiB-4                           	    4422	     63818 ns/op	    185559 p99-ns	    225794 worst-ns	    3692 B/op	      26 allocs/op
+BenchmarkEditorViewWorstFrame/fold/100KiB-4                           	    4618	     61155 ns/op	    173421 p99-ns	    278150 worst-ns	    3742 B/op	      27 allocs/op
+BenchmarkEditorViewWorstFrame/fold/10MiB-4                            	    5034	     52064 ns/op	     95980 p99-ns	    166903 worst-ns	    3813 B/op	      29 allocs/op
+BenchmarkEditorViewWorstFrame/fold/10MiB-4                            	    4845	     57116 ns/op	    102102 p99-ns	    185449 worst-ns	    3622 B/op	      25 allocs/op
+BenchmarkEditorViewWorstFrame/fold/10MiB-4                            	    4658	     56161 ns/op	    101992 p99-ns	    278804 worst-ns	    3651 B/op	      25 allocs/op
+BenchmarkEditorViewWorstFrame/fold/10MiB-4                            	    4910	     55334 ns/op	    100158 p99-ns	    186423 worst-ns	    3707 B/op	      27 allocs/op
+BenchmarkEditorViewWorstFrame/fold/10MiB-4                            	    4940	     57918 ns/op	    102823 p99-ns	    219435 worst-ns	    3595 B/op	      24 allocs/op
+BenchmarkEditorViewWorstFrame/fold/10MiB-4                            	    4984	     55418 ns/op	    106798 p99-ns	    283212 worst-ns	    3719 B/op	      27 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	224.969s
