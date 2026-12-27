@@ -453,7 +453,6 @@ type LibraryAgent struct {
 	PluginID       string                   `json:"pluginID"`
 	AgentID        string                   `json:"agentID"`
 	DisplayName    string                   `json:"displayName"`
-	Icon           *AgentIcon               `json:"icon,omitempty"`
 	MayConfigure   bool                     `json:"mayConfigure"`
 	Editable       bool                     `json:"editable"`
 	HookSupport    *HookSupport             `json:"hookSupport,omitempty"`

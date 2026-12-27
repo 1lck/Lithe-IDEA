@@ -1,0 +1,22 @@
+{
+  "earlier": [
+    {"role":"user","text":"Fix it"},
+    {"role":"tool","toolCallID":"c1","toolKind":"edit","title":"Edit","locations":[{"path":"src/main.rs"}]}
+  ],
+  "later": [
+    {"role":"tool","toolCallID":"c1","status":"completed","text":"ok"},
+    {"role":"assistant","id":"old","text":"Fixed"}
+  ],
+  "events": [
+    {"kind":"turnStarted","turn":1},
+    {"kind":"message","messageID":"live","role":"assistant","turn":1,"text":"An"},
+    {"kind":"message","messageID":"live","role":"assistant","turn":1,"delta":true,"text":"swer"}
+  ],
+  "texts":["Fix it","","Fixed","Answer"],
+  "output":"ok",
+  "files":["src/main.rs"],
+  "liveEdits": [
+    {"at":3,"row":{"kind":1,"serial":5,"turn":1,"id":"live","text":"An"}},
+    {"at":3,"append":"swer"}
+  ]
+}

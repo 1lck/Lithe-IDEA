@@ -16,8 +16,10 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/library"
 )
 
 type importFixture struct {
@@ -70,10 +72,10 @@ const fixtureKeys = `{"version":1,"keys":{"mock/a":"fixture-a","mock/b":"fixture
 
 func TestDesktopImportRoundTrip(t *testing.T) {
 	f := importProfile(t)
-	// Use Core's actual on-disk representation rather than deriving a fixture
+	// Use the library's own on-disk representation rather than deriving a fixture
 	// from the importer's types. No provider connection or CLI is needed.
 	ctx := core.WithOrigin(t.Context(), core.Origin{Operation: "generation-test", Trigger: "test.aiProviders"})
-	kernel := agents.NewClient(core.NewClient())
+	kernel := libraryClient()
 	if err := kernel.ConfigureLibrary(ctx, agents.LibraryConfig{Directory: f.library, UserHome: f.base}); err != nil {
 		t.Fatal("could not configure fixture library")
 	}
@@ -151,8 +153,13 @@ func TestDesktopImportRoundTrip(t *testing.T) {
 	}
 }
 
+// libraryClient has only the library behind it.
+func libraryClient() *agents.Client {
+	return agents.NewClient(library.New(nil, adapter.New(nil), func(string, error) {}))
+}
+
 func newModuleForImportTest(ctx context.Context, f importFixture, s *agentSettings) (*module, error) {
-	kernel := agents.NewClient(core.NewClient())
+	kernel := libraryClient()
 	if err := kernel.ConfigureLibrary(ctx, agents.LibraryConfig{Directory: filepath.Join(f.state, "agent-library"), UserHome: f.base}); err != nil {
 		return nil, err
 	}

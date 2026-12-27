@@ -11,7 +11,7 @@ import (
 	"os/exec"
 	"sync"
 
-	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/live"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
 
@@ -22,7 +22,7 @@ func managedManifest() map[string]any {
 	manifest["backend"].(map[string]any)["arguments"] = []string{managedArgument}
 	manifest["permissions"] = []string{"backend.launch", "workspace.metadata"}
 	data := manifest["pluginExtensions"].(map[string]any)["extensions"].([]any)[0].(map[string]any)["data"].(map[string]any)
-	data["cli"] = cliContract{Version: 1, Update: true}
+	data["cli"] = adapter.ManagedCLI{Version: 1, Update: true}
 	a := data["agents"].([]any)[0].(map[string]any)
 	delete(a, "terminal")
 	a["native"] = map[string]any{}
@@ -60,7 +60,7 @@ func runManagedSample() {
 			}
 			return nil, errCLI
 		})
-		err := errors.Join(served.Function(live.LeaseFunction, func(json.RawMessage, *lithe.Context) (any, error) {
+		err := errors.Join(served.Function(adapter.LeaseFunction, func(json.RawMessage, *lithe.Context) (any, error) {
 			return map[string]any{"executable": map[string]string{"kind": "tool", "tool": agentTool}, "arguments": []string{}}, nil
 		}), served.Function(cliFunction, func(raw json.RawMessage, call *lithe.Context) (any, error) {
 			var q struct {

@@ -1,47 +1,14 @@
 package agents
 
-import "encoding/json"
-
-// ConfiguredPlugin is one enabled plugin as agents.configure takes it: its installed manifest
-// and the permissions the user granted it.
-type ConfiguredPlugin struct {
-	Manifest           json.RawMessage `json:"manifest"`
-	GrantedPermissions []string        `json:"grantedPermissions"`
-}
-
-// Configured is Core's answer to agents.configure.
-type Configured struct {
-	Agents   []CatalogAgent `json:"agents"`
-	Rejected []Rejected     `json:"rejected"`
-}
-
-// Rejected is a plugin Core could not load agents from.
-type Rejected struct {
-	PluginID string `json:"pluginID"`
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-}
-
-// AgentIcon is the icon a manifest gives an agent: a host icon ID, or package image resources
-// (Path, DarkPath) relative to the plugin directory, painted tinted (template) or with its own
-// colors (original).
-type AgentIcon struct {
-	Host     string `json:"host,omitempty"`
-	Path     string `json:"path,omitempty"`
-	DarkPath string `json:"darkPath,omitempty"`
-	Mode     string `json:"mode,omitempty"`
-}
-
 // CatalogAgent is one configured agent.
 type CatalogAgent struct {
-	PluginID      string     `json:"pluginID"`
-	AgentID       string     `json:"agentID"`
-	DisplayName   string     `json:"displayName"`
-	Tool          string     `json:"tool"`
-	Icon          *AgentIcon `json:"icon,omitempty"`
-	Modes         []string   `json:"modes"`
-	Forms         []string   `json:"forms"`
-	ReadsSessions bool       `json:"readsSessions"`
+	PluginID      string   `json:"pluginID"`
+	AgentID       string   `json:"agentID"`
+	DisplayName   string   `json:"displayName"`
+	Tool          string   `json:"tool"`
+	Modes         []string `json:"modes"`
+	Forms         []string `json:"forms"`
+	ReadsSessions bool     `json:"readsSessions"`
 	// ChecksLatestVersion says the agent's plugin declares latestVersion, so agents.cliVersions
 	// can tell the newest CLI version.
 	ChecksLatestVersion bool     `json:"checksLatestVersion"`

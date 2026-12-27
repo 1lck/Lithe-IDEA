@@ -7,12 +7,10 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 )
 
 func TestComposerSharedFixture(t *testing.T) {
-	data, err := os.ReadFile(contractfixture.CoreFixture("agents/composer-v1.json"))
+	data, err := os.ReadFile("../../testdata/composer.json")
 	if err != nil {
 		t.Fatal(err)
 	}

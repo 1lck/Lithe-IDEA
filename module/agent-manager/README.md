@@ -26,10 +26,10 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 | `workspaces.go` | 每个打开的工作区一份对话状态 |
 | `host.go` | 用插件 API 实现对话需要的编辑器能力，例如打开文件、开终端、显示通知 |
 | `settings.go`、`settings_view.go` | 模块自己的设置和设置页 |
-| `plugins.go` | 把 Agent 插件的声明转换成 Agent 代码能读的清单 |
+| `plugins.go` | 找出已启用的 Agent 插件，读取它们的声明和图标，管理到插件的通道 |
 | `internal/aiwindow/`、`internal/agentchat/` | AI 管理窗口、对话窗口的界面 |
 | `internal/agents/` | 界面使用的命令客户端和数据类型，以及输入框里 `@`、`/`、`$` 的解析。命令由下面几个包回答 |
-| `internal/adapter/` | 已连接的 Agent 插件：清单里声明了什么，以及怎样在插件间通道上调用它们 |
+| `internal/adapter/` | 已连接的 Agent 插件：校验并保存插件的声明（`declaration.go`），以及怎样在插件间通道上调用它们 |
 | `internal/live/` | 运行中的对话：启动和结束 CLI、排队和追加输入、权限和提问、附件、闲置检测，把事件和会话记录整理成界面显示的行 |
 | `internal/library/` | 资源库（MCP 服务器、Hook、指令、技能、子代理、命令、规则、环境变量）、供应商、模型和方案：保存用户的条目，请 Agent 插件把它们写进各 CLI 的配置，改动前备份，失败时还原 |
 | `internal/mcpcheck/` | 连接一个 MCP 服务器并列出它的工具，支持 stdio、streamable HTTP 和 SSE |
@@ -42,7 +42,7 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 
 - `go.work` 加入了 `desktop/`，模块直接使用这个检出里桌面端的图标、文案、主题等公共包和 Viva 版本。桌面端改动这些包时，Desktop CI（`scripts/desktop/check.sh`）会同时检查 `internal/` 下的包。
 - 模块自己的代码全部用 Go 写，可以经 Core 的 C ABI（`desktop/internal/core`）使用 Core 已有的能力，例如按名称搜索文件。Core 只在模块最外层调用；`internal/` 下的包（测试除外）通过接口拿到结果，错误和操作来源用 `coreapi`。
-- 模块链接桌面端的 Core 静态库。Agent 插件的清单校验还在 Core 里，是最后一块要改写的 AI 逻辑（见[设计稿](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md)第 2 节）。
+- 模块和桌面端链接同一份 Core 静态库，不使用其中的 AI 代码。改写经过见[设计稿](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md)第 2 节。
 - 窗口都关了、也没有正在使用的对话时，模块释放全部通道，Lithe 可以停掉没人用的 Agent 插件。
 
 ## 构建和测试
@@ -56,6 +56,7 @@ make check     # 再加静态检查
 ```
 
 - 默认使用桌面端固定的 Core 版本；`LITHE_CORE_RUST_DIR` 可以指定另一个 Core 检出。
+- 多个包共用的测试示例在 `testdata/`，只有一个包使用的放在该包的 `testdata/`。
 - 单独运行 Go 命令用 `scripts/go.sh`，例如 `scripts/go.sh test -run TestTheWindow ./...`。
 
 ## 试用

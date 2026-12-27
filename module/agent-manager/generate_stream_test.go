@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/library"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
 
@@ -43,8 +45,8 @@ func testGenerationRelay(t *testing.T, protocol, endpoint string) *generationRel
 	}
 	m.home = t.TempDir()
 	ctx := core.WithOrigin(t.Context(), core.Origin{Operation: "generation-test", Trigger: "test.aiProviders"})
-	// Seed the state directory with a separate Core, as on a cold start without a window.
-	setup := agents.NewClient(core.NewClient())
+	// Seed the state directory with a library of its own, as on a cold start without a window.
+	setup := agents.NewClient(library.New(nil, adapter.New(nil), m.failed))
 	if err := setup.ConfigureLibrary(ctx, agents.LibraryConfig{Directory: filepath.Join(state, "agent-library"), UserHome: m.home}); err != nil {
 		t.Fatal(err)
 	}

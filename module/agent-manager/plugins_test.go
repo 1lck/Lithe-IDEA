@@ -9,7 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
-	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
 
@@ -21,21 +21,19 @@ func TestADeclarationConfiguresItsAgents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kernel := agents.NewClient(core.NewClient())
 	peer := lithe.ChannelPeer{PluginID: agentPluginID, Version: 1, Data: data}
-	plugin, err := readAdapter(peer)
+	plugin, icons, err := readAdapter(peer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if icon := plugin.icons[agentPluginID+"/sample"]; icon == nil || reflect.ValueOf(icon.light).IsZero() || reflect.ValueOf(icon.dark).IsZero() {
+	if icon := icons[agentPluginID+"/sample"]; icon == nil || reflect.ValueOf(icon.light).IsZero() || reflect.ValueOf(icon.dark).IsZero() {
 		t.Fatal("the agent has no icon")
 	}
-	configured, err := kernel.Configure(t.Context(), []agents.ConfiguredPlugin{plugin.configured})
-	if err != nil || len(configured.Rejected) > 0 || len(configured.Agents) != 1 {
-		t.Fatalf("configured %+v, %v", configured, err)
-	}
-	if agent := configured.Agents[0]; agent.DisplayName != "Sample Agent" || !agent.ReadsSessions || !agent.MayReadSessions {
-		t.Fatalf("configured %+v", agent)
+	installed := adapter.New(nil)
+	installed.Configure([]*adapter.Plugin{plugin})
+	catalog := installed.Agents().Catalog()
+	if len(catalog) != 1 || catalog[0].DisplayName != "Sample Agent" || !catalog[0].MayRun || !catalog[0].ReadsSessions || !catalog[0].MayReadSessions {
+		t.Fatalf("configured %+v", catalog)
 	}
 }
 

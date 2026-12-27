@@ -39,7 +39,7 @@ class Assembly(unittest.TestCase):
         self.core.mkdir()
         (root / 'desktop').mkdir()
         self.script(root / 'scripts/desktop/build-desktop-core.sh', '''
-            [[ $1 == --release && $LITHE_DESKTOP_NO_BUILTIN_AI == 0 ]]
+            [[ $1 == --release ]]
             root=$(cd "$(dirname "$0")/../.." && pwd)
             stage=$root/.artifacts/stage
             mkdir -p "$stage/lib" "$stage/include"

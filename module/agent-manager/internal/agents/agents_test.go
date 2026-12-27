@@ -35,7 +35,6 @@ func (f *fakeCore) Execute(_ context.Context, command string, payload, result an
 
 func TestClientSendsCommandsAndDecodesAnswers(t *testing.T) {
 	core := &fakeCore{answers: map[string]string{
-		"agents.configure":    `{"agents":[{"pluginID":"dev.lithe.test.agent","agentID":"sample","displayName":"Sample","tool":"sample-cli","modes":["native"],"forms":["conversation","terminal"],"readsSessions":true,"mayRun":true,"mayReadSessions":false,"terminalArguments":[],"update":{"arguments":["update"]}}],"rejected":[{"pluginID":"dev.lithe.test.bad","code":"agents.invalidManifest","message":"bad"}]}`,
 		"agents.start":        `{"session":"agent-1","mode":"native"}`,
 		"agents.prompt":       `{"turn":3}`,
 		"agents.waitEvents":   `{"events":[{"sequence":7,"session":"agent-1","event":{"kind":"turnEnded","turn":3,"reason":"completed"}}],"next":7,"missed":false}`,
@@ -44,46 +43,28 @@ func TestClientSendsCommandsAndDecodesAnswers(t *testing.T) {
 	client := NewClient(core)
 	ctx := context.Background()
 
-	configured, err := client.Configure(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(configured.Agents) != 1 || configured.Agents[0].Key() != "dev.lithe.test.agent/sample" {
-		t.Fatalf("agents = %+v", configured.Agents)
-	}
-	agent := configured.Agents[0]
-	if !agent.HasMode("native") || !agent.HasForm("terminal") || agent.Update == nil || agent.Update.Arguments[0] != "update" {
-		t.Fatalf("agent = %+v", agent)
-	}
-	if len(configured.Rejected) != 1 || configured.Rejected[0].Code != "agents.invalidManifest" {
-		t.Fatalf("rejected = %+v", configured.Rejected)
-	}
-	if core.payloads[0] != `{"plugins":[]}` {
-		t.Fatalf("configure payload = %s", core.payloads[0])
-	}
-
 	session, err := client.Start(ctx, StartRequest{PluginID: "dev.lithe.test.agent", AgentID: "sample", Cwd: "/w", ToolPath: "/bin/sample-cli", WorkspaceTrusted: true})
 	if err != nil || session != "agent-1" {
 		t.Fatalf("start = %q, %v", session, err)
 	}
-	if !strings.Contains(core.payloads[1], `"environment":{}`) || strings.Contains(core.payloads[1], "resume") {
-		t.Fatalf("start payload = %s", core.payloads[1])
+	if !strings.Contains(core.payloads[0], `"environment":{}`) || strings.Contains(core.payloads[0], "resume") {
+		t.Fatalf("start payload = %s", core.payloads[0])
 	}
 
 	turn, err := client.Prompt(ctx, session, "hello", nil)
 	if err != nil || turn != 3 {
 		t.Fatalf("prompt = %d, %v", turn, err)
 	}
-	if core.payloads[2] != `{"session":"agent-1","text":"hello"}` {
-		t.Fatalf("prompt payload = %s", core.payloads[2])
+	if core.payloads[1] != `{"session":"agent-1","text":"hello"}` {
+		t.Fatalf("prompt payload = %s", core.payloads[1])
 	}
 
 	batch, err := client.WaitEvents(ctx, 6, time.Minute, 0, nil, []string{"agent-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if core.payloads[3] != `{"after":6,"timeoutMilliseconds":30000,"sessions":["agent-1"]}` {
-		t.Fatalf("wait payload = %s", core.payloads[3])
+	if core.payloads[2] != `{"after":6,"timeoutMilliseconds":30000,"sessions":["agent-1"]}` {
+		t.Fatalf("wait payload = %s", core.payloads[2])
 	}
 	if batch.Next != 7 || len(batch.Events) != 1 || batch.Events[0].Event.Turn != 3 || batch.Events[0].Event.Reason != "completed" || batch.Views == nil {
 		t.Fatalf("batch = %+v", batch)
@@ -104,7 +85,7 @@ func TestClientSendsCommandsAndDecodesAnswers(t *testing.T) {
 		t.Fatalf("rate limits = %+v", stats.RateLimits)
 	}
 
-	want := []string{"agents.configure", "agents.start", "agents.prompt", "agents.waitEvents", "agents.close", "agentSessions.stats"}
+	want := []string{"agents.start", "agents.prompt", "agents.waitEvents", "agents.close", "agentSessions.stats"}
 	if strings.Join(core.commands, ",") != strings.Join(want, ",") {
 		t.Fatalf("commands = %v", core.commands)
 	}
@@ -128,13 +109,6 @@ func TestPromptCarriesAttachmentsInTheUsersOrder(t *testing.T) {
 	transcript.FinishPending(0)
 	if len(transcript.Entries) != 0 {
 		t.Fatal("refused preview remained visible")
-	}
-}
-
-func TestGrantedPermissionsAreTheManifestsOnce(t *testing.T) {
-	manifest := []string{PermissionRun, PermissionNative, PermissionReadSessions, "ui.contribute", PermissionRun}
-	if got := GrantedPermissions(manifest); strings.Join(got, ",") != "agents.run,agents.native,agents.sessions.read,ui.contribute" {
-		t.Fatalf("granted = %v", got)
 	}
 }
 
