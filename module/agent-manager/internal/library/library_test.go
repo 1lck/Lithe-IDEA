@@ -583,8 +583,17 @@ func TestALibraryFileThatIsNoneIsNotReplacedUnseen(t *testing.T) {
 	view.Library.MCPServers[0].Command = ""
 	_, err = f.client.SaveLibrary(t.Context(), view.Revision, view.Library)
 	f.refuses(err, "agentLibrary.invalidLibrary")
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("others may read the values: %v %v", info, err)
+	// Windows reports the read-only attribute in Mode, not a POSIX
+	// permission mask. Compare with an independent 0600 file on the same
+	// filesystem. This does not make any claims about the Windows ACL.
+	private := filepath.Join(f.home, "private-mode")
+	f.must(os.WriteFile(private, nil, 0o600))
+	reference, err := os.Stat(private)
+	f.must(err)
+	info, err := os.Lstat(path)
+	f.must(err)
+	if !info.Mode().IsRegular() || info.Mode().Perm() != reference.Mode().Perm() {
+		t.Fatalf("library mode = %v, want private file mode %v", info.Mode(), reference.Mode())
 	}
 	f.write(path, `{"version":1}`)
 	_, err = f.client.ReadLibrary(t.Context(), agents.LibraryQuery{})

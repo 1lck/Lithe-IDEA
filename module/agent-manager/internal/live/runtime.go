@@ -47,6 +47,9 @@ type Runtime struct {
 	// mu guards everything below and in the sessions and views. Nothing waits while it is held.
 	mu       sync.Mutex
 	sessions map[string]*session
+	// A start occupies a slot while the plugin prepares its reply. Removing
+	// it on revocation prevents a later grant from reviving the old request.
+	starting map[*session]bool
 	// views are those of the sessions, also of ended ones, and of the records that are read.
 	views                   map[string]*view
 	lastSession, lastRecord int
@@ -65,7 +68,7 @@ type Runtime struct {
 func New(next agents.Executor, plugins *adapter.Plugins, channels *adapter.Channels, failed func(operation string, err error)) *Runtime {
 	r := &Runtime{
 		next: next, plugins: plugins, channels: channels, failed: failed,
-		sessions: map[string]*session{}, views: map[string]*view{}, more: make(chan struct{}),
+		sessions: map[string]*session{}, starting: map[*session]bool{}, views: map[string]*view{}, more: make(chan struct{}),
 	}
 	channels.Host = r
 	return r
@@ -129,6 +132,11 @@ func (r *Runtime) AgentsChanged() {
 	known := r.plugins.Agents()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for s := range r.starting {
+		if agent := known.Find(s.agent.Key); agent == nil || !agent.MayRun {
+			delete(r.starting, s)
+		}
+	}
 	for _, s := range r.sessions {
 		if agent := known.Find(s.agent.Key); agent == nil || !agent.MayRun {
 			r.end(s, endClosed, true)
