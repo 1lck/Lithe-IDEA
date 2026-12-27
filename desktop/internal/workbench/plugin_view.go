@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
 	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -108,24 +107,23 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 	plugins, root, current, language, ctx := a.plugins, p.root, *window, a.language(), p.ctx
 	imageFailed := func(err error) { a.backgroundFailedIn(ctx, "plugin_view_image", err) }
 	v := &pluginViewState{window: current, language: language, images: pluginview.NewImages(current.Package, wake, imageFailed)}
-	// Probe once per showing, off the UI thread. No view, no extra Core call.
+	// Probe off the UI thread. A failed probe disables optional actions for this event only.
 	probe, canProbe := a.kernel.(interface {
 		CheckPluginView(context.Context, json.RawMessage, core.PluginViewSurface) (core.PluginViewFeatures, error)
 	})
 	local := canProbe && p.remote == nil
 	v.agentSurface = local && a.agentKernel != nil
 	var lifetime pluginservice.ViewLifetime
-	features := sync.OnceValues(func() (core.PluginViewFeatures, error) {
+	features := pluginViewFeatures(func(ctx context.Context) (core.PluginViewFeatures, error) {
 		return probe.CheckPluginView(ctx, current.Manifest, core.PluginViewSurface{ToolWindowID: current.ID})
 	})
 	v.session = pluginview.NewSession(pluginview.Options{
 		Call: func(ctx context.Context, event, view json.RawMessage, closing bool) (json.RawMessage, bool, error) {
 			call := pluginservice.ToolWindowViewCall(current, root, event, view, closing)
 			if local {
-				supported, err := features()
+				supported, err := features(ctx, closing)
 				if err != nil {
 					a.viewCallFailed(ctx, pluginViewOperation, err)
-					return nil, false, err
 				}
 				// The manifest is fixed for this showing. Trust can change while
 				// the view is open, including while a previous event is in flight.
