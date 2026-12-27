@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/bgra"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pastedimage"
@@ -115,8 +115,8 @@ func (a *Chat) chooseAttachments(conversation *Conversation) {
 		}
 		return func(a *Chat) {
 			if err != nil {
-				a.operationFailed("agents_attach", core.PathlessError(err))
-				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.attachFailed", map[string]string{"reason": core.PathlessError(err).Error()}))
+				a.operationFailed("agents_attach", coreapi.PathlessError(err))
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.attachFailed", map[string]string{"reason": coreapi.PathlessError(err).Error()}))
 				return
 			}
 			a.addAttachments(conversation, paths)
@@ -182,8 +182,8 @@ func (a *Chat) pasteIntoPrompt(conversation *Conversation, text string) bool {
 		return func(a *Chat) {
 			conversation.pasting--
 			if err != nil {
-				a.operationFailed("agents_paste_image", core.PathlessError(err))
-				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.pasteImageFailed", map[string]string{"reason": core.PathlessError(err).Error()}))
+				a.operationFailed("agents_paste_image", coreapi.PathlessError(err))
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.pasteImageFailed", map[string]string{"reason": coreapi.PathlessError(err).Error()}))
 				return
 			}
 			a.addAttachments(conversation, []string{path})

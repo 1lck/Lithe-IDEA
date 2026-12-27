@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
@@ -57,11 +58,7 @@ type Installation struct {
 // Progress runs on the I/O worker. A consumer must publish a bounded UI snapshot
 // without blocking. Cause is present only when an earlier cache needs repair;
 // the owning host boundary records that recovery in its structured log.
-type Progress struct {
-	ID, Phase       string
-	Received, Total int64
-	Cause           error
-}
+type Progress = commandinstall.Progress
 
 // Manager owns no background worker. Root and Downloader must be configured
 // before use; multiple managers and processes safely share Root. Generations

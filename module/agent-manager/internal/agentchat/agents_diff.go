@@ -2,13 +2,11 @@ package agentchat
 
 import (
 	"context"
-	"errors"
 	"hash/fnv"
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -16,10 +14,9 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// This file shows the file changes an agent's tool calls carry: Core compares each change's text
-// before and after (CompareTexts, as the Local History Diff does), the step and the permission
-// card preview the comparison, and the changed files open it in a Diff tab. Nothing here compares
-// text itself.
+// This file shows the file changes an agent's tool calls carry: each change's text before and
+// after is compared (compareTexts), the step and the permission card preview the comparison, and
+// the changed files open it in a Diff tab.
 
 const (
 	// agentDiffContextLines is how many unchanged lines a preview keeps around each change.
@@ -67,18 +64,18 @@ func agentDiffSignatureOf(diff *agents.ToolDiff) agentDiffSignature {
 	return sig
 }
 
-// agentEntryDiff is Core's comparison of the file change of a tool call. It is queued until the
-// paint ends, loading while Core compares, then ready with the comparison or failed. preview is
-// what the step shows of it, picked once it is ready.
+// agentEntryDiff is the comparison of the file change of a tool call. It is queued until the
+// paint ends, loading while it is made, then ready. preview is what the step shows of it, picked
+// once it is ready.
 type agentEntryDiff struct {
 	// source is the change the comparison is for, so the paint finds it again without hashing.
 	source *agents.ToolDiff
 	sig    agentDiffSignature
 
-	queued, loading, ready, failed bool
-	file                           core.GitDiffFile
+	queued, loading, ready bool
+	file                   DiffFile
 
-	preview          []core.GitDiffLine
+	preview          []DiffLine
 	previewChanged   int
 	totalChanged     int
 	previewTruncated bool
@@ -140,8 +137,8 @@ func agentDiffPath(p *Project, abs string) string {
 	return filepath.ToSlash(ShownPath(p, abs))
 }
 
-// flushAgentDiffs has Core compare the file changes the paint queued, away from the window
-// thread; each comparison reaches its step while the step still shows the same change.
+// flushAgentDiffs compares the file changes the paint queued, away from the window thread; each
+// comparison reaches its step while the step still shows the same change.
 func (a *Chat) flushAgentDiffs() {
 	v := &a.agentsView
 	queued := v.pendingDiffs
@@ -149,20 +146,15 @@ func (a *Chat) flushAgentDiffs() {
 	if len(queued) == 0 {
 		return
 	}
-	compares := a.host.ShowsDiffs()
 	for _, request := range queued {
 		d := request.diff
 		if request.conversation.diffs[request.serial] != d {
 			continue
 		}
 		d.queued = false
-		if !compares {
-			d.failed = true
-			continue
-		}
 		d.loading = true
-		a.background(request.p, hostCallTimeout, func(ctx context.Context) func(*Chat) {
-			file, err := a.host.CompareTexts(ctx, request.oldText, request.newText)
+		a.background(request.p, 0, func(context.Context) func(*Chat) {
+			file := compareTexts(request.oldText, request.newText)
 			hunks := agentSidebarHunks(file.Lines)
 			return func(a *Chat) {
 				if request.conversation.diffs[request.serial] != d || d.sig != request.sig {
@@ -171,13 +163,6 @@ func (a *Chat) flushAgentDiffs() {
 				d.loading = false
 				if sidebar := request.conversation.sidebarDiff; sidebar != nil {
 					sidebar.dirty = true
-				}
-				if err != nil {
-					if !errors.Is(err, context.Canceled) {
-						a.backgroundFailed("agents_diff", err)
-					}
-					d.failed = true
-					return
 				}
 				file.Path, file.Status = request.path, agentDiffStatus(request.added)
 				d.file, d.ready, d.sidebarHunks = file, true, hunks
@@ -226,7 +211,7 @@ func (a *Chat) agentFileDiffStats(p *Project, conversation *Conversation, entrie
 // with up to contextLines unchanged lines around it, a gap mark where it leaves lines out, at
 // most maxLines lines. totalChanged counts the changed lines of the whole comparison; truncated
 // says the preview stops before its last change.
-func agentDiffPreviewLines(lines []core.GitDiffLine, contextLines, maxLines int) (shown []core.GitDiffLine, totalChanged int, truncated bool) {
+func agentDiffPreviewLines(lines []DiffLine, contextLines, maxLines int) (shown []DiffLine, totalChanged int, truncated bool) {
 	keep := make([]bool, len(lines))
 	for i, line := range lines {
 		if line.LineType != "added" && line.LineType != "removed" {
@@ -247,7 +232,7 @@ func agentDiffPreviewLines(lines []core.GitDiffLine, contextLines, maxLines int)
 			break
 		}
 		if i > last+1 && len(shown) > 0 {
-			shown = append(shown, core.GitDiffLine{LineType: agentDiffGap})
+			shown = append(shown, DiffLine{LineType: agentDiffGap})
 		}
 		shown = append(shown, line)
 		last = i
@@ -268,7 +253,7 @@ func (a *Chat) agentDiffCounts(added, deleted int) {
 // lines it added and deleted, a button that opens the change in a Diff tab, and the changed lines
 // with a little context, scrolled within maxHeight.
 func (a *Chat) agentToolDiffPreview(p *Project, lang i18n.Language, conversation *Conversation, entry agents.Entry, d *agentEntryDiff, maxHeight float32) {
-	if d == nil || d.failed || entry.Diff == nil {
+	if d == nil || entry.Diff == nil {
 		return
 	}
 	tones := a.agentTokens()
@@ -344,7 +329,7 @@ func (a *Chat) agentToolDiffPreview(p *Project, lang i18n.Language, conversation
 				scroll = scroll.Sideways()
 			}
 			scroll.Children(func() {
-				lines := make([]core.GitDiffLine, 0, len(d.preview))
+				lines := make([]DiffLine, 0, len(d.preview))
 				for _, line := range d.preview {
 					if line.LineType != "header" {
 						lines = append(lines, line)
@@ -412,7 +397,7 @@ func (a *Chat) agentDiffModeToggle(lang i18n.Language, conversation *Conversatio
 	})
 }
 
-func agentDiffNumber(line core.GitDiffLine) string {
+func agentDiffNumber(line DiffLine) string {
 	if line.NewLine != nil {
 		return strconv.Itoa(*line.NewLine)
 	}
@@ -423,7 +408,7 @@ func agentDiffNumber(line core.GitDiffLine) string {
 }
 
 // agentDiffNumberWidth measures the longest displayed number once for the unified table.
-func agentDiffNumberWidth(lines []core.GitDiffLine) float32 {
+func agentDiffNumberWidth(lines []DiffLine) float32 {
 	var longest string
 	for _, line := range lines {
 		if num := agentDiffNumber(line); len(num) > len(longest) {
@@ -434,13 +419,13 @@ func agentDiffNumberWidth(lines []core.GitDiffLine) float32 {
 }
 
 // agentDiffLine declares a standalone unified row. A preview shares measured columns across rows.
-func (a *Chat) agentDiffLine(line core.GitDiffLine) {
-	width := agentDiffNumberWidth([]core.GitDiffLine{line})
+func (a *Chat) agentDiffLine(line DiffLine) {
+	width := agentDiffNumberWidth([]DiffLine{line})
 	signWidth := ui.Canvas().TextWidthStyle("+", gfx.TextStyle{Size: agentDiffLineSize, Mono: true}) + 4
 	a.agentDiffUnifiedLine(line, width, signWidth)
 }
 
-func (a *Chat) agentDiffUnifiedLine(line core.GitDiffLine, numberWidth, signWidth float32) {
+func (a *Chat) agentDiffUnifiedLine(line DiffLine, numberWidth, signWidth float32) {
 	t := a.agentTokens()
 	if line.LineType == agentDiffGap {
 		ui.Row().Height(agentDiffLineHeight).PadX(8).Items(ui.Center).Children(func() {
@@ -451,7 +436,7 @@ func (a *Chat) agentDiffUnifiedLine(line core.GitDiffLine, numberWidth, signWidt
 	a.drawUnifiedDiffLine(line, agentDiffNumber(line), numberWidth, signWidth)
 }
 
-func (a *Chat) drawUnifiedDiffLine(line core.GitDiffLine, label string, numberWidth, signWidth float32) {
+func (a *Chat) drawUnifiedDiffLine(line DiffLine, label string, numberWidth, signWidth float32) {
 	t := a.agentTokens()
 	mark, fill, numFill, ink := " ", gfx.Color{}, gfx.Color{}, t.editorGutterText
 	switch line.LineType {
@@ -488,7 +473,7 @@ func (a *Chat) agentDiffNumberCell(number string, width, padding float32, fill, 
 	})
 }
 
-func (a *Chat) agentDiffSplitRows(lines []core.GitDiffLine) {
+func (a *Chat) agentDiffSplitRows(lines []DiffLine) {
 	row := 0
 	for i := 0; i < len(lines); {
 		if lines[i].LineType != "removed" && lines[i].LineType != "added" {
@@ -512,7 +497,7 @@ func (a *Chat) agentDiffSplitRows(lines []core.GitDiffLine) {
 			i++
 		}
 		for pair := 0; pair < max(middle-start, i-middle); pair++ {
-			var left, right *core.GitDiffLine
+			var left, right *DiffLine
 			if start+pair < middle {
 				left = &lines[start+pair]
 			}
@@ -526,14 +511,14 @@ func (a *Chat) agentDiffSplitRows(lines []core.GitDiffLine) {
 	}
 }
 
-func (a *Chat) agentDiffSplitPair(left, right *core.GitDiffLine) {
+func (a *Chat) agentDiffSplitPair(left, right *DiffLine) {
 	ui.Row().FillWidth().MinHeight(agentDiffLineHeight).Items(ui.Stretch).Children(func() {
 		a.agentDiffSplitCell(left, false)
 		a.agentDiffSplitCell(right, true)
 	})
 }
 
-func (a *Chat) agentDiffSplitCell(line *core.GitDiffLine, right bool) {
+func (a *Chat) agentDiffSplitCell(line *DiffLine, right bool) {
 	t := a.agentTokens()
 	fill, numberFill, ink := t.elevated.WithAlpha(0.45), gfx.Color{}, t.editorGutterText
 	text, number := "", ""
@@ -576,7 +561,7 @@ func agentDiffHeader(d *agentEntryDiff) string {
 // change shows at once; the user's toggle overrides that.
 func (a *Chat) agentPermissionDiff(p *Project, lang i18n.Language, conversation *Conversation, call agents.Entry) {
 	d := a.ensureAgentEntryDiff(p, conversation, call)
-	if d == nil || d.failed {
+	if d == nil {
 		return
 	}
 	shown, set := conversation.expandedDiff[call.Serial]
@@ -617,21 +602,13 @@ func (a *Chat) agentPermissionDiff(p *Project, lang i18n.Language, conversation 
 }
 
 // openAgentChangedFileDiff opens the change of an agent to the file at absPath in a Diff tab,
-// stepping through allAbsPaths: the working tree's change when Git lists the file, else Core's
-// comparison of the last change a tool call carried for each file. A file neither knows opens in
-// the editor instead, and it reports false.
+// stepping through allAbsPaths: the comparison of the last change a tool call carried for each
+// file. A file no call changed opens in the editor instead, and it reports false.
 func (a *Chat) openAgentChangedFileDiff(p *Project, conversation *Conversation, absPath string, allAbsPaths []string) bool {
 	if p == nil || conversation == nil || absPath == "" {
 		return false
 	}
 	absPath = filepath.Clean(absPath)
-	if !p.Remote {
-		if repoRoot := p.Repository(); repoRoot != "" {
-			if opened, found := a.openAgentWorkingDiff(p, repoRoot, absPath, allAbsPaths); found {
-				return opened
-			}
-		}
-	}
 	if a.openAgentSavedDiff(p, conversation, absPath, allAbsPaths) {
 		return true
 	}
@@ -639,51 +616,17 @@ func (a *Chat) openAgentChangedFileDiff(p *Project, conversation *Conversation, 
 	return false
 }
 
-// openAgentWorkingDiff opens the working tree's change to absPath in the repository at repoRoot,
-// stepping through the changes Git lists of allAbsPaths, else through all of its changes. found
-// says Git lists the file.
-func (a *Chat) openAgentWorkingDiff(p *Project, repoRoot, absPath string, allAbsPaths []string) (opened, found bool) {
-	byPath := map[string]core.GitChange{}
-	for _, change := range p.Changes() {
-		if strings.HasSuffix(change.Path, "/") {
-			continue
-		}
-		byPath[filepath.Clean(filepath.Join(repoRoot, filepath.FromSlash(change.Path)))] = change
-	}
-	target, found := byPath[absPath]
-	if !found {
-		return false, false
-	}
-	var matched []core.GitChange
-	seen := map[string]bool{}
-	collect := func(path string) {
-		path = filepath.Clean(path)
-		if change, ok := byPath[path]; ok && !seen[path] {
-			seen[path] = true
-			matched = append(matched, change)
-		}
-	}
-	for _, path := range allAbsPaths {
-		collect(path)
-	}
-	collect(absPath)
-	return a.host.OpenWorkingDiff(p, repoRoot, target, matched), true
-}
-
-// agentDiffJob is a file change a saved Diff tab needs Core to compare first.
+// agentDiffJob is a file change a saved Diff tab needs compared first.
 type agentDiffJob struct {
 	index            int
 	oldText, newText string
 }
 
-// openAgentSavedDiff opens Core's comparison of the last change a tool call of conversation
+// openAgentSavedDiff opens the comparison of the last change a tool call of conversation
 // carried for absPath in a read-only Diff tab, which steps through the last changes to
 // allAbsPaths. Comparisons already made are reused; the others are made first, away from the
 // window thread. It reports whether it had a change to show.
 func (a *Chat) openAgentSavedDiff(p *Project, conversation *Conversation, absPath string, allAbsPaths []string) bool {
-	if !a.host.ShowsDiffs() {
-		return false
-	}
 	dir := agentFileDir(p, conversation)
 	latest := map[string]agents.Entry{}
 	for _, entry := range conversation.transcript.Entries {
@@ -695,7 +638,7 @@ func (a *Chat) openAgentSavedDiff(p *Project, conversation *Conversation, absPat
 		return false
 	}
 	var (
-		files  []core.GitDiffFile
+		files  []DiffFile
 		jobs   []agentDiffJob
 		target int
 	)
@@ -715,7 +658,7 @@ func (a *Chat) openAgentSavedDiff(p *Project, conversation *Conversation, absPat
 		if path == absPath {
 			target = len(files)
 		}
-		file := core.GitDiffFile{Path: agentDiffPath(p, path), Status: agentDiffStatus(entry.Diff.OldText == nil), Lines: []core.GitDiffLine{}, Rows: []core.GitDiffRow{}}
+		file := DiffFile{Path: agentDiffPath(p, path), Status: agentDiffStatus(entry.Diff.OldText == nil)}
 		if d := conversation.diffs[entry.Serial]; d != nil && d.ready && d.source == entry.Diff {
 			file = d.file
 		} else {
@@ -730,7 +673,7 @@ func (a *Chat) openAgentSavedDiff(p *Project, conversation *Conversation, absPat
 	session := conversation.transcript.Session
 	lang := a.language()
 	before, after := i18n.Shared(lang, "desktop.agents.diff.before"), i18n.Shared(lang, "desktop.agents.diff.after")
-	show := func(files []core.GitDiffFile) {
+	show := func(files []DiffFile) {
 		if a.host.ShowDiff(p, Diff{ID: "agent:" + session, Before: before, After: after, Files: files, Target: target}) {
 			a.performed("agents.openDiff", SurfaceButton)
 		}
@@ -739,14 +682,10 @@ func (a *Chat) openAgentSavedDiff(p *Project, conversation *Conversation, absPat
 		show(files)
 		return true
 	}
-	a.background(p, hostCallTimeout, func(ctx context.Context) func(*Chat) {
+	a.background(p, 0, func(context.Context) func(*Chat) {
 		for _, job := range jobs {
-			compared, err := a.host.CompareTexts(ctx, job.oldText, job.newText)
-			if err != nil {
-				return func(a *Chat) { a.operationFailed("agents_diff", err) }
-			}
-			file := &files[job.index]
-			file.Lines, file.Rows, file.Additions, file.Deletions = compared.Lines, compared.Rows, compared.Additions, compared.Deletions
+			compared, file := compareTexts(job.oldText, job.newText), &files[job.index]
+			file.Lines, file.Additions, file.Deletions = compared.Lines, compared.Additions, compared.Deletions
 		}
 		return func(*Chat) { show(files) }
 	})

@@ -81,11 +81,3 @@ func TestWorkspaceActionResumeOnlyMatchesItsLocalFolder(t *testing.T) {
 		t.Fatal("remote context used for a local action")
 	}
 }
-
-// A workspace comparison must not take over the per-file saved diff fallback.
-func TestWorkspaceChangesPreserveSavedDiff(t *testing.T) {
-	var _ interface{ ShowWorkspaceChanges() } = (*workspace)(nil)
-	if len(new(workspace).Changes()) != 0 {
-		t.Fatal("workspace action replaced the conversation's saved file comparison")
-	}
-}

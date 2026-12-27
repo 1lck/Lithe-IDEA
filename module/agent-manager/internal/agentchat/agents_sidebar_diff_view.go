@@ -156,7 +156,7 @@ func (a *Chat) agentSidebarDiffBodyRow(edit *agentSidebarDiffEdit, row int) {
 	if len(edit.hunks) == 0 {
 		lang := a.language()
 		text := i18n.Shared(lang, "desktop.agents.sidebarDiff.unavailable")
-		if d := edit.diff; d == nil || (!d.ready && !d.failed) {
+		if d := edit.diff; d == nil || !d.ready {
 			text = i18n.Shared(lang, "desktop.agents.diff.loading")
 		} else if d.ready {
 			text = i18n.Shared(lang, "desktop.agents.sidebarDiff.noTextChanges")

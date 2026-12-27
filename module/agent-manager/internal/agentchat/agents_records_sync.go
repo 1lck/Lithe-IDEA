@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
@@ -122,7 +122,7 @@ func (v *agentsState) readableCatalog() []agents.CatalogAgent {
 }
 
 func BackendUnavailable(err error) bool {
-	var coreErr *core.Error
+	var coreErr *coreapi.Error
 	return errors.As(err, &coreErr) && coreErr.Details == "agentSessions.backendUnavailable"
 }
 

@@ -79,7 +79,6 @@ type window struct {
 	urls      []string
 	programs  []Program
 	diffs     []Diff
-	changes   []core.GitChange
 	plugins   []string
 	resumed   []aiwindow.Resume
 	recovered []agents.CLIRecovery
@@ -106,13 +105,11 @@ type workspace struct {
 	unsafe     bool
 	repository string
 	branch     string
-	changes    []core.GitChange
 }
 
-func (w *workspace) SafeMode() bool            { return w.unsafe }
-func (w *workspace) Repository() string        { return w.repository }
-func (w *workspace) Branch() string            { return w.branch }
-func (w *workspace) Changes() []core.GitChange { return w.changes }
+func (w *workspace) SafeMode() bool     { return w.unsafe }
+func (w *workspace) Repository() string { return w.repository }
+func (w *workspace) Branch() string     { return w.branch }
 
 // The sizes of a workbench around its editor and tool windows.
 const (
@@ -486,13 +483,6 @@ func (w *window) OpenTerminal(_ *Project, program Program) { w.programs = append
 
 func (w *window) TerminalEnvironment() []string { return []string{"LITHE_TEST_TERMINAL=1"} }
 
-func (w *window) ShowsDiffs() bool { return true }
-
-func (w *window) OpenWorkingDiff(_ *Project, _ string, change core.GitChange, _ []core.GitChange) bool {
-	w.changes = append(w.changes, change)
-	return true
-}
-
 func (w *window) ShowDiff(_ *Project, diff Diff) bool {
 	w.diffs = append(w.diffs, diff)
 	return true
@@ -527,22 +517,15 @@ func (w *window) ResolveTool(ctx context.Context, root, pluginID, tool string) (
 	return w.tool(ctx, root, pluginID, tool)
 }
 
-func (w *window) DocumentURI(ctx context.Context, path string) (string, error) {
-	return w.kernel.PluginDocumentURI(ctx, path, "auto")
-}
-
-func (w *window) CompareTexts(ctx context.Context, before, after string) (core.GitDiffFile, error) {
-	return w.kernel.CompareTexts(ctx, before, after)
-}
-
-func (w *window) FindFiles(ctx context.Context, root, query string, limit int) ([]string, error) {
+func (w *window) FindFiles(ctx context.Context, query string, limit int) ([]string, error) {
+	root := w.project.Root
 	page, err := w.kernel.FindWorkspaceFiles(ctx, core.WorkspaceFindRequest{Root: root, Query: query, Limit: &limit})
 	if err != nil {
 		return nil, err
 	}
 	paths := make([]string, len(page.Matches))
 	for at, match := range page.Matches {
-		paths[at] = match.Path
+		paths[at] = filepath.Join(root, filepath.FromSlash(match.Path))
 	}
 	return paths, nil
 }

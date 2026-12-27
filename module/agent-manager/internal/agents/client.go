@@ -373,7 +373,7 @@ func (c *Client) Stats(ctx context.Context, query StatsQuery) (Stats, error) {
 // the installed one the host found, and lists in updates the agents that are behind and may run.
 // check says whether Core asks plugins: CheckCached asks none, CheckIfStale asks the agents whose
 // last answer is missing or old, and CheckNow asks every one and is accepted only from a request
-// of a user action (a context carrying core.WithOrigin). Core refuses the whole request when one
+// of a user action (a context carrying coreapi.WithOrigin). Core refuses the whole request when one
 // query is malformed (agents.invalidVersionQuery) or names an agent no plugin declares
 // (agents.unknownAgent); a check that fails is the agent's CheckFailed, not an error.
 func (c *Client) CLIVersions(ctx context.Context, check string, queries []CLIVersionQuery) (CLIVersions, error) {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/vivaui/viva/ui"
@@ -100,7 +100,7 @@ func (w *workspace) cliLease(ctx context.Context, set *pluginSet, root, plugin, 
 			return agentchat.Tool{}, err
 		}
 		if status.State == "missing" {
-			return agentchat.Tool{}, &toolchain.UnavailableError{Tool: tool, Code: toolNotFound}
+			return agentchat.Tool{}, &coreapi.ToolUnavailableError{Tool: tool, Code: toolNotFound}
 		}
 		path, err := os.Executable()
 		return agentchat.Tool{Path: path, Environment: map[string]string{leaseVariable: "1"}}, err

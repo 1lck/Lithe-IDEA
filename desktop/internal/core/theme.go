@@ -51,33 +51,6 @@ type ThemeChoice struct {
 	Preview      map[string]string `json:"preview,omitempty"`
 }
 
-type ThemeDiagnostic struct {
-	Code     string `json:"code"`
-	Path     string `json:"path"`
-	Severity string `json:"severity"`
-}
-
-type ThemeStyle struct {
-	Foreground    string `json:"foreground"`
-	FontStyle     string `json:"fontStyle"`
-	SetsFontStyle bool   `json:"setsFontStyle"`
-}
-
-type ThemeSlot struct {
-	Selectable  []string                     `json:"selectable,omitempty"`
-	ID          string                       `json:"id"`
-	Requested   string                       `json:"requested"`
-	Name        string                       `json:"name"`
-	Dark        bool                         `json:"dark"`
-	Valid       bool                         `json:"valid"`
-	Colors      map[string]string            `json:"colors"`
-	Origins     map[string]string            `json:"origins"`
-	Tokens      map[string]ThemeStyle        `json:"tokens"`
-	Semantic    map[string]ThemeStyle        `json:"semantic"`
-	Diagnostics []ThemeDiagnostic            `json:"diagnostics"`
-	Variables   map[string]map[string]string `json:"variables"`
-}
-
 type ThemeCatalog struct {
 	ColorIDs  []string                   `json:"colorIDs"`
 	SyntaxIDs []string                   `json:"syntaxIDs"`

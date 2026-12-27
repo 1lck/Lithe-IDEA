@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
@@ -117,7 +118,7 @@ func (m *module) failedWith(operation, code string) {
 }
 
 func failureCode(err error) string {
-	var coreErr *core.Error
+	var coreErr *coreapi.Error
 	var refused *lithe.SdkError
 	switch {
 	case errors.As(err, &coreErr):

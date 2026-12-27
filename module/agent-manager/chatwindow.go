@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/themeslot"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
@@ -44,7 +44,7 @@ type chatWindow struct {
 	around surroundings
 	look   agentchat.Look
 	// dressed is the theme look has, nil for the one of its own.
-	dressed *appearance.Snapshot
+	dressed *themeslot.Snapshot
 	title   string
 }
 

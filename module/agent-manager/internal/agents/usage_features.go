@@ -4,7 +4,7 @@ import "context"
 
 // RefreshRateLimits asks the agent's plugin for its rate limits now. Core keeps the answer as the
 // agent's latest snapshot and answers it as agentSessions.stats gives it, alerts marked. It runs
-// only for a context carrying the origin of a user action (core.WithOrigin) and refuses with
+// only for a context carrying the origin of a user action (coreapi.WithOrigin) and refuses with
 // agentUsage.notDeclared when the plugin does not implement it.
 func (c *Client) RefreshRateLimits(ctx context.Context, pluginID, agentID string) (RateSnapshot, error) {
 	var out struct {

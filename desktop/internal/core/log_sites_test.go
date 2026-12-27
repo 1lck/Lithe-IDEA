@@ -885,11 +885,11 @@ func (f *logFrame) text(expr ast.Expr) (string, bool) {
 			return left + right, leftOK && rightOK
 		}
 	case *ast.SelectorExpr:
-		if pkg, ok := e.X.(*ast.Ident); ok && pkg.Name == "core" {
+		if pkg, ok := e.X.(*ast.Ident); ok && logAPIPackages[pkg.Name] != "" {
 			if level, ok := logLevelNames[e.Sel.Name]; ok {
 				return string(level), true
 			}
-			if corePkg := f.scan.packages["internal/core"]; corePkg != nil {
+			if corePkg := f.scan.packages[logAPIPackages[pkg.Name]]; corePkg != nil {
 				if expr, ok := corePkg.consts[e.Sel.Name]; ok {
 					return (&logFrame{scan: f.scan, pkg: corePkg, busy: map[string]bool{}}).text(expr)
 				}
@@ -1024,7 +1024,7 @@ func (f *logFrame) callFields(call *ast.CallExpr) (map[string]*logBound, bool) {
 	case *ast.SelectorExpr:
 		if pkg, ok := fun.X.(*ast.Ident); ok {
 			switch {
-			case pkg.Name == "core" && fun.Sel.Name == "LogErrorFields":
+			case logAPIPackages[pkg.Name] != "" && fun.Sel.Name == "LogErrorFields":
 				return logErrorKeys("error"), true
 			case pkg.Name == "maps" && fun.Sel.Name == "Clone" && len(call.Args) == 1:
 				return f.fields(call.Args[0])
@@ -1107,8 +1107,16 @@ func (c *spanTermCall) kindName() string {
 	return "Finish"
 }
 
+// logAPIPackages are the packages that name the log types and functions, by the name their
+// callers import them under: coreapi declares them and core names them for its own callers.
+var logAPIPackages = map[string]string{"core": "internal/core", "coreapi": "internal/coreapi"}
+
+func isLogAPIPackage(pkg *logPackage) bool {
+	return pkg.dir == logAPIPackages["core"] || pkg.dir == logAPIPackages["coreapi"]
+}
+
 func isIgnoredSpanInternal(pkg *logPackage, fn *ast.FuncDecl) bool {
-	if pkg.dir != "internal/core" {
+	if !isLogAPIPackage(pkg) {
 		return false
 	}
 	recv := receiverBaseName(fn)
@@ -1152,10 +1160,10 @@ func isLogSpanType(pkg *logPackage, expr ast.Expr) bool {
 	}
 	switch t := ast.Unparen(expr).(type) {
 	case *ast.Ident:
-		return pkg.dir == "internal/core" && t.Name == "LogSpan"
+		return isLogAPIPackage(pkg) && t.Name == "LogSpan"
 	case *ast.SelectorExpr:
 		id, ok := t.X.(*ast.Ident)
-		return ok && id.Name == "core" && t.Sel.Name == "LogSpan"
+		return ok && logAPIPackages[id.Name] != "" && t.Sel.Name == "LogSpan"
 	}
 	return false
 }
@@ -1167,9 +1175,9 @@ func isStartLogSpanCall(pkg *logPackage, call *ast.CallExpr) bool {
 	switch fun := ast.Unparen(call.Fun).(type) {
 	case *ast.SelectorExpr:
 		id, ok := fun.X.(*ast.Ident)
-		return ok && id.Name == "core" && fun.Sel.Name == "StartLogSpan"
+		return ok && logAPIPackages[id.Name] != "" && fun.Sel.Name == "StartLogSpan"
 	case *ast.Ident:
-		return pkg.dir == "internal/core" && fun.Name == "StartLogSpan"
+		return isLogAPIPackage(pkg) && fun.Name == "StartLogSpan"
 	}
 	return false
 }
@@ -1236,7 +1244,7 @@ func (s *logScan) indexSpans() {
 						continue
 					}
 					resType := d.Type.Results.List[0].Type
-					if isLogSpanType(pkg, resType) && !(pkg.dir == "internal/core" && d.Name.Name == "StartLogSpan") {
+					if isLogSpanType(pkg, resType) && !(isLogAPIPackage(pkg) && d.Name.Name == "StartLogSpan") {
 						pkg.funcSpanReturns[d.Name.Name] = true
 					}
 					if name := typeBaseName(resType); name != "" {

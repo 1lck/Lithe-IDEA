@@ -9,9 +9,8 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/vivaui/viva/ui"
 )
@@ -53,7 +52,7 @@ type CLIHost interface {
 	// Install runs the installer for the target the user chose and returns the directory its
 	// commands are in. A tool hands each line it prints to output, a download reports its phases to
 	// progress, from any goroutine. Cancelling ctx stops the tool or the transfer.
-	Install(ctx context.Context, pluginID, installer, target string, output func(string), progress func(pluginruntime.Progress)) (string, error)
+	Install(ctx context.Context, pluginID, installer, target string, output func(string), progress func(commandinstall.Progress)) (string, error)
 }
 
 // CLIProbe is what the host's tool resolution found for one agent's CLI.
@@ -224,7 +223,7 @@ func (m *Model) loadCLIs(check string) {
 		got := read{probes: host.Probe(ctx, list)}
 		if queries := cliQueries(list, got.probes); len(queries) > 0 {
 			if check == agents.CheckNow {
-				ctx = core.WithOrigin(ctx, core.Origin{Operation: core.NewOperation(), Trigger: cliCheckTrigger})
+				ctx = coreapi.WithOrigin(ctx, coreapi.Origin{Operation: coreapi.NewOperation(), Trigger: cliCheckTrigger})
 			}
 			got.answer, got.err = source.CLIVersions(ctx, check, queries)
 		}

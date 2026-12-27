@@ -14,7 +14,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/keycaps"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -1538,7 +1538,7 @@ func (a *Chat) agentPromptCard(p *Project, conversation *Conversation, layout ag
 			ui.Key("prompt")
 			field = ui.TextArea(&conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
 				i18n.SharedFormat(lang, "desktop.agents.dock.promptPlaceholder", map[string]string{
-					"agent": conversation.agent.DisplayName, "send": shortcuts.Keycaps(agentSendChord),
+					"agent": conversation.agent.DisplayName, "send": keycaps.Of(agentSendChord),
 				})).
 				ReadOnly(conversation.continuing).FillWidth().AutoGrow(7).MaxHeight(156).PadSides(9, 11, 6, 11).FontSize(13).Color(tokens.textPrimary).
 				Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
@@ -1635,7 +1635,7 @@ func (a *Chat) agentDormantPromptCard(p *Project, conversation *Conversation, wi
 			ui.Key("prompt")
 			field = ui.TextArea(&conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
 				i18n.SharedFormat(lang, "desktop.agents.dock2.dormantPlaceholder", map[string]string{
-					"send": shortcuts.Keycaps(agentSendChord),
+					"send": keycaps.Of(agentSendChord),
 				})).
 				ReadOnly(resuming).FillWidth().AutoGrow(7).MaxHeight(156).PadSides(9, 11, 6, 11).FontSize(13).Color(tokens.textPrimary).
 				Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
@@ -1972,10 +1972,6 @@ func (a *Chat) agentSettingsMenu(p *Project, conversation *Conversation, anchor 
 	if !open {
 		conversation.settingsOpen = false
 		conversation.settingsFrom, conversation.settingsPage, conversation.settingListFor = "", "", ""
-		if conversation.models.cancel != nil {
-			conversation.models.cancel()
-			conversation.models.cancel = nil
-		}
 	}
 }
 

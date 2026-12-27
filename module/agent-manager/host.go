@@ -2,17 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/trash"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -126,7 +126,7 @@ func (w *workspace) ChosenSize(key string, v *float32, dragging bool) {
 
 func (w *workspace) Background(parent context.Context, timeout time.Duration, work func(context.Context) func()) context.CancelFunc {
 	op := w.op
-	ctx, cancel := context.WithCancel(core.WithOrigin(parent, core.Origin{Operation: op.ID, Trigger: op.Trigger}))
+	ctx, cancel := context.WithCancel(coreapi.WithOrigin(parent, coreapi.Origin{Operation: op.ID, Trigger: op.Trigger}))
 	if timeout > 0 {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 	}
@@ -157,7 +157,7 @@ func (w *workspace) Within(op agentchat.Operation, apply func()) {
 }
 
 func (w *workspace) Performed(action string, _ agentchat.Surface) {
-	w.op = agentchat.Operation{ID: core.NewOperation(), Trigger: action}
+	w.op = agentchat.Operation{ID: coreapi.NewOperation(), Trigger: action}
 }
 
 func (w *workspace) OperationFailed(operation string, err error) { w.m.failed(operation, err) }
@@ -418,13 +418,6 @@ func (w *workspace) TerminalEnvironment() []string {
 	return []string{"TERM_PROGRAM=Lithe", "CLICOLOR=1"}
 }
 
-func (w *workspace) ShowsDiffs() bool { return true }
-
-// OpenWorkingDiff is never asked, as the workspace names no changes of Git.
-func (w *workspace) OpenWorkingDiff(*agentchat.Project, string, core.GitChange, []core.GitChange) bool {
-	return false
-}
-
 // ShowWorkspaceChanges is independent of the saved comparison for an individual file.
 func (w *workspace) ShowWorkspaceChanges() {
 	w.ask("chat_workspace_changes", func(host *lithe.Host, workspace lithe.WorkspaceContext) error {
@@ -536,7 +529,7 @@ func (w *workspace) ResolveTool(ctx context.Context, root, plugin, tool string) 
 	err := callPlugin(plugin, resolveToolFunction, params, &found, timeout)
 	var failure *pluginFailure
 	if errors.As(err, &failure) && failure.Code == toolNotFound {
-		return agentchat.Tool{}, &toolchain.UnavailableError{Tool: tool, Code: failure.Code}
+		return agentchat.Tool{}, &coreapi.ToolUnavailableError{Tool: tool, Code: failure.Code}
 	}
 	if err != nil {
 		return agentchat.Tool{}, err
@@ -544,22 +537,22 @@ func (w *workspace) ResolveTool(ctx context.Context, root, plugin, tool string) 
 	return agentchat.Tool{Path: found.Executable, Environment: found.Environment}, nil
 }
 
-func (w *workspace) DocumentURI(ctx context.Context, path string) (string, error) {
-	return w.m.client.PluginDocumentURI(ctx, path, "auto")
-}
-
-func (w *workspace) CompareTexts(ctx context.Context, before, after string) (core.GitDiffFile, error) {
-	return w.m.client.CompareTexts(ctx, before, after)
-}
-
-func (w *workspace) FindFiles(ctx context.Context, root, query string, limit int) ([]string, error) {
-	page, err := w.m.client.FindWorkspaceFiles(ctx, core.WorkspaceFindRequest{Root: root, Query: query, Limit: &limit})
+// FindFiles asks Lithe, whose search leaves out what the project excludes.
+func (w *workspace) FindFiles(_ context.Context, query string, limit int) ([]string, error) {
+	place := w.place.Load()
+	answer, err := w.host().Workspace().FindFiles(place.reference, map[string]any{
+		"resource": map[string]string{"rootID": place.rootID, "path": ""}, "query": query, "limit": limit,
+	})
 	if err != nil {
 		return nil, err
 	}
-	paths := make([]string, len(page.Matches))
-	for at, match := range page.Matches {
-		paths[at] = match.Path
+	var found struct{ Matches []struct{ Path string } }
+	if err := json.Unmarshal(answer, &found); err != nil {
+		return nil, err
+	}
+	paths := make([]string, len(found.Matches))
+	for at, match := range found.Matches {
+		paths[at] = filepath.Join(place.root, filepath.FromSlash(match.Path))
 	}
 	return paths, nil
 }

@@ -8,7 +8,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/keycaps"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -302,10 +302,6 @@ func (a *Chat) closeRecord() {
 func (a *Chat) releaseRecordView(r *agentRecord) {
 	if r != nil && r.conversation != nil {
 		a.dismissAgentComposer(r.conversation)
-		if r.conversation.models.cancel != nil {
-			r.conversation.models.cancel()
-			r.conversation.models.cancel = nil
-		}
 		for _, md := range r.conversation.markdown {
 			md.cancelUserLinks()
 		}
@@ -713,7 +709,7 @@ func (a *Chat) agentRecordComposer(p *Project, record *agentRecord) {
 			ui.Key("prompt")
 			field = ui.TextArea(&conversation.prompt, i18n.Shared(lang, "desktop.agents.promptLabel"),
 				i18n.SharedFormat(lang, "desktop.agents.dock2.dormantPlaceholder", map[string]string{
-					"send": shortcuts.Keycaps(agentSendChord),
+					"send": keycaps.Of(agentSendChord),
 				})).
 				ReadOnly(record.continuing).FillWidth().AutoGrow(7).MaxHeight(156).PadSides(9, 11, 6, 11).FontSize(13).Color(tokens.textPrimary).
 				Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).

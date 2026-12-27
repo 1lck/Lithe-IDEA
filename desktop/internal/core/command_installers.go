@@ -5,14 +5,6 @@ import (
 	"encoding/json"
 )
 
-// Command installer targets, written as the contract's tokens.
-const (
-	// CommandInstallManaged installs into a directory the host owns for the plugin.
-	CommandInstallManaged = "managed"
-	// CommandInstallToolDefault installs wherever the tool puts commands when told nothing.
-	CommandInstallToolDefault = "toolDefault"
-)
-
 // CommandRequirements is Core's answer to plugins.commandInstallers.requirements: every
 // systemCommand launch of a manifest with the bare commands it names, and the installers that
 // provide them.

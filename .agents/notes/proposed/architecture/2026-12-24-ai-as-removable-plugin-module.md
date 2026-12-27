@@ -71,11 +71,21 @@ AI 模块是一个普通的插件后端进程，界面和逻辑最终都用 Go �
 | 3 | `agent-runtime`、`mcp-probe`：资源库、供应商、MCP 检查和运行中的对话 | 未开始，分批进行 |
 | 4 | `plugin-agents`：Agent 插件的清单校验；从 Core 删除这些 crate | 未开始 |
 
-改写时用同一批输入对照 Core 和 Go 的结果，一致后才切换。模块的界面还引用 Core 的 Git 差异等通用类型，所以四块全部改完后仍会链接 Core；怎样去掉这部分依赖还没有调查。
+改写时用同一批输入对照 Core 和 Go 的结果，一致后才切换。
+
+模块不把 Core 当工具库用。它需要的编辑器能力向 Lithe 要，走插件 API；只和文本有关的计算自己用 Go 做。模块原来直接调用 Core 的地方按这条规则处理：
+
+| 用途 | 现在的做法 |
+| --- | --- |
+| 比较 Agent 改动前后的文本、文件 URI、搜索模型名 | `internal/agentchat` 里的 Go 代码 |
+| 按名称搜索工作区文件 | 插件 API `workspace/findFiles` |
+| 当前分支、仓库根目录、工作树列表 | 仍直接调用 Core。插件 API 缺少只读的 Git 仓库信息（API-42），补上后改用它 |
+
+桌面端公共包曾经间接带入 Core，所以把其中不调用 Rust 的部分拆了出来：`coreapi`（错误、操作来源、日志、主题数据）、`themeslot`（主题编译）和 `keycaps`（快捷键文字），`loginenv` 和 `commandinstall` 也不再引用 Core。`internal/` 下的包除测试外都不能引用 `desktop/internal/core`，只有模块最外层为还没有改写的 Rust 部分引用它。
 
 代码全部在 `module/agent-manager/`：
 
-- **Go 程序用 `go.work` 加入桌面端模块**，直接引用桌面端的 `i18n`、`icons`、`core` 等公共包，Viva 版本也跟着桌面端。`aiwindow`、`agentchat`、`agents`、`ai` 和测试用的 `agentstest` 只有模块在用，宿主入口删除后已搬进 `module/agent-manager/internal/`。桌面端改动公共包时，Desktop CI 会连同这些包一起检查。
+- **Go 程序用 `go.work` 加入桌面端模块**，直接引用桌面端的 `i18n`、`icons`、`coreapi` 等公共包，Viva 版本也跟着桌面端。`aiwindow`、`agentchat`、`agents`、`ai` 和测试用的 `agentstest` 只有模块在用，宿主入口删除后已搬进 `module/agent-manager/internal/`。桌面端改动公共包时，Desktop CI 会连同这些包一起检查。
 - **Go 模块路径写成 `github.com/1lck/Lithe-IDEA/desktop/module/agent-manager`。** Go 按导入路径判断 `internal` 包能不能用，前缀在 `desktop/` 下就可以。
 - **Rust 库在 `library/`**，只供还没有改写的部分使用，引用 Core 检出里的 AI crate，不把它们搬进来。产物仍叫 `liblithe_core.a`，桌面端的 cgo 代码不用改就能链接。
 
