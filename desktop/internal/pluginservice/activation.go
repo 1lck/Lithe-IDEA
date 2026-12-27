@@ -48,12 +48,27 @@ func (s *Service) SyncFunctionRelay(ctx context.Context, entries []pluginmanager
 		}
 		return errors.Join(readErr, err)
 	}
-	return errors.Join(readErr, s.syncFunctionRelay(ctx, snapshot))
+	return errors.Join(readErr, snapshot.catalogErr, s.configureFunctionRelay(ctx, snapshot))
 }
 
-func (s *Service) syncFunctionRelay(ctx context.Context, snapshot InstalledSnapshot) error {
+// RefreshFunctionRelay is SyncFunctionRelay for a reload that has read the inventory already, and
+// that reports the manifests it could not read itself. Without it a plugin installed or updated
+// while a project stays open is unknown to the plugins it connects to.
+func (s *Service) RefreshFunctionRelay(ctx context.Context, snapshot InstalledSnapshot) error {
+	if s == nil || s.Contexts == nil {
+		return nil
+	}
+	if s.kernel == nil {
+		return fmt.Errorf("%w: no kernel", ErrAssembly)
+	}
+	s.relayMu.Lock()
+	defer s.relayMu.Unlock()
+	return s.configureFunctionRelay(ctx, snapshot)
+}
+
+// configureFunctionRelay replaces Core's view with snapshot and the contexts there are now.
+func (s *Service) configureFunctionRelay(ctx context.Context, snapshot InstalledSnapshot) error {
 	var plugins []core.RelayPlugin
-	failures := []error{snapshot.catalogErr}
 	for index, installed := range snapshot.manifests {
 		declared := snapshot.contributions(index)
 		plugin := core.RelayPlugin{PluginID: installed.entry.Installed.ID}
@@ -73,9 +88,9 @@ func (s *Service) syncFunctionRelay(ctx context.Context, snapshot InstalledSnaps
 		contexts = append(contexts, core.RelayContext{ContextID: workspace.ContextID, Generation: workspace.Generation, Authority: "local"})
 	}
 	if err := s.kernel.ConfigureFunctionRelay(ctx, plugins, contexts); err != nil {
-		failures = append(failures, fmt.Errorf("configure function relay: %w", err))
+		return fmt.Errorf("configure function relay: %w", err)
 	}
-	return errors.Join(failures...)
+	return nil
 }
 
 // ActivateWorkspace consumes the context the window opened and starts the backends
@@ -256,14 +271,21 @@ func (s *Service) refreshWorkspaceContextsOnce(ctx context.Context) error {
 	s.contextsRefreshRevision = revision
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	entries, relayErr := s.Manager.Installed()
-	if relayErr != nil {
-		relayErr = fmt.Errorf("list installed plugins for function relay: %w", relayErr)
-	} else {
-		relayErr = s.SyncFunctionRelay(ctx, entries)
-	}
+	relayErr := s.syncInstalledRelay(ctx)
 	notifyErr := s.notifyWorkspaceContextsLocked(ctx, "", s.Contexts.Revision())
 	return errors.Join(relayErr, notifyErr)
+}
+
+// syncInstalledRelay reads the inventory and hands it to Core as one step, so it cannot replace
+// what a reload read after a later installation.
+func (s *Service) syncInstalledRelay(ctx context.Context) error {
+	s.relayMu.Lock()
+	defer s.relayMu.Unlock()
+	entries, err := s.Manager.Installed()
+	if err != nil {
+		return fmt.Errorf("list installed plugins for function relay: %w", err)
+	}
+	return s.SyncFunctionRelay(ctx, entries)
 }
 
 // A partial failure can contain both cancellation and a diagnostic failure.
