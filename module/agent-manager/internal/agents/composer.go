@@ -1,6 +1,12 @@
 package agents
 
-import "context"
+import (
+	"context"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
 
 // ComposerItem is a CLI or library candidate. Identity and display metadata are
 // opaque; the desktop presents Core's ranking without interpreting the source.
@@ -48,25 +54,57 @@ type ComposerSuggestResult struct {
 	Items    []ComposerSuggestion `json:"items"`
 }
 
-func (c *Client) ComposerAnalyze(ctx context.Context, text string, cursor int) (ComposerAnalysis, error) {
-	var out ComposerAnalysis
-	err := c.core.Execute(ctx, "agents.composerAnalyze", map[string]any{"text": text, "cursor": cursor}, &out)
-	return out, err
+// AnalyzeComposer finds the word around the caret and what its first character asks for. A caret that
+// is not between two characters of text is in no word.
+func AnalyzeComposer(text string, cursor int) ComposerAnalysis {
+	none := ComposerAnalysis{ReplaceStart: cursor, ReplaceEnd: cursor}
+	if cursor < 0 || cursor > len(text) || cursor < len(text) && !utf8.RuneStart(text[cursor]) {
+		return none
+	}
+	word := text[:cursor]
+	if at := strings.LastIndexFunc(word, unicode.IsSpace); at >= 0 {
+		_, size := utf8.DecodeRuneInString(word[at:])
+		word = word[at+size:]
+	}
+	trigger, size := utf8.DecodeRuneInString(word)
+	var kind string
+	switch trigger {
+	case '/':
+		kind = "command"
+	case '$', '¥':
+		kind = "resource"
+	case '@':
+		kind = "file"
+	default:
+		return none
+	}
+	end := len(text)
+	if at := strings.IndexFunc(text[cursor:], unicode.IsSpace); at >= 0 {
+		end = cursor + at
+	}
+	return ComposerAnalysis{Active: true, TriggerKind: &kind, ReplaceStart: cursor - len(word), ReplaceEnd: end, Query: word[size:]}
+}
+
+// ReconcileReferences keeps the references text still has as a word, each once.
+func ReconcileReferences(text string, references []ComposerReference) []ComposerReference {
+	type identity struct{ kind, id string }
+	words, seen := strings.Fields(text), map[identity]bool{}
+	kept := []ComposerReference{}
+	for _, reference := range references {
+		prefix, of := "$", identity{reference.Kind, reference.ID}
+		if reference.Kind == "command" {
+			prefix = "/"
+		}
+		if !seen[of] && slices.Contains(words, prefix+reference.Name) {
+			seen[of] = true
+			kept = append(kept, reference)
+		}
+	}
+	return kept
 }
 
 func (c *Client) ComposerSuggest(ctx context.Context, request ComposerSuggestRequest) (ComposerSuggestResult, error) {
 	var out ComposerSuggestResult
 	err := c.core.Execute(ctx, "agents.composerSuggest", request, &out)
 	return out, err
-}
-
-func (c *Client) ComposerReconcile(ctx context.Context, text string, references []ComposerReference) ([]ComposerReference, error) {
-	if references == nil {
-		references = []ComposerReference{}
-	}
-	var out struct {
-		References []ComposerReference `json:"references"`
-	}
-	err := c.core.Execute(ctx, "agents.composerReconcile", map[string]any{"text": text, "references": references}, &out)
-	return out.References, err
 }

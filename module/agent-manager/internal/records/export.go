@@ -34,7 +34,7 @@ func (r *Records) export(ctx context.Context, query agents.ExportQuery) (agents.
 	}
 	if limit < minExport || limit > maxExport || max(query.UTCOffsetSeconds, -query.UTCOffsetSeconds) > maxUTCOffset ||
 		!slices.Contains([]string{"", "start", "end"}, query.Keep) || !validLabels(query.Labels) {
-		return none, refusal(coreapi.CodeInvalidRequest, "agentSessions.invalidExport",
+		return none, agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.invalidExport",
 			"Give every label, and ask for 4 KiB to 4 MiB of text at a UTC offset of at most 14 hours.")
 	}
 	at, err := r.at()
@@ -187,7 +187,7 @@ func (m markdown) header(title string, known *agent, session sessions.SessionEnt
 	var text strings.Builder
 	fmt.Fprintf(&text, "# %s\n\n", oneLine(or(title, m.labels.Untitled)))
 	line := func(label, value string) { fmt.Fprintf(&text, "- %s: %s\n", label, value) }
-	line(m.labels.Agent, oneLine(known.DisplayName)+" ("+codeSpan(known.key)+")")
+	line(m.labels.Agent, oneLine(known.DisplayName)+" ("+codeSpan(known.Key)+")")
 	line(m.labels.Session, codeSpan(session.SessionID))
 	if session.CWD != "" {
 		line(m.labels.Directory, codeSpan(session.CWD))

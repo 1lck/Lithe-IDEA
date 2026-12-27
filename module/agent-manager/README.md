@@ -29,7 +29,9 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 | `plugins.go` | 把 Agent 插件的声明转换成 Agent 代码能读的清单 |
 | `channels.go`、`bridge.c` | 把 Lithe 的插件间通道交给 Rust 库 |
 | `internal/aiwindow/`、`internal/agentchat/` | AI 管理窗口、对话窗口的界面 |
-| `internal/agents/` | 会话、用量、资源库和供应商命令的客户端。会话记录和用量交给 `internal/records/`，其余调用 `library/` |
+| `internal/agents/` | 会话、用量、资源库和供应商命令的客户端。会话记录和用量交给 `internal/records/`，CLI 版本检查交给 `internal/versions/`，输入框的 `@`、`/`、`$` 解析在本包，其余调用 `library/` |
+| `internal/adapter/` | 已连接的 Agent 插件：清单里声明了什么，以及怎样调用它们 |
+| `internal/versions/` | 决定何时请插件查询 CLI 的最新版本，校验并保存答案，与已安装版本比较 |
 | `internal/records/` | 会话记录和用量：经 Agent 插件读取和转换会话文件，回答列表、搜索、分页、导出和统计，保存用户设的价格、提醒、币种和归档标记。全部是 Go |
 | `internal/sessions/` | `internal/records/` 用的 SQLite 缓存（纯 Go 的 `modernc.org/sqlite`）、增量读取、全文索引、计价和统计 |
 | `internal/ai/` | 读取 Codex 和 Claude 的配置、生成文本和提交说明、检测供应商。全部是 Go，不经过 Rust 库 |

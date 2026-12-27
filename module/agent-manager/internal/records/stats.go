@@ -23,7 +23,7 @@ const (
 var groupings = append([]string{sessions.ByHour, sessions.ByDay, sessions.BySession, sessions.ByCwd, sessions.ByAll}, sessions.Labels...)
 
 func invalidQuery(details, message string) error {
-	return refusal(coreapi.CodeInvalidRequest, "agentSessions."+details, message)
+	return agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions."+details, message)
 }
 
 // selector checks the filters of calls a query has.

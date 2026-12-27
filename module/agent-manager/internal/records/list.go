@@ -35,7 +35,7 @@ var (
 )
 
 func invalidPayload(field string) error {
-	return refusal(coreapi.CodeInvalidRequest, "agents.invalidPayload", "Invalid agent command payload: "+field)
+	return agents.Refuse(coreapi.CodeInvalidRequest, "agents.invalidPayload", "Invalid agent command payload: "+field)
 }
 
 func validSessionIDs(ids []string) bool {
@@ -377,7 +377,7 @@ func (at *place) session(ctx context.Context, key, id string) (sessions.SessionE
 		return sessions.SessionEntry{}, err
 	}
 	if len(found) == 0 || id == "" {
-		return sessions.SessionEntry{}, refusal(coreapi.CodeEntryNotFound, "agentSessions.unknownSession", "The session records hold no session with this ID.")
+		return sessions.SessionEntry{}, agents.Refuse(coreapi.CodeEntryNotFound, "agentSessions.unknownSession", "The session records hold no session with this ID.")
 	}
 	return found[0], nil
 }

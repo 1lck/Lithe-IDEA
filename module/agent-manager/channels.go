@@ -17,7 +17,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/records"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
 
@@ -43,7 +43,7 @@ func carryChannels(host *lithe.Host) bool {
 func releaseChannels() { C.lithe_agent_manager_release() }
 
 // callPlugin calls a function an agent plugin serves on its channel, opening one when there is
-// none, and reads its answer into result. It is the records.Call of the module.
+// none, and reads its answer into result. It is the adapter.Call of the module.
 func callPlugin(plugin, function string, params, result any, timeout time.Duration) error {
 	encoded, err := json.Marshal(params)
 	if err != nil {
@@ -62,7 +62,7 @@ func callPlugin(plugin, function string, params, result any, timeout time.Durati
 	defer C.lithe_core_free_string(answered)
 	var answer struct {
 		Value json.RawMessage
-		Error *records.PluginFailure
+		Error *adapter.Failure
 	}
 	if err := json.Unmarshal([]byte(C.GoString(answered)), &answer); err != nil {
 		return err

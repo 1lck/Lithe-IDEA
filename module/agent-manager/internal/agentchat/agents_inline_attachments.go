@@ -18,8 +18,8 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// Labels are presentation identities of attached paths. Core still determines
-// whether their literal occurrences are complete file tokens.
+// Labels are presentation identities of attached paths. They link only where they
+// are complete file tokens.
 func agentMentionLabel(p *Project, path string, mentions []agentFileMention) string {
 	escape := strings.NewReplacer("%", "%25", " ", "%20", "\t", "%09", "\n", "%0A", "\r", "%0D")
 	label := escape.Replace(filepath.Base(path))
@@ -35,8 +35,7 @@ func agentMentionLabel(p *Project, path string, mentions []agentFileMention) str
 }
 
 // The read-only prompt uses the shared rich-text view with literal text spans,
-// so a typed Markdown link is never mistaken for an attachment. Core validates
-// the token ranges in the background before any file becomes clickable.
+// so a typed Markdown link is never mistaken for an attachment.
 func (a *Chat) agentUserText(p *Project, conversation *Conversation, entry agents.Entry) {
 	md := a.agentTextOf(conversation, entry.Serial)
 	paths := make([]string, 0, len(entry.Attachments))
@@ -57,11 +56,8 @@ func (a *Chat) agentUserText(p *Project, conversation *Conversation, entry agent
 	}
 	if md.userKey != key {
 		md.userKey = key
-		md.cancelUserLinks()
-		gen := md.userGen
-		// Show literal text while the bounded Core request is in flight.
 		md.doc.Reset()
-		appendAgentUserParagraph(&md.doc, []markdown.Span{{Text: entry.Text}})
+		appendAgentUserParagraph(&md.doc, agentUserAttachmentSpans(p, entry.Text, paths))
 		md.revision++
 		md.userPaths = paths
 		md.userWidth = 0
@@ -71,27 +67,6 @@ func (a *Chat) agentUserText(p *Project, conversation *Conversation, entry agent
 		for _, path := range paths {
 			md.userWidth = max(md.userWidth, ui.Canvas().TextWidth("@"+filepath.Base(path), size)+2)
 		}
-		kernel := a.agentKernel
-		md.userCancel = a.background(p, hostCallTimeout, func(ctx context.Context) func(*Chat) {
-			spans, err := agentUserAttachmentSpans(ctx, kernel, p, entry.Text, paths)
-			return func(a *Chat) {
-				if gen != md.userGen {
-					return
-				}
-				md.userCancel = nil
-				if err != nil {
-					if ctx.Err() != nil {
-						// log-exempt: 用户取消：关闭会话或切换项目使本次链接呈现失效。
-						return
-					}
-					a.backgroundFailedIn(ctx, "agents_composer", err)
-					return
-				}
-				md.doc.Reset()
-				appendAgentUserParagraph(&md.doc, spans)
-				md.revision++
-			}
-		})
 	}
 	ui.Part("text")
 	a.agentMarkdownBlock(md, false)
@@ -114,7 +89,7 @@ func appendAgentUserParagraph(doc *markdown.Document, spans []markdown.Span) {
 	doc.AppendParagraph(0, 0, lines)
 }
 
-func agentUserAttachmentSpans(ctx context.Context, kernel *agents.Client, p *Project, value string, paths []string) ([]markdown.Span, error) {
+func agentUserAttachmentSpans(p *Project, value string, paths []string) []markdown.Span {
 	type link struct {
 		start, end int
 		path       string
@@ -125,17 +100,10 @@ func agentUserAttachmentSpans(ctx context.Context, kernel *agents.Client, p *Pro
 	for _, path := range paths {
 		label := agentMentionLabel(p, path, mentions)
 		mentions = append(mentions, agentFileMention{path, label})
-		found, err := agentSentMentionRanges(ctx, kernel, value, label)
-		if err != nil {
-			return nil, err
-		}
+		found := agentSentMentionRanges(value, label)
 		// Older prompts used the project-relative label on attachment chips.
 		if len(found) == 0 {
-			relative := agentMentionLabel(p, path, []agentFileMention{{label: label}})
-			found, err = agentSentMentionRanges(ctx, kernel, value, relative)
-			if err != nil {
-				return nil, err
-			}
+			found = agentSentMentionRanges(value, agentMentionLabel(p, path, []agentFileMention{{label: label}}))
 		}
 		if len(found) == 0 {
 			missing = append(missing, markdown.Span{Text: "@" + label, Link: path})
@@ -161,17 +129,14 @@ func agentUserAttachmentSpans(ctx context.Context, kernel *agents.Client, p *Pro
 		}
 		spans = append(spans, link)
 	}
-	return spans, nil
+	return spans
 }
 
-// Selection references use the same path with the editor's #L suffix. Core
-// supplies their full byte range; this view only associates that display label
-// with a path already authorized by the attachment list.
-func agentSentMentionRanges(ctx context.Context, kernel *agents.Client, value, label string) ([][2]int, error) {
-	found, err := agentMentionRanges(ctx, kernel, value, label)
-	if err != nil {
-		return nil, err
-	}
+// Selection references use the same path with the editor's #L suffix. This only
+// associates that display label with a path already authorized by the attachment
+// list.
+func agentSentMentionRanges(value, label string) [][2]int {
+	found := agentMentionRanges(value, label)
 	token := "@" + label + "#L"
 	for offset := 0; offset < len(value); {
 		at := strings.Index(value[offset:], token)
@@ -179,16 +144,13 @@ func agentSentMentionRanges(ctx context.Context, kernel *agents.Client, value, l
 			break
 		}
 		at += offset
-		analysis, err := kernel.ComposerAnalyze(ctx, value, at+len(token))
-		if err != nil {
-			return nil, err
-		}
+		analysis := agents.AnalyzeComposer(value, at+len(token))
 		if analysis.Active && analysis.TriggerKind != nil && *analysis.TriggerKind == "file" && analysis.ReplaceStart == at {
 			found = append(found, [2]int{at, analysis.ReplaceEnd})
 		}
 		offset = at + len(token)
 	}
-	return found, nil
+	return found
 }
 
 func (a *Chat) openAgentAttachment(paths []string, path string) {

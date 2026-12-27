@@ -1,7 +1,6 @@
 package records
 
 import (
-	"encoding/json"
 	"maps"
 	"path/filepath"
 	"reflect"
@@ -10,96 +9,30 @@ import (
 	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/sessions"
 )
 
-// catalog is the agents there are, by their keys, and in the order they were configured.
-type catalog struct {
-	byKey map[string]*agent
-	order []*agent
-}
-
-// agent is an agent with what its plugin declares about its records.
-type agent struct {
-	agents.CatalogAgent
-	key      string
-	version  string
-	declared declaration
-}
-
-type declaration struct {
-	ID       string
-	Sources  []source `json:"sessionSources"`
-	Terminal *struct{ ResumeArguments []string }
-	// Usage is the functions that answer them, "" for one the plugin does not have.
-	Usage struct{ RateLimits, ExchangeRates string }
-}
-
-// source is a directory of session files and the functions of the plugin that read them.
-type source struct {
-	ID string
-	// ParserVersion may be written as 2.0 in a manifest.
-	ParserVersion  float64
-	Roots, Include []string
-	// Convert turns files that are not JSON lines into ones that are, a page at a time when Paged.
-	Convert    string
-	Paged      bool
-	Scan, Read string
-}
-
-// SetAgents takes over the agents the plugins declare, as Core has checked them.
-func (r *Records) SetAgents(plugins []agents.ConfiguredPlugin, configured []agents.CatalogAgent) error {
-	next := catalog{byKey: map[string]*agent{}}
-	for _, plugin := range plugins {
-		var manifest struct {
-			ID, Version string
-			Agents      json.RawMessage
-		}
-		if err := json.Unmarshal(plugin.Manifest, &manifest); err != nil {
-			return err
-		}
-		var accepted []agents.CatalogAgent
-		for _, found := range configured {
-			if found.PluginID == manifest.ID {
-				accepted = append(accepted, found)
-			}
-		}
-		if len(accepted) == 0 {
-			continue
-		}
-		var declared []declaration
-		if err := json.Unmarshal(manifest.Agents, &declared); err != nil {
-			return err
-		}
-		for _, found := range accepted {
-			at := slices.IndexFunc(declared, func(d declaration) bool { return d.ID == found.AgentID })
-			if at < 0 {
-				continue
-			}
-			known := &agent{CatalogAgent: found, key: found.Key(), version: manifest.Version, declared: declared[at]}
-			next.byKey[known.key] = known
-			next.order = append(next.order, known)
-		}
-	}
-	r.catalog.Store(&next)
-	return nil
-}
+type (
+	agent  = adapter.Agent
+	source = adapter.Source
+)
 
 func unknownAgent() error {
-	return refusal(coreapi.CodeEntryNotFound, "agentSessions.unknownAgent", "No installed plugin declares this agent.")
+	return agents.Refuse(coreapi.CodeEntryNotFound, "agentSessions.unknownAgent", "No installed plugin declares this agent.")
 }
 
 // readable is the agent key names, when the user lets Lithe read its sessions.
 func (r *Records) readable(key string) (*agent, error) {
-	found := r.catalog.Load().byKey[key]
+	found := r.plugins.Agents().Find(key)
 	switch {
 	case found == nil:
 		return nil, unknownAgent()
 	case !found.MayReadSessions:
-		return nil, refusal(coreapi.CodePermissionDenied, "agentSessions.readNotGranted", "The user has not allowed Lithe to read this agent's sessions.")
-	case len(found.declared.Sources) == 0:
-		return nil, refusal(coreapi.CodeNotSupported, "agentSessions.noSources", "The agent declares no session records.")
+		return nil, agents.Refuse(coreapi.CodePermissionDenied, "agentSessions.readNotGranted", "The user has not allowed Lithe to read this agent's sessions.")
+	case len(found.Declared.Sources) == 0:
+		return nil, agents.Refuse(coreapi.CodeNotSupported, "agentSessions.noSources", "The agent declares no session records.")
 	}
 	return found, nil
 }
@@ -107,8 +40,8 @@ func (r *Records) readable(key string) (*agent, error) {
 // authorized checks again what readable did: a call of a plugin can outlive the grant and even the
 // installed version of the plugin.
 func (r *Records) authorized(known *agent) error {
-	current, err := r.readable(known.key)
-	if err == nil && current != known && (current.version != known.version || !reflect.DeepEqual(current.declared.Sources, known.declared.Sources)) {
+	current, err := r.readable(known.Key)
+	if err == nil && current != known && (current.PluginVersion != known.PluginVersion || !reflect.DeepEqual(current.Declared.Sources, known.Declared.Sources)) {
 		err = unknownAgent()
 	}
 	return err
@@ -118,9 +51,9 @@ func (r *Records) authorized(known *agent) error {
 // may be asked of the cache when there are none, as it would answer for every agent it has.
 func (r *Records) covered(requested []string) []string {
 	var keys []string
-	for _, known := range r.catalog.Load().order {
-		if _, err := r.readable(known.key); err == nil && (len(requested) == 0 || slices.Contains(requested, known.key)) {
-			keys = append(keys, known.key)
+	for _, known := range r.plugins.Agents().All {
+		if _, err := r.readable(known.Key); err == nil && (len(requested) == 0 || slices.Contains(requested, known.Key)) {
+			keys = append(keys, known.Key)
 		}
 	}
 	return keys
@@ -146,7 +79,7 @@ func (s *rooted) converted() bool { return s.Convert != "" }
 // sources are the sources of known whose directory can be told.
 func (at *place) sources(known *agent) []rooted {
 	var found []rooted
-	for _, declared := range known.declared.Sources {
+	for _, declared := range known.Declared.Sources {
 		root := at.resolveRoot(declared.Roots)
 		if root == "" {
 			continue
@@ -157,7 +90,7 @@ func (at *place) sources(known *agent) []rooted {
 		}
 		source := rooted{declared, written.Root(), written}
 		if source.converted() {
-			source.directory = filepath.Join(at.convertedFiles(known.key), digestOf(declared.ID))
+			source.directory = filepath.Join(at.convertedFiles(known.Key), digestOf(declared.ID))
 		}
 		found = append(found, source)
 	}

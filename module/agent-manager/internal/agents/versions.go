@@ -7,13 +7,13 @@ import (
 
 // How agents.cliVersions decides whether to ask the agents' plugins for the newest CLI version.
 const (
-	// CheckCached answers from what Core keeps and asks no plugin.
+	// CheckCached answers from what is kept and asks no plugin.
 	CheckCached = "cached"
 	// CheckIfStale asks the agents whose last answer is missing or at least six hours old, unless
 	// their last check failed less than 15 minutes ago. The host sends it when the user opens its
 	// agents page.
 	CheckIfStale = "ifStale"
-	// CheckNow asks every agent named. Core accepts it only from a request of a user action.
+	// CheckNow asks every agent named.
 	CheckNow = "now"
 )
 
@@ -37,7 +37,6 @@ const (
 	CodeLatestVersionFailed = "agents.latestVersionFailed"
 	CodeInvalidLatest       = "agents.invalidLatestVersion"
 	CodeInvalidVersionQuery = "agents.invalidVersionQuery"
-	CodeUserActionRequired  = "agents.userActionRequired"
 	CodeUnknownAgent        = "agents.unknownAgent"
 )
 
@@ -51,8 +50,8 @@ const (
 )
 
 // CLIVersionQuery is one agent the host asks about, with what its tool resolution found. The host
-// leaves InstalledVersion and ToolPath out for a CLI it did not find; a malformed one makes Core
-// refuse the whole request, so ValidVersion and ValidToolPath say what Core accepts.
+// leaves InstalledVersion and ToolPath out for a CLI it did not find; a malformed one refuses the
+// whole request, so ValidVersion and ValidToolPath say what is accepted.
 type CLIVersionQuery struct {
 	// Agent is <pluginID>/<agentID>.
 	Agent string `json:"agent"`
@@ -63,7 +62,7 @@ type CLIVersionQuery struct {
 	ToolPath string `json:"toolPath,omitempty"`
 }
 
-// ValidVersion says Core accepts version as an installed version: 1 to 64 bytes of ASCII letters,
+// ValidVersion says version is accepted as a version: 1 to 64 bytes of ASCII letters,
 // digits, ".", "-", "_" and "+".
 func ValidVersion(version string) bool {
 	if version == "" || len(version) > MaxVersionBytes {
@@ -79,7 +78,7 @@ func ValidVersion(version string) bool {
 	return true
 }
 
-// ValidToolPath says Core accepts path as a tool path: absolute on this platform, at most 4096
+// ValidToolPath says path is accepted as a tool path: absolute on this platform, at most 4096
 // bytes, without NUL.
 func ValidToolPath(path string) bool {
 	return path != "" && len(path) <= MaxToolPathBytes && !strings.Contains(path, "\x00") && filepath.IsAbs(path)
@@ -94,7 +93,7 @@ type CLIVersions struct {
 	Updates []CLIUpdate `json:"updates"`
 }
 
-// CLIVersion is what Core knows of one queried agent's CLI version.
+// CLIVersion is what is known of one queried agent's CLI version.
 type CLIVersion struct {
 	Agent               string `json:"agent"`
 	PluginID            string `json:"pluginID"`

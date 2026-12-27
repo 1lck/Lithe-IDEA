@@ -537,8 +537,6 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.libraryTooLarge")
 	case agents.CodeInvalidVersionQuery:
 		return i18n.Shared(lang, "desktop.aiWindow.error.cli.invalidVersionQuery")
-	case agents.CodeUserActionRequired:
-		return i18n.Shared(lang, "desktop.aiWindow.error.cli.userActionRequired")
 	case agents.CodeUnknownAgent:
 		return i18n.Shared(lang, "desktop.aiWindow.error.cli.unknownAgent")
 	case agents.CodeRunNotGranted:
@@ -585,8 +583,6 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.usage.unknownAgent")
 	case "agentUsage.notGranted":
 		return i18n.Shared(lang, "desktop.aiWindow.error.usage.notGranted")
-	case "agentUsage.userActionRequired":
-		return i18n.Shared(lang, "desktop.aiWindow.error.usage.userActionRequired")
 	case "agentUsage.backendUnavailable":
 		return i18n.Shared(lang, "desktop.aiWindow.error.usage.backendUnavailable")
 	case "agentUsage.pluginFailed":

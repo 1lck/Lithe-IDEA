@@ -68,7 +68,7 @@ AI 模块是一个普通的插件后端进程，界面和逻辑最终都用 Go �
 | --- | --- | --- |
 | 1 | `ai`：CLI 配置解析、文本和提交说明生成、供应商检测 | 已改写，在 `internal/ai/` |
 | 2 | `agent-sessions` 和 `agent-runtime` 的 `records`：会话记录和用量统计 | 已改写，在 `internal/sessions/`（缓存、索引、统计）和 `internal/records/`（命令、插件调用、用户设置） |
-| 3 | `agent-runtime`、`mcp-probe`：资源库、供应商、MCP 检查和运行中的对话 | 未开始，分批进行 |
+| 3 | `agent-runtime`、`mcp-probe`：资源库、供应商、MCP 检查和运行中的对话 | 进行中，分三批切换：CLI 版本检查和输入框解析已改写，在 `internal/versions/` 和 `internal/agents/`；资源库、供应商、套餐和 MCP 检查共用一份状态，一起切换；最后是运行中的对话 |
 | 4 | `plugin-agents`：Agent 插件的清单校验；从 Core 删除这些 crate | 未开始 |
 
 改写时用同一批输入对照 Core 和 Go 的结果，一致后才切换。Core 里的 crate 等四块都切换后一次删除。

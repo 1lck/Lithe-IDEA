@@ -302,9 +302,6 @@ func (a *Chat) closeRecord() {
 func (a *Chat) releaseRecordView(r *agentRecord) {
 	if r != nil && r.conversation != nil {
 		a.dismissAgentComposer(r.conversation)
-		for _, md := range r.conversation.markdown {
-			md.cancelUserLinks()
-		}
 	}
 	if r != nil && r.viewer && a.agentKernel != nil {
 		kernel := a.agentKernel
