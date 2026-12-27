@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -247,7 +246,7 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 	alpha := read.Agents[0]
 	if alpha.CLIVersion != "1.4.0" || alpha.Model.Source.Variable != "ALPHA_MODEL" || alpha.Provider.Source.Path != "/h/.alpha/config.toml" ||
 		!alpha.Providers[0].BuiltIn || alpha.Providers[1].Enabled == nil || *alpha.Providers[1].Enabled || alpha.Providers[1].KeyVariable != "GATEWAY_KEY" ||
-		alpha.Account.Label != "Team plan" || alpha.Targets.Model != "main" || !alpha.Supports(ProviderOpSetModel) || alpha.Supports(ProviderOpRemove) {
+		alpha.Account.Label != "Team plan" || !alpha.Supports(ProviderOpSetModel) || alpha.Supports(ProviderOpSetProfile) {
 		t.Fatalf("alpha = %+v", alpha)
 	}
 	if gateway := alpha.Providers[1]; !alpha.KeptByLithe() || !gateway.KeySet || !gateway.Saved || gateway.Origin != OriginLithe ||
@@ -261,19 +260,10 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 		t.Fatalf("beta = %+v", beta)
 	}
 
-	off := false
 	changes := []struct {
 		change ProviderChange
 		want   string
 	}{
-		{ProviderChange{Op: ProviderOpAdd, Provider: &ProviderInput{ID: "relay", Name: "Relay", BaseURL: "https://relay.example.test", KeyVariable: "RELAY_KEY"}},
-			`{"op":"addProvider","provider":{"id":"relay","name":"Relay","baseUrl":"https://relay.example.test","keyVariable":"RELAY_KEY"}}`},
-		{ProviderChange{Op: ProviderOpAdd, Provider: &ProviderInput{ID: "mirror", Name: "Mirror", BaseURL: "https://mirror.example.test", Model: "test-model-small"}, Key: "test-key-not-real"},
-			`{"op":"addProvider","provider":{"id":"mirror","name":"Mirror","baseUrl":"https://mirror.example.test","model":"test-model-small"},"key":"test-key-not-real"}`},
-		{ProviderChange{Op: ProviderOpUpdate, Provider: &ProviderInput{ID: "mirror", Name: "Mirror"}, ClearKey: true},
-			`{"op":"updateProvider","provider":{"id":"mirror","name":"Mirror"},"clearKey":true}`},
-		{ProviderChange{Op: ProviderOpSetEnabled, ID: "gateway", Enabled: &off}, `{"op":"setProviderEnabled","id":"gateway","enabled":false}`},
-		{ProviderChange{Op: ProviderOpRemove, ID: "gateway"}, `{"op":"removeProvider","id":"gateway"}`},
 		{ProviderChange{Op: ProviderOpSetModel, Model: "test-model-small"}, `{"op":"setModel","model":"test-model-small"}`},
 		{ProviderChange{Op: ProviderOpSetCurrent, ID: "gateway"}, `{"op":"setProvider","id":"gateway"}`},
 		{ProviderChange{Op: ProviderOpSetProfile, Name: "fast"}, `{"op":"setProfile","name":"fast"}`},
@@ -287,11 +277,6 @@ func TestProviderCommandsCarryWhatCoreTakes(t *testing.T) {
 			t.Fatalf("apply payload = %s, want %s", core.payloads[i+1], want)
 		}
 	}
-	// A change never formats with its key.
-	if text := fmt.Sprintf("%v %+v %#v", changes[1].change, changes[1].change, changes[1].change); strings.Contains(text, "test-key-not-real") {
-		t.Fatalf("a change formats as %s", text)
-	}
-
 	// A restore sends discardLaterChanges only when the later changes may go, so that a Core
 	// refuses one over changes the user did not see.
 	for _, discard := range []bool{false, true} {

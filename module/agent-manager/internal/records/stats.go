@@ -133,7 +133,7 @@ func (r *Records) stats(ctx context.Context, query agents.StatsQuery) (agents.St
 	if group.By == sessions.ByCwd {
 		for i := range answer.Summaries {
 			key := &answer.Summaries[i].Key
-			key.Category = string(sessions.CategoryOf(key.Cwd, at.home))
+			key.Category = string(sessions.CategoryOf(key.Cwd, at.Home))
 		}
 	}
 	if query.Messages {

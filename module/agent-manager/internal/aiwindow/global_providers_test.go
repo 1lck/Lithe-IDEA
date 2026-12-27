@@ -134,23 +134,6 @@ func (f *fakeGlobalProviders) RemoveGlobalProvider(ctx context.Context, id strin
 	return out, nil
 }
 
-func (f *fakeGlobalProviders) ReorderGlobalProviders(ctx context.Context, ids []string) ([]agents.GlobalProvider, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	byID := map[string]agents.GlobalProvider{}
-	for _, p := range f.providers {
-		byID[p.ID] = p
-	}
-	next := make([]agents.GlobalProvider, 0, len(ids))
-	for _, id := range ids {
-		if p, ok := byID[id]; ok {
-			next = append(next, p)
-		}
-	}
-	f.providers = next
-	return next, nil
-}
-
 func (f *fakeGlobalProviders) SetGlobalProviderIcon(ctx context.Context, id string, data []byte) ([]agents.GlobalProvider, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -169,14 +152,14 @@ func (f *fakeGlobalProviders) SetGlobalProviderIcon(ctx context.Context, id stri
 	return out, nil
 }
 
-func (f *fakeGlobalProviders) UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (agents.GlobalModelApplied, error) {
+func (f *fakeGlobalProviders) UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (agents.ProvidersApplied, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.usedModels = append(f.usedModels, usedGlobalModelCall{agent: agent, providerID: providerID, modelID: modelID, key: key})
 	if f.useModelErr != nil {
-		return agents.GlobalModelApplied{}, f.useModelErr
+		return agents.ProvidersApplied{}, f.useModelErr
 	}
-	return agents.GlobalModelApplied{Changed: true, ProviderID: providerID, ModelID: modelID, Wire: agents.WireProtocolResponses}, nil
+	return agents.ProvidersApplied{Changed: true}, nil
 }
 
 type failingIconSource struct {

@@ -427,8 +427,6 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidChange")
 	case "agentProviders.unsupportedOperation":
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unsupportedOperation")
-	case "agentProviders.invalidEndpoint":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidEndpoint")
 	case "agentProviders.unknownProvider":
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unknownProvider")
 	case "agentProviders.builtInProvider":
@@ -437,8 +435,6 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.overridden")
 	case "agentProviders.providerExists":
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.providerExists")
-	case "agentProviders.noEnabledState":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.noEnabledState")
 	case "agentProviders.unknownProfile":
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unknownProfile")
 	case "agentProviders.unknownModel":
@@ -457,8 +453,6 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.editFailed")
 	case "agentProviders.invalidEdit":
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidEdit")
-	case "agentProviders.backupFailed":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.backupFailed")
 	case "agentProviders.noBackup":
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.noBackup")
 	case "agentProviders.changedSinceApply":
@@ -467,24 +461,8 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.restoreFailed")
 	case "agentProviders.invalidKey":
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidKey")
-	case "agentProviders.activeProvider":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.activeProvider")
 	case "agentProviders.endpointExists":
 		return i18n.Shared(lang, "desktop.aiWindow.error.providers.endpointExists")
-	case "agentProviders.invalidHeaders":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidHeaders")
-	case "agentProviders.unknownHeader":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unknownHeader")
-	case "agentProviders.unsupportedProbe":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.unsupportedProbe")
-	case "agentProviders.invalidProbe":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidProbe")
-	case "agentProviders.noEndpoint":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.noEndpoint")
-	case "agentProviders.probeFailed":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.probeFailed")
-	case "agentProviders.invalidProbeAnswer":
-		return i18n.Shared(lang, "desktop.aiWindow.error.providers.invalidProbeAnswer")
 	case "agentProviders.noTarget":
 		return i18n.Shared(lang, "desktop.aiWindow.error.noTarget")
 	case "agentProviders.incompatibleProtocol":
@@ -499,8 +477,6 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.backendUnavailable")
 	case "agentLibrary.unknownAgent":
 		return i18n.Shared(lang, "desktop.aiWindow.error.unknownAgent")
-	case "agentLibrary.userActionRequired":
-		return i18n.Shared(lang, "desktop.aiWindow.error.userActionRequired")
 	case "agentLibrary.fileTooLarge":
 		return i18n.Shared(lang, "desktop.aiWindow.error.fileTooLarge")
 	case "agentLibrary.writeFailed":
@@ -513,10 +489,6 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.valueMissing")
 	case "agentLibrary.checkBusy":
 		return i18n.Shared(lang, "desktop.aiWindow.error.servers.checkBusy")
-	case "agentLibrary.invalidServerEnvironment":
-		return i18n.Shared(lang, "desktop.aiWindow.error.servers.invalidServerEnvironment")
-	case "agentLibrary.processesUnsupported":
-		return i18n.Shared(lang, "desktop.aiWindow.error.servers.processesUnsupported")
 	case "agentLibrary.processTableUnreadable":
 		return i18n.Shared(lang, "desktop.aiWindow.error.servers.processTableUnreadable")
 	case "agentLibrary.processGone":
@@ -573,8 +545,6 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.plans.secretLike")
 	case "agentLibrary.readFailed":
 		return i18n.Shared(lang, "desktop.aiWindow.error.readFailed")
-	case "agentLibrary.applyFailed":
-		return i18n.Shared(lang, "desktop.aiWindow.error.applyFailed")
 	case "agentUsage.notDeclared":
 		return i18n.Shared(lang, "desktop.aiWindow.error.usage.notDeclared")
 	case "agentUsage.notConfigured":

@@ -100,7 +100,7 @@ func (r *Records) list(ctx context.Context, query agents.ListQuery) (agents.Sess
 		answer.Total, answer.GroupsTruncated = uint64(counts.Total), counts.Truncated
 		for _, group := range counts.Groups {
 			answer.Groups = append(answer.Groups, agents.SessionGroup{
-				Cwd: group.CWD, Count: uint64(group.Count), UpdatedAtMs: value(group.UpdatedAtMs), Category: string(sessions.CategoryOf(group.CWD, at.home)),
+				Cwd: group.CWD, Count: uint64(group.Count), UpdatedAtMs: value(group.UpdatedAtMs), Category: string(sessions.CategoryOf(group.CWD, at.Home)),
 			})
 		}
 	}

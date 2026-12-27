@@ -80,7 +80,7 @@ func (s *rooted) converted() bool { return s.Convert != "" }
 func (at *place) sources(known *agent) []rooted {
 	var found []rooted
 	for _, declared := range known.Declared.Sources {
-		root := at.resolveRoot(declared.Roots)
+		root := at.Resolve(declared.Roots)
 		if root == "" {
 			continue
 		}
@@ -95,26 +95,6 @@ func (at *place) sources(known *agent) []rooted {
 		found = append(found, source)
 	}
 	return found
-}
-
-// resolveRoot is the first of roots whose variable has an absolute path, "" for none. A root is
-// ${userHome} or ${env:NAME}, and names of directories below it.
-func (at *place) resolveRoot(roots []string) string {
-	for _, root := range roots {
-		variable, below, ok := strings.Cut(root, "}")
-		base := at.home
-		if name, isEnvironment := strings.CutPrefix(variable, "${env:"); isEnvironment {
-			base = strings.TrimSpace(at.environment[name])
-		} else if variable != "${userHome" {
-			continue
-		}
-		if !ok || !filepath.IsAbs(base) || strings.ContainsAny(below, "$\\\x00") || below != "" && below[0] != '/' ||
-			slices.ContainsFunc(strings.Split(below, "/"), func(name string) bool { return name == "." || name == ".." }) {
-			continue
-		}
-		return filepath.Join(base, filepath.FromSlash(below))
-	}
-	return ""
 }
 
 // sourceOf is the source of a session file, the one with the deepest directory, or nil. A file its

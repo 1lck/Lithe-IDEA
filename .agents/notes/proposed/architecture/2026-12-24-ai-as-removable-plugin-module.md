@@ -68,12 +68,14 @@ AI 模块是一个普通的插件后端进程，界面和逻辑最终都用 Go �
 | --- | --- | --- |
 | 1 | `ai`：CLI 配置解析、文本和提交说明生成、供应商检测 | 已改写，在 `internal/ai/` |
 | 2 | `agent-sessions` 和 `agent-runtime` 的 `records`：会话记录和用量统计 | 已改写，在 `internal/sessions/`（缓存、索引、统计）和 `internal/records/`（命令、插件调用、用户设置） |
-| 3 | `agent-runtime`、`mcp-probe`：资源库、供应商、MCP 检查和运行中的对话 | 进行中，分三批切换：CLI 版本检查和输入框解析已改写，在 `internal/versions/` 和 `internal/agents/`；资源库、供应商、套餐和 MCP 检查共用一份状态，一起切换；最后是运行中的对话 |
+| 3 | `agent-runtime`、`mcp-probe`：资源库、供应商、MCP 检查和运行中的对话 | 进行中，分三批切换：CLI 版本检查和输入框解析已改写，在 `internal/versions/` 和 `internal/agents/`；资源库、供应商、方案、MCP 检查和服务器进程共用一份状态，已一起改写，在 `internal/library/`、`internal/mcpcheck/` 和 `internal/processes/`；剩下运行中的对话 |
 | 4 | `plugin-agents`：Agent 插件的清单校验；从 Core 删除这些 crate | 未开始 |
 
 改写时用同一批输入对照 Core 和 Go 的结果，一致后才切换。Core 里的 crate 等四块都切换后一次删除。
 
-第 2 块沿用原来的缓存文件 `agent-sessions-v7.sqlite3` 和设置文件，升级后不用重新读取会话。SQLite 用纯 Go 的 `modernc.org/sqlite`，不引入新的 C 代码。第 3 块切换前，运行中的对话仍在 Core：它上报额度时事件里没有内容，`agents.Client` 从该会话下一次的投影里取出额度，交给 `internal/records/`。
+第 2 块沿用原来的缓存文件 `agent-sessions-v7.sqlite3` 和设置文件，升级后不用重新读取会话。SQLite 用纯 Go 的 `modernc.org/sqlite`，不引入新的 C 代码。运行中的对话切换前仍在 Core：它上报额度时事件里没有内容，`agents.Client` 从该会话下一次的投影里取出额度，交给 `internal/records/`。
+
+第 3 块的资源库沿用原来的目录和文件，升级后条目、供应商、方案和备份都在。对话的输入框要列出资源库里的技能、命令和服务器，这部分还在 Core，所以模块暂时也把资源库目录告诉 Core，只供读取；运行中的对话切换后去掉。读取进程列表用 `github.com/shirou/gopsutil/v4`，它在 macOS 上不经过 cgo。用户操作检查（`userActionRequired`）只在 Core 有意义：它防止其他插件调用这些命令，而 Go 的资源库只有模块自己的窗口能调用。
 
 “不用 Rust”指模块自己的代码，不限制它使用 Core。Core 已有的通用能力可以经 C ABI 直接调用，不为此增加插件 API 或权限；几十行就能写完的文本计算可以自己用 Go 做。目前的做法：
 

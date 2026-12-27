@@ -3,8 +3,11 @@
 package adapter
 
 import (
+	"cmp"
 	"encoding/json"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -55,7 +58,9 @@ type Agent struct {
 	// Key is <pluginID>/<agentID>.
 	Key           string
 	PluginVersion string
-	Declared      Declaration
+	// MayConfigure says that the plugin was granted to change the agent's files.
+	MayConfigure bool
+	Declared     Declaration
 }
 
 // Declaration is the entry of an agent in the manifest of its plugin.
@@ -66,6 +71,65 @@ type Declaration struct {
 	// Usage is the functions that answer them, "" for one the plugin does not have.
 	Usage         struct{ RateLimits, ExchangeRates string }
 	LatestVersion *struct{ Function string }
+	Configuration *Configuration
+}
+
+// Configuration is where the files are that an agent is configured by, and the functions of the plugin
+// that read and change them. The names of the functions are "" for one the plugin does not have.
+type Configuration struct {
+	// Instructions is a file, Skills a directory.
+	Instructions, Skills *struct{ Roots []string }
+	Files                []struct {
+		ID    string
+		Roots []string
+	}
+	Read, Edit string
+	// MCPServers without transports takes all of them.
+	MCPServers                 *agents.ServerSupport
+	Hooks                      *agents.HookSupport
+	Subagents, Commands, Rules *Documents
+	Providers                  *Providers
+}
+
+// Documents is the directory that has a file for each document of one category.
+type Documents struct {
+	Roots     []string
+	Extension string
+	Fields    []string
+}
+
+// Providers is how the plugin reads and changes the model and the providers of its CLI.
+type Providers struct {
+	Read, Edit string
+	Operations []string
+	// ListKeptBy is agents.ListKeptByCLI unless the plugin says otherwise.
+	ListKeptBy string
+}
+
+// Place is what the directories of the agents are resolved with.
+type Place struct {
+	Home        string
+	Environment map[string]string
+}
+
+// Resolve is the first of roots whose variable has an absolute path, "" for none. A root is
+// ${userHome} or ${env:NAME}, and names of directories below it.
+func (at Place) Resolve(roots []string) string {
+	for _, root := range roots {
+		variable, below, ok := strings.Cut(root, "}")
+		base := at.Home
+		if name, isEnvironment := strings.CutPrefix(variable, "${env:"); isEnvironment {
+			base = strings.TrimSpace(at.Environment[name])
+		} else if variable != "${userHome" {
+			continue
+		}
+		if !ok || !filepath.IsAbs(base) || strings.ContainsAny(below, "$\\\x00") || below != "" && below[0] != '/' ||
+			slices.ContainsFunc(strings.Split(below, "/"), func(name string) bool { return name == "." || name == ".." }) {
+			continue
+		}
+		return filepath.Join(base, filepath.FromSlash(below))
+	}
+	return ""
 }
 
 // Source is a directory of session files and the functions of the plugin that read them.
@@ -109,7 +173,11 @@ func (p *Plugins) Configure(plugins []agents.ConfiguredPlugin, configured []agen
 			if at < 0 {
 				continue
 			}
-			known := &Agent{CatalogAgent: found, Key: found.Key(), PluginVersion: manifest.Version, Declared: declared[at]}
+			if of := declared[at].Configuration; of != nil && of.Providers != nil {
+				of.Providers.ListKeptBy = cmp.Or(of.Providers.ListKeptBy, agents.ListKeptByCLI)
+			}
+			known := &Agent{CatalogAgent: found, Key: found.Key(), PluginVersion: manifest.Version,
+				MayConfigure: slices.Contains(plugin.GrantedPermissions, agents.PermissionConfiguration), Declared: declared[at]}
 			next.byKey[known.Key] = known
 			next.All = append(next.All, known)
 		}

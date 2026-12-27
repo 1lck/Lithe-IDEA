@@ -140,42 +140,6 @@ func (p GlobalProvider) AccountForWire(wire string) string {
 	return ""
 }
 
-// wireGlobalProvider strips read-only fields (such as iconPath) before sending to aiProviders.save,
-// which uses deny_unknown_fields.
-type wireGlobalProvider struct {
-	ID            string           `json:"id"`
-	Name          string           `json:"name"`
-	BaseURL       string           `json:"baseUrl"`
-	Protocol      string           `json:"protocol"`
-	Enabled       *bool            `json:"enabled,omitempty"`
-	Endpoints     []GlobalEndpoint `json:"endpoints,omitempty"`
-	Accounts      []GlobalAccount  `json:"accounts,omitempty"`
-	ActiveAccount string           `json:"activeAccount,omitempty"`
-	Icon          *GlobalIcon      `json:"icon,omitempty"`
-	SkipTLSVerify bool             `json:"skipTlsVerify,omitempty"`
-	FetchModels   *bool            `json:"fetchModels,omitempty"`
-	TrialModel    string           `json:"trialModel,omitempty"`
-	Models        []GlobalModel    `json:"models,omitempty"`
-}
-
-func toWireGlobalProvider(p GlobalProvider) wireGlobalProvider {
-	return wireGlobalProvider{
-		ID:            p.ID,
-		Name:          p.Name,
-		BaseURL:       p.BaseURL,
-		Protocol:      p.Protocol,
-		Enabled:       p.Enabled,
-		Endpoints:     p.Endpoints,
-		Accounts:      p.Accounts,
-		ActiveAccount: p.ActiveAccount,
-		Icon:          p.Icon,
-		SkipTLSVerify: p.SkipTLSVerify,
-		FetchModels:   p.FetchModels,
-		TrialModel:    p.TrialModel,
-		Models:        p.Models,
-	}
-}
-
 type globalProvidersEnvelope struct {
 	Providers []GlobalProvider `json:"providers"`
 }
@@ -190,7 +154,8 @@ func (c *Client) ListGlobalProviders(ctx context.Context) ([]GlobalProvider, err
 // SaveGlobalProvider adds or updates one provider in Lithe's global list (aiProviders.save).
 // Pass previousID when renaming an existing provider. Requires a user-origin context.
 func (c *Client) SaveGlobalProvider(ctx context.Context, provider GlobalProvider, previousID string) ([]GlobalProvider, error) {
-	params := map[string]any{"provider": toWireGlobalProvider(provider)}
+	provider.IconPath = ""
+	params := map[string]any{"provider": provider}
 	if previousID != "" {
 		params["previousId"] = previousID
 	}
@@ -207,17 +172,6 @@ func (c *Client) RemoveGlobalProvider(ctx context.Context, id string) ([]GlobalP
 	return out.Providers, err
 }
 
-// ReorderGlobalProviders puts the global provider list in the exact order of ids (aiProviders.reorder).
-// Requires a user-origin context.
-func (c *Client) ReorderGlobalProviders(ctx context.Context, ids []string) ([]GlobalProvider, error) {
-	if ids == nil {
-		ids = []string{}
-	}
-	var out globalProvidersEnvelope
-	err := c.core.Execute(ctx, "aiProviders.reorder", map[string]any{"ids": ids}, &out)
-	return out.Providers, err
-}
-
 // SetGlobalProviderIcon saves an image file (PNG, JPEG, ICO, WebP or GIF, up to 256 KiB) as the
 // provider's icon, or clears it when data is empty (aiProviders.setIcon). Requires a user-origin context.
 func (c *Client) SetGlobalProviderIcon(ctx context.Context, id string, data []byte) ([]GlobalProvider, error) {
@@ -230,23 +184,10 @@ func (c *Client) SetGlobalProviderIcon(ctx context.Context, id string, data []by
 	return out.Providers, err
 }
 
-// GlobalModelApplied is agentProviders.useGlobalModel's answer: whether the agent's configuration
-// changed, the matched wire/CLI protocol and endpoint URL, and any effort or speed Core replaced
-// with the new model's default.
-type GlobalModelApplied struct {
-	Changed    bool               `json:"changed"`
-	ProviderID string             `json:"providerId"`
-	ModelID    string             `json:"modelId"`
-	Wire       string             `json:"wire"`
-	Protocol   string             `json:"protocol,omitempty"`
-	BaseURL    string             `json:"baseUrl"`
-	Replaced   *ProvidersReplaced `json:"replaced,omitempty"`
-}
-
 // UseGlobalModel applies a model from Lithe's global custom provider list to an agent through Core
 // (agentProviders.useGlobalModel). Key is passed through only to the plugin's edit step and never
 // stored in Core files or logs. Requires a user-origin context.
-func (c *Client) UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (GlobalModelApplied, error) {
+func (c *Client) UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (ProvidersApplied, error) {
 	params := map[string]any{
 		"agent":      agent,
 		"providerId": providerID,
@@ -255,7 +196,7 @@ func (c *Client) UseGlobalModel(ctx context.Context, agent, providerID, modelID,
 	if key != "" {
 		params["key"] = key
 	}
-	var out GlobalModelApplied
+	var out ProvidersApplied
 	err := c.core.Execute(ctx, "agentProviders.useGlobalModel", params, &out)
 	return out, err
 }

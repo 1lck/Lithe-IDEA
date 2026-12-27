@@ -189,12 +189,11 @@ func (w *window) planProblemText(problem string) string {
 }
 
 // planDetail is what a plan keeps, under the chips: its name with the buttons that apply, rename,
-// overwrite, delete and close it, what Core set aside as looking like a key, and for each agent
-// the values and switches the plan keeps, then the library's instruction sets.
+// overwrite, delete and close it, and for each agent the values and switches the plan keeps, then the
+// library's instruction sets.
 func (w *window) planDetail(plan agents.Plan) {
 	m := w.model
 	ps := &m.plans
-	pal := &w.pal
 	ui.Column().FillWidth().PadSides(12, 14, 14, 14).Gap(12).Children(func() {
 		if ps.renaming == plan.ID {
 			ui.Part("rename")
@@ -202,14 +201,6 @@ func (w *window) planDetail(plan agents.Plan) {
 		} else {
 			ui.Part("head")
 			w.planHead(plan)
-		}
-		if len(plan.Withheld) > 0 {
-			ui.Part("withheld")
-			ui.Row().FillWidth().PadSides(7, 10, 7, 10).Gap(8).Radius(8).Background(pal.amberSoft).Items(ui.Start).Children(func() {
-				ui.Icon(icons.CircleAlert).Size(13, 13).Color(pal.amber).Shrink(0)
-				ui.Wrap(i18n.SharedFormat(w.lang, "desktop.aiWindow.plans.withheld", map[string]string{"count": strconv.Itoa(len(plan.Withheld))})).
-					FontSize(12).Color(pal.fg).LineHeight(17).Grow(1).Shrink(1).MinWidth(0)
-			})
 		}
 		keys := w.planAgentKeys(plan)
 		if len(keys) == 0 {

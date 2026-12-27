@@ -5,10 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/ai"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,7 +19,7 @@ func (m *module) ensureGenerationLibrary(ctx context.Context) error {
 	if m.libraryReady {
 		return nil
 	}
-	err := m.kernel.ConfigureLibrary(ctx, agents.LibraryConfig{Directory: filepath.Join(m.state, "agent-library"), UserHome: m.home, Environment: pathEnvironment(m.plugins.Load().catalog)})
+	err := m.configureLibrary(ctx, m.plugins.Load().catalog)
 	m.libraryReady = err == nil
 	return err
 }

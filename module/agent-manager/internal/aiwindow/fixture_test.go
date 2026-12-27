@@ -431,7 +431,7 @@ func testProviders() agents.ProvidersView {
 	return agents.ProvidersView{Agents: []agents.ProvidersAgent{
 		{
 			Agent: alphaKey, PluginID: testPlugin, AgentID: "alpha", DisplayName: "Alpha Agent", MayConfigure: true,
-			Operations: []string{agents.ProviderOpAdd, agents.ProviderOpUpdate, agents.ProviderOpRemove, agents.ProviderOpSetEnabled,
+			Operations: []string{agents.ProviderOpAdd, agents.ProviderOpUpdate,
 				agents.ProviderOpSetModel, agents.ProviderOpSetCurrent, agents.ProviderOpSetProfile},
 			ListKeptBy: agents.ListKeptByCLI,
 			Files:      []agents.ProviderFile{{ID: "config", Path: alphaFile, Exists: true}},
@@ -453,11 +453,10 @@ func testProviders() agents.ProvidersView {
 			},
 			Profile: &agents.CurrentProfile{Name: "fast", Source: user},
 			Account: &agents.ProviderAccount{Label: "Team plan"},
-			Targets: &agents.ProviderTargets{Providers: "config", Model: "config", Provider: "config", Profile: "config"},
 		},
 		{
 			Agent: betaKey, PluginID: testPlugin, AgentID: "beta", DisplayName: "Beta Agent", MayConfigure: true,
-			Operations: []string{agents.ProviderOpAdd, agents.ProviderOpUpdate, agents.ProviderOpRemove, agents.ProviderOpSetModel, agents.ProviderOpSetCurrent},
+			Operations: []string{agents.ProviderOpAdd, agents.ProviderOpUpdate, agents.ProviderOpSetModel, agents.ProviderOpSetCurrent},
 			ListKeptBy: agents.ListKeptByLithe,
 			Files:      []agents.ProviderFile{{ID: "settings", Path: testHome + "/.beta/settings.json", Exists: true}},
 			Model:      &agents.CurrentModel{ID: "test-model-small", Source: &agents.ValueSource{Layer: agents.LayerEnvironment, Variable: "BETA_MODEL"}},
@@ -469,8 +468,6 @@ func testProviders() agents.ProvidersView {
 				{ID: "backup-gateway", Name: "Backup Gateway", BaseURL: "https://backup.example.test/v1", Saved: true,
 					Origin: agents.OriginLithe, Model: "test-model-mini"},
 			},
-			EnvironmentNames: []string{"BETA_MODEL"},
-			Targets:          &agents.ProviderTargets{Providers: "settings", Model: "settings", Provider: "settings"},
 		},
 	}}
 }

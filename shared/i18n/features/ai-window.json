@@ -344,20 +344,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.error.providers.activeProvider",
-      "description": "Error: the saved provider removed is the one in effect",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.providers.backupFailed",
-      "description": "Error: Core could not back up the configuration before changing it",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.error.providers.builtInProvider",
       "description": "Error: a built-in provider cannot be changed",
       "platforms": [
@@ -400,13 +386,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.error.providers.invalidEndpoint",
-      "description": "Error: the base URL is not valid",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.error.providers.invalidKey",
       "description": "Error: Core refused the key typed",
       "platforms": [
@@ -423,13 +402,6 @@
     {
       "id": "desktop.aiWindow.error.providers.noBackup",
       "description": "Error: there is no backup to restore",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.providers.noEnabledState",
-      "description": "Error: the agent CLI has no switch for providers",
       "platforms": [
         "desktop"
       ]
@@ -591,13 +563,6 @@
     {
       "id": "desktop.aiWindow.error.unsupportedMatcher",
       "description": "Refusal agentLibrary.unsupportedMatcher: the hook narrows a portable event by a matcher the agent's plugin does not declare",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.userActionRequired",
-      "description": "Error: the user must act in the agent CLI first",
       "platforms": [
         "desktop"
       ]
@@ -5449,16 +5414,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.plans.withheld",
-      "description": "Agents page: warning in a plan with values Core set aside because they look like keys",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
       "id": "desktop.aiWindow.plans.nothingKept",
       "description": "Agents page: text when a plan keeps no agent’s settings",
       "platforms": [
@@ -5864,13 +5819,6 @@
     {
       "id": "desktop.aiWindow.error.readFailed",
       "description": "Refusal: Core could not read the agent’s configuration",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.applyFailed",
-      "description": "Refusal: a change of an agent’s configuration failed",
       "platforms": [
         "desktop"
       ]
@@ -6797,20 +6745,6 @@
     {
       "id": "desktop.aiWindow.error.servers.checkBusy",
       "description": "Error: the server is being checked, or four checks run",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.servers.invalidServerEnvironment",
-      "description": "Error: Core refused the variables Lithe added to a server check",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.servers.processesUnsupported",
-      "description": "Error: Lithe cannot list processes on this system",
       "platforms": [
         "desktop"
       ]
@@ -7945,55 +7879,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.error.providers.invalidHeaders",
-      "description": "Error: Core refused the request headers of a provider",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.providers.unknownHeader",
-      "description": "Error: a request header without a value names a header the provider does not have",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.providers.unsupportedProbe",
-      "description": "Error: the agent's plugin does not declare this probe",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.providers.invalidProbe",
-      "description": "Error: Core refused a field of the provider to probe",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.providers.noEndpoint",
-      "description": "Error: the provider to probe has no endpoint",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.providers.probeFailed",
-      "description": "Error: the call of the plugin that probes a provider failed",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.error.providers.invalidProbeAnswer",
-      "description": "Error: the plugin answered a probe with something Core refuses",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.library.chip.variableConflict",
       "description": "Variable row: the agent holds the variable with another value, which a click replaces",
       "platforms": [
@@ -8547,19 +8432,15 @@
       "desktop.aiWindow.error.notOwnSkill": "This skill is a link, not the agent's own folder.",
       "desktop.aiWindow.error.notSkill": "The folder has no readable SKILL.md.",
       "desktop.aiWindow.error.otherInstructions": "The block in this file was edited outside Lithe, so Lithe left it as it is. Use Overwrite to replace it.",
-      "desktop.aiWindow.error.providers.activeProvider": "This provider is in effect. Switch to another provider before you remove it.",
-      "desktop.aiWindow.error.providers.backupFailed": "The original configuration could not be backed up, so nothing was changed.",
       "desktop.aiWindow.error.providers.builtInProvider": "A built-in provider cannot be changed.",
       "desktop.aiWindow.error.providers.changedSinceApply": "The configuration was changed after Lithe changed it. Restore again to replace those changes.",
       "desktop.aiWindow.error.providers.editFailed": "The agent plugin could not change the file.",
       "desktop.aiWindow.error.providers.endpointExists": "A saved provider already has this base URL.",
       "desktop.aiWindow.error.providers.invalidChange": "The change is not valid.",
       "desktop.aiWindow.error.providers.invalidEdit": "The agent plugin returned a change that is not valid.",
-      "desktop.aiWindow.error.providers.invalidEndpoint": "The base URL is not valid.",
       "desktop.aiWindow.error.providers.invalidKey": "The key is not valid: it must not be empty, be at most 1024 bytes and have no control characters or line breaks.",
       "desktop.aiWindow.error.providers.invalidSnapshot": "The agent plugin reported a configuration that is not valid.",
       "desktop.aiWindow.error.providers.noBackup": "There is no backup of the original configuration to restore.",
-      "desktop.aiWindow.error.providers.noEnabledState": "This agent cannot turn providers on or off.",
       "desktop.aiWindow.error.providers.notDeclared": "The agent plugin does not declare providers.",
       "desktop.aiWindow.error.providers.overridden": "This value is overridden by configuration of a higher priority, so the change would not take effect.",
       "desktop.aiWindow.error.providers.providerExists": "A provider with this ID already exists.",
@@ -8582,7 +8463,6 @@
       "desktop.aiWindow.error.unreadable": "Lithe couldn't read the file.",
       "desktop.aiWindow.error.unsupportedEvent": "This agent doesn't run hooks for this event.",
       "desktop.aiWindow.error.unsupportedMatcher": "The agent can't narrow this event by the hook's matcher.",
-      "desktop.aiWindow.error.userActionRequired": "The agent needs you to act in its CLI first.",
       "desktop.aiWindow.error.writeFailed": "The agent file could not be written.",
       "desktop.aiWindow.groupInsights": "Insights",
       "desktop.aiWindow.groupModels": "Models",
@@ -9208,7 +9088,6 @@
       "desktop.aiWindow.plans.delete": "Delete",
       "desktop.aiWindow.plans.deleteArmed": "Delete?",
       "desktop.aiWindow.plans.close": "Close",
-      "desktop.aiWindow.plans.withheld": "Values set aside because they look like keys: {count}. Lithe no longer uses them; update the plan to the current settings to clear this.",
       "desktop.aiWindow.plans.nothingKept": "This plan keeps no agent’s settings.",
       "desktop.aiWindow.plans.field.effort": "Reasoning effort",
       "desktop.aiWindow.plans.field.speed": "Speed",
@@ -9260,7 +9139,6 @@
       "desktop.aiWindow.error.plans.ownItem": "The agent has its own item of this name",
       "desktop.aiWindow.error.plans.secretLike": "It looks like a key",
       "desktop.aiWindow.error.readFailed": "Lithe could not read the agent’s configuration.",
-      "desktop.aiWindow.error.applyFailed": "The change failed.",
       "desktop.aiWindow.library.skills.new": "New Skill",
       "desktop.aiWindow.library.skills.newTitle": "New Skill",
       "desktop.aiWindow.library.skills.name": "Name",
@@ -9380,8 +9258,6 @@
       "desktop.aiWindow.library.processes.endedOne": "Ended 1 process",
       "desktop.aiWindow.library.processes.ended": "Ended {count} processes",
       "desktop.aiWindow.error.servers.checkBusy": "This server is already being checked, or four checks are running. Try again when they end.",
-      "desktop.aiWindow.error.servers.invalidServerEnvironment": "Lithe passed the server variables that Core can’t use.",
-      "desktop.aiWindow.error.servers.processesUnsupported": "Lithe can’t list processes on this system.",
       "desktop.aiWindow.error.servers.processTableUnreadable": "Lithe couldn’t read the system’s list of processes.",
       "desktop.aiWindow.error.servers.processGone": "The process had already ended.",
       "desktop.aiWindow.error.servers.notServerProcess": "The process no longer runs a server of the library, so Lithe left it running.",
@@ -9531,13 +9407,6 @@
       "desktop.aiWindow.providers.problem.headerValueRequired": "A new header needs a value.",
       "desktop.aiWindow.providers.problem.headerValue": "A header value is at most 8192 bytes on a single line.",
       "desktop.aiWindow.providers.problem.headers": "A provider has at most 64 request headers.",
-      "desktop.aiWindow.error.providers.invalidHeaders": "The request headers break a rule, so nothing was saved.",
-      "desktop.aiWindow.error.providers.unknownHeader": "A header has no value, and the provider has no such header to keep.",
-      "desktop.aiWindow.error.providers.unsupportedProbe": "This agent's plugin does not support this check.",
-      "desktop.aiWindow.error.providers.invalidProbe": "A field of the provider breaks a rule, so no request was sent.",
-      "desktop.aiWindow.error.providers.noEndpoint": "This provider has no endpoint to reach.",
-      "desktop.aiWindow.error.providers.probeFailed": "The plugin could not make the check.",
-      "desktop.aiWindow.error.providers.invalidProbeAnswer": "The plugin's answer to the check breaks a rule.",
       "desktop.aiWindow.library.chip.variableConflict": "{agent} has this variable with another value. Click to replace it.",
       "desktop.aiWindow.library.chip.variableNoTarget": "{agent} has no file for environment variables.",
       "desktop.aiWindow.library.chip.variableUnsupported": "{agent} can't take this variable.",
@@ -9655,19 +9524,15 @@
       "desktop.aiWindow.error.notOwnSkill": "这个 Skill 是链接，不是 Agent 自己的文件夹。",
       "desktop.aiWindow.error.notSkill": "文件夹里没有可读取的 SKILL.md。",
       "desktop.aiWindow.error.otherInstructions": "这个文件里 Lithe 的块被人改过，Lithe 没有改动它。需要时用“覆盖”替换。",
-      "desktop.aiWindow.error.providers.activeProvider": "这个供应商正在生效，请先切换到别的供应商再删除。",
-      "desktop.aiWindow.error.providers.backupFailed": "无法备份原配置，所以没有做任何修改。",
       "desktop.aiWindow.error.providers.builtInProvider": "内置供应商不能修改。",
       "desktop.aiWindow.error.providers.changedSinceApply": "配置在 Lithe 修改之后又被改过。再次恢复会替换这些修改。",
       "desktop.aiWindow.error.providers.editFailed": "Agent 插件无法修改文件。",
       "desktop.aiWindow.error.providers.endpointExists": "已保存的供应商里已有同一个接口地址。",
       "desktop.aiWindow.error.providers.invalidChange": "这项修改无效。",
       "desktop.aiWindow.error.providers.invalidEdit": "Agent 插件返回的修改无效。",
-      "desktop.aiWindow.error.providers.invalidEndpoint": "基础 URL 无效。",
       "desktop.aiWindow.error.providers.invalidKey": "密钥无效：不能为空，最多 1024 字节，不能包含控制字符或换行。",
       "desktop.aiWindow.error.providers.invalidSnapshot": "Agent 插件读出的配置无效。",
       "desktop.aiWindow.error.providers.noBackup": "没有可以恢复的原配置备份。",
-      "desktop.aiWindow.error.providers.noEnabledState": "这个 Agent 不能开关供应商。",
       "desktop.aiWindow.error.providers.notDeclared": "Agent 插件没有声明供应商。",
       "desktop.aiWindow.error.providers.overridden": "这个值被更高优先级的配置覆盖，修改不会生效。",
       "desktop.aiWindow.error.providers.providerExists": "已有同一 ID 的供应商。",
@@ -9690,7 +9555,6 @@
       "desktop.aiWindow.error.unreadable": "无法读取文件。",
       "desktop.aiWindow.error.unsupportedEvent": "这个 Agent 不支持这个事件的 Hook。",
       "desktop.aiWindow.error.unsupportedMatcher": "这个 Agent 不能按 Hook 选的范围限定这个事件。",
-      "desktop.aiWindow.error.userActionRequired": "需要先在 Agent 的 CLI 里完成操作。",
       "desktop.aiWindow.error.writeFailed": "无法写入 Agent 的文件。",
       "desktop.aiWindow.groupInsights": "观测",
       "desktop.aiWindow.groupModels": "模型",
@@ -10316,7 +10180,6 @@
       "desktop.aiWindow.plans.delete": "删除",
       "desktop.aiWindow.plans.deleteArmed": "确定删除？",
       "desktop.aiWindow.plans.close": "收起",
-      "desktop.aiWindow.plans.withheld": "这个方案里有 {count} 项看起来像密钥，Lithe 已不再使用。用当前设置覆盖一次可以清掉这条提示。",
       "desktop.aiWindow.plans.nothingKept": "这个方案没有保存任何 Agent 的设置。",
       "desktop.aiWindow.plans.field.effort": "推理强度",
       "desktop.aiWindow.plans.field.speed": "速度",
@@ -10368,7 +10231,6 @@
       "desktop.aiWindow.error.plans.ownItem": "Agent 自己有同名的项",
       "desktop.aiWindow.error.plans.secretLike": "看起来像密钥",
       "desktop.aiWindow.error.readFailed": "无法读取 Agent 的配置。",
-      "desktop.aiWindow.error.applyFailed": "修改失败。",
       "desktop.aiWindow.library.skills.new": "新建 Skill",
       "desktop.aiWindow.library.skills.newTitle": "新建 Skill",
       "desktop.aiWindow.library.skills.name": "名称",
@@ -10488,8 +10350,6 @@
       "desktop.aiWindow.library.processes.endedOne": "已结束 1 个进程",
       "desktop.aiWindow.library.processes.ended": "已结束 {count} 个进程",
       "desktop.aiWindow.error.servers.checkBusy": "这个服务器正在检查，或已有 4 个检查在运行。请等它们结束后再试。",
-      "desktop.aiWindow.error.servers.invalidServerEnvironment": "Lithe 传给服务器的环境变量无法使用。",
-      "desktop.aiWindow.error.servers.processesUnsupported": "Lithe 无法在这个系统上列出进程。",
       "desktop.aiWindow.error.servers.processTableUnreadable": "Lithe 无法读取系统的进程列表。",
       "desktop.aiWindow.error.servers.processGone": "这个进程已经结束了。",
       "desktop.aiWindow.error.servers.notServerProcess": "这个进程已不再运行资源库的服务器，Lithe 没有结束它。",
@@ -10639,13 +10499,6 @@
       "desktop.aiWindow.providers.problem.headerValueRequired": "新加的请求头需要填写值。",
       "desktop.aiWindow.providers.problem.headerValue": "请求头的值最多 8192 字节，只能有一行。",
       "desktop.aiWindow.providers.problem.headers": "一个供应商最多 64 个请求头。",
-      "desktop.aiWindow.error.providers.invalidHeaders": "请求头不符合规则，没有保存。",
-      "desktop.aiWindow.error.providers.unknownHeader": "有请求头没有填值，而供应商里也没有这个请求头。",
-      "desktop.aiWindow.error.providers.unsupportedProbe": "这个 Agent 的插件不支持这项检查。",
-      "desktop.aiWindow.error.providers.invalidProbe": "供应商的某一项不符合规则，没有发出请求。",
-      "desktop.aiWindow.error.providers.noEndpoint": "这个供应商没有地址，无法检查。",
-      "desktop.aiWindow.error.providers.probeFailed": "插件没能完成这次检查。",
-      "desktop.aiWindow.error.providers.invalidProbeAnswer": "插件返回的检查结果不符合规则。",
       "desktop.aiWindow.library.chip.variableConflict": "{agent} 中的这个变量是另一个值，点击替换。",
       "desktop.aiWindow.library.chip.variableNoTarget": "{agent} 没有存放环境变量的文件。",
       "desktop.aiWindow.library.chip.variableUnsupported": "{agent} 不能使用这个变量。",

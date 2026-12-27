@@ -18,6 +18,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/aiwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/library"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/records"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/versions"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
@@ -99,7 +100,7 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string) (*modu
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
 		run: strconv.FormatInt(time.Now().UnixNano(), 36),
 	}
-	recorded := records.New(client, m.adapters, m.failed)
+	recorded := records.New(library.New(client, m.adapters, m.failed), m.adapters, m.failed)
 	m.kernel = agents.NewClient(versions.New(recorded, m.adapters))
 	m.kernel.RateLimits = recorded.KeepRateLimits
 	m.settings.current.Store(settings)
@@ -202,12 +203,19 @@ func (m *module) configure(again bool) error {
 	m.plugins.Store(set)
 	m.configured = true
 
-	environment := pathEnvironment(configured.Agents)
-	m.failed("records_configure", m.configureRecords(ctx, environment))
-	m.failed("library_configure", m.kernel.ConfigureLibrary(ctx, agents.LibraryConfig{
-		Directory: filepath.Join(m.state, "agent-library"), UserHome: m.home, Environment: environment,
-	}))
+	m.failed("records_configure", m.configureRecords(ctx, pathEnvironment(configured.Agents)))
+	m.failed("library_configure", m.configureLibrary(ctx, configured.Agents))
+	// The conversations, still Core's, offer the skills, commands and servers of the library.
+	m.failed("library_configure", agents.NewClient(m.client).ConfigureLibrary(ctx, m.libraryConfig(configured.Agents)))
 	return nil
+}
+
+func (m *module) configureLibrary(ctx context.Context, catalog []agents.CatalogAgent) error {
+	return m.kernel.ConfigureLibrary(ctx, m.libraryConfig(catalog))
+}
+
+func (m *module) libraryConfig(catalog []agents.CatalogAgent) agents.LibraryConfig {
+	return agents.LibraryConfig{Directory: filepath.Join(m.state, "agent-library"), UserHome: m.home, Environment: pathEnvironment(catalog)}
 }
 
 // configureRecords opens the cache of the recorded sessions, with the prices of the models.

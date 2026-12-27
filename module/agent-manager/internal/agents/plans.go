@@ -18,18 +18,14 @@ type Plans struct {
 }
 
 // Plan is one plan. Agents maps an agent key (<pluginID>/<agentID>) to what the plan keeps of that
-// agent; InstructionSets maps a library instruction set's ID to its switch. Withheld lists what
-// Core set aside when it read the plan because it looked like a key: the plan no longer uses it,
-// and capturing the plan again drops the record.
+// agent; InstructionSets maps a library instruction set's ID to its switch.
 type Plan struct {
 	ID              string                   `json:"id"`
 	Name            string                   `json:"name"`
-	Icon            string                   `json:"icon,omitempty"`
 	CreatedAtMs     int64                    `json:"createdAtMs"`
 	CapturedAtMs    int64                    `json:"capturedAtMs"`
 	Agents          map[string]AgentPlan     `json:"agents"`
 	InstructionSets map[string]PlanSetSwitch `json:"instructionSets,omitempty"`
-	Withheld        []PlanItem               `json:"withheld,omitempty"`
 }
 
 // AgentPlan is what a plan keeps of one agent. A value left empty, or a nil map, is something
@@ -42,7 +38,7 @@ type AgentPlan struct {
 	Model        string          `json:"model,omitempty"`
 	Effort       string          `json:"effort,omitempty"`
 	Speed        string          `json:"speed,omitempty"`
-	HiddenModels *[]string       `json:"hiddenModels,omitempty"`
+	HiddenModels *[]string       `json:"hiddenModels,omitzero"`
 	MCPServers   map[string]bool `json:"mcpServers,omitempty"`
 	Hooks        map[string]bool `json:"hooks,omitempty"`
 	Skills       map[string]bool `json:"skills,omitempty"`
@@ -71,8 +67,8 @@ const (
 	PlanItemInstructionSet = "instructionSet"
 )
 
-// PlanItem is one item of a plan with why it is left out: what a capture did not keep, what a
-// preview skips, or what Core withheld from a plan it read. Agent is empty for an item of the
+// PlanItem is one item of a plan with why it is left out: what a capture did not keep or what a
+// preview skips. Agent is empty for an item of the
 // library, and for a capture's agent that was left out whole Item is empty; Key names the server,
 // hook, skill, model or set.
 type PlanItem struct {
@@ -211,8 +207,7 @@ func (c *Client) CapturePlan(ctx context.Context, revision, name, plan string) (
 	return out, err
 }
 
-// RenamePlan gives a plan a new name and keeps what it holds; the plan loses any icon, which the
-// window never sets. Core takes it only from a request of the user's action.
+// RenamePlan gives a plan a new name and keeps what it holds. Core takes it only from a request of the user's action.
 func (c *Client) RenamePlan(ctx context.Context, revision, plan, name string) (Plans, error) {
 	var out Plans
 	err := c.core.Execute(ctx, "agentPlans.update", map[string]any{"revision": revision, "plan": plan, "name": name}, &out)

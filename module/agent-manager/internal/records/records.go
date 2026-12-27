@@ -44,9 +44,9 @@ type Records struct {
 
 // place is where the records are and what the directories of the agents are resolved against.
 type place struct {
-	store       *sessions.Store
-	cache, home string
-	environment map[string]string
+	store *sessions.Store
+	cache string
+	adapter.Place
 }
 
 // New is the records over core, as the plugins read them.
@@ -134,7 +134,7 @@ func (r *Records) configure(ctx context.Context, config agents.RecordsConfig) (a
 	}
 	defer release()
 	before := r.place.Load()
-	next := place{cache: filepath.Clean(config.CacheDirectory), home: config.UserHome, environment: config.Environment}
+	next := place{cache: filepath.Clean(config.CacheDirectory), Place: adapter.Place{Home: config.UserHome, Environment: config.Environment}}
 	moved := before == nil || before.cache != next.cache
 	if moved {
 		if next.store, err = sessions.Open(ctx, next.cache); err != nil {
