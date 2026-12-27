@@ -980,7 +980,7 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	ui.Column().FillWidth().Gap(9).Children(func() {
 		w.installedField(i18n.Shared(language, "native.status"), func() { w.statusPill(language, fact) })
 		if len(fact.Dependencies) > 0 {
-			w.installedField(i18n.Shared(language, "desktop.plugins.dependency.label"), func() { w.dependencyLinks(language, fact) })
+			w.installedField(i18n.Shared(language, "desktop.plugins.dependency.label"), func() { w.dependencyLinks(language, fact.Dependencies) })
 		}
 		w.installedField(i18n.Shared(language, "native.provides"), func() {
 			w.installedTags(w.providedKinds(language, fact), none)
@@ -1031,11 +1031,11 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	w.marketOverview(entry)
 }
 
-// dependencyLinks names the plugins fact depends on. The name leads to that plugin: to its details
+// dependencyLinks names the plugins one depends on. The name leads to that plugin: to its details
 // when it is installed, else to its listing, which installs it.
-func (w *window) dependencyLinks(language i18n.Language, fact PluginFacts) {
+func (w *window) dependencyLinks(language i18n.Language, dependencies []core.PluginDependency) {
 	facts := w.installedFacts()
-	for index, dependency := range fact.Dependencies {
+	for index, dependency := range dependencies {
 		ui.KeyInt(index)
 		ui.Row().Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).Children(func() {
 			at := slices.IndexFunc(facts, func(other PluginFacts) bool { return other.ID == dependency.ID })
@@ -1048,7 +1048,8 @@ func (w *window) dependencyLinks(language i18n.Language, fact PluginFacts) {
 			}
 			named := w.installedLink(dependency.Name).Clicked()
 			if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Small().Outline().Clicked() || named {
-				w.showDependencyListing(dependency.ID)
+				// The page showing the link still draws what it started with.
+				ui.After(func() { w.showDependencyListing(dependency.ID) })
 			}
 		})
 	}

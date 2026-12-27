@@ -48,7 +48,7 @@ var (
 type Evaluator interface {
 	ResolveMarketplaceSource(context.Context, string) (core.MarketplaceSource, error)
 	PinMarketplaceSource(ctx context.Context, url, commit string) (core.MarketplaceSource, error)
-	ValidateMarketplaceIndex(ctx context.Context, index, unreviewed json.RawMessage, kind core.MarketplaceSourceKind, platform string, capabilities map[string][]int) (core.MarketplaceIndex, error)
+	ValidateMarketplaceIndex(ctx context.Context, files core.MarketplaceFiles, kind core.MarketplaceSourceKind, platform string, capabilities map[string][]int) (core.MarketplaceIndex, error)
 }
 
 // CommitLookup returns the newest commit of ref in repository as a full SHA.
@@ -149,7 +149,7 @@ func (s *Service) Fetch(ctx context.Context, input string, kind core.Marketplace
 	if err != nil {
 		return Snapshot{}, err
 	}
-	index, err := s.core.ValidateMarketplaceIndex(ctx, files.index, files.unreviewed, kind, platform, capabilities)
+	index, err := s.core.ValidateMarketplaceIndex(ctx, files.MarketplaceFiles, kind, platform, capabilities)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -171,30 +171,33 @@ func (s *Service) Fetch(ctx context.Context, input string, kind core.Marketplace
 
 // indexFiles is a source's index with the companions read or found beside it.
 type indexFiles struct {
-	index json.RawMessage
-	// unreviewed is nil when the source has no such list or it could not be read.
-	unreviewed json.RawMessage
+	core.MarketplaceFiles
 	// deltasURL is beside the revision the index was read from.
 	deltasURL string
 }
 
 func (s *Service) fetchIndexFiles(ctx context.Context, input string, source core.MarketplaceSource) (indexFiles, error) {
 	fetchGitHub := func(callCtx context.Context) (indexFiles, error) {
-		// An index that cannot be read ends the read of its companion too.
+		// An index that cannot be read ends the reads of its companions too.
 		callCtx, cancel := context.WithCancel(callCtx)
 		defer cancel()
 		pinned := s.pin(callCtx, input, source)
-		// Only the community store collects unreviewed plugins; asking every source a user adds
-		// would cost each a request that finds nothing.
-		unreviewed := func() json.RawMessage { return nil }
+		// Only the community store publishes these companions; asking every source a user adds
+		// would cost each the requests that find nothing.
+		unreviewed, dependencies := noCompanion, noCompanion
 		if input == CommunityRepositoryURL {
-			unreviewed = s.startUnreviewed(callCtx, source.UnreviewedURL, pinnedUnreviewed(pinned))
+			at := core.MarketplacePinned{}
+			if pinned != nil {
+				at = *pinned
+			}
+			unreviewed = s.startCompanion(callCtx, source.UnreviewedURL, at.UnreviewedURL)
+			dependencies = s.startCompanion(callCtx, source.DependenciesURL, at.DependenciesURL)
 		}
 		data, atCommit, err := s.fetchPinnedVersion(callCtx, source.IndexURL, pinnedIndex(pinned))
 		if err != nil {
 			return indexFiles{}, err
 		}
-		files := indexFiles{index: data, unreviewed: unreviewed(), deltasURL: source.DeltasURL}
+		files := indexFiles{core.MarketplaceFiles{Index: data, Unreviewed: unreviewed(), Dependencies: dependencies()}, source.DeltasURL}
 		if atCommit {
 			files.deltasURL = pinned.DeltasURL
 		}
@@ -209,12 +212,13 @@ func (s *Service) fetchIndexFiles(ctx context.Context, input string, source core
 	fetchCNB := func(callCtx context.Context) (indexFiles, error) {
 		callCtx, cancel := context.WithCancel(callCtx)
 		defer cancel()
-		unreviewed := s.startUnreviewed(callCtx, CNBCommunityUnreviewedURL, "")
+		unreviewed := s.startCompanion(callCtx, CNBCommunityUnreviewedURL, "")
+		dependencies := s.startCompanion(callCtx, CNBCommunityDependenciesURL, "")
 		data, _, err := s.fetchJSON(callCtx, CNBCommunityIndexURL)
 		if err != nil {
 			return indexFiles{}, err
 		}
-		return indexFiles{index: data, unreviewed: unreviewed(), deltasURL: CNBCommunityDeltasURL}, nil
+		return indexFiles{core.MarketplaceFiles{Index: data, Unreviewed: unreviewed(), Dependencies: dependencies()}, CNBCommunityDeltasURL}, nil
 	}
 
 	mode, _ := s.mirrorPolicy()
@@ -259,7 +263,7 @@ func (s *Service) fetchOfficialIndexFiles(
 	if !s.mirror.Enabled {
 		return fetchGitHub(ctx)
 	}
-	empty := indexFiles{index: emptyOfficialIndexJSON}
+	empty := indexFiles{MarketplaceFiles: core.MarketplaceFiles{Index: emptyOfficialIndexJSON}}
 	fetchCNB := func(callCtx context.Context) (indexFiles, error) {
 		data, _, err := s.fetchJSON(callCtx, CNBOfficialIndexURL)
 		if errors.Is(err, httpStatusError(http.StatusNotFound)) {
@@ -270,7 +274,7 @@ func (s *Service) fetchOfficialIndexFiles(
 		if err != nil {
 			return indexFiles{}, err
 		}
-		return indexFiles{index: data}, nil
+		return indexFiles{MarketplaceFiles: core.MarketplaceFiles{Index: data}}, nil
 	}
 	mode, _ := s.mirrorPolicy()
 	switch mode {
@@ -432,12 +436,14 @@ func raceOfficialMirrorFetch[T any](
 	return "", zero, false, errors.Join(first.err, second.err)
 }
 
-// startUnreviewed reads the unreviewed list beside the index being read, so it adds no round
-// trip, and returns a function that waits for it. The list is an extra: without it the reviewed
-// plugins still show, so a failure is reported and yields nil.
-func (s *Service) startUnreviewed(ctx context.Context, canonical, pinnedURL string) func() json.RawMessage {
+func noCompanion() json.RawMessage { return nil }
+
+// startCompanion reads a list beside the index being read, so it adds no round trip, and returns
+// a function that waits for it. The list is an extra: without it the reviewed plugins still show,
+// so a failure is reported and yields nil.
+func (s *Service) startCompanion(ctx context.Context, canonical, pinnedURL string) func() json.RawMessage {
 	if canonical == "" {
-		return func() json.RawMessage { return nil }
+		return noCompanion
 	}
 	done := make(chan json.RawMessage, 1)
 	go func() {
@@ -649,13 +655,6 @@ func pinnedIndex(pinned *core.MarketplacePinned) string {
 		return ""
 	}
 	return pinned.IndexURL
-}
-
-func pinnedUnreviewed(pinned *core.MarketplacePinned) string {
-	if pinned == nil {
-		return ""
-	}
-	return pinned.UnreviewedURL
 }
 
 func pinnedRecommendations(pinned *core.MarketplacePinned) string {

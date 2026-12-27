@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -82,7 +83,8 @@ func TestCommunityURLsAreWhatCoreResolves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if source.IndexURL != CommunityCanonicalIndexURL || source.UnreviewedURL != CommunityUnreviewedURL {
+	if source.IndexURL != CommunityCanonicalIndexURL || source.UnreviewedURL != CommunityUnreviewedURL ||
+		path.Base(source.DependenciesURL) != path.Base(CNBCommunityDependenciesURL) {
 		t.Fatalf("source = %+v", source)
 	}
 }
@@ -123,6 +125,33 @@ func TestCommunityFetchKeepsUnreviewedPluginsApart(t *testing.T) {
 			// The mirror holds neither the package nor the icon of an unreviewed plugin.
 			if urls := CandidateArchiveURLs(got, buildinfo.DownloadSourceCNB, buildinfo.DownloadSourceCNB); !slices.Equal(urls, []string{demoAsset}) {
 				t.Errorf("archive URLs = %v", urls)
+			}
+		})
+	}
+}
+
+func TestCommunityListingsNameTheirDependencies(t *testing.T) {
+	reviewed := storeFile{http.StatusOK, syntheticCommunityIndexJSON(reviewedID, demoAsset, "zip")}
+	list := storeFile{http.StatusOK, `{"schemaVersion":0,"plugins":[{"id":"` + reviewedID + `","version":"1.0.0","dependencies":[{"id":"io.example.charts","name":"Charts"}]}]}`}
+	github := strings.Replace(CommunityCanonicalIndexURL, "index.json", "dependencies.json", 1)
+	cnb := MirrorOptions{Enabled: true, Mode: buildinfo.DownloadSourceCNB}
+	charts := []core.PluginDependency{{ID: "io.example.charts", Name: "Charts"}}
+	for name, tc := range map[string]struct {
+		mirror   MirrorOptions
+		files    map[string]storeFile
+		want     []core.PluginDependency
+		reported int
+	}{
+		"GitHub":        {MirrorOptions{}, map[string]storeFile{CommunityCanonicalIndexURL: reviewed, github: list}, charts, 0},
+		"CNB":           {cnb, map[string]storeFile{CNBCommunityIndexURL: reviewed, CNBCommunityDependenciesURL: list}, charts, 0},
+		"not published": {MirrorOptions{}, map[string]storeFile{CommunityCanonicalIndexURL: reviewed}, nil, 0},
+		"unavailable":   {MirrorOptions{}, map[string]storeFile{CommunityCanonicalIndexURL: reviewed, github: {status: http.StatusServiceUnavailable}}, nil, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			snapshot, _, reported := fetchStore(t, CommunityRepositoryURL, tc.files, tc.mirror)
+			plugins := snapshot.Index.Plugins
+			if len(plugins) != 1 || !slices.Equal(plugins[0].Dependencies, tc.want) || len(reported) != tc.reported {
+				t.Fatalf("plugins = %+v, reported %v", plugins, reported)
 			}
 		})
 	}
