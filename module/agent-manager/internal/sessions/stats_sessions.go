@@ -83,7 +83,7 @@ func (s sessionTallies) figures(prices *PriceTable, costliest int) SessionFigure
 	var calls, tokens, uncached, costs, durations []float64
 	for key, sum := range s {
 		calls = append(calls, float64(sum.Calls))
-		tokens = append(tokens, float64(sum.Tokens.all()))
+		tokens = append(tokens, float64(sum.Tokens.Total()))
 		uncached = append(uncached, float64(sum.Tokens.Input+sum.Tokens.Output))
 		durations = append(durations, float64(sum.ended-sum.First))
 		if sum.Priced > 0 {
