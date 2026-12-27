@@ -14,6 +14,7 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 | [Verify Agent Notes](../.github/workflows/verify-agent-notes.yml) | 仅对命中路径过滤的 PR 单独运行。Desktop CI 的格式与脚本作业也校验笔记 |
 | [Verify Platform Feature Matrix](../.github/workflows/verify-platform-feature-matrix.yml) | 有路径过滤，PR 标签变动也会触发。检查源记录、生成历史版本视图。见[矩阵维护](development/platform-parity.md) |
 | [Desktop Release](../.github/workflows/desktop-release.yml) | `desktop-v*.*.*` 标签或手动指定版本。验证并按参数发布稳定版和签名更新源 |
+| [Desktop Release Performance](../.github/workflows/desktop-release-performance.yml) | 由 Desktop Release 启动，发版不等它。见[发版性能对比](#发版性能对比) |
 | [Desktop AutoBuild](../.github/workflows/desktop-autobuild.yml) | 每天 UTC 04:00（北京时间 12:00）或手动构建滚动预发布版 |
 | [Desktop Core cache](../.github/workflows/desktop-core-cache.yml) | `main` 上固定版本、环境或工作流等指定路径变更，或手动触发。补编 Intel Mac 和 Linux ARM64 需要的 Core |
 
@@ -57,7 +58,7 @@ CI 在 ubuntu-22.04 托管机上运行，机器标签为 `github-hosted-ubuntu-2
 
 ### 发版性能对比
 
-Desktop Release 的 `Compare release performance` 任务在 ubuntu-22.04 上比较上一个已发布版本和本次要发的组合：Viva 用本次运行解析到的提交，Core 用打包所用的修订。标签发布和 `publish=false` 的预检都会运行，`publish` 等它结束后再发布。任务只给警告，变差或没有测成都不会阻止发布。
+独立工作流 `desktop-release-performance.yml` 在 ubuntu-22.04 上比较上一个已发布版本和本次要发的组合：源码、Viva 和 Core 都用这次发版的提交。Desktop Release 在标签发布和 `publish=false` 的预检中用 `start-performance` 启动它，之后不等它，也不读取结果；变慢、失败或启动不了都不影响发布。报告通常在发布之后才出来。重跑同一版本的发版会取消旧的对比并重新测。
 
 1. 两端按套件交替，各测一轮全部场景，范围与上一节的双基线相同。上一版没有的基准只列出，不算失败。
 2. 只对变差的场景再测两轮：上一版、本版代码配上一版依赖、本版，第三轮把先后顺序倒过来，避免机器一时变慢被当成退化。三轮都超过门限、且两端六个样本基本不重叠才警告。
