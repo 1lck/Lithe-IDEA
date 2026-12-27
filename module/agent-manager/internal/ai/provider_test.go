@@ -1,103 +1,43 @@
 package ai
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestCredentialLocatorResolution(t *testing.T) {
-	texts := map[string]string{
-		"auth":   `{"OPENAI_API_KEY":"fixture-secret","nested":{"key":"nested-secret"}}`,
-		"config": "model = 'fixture'\n",
-	}
-	environment := map[string]string{"COMPANY_KEY": "environment-secret"}
-	value, err := resolveCredential(texts, environment, &ConfigurationCredential{Kind: "file", File: "auth", Path: []string{"OPENAI_API_KEY"}})
-	if err != nil || value != "fixture-secret" {
-		t.Fatalf("auth locator = %q, %v", value, err)
-	}
-	value, err = resolveCredential(texts, environment, &ConfigurationCredential{Kind: "file", File: "auth", Path: []string{"nested", "key"}})
-	if err != nil || value != "nested-secret" {
-		t.Fatalf("nested locator = %q, %v", value, err)
-	}
-	value, err = resolveCredential(texts, environment, &ConfigurationCredential{Kind: "environment", Name: "COMPANY_KEY"})
-	if err != nil || value != "environment-secret" {
-		t.Fatalf("environment locator = %q, %v", value, err)
-	}
-	if _, err := resolveCredential(texts, environment, &ConfigurationCredential{Kind: "file", File: "config", Path: []string{"experimental_bearer_token"}}); err == nil {
-		t.Fatal("a TOML file locator must be reported as unsupported")
-	}
-	if _, err := resolveCredential(texts, environment, &ConfigurationCredential{Kind: "file", File: "auth", Path: []string{"missing"}}); err == nil {
-		t.Fatal("a missing JSON path must fail")
-	}
-}
-
-func TestProviderDiscoveryUsesRealCoreParser(t *testing.T) {
+// Neither the home directory nor the environment comes from the developer's account.
+func TestDiscoverProviders(t *testing.T) {
 	const codexConfig = "model = 'fixture-model'\nmodel_provider = 'gateway'\n[model_providers.gateway]\nbase_url = 'https://example.test/v1'\nrequires_openai_auth = true\n"
-	const codexAuth = `{"OPENAI_API_KEY":"fixture-file-secret"}`
-	const claudeSettings = `{"model":"fixture-claude-model","env":{"ANTHROPIC_BASE_URL":"https://claude.example.test/v1","ANTHROPIC_API_KEY":"fixture-claude-file-secret"}}`
-	codex := Provider{
-		Source: "codex", Name: "Codex · gateway", Endpoint: "https://example.test/v1", Model: "fixture-model",
-		Protocol: "responses", Authentication: "bearer", APIKey: "fixture-file-secret",
-	}
-	claudeEnvironment := Provider{
-		Source: "claude", Name: "Claude", Endpoint: "https://claude.example.test/v1", Model: "fixture-claude-model",
-		Protocol: "anthropicMessages", Authentication: "apiKey", APIKey: "fixture-environment-secret",
-	}
-	claudeFile := claudeEnvironment
-	claudeFile.APIKey = "fixture-claude-file-secret"
-	environment := map[string]string{
-		"ANTHROPIC_BASE_URL": "https://claude.example.test/v1",
-		"ANTHROPIC_MODEL":    "fixture-claude-model",
-		"ANTHROPIC_API_KEY":  "fixture-environment-secret",
-	}
+	const codexAuth = `{"OPENAI_API_KEY":"codex-key"}`
+	const claudeSettings = `{"env":{"ANTHROPIC_API_KEY":"claude-key"}}`
 	for _, test := range []struct {
 		name        string
 		files       map[string]string
 		environment map[string]string
-		want        map[string]Provider
-		wantPick    string
-		codexPath   string
+		// keys are the keys of the providers found; pick is the one generation takes.
+		keys map[string]string
+		pick string
 	}{
 		{name: "no configuration"},
 		{
-			name:      "Codex files only",
-			files:     map[string]string{".codex/config.toml": codexConfig, ".codex/auth.json": codexAuth},
-			want:      map[string]Provider{"codex": codex},
-			wantPick:  "codex",
-			codexPath: ".codex/config.toml",
+			name:  "both sources",
+			files: map[string]string{".codex/config.toml": codexConfig, ".codex/auth.json": codexAuth, ".claude/settings.json": claudeSettings},
+			keys:  map[string]string{"codex": "codex-key", "claude": "claude-key"}, pick: "codex",
 		},
 		{
-			name:     "Claude files only",
-			files:    map[string]string{".claude/settings.json": claudeSettings},
-			want:     map[string]Provider{"claude": claudeFile},
-			wantPick: "claude",
+			name:        "environment without files",
+			environment: map[string]string{"ANTHROPIC_API_KEY": "environment-key"},
+			keys:        map[string]string{"claude": "environment-key"}, pick: "claude",
 		},
 		{
-			name:        "Claude environment without files",
-			environment: environment,
-			want:        map[string]Provider{"claude": claudeEnvironment},
-			wantPick:    "claude",
-		},
-		{
-			name:        "both sources",
-			files:       map[string]string{".codex/config.toml": codexConfig, ".codex/auth.json": codexAuth},
-			environment: environment,
-			want:        map[string]Provider{"codex": codex, "claude": claudeEnvironment},
-			wantPick:    "codex",
-		},
-		{
-			name: "environment selects configuration directories",
-			files: map[string]string{
-				"codex-home/config.toml":    codexConfig,
-				"codex-home/auth.json":      codexAuth,
-				"claude-home/settings.json": claudeSettings,
-			},
+			name:        "directories from the environment",
+			files:       map[string]string{"codex-home/config.toml": codexConfig, "codex-home/auth.json": codexAuth, "claude-home/settings.json": claudeSettings},
 			environment: map[string]string{"CODEX_HOME": "codex-home", "CLAUDE_CONFIG_DIR": "claude-home"},
-			want:        map[string]Provider{"codex": codex, "claude": claudeFile},
-			wantPick:    "codex",
-			codexPath:   "codex-home/config.toml",
+			keys:        map[string]string{"codex": "codex-key", "claude": "claude-key"}, pick: "codex",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -117,66 +57,55 @@ func TestProviderDiscoveryUsesRealCoreParser(t *testing.T) {
 					environment[key] = filepath.Join(home, relative)
 				}
 			}
-			// Both native path discovery and parsing use the real Core. Neither the home
-			// nor the environment comes from the developer's account, even when nil.
-			kernel := testClient()
-			providers := discoverProviders(testContext(t), kernel, home, environment)
-			if len(providers) != len(test.want) {
-				t.Fatalf("provider sources = %d, want %d", len(providers), len(test.want))
-			}
-			for _, source := range Sources() {
-				want, configured := test.want[source]
-				if !configured {
-					if len(providers[source]) != 0 {
-						t.Fatalf("unexpected provider for %s", source)
-					}
-					continue
-				}
-				if len(providers[source]) != 1 {
-					t.Fatalf("providers for %s = %d, want 1", source, len(providers[source]))
-				}
-				provider := providers[source][0]
-				keyMatches := provider.APIKey == want.APIKey
-				provider.APIKey, want.APIKey = "", ""
-				if provider != want || !keyMatches {
-					t.Fatalf("%s provider: metadataMatch=%v credentialMatch=%v", source, provider == want, keyMatches)
+			providers := discoverProviders(home, environment)
+			keys := map[string]string{}
+			for source, provider := range providers {
+				if keys[source] = provider.APIKey; !provider.Usable() {
+					t.Errorf("%s cannot be used: %+v", source, provider)
 				}
 			}
-			if provider, ok := Pick(providers, Sources()); ok != (test.wantPick != "") || provider.Source != test.wantPick {
-				t.Fatal("provider selection does not match the fixture")
+			if !maps.Equal(keys, test.keys) {
+				t.Fatalf("providers = %v, want %v", keys, test.keys)
 			}
-			if test.codexPath != "" {
-				if got := configurationPath(testContext(t), kernel, "codex", home, environment); got != filepath.Join(home, test.codexPath) {
-					t.Fatal("configuration path does not match the fixture")
-				}
+			if got, err := pick(providers, Sources()); got.Source != test.pick || (err == nil) != (test.pick != "") {
+				t.Fatalf("picked %q %v, want %q", got.Source, err, test.pick)
 			}
 		})
 	}
 }
 
-func TestPickNeedsACredential(t *testing.T) {
-	providers := map[string][]Provider{
-		"codex":  {{Endpoint: "https://a", MissingKey: true}},
-		"claude": {{Endpoint: "https://b", APIKey: "k", Issue: ""}},
+func TestDiscoverReportsAFileItCannotRead(t *testing.T) {
+	home := t.TempDir()
+	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	got, ok := Pick(providers, Sources())
-	if !ok || got.Endpoint != "https://b" {
-		t.Fatalf("picked %#v %v", got, ok)
+	if err := os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(strings.Repeat("#", configFileLimit+1)), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := Pick(map[string][]Provider{"codex": {{Endpoint: "https://a", APIKey: "k", Issue: issueCredential}}}, Sources()); ok {
-		t.Fatal("a provider with an issue was picked")
+	if got, found := discover("codex", home, nil); !found || got.Issue != issueConfigRead || got.Usable() {
+		t.Fatalf("got %+v %v", got, found)
 	}
-	if _, ok := Pick(providers, []string{"codex"}); ok {
-		t.Fatal("a source outside the choice was picked")
-	}
-	both := map[string][]Provider{
-		"codex":  {{Endpoint: "https://a", APIKey: "k"}},
-		"claude": {{Endpoint: "https://b", APIKey: "k"}},
-	}
-	if got, ok := Pick(both, []string{"claude"}); !ok || got.Endpoint != "https://b" {
-		t.Fatalf("claude only picked %#v %v", got, ok)
-	}
-	if _, ok := Pick(map[string][]Provider{"claude": {{Endpoint: "https://b"}}}, []string{"claude"}); ok {
-		t.Fatal("a provider without a key was picked")
+}
+
+func TestPickTakesTheFirstUsableProvider(t *testing.T) {
+	usable := Provider{Endpoint: "https://a", APIKey: "k"}
+	issue, noKey := usable, usable
+	issue.Issue = issueUnsupportedAuth
+	noKey.APIKey, noKey.MissingKey = "", true
+	for _, test := range []struct {
+		name      string
+		providers map[string]Provider
+		sources   []string
+		found     bool
+	}{
+		{"past one without a key", map[string]Provider{"codex": noKey, "claude": usable}, Sources(), true},
+		{"past one with an issue", map[string]Provider{"codex": issue, "claude": usable}, Sources(), true},
+		{"only the sources asked for", map[string]Provider{"claude": usable}, []string{"codex"}, false},
+		{"none", nil, Sources(), false},
+	} {
+		got, err := pick(test.providers, test.sources)
+		if test.found && (err != nil || got != usable) || !test.found && !errors.Is(err, ErrNoProvider) {
+			t.Errorf("%s = %+v %v", test.name, got, err)
+		}
 	}
 }

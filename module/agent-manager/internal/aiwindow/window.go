@@ -20,7 +20,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowcontrols"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
-	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/ai"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
@@ -35,8 +34,6 @@ type WindowOptions struct {
 	Source Source
 	// GlobalProviders reads and updates Lithe's global custom AI provider list (aiProviders.*).
 	GlobalProviders GlobalProviderSource
-	// ProbeKernel plans and decodes four-protocol provider probes and model family grouping.
-	ProbeKernel ai.ProbeKernel
 	// ProviderKeys stores global AI provider API keys in Lithe's owner-only file or system keychain.
 	ProviderKeys *credentials.ProviderKeyStore
 	// ChooseImageFile opens a native file picker for custom provider icons; nil defaults to app.OpenFiles.

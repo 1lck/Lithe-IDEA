@@ -1095,7 +1095,7 @@ func (d globalProviderDialog) probeSnapshot() globalProviderDialog {
 // detectGlobalProviderProtocols probes all four base protocols from the edit modal.
 func (m *Model) detectGlobalProviderProtocols() {
 	d := &m.globalProviders.edit
-	if !d.open || d.saving || d.detecting || m.opts.ProbeKernel == nil {
+	if !d.open || d.saving || d.detecting {
 		return
 	}
 	baseURL := strings.TrimSpace(d.currentURL())
@@ -1125,14 +1125,13 @@ func (m *Model) detectGlobalProviderProtocols() {
 	seq := d.probeSeq
 	d.detecting, d.detectErr, d.problem = true, "", ""
 	snap := d.probeSnapshot()
-	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.detect")
 
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(userAction(m.ctx, "globalProviders.detect"), 45*callTimeout/30)
 		defer cancel()
 		keys := m.resolveDialogKeys(ctx, snap)
-		rows, err := ai.DetectProtocols(ctx, kernel, baseURL, endpoints, trial, func(proto string) string {
+		rows, err := ai.DetectProtocols(ctx, baseURL, endpoints, trial, func(proto string) string {
 			// A protocol without an endpoint of its own is probed against the active tab's
 			// endpoint, which may belong to another operator: its key stays out of that probe.
 			if globalModelEndpoint(snap.baseURLs, snap.protocol, proto) == "" {
@@ -1184,7 +1183,7 @@ func (m *Model) adoptDetectedProtocols() {
 // fetchGlobalProviderModels lists models from the active protocol endpoint.
 func (m *Model) fetchGlobalProviderModels() {
 	d := &m.globalProviders.edit
-	if !d.open || d.saving || d.fetchingModels || m.opts.ProbeKernel == nil {
+	if !d.open || d.saving || d.fetchingModels {
 		return
 	}
 	baseURL := strings.TrimSpace(d.currentURL())
@@ -1196,14 +1195,13 @@ func (m *Model) fetchGlobalProviderModels() {
 	seq := d.probeSeq
 	d.fetchingModels, d.problem, d.fetched = true, "", nil
 	snap := d.probeSnapshot()
-	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.fetchModels")
 
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(userAction(m.ctx, "globalProviders.fetchModels"), callTimeout)
 		defer cancel()
 		keys := m.resolveDialogKeys(ctx, snap)
-		ans, err := ai.FetchProviderModels(ctx, kernel, snap.protocol, baseURL, keys[snap.protocol], snap.skipTLSVerify)
+		ans, err := ai.FetchProviderModels(ctx, snap.protocol, baseURL, keys[snap.protocol], snap.skipTLSVerify)
 		m.post(func() {
 			cur := &m.globalProviders.edit
 			if !cur.open || cur.probeSeq != seq {
@@ -1294,7 +1292,7 @@ func globalModelEndpoint(baseURLs map[string]string, activeProtocol, modelProtoc
 // testGlobalProviderModels tests each selected model (or the trial model) one by one.
 func (m *Model) testGlobalProviderModels(selectedOnly bool) {
 	d := &m.globalProviders.edit
-	if !d.open || d.saving || d.testingModels || m.opts.ProbeKernel == nil {
+	if !d.open || d.saving || d.testingModels {
 		return
 	}
 	baseURL := strings.TrimSpace(d.currentURL())
@@ -1333,7 +1331,6 @@ func (m *Model) testGlobalProviderModels(selectedOnly bool) {
 		d.modelResults = map[string]ai.ProbeOutcome{}
 	}
 	snap := d.probeSnapshot()
-	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.testModels")
 
 	m.spawn(func() {
@@ -1357,7 +1354,7 @@ func (m *Model) testGlobalProviderModels(selectedOnly bool) {
 				results[mod.ID] = ai.ProbeOutcome{Category: "noEndpoint"}
 				continue
 			}
-			outcome, err := ai.TestProviderModel(ctx, kernel, proto, ep, mod.ID, keys[proto], snap.skipTLSVerify)
+			outcome, err := ai.TestProviderModel(ctx, proto, ep, mod.ID, keys[proto], snap.skipTLSVerify)
 			if err != nil {
 				results[mod.ID] = ai.ProbeOutcome{Category: "connectFailed"}
 				continue
@@ -1391,7 +1388,7 @@ func (m *Model) testGlobalProviderModels(selectedOnly bool) {
 
 func (m *Model) refreshGlobalDialogFamilies() {
 	d := &m.globalProviders.edit
-	if m.opts.ProbeKernel == nil || len(d.models) == 0 {
+	if len(d.models) == 0 {
 		d.latestIDs = nil
 		return
 	}
@@ -1399,31 +1396,12 @@ func (m *Model) refreshGlobalDialogFamilies() {
 	for i, mod := range d.models {
 		ids[i] = mod.ID
 	}
-	kernel := m.opts.ProbeKernel
-	m.spawn(func() {
-		ctx, cancel := context.WithTimeout(m.ctx, callTimeout)
-		defer cancel()
-		families, err := kernel.ProviderModelFamilies(ctx, ids)
-		if err != nil {
-			return
-		}
-		latest := make(map[string]bool, len(families))
-		for _, fam := range families {
-			if len(fam.Models) > 0 {
-				latest[fam.Models[0]] = true
-			}
-		}
-		m.post(func() {
-			if m.globalProviders.edit.open {
-				m.globalProviders.edit.latestIDs = latest
-			}
-		})
-	})
+	d.latestIDs = ai.NewestModels(ids)
 }
 
 func (m *Model) fetchGlobalProviderIcon() {
 	d := &m.globalProviders.edit
-	if !d.open || d.saving || d.fetchingIcon || m.opts.ProbeKernel == nil {
+	if !d.open || d.saving || d.fetchingIcon {
 		return
 	}
 	baseURL := strings.TrimSpace(d.currentURL())
@@ -1433,12 +1411,11 @@ func (m *Model) fetchGlobalProviderIcon() {
 	}
 	d.fetchingIcon, d.iconErr = true, ""
 	skipTLS := d.skipTLSVerify
-	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.fetchIcon")
 	m.spawn(func() {
 		ctx, cancel := context.WithTimeout(userAction(m.ctx, "globalProviders.fetchIcon"), callTimeout)
 		defer cancel()
-		data, err := ai.FetchProviderIcon(ctx, kernel, baseURL, skipTLS)
+		data, err := ai.FetchProviderIcon(ctx, baseURL, skipTLS)
 		var bmp gfx.Icon
 		if err == nil {
 			bmp, _ = decodeProviderBitmap(data)

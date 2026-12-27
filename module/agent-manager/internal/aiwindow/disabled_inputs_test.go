@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -1565,31 +1564,9 @@ func (b *blockingGlobalProviders) UseGlobalModel(ctx context.Context, agent, pro
 	return b.fakeGlobalProviders.UseGlobalModel(ctx, agent, providerID, modelID, key)
 }
 
-type blockingProbeKernel struct {
-	ai.ProbeKernel
-	iconCalls atomic.Int32
-	iconGate  blockingGate
-	iconURLs  []string
-}
-
-func (b *blockingProbeKernel) ProviderIconCandidates(ctx context.Context, baseURL string, allowsInsecureHTTP bool) (ai.IconCandidatesPlan, error) {
-	b.iconCalls.Add(1)
-	if err := b.iconGate.Wait(ctx); err != nil {
-		return ai.IconCandidatesPlan{}, err
-	}
-	if len(b.iconURLs) > 0 {
-		return ai.IconCandidatesPlan{
-			URLs:                 slices.Clone(b.iconURLs),
-			MaximumResponseBytes: 65536,
-			TimeoutMilliseconds:  5000,
-		}, nil
-	}
-	return b.ProbeKernel.ProviderIconCandidates(ctx, baseURL, allowsInsecureHTTP)
-}
-
 func openBlockingGlobalProvidersDriver(t *testing.T, source *fakeSource, list []agents.GlobalProvider) (*window, *blockingGlobalProviders, *app.Driver) {
 	t.Helper()
-	return openBlockingGlobalProvidersDriverWith(t, source, PageProviders, list, nil, nil, nil)
+	return openBlockingGlobalProvidersDriverWith(t, source, PageProviders, list, nil, nil)
 }
 
 func openBlockingGlobalProvidersDriverWith(
@@ -1597,16 +1574,12 @@ func openBlockingGlobalProvidersDriverWith(
 	source *fakeSource,
 	page Page,
 	list []agents.GlobalProvider,
-	probeKernel ai.ProbeKernel,
 	clipboard func(string) error,
 	onWake func(),
 ) (*window, *blockingGlobalProviders, *app.Driver) {
 	t.Helper()
 	if source == nil {
 		source = newFakeSource()
-	}
-	if probeKernel == nil {
-		probeKernel = ai.NewClient(core.NewClient())
 	}
 	gp := &blockingGlobalProviders{
 		fakeGlobalProviders: &fakeGlobalProviders{providers: list, agents: source},
@@ -1619,7 +1592,6 @@ func openBlockingGlobalProvidersDriverWith(
 	w := &window{ctrl: NewController(WindowOptions{
 		Source:          source,
 		GlobalProviders: gp,
-		ProbeKernel:     probeKernel,
 		ProviderKeys:    keyStore,
 		Language:        func() i18n.Language { return i18n.English },
 		Dark:            func() bool { return false },
@@ -2095,7 +2067,11 @@ func TestGlobalProviderFetchIconLateResponseDoesNotMutateOrLockWhileSaving(t *te
 	pngBytes := pngBuf.Bytes()
 
 	var failHTTP atomic.Bool
+	var iconGate blockingGate
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if iconGate.Wait(r.Context()) != nil {
+			return
+		}
 		if failHTTP.Load() {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -2105,18 +2081,17 @@ func TestGlobalProviderFetchIconLateResponseDoesNotMutateOrLockWhileSaving(t *te
 	}))
 	t.Cleanup(srv.Close)
 
-	kernel := &blockingProbeKernel{
-		ProbeKernel: ai.NewClient(core.NewClient()),
-		iconURLs:    []string{srv.URL + "/icon.png"},
-	}
+	// Runs before the server closes, which waits for the requests it still holds.
+	t.Cleanup(iconGate.Release)
+	providers := sampleGlobalProviders()
+	providers[slices.IndexFunc(providers, func(p agents.GlobalProvider) bool { return p.ID == "lithe-relay" })].BaseURL = srv.URL + "/v1"
 	woke := make(chan struct{}, 32)
-	w, gp, driver := openBlockingGlobalProvidersDriverWith(t, nil, PageProviders, sampleGlobalProviders(), kernel, nil, func() {
+	w, gp, driver := openBlockingGlobalProvidersDriverWith(t, nil, PageProviders, providers, nil, func() {
 		select {
 		case woke <- struct{}{}:
 		default:
 		}
 	})
-	t.Cleanup(kernel.iconGate.Release)
 
 	m := w.model
 	m.openEditGlobalProvider("lithe-relay")
@@ -2145,9 +2120,9 @@ func TestGlobalProviderFetchIconLateResponseDoesNotMutateOrLockWhileSaving(t *te
 	}
 
 	// Case 1: Late successful icon fetch arrives while saving -> must reset fetchingIcon without mutating icon preview.
-	kernel.iconGate.Arm(nil)
+	iconGate.Arm(nil)
 	clickHit(t, driver, assertEnabledButton(t, driver, fetchLabel))
-	kernel.iconGate.Await(t, "ProviderIconCandidates#1")
+	iconGate.Await(t, "icon request #1")
 	w.inv.Invalidate()
 	paint(t, driver)
 	paint(t, driver)
@@ -2162,7 +2137,7 @@ func TestGlobalProviderFetchIconLateResponseDoesNotMutateOrLockWhileSaving(t *te
 	paint(t, driver)
 	paint(t, driver)
 
-	kernel.iconGate.Release()
+	iconGate.Release()
 	awaitFetchPost()
 	if d.fetchingIcon {
 		t.Fatal("fetchingIcon stayed true after late fetch finished during save")
@@ -2183,9 +2158,9 @@ func TestGlobalProviderFetchIconLateResponseDoesNotMutateOrLockWhileSaving(t *te
 
 	// Case 2: Late failed icon fetch arrives while saving -> must reset fetchingIcon without writing iconErr.
 	failHTTP.Store(true)
-	kernel.iconGate.Arm(nil)
+	iconGate.Arm(nil)
 	clickHit(t, driver, assertEnabledButton(t, driver, fetchLabel))
-	kernel.iconGate.Await(t, "ProviderIconCandidates#2")
+	iconGate.Await(t, "icon request #2")
 	w.inv.Invalidate()
 	paint(t, driver)
 	paint(t, driver)
@@ -2197,7 +2172,7 @@ func TestGlobalProviderFetchIconLateResponseDoesNotMutateOrLockWhileSaving(t *te
 	paint(t, driver)
 	paint(t, driver)
 
-	kernel.iconGate.Release()
+	iconGate.Release()
 	awaitFetchPost()
 	if d.fetchingIcon || d.iconErr != "" {
 		t.Fatalf("late failed icon fetch left fetchingIcon=%v iconErr=%q", d.fetchingIcon, d.iconErr)
@@ -2212,7 +2187,7 @@ func TestGlobalProviderFetchIconLateResponseDoesNotMutateOrLockWhileSaving(t *te
 func TestApplyGlobalModelReentryAndGlobalProviderRowKeyDisabledWhileBusy(t *testing.T) {
 	// Part A: applyGlobalModel must reject re-entry while fieldKey(agent, SetModel) is busy.
 	t.Run("applyGlobalModel-reentry", func(t *testing.T) {
-		w, gp, driver := openBlockingGlobalProvidersDriverWith(t, nil, PageAgents, sampleGlobalProviders(), nil, nil, nil)
+		w, gp, driver := openBlockingGlobalProvidersDriverWith(t, nil, PageAgents, sampleGlobalProviders(), nil, nil)
 		m := w.model
 		m.loadGlobalProviders()
 		settle(t, m)
@@ -2245,7 +2220,7 @@ func TestApplyGlobalModelReentryAndGlobalProviderRowKeyDisabledWhileBusy(t *test
 			clipboardMu.Unlock()
 			return nil
 		}
-		w, gp, driver := openBlockingGlobalProvidersDriverWith(t, nil, PageProviders, sampleGlobalProviders(), nil, clip, nil)
+		w, gp, driver := openBlockingGlobalProvidersDriverWith(t, nil, PageProviders, sampleGlobalProviders(), clip, nil)
 		m := w.model
 
 		// Reveal lithe-relay's active key first so both the reveal button and Copy button are visible.

@@ -1,212 +1,149 @@
 package ai
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
-func TestConfigurationSourcesUsesCorePaths(t *testing.T) {
-	home := t.TempDir()
-	files, err := testClient().ConfigurationSources(testContext(t), "codex", home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) != 2 || files[0].File != "config" || files[1].File != "auth" {
-		t.Fatalf("codex files = %#v", files)
-	}
-	if files[0].Path != filepath.Join(home, ".codex", "config.toml") || files[1].Path != filepath.Join(home, ".codex", "auth.json") {
-		t.Fatalf("codex paths = %#v", files)
-	}
-
-	override := t.TempDir()
-	files, err = testClient().ConfigurationSources(testContext(t), "codex", home, map[string]string{"CODEX_HOME": override})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if files[0].Path != filepath.Join(override, "config.toml") {
-		t.Fatalf("CODEX_HOME path = %q", files[0].Path)
-	}
-
-	files, err = testClient().ConfigurationSources(testContext(t), "claude", home, map[string]string{"CLAUDE_CONFIG_DIR": override})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) != 3 || files[0].Path != filepath.Join(override, "settings.json") ||
-		files[1].Path != filepath.Join(override, ".credentials.json") ||
-		files[2].Path != filepath.Join(home, ".claude.json") {
-		t.Fatalf("claude files = %#v", files)
-	}
-}
-
-func TestConfigurationParseReturnsMetadataAndLocatorOnly(t *testing.T) {
-	const secret = "fixture-secret-key"
-	client := testClient()
-	configuration, err := client.ParseConfiguration(testContext(t), ConfigurationParseRequest{
-		Source: "codex",
-		Files: map[string]string{
-			"config": "model = 'fixture-model'\nmodel_provider = 'gateway'\n[model_providers.gateway]\nbase_url = 'https://example.test/v1'\nrequires_openai_auth = true\n",
-			"auth":   `{"OPENAI_API_KEY":"` + secret + `"}`,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if configuration == nil || configuration.Provider == nil {
-		t.Fatalf("configuration = %#v", configuration)
-	}
-	if configuration.Model != "fixture-model" || configuration.Provider.Endpoint != "https://example.test/v1" ||
-		configuration.Provider.APIProtocol != "responses" || !configuration.HasCredential {
-		t.Fatalf("configuration = %#v", configuration)
-	}
-	if configuration.Credential == nil || configuration.Credential.Kind != "file" || configuration.Credential.File != "auth" ||
-		strings.Join(configuration.Credential.Path, ".") != "OPENAI_API_KEY" {
-		t.Fatalf("credential locator = %#v", configuration.Credential)
-	}
-	encoded, err := json.Marshal(configuration)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(encoded), secret) {
-		t.Fatal("parse result contains the credential value")
-	}
-
-	configuration, err = client.ParseConfiguration(testContext(t), ConfigurationParseRequest{
-		Source: "claude",
-		Files: map[string]string{
-			"settings": `{"env":{"ANTHROPIC_BASE_URL":"https://example.test/v1","ANTHROPIC_API_KEY":"` + secret + `"}}`,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if configuration == nil || configuration.Provider == nil || configuration.Provider.APIProtocol != "anthropicMessages" {
-		t.Fatalf("claude configuration = %#v", configuration)
-	}
-	if configuration.Credential == nil || configuration.Credential.File != "settings" {
-		t.Fatalf("claude credential locator = %#v", configuration.Credential)
-	}
-}
-
-func TestConfigurationParseReportsNothingConfigured(t *testing.T) {
-	configuration, err := testClient().ParseConfiguration(testContext(t), ConfigurationParseRequest{
-		Source: "codex",
-		Files:  map[string]string{"config": " \n"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if configuration != nil {
-		t.Fatalf("configuration = %#v, want nil", configuration)
-	}
-}
-
-func TestConfigurationRejectsUnknownSource(t *testing.T) {
-	_, err := testClient().ParseConfiguration(testContext(t), ConfigurationParseRequest{Source: "unknown"})
-	requireCode(t, err, core.CodeInvalidRequest)
-}
-
-func TestConfigurationParseMatchesSharedFixture(t *testing.T) {
-	data, err := os.ReadFile(contractfixture.CoreFixture("ai/cli-configuration-v1.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture struct {
-		SecretMarker string `json:"secretMarker"`
-		StrictCases  []struct {
-			ID          string            `json:"id"`
-			Source      string            `json:"source"`
-			Files       map[string]string `json:"files"`
-			Environment map[string]string `json:"environment"`
-			Expected    json.RawMessage   `json:"expected"`
-		} `json:"strictCases"`
-	}
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	for _, test := range fixture.StrictCases {
-		if test.Expected == nil {
-			continue
+func TestConfigurationFiles(t *testing.T) {
+	paths := func(source string, environment map[string]string) []string {
+		var out []string
+		for _, file := range configurationFiles(source, "home", environment) {
+			out = append(out, file.key+"="+filepath.ToSlash(file.path))
 		}
-		configuration, err := testClient().ParseConfiguration(testContext(t), ConfigurationParseRequest{
-			Source:      test.Source,
-			Files:       test.Files,
-			Environment: test.Environment,
+		return out
+	}
+	overridden := map[string]string{"CODEX_HOME": "x", "CLAUDE_CONFIG_DIR": "c"}
+	for _, test := range []struct {
+		source      string
+		environment map[string]string
+		want        []string
+	}{
+		{"codex", nil, []string{"config=home/.codex/config.toml", "auth=home/.codex/auth.json"}},
+		{"codex", overridden, []string{"config=x/config.toml", "auth=x/auth.json"}},
+		{"claude", map[string]string{"CLAUDE_CONFIG_DIR": " "}, []string{"settings=home/.claude/settings.json", "credentials=home/.claude/.credentials.json", "root=home/.claude.json"}},
+		{"claude", overridden, []string{"settings=c/settings.json", "credentials=c/.credentials.json", "root=home/.claude.json"}},
+		{"other", nil, nil},
+	} {
+		if got := paths(test.source, test.environment); !slices.Equal(got, test.want) {
+			t.Errorf("%s %v = %q, want %q", test.source, test.environment, got, test.want)
+		}
+	}
+}
+
+type configurationCase struct {
+	name        string
+	files       map[string]string
+	environment map[string]string
+	// want is nil when no provider may be found.
+	want *Provider
+}
+
+func testConfigurations(t *testing.T, source string, cases []configurationCase) {
+	t.Helper()
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			got, found := parseConfiguration(source, test.files, test.environment)
+			if found != (test.want != nil) {
+				t.Fatalf("found = %v: %+v", found, got)
+			}
+			if found && got != *test.want {
+				t.Fatalf("got  %+v\nwant %+v", got, *test.want)
+			}
 		})
-		if err != nil {
-			t.Fatalf("%s: %v", test.ID, err)
-		}
-		var expected map[string]any
-		if err := json.Unmarshal(test.Expected, &expected); err != nil {
-			t.Fatalf("%s: expected: %v", test.ID, err)
-		}
-		if expected == nil {
-			if configuration != nil {
-				t.Fatalf("%s: configuration = %#v, want nil", test.ID, configuration)
-			}
-			continue
-		}
-		if configuration == nil {
-			t.Fatalf("%s: configuration is nil", test.ID)
-		}
-		if _, present := expected["model"]; present {
-			if got, want := configuration.Model, stringField(expected, "model"); got != want {
-				t.Fatalf("%s: model = %q, want %q", test.ID, got, want)
-			}
-		}
-		expectedProvider, providerPresent := expected["provider"]
-		if providerPresent && expectedProvider == nil {
-			if configuration.Provider != nil {
-				t.Fatalf("%s: provider = %#v, want nil", test.ID, configuration.Provider)
-			}
-		} else if providerPresent {
-			provider, _ := expectedProvider.(map[string]any)
-			if configuration.Provider == nil {
-				t.Fatalf("%s: provider is nil", test.ID)
-			}
-			if _, present := provider["endpoint"]; present {
-				if got, want := configuration.Provider.Endpoint, stringField(provider, "endpoint"); got != want {
-					t.Fatalf("%s: endpoint = %q, want %q", test.ID, got, want)
-				}
-			}
-			if _, present := provider["apiProtocol"]; present {
-				if got, want := configuration.Provider.APIProtocol, stringField(provider, "apiProtocol"); got != want {
-					t.Fatalf("%s: apiProtocol = %q, want %q", test.ID, got, want)
-				}
-			}
-		}
-		if expectedHasCredential, present := expected["hasCredential"]; present {
-			if got, want := configuration.HasCredential, expectedHasCredential == true; got != want {
-				t.Fatalf("%s: hasCredential = %v, want %v", test.ID, got, want)
-			}
-		}
-		expectedCredential, credentialPresent := expected["credential"]
-		if credentialPresent && expectedCredential == nil {
-			if configuration.Credential != nil {
-				t.Fatalf("%s: credential = %#v, want nil", test.ID, configuration.Credential)
-			}
-		} else if credentialPresent {
-			credential, _ := expectedCredential.(map[string]any)
-			if configuration.Credential == nil || configuration.Credential.Kind != stringField(credential, "kind") {
-				t.Fatalf("%s: credential = %#v, want kind %q", test.ID, configuration.Credential, stringField(credential, "kind"))
-			}
-		}
-		encoded, err := json.Marshal(configuration)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(encoded), fixture.SecretMarker) {
-			t.Fatalf("%s leaked the fixture secret", test.ID)
-		}
 	}
 }
 
-func stringField(value map[string]any, key string) string {
-	text, _ := value[key].(string)
-	return text
+func TestParseCodex(t *testing.T) {
+	const company = `
+model = 'fixture-model'
+model_provider = 'company'
+[model_providers.company]
+base_url = 'https://gateway.example.test/v1'
+`
+	codex := func(name, endpoint, model, protocol, key string) *Provider {
+		return &Provider{
+			Source: "codex", Name: "Codex · " + name, Endpoint: endpoint, Model: model,
+			Protocol: protocol, Authentication: "bearer", APIKey: key, MissingKey: key == "",
+		}
+	}
+	gateway := func(protocol, key string) *Provider {
+		return codex("company", "https://gateway.example.test/v1", "fixture-model", protocol, key)
+	}
+	invalid := &Provider{Source: "codex", Issue: issueInvalidConfig}
+	auth := `{"OPENAI_API_KEY":"auth-key"}`
+	openAI := map[string]string{"OPENAI_API_KEY": "environment-key"}
+	testConfigurations(t, "codex", []configurationCase{
+		{"the profile wins", map[string]string{fileAuth: auth, fileConfig: `
+model = 'unused'
+profile = 'work'
+[profiles.work]
+model = 'fixture-model'
+model_provider = 'company'
+[model_providers.company]
+base_url = 'https://gateway.example.test/v1'
+requires_openai_auth = true
+`}, openAI, gateway(protocolResponses, "auth-key")},
+		{"OpenAI with a ChatGPT login uses the environment",
+			map[string]string{fileConfig: "model = 'm'", fileAuth: `{"OPENAI_API_KEY":null,"tokens":{"access_token":"login"}}`}, openAI,
+			codex("openai", "https://api.openai.com/v1", "m", protocolResponses, "environment-key")},
+		{"a missing declared variable never falls back",
+			map[string]string{fileConfig: company + "wire_api = 'chat'\nenv_key = 'COMPANY_KEY'", fileAuth: auth}, openAI,
+			gateway(protocolChat, "")},
+		{"a declared variable",
+			map[string]string{fileConfig: company + "env_key = 'COMPANY_KEY'"}, map[string]string{"COMPANY_KEY": " company-key "},
+			gateway(protocolResponses, "company-key")},
+		{"a key in the file",
+			map[string]string{fileConfig: company + "experimental_bearer_token = 'inline-key'"}, nil,
+			gateway(protocolResponses, "inline-key")},
+		{"the account's key is not sent to a provider that does not ask for it",
+			map[string]string{fileConfig: company, fileAuth: auth}, openAI, gateway(protocolResponses, "")},
+		{"a provider without an address", map[string]string{fileConfig: "model = 'm'\nmodel_provider = 'custom'"}, nil, invalid},
+		{"an unknown wire", map[string]string{fileConfig: company + "wire_api = 'other'"}, nil, invalid},
+		{"no model", map[string]string{fileConfig: "model_provider = 'openai'"}, nil, invalid},
+		{"not configured", map[string]string{fileConfig: " \n", fileAuth: auth}, openAI, nil},
+		{"broken TOML", map[string]string{fileConfig: "model = ["}, nil, nil},
+		{"broken login", map[string]string{fileConfig: company, fileAuth: "[]"}, nil, nil},
+		{"a key that is no text", map[string]string{fileConfig: company, fileAuth: `{"OPENAI_API_KEY":1}`}, nil, nil},
+	})
+}
+
+func TestParseClaude(t *testing.T) {
+	const official = "https://api.anthropic.com/v1"
+	claude := func(endpoint, model, authentication, key string) *Provider {
+		return &Provider{
+			Source: "claude", Name: "Claude", Endpoint: endpoint, Model: model, Protocol: protocolAnthropic,
+			Authentication: authentication, APIKey: key, MissingKey: key == "",
+		}
+	}
+	unsupported := claude(official, "claude-sonnet-4-5", "bearer", "")
+	unsupported.Issue, unsupported.MissingKey = issueUnsupportedAuth, false
+	withKey := *unsupported
+	withKey.Authentication = "apiKey"
+	testConfigurations(t, "claude", []configurationCase{
+		{"settings win over the environment and an alias is resolved", map[string]string{
+			fileSettings: `{"env":{"ANTHROPIC_BASE_URL":"https://example.test/v1","ANTHROPIC_MODEL":"Sonnet","ANTHROPIC_DEFAULT_SONNET_MODEL":"fixture-model","ANTHROPIC_API_KEY":"settings-key"}}`,
+			fileRoot:     `{"apiKey":"root-key"}`,
+		}, map[string]string{"ANTHROPIC_API_KEY": "environment-key", "ANTHROPIC_BASE_URL": "https://ignored.example.test"},
+			claude("https://example.test/v1", "fixture-model", "apiKey", "settings-key")},
+		{"a blank value counts as none",
+			map[string]string{fileSettings: `{"model":"fixture-model","apiKey":" "}`},
+			map[string]string{"ANTHROPIC_API_URL": "https://environment.example.test/v1", "ANTHROPIC_API_KEY": "environment-key"},
+			claude("https://environment.example.test/v1", "fixture-model", "apiKey", "environment-key")},
+		{"a token wins over a key",
+			map[string]string{fileSettings: `{"apiKey":"key","env":{"ANTHROPIC_AUTH_TOKEN":"token"}}`}, nil,
+			claude(official, "claude-sonnet-4-5", "bearer", "token")},
+		{"environment only", nil, map[string]string{"ANTHROPIC_API_KEY": "environment-key"},
+			claude(official, "claude-sonnet-4-5", "apiKey", "environment-key")},
+		{"a cloud provider hides every key",
+			map[string]string{fileSettings: `{"env":{"CLAUDE_CODE_USE_BEDROCK":"1","ANTHROPIC_API_KEY":"key"}}`}, nil, &withKey},
+		{"a key helper without a key", map[string]string{fileSettings: `{"apiKeyHelper":"/print-key"}`}, nil, unsupported},
+		{"a key helper beside a key",
+			map[string]string{fileSettings: `{"apiKeyHelper":"/print-key"}`, fileCredentials: `{"apiKey":"credentials-key"}`}, nil,
+			claude(official, "claude-sonnet-4-5", "apiKey", "credentials-key")},
+		{"no key", map[string]string{fileSettings: "{}"}, nil, claude(official, "claude-sonnet-4-5", "bearer", "")},
+		{"not configured", map[string]string{fileCredentials: " "}, map[string]string{"OPENAI_API_KEY": "other"}, nil},
+		{"broken JSON", map[string]string{fileSettings: "{"}, nil, nil},
+	})
 }

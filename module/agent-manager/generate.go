@@ -135,8 +135,7 @@ func (m *module) generateCommitMessage(params json.RawMessage, call *lithe.Conte
 	if err != nil {
 		return nil, pluginGenerationError(err)
 	}
-	options := ai.NewCommitOptions(commitLanguage(req.Language), false, "")
-	message, err := ai.DraftCommitMessage(ctx, m.aiClient, provider, options, files)
+	message, err := ai.DraftCommitMessage(ctx, provider, isChinese(req.Language), files)
 	if err != nil {
 		return nil, pluginGenerationError(err)
 	}
@@ -152,11 +151,8 @@ func callContext(call *lithe.Context) (context.Context, func()) {
 	return ctx, cancel
 }
 
-func commitLanguage(code string) string {
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(code)), "zh") {
-		return "simplifiedChinese"
-	}
-	return "english"
+func isChinese(language string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(language)), "zh")
 }
 
 func commitEvidenceFromStaged(staged *lithe.StagedChanges) ([]ai.EvidenceFile, error) {
@@ -175,15 +171,11 @@ func commitEvidenceFromStaged(staged *lithe.StagedChanges) ([]ai.EvidenceFile, e
 				if strings.TrimSpace(file.Diff) == "" {
 					continue
 				}
-				original := file.OriginalCharacters
-				if original == 0 {
-					original = len([]rune(file.Diff))
-				}
 				files = append(files, ai.EvidenceFile{
 					Path:               file.Path,
 					ChangeKind:         file.ChangeKind,
 					Diff:               file.Diff,
-					OriginalCharacters: &original,
+					OriginalCharacters: file.OriginalCharacters,
 				})
 			}
 		}
@@ -216,16 +208,16 @@ func (m *module) resolveGenerationProvider(ctx context.Context, providerID, mode
 		} else {
 			for _, source := range ai.Sources() {
 				if source == choice && model == "" {
-					return ai.Choose(ctx, m.aiClient, []string{source})
+					return ai.Choose([]string{source})
 				}
 			}
 			return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableMissing}
 		}
 	}
-	return resolveModuleProvider(ctx, m.aiClient, lister, keys, providerID, model, commit)
+	return resolveModuleProvider(ctx, lister, keys, providerID, model, commit)
 }
 
-func resolveModuleProvider(ctx context.Context, k ai.Kernel, lister globalProviderLister, keys providerKeyGetter, providerID, model string, commit bool) (ai.Provider, error) {
+func resolveModuleProvider(ctx context.Context, lister globalProviderLister, keys providerKeyGetter, providerID, model string, commit bool) (ai.Provider, error) {
 	if lister != nil {
 		providers, err := lister.ListGlobalProviders(ctx)
 		if err != nil {
@@ -253,7 +245,7 @@ func resolveModuleProvider(ctx context.Context, k ai.Kernel, lister globalProvid
 	if model != "" {
 		return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableModel}
 	}
-	return ai.Choose(ctx, k, ai.Sources())
+	return ai.Choose(ai.Sources())
 }
 
 func buildGlobalProvider(ctx context.Context, p agents.GlobalProvider, keys providerKeyGetter, model string, commit bool) (ai.Provider, error) {
@@ -301,7 +293,7 @@ func buildGlobalProvider(ctx context.Context, p agents.GlobalProvider, keys prov
 }
 
 func globalGenerationWire(p agents.GlobalProvider, modelWire string, commit bool) string {
-	// Commit planning in the pinned Core only accepts the original three wires.
+	// Commit messages are only encoded for the three wires of ai.GenerationProtocol.
 	supported := func(wire string) bool {
 		return ai.GenerationProtocol(wire) || (!commit && wire == agents.WireProtocolGeminiGenerateContent)
 	}
@@ -352,6 +344,7 @@ func pluginGenerationError(err error) error {
 	var unavailable *ai.UnavailableError
 	var status *ai.HTTPError
 	var coreErr *core.Error
+	var refused ai.Refusal
 	switch {
 	case errors.Is(err, context.Canceled):
 		return context.Canceled
@@ -365,7 +358,7 @@ func pluginGenerationError(err error) error {
 		return lithe.NewPluginError("ai.responseTooLarge", "The AI provider's answer was too large.")
 	case errors.As(err, &status):
 		return lithe.NewPluginError("ai.httpError", "The AI provider refused the request with HTTP status "+strconv.Itoa(status.Status)+".")
-	case errors.As(err, &coreErr):
+	case errors.As(err, &refused), errors.As(err, &coreErr):
 		return lithe.NewPluginError("ai.rejected", "Check the AI provider configuration and request.")
 	default:
 		return lithe.NewPluginError("ai.failed", "The AI provider returned no usable answer.")

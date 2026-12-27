@@ -9,7 +9,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
-	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/aiwindow"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/app"
@@ -90,7 +89,7 @@ func (m *module) openWindow(params json.RawMessage, _ *lithe.Context) (any, erro
 
 func (m *module) newController(language i18n.Language, region func() gfx.Rect, around *surroundings) *aiwindow.Controller {
 	return aiwindow.NewController(aiwindow.WindowOptions{
-		Source: m.kernel, GlobalProviders: m.kernel, ProbeKernel: ai.NewClient(m.client),
+		Source: m.kernel, GlobalProviders: m.kernel,
 		ProviderKeys: m.providerKeys,
 		Store:        store.At(m.state),
 		Region:       region,
