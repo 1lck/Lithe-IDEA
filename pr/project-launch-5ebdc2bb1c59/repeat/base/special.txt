@@ -1,0 +1,68 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkOpenProjectWithSyntheticBuildBackend-10    	      12	  16985608 ns/op	 5548937 B/op	    3756 allocs/op
+BenchmarkOpenProjectWithSyntheticBuildBackend-10    	      31	   6753481 ns/op	 5008706 B/op	    2812 allocs/op
+BenchmarkOpenProjectWithSyntheticBuildBackend-10    	      30	   7602062 ns/op	 5015222 B/op	    2800 allocs/op
+BenchmarkOpenProjectWithSyntheticBuildBackend-10    	      32	   7681118 ns/op	 5014132 B/op	    2867 allocs/op
+BenchmarkOpenProjectWithSyntheticBuildBackend-10    	      33	   7166287 ns/op	 4987865 B/op	    2826 allocs/op
+BenchmarkOpenProjectWithSyntheticBuildBackend-10    	      34	   6865339 ns/op	 4989301 B/op	    2837 allocs/op
+BenchmarkProjectTreeFirstExpand500-10               	      46	   5450890 ns/op	17370338 B/op	    3985 allocs/op
+BenchmarkProjectTreeFirstExpand500-10               	      44	   5266336 ns/op	17497761 B/op	    4003 allocs/op
+BenchmarkProjectTreeFirstExpand500-10               	      49	   5283545 ns/op	17356403 B/op	    3976 allocs/op
+BenchmarkProjectTreeFirstExpand500-10               	      46	   5226856 ns/op	17432361 B/op	    4034 allocs/op
+BenchmarkProjectTreeFirstExpand500-10               	      44	   5225515 ns/op	17253640 B/op	    4020 allocs/op
+BenchmarkProjectTreeFirstExpand500-10               	      50	   5276025 ns/op	17304870 B/op	    4028 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-10         	      38	   5503343 ns/op	 2582428 B/op	   12078 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-10         	      43	   5459490 ns/op	 2544691 B/op	   12065 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-10         	      43	   5461338 ns/op	 2528706 B/op	   12064 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-10         	      43	   5477694 ns/op	 2560993 B/op	   12067 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-10         	      43	   5487013 ns/op	 2560770 B/op	   12066 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-10         	      43	   5706559 ns/op	 2544866 B/op	   12066 allocs/op
+BenchmarkGitLogAppend100/Page/1000-10               	      39	   5758260 ns/op	      3495 publish-ns/op	 2912514 B/op	   12256 allocs/op
+BenchmarkGitLogAppend100/Page/1000-10               	      42	   5733133 ns/op	      3222 publish-ns/op	 2905988 B/op	   12255 allocs/op
+BenchmarkGitLogAppend100/Page/1000-10               	      42	   5683110 ns/op	      3173 publish-ns/op	 2917454 B/op	   12256 allocs/op
+BenchmarkGitLogAppend100/Page/1000-10               	      40	   5702103 ns/op	      2924 publish-ns/op	 2925565 B/op	   12255 allocs/op
+BenchmarkGitLogAppend100/Page/1000-10               	      42	   5650591 ns/op	      2878 publish-ns/op	 2917427 B/op	   12255 allocs/op
+BenchmarkGitLogAppend100/Page/1000-10               	      42	   5685183 ns/op	      3125 publish-ns/op	 2900892 B/op	   12254 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-10         	       8	  25884266 ns/op	14264190 B/op	   55739 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-10         	       8	  25974078 ns/op	14669718 B/op	   55744 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-10         	       8	  25824818 ns/op	14264892 B/op	   55740 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-10         	       8	  25990901 ns/op	13454337 B/op	   55731 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-10         	       8	  25847771 ns/op	14266240 B/op	   55743 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-10         	       8	  25883109 ns/op	13456223 B/op	   55735 allocs/op
+BenchmarkGitLogAppend100/Page/5000-10               	       8	  26146380 ns/op	      5615 publish-ns/op	16296471 B/op	   55839 allocs/op
+BenchmarkGitLogAppend100/Page/5000-10               	       8	  26159922 ns/op	      6828 publish-ns/op	16295556 B/op	   55837 allocs/op
+BenchmarkGitLogAppend100/Page/5000-10               	       8	  26239609 ns/op	      7990 publish-ns/op	16296309 B/op	   55840 allocs/op
+BenchmarkGitLogAppend100/Page/5000-10               	       8	  26114365 ns/op	      5260 publish-ns/op	16295791 B/op	   55838 allocs/op
+BenchmarkGitLogAppend100/Page/5000-10               	       8	  26235734 ns/op	      8776 publish-ns/op	16295606 B/op	   55838 allocs/op
+BenchmarkGitLogAppend100/Page/5000-10               	       8	  26099594 ns/op	      4974 publish-ns/op	15889492 B/op	   55833 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-10        	       4	  52242521 ns/op	31280886 B/op	  110367 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-10        	       4	  51187938 ns/op	31280842 B/op	  110366 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-10        	       4	  50885125 ns/op	31280886 B/op	  110367 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-10        	       4	  50668042 ns/op	29619744 B/op	  110355 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-10        	       4	  51065823 ns/op	31280894 B/op	  110367 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-10        	       4	  51084760 ns/op	31280938 B/op	  110367 allocs/op
+BenchmarkGitLogAppend100/Page/10000-10              	       4	  51318135 ns/op	      5604 publish-ns/op	32038238 B/op	  110479 allocs/op
+BenchmarkGitLogAppend100/Page/10000-10              	       4	  51686271 ns/op	      5823 publish-ns/op	33700194 B/op	  110490 allocs/op
+BenchmarkGitLogAppend100/Page/10000-10              	       4	  53202062 ns/op	      6437 publish-ns/op	33697590 B/op	  110486 allocs/op
+BenchmarkGitLogAppend100/Page/10000-10              	       4	  53204271 ns/op	      6312 publish-ns/op	33699022 B/op	  110489 allocs/op
+BenchmarkGitLogAppend100/Page/10000-10              	       4	  52840125 ns/op	      5802 publish-ns/op	33700266 B/op	  110490 allocs/op
+BenchmarkGitLogAppend100/Page/10000-10              	       4	  53123468 ns/op	      6062 publish-ns/op	33702170 B/op	  110495 allocs/op
+BenchmarkChromeEditorScroll/default-10              	     494	    457900 ns/op	    6481 B/op	      85 allocs/op
+BenchmarkChromeEditorScroll/default-10              	     500	    454217 ns/op	    6435 B/op	      84 allocs/op
+BenchmarkChromeEditorScroll/default-10              	     505	    450443 ns/op	    6421 B/op	      84 allocs/op
+BenchmarkChromeEditorScroll/default-10              	     498	    454320 ns/op	    6477 B/op	      85 allocs/op
+BenchmarkChromeEditorScroll/default-10              	     501	    452883 ns/op	    6439 B/op	      84 allocs/op
+BenchmarkChromeEditorScroll/default-10              	     510	    448533 ns/op	    6369 B/op	      84 allocs/op
+BenchmarkChromeEditorScroll/rebound-10              	     498	    457334 ns/op	    6451 B/op	      84 allocs/op
+BenchmarkChromeEditorScroll/rebound-10              	     496	    457094 ns/op	    6461 B/op	      84 allocs/op
+BenchmarkChromeEditorScroll/rebound-10              	     496	    459760 ns/op	    6453 B/op	      84 allocs/op
+BenchmarkChromeEditorScroll/rebound-10              	     502	    453558 ns/op	    6407 B/op	      84 allocs/op
+BenchmarkChromeEditorScroll/rebound-10              	     466	    478202 ns/op	    6663 B/op	      86 allocs/op
+BenchmarkChromeEditorScroll/rebound-10              	     490	    460032 ns/op	    6498 B/op	      85 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	30.440s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat	0.694s

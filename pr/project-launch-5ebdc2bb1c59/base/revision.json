@@ -1,0 +1,30 @@
+{
+  "sha": "f1300cb388ba8ab3d4d4fbd72951c0cc697e8fb8",
+  "core": "071597c429225f3bd34c4babaff03a6f17357c30",
+  "repository": "https://github.com/Lithe-IDEA/Lithe-core-rust.git",
+  "go": "go version go1.27.5 darwin/arm64",
+  "rust": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "viva": "github.com/Lithe-IDEA/viva@v0.7.2-0.20261226091543-5c199150ab9d",
+  "terminalViva": "github.com/Lithe-IDEA/viva@v0.7.2-0.20261226091543-5c199150ab9d",
+  "limn": "github.com/ekesti/limn@v0.9.0",
+  "profile": "release",
+  "editor": "ea935dfb28525b97bbf14590372c9e8392b69f214d8831432adfaf766b97128f",
+  "workbench": "262e0174abe7d0326679875a167e36c8f460ba37c098ba183a605d376c4515a4",
+  "machine": "macOS-arm64-M4",
+  "files": {
+    "editor.txt": "4c16c90d11d07d088b435a9da6d56a6d95e4a95cfd808d16764dee2fff8f826e",
+    "workbench.txt": "a38d04672d583d5d9068527816315d4efae8b3697ea8099e066890363087fd5d",
+    "special.txt": "728a461a0dbdc6c6c30747767dd46bd7678e941d7fabbd38ef8e15560afaca85",
+    "encoding.txt": "c3f02a166c1b628266b9faa920c81dce69441db526a69f539fe1ef2234c8055f",
+    "modules.txt": "7656bc449b304ef1965f919968e7add0b0e77726849006b6c15c609927305965",
+    "agentManager.txt": "e4d125c8fb6b3f924c6a7c8956837d53e6cc4fd1d9112268045c56b0a84a5534",
+    "terminal.txt": "609a562769b842bf28622003ea4b65d3b710f068659d5bf2e18297ac676063bf",
+    "checks.jsonl": "e6c754e1adc9b4d81f94373d8635e394ec4336d3e82e5ba4767d155ee3b94c00",
+    "history-1.txt": "5e20384fd1bf69ece38c1bbe3fb472dfc32dd40f16f3c18eacc7e6335847c82b",
+    "history-2.txt": "7b29f9c4ba144b2aaa045ca3c3d9de67cc649f60c1024942b813fe24039b5cd7",
+    "history-3.txt": "a3828c837118d00dba4b3d233ab559140498fbe002ef81b94c4e19b5732d42d6",
+    "history-4.txt": "c15e1ce01c730a8dc904118daafa041d71bb12ee1bb31a860077b984142c44b6",
+    "history-5.txt": "a8bf2ac0d249e0816dd1b0701ce7608e6213122752ddd13b6c28c15435edd96a",
+    "history-6.txt": "c1388ed7b8c587be6e48f4a290f30cc3ac92556b682552833941d6d764514558"
+  }
+}

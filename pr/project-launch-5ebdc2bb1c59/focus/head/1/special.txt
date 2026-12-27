@@ -1,0 +1,15 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkOpenProjectWithSyntheticBuildBackend-10    	      10	  20444046 ns/op	 5848806 B/op	    4004 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-10         	      38	   5545422 ns/op	 2546961 B/op	   12078 allocs/op
+BenchmarkGitLogAppend100/Page/1000-10               	      39	   5710053 ns/op	      3465 publish-ns/op	 2918000 B/op	   12257 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-10         	       8	  25981630 ns/op	13861590 B/op	   55739 allocs/op
+BenchmarkGitLogAppend100/Page/5000-10               	       8	  26560271 ns/op	      5489 publish-ns/op	15485165 B/op	   55829 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-10        	       4	  52017438 ns/op	29618018 B/op	  110352 allocs/op
+BenchmarkGitLogAppend100/Page/10000-10              	       4	  52395094 ns/op	      5865 publish-ns/op	33697770 B/op	  110486 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	3.378s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat	0.736s

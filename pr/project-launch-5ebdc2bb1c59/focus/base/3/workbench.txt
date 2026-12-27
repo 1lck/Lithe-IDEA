@@ -1,0 +1,22 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkWorkbenchOpenProject/tree/1000files-10         	      12	  16923774 ns/op	 5132834 B/op	    2143 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-10        	      30	   7410656 ns/op	 4628443 B/op	    1421 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-10         	     862	    280317 ns/op	   29669 B/op	     153 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-10              	      25	   9356160 ns/op	   35613 B/op	     315 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-10              	      14	  15647946 ns/op	   37264 B/op	     336 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-10             	       4	  50860333 ns/op	  108400 B/op	     616 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-10             	       2	 180287521 ns/op	  112640 B/op	     631 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-10          	     121	   1970719 ns/op	  33.28 MB/s	 1095962 B/op	    2906 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-10           	    2994	     73339 ns/op	      4720 dispatch-ns/op	         1.000 hits/frame	        23.83 late-ns/op	         0 late-paints/op	     87208 p95-ns	     54351 paint-ns/op	         1.000 paints/op	     14138 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6114 B/op	      52 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-10            	    3722	     56248 ns/op	      5913 dispatch-ns/op	         1.000 hits/frame	        23.05 late-ns/op	         0 late-paints/op	     70666 p95-ns	     35924 paint-ns/op	         1.000 paints/op	     14295 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    4000 B/op	      23 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-10          	     303	    772768 ns/op	      6876 dispatch-ns/op	        68.00 hits/frame	    286532 late-ns/op	         1.000 late-paints/op	    502584 p95-ns	    338303 paint-ns/op	         1.010 paints/op	    140940 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   21444 B/op	     284 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-10           	     307	    768559 ns/op	      8039 dispatch-ns/op	        68.00 hits/frame	    289231 late-ns/op	         1.000 late-paints/op	    502416 p95-ns	    329884 paint-ns/op	         1.007 paints/op	    141269 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   21271 B/op	     273 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-10           	     292	    803960 ns/op	      7220 dispatch-ns/op	        68.00 hits/frame	    292673 late-ns/op	         1.000 late-paints/op	    508417 p95-ns	    340745 paint-ns/op	         1.010 paints/op	    141158 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   25123 B/op	     319 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-10            	     301	    785464 ns/op	      7358 dispatch-ns/op	        68.00 hits/frame	    289630 late-ns/op	         1.000 late-paints/op	    495417 p95-ns	    327120 paint-ns/op	         1.003 paints/op	    140260 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   23368 B/op	     299 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	16.434s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat	0.693s

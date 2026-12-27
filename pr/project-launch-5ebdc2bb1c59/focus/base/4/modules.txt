@@ -1,0 +1,30 @@
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	0.485s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/logwindow	0.657s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/core
+cpu: Apple M4
+BenchmarkCoreCommand/GitHistoryPage/100-10         	      21	   9881780 ns/op	  120409 B/op	     480 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-10             	      21	   9771306 ns/op	    2694 B/op	      25 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-10         	       4	  53853854 ns/op	  798264 B/op	      59 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-10             	      81	   2899318 ns/op	 361.67 MB/s	 3508339 B/op	      28 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-10    	      49	   4613387 ns/op	  56.84 MB/s	 2701001 B/op	    1669 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-10   	      55	   4162320 ns/op	  63.00 MB/s	 2674513 B/op	     267 allocs/op
+BenchmarkEverywhereSearchIndex/warm-10             	      33	   6090092 ns/op	   41108 B/op	     137 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/core	3.582s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate	0.435s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	0.473s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow
+cpu: Apple M4
+BenchmarkSettingsPagePaint/keymap-10         	    1072	    214085 ns/op	   24266 B/op	     232 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	0.973s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin	0.578s
