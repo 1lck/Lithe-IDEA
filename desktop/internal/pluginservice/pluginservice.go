@@ -135,6 +135,9 @@ type Service struct {
 	contextsNotifyMu        sync.Mutex
 	contextsNotified        map[string]workspaceNotificationRevision
 	contextsRefreshRevision uint64
+	// relayMu orders the replacements of Core's relay view. It is apart from contextsNotifyMu,
+	// which a slow backend can hold while a reload has languages to publish.
+	relayMu sync.Mutex
 	// workbench is the window the document, editor, window and terminal services drive.
 	workbench Workbench
 	messages  *messageLimiter

@@ -616,6 +616,17 @@ func (a *App) reloadPluginLanguages() {
 		if apply, cancelled := abortOnCancel(snapshotErr); cancelled {
 			return apply
 		}
+		// Before the backends: an updated one lists the plugins it connects to when it starts.
+		a.pluginReloadMu.Lock()
+		if a.pluginReloadGeneration.Load() != generation {
+			a.pluginReloadMu.Unlock()
+			return nil
+		}
+		relayErr := a.plugins.RefreshFunctionRelay(ctx, snapshot)
+		a.pluginReloadMu.Unlock()
+		if apply, cancelled := abortOnCancel(relayErr); cancelled {
+			return apply
+		}
 		backendErr := a.plugins.RefreshBackends(ctx, snapshot)
 		if apply, cancelled := abortOnCancel(backendErr); cancelled {
 			return apply
@@ -711,6 +722,9 @@ func (a *App) reloadPluginLanguages() {
 			shortcuts.SetPluginActions(pluginCommandActions(commands))
 			if loadErr != nil {
 				a.backgroundFailed("plugin_languages", loadErr)
+			}
+			if relayErr != nil {
+				a.backgroundFailed("plugin_relay_refresh", relayErr)
 			}
 			if backendErr != nil {
 				a.backgroundFailed("plugin_backend_refresh", backendErr)
