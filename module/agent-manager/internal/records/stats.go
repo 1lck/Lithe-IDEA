@@ -23,7 +23,7 @@ const (
 var groupings = append([]string{sessions.ByHour, sessions.ByDay, sessions.BySession, sessions.ByCwd, sessions.ByAll}, sessions.Labels...)
 
 func invalidQuery(details, message string) error {
-	return refusal(coreapi.CodeInvalidRequest, "agentSessions."+details, message)
+	return agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions."+details, message)
 }
 
 // selector checks the filters of calls a query has.
@@ -133,7 +133,7 @@ func (r *Records) stats(ctx context.Context, query agents.StatsQuery) (agents.St
 	if group.By == sessions.ByCwd {
 		for i := range answer.Summaries {
 			key := &answer.Summaries[i].Key
-			key.Category = string(sessions.CategoryOf(key.Cwd, at.home))
+			key.Category = string(sessions.CategoryOf(key.Cwd, at.Home))
 		}
 	}
 	if query.Messages {

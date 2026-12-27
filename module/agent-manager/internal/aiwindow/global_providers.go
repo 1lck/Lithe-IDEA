@@ -31,9 +31,8 @@ type GlobalProviderSource interface {
 	ListGlobalProviders(ctx context.Context) ([]agents.GlobalProvider, error)
 	SaveGlobalProvider(ctx context.Context, provider agents.GlobalProvider, previousID string) ([]agents.GlobalProvider, error)
 	RemoveGlobalProvider(ctx context.Context, id string) ([]agents.GlobalProvider, error)
-	ReorderGlobalProviders(ctx context.Context, ids []string) ([]agents.GlobalProvider, error)
 	SetGlobalProviderIcon(ctx context.Context, id string, data []byte) ([]agents.GlobalProvider, error)
-	UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (agents.GlobalModelApplied, error)
+	UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (agents.ProvidersApplied, error)
 	ActivateGlobalModels(ctx context.Context, agent, providerID string, activate, deactivate []string, key string) (bool, error)
 }
 
@@ -1682,7 +1681,7 @@ func (m *Model) applyGlobalModel(agent, providerID, modelID string) {
 	}
 	accountID := provider.AccountForWire(wire)
 	keyStore := m.opts.ProviderKeys
-	var applied agents.GlobalModelApplied
+	var applied agents.ProvidersApplied
 	p.run(m, item, "agentProviders.useGlobalModel", func(ctx context.Context, _ Source) error {
 		var secret string
 		if keyStore != nil && accountID != "" {

@@ -1556,10 +1556,10 @@ func (b *blockingGlobalProviders) RemoveGlobalProvider(ctx context.Context, id s
 	return b.fakeGlobalProviders.RemoveGlobalProvider(ctx, id)
 }
 
-func (b *blockingGlobalProviders) UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (agents.GlobalModelApplied, error) {
+func (b *blockingGlobalProviders) UseGlobalModel(ctx context.Context, agent, providerID, modelID, key string) (agents.ProvidersApplied, error) {
 	b.useGlobalModelCalls.Add(1)
 	if err := b.useGlobalModelGate.Wait(ctx); err != nil {
-		return agents.GlobalModelApplied{}, err
+		return agents.ProvidersApplied{}, err
 	}
 	return b.fakeGlobalProviders.UseGlobalModel(ctx, agent, providerID, modelID, key)
 }

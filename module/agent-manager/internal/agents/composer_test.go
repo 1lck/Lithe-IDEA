@@ -46,15 +46,18 @@ func TestComposerSharedFixture(t *testing.T) {
 	client := NewClient(core.NewClient())
 	ctx := context.Background()
 	for _, tc := range fixture.Analyze {
-		got, err := client.ComposerAnalyze(ctx, tc.Request.Text, tc.Request.Cursor)
-		if err != nil || !reflect.DeepEqual(got, tc.Expected) {
-			t.Fatalf("analyze %q at %d = %+v, %v; want %+v", tc.Request.Text, tc.Request.Cursor, got, err, tc.Expected)
+		if got := AnalyzeComposer(tc.Request.Text, tc.Request.Cursor); !reflect.DeepEqual(got, tc.Expected) {
+			t.Fatalf("analyze %q at %d = %+v; want %+v", tc.Request.Text, tc.Request.Cursor, got, tc.Expected)
+		}
+	}
+	for _, cursor := range []int{-1, 1, 9} {
+		if got := AnalyzeComposer("中/", cursor); got.Active || got.ReplaceStart != cursor {
+			t.Fatalf("a caret at %d of 4 bytes is in %+v", cursor, got)
 		}
 	}
 	for _, tc := range fixture.Reconcile {
-		got, err := client.ComposerReconcile(ctx, tc.Request.Text, tc.Request.References)
-		if err != nil || !slices.Equal(got, tc.Expected.References) {
-			t.Fatalf("reconcile = %+v, %v", got, err)
+		if got := ReconcileReferences(tc.Request.Text, tc.Request.References); !slices.Equal(got, tc.Expected.References) {
+			t.Fatalf("reconcile = %+v", got)
 		}
 	}
 	got, err := client.ComposerSuggest(ctx, ComposerSuggestRequest{Text: "@file", Cursor: 5})

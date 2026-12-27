@@ -633,11 +633,11 @@ func countHits(driver *app.Driver, name string) int {
 	return n
 }
 
-// Every failure code Core can answer a version check with has words of its own in both languages, none
+// Every failure code a version check can answer has words of its own in both languages, none
 // repeats another's, and one the window does not know falls back to the code itself.
 func TestEveryVersionCheckCodeHasItsOwnWords(t *testing.T) {
 	codes := []string{
-		agents.CodeInvalidVersionQuery, agents.CodeUserActionRequired, agents.CodeUnknownAgent, agents.CodeRunNotGranted,
+		agents.CodeInvalidVersionQuery, agents.CodeUnknownAgent, agents.CodeRunNotGranted,
 		agents.CodeBackendUnavailable, agents.CodeLatestVersionFailed, agents.CodeInvalidLatest,
 	}
 	for _, language := range []i18n.Language{i18n.English, i18n.Chinese} {
@@ -668,17 +668,17 @@ func TestEveryVersionCheckCodeHasItsOwnWords(t *testing.T) {
 func TestARefusedVersionRequestShowsInTheToolbar(t *testing.T) {
 	h := openCLIWindow(t, i18n.English, false, nil)
 	h.source.mu.Lock()
-	h.source.fail["CLIVersions"] = refusal(agents.CodeUserActionRequired)
+	h.source.fail["CLIVersions"] = refusal(agents.CodeInvalidVersionQuery)
 	h.source.mu.Unlock()
 	clickNamed(t, h.driver, cliText("checkNow"))
 	h.settled(t)
-	want := cliTextWith("versionsFailed", map[string]string{"reason": i18n.Shared(i18n.English, "desktop.aiWindow.error.cli.userActionRequired")})
+	want := cliTextWith("versionsFailed", map[string]string{"reason": i18n.Shared(i18n.English, "desktop.aiWindow.error.cli.invalidVersionQuery")})
 	if !paints(h.driver, want) {
 		t.Fatalf("the toolbar does not say %q", want)
 	}
 	logged := false
 	for _, failure := range h.log.failures {
-		logged = logged || (failure[0] == "agents.cliVersions" && failure[1] == agents.CodeUserActionRequired)
+		logged = logged || (failure[0] == "agents.cliVersions" && failure[1] == agents.CodeInvalidVersionQuery)
 	}
 	if !logged {
 		t.Fatalf("the refusal was not logged under its code: %v", h.log.failures)

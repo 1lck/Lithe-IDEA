@@ -105,12 +105,12 @@ func (r *Records) keepLimits(key string, snapshot rateSnapshot) {
 
 // latestLimits are the latest rate limits of the agents the user enabled, with the alerts on them.
 func (r *Records) latestLimits() []agents.RateSnapshot {
-	known := r.catalog.Load()
+	known := r.plugins.Agents()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	latest := []agents.RateSnapshot{}
 	for _, key := range slices.Sorted(maps.Keys(r.limits)) {
-		of := known.byKey[key]
+		of := known.Find(key)
 		if of == nil || !of.MayRun && !of.MayReadSessions {
 			continue
 		}
@@ -167,29 +167,29 @@ func validThresholds(thresholds []int) bool {
 }
 
 func noDataDirectory() error {
-	return refusal(coreapi.CodeInvalidRequest, "agentUsage.notConfigured", "No data directory is configured for usage settings.")
+	return agents.Refuse(coreapi.CodeInvalidRequest, "agentUsage.notConfigured", "No data directory is configured for usage settings.")
 }
 
 func notDeclared() error {
-	return refusal(coreapi.CodeNotSupported, "agentUsage.notDeclared", "The agent plugin does not implement this usage feature.")
+	return agents.Refuse(coreapi.CodeNotSupported, "agentUsage.notDeclared", "The agent plugin does not implement this usage feature.")
 }
 
 func invalidAnswer() error {
-	return refusal(coreapi.CodeParseFailed, "agentUsage.invalidAnswer", "The agent plugin returned an invalid usage answer.")
+	return agents.Refuse(coreapi.CodeParseFailed, "agentUsage.invalidAnswer", "The agent plugin returned an invalid usage answer.")
 }
 
 func saveFailed() error {
-	return refusal(coreapi.CodePermissionDenied, "agentUsage.saveFailed", "The usage settings could not be saved.")
+	return agents.Refuse(coreapi.CodePermissionDenied, "agentUsage.saveFailed", "The usage settings could not be saved.")
 }
 
 // enabled is an agent the user lets run or lets Lithe read the sessions of.
 func (r *Records) enabled(of target) (*agent, error) {
-	known := r.catalog.Load().byKey[of.key()]
+	known := r.plugins.Agents().Find(of.key())
 	if known == nil {
-		return nil, refusal(coreapi.CodeEntryNotFound, "agentUsage.unknownAgent", "No installed plugin declares this agent.")
+		return nil, agents.Refuse(coreapi.CodeEntryNotFound, "agentUsage.unknownAgent", "No installed plugin declares this agent.")
 	}
 	if !known.MayRun && !known.MayReadSessions {
-		return nil, refusal(coreapi.CodePermissionDenied, "agentUsage.notGranted", "The user has not enabled this agent.")
+		return nil, agents.Refuse(coreapi.CodePermissionDenied, "agentUsage.notGranted", "The user has not enabled this agent.")
 	}
 	return known, nil
 }
@@ -227,7 +227,7 @@ func (r *Records) change(change func(next *settings) error) error {
 }
 
 func (r *Records) readSettings(context.Context, struct{}) (agents.UsageSettings, error) {
-	known := r.catalog.Load()
+	known := r.plugins.Agents()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.kept.directory == "" {
@@ -238,7 +238,7 @@ func (r *Records) readSettings(context.Context, struct{}) (agents.UsageSettings,
 	keys := slices.AppendSeq(slices.Collect(maps.Keys(set.Prices)), maps.Keys(set.Alerts))
 	slices.Sort(keys)
 	for _, key := range slices.Compact(keys) {
-		of := known.byKey[key]
+		of := known.Find(key)
 		if of == nil {
 			continue
 		}
@@ -275,14 +275,14 @@ func (r *Records) setPrice(_ context.Context, request priceRequest) (nothing, er
 	if err != nil {
 		return nothing{}, err
 	}
-	invalid := refusal(coreapi.CodeInvalidRequest, "agentUsage.invalidPrice",
+	invalid := agents.Refuse(coreapi.CodeInvalidRequest, "agentUsage.invalidPrice",
 		"Name a model and give prices from 0 to 100000 US dollars per million tokens, for at most 256 models per agent.")
 	if !validLabel(request.Model) || request.Price != nil && !validPrice(*request.Price) {
 		return nothing{}, invalid
 	}
 	return nothing{}, r.change(func(next *settings) error {
-		next.Prices = changed(next.Prices, known.key, request.Model, request.Price)
-		if len(next.Prices[known.key]) > maxPricedModels {
+		next.Prices = changed(next.Prices, known.Key, request.Model, request.Price)
+		if len(next.Prices[known.Key]) > maxPricedModels {
 			return invalid
 		}
 		return nil
@@ -301,7 +301,7 @@ func (r *Records) setAlert(_ context.Context, request alertRequest) (nothing, er
 	if err != nil {
 		return nothing{}, err
 	}
-	invalid := refusal(coreapi.CodeInvalidRequest, "agentUsage.invalidAlert",
+	invalid := agents.Refuse(coreapi.CodeInvalidRequest, "agentUsage.invalidAlert",
 		"Name a window and give at most four thresholds from 1 to 100 percent, for at most eight windows per agent.")
 	slices.Sort(request.Thresholds)
 	thresholds := slices.Compact(request.Thresholds)
@@ -313,8 +313,8 @@ func (r *Records) setAlert(_ context.Context, request alertRequest) (nothing, er
 		return nothing{}, invalid
 	}
 	return nothing{}, r.change(func(next *settings) error {
-		next.Alerts = changed(next.Alerts, known.key, request.Window, kept)
-		if len(next.Alerts[known.key]) > maxWindows {
+		next.Alerts = changed(next.Alerts, known.Key, request.Window, kept)
+		if len(next.Alerts[known.Key]) > maxWindows {
 			return invalid
 		}
 		return nil
@@ -327,11 +327,11 @@ func (r *Records) setCurrency(_ context.Context, request struct{ Currency string
 		currency = ""
 	}
 	if currency != "" && !validCurrency(currency) {
-		return nothing{}, refusal(coreapi.CodeInvalidRequest, "agentUsage.invalidCurrency", "A currency is an ISO 4217 code of three uppercase letters.")
+		return nothing{}, agents.Refuse(coreapi.CodeInvalidRequest, "agentUsage.invalidCurrency", "A currency is an ISO 4217 code of three uppercase letters.")
 	}
 	return nothing{}, r.change(func(next *settings) error {
 		if _, ok := next.ExchangeRates[currency]; !ok && currency != "" {
-			return refusal(coreapi.CodeEntryNotFound, "agentUsage.noExchangeRate", "No agent plugin has reported an exchange rate for this currency.")
+			return agents.Refuse(coreapi.CodeEntryNotFound, "agentUsage.noExchangeRate", "No agent plugin has reported an exchange rate for this currency.")
 		}
 		next.Currency = currency
 		return nil
@@ -344,7 +344,7 @@ type gatewayRequest struct {
 }
 
 func (r *Records) setGateway(_ context.Context, request gatewayRequest) (nothing, error) {
-	invalid := refusal(coreapi.CodeInvalidRequest, "agentUsage.invalidGateway", "Name a provider without a slash, for at most 64 gateways.")
+	invalid := agents.Refuse(coreapi.CodeInvalidRequest, "agentUsage.invalidGateway", "Name a provider without a slash, for at most 64 gateways.")
 	if !validGateway(request.Provider) {
 		return nothing{}, invalid
 	}
@@ -374,9 +374,9 @@ func (r *Records) askUsage(ctx context.Context, known *agent, function string, p
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	case isUnavailable(err):
-		return nil, refusal(coreapi.CodeInvalidRequest, "agentUsage.backendUnavailable", "The agent plugin's backend is not running.")
+		return nil, agents.Refuse(coreapi.CodeInvalidRequest, "agentUsage.backendUnavailable", "The agent plugin's backend is not running.")
 	case err != nil:
-		return nil, refusal(coreapi.CodeProcessFailed, "agentUsage.pluginFailed", "The agent plugin could not answer the usage request.")
+		return nil, agents.Refuse(coreapi.CodeProcessFailed, "agentUsage.pluginFailed", "The agent plugin could not answer the usage request.")
 	}
 	return answer, nil
 }
@@ -390,7 +390,7 @@ func (r *Records) refreshRateLimits(ctx context.Context, request target) (refres
 	if err != nil {
 		return refreshedLimits{}, err
 	}
-	data, err := r.askUsage(ctx, known, known.declared.Usage.RateLimits, map[string]any{})
+	data, err := r.askUsage(ctx, known, known.Declared.Usage.RateLimits, map[string]any{})
 	if err != nil {
 		return refreshedLimits{}, err
 	}
@@ -405,7 +405,7 @@ func (r *Records) refreshRateLimits(ctx context.Context, request target) (refres
 	if !snapshot.valid() {
 		return refreshedLimits{}, invalidAnswer()
 	}
-	r.keepLimits(known.key, snapshot)
+	r.keepLimits(known.Key, snapshot)
 	for _, latest := range r.latestLimits() {
 		if latest.PluginID == known.PluginID && latest.AgentID == known.AgentID {
 			return refreshedLimits{latest}, nil
@@ -427,13 +427,13 @@ func (r *Records) refreshExchangeRates(ctx context.Context, request ratesRequest
 	currencies := slices.Compact(slices.Sorted(slices.Values(request.Currencies)))
 	if len(currencies) == 0 || len(currencies) > maxCurrencies ||
 		slices.ContainsFunc(currencies, func(code string) bool { return code == "USD" || !validCurrency(code) }) {
-		return refreshedRates{}, refusal(coreapi.CodeInvalidRequest, "agentUsage.invalidCurrency", "Name one to 32 ISO 4217 currencies other than USD.")
+		return refreshedRates{}, agents.Refuse(coreapi.CodeInvalidRequest, "agentUsage.invalidCurrency", "Name one to 32 ISO 4217 currencies other than USD.")
 	}
 	known, err := r.enabled(request.target)
 	if err != nil {
 		return refreshedRates{}, err
 	}
-	data, err := r.askUsage(ctx, known, known.declared.Usage.ExchangeRates, map[string]any{"base": "USD", "currencies": currencies})
+	data, err := r.askUsage(ctx, known, known.Declared.Usage.ExchangeRates, map[string]any{"base": "USD", "currencies": currencies})
 	if err != nil {
 		return refreshedRates{}, err
 	}
@@ -472,7 +472,7 @@ type rateHistories struct {
 func (r *Records) rateLimitHistory(_ context.Context, request historyRequest) (rateHistories, error) {
 	answer := rateHistories{[]agents.RateHistory{}}
 	if request.SinceMs != nil && request.UntilMs != nil && *request.SinceMs >= *request.UntilMs {
-		return answer, refusal(coreapi.CodeInvalidRequest, "agentUsage.invalidRange", "The range ends before it starts.")
+		return answer, agents.Refuse(coreapi.CodeInvalidRequest, "agentUsage.invalidRange", "The range ends before it starts.")
 	}
 	known, err := r.enabled(request.target)
 	if err != nil {
@@ -483,7 +483,7 @@ func (r *Records) rateLimitHistory(_ context.Context, request historyRequest) (r
 	if r.kept.directory == "" {
 		return answer, noDataDirectory()
 	}
-	windows := r.kept.history[known.key]
+	windows := r.kept.history[known.Key]
 	for _, id := range slices.Sorted(maps.Keys(windows)) {
 		history := agents.RateHistory{Window: id, Label: windows[id].Label, WindowMinutes: windows[id].WindowMinutes, Points: []agents.RatePoint{}}
 		for _, point := range windows[id].Points {

@@ -250,42 +250,29 @@ func (a *Chat) updateAgentComposer(p *Project, conversation *Conversation, field
 		if focused {
 			result, err = kernel.ComposerSuggest(ctx, request)
 		} else {
-			result.Analysis, err = kernel.ComposerAnalyze(ctx, draft, cursor)
+			result.Analysis = agents.AnalyzeComposer(draft, cursor)
 		}
 		if err != nil && ctx.Err() == nil {
-			// Keep a failed read visible only when Core still identifies an
-			// active token; never infer a trigger locally from the draft.
-			if analysis, analysisErr := kernel.ComposerAnalyze(ctx, draft, cursor); analysisErr == nil {
-				result.Analysis = analysis
-			} else {
-				err = errors.Join(err, analysisErr)
-			}
+			// A failed read shows only while the caret is in a token.
+			result.Analysis = agents.AnalyzeComposer(draft, cursor)
 		}
 		if err == nil && dismissed {
-			var previous agents.ComposerAnalysis
-			previous, err = kernel.ComposerAnalyze(ctx, draft, dismissedCursor)
-			if err == nil {
-				// Core identifies the same token even when the caret moves
-				// inside it; Escape lasts until editing or leaving that token.
-				dismissed = previous.Active && result.Analysis.Active && previous.ReplaceStart == result.Analysis.ReplaceStart && previous.ReplaceEnd == result.Analysis.ReplaceEnd
-			}
+			// The caret may move inside the token; Escape lasts until editing or leaving it.
+			previous := agents.AnalyzeComposer(draft, dismissedCursor)
+			dismissed = previous.Active && result.Analysis.Active && previous.ReplaceStart == result.Analysis.ReplaceStart && previous.ReplaceEnd == result.Analysis.ReplaceEnd
 		}
 		links, paths, updated := mentions, slices.Clone(attached), draft
 		if err == nil && len(mentions) > 0 {
-			links, paths, updated, err = reconcileAgentFileMentions(ctx, kernel, draft, paths, mentions)
+			links, paths, updated = reconcileAgentFileMentions(draft, paths, mentions)
 		}
 		if err == nil && len(references) > 0 {
-			references, err = kernel.ComposerReconcile(ctx, updated, references)
+			references = agents.ReconcileReferences(updated, references)
 		}
 		var spans [][2]int
 		spanPaths := map[int]string{}
 		if err == nil {
 			for _, link := range links {
-				var found [][2]int
-				found, err = agentMentionRanges(ctx, kernel, updated, link.label)
-				if err != nil {
-					break
-				}
+				found := agentMentionRanges(updated, link.label)
 				spans = append(spans, found...)
 				for _, span := range found {
 					spanPaths[span[0]] = link.path
@@ -323,9 +310,8 @@ func (a *Chat) updateAgentComposer(p *Project, conversation *Conversation, field
 	})
 }
 
-// Resolve the presence of known labels through Core's complete-token analysis.
-// Go finds only literal occurrences; it never decides trigger boundaries.
-func agentMentionRanges(ctx context.Context, kernel *agents.Client, draft, label string) ([][2]int, error) {
+// agentMentionRanges are the places of draft where the mention of label is a whole token.
+func agentMentionRanges(draft, label string) [][2]int {
 	var spans [][2]int
 	token := "@" + label
 	for offset := 0; offset < len(draft); {
@@ -335,25 +321,19 @@ func agentMentionRanges(ctx context.Context, kernel *agents.Client, draft, label
 		}
 		at += offset
 		end := at + len(token)
-		analysis, err := kernel.ComposerAnalyze(ctx, draft, end)
-		if err != nil {
-			return nil, err
-		}
+		analysis := agents.AnalyzeComposer(draft, end)
 		if analysis.Active && analysis.TriggerKind != nil && *analysis.TriggerKind == "file" && analysis.ReplaceStart == at && analysis.ReplaceEnd == end {
 			spans = append(spans, [2]int{at, end})
 		}
 		offset = end
 	}
-	return spans, nil
+	return spans
 }
 
-func reconcileAgentFileMentions(ctx context.Context, kernel *agents.Client, draft string, attached []string, mentions []agentFileMention) ([]agentFileMention, []string, string, error) {
+func reconcileAgentFileMentions(draft string, attached []string, mentions []agentFileMention) ([]agentFileMention, []string, string) {
 	var links []agentFileMention
 	for _, mention := range mentions {
-		spans, err := agentMentionRanges(ctx, kernel, draft, mention.label)
-		if err != nil {
-			return nil, nil, "", err
-		}
+		spans := agentMentionRanges(draft, mention.label)
 		if !slices.Contains(attached, mention.path) {
 			for i := len(spans) - 1; i >= 0; i-- {
 				draft = draft[:spans[i][0]] + draft[spans[i][1]:]
@@ -369,7 +349,7 @@ func reconcileAgentFileMentions(ctx context.Context, kernel *agents.Client, draf
 			attached = slices.DeleteFunc(attached, func(path string) bool { return path == mention.path })
 		}
 	}
-	return links, attached, draft, nil
+	return links, attached, draft
 }
 
 func (a *Chat) acceptAgentComposer(p *Project, conversation *Conversation) {

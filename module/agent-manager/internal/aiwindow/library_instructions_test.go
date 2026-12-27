@@ -421,7 +421,7 @@ func TestMergeDialogChecksTheFormBeforeAsking(t *testing.T) {
 func TestMergeRefusalsShowInWords(t *testing.T) {
 	for _, code := range []string{
 		"agentLibrary.revisionChanged", "agentLibrary.setExists", "agentLibrary.unknownItem", "agentLibrary.invalidChange",
-		"agentLibrary.invalidLibrary", "agentLibrary.fileTooLarge", "agentLibrary.unreadable", "agentProviders.backupFailed",
+		"agentLibrary.invalidLibrary", "agentLibrary.fileTooLarge", "agentLibrary.unreadable", "agentLibrary.backupFailed",
 	} {
 		t.Run(code, func(t *testing.T) {
 			w, _, source, log := instructionsWindow(t, func(view *agents.LibraryView) {

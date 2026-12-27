@@ -71,7 +71,7 @@ func testServerProcesses() agents.ServerProcesses {
 		{
 			ProcessID: 48213, StartKey: "1764812345123", StartedAtMs: testNow.Add(-25 * time.Minute).UnixMilli(),
 			Servers: []string{"docs-search"}, Descendants: 2, Parent: &agents.ProcessParent{ProcessID: 48102, Name: "alpha"},
-			Agent: &agents.ProcessAgent{PluginID: testPlugin, AgentID: "alpha", Session: "session-1"},
+			Agent: &agents.ProcessAgent{PluginID: testPlugin, AgentID: "alpha"},
 		},
 		{
 			ProcessID: 51877, StartKey: "1764803400456", StartedAtMs: testNow.Add(-3 * time.Hour).UnixMilli(),

@@ -49,7 +49,7 @@ func (r *Records) locate(key, path string) (located, error) {
 }
 
 func (l located) bytes(ctx context.Context, start, end uint64) ([]byte, error) {
-	return l.store.ReadRange(ctx, l.known.key, l.path, sessions.ByteRange{Start: start, End: end})
+	return l.store.ReadRange(ctx, l.known.Key, l.path, sessions.ByteRange{Start: start, End: end})
 }
 
 // read is the messages in a range of a session file, up to its last whole line.
@@ -90,7 +90,7 @@ func (r *Records) read(ctx context.Context, request readRequest) (agents.ReadRes
 // than Lithe reads.
 func (l located) window(ctx context.Context, generation int64, size, cursor uint64, before bool) (start uint64, content []byte, ok bool, err error) {
 	for span := uint64(firstWindow); ; span = min(span*4, sessions.MaxReadBytes) {
-		if current, known, err := l.store.Generation(ctx, l.known.key, l.path); err != nil || !known || current != generation {
+		if current, known, err := l.store.Generation(ctx, l.known.Key, l.path); err != nil || !known || current != generation {
 			return 0, nil, false, err
 		}
 		start, end := cursor, min(cursor+span, size)
@@ -151,7 +151,7 @@ type pageRequest struct {
 }
 
 func invalidPage() error {
-	return refusal(coreapi.CodeInvalidRequest, "agentSessions.invalidPage", "The session page or direction is invalid.")
+	return agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.invalidPage", "The session page or direction is invalid.")
 }
 
 // page is the messages next to a cursor, as many as a page has room for.
@@ -169,7 +169,7 @@ func (r *Records) page(ctx context.Context, request pageRequest) (agents.RecordP
 	changed, tooLong := empty, empty
 	changed.Changed, tooLong.TooLong = true, true
 
-	if current, known, err := file.store.Generation(ctx, file.known.key, file.path); err != nil || !known || current != request.Generation {
+	if current, known, err := file.store.Generation(ctx, file.known.Key, file.path); err != nil || !known || current != request.Generation {
 		return changed, err
 	}
 	// The last byte tells whether the file still has all of it, and the one before the cursor that no

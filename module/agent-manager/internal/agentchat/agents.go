@@ -401,7 +401,6 @@ func (conversation *Conversation) pruneSelections() {
 	}
 	for serial, md := range conversation.markdown {
 		if !serials[serial] {
-			md.cancelUserLinks()
 			if conversation.selected == md {
 				conversation.selected = nil
 			}
@@ -1344,17 +1343,15 @@ func (a *Chat) submitInput(p *Project, conversation *Conversation, action string
 		var turn uint64
 		var err error
 		if len(mentions) > 0 {
-			_, attachments, text, err = reconcileAgentFileMentions(ctx, kernel, text, attachments, mentions)
+			_, attachments, text = reconcileAgentFileMentions(text, attachments, mentions)
 		}
-		if err == nil && len(references) > 0 {
-			references, err = kernel.ComposerReconcile(ctx, text, references)
+		if len(references) > 0 {
+			references = agents.ReconcileReferences(text, references)
 		}
-		if err == nil {
-			if retrySerial != 0 {
-				turn, err = kernel.Retry(ctx, session, text, attachments, retrySerial, references...)
-			} else {
-				turn, err = kernel.Input(ctx, session, text, attachments, mode, expected, references...)
-			}
+		if retrySerial != 0 {
+			turn, err = kernel.Retry(ctx, session, text, attachments, retrySerial, references...)
+		} else {
+			turn, err = kernel.Input(ctx, session, text, attachments, mode, expected, references...)
 		}
 		return func(a *Chat) {
 			conversation.busy = false
@@ -1489,9 +1486,6 @@ func (a *Chat) setAgentOption(p *Project, conversation *Conversation, setting, v
 func (a *Chat) releaseConversationView(conversation *Conversation) {
 	conversation.historyPanel = nil
 	a.dismissAgentComposer(conversation)
-	for _, md := range conversation.markdown {
-		md.cancelUserLinks()
-	}
 	a.releaseRecordView(conversation.history)
 	a.releaseAgentView(conversation.transcript.Session)
 }

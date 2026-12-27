@@ -31,7 +31,7 @@ func (r *Records) sync(ctx context.Context, request target) (agents.SyncReport, 
 		return report, err
 	}
 	sources := at.sources(known)
-	conversion, err := at.openConversion(ctx, known.key, sources)
+	conversion, err := at.openConversion(ctx, known.Key, sources)
 	if err != nil {
 		return report, err
 	}
@@ -64,15 +64,15 @@ func (r *Records) sync(ctx context.Context, request target) (agents.SyncReport, 
 	parser := &parser{records: r, at: at, known: known, sources: sources}
 	var done sessions.SyncReport
 	if conversion != nil {
-		done, err = at.store.SyncSnapshot(ctx, known.key, files, parser, func() error { return r.authorized(known) })
+		done, err = at.store.SyncSnapshot(ctx, known.Key, files, parser, func() error { return r.authorized(known) })
 		if err == nil {
 			parser.committed = newer(parser.committed, parser.converted)
 		}
 	} else {
-		done, err = at.store.Sync(ctx, known.key, files, parser)
+		done, err = at.store.Sync(ctx, known.Key, files, parser)
 	}
 	if parser.committed != nil {
-		r.keepLimits(known.key, *parser.committed)
+		r.keepLimits(known.Key, *parser.committed)
 	}
 	if err != nil {
 		return report, err

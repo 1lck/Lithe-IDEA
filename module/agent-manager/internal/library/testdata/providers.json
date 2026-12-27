@@ -1,0 +1,218 @@
+{
+  "version": 1,
+  "validProviders": [
+    {
+      "id": "my-relay",
+      "name": "My Relay",
+      "baseUrl": "https://api.example.com/v1",
+      "protocol": "responses",
+      "endpoints": [
+        { "protocol": "chatCompletions", "baseUrl": "https://chat.example.com/v1" },
+        { "protocol": "anthropicMessages", "baseUrl": "https://api.example.com" },
+        { "protocol": "geminiGenerateContent", "baseUrl": "https://gemini.example.com/v1beta" }
+      ],
+      "accounts": [
+        { "id": "primary", "label": "Work", "protocol": "responses" },
+        { "id": "backup", "protocol": "chatCompletions" }
+      ],
+      "activeAccount": "primary",
+      "icon": { "kind": "builtin", "name": "sparkles" },
+      "skipTlsVerify": true,
+      "fetchModels": false,
+      "trialModel": "gpt-5",
+      "models": [
+        { "id": "gpt-5", "name": "GPT-5", "contextWindow": 200000, "protocol": "responses", "selected": true },
+        { "id": "claude-sonnet-4-5", "protocol": "anthropicMessages" }
+      ]
+    },
+    {
+      "id": "local-ollama",
+      "name": "Local Ollama",
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "protocol": "chatCompletions",
+      "enabled": false
+    }
+  ],
+  "refusedProviders": [
+    {
+      "case": "emptyId",
+      "provider": { "id": "", "name": "Bad", "baseUrl": "https://api.example.com/v1", "protocol": "responses" },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "idWithSpace",
+      "provider": { "id": "bad id", "name": "Bad", "baseUrl": "https://api.example.com/v1", "protocol": "responses" },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "unknownProtocol",
+      "provider": { "id": "bad-proto", "name": "Bad", "baseUrl": "https://api.example.com/v1", "protocol": "systemOne" },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "endpointWithQuery",
+      "provider": { "id": "bad-url", "name": "Bad", "baseUrl": "https://api.example.com/v1?key=secret", "protocol": "responses" },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "endpointDuplicatesMainProtocol",
+      "provider": {
+        "id": "dup-main",
+        "name": "Dup",
+        "baseUrl": "https://api.example.com/v1",
+        "protocol": "responses",
+        "endpoints": [{ "protocol": "responses", "baseUrl": "https://other.example.com/v1" }]
+      },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "duplicateSecondaryEndpoint",
+      "provider": {
+        "id": "dup-extra",
+        "name": "Dup",
+        "baseUrl": "https://api.example.com/v1",
+        "protocol": "responses",
+        "endpoints": [
+          { "protocol": "chatCompletions", "baseUrl": "https://a.example.com/v1" },
+          { "protocol": "chatCompletions", "baseUrl": "https://b.example.com/v1" }
+        ]
+      },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "accountsWithoutActiveAccount",
+      "provider": {
+        "id": "no-active",
+        "name": "No Active",
+        "baseUrl": "https://api.example.com/v1",
+        "protocol": "responses",
+        "accounts": [{ "id": "primary" }]
+      },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "activeAccountMissingFromAccounts",
+      "provider": {
+        "id": "bad-active",
+        "name": "Bad Active",
+        "baseUrl": "https://api.example.com/v1",
+        "protocol": "responses",
+        "accounts": [{ "id": "primary" }],
+        "activeAccount": "ghost"
+      },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "duplicateModelId",
+      "provider": {
+        "id": "dup-model",
+        "name": "Dup Model",
+        "baseUrl": "https://api.example.com/v1",
+        "protocol": "responses",
+        "models": [{ "id": "gpt-5" }, { "id": "gpt-5" }]
+      },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "modelIdTooLong",
+      "provider": {
+        "id": "long-model",
+        "name": "Long Model",
+        "baseUrl": "https://api.example.com/v1",
+        "protocol": "responses",
+        "models": [{ "id": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm" }]
+      },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "zeroContextWindow",
+      "provider": {
+        "id": "zero-ctx",
+        "name": "Zero Ctx",
+        "baseUrl": "https://api.example.com/v1",
+        "protocol": "responses",
+        "models": [{ "id": "gpt-5", "contextWindow": 0 }]
+      },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "endpointWithNonNumericPort",
+      "provider": { "id": "bad-port", "name": "Bad Port", "baseUrl": "https://relay.example.com:844x/v1", "protocol": "responses" },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "endpointWithOutOfRangePort",
+      "provider": { "id": "huge-port", "name": "Huge Port", "baseUrl": "https://relay.example.com:99999/v1", "protocol": "responses" },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "secondaryEndpointWithNonNumericPort",
+      "provider": {
+        "id": "bad-extra-port",
+        "name": "Bad Extra Port",
+        "baseUrl": "https://api.example.com/v1",
+        "protocol": "responses",
+        "endpoints": [{ "protocol": "chatCompletions", "baseUrl": "https://chat.example.com:844x/v1" }]
+      },
+      "details": "aiProviders.invalidProvider"
+    },
+    {
+      "case": "unknownFieldNextToTheDerivedIconPath",
+      "provider": {
+        "id": "extra-field",
+        "name": "Extra Field",
+        "baseUrl": "https://api.example.com/v1",
+        "protocol": "responses",
+        "iconPath": "/abs/path/to/ai-provider-icons/extra-field-0000000000000000.png",
+        "note": "a field a provider does not store"
+      },
+      "details": "aiProviders.invalidPayload"
+    }
+  ],
+  "iconFiles": [
+    {
+      "case": "readablePrefixThenTheDigestOfTheId",
+      "id": "my-relay",
+      "format": "png",
+      "fileName": "my-relay-d50fa20968cd71f8.png"
+    },
+    {
+      "case": "eachFormatKeepsItsOwnExtension",
+      "id": "my-relay",
+      "format": "jpeg",
+      "fileName": "my-relay-d50fa20968cd71f8.jpg"
+    },
+    {
+      "case": "idsThatDifferOnlyInCaseNeverShareAFile",
+      "id": "MY-RELAY",
+      "format": "png",
+      "fileName": "my-relay-3d11f34a9b9eac1e.png"
+    },
+    {
+      "case": "aDotInTheIdBecomesAHyphenInThePrefix",
+      "id": "my.relay",
+      "format": "webp",
+      "fileName": "my-relay-eb2f568dd0e33926.webp"
+    },
+    {
+      "case": "anOverlongIdKeepsOnlyItsPrefix",
+      "id": "abcdefghijklmnopqrstuvwxyz0123456789",
+      "format": "gif",
+      "fileName": "abcdefghijklmnopqrstuvwxyz012345-011fc2994e39d251.gif"
+    }
+  ],
+  "listedRoundTrip": [
+    {
+      "case": "aListedRowGoesBackIntoASave",
+      "provider": {
+        "id": "round-trip",
+        "name": "Round Trip",
+        "baseUrl": "https://round.example.com/v1",
+        "protocol": "responses"
+      },
+      "iconFormat": "png",
+      "iconFileName": "round-trip-dc81959e0da05f99.png",
+      "renamed": { "name": "Round Trip Renamed" }
+    }
+  ]
+}

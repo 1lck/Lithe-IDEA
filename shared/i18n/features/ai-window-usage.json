@@ -93,13 +93,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.error.usage.userActionRequired",
-      "description": "Usage feature failed: the change did not come from the user",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.usage.alertReached",
       "description": "Note under an allowance window whose use reached an alert threshold; {percent} is the whole percentage",
       "platforms": [
@@ -1291,7 +1284,6 @@
       "desktop.aiWindow.error.usage.pluginFailed": "The agent plugin failed or timed out.",
       "desktop.aiWindow.error.usage.saveFailed": "The usage settings couldn't be saved, so nothing changed.",
       "desktop.aiWindow.error.usage.unknownAgent": "This agent isn't installed; its plugin may have been removed.",
-      "desktop.aiWindow.error.usage.userActionRequired": "Only an action you start can do this.",
       "desktop.aiWindow.usage.alertReached": "Reached the {percent}% alert",
       "desktop.aiWindow.usage.alertSet": "Alerts at {thresholds}",
       "desktop.aiWindow.usage.alertsHelp": "Enter up to four percentages from 1 to 100 for each window, separated by commas; leave a field empty for no alerts. Once the use reaches one, the allowance card marks the alert it reached.",
@@ -1457,7 +1449,6 @@
       "desktop.aiWindow.error.usage.pluginFailed": "智能体插件没能完成请求，或者超时了。",
       "desktop.aiWindow.error.usage.saveFailed": "用量设置没能写入，没有任何改动。",
       "desktop.aiWindow.error.usage.unknownAgent": "这个智能体没有安装，它的插件可能已被移除。",
-      "desktop.aiWindow.error.usage.userActionRequired": "这项操作只能由你在界面上发起。",
       "desktop.aiWindow.usage.alertReached": "已到 {percent}% 提醒",
       "desktop.aiWindow.usage.alertSet": "提醒 {thresholds}",
       "desktop.aiWindow.usage.alertsHelp": "每个窗口最多填写 4 个 1 到 100 的百分比，用逗号分隔；留空表示不提醒。用量达到其中一个时，额度卡片会标出已到的提醒。",

@@ -13,9 +13,9 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-// adapter is what an agent plugin declares as the data of its extension; protocol/README.md
+// declaration is what an agent plugin declares as the data of its extension; protocol/README.md
 // describes it.
-type adapter struct {
+type declaration struct {
 	CLI         *cliContract     `json:"cli,omitempty"`
 	Version     string           `json:"version"`
 	Permissions []string         `json:"permissions"`
@@ -38,7 +38,7 @@ func readAdapter(peer lithe.ChannelPeer) (agentPlugin, error) {
 	if peer.Version != 1 {
 		return agentPlugin{}, fmt.Errorf("unsupported agent adapter version %d", peer.Version)
 	}
-	var declared adapter
+	var declared declaration
 	if err := json.Unmarshal(peer.Data, &declared); err != nil {
 		return agentPlugin{}, fmt.Errorf("the declaration of %s: %w", peer.PluginID, err)
 	}

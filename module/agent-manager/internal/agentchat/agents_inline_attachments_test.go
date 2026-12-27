@@ -1,7 +1,6 @@
 package agentchat
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,12 +57,7 @@ func TestAgentSentFilesAreLiteralInlineLinksAndImagesStayPreviews(t *testing.T) 
 	}
 	h.clickNamed("@cart.go")
 	h.await("linked file opens", func() bool { return h.window.file(paths[0]) })
-	ctx, cancel := context.WithTimeout(context.Background(), hostCallTimeout)
-	defer cancel()
-	spans, err := agentUserAttachmentSpans(ctx, h.app.agentKernel, h.app.project(), "prefix@cart.go @cart.go-more", paths[:1])
-	if err != nil {
-		t.Fatal(err)
-	}
+	spans := agentUserAttachmentSpans(h.app.project(), "prefix@cart.go @cart.go-more", paths[:1])
 	links := 0
 	for _, span := range spans {
 		if span.Link != "" {
@@ -117,16 +111,11 @@ func TestAgentFileWithSeveralSelectionReferencesKeepsItsLastLink(t *testing.T) {
 	h, _ := showComposer(t, c)
 	paths := projectFiles(t, h, "src/cart.go")
 	value := "Explain @src/cart.go#L4-6"
-	ctx, cancel := context.WithTimeout(context.Background(), hostCallTimeout)
-	defer cancel()
-	links, attached, _, err := reconcileAgentFileMentions(ctx, h.app.agentKernel, value, paths, []agentFileMention{{paths[0], "src/cart.go#L1-2"}, {paths[0], "src/cart.go#L4-6"}})
-	if err != nil || len(links) != 1 || len(attached) != 1 {
-		t.Fatalf("remaining selection link = %+v %q, %v", links, attached, err)
+	links, attached, _ := reconcileAgentFileMentions(value, paths, []agentFileMention{{paths[0], "src/cart.go#L1-2"}, {paths[0], "src/cart.go#L4-6"}})
+	if len(links) != 1 || len(attached) != 1 {
+		t.Fatalf("remaining selection link = %+v %q", links, attached)
 	}
-	spans, err := agentUserAttachmentSpans(ctx, h.app.agentKernel, h.app.project(), value, paths)
-	if err != nil {
-		t.Fatal(err)
-	}
+	spans := agentUserAttachmentSpans(h.app.project(), value, paths)
 	var text, labels string
 	for _, span := range spans {
 		text += span.Text

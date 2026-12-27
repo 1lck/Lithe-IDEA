@@ -77,19 +77,9 @@ type agentMarkdown struct {
 	bare bool
 	// User text is built from literal spans. Its links can open only the
 	// attachments the user supplied, including paths outside the workspace.
-	userPaths  []string
-	userKey    string
-	userGen    uint64
-	userCancel context.CancelFunc
-	userWidth  float32
-}
-
-func (md *agentMarkdown) cancelUserLinks() {
-	md.userGen++
-	if md.userCancel != nil {
-		md.userCancel()
-		md.userCancel = nil
-	}
+	userPaths []string
+	userKey   string
+	userWidth float32
 }
 
 const (

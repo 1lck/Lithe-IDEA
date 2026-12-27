@@ -15,9 +15,12 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/aiwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/library"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/records"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/versions"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/remote"
 )
@@ -31,11 +34,12 @@ const (
 
 // module is the running plugin: the agent code, and the windows over it.
 type module struct {
-	backend      *lithe.Backend
-	guest        *remote.Guest
-	client       *core.Client
-	kernel       *agents.Client
-	records      *records.Records
+	backend *lithe.Backend
+	guest   *remote.Guest
+	client  *core.Client
+	kernel  *agents.Client
+	// adapters are the plugins themselves, for the agent code to call.
+	adapters     *adapter.Plugins
 	providerKeys *credentials.ProviderKeyStore
 	settings     preferences
 	streams      generationStreams
@@ -91,14 +95,14 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string) (*modu
 	}
 	client := core.NewClient()
 	m := &module{
-		backend: backend, guest: guest, client: client, providerKeys: newProviderKeys(state, settings),
+		backend: backend, guest: guest, client: client, adapters: adapter.New(callPlugin), providerKeys: newProviderKeys(state, settings),
 		state: state, home: home, syncs: make(chan struct{}, 1),
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
 		run: strconv.FormatInt(time.Now().UnixNano(), 36),
 	}
-	m.records = records.New(client, callPlugin, m.failed)
-	m.kernel = agents.NewClient(m.records)
-	m.kernel.RateLimits = m.records.KeepRateLimits
+	recorded := records.New(library.New(client, m.adapters, m.failed), m.adapters, m.failed)
+	m.kernel = agents.NewClient(versions.New(recorded, m.adapters))
+	m.kernel.RateLimits = recorded.KeepRateLimits
 	m.settings.current.Store(settings)
 	m.plugins.Store(&pluginSet{})
 	return m, nil
@@ -189,7 +193,7 @@ func (m *module) configure(again bool) error {
 	for _, rejected := range configured.Rejected {
 		m.failedWith("agent_plugin", rejected.Code)
 	}
-	if err := m.records.SetAgents(plugins, configured.Agents); err != nil {
+	if err := m.adapters.Configure(plugins, configured.Agents); err != nil {
 		return err
 	}
 	set := &pluginSet{catalog: configured.Agents, icons: icons, managed: managed}
@@ -199,12 +203,19 @@ func (m *module) configure(again bool) error {
 	m.plugins.Store(set)
 	m.configured = true
 
-	environment := pathEnvironment(configured.Agents)
-	m.failed("records_configure", m.configureRecords(ctx, environment))
-	m.failed("library_configure", m.kernel.ConfigureLibrary(ctx, agents.LibraryConfig{
-		Directory: filepath.Join(m.state, "agent-library"), UserHome: m.home, Environment: environment,
-	}))
+	m.failed("records_configure", m.configureRecords(ctx, pathEnvironment(configured.Agents)))
+	m.failed("library_configure", m.configureLibrary(ctx, configured.Agents))
+	// The conversations, still Core's, offer the skills, commands and servers of the library.
+	m.failed("library_configure", agents.NewClient(m.client).ConfigureLibrary(ctx, m.libraryConfig(configured.Agents)))
 	return nil
+}
+
+func (m *module) configureLibrary(ctx context.Context, catalog []agents.CatalogAgent) error {
+	return m.kernel.ConfigureLibrary(ctx, m.libraryConfig(catalog))
+}
+
+func (m *module) libraryConfig(catalog []agents.CatalogAgent) agents.LibraryConfig {
+	return agents.LibraryConfig{Directory: filepath.Join(m.state, "agent-library"), UserHome: m.home, Environment: pathEnvironment(catalog)}
 }
 
 // configureRecords opens the cache of the recorded sessions, with the prices of the models.

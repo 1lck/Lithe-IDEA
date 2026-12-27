@@ -196,7 +196,7 @@ func (f *fakeSource) CapturePlan(ctx context.Context, revision, name, plan strin
 		if i < 0 {
 			return agents.PlanCaptured{}, refusal("agentPlans.unknownPlan")
 		}
-		p.plans.Plans[i].Agents, p.plans.Plans[i].CapturedAtMs, p.plans.Plans[i].Withheld = kept, testNow.UnixMilli(), nil
+		p.plans.Plans[i].Agents, p.plans.Plans[i].CapturedAtMs = kept, testNow.UnixMilli()
 		out = p.plans.Plans[i]
 	} else {
 		if p.nameTaken(name, "") {

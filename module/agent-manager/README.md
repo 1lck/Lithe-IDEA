@@ -27,13 +27,18 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 | `host.go` | 用插件 API 实现对话需要的编辑器能力，例如打开文件、开终端、显示通知 |
 | `settings.go`、`settings_view.go` | 模块自己的设置和设置页 |
 | `plugins.go` | 把 Agent 插件的声明转换成 Agent 代码能读的清单 |
-| `channels.go`、`bridge.c` | 把 Lithe 的插件间通道交给 Rust 库 |
+| `channels.go`、`bridge.c` | 把 Lithe 的插件间通道交给 Rust 库，供运行中的对话使用 |
 | `internal/aiwindow/`、`internal/agentchat/` | AI 管理窗口、对话窗口的界面 |
-| `internal/agents/` | 会话、用量、资源库和供应商命令的客户端。会话记录和用量交给 `internal/records/`，其余调用 `library/` |
+| `internal/agents/` | 会话、用量、资源库和供应商命令的客户端。会话记录和用量交给 `internal/records/`，CLI 版本检查交给 `internal/versions/`，资源库、供应商和方案交给 `internal/library/`，输入框的 `@`、`/`、`$` 解析在本包，运行中的对话调用 `library/` |
+| `internal/adapter/` | 已连接的 Agent 插件：清单里声明了什么，以及怎样调用它们 |
+| `internal/library/` | 资源库（MCP 服务器、Hook、指令、技能、子代理、命令、规则、环境变量）、供应商、模型和方案：保存用户的条目，请 Agent 插件把它们写进各 CLI 的配置，改动前备份，失败时还原 |
+| `internal/mcpcheck/` | 连接一个 MCP 服务器并列出它的工具，支持 stdio、streamable HTTP 和 SSE |
+| `internal/processes/` | 读取进程列表，找出并结束 CLI 启动的 MCP 服务器进程 |
+| `internal/versions/` | 决定何时请插件查询 CLI 的最新版本，校验并保存答案，与已安装版本比较 |
 | `internal/records/` | 会话记录和用量：经 Agent 插件读取和转换会话文件，回答列表、搜索、分页、导出和统计，保存用户设的价格、提醒、币种和归档标记。全部是 Go |
 | `internal/sessions/` | `internal/records/` 用的 SQLite 缓存（纯 Go 的 `modernc.org/sqlite`）、增量读取、全文索引、计价和统计 |
 | `internal/ai/` | 读取 Codex 和 Claude 的配置、生成文本和提交说明、检测供应商。全部是 Go，不经过 Rust 库 |
-| `library/` | Rust 库：在通道上实现接入协议，引用 Core 里还没有改写成 Go 的 Agent 逻辑（见[设计稿](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md)第 2 节） |
+| `library/` | Rust 库：在通道上实现接入协议，引用 Core 里运行中对话的逻辑，它是最后一块还没有改写成 Go 的部分（见[设计稿](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md)第 2 节） |
 | `protocol/` | Agent 接入协议 |
 
 - `go.work` 加入了 `desktop/`，模块直接使用这个检出里桌面端的图标、文案、主题等公共包和 Viva 版本。桌面端改动这些包时，Desktop CI（`scripts/desktop/check.sh`）会同时检查 `internal/` 下的包。
