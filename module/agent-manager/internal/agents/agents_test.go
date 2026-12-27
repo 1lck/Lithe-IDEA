@@ -333,3 +333,32 @@ func TestFolderCategoriesDecodeFromTheListAndTheStats(t *testing.T) {
 		t.Fatalf("key = %+v", stats.Summaries[0].Key)
 	}
 }
+
+// An event only says that a session reported rate limits. They are in its next projection, and are
+// handed on once.
+func TestReportedRateLimitsAreHandedOn(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{
+		"agents.waitEvents": `{"events":[{"sequence":1,"session":"s","event":{"kind":"rateLimits"}}],"next":1}`,
+		"agents.projection": `{"revision":1,"header":{"pluginID":"p","agentID":"a","ratePlan":"pro","rateLimits":[{"id":"week","usedPercent":40}]}}`,
+	}}
+	client, got := NewClient(core), []string{}
+	client.RateLimits = func(plugin, agent string, windows []RateWindow, plan string) {
+		got = append(got, fmt.Sprint(plugin, "/", agent, " ", windows[0].ID, windows[0].UsedPercent, plan))
+	}
+	read := func(session string) {
+		t.Helper()
+		if _, err := client.ReadProjection(t.Context(), session, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read("s")
+	if _, err := client.WaitProjected(t.Context(), 0, 0, 1, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	read("other")
+	read("s")
+	read("s")
+	if len(got) != 1 || got[0] != "p/a week40pro" {
+		t.Fatalf("handed on %q", got)
+	}
+}

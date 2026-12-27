@@ -220,6 +220,10 @@ fn a_plugin_of_the_sdk_answers_calls() {
         Ok(json!({ "text": "Hello Bo" }))
     );
     assert_eq!(ask(PLUGIN, "sample.other"), unavailable);
+    // Null parameters only ask whether the function is there; a call has no name to greet.
+    let there = |function: &str| link.ask(PLUGIN, function, Value::Null, WAIT);
+    assert_eq!(there("sample.greet"), Ok(Value::Null));
+    assert_eq!(there("sample.other").unwrap_err().code, codes::UNAVAILABLE);
     assert_eq!(ask("dev.lithe.test.gone", "sample.greet"), unavailable);
 
     assert_eq!(link.session_for(PLUGIN, "sample.other", None), None);

@@ -18,7 +18,7 @@ type SessionFile struct {
 	Generation    int64  `json:"generation"`
 }
 
-// SessionFiles is Core's assessment of the complete file set. An omitted permission denies removal.
+// SessionFiles is Lithe's assessment of the complete file set. An omitted permission denies removal.
 type SessionFiles struct {
 	Files     []SessionFile `json:"files"`
 	Trashable bool          `json:"trashable"`
