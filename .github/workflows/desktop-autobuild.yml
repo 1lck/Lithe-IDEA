@@ -47,6 +47,7 @@ jobs:
     timeout-minutes: 55
     outputs:
       matrix: ${{ steps.packages.outputs.matrix }}
+      windows_matrix: ${{ steps.packages.outputs.windows_matrix }}
       sha: ${{ steps.identity.outputs.sha }}
       version: ${{ steps.identity.outputs.version }}
       build: ${{ steps.identity.outputs.build }}
@@ -72,8 +73,9 @@ jobs:
       - name: Resolve the shared package matrix
         id: packages
         run: |
-          matrix="$(node scripts/ci/common/desktop-packages.mjs matrix)"
-          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+          matrix="$(node scripts/ci/common/desktop-packages.mjs matrix darwin linux)"
+          windows_matrix="$(node scripts/ci/common/desktop-packages.mjs matrix windows)"
+          printf 'matrix=%s\nwindows_matrix=%s\n' "$matrix" "$windows_matrix" >> "$GITHUB_OUTPUT"
 
       - name: Check out the source branch
         uses: actions/checkout@v7
@@ -237,9 +239,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # macOS and Linux do not wait for the Windows Core; build-windows runs the same steps for Windows
+  # once that Core is ready.
   build:
     name: Package ${{ matrix.os }} ${{ matrix.arch }}
-    needs: [prepare, remote-server, windows-core]
+    needs: [prepare, remote-server]
     if: needs.prepare.outputs.skip != 'true'
     runs-on: ${{ matrix.os == 'darwin' && matrix.arch == 'amd64' && 'macos-15-intel' || matrix.runner }}
     timeout-minutes: 60
@@ -249,13 +253,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
-    env:
+    env: &package-env
       # The Core revision the remote server workflow resolved and built the server from. This job
       # builds its Core from the same commit and package-desktop.sh checks the embedded server
       # against it, so the server and the client it ships in carry one Core revision.
       LITHE_CORE_REVISION: ${{ needs.remote-server.outputs.revision }}
 
-    steps:
+    steps: &package-steps
       - name: Check out the pinned source
         uses: actions/checkout@v7
         with:
@@ -425,11 +429,27 @@ jobs:
           compression-level: 0
           retention-days: 3
 
+  build-windows:
+    name: Package ${{ matrix.os }} ${{ matrix.arch }}
+    needs: [prepare, remote-server, windows-core]
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.windows_matrix) }}
+    env: *package-env
+    steps: *package-steps
+
   publish:
     name: Publish the AutoBuild
     needs:
       - prepare
       - build
+      - build-windows
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:

@@ -12,6 +12,11 @@ test('both channels cover all five targets and eight downloadable packages', () 
     ['darwin/arm64', 'darwin/amd64', 'windows/amd64', 'linux/amd64', 'linux/arm64']);
   assert.deepEqual(packageMatrix().map(({ os, arches, runner }) => `${os}:${arches}@${runner}`),
     ['darwin:arm64@macos-26', 'darwin:amd64@macos-26', 'windows:amd64@windows-2022', 'linux:amd64@ubuntu-22.04', 'linux:arm64@ubuntu-22.04-arm']);
+  // Windows packages in a job of its own; together the two jobs still cover every target once.
+  assert.deepEqual(packageMatrix('windows').map(({ os }) => os), ['windows']);
+  assert.deepEqual([...packageMatrix('darwin', 'linux'), ...packageMatrix('windows')].map(({ runner, arch }) => `${runner}/${arch}`).sort(),
+    packageMatrix().map(({ runner, arch }) => `${runner}/${arch}`).sort());
+  assert.throws(() => packageMatrix('macos'), /Unsupported/);
   const names = packageNames(version);
   assert.equal(names.length, 8);
   for (const arch of ['arm64', 'amd64']) {
@@ -55,7 +60,22 @@ test('both workflow matrices and publication gates consume the common package co
     const source = await readFile(new URL(`../../../.github/workflows/${workflow}.yml`, import.meta.url), 'utf8');
     assert.match(source, /matrix: \$\{\{ fromJSON\(needs.prepare.outputs.matrix\) \}\}/);
     assert.match(source, /node scripts\/ci\/common\/desktop-packages.mjs matrix/);
-    if (workflow === 'desktop-release') assert.match(source, /desktop-packages.mjs verify/);
+    assert.match(source, /desktop-packages.mjs matrix darwin linux\)/);
+    assert.match(source, /desktop-packages.mjs matrix windows\)/);
+    // Only the Windows package waits for the Windows Core, and nothing is published without it.
+    const jobs = Object.fromEntries(source.replaceAll('\r\n', '\n').split('\njobs:\n')[1]
+      .split(/\n(?=  [\w-]+:\n)/).map((text) => [text.trim().split(':')[0], text]));
+    assert.doesNotMatch(jobs.build, /needs[^\n]*windows-core/);
+    assert.match(jobs['build-windows'], /needs: \[prepare, remote-server, windows-core\]/);
+    assert.match(jobs['build-windows'], /matrix: \$\{\{ fromJSON\(needs.prepare.outputs.windows_matrix\) \}\}/);
+    assert.match(jobs['build-windows'], /steps: \*package-steps/);
+    assert.match(jobs.publish, /needs:\n      - prepare\n      - build\n      - build-windows\n/);
+    if (workflow === 'desktop-release') {
+      assert.match(source, /desktop-packages.mjs verify/);
+      // This job runs with !cancelled(), so both results have to be checked by name.
+      assert.match(jobs.publish, /needs.build.result == 'success' && needs.build-windows.result == 'success'/);
+      assert.match(jobs['resume-ci'], /needs:\n      - prepare\n      - build\n      - build-windows\n/);
+    }
     else {
       assert.ok(
         source.indexOf('ref: ${{ github.workflow_sha }}') < source.indexOf('node scripts/ci/common/desktop-packages.mjs matrix')
