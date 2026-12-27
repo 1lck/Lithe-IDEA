@@ -27,7 +27,10 @@ type Chat struct {
 	agentKernel *agents.Client
 	// aiWindow is the AI management window, nil in a window without one.
 	aiWindow AIWindow
-	now      func() time.Time
+	// cli supplies managed CLI status and update actions for the launcher, nil when unavailable.
+	cli              AgentCLIProvider
+	wantAutoCheckCLI bool
+	now              func() time.Time
 
 	theme  gfx.Theme
 	colors Palette
@@ -48,6 +51,7 @@ type Options struct {
 	Host     Host
 	Kernel   *agents.Client
 	AIWindow AIWindow
+	CLI      AgentCLIProvider
 	// Now is the window's clock, time.Now when nil.
 	Now func() time.Time
 }
@@ -59,7 +63,7 @@ func New(options Options) *Chat {
 		now = time.Now
 	}
 	return &Chat{
-		host: options.Host, agentKernel: options.Kernel, aiWindow: options.AIWindow, now: now,
+		host: options.Host, agentKernel: options.Kernel, aiWindow: options.AIWindow, cli: options.CLI, now: now,
 	}
 }
 
@@ -74,6 +78,12 @@ func (a *Chat) EndFrame() {
 	a.endAgentHistoryFrame()
 	a.endAgentRecordFrame()
 	a.endAgentChatFrame()
+	if a.wantAutoCheckCLI {
+		a.wantAutoCheckCLI = false
+		if a.cli != nil {
+			a.cli.AutoCheckAgentCLIs()
+		}
+	}
 }
 
 // Catalog is the agents Core knows, and Configured whether it answered a configuration yet.
