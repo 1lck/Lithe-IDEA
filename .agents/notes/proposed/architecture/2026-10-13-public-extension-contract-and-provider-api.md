@@ -48,7 +48,7 @@ PR #37 建立了第一阶段 UI Contribution（插件声明的界面入口）；
 
 公共 Extension Contract（插件和宿主交换能力声明及调用结果的协议）覆盖 Language/LSP、BuildSystem/Task、RunConfiguration/Test、DebugAdapter 和 ServiceProvider。Provider 提供业务行为、进程协议或数据，宿主负责发现、调度、权限、展示、取消、超时、失效结果和资源生命周期。纯 Build/Debug 等入口已存在；尚待定义的通用 Services 与独立命令也不应为了通过校验而造空语言或空窗口。
 
-版本控制（VCS）也作为领域扩展点接入，但第一期统一模型只服务插件 Provider：内置 Git 按 2026-10-22 评审暂不接入，仍由 Git 模块持有，见[统一 VCS 模型与 Provider 接入](2026-10-22-unified-vcs-provider-model.md)。因此插件目前没有读取内置 Git 状态的公共入口，是否开放只读快照见实施计划 API-42。
+版本控制（VCS）也作为领域扩展点接入，但第一期统一模型只服务插件 Provider：内置 Git 按 2026-10-22 评审暂不接入，仍由 Git 模块持有，见[统一 VCS 模型与 Provider 接入](2026-10-22-unified-vcs-provider-model.md)。插件读取内置 Git 走 API-42 的只读方法：`git/stagedChanges`（下一次提交的内容）和 `git/repositories`（仓库、分支和工作树）。
 
 内置模块和插件尽量实现相同领域 Provider 契约。Build/Run/Test/Debug 等采用类型化 Registry（按能力类型登记和查询实现的目录），组合根负责装配通用适配器，不按新增插件名追加分支。先盘点并复用已有语言服务器、构建工具、运行/测试和 DAP（调试适配器协议）链路；上游拥有的项目、任务和依赖事实仍由原工具提供，避免再造一套解释器、工程模型或调试 UI。
 

@@ -16,16 +16,17 @@ import (
 
 type workflowWindow struct {
 	*fakeWorkbench
-	mu          sync.Mutex
-	progress    ProgressUpdate
-	released    []string
-	views       []PluginViewRequest
-	shown       []string
-	answer      string
-	answerErr   error
-	staged      []int
-	blockOutput bool
-	entered     chan struct{}
+	mu           sync.Mutex
+	progress     ProgressUpdate
+	released     []string
+	views        []PluginViewRequest
+	shown        []string
+	answer       string
+	answerErr    error
+	staged       []int
+	repositories []GitRepository
+	blockOutput  bool
+	entered      chan struct{}
 }
 
 func (*workflowWindow) QuickInput(context.Context, string, QuickInput) (*QuickResult, error) {
@@ -61,6 +62,11 @@ func (w *workflowWindow) StagedChanges(_ context.Context, _ string, maximumChara
 		return nil, w.answerErr
 	}
 	return json.RawMessage(`{"repositories":[],"token":"t"}`), nil
+}
+func (w *workflowWindow) GitRepositories(context.Context, string) ([]GitRepository, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.repositories, w.answerErr
 }
 func (w *workflowWindow) UpdateOutput(ctx context.Context, _ string, _ OutputUpdate) error {
 	if w.blockOutput {
@@ -353,6 +359,37 @@ func TestWorkflowStagedChangesDispatch(t *testing.T) {
 	}
 	window.answerErr = &HostError{Code: codeAuthorityUnsupported, Message: "The workspace is not on this computer."}
 	if _, refusal := respond(t, service, "a", "git/stagedChanges", `{`+contextJSONOf(workspace)+`}`); refusal == nil || refusal.Code != codeAuthorityUnsupported {
+		t.Fatalf("remote workspace = %+v", refusal)
+	}
+}
+
+// lithe/host/git/repositories has a grant of its own, leaves out a branch there is none of, and
+// answers an empty list outside a repository.
+func TestWorkflowGitRepositoriesDispatch(t *testing.T) {
+	window := &workflowWindow{}
+	service, workspace, _ := workflowService(t, window)
+	const method = "lithe/host/git/repositories"
+	if granted := pluginhost.GrantServices([]string{method}, hostAPICatalog(t), service.HostServices); strings.Join(granted, ",") != method {
+		t.Fatalf("granted = %v", granted)
+	}
+	ask := func(want string) {
+		t.Helper()
+		result, refusal := respond(t, service, "a", "git/repositories", `{`+contextJSONOf(workspace)+`}`)
+		if refusal != nil || string(result) != want {
+			t.Fatalf("repositories = %s %+v, want %s", result, refusal, want)
+		}
+	}
+	ask(`{"repositories":[]}`)
+	window.repositories = []GitRepository{{Root: "/work/orders", Branch: "main", Worktrees: []GitCheckout{
+		{Root: "/work/orders", Branch: "main"}, {Root: "/work/orders-bisect"},
+	}}}
+	ask(`{"repositories":[{"root":"/work/orders","branch":"main","worktrees":[{"root":"/work/orders","branch":"main"},{"root":"/work/orders-bisect"}]}]}`)
+
+	if _, refusal := respond(t, service, "a", "git/repositories", `{`+contextJSONOf(workspace)+`,"root":"/elsewhere"}`); refusal == nil || refusal.Code != "plugin.host.unsupportedOption" {
+		t.Fatalf("a root of the plugin's choice = %+v", refusal)
+	}
+	window.answerErr = &HostError{Code: codeAuthorityUnsupported, Message: "The workspace is not on this computer."}
+	if _, refusal := respond(t, service, "a", "git/repositories", `{`+contextJSONOf(workspace)+`}`); refusal == nil || refusal.Code != codeAuthorityUnsupported {
 		t.Fatalf("remote workspace = %+v", refusal)
 	}
 }

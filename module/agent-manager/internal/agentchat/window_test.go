@@ -530,7 +530,7 @@ func (w *window) FindFiles(ctx context.Context, query string, limit int) ([]stri
 	return paths, nil
 }
 
-func (w *window) Worktrees(context.Context, string) ([]string, error) { return w.worktrees, nil }
+func (w *window) Worktrees(context.Context) ([]string, error) { return w.worktrees, nil }
 
 func (w *window) MoveToTrash(context.Context, string) error { return errors.ErrUnsupported }
 
