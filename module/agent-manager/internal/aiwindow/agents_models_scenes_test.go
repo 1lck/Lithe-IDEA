@@ -35,7 +35,6 @@ func sceneModelAgent(alpha agents.ProvidersAgent, current string, declared bool)
 	alpha.Speed = &agents.CurrentOption{ID: "standard", Source: &agents.ValueSource{Layer: agents.LayerDefault}}
 	if declared {
 		alpha.Operations = append(slices.Clone(alpha.Operations), agents.ProviderOpSetEffort, agents.ProviderOpSetSpeed, agents.ProviderOpSetModelMenu)
-		alpha.Targets = &agents.ProviderTargets{Providers: "config", Model: "config", Provider: "config", Profile: "config", ModelMenu: "config"}
 	}
 	return alpha
 }

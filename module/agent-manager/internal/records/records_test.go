@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
@@ -34,6 +35,7 @@ type line struct {
 type sample struct {
 	*Records
 	t         *testing.T
+	plugins   *adapter.Plugins
 	config    agents.RecordsConfig
 	root      string
 	functions map[string]func(params json.RawMessage) (any, error)
@@ -55,6 +57,7 @@ func newSample(t *testing.T, source map[string]any) *sample {
 		}
 	}
 	s.functions = map[string]func(json.RawMessage) (any, error){"scan": scanLines, "read": readLines}
+	s.plugins = adapter.New(s.call)
 	s.Records = s.open()
 	declared := map[string]any{"id": "sessions", "roots": []string{"${userHome}/sessions"}, "include": []string{"*.jsonl"}, "scan": "scan", "read": "read"}
 	for name, value := range source {
@@ -75,7 +78,7 @@ func (s *sample) grant(manifest json.RawMessage, read bool) {
 	s.t.Helper()
 	agent := agents.CatalogAgent{PluginID: testPlugin, AgentID: "sample", DisplayName: "Sample", MayRun: true, MayReadSessions: read,
 		Usage: &agents.UsageFeatures{RateLimits: true, ExchangeRates: true, CustomPrices: true, RateLimitAlerts: true}}
-	if err := s.SetAgents([]agents.ConfiguredPlugin{{Manifest: manifest}}, []agents.CatalogAgent{agent}); err != nil {
+	if err := s.plugins.Configure([]agents.ConfiguredPlugin{{Manifest: manifest}}, []agents.CatalogAgent{agent}); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -83,10 +86,7 @@ func (s *sample) grant(manifest json.RawMessage, read bool) {
 // open is Lithe after a start.
 func (s *sample) open() *Records {
 	s.t.Helper()
-	r := New(nil, s.call, func(operation string, err error) { s.failures = append(s.failures, operation+": "+err.Error()) })
-	if s.Records != nil {
-		r.catalog.Store(s.catalog.Load())
-	}
+	r := New(nil, s.plugins, func(operation string, err error) { s.failures = append(s.failures, operation+": "+err.Error()) })
 	if err := r.Execute(s.t.Context(), "agentSessions.configure", s.config, nil); err != nil {
 		s.t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func (s *sample) open() *Records {
 func (s *sample) call(plugin, function string, params, result any, _ time.Duration) error {
 	work := s.functions[function]
 	if plugin != testPlugin || work == nil {
-		return &PluginFailure{unavailable, "no such function"}
+		return &adapter.Failure{Code: adapter.Unavailable, Message: "no such function"}
 	}
 	if params == nil {
 		return nil
@@ -111,7 +111,7 @@ func (s *sample) call(plugin, function string, params, result any, _ time.Durati
 	if err != nil {
 		return err
 	}
-	return convertJSON(answer, result)
+	return agents.ConvertJSON(answer, result)
 }
 
 func (s *sample) write(name string, lines ...line) string {
@@ -555,7 +555,7 @@ func (o *other) Execute(_ context.Context, command string, _, _ any) error {
 
 func TestOtherCommandsGoToCore(t *testing.T) {
 	core := &other{}
-	r := New(core, nil, nil)
+	r := New(core, adapter.New(nil), nil)
 	if err := r.Execute(t.Context(), "agents.start", nil, nil); err != nil || !reflect.DeepEqual(core.commands, []string{"agents.start"}) {
 		t.Fatal(core.commands, err)
 	}

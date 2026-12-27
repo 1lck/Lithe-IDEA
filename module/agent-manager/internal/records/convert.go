@@ -19,6 +19,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/sessions"
 )
 
@@ -41,19 +43,19 @@ const (
 )
 
 func invalidConversion() error {
-	return refusal(coreapi.CodeParseFailed, "agentSessions.invalidConversion", "The converter returned an invalid JSON Lines snapshot.")
+	return agents.Refuse(coreapi.CodeParseFailed, "agentSessions.invalidConversion", "The converter returned an invalid JSON Lines snapshot.")
 }
 
 func conversionLimit() error {
-	return refusal(coreapi.CodeInvalidRequest, "agentSessions.conversionLimit", "The session conversion exceeds a file count or byte limit.")
+	return agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.conversionLimit", "The session conversion exceeds a file count or byte limit.")
 }
 
 func conversionTimeout() error {
-	return refusal(coreapi.CodeProcessFailed, "agentSessions.conversionTimeout", "The agent session converter timed out.")
+	return agents.Refuse(coreapi.CodeProcessFailed, "agentSessions.conversionTimeout", "The agent session converter timed out.")
 }
 
 func conversionCacheFailed() error {
-	return refusal(coreapi.CodePermissionDenied, "agentSessions.conversionCacheFailed", "The private session snapshot cache is unavailable or unsafe.")
+	return agents.Refuse(coreapi.CodePermissionDenied, "agentSessions.conversionCacheFailed", "The private session snapshot cache is unavailable or unsafe.")
 }
 
 func digestOf(text string) string {
@@ -84,7 +86,7 @@ func (at *place) openConversion(ctx context.Context, key string, sources []roote
 	}
 	unlock, err := filelock.TryAcquire(filepath.Join(directory, ".lock"))
 	if errors.Is(err, filelock.ErrBusy) {
-		return nil, refusal(coreapi.CodeProcessFailed, "agentSessions.conversionBusy", "Another session conversion is in progress.")
+		return nil, agents.Refuse(coreapi.CodeProcessFailed, "agentSessions.conversionBusy", "Another session conversion is in progress.")
 	}
 	if err != nil {
 		return nil, conversionCacheFailed()
@@ -197,19 +199,19 @@ func (r *Records) convert(ctx context.Context, at *place, known *agent, from *ro
 }
 
 func convertFailure(err error) error {
-	var failure *PluginFailure
+	var failure *adapter.Failure
 	switch {
 	case err == nil:
 		return nil
 	case !errors.As(err, &failure):
-	case failure.Code == unavailable:
+	case failure.Code == adapter.Unavailable:
 		return backendUnavailable()
 	case failure.Code == "plugin.function.invalidResult":
 		return conversionLimit()
 	case failure.Code == "plugin.function.timeout" || failure.Code == "requestTimeout":
 		return conversionTimeout()
 	}
-	return refusal(coreapi.CodeProcessFailed, "agentSessions.convertFailed", "The agent plugin could not convert its session files.")
+	return agents.Refuse(coreapi.CodeProcessFailed, "agentSessions.convertFailed", "The agent plugin could not convert its session files.")
 }
 
 func decodeConversion(data json.RawMessage) ([]convertedFile, error) {

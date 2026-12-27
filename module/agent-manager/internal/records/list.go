@@ -35,7 +35,7 @@ var (
 )
 
 func invalidPayload(field string) error {
-	return refusal(coreapi.CodeInvalidRequest, "agents.invalidPayload", "Invalid agent command payload: "+field)
+	return agents.Refuse(coreapi.CodeInvalidRequest, "agents.invalidPayload", "Invalid agent command payload: "+field)
 }
 
 func validSessionIDs(ids []string) bool {
@@ -100,7 +100,7 @@ func (r *Records) list(ctx context.Context, query agents.ListQuery) (agents.Sess
 		answer.Total, answer.GroupsTruncated = uint64(counts.Total), counts.Truncated
 		for _, group := range counts.Groups {
 			answer.Groups = append(answer.Groups, agents.SessionGroup{
-				Cwd: group.CWD, Count: uint64(group.Count), UpdatedAtMs: value(group.UpdatedAtMs), Category: string(sessions.CategoryOf(group.CWD, at.home)),
+				Cwd: group.CWD, Count: uint64(group.Count), UpdatedAtMs: value(group.UpdatedAtMs), Category: string(sessions.CategoryOf(group.CWD, at.Home)),
 			})
 		}
 	}
@@ -377,7 +377,7 @@ func (at *place) session(ctx context.Context, key, id string) (sessions.SessionE
 		return sessions.SessionEntry{}, err
 	}
 	if len(found) == 0 || id == "" {
-		return sessions.SessionEntry{}, refusal(coreapi.CodeEntryNotFound, "agentSessions.unknownSession", "The session records hold no session with this ID.")
+		return sessions.SessionEntry{}, agents.Refuse(coreapi.CodeEntryNotFound, "agentSessions.unknownSession", "The session records hold no session with this ID.")
 	}
 	return found[0], nil
 }

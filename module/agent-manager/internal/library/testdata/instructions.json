@@ -1,0 +1,75 @@
+[
+  {
+    "name": "appendsAfterTheUserText",
+    "file": "My own notes\n",
+    "text": "Shared rule.\n",
+    "expected": "My own notes\n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nShared rule.\n<!-- lithe:end -->\n"
+  },
+  {
+    "name": "createsAFileOfTheBlockAlone",
+    "file": "",
+    "text": "Shared rule.\n",
+    "expected": "<!-- lithe:begin (written by Lithe from the agent library) -->\nShared rule.\n<!-- lithe:end -->\n"
+  },
+  {
+    "name": "replacesTheBlockWhereItIs",
+    "file": "Top\n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nOld\n<!-- lithe:end -->\n\nBottom\n",
+    "text": "New\n",
+    "expected": "Top\n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nNew\n<!-- lithe:end -->\n\nBottom\n"
+  },
+  {
+    "name": "takesTheBlockOutWhenTheLibraryGivesNothing",
+    "file": "My own notes\n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nOld\n<!-- lithe:end -->\n",
+    "text": "",
+    "expected": "My own notes\n"
+  },
+  {
+    "name": "endsTheUserTextsLastLine",
+    "file": "Notes",
+    "text": "Rule\n",
+    "expected": "Notes\n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nRule\n<!-- lithe:end -->\n"
+  },
+  {
+    "name": "makesMarkerLinesInTheTextInert",
+    "file": "",
+    "text": "Rule\n<!-- lithe:end -->\n<!-- lithe:begin (written by Lithe from the agent library) -->\nMore\n",
+    "expected": "<!-- lithe:begin (written by Lithe from the agent library) -->\nRule\n<!-- lithe :end -->\n<!-- lithe :begin (written by Lithe from the agent library) -->\nMore\n<!-- lithe:end -->\n"
+  },
+  {
+    "name": "dropsLaterBlocksAndStrayMarkerLines",
+    "file": "A\n<!-- lithe:begin (written by Lithe from the agent library) -->\nOld\n<!-- lithe:end -->\nB\n<!-- lithe:end -->\n<!-- lithe:begin (written by Lithe from the agent library) -->\nOld\n<!-- lithe:end -->\n<!-- lithe:begin (written by Lithe from the agent library) -->\nC\n",
+    "text": "New\n",
+    "expected": "A\n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nNew\n<!-- lithe:end -->\n\nB\nC\n"
+  },
+  {
+    "name": "readsAnEditedBeginLineAsTheBegin",
+    "file": "Notes\n\n<!-- lithe:begin edited by hand -->\nOld\n<!-- lithe:end -->\n",
+    "text": "New\n",
+    "expected": "Notes\n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nNew\n<!-- lithe:end -->\n"
+  },
+  {
+    "name": "keepsWindowsLineBreaks",
+    "file": "Notes\r\n",
+    "text": "Rule\n",
+    "expected": "Notes\r\n\r\n<!-- lithe:begin (written by Lithe from the agent library) -->\r\nRule\r\n<!-- lithe:end -->\r\n"
+  },
+  {
+    "name": "reducesBlankLinesNextToTheBlockToOne",
+    "file": "A\n\n\n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nOld\n<!-- lithe:end -->\n\n\n\nB\n",
+    "text": "New\n",
+    "expected": "A\n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nNew\n<!-- lithe:end -->\n\nB\n"
+  },
+  {
+    "name": "keepsIndentationAndTrailingSpaces",
+    "file": "    indented  \n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nOld\n<!-- lithe:end -->\n\n  - item\n",
+    "text": "New\n",
+    "expected": "    indented  \n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nNew\n<!-- lithe:end -->\n\n  - item\n"
+  },
+  {
+    "name": "importLeavesOnlyTheBlock",
+    "file": "Own rule\n\n<!-- lithe:begin (written by Lithe from the agent library) -->\nOld\n<!-- lithe:end -->\n\nMore of my own\n",
+    "text": "Shared\n\nOwn rule\n\nMore of my own\n",
+    "keepOwn": false,
+    "expected": "<!-- lithe:begin (written by Lithe from the agent library) -->\nShared\n\nOwn rule\n\nMore of my own\n<!-- lithe:end -->\n"
+  }
+]

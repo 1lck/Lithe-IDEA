@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/sessions"
 )
@@ -28,18 +29,15 @@ const (
 	maxPlaces   = 64
 	maxWindows  = 8
 	maxLabel    = 256
-
-	// unavailable is the code of a call of a plugin that does not run or has no such function.
-	unavailable = "plugin.function.unavailable"
 )
 
 func backendUnavailable() error {
-	return refusal(coreapi.CodeInvalidRequest, "agentSessions.backendUnavailable", "The agent plugin's backend is not running.")
+	return agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.backendUnavailable", "The agent plugin's backend is not running.")
 }
 
 func isUnavailable(err error) bool {
-	var failure *PluginFailure
-	return errors.As(err, &failure) && failure.Code == unavailable
+	var failure *adapter.Failure
+	return errors.As(err, &failure) && failure.Code == adapter.Unavailable
 }
 
 // ask calls a function of the agent's plugin with what is left of ctx.
@@ -51,7 +49,7 @@ func (r *Records) ask(ctx context.Context, known *agent, function string, params
 		timeout = min(timeout, time.Until(deadline))
 	}
 	var answer json.RawMessage
-	err := r.call(known.PluginID, function, params, &answer, timeout)
+	err := r.plugins.Call(known.PluginID, function, params, &answer, timeout)
 	return answer, err
 }
 
@@ -76,7 +74,7 @@ type readItem struct {
 }
 
 func invalidRead() error {
-	return refusal(coreapi.CodeParseFailed, "agentSessions.invalidRead", "The agent plugin returned an invalid reading of the session.")
+	return agents.Refuse(coreapi.CodeParseFailed, "agentSessions.invalidRead", "The agent plugin returned an invalid reading of the session.")
 }
 
 // readLines has the plugin read items as "titles" or "messages". details asks for the identity of
@@ -96,7 +94,7 @@ func (r *Records) readLines(ctx context.Context, known *agent, from *rooted, mod
 	case isUnavailable(err):
 		return nil, backendUnavailable()
 	case err != nil:
-		return nil, refusal(coreapi.CodeProcessFailed, "agentSessions.readFailed", "The agent plugin could not read the session.")
+		return nil, agents.Refuse(coreapi.CodeProcessFailed, "agentSessions.readFailed", "The agent plugin could not read the session.")
 	}
 	if err := r.authorized(known); err != nil {
 		return nil, err
@@ -220,7 +218,7 @@ func (p *parser) sourceOf(path string) (*rooted, error) {
 }
 
 func outsideSources() error {
-	return refusal(coreapi.CodeInvalidRequest, "agentSessions.outsideSources", "The file is not in a session directory of the agent.")
+	return agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.outsideSources", "The file is not in a session directory of the agent.")
 }
 
 func (p *parser) Prepare(ctx context.Context, path string) error {
@@ -269,14 +267,14 @@ func (p *parser) Scan(ctx context.Context, chunk sessions.ScanChunk) (sessions.S
 		if ctx.Err() != nil {
 			return sessions.ScanOutput{}, ctx.Err()
 		}
-		return sessions.ScanOutput{}, refusal(coreapi.CodeProcessFailed, "agentSessions.scanFailed", "The agent plugin could not read a session file.")
+		return sessions.ScanOutput{}, agents.Refuse(coreapi.CodeProcessFailed, "agentSessions.scanFailed", "The agent plugin could not read a session file.")
 	}
 	var answer struct {
 		sessions.ScanOutput
 		RateLimits *rateSnapshot
 	}
 	if err := decode(data, &answer); err != nil || answer.RateLimits != nil && !answer.RateLimits.valid() {
-		return sessions.ScanOutput{}, refusal(coreapi.CodeParseFailed, "agentSessions.invalidScan", "The agent plugin returned invalid session records.")
+		return sessions.ScanOutput{}, agents.Refuse(coreapi.CodeParseFailed, "agentSessions.invalidScan", "The agent plugin returned invalid session records.")
 	}
 	if from.converted() {
 		p.converted = newer(p.converted, answer.RateLimits)

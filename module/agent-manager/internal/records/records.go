@@ -8,36 +8,25 @@ package records
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/sessions"
 )
 
-// Call calls a function an agent plugin serves and reads its answer into result. With nil params it
-// only makes sure that the plugin runs and has the function. A refusal is a *PluginFailure.
-type Call func(plugin, function string, params, result any, timeout time.Duration) error
-
-// PluginFailure is why an agent plugin did not do what it was asked.
-type PluginFailure struct{ Code, Message string }
-
-func (f *PluginFailure) Error() string { return f.Message }
-
 // Records implements agents.Executor.
 type Records struct {
-	core agents.Executor
-	call Call
+	core    agents.Executor
+	plugins *adapter.Plugins
 	// failed records what went wrong without failing a command.
 	failed func(operation string, err error)
 
-	catalog atomic.Pointer[catalog]
 	place   atomic.Pointer[place]
 	prices  atomic.Pointer[sessions.PriceTable]
 	windows contextWindows
@@ -55,20 +44,14 @@ type Records struct {
 
 // place is where the records are and what the directories of the agents are resolved against.
 type place struct {
-	store       *sessions.Store
-	cache, home string
-	environment map[string]string
+	store *sessions.Store
+	cache string
+	adapter.Place
 }
 
-// New is the records over core, with the plugins that call reaches.
-func New(core agents.Executor, call Call, failed func(operation string, err error)) *Records {
-	r := &Records{core: core, call: call, failed: failed, syncing: make(chan struct{}, 1)}
-	r.catalog.Store(&catalog{})
-	return r
-}
-
-func refusal(code coreapi.ErrorCode, details, message string) error {
-	return &coreapi.Error{Code: code, Details: details, Message: message}
+// New is the records over core, as the plugins read them.
+func New(core agents.Executor, plugins *adapter.Plugins, failed func(operation string, err error)) *Records {
+	return &Records{core: core, plugins: plugins, failed: failed, syncing: make(chan struct{}, 1)}
 }
 
 // detailsOf is the stable name of a refusal, "" for any other error.
@@ -84,49 +67,49 @@ func detailsOf(err error) string {
 func (r *Records) Execute(ctx context.Context, command string, payload, result any) error {
 	switch command {
 	case "agentSessions.configure":
-		return handle(ctx, payload, result, r.configure)
+		return agents.Handle(ctx, payload, result, r.configure)
 	case "agentSessions.sync":
-		return handle(ctx, payload, result, r.sync)
+		return agents.Handle(ctx, payload, result, r.sync)
 	case "agentSessions.forget":
-		return handle(ctx, payload, result, r.forget)
+		return agents.Handle(ctx, payload, result, r.forget)
 	case "agentSessions.list":
-		return handle(ctx, payload, result, r.list)
+		return agents.Handle(ctx, payload, result, r.list)
 	case "agentSessions.search":
-		return handle(ctx, payload, result, r.search)
+		return agents.Handle(ctx, payload, result, r.search)
 	case "agentSessions.read":
-		return handle(ctx, payload, result, r.read)
+		return agents.Handle(ctx, payload, result, r.read)
 	case "agentSessions.page":
-		return handle(ctx, payload, result, r.page)
+		return agents.Handle(ctx, payload, result, r.page)
 	case "agentSessions.stats":
-		return handle(ctx, payload, result, r.stats)
+		return agents.Handle(ctx, payload, result, r.stats)
 	case "agentSessions.calls":
-		return handle(ctx, payload, result, r.calls)
+		return agents.Handle(ctx, payload, result, r.calls)
 	case "agentSessions.subagents":
-		return handle(ctx, payload, result, r.subagents)
+		return agents.Handle(ctx, payload, result, r.subagents)
 	case "agentSessions.resume":
-		return handle(ctx, payload, result, r.resume)
+		return agents.Handle(ctx, payload, result, r.resume)
 	case "agentSessions.export":
-		return handle(ctx, payload, result, r.export)
+		return agents.Handle(ctx, payload, result, r.export)
 	case "agentSessions.archive":
-		return handle(ctx, payload, result, r.archive)
+		return agents.Handle(ctx, payload, result, r.archive)
 	case "agentSessions.files":
-		return handle(ctx, payload, result, r.files)
+		return agents.Handle(ctx, payload, result, r.files)
 	case "agentUsage.read":
-		return handle(ctx, payload, result, r.readSettings)
+		return agents.Handle(ctx, payload, result, r.readSettings)
 	case "agentUsage.setPrice":
-		return handle(ctx, payload, result, r.setPrice)
+		return agents.Handle(ctx, payload, result, r.setPrice)
 	case "agentUsage.setAlert":
-		return handle(ctx, payload, result, r.setAlert)
+		return agents.Handle(ctx, payload, result, r.setAlert)
 	case "agentUsage.setCurrency":
-		return handle(ctx, payload, result, r.setCurrency)
+		return agents.Handle(ctx, payload, result, r.setCurrency)
 	case "agentUsage.setGateway":
-		return handle(ctx, payload, result, r.setGateway)
+		return agents.Handle(ctx, payload, result, r.setGateway)
 	case "agentUsage.refreshRateLimits":
-		return handle(ctx, payload, result, r.refreshRateLimits)
+		return agents.Handle(ctx, payload, result, r.refreshRateLimits)
 	case "agentUsage.refreshExchangeRates":
-		return handle(ctx, payload, result, r.refreshExchangeRates)
+		return agents.Handle(ctx, payload, result, r.refreshExchangeRates)
 	case "agentUsage.rateLimitHistory":
-		return handle(ctx, payload, result, r.rateLimitHistory)
+		return agents.Handle(ctx, payload, result, r.rateLimitHistory)
 	}
 	err := r.core.Execute(ctx, command, payload, result)
 	if view, ok := result.(*agents.ProvidersView); ok && err == nil {
@@ -138,37 +121,11 @@ func (r *Records) Execute(ctx context.Context, command string, payload, result a
 // nothing is the answer of a command that only does something.
 type nothing struct{}
 
-// handle runs work with the payload and the result in its own types, or through JSON when the caller
-// has others.
-func handle[Q, A any](ctx context.Context, payload, result any, work func(context.Context, Q) (A, error)) error {
-	request, ok := payload.(Q)
-	if !ok && convertJSON(payload, &request) != nil {
-		return refusal(coreapi.CodeInvalidRequest, "agents.invalidPayload", "Invalid agent command payload")
-	}
-	answer, err := work(ctx, request)
-	if err != nil || result == nil {
-		return err
-	}
-	if target, ok := result.(*A); ok {
-		*target = answer
-		return nil
-	}
-	return convertJSON(answer, result)
-}
-
-func convertJSON(from, to any) error {
-	data, err := json.Marshal(from)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, to)
-}
-
 func (r *Records) configure(ctx context.Context, config agents.RecordsConfig) (agents.RecordsConfigured, error) {
 	var answer agents.RecordsConfigured
 	if !filepath.IsAbs(config.CacheDirectory) || !filepath.IsAbs(config.UserHome) ||
 		config.DataDirectory != "" && (!filepath.IsAbs(config.DataDirectory) || config.DataDirectory == config.CacheDirectory) {
-		return answer, refusal(coreapi.CodeInvalidRequest, "agentSessions.invalidDirectory",
+		return answer, agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.invalidDirectory",
 			"The cache directory, data directory and user home must be absolute paths, and the data directory is not the cache directory.")
 	}
 	release, err := r.exclusive(ctx)
@@ -177,7 +134,7 @@ func (r *Records) configure(ctx context.Context, config agents.RecordsConfig) (a
 	}
 	defer release()
 	before := r.place.Load()
-	next := place{cache: filepath.Clean(config.CacheDirectory), home: config.UserHome, environment: config.Environment}
+	next := place{cache: filepath.Clean(config.CacheDirectory), Place: adapter.Place{Home: config.UserHome, Environment: config.Environment}}
 	moved := before == nil || before.cache != next.cache
 	if moved {
 		if next.store, err = sessions.Open(ctx, next.cache); err != nil {
@@ -224,7 +181,7 @@ func codeOf(err error) coreapi.ErrorCode {
 func readPriceFile(path string) (*sessions.PriceTable, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, refusal(coreapi.CodeEntryNotFound, "", "Could not read the price table.")
+		return nil, agents.Refuse(coreapi.CodeEntryNotFound, "", "Could not read the price table.")
 	}
 	return sessions.ReadPrices(data)
 }
@@ -246,7 +203,7 @@ func (r *Records) at() (*place, error) {
 	if at := r.place.Load(); at != nil {
 		return at, nil
 	}
-	return nil, refusal(coreapi.CodeInvalidRequest, "agentSessions.notConfigured", "The agent session cache is not configured.")
+	return nil, agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.notConfigured", "The agent session cache is not configured.")
 }
 
 // optional is a time or a count a command leaves out with 0.

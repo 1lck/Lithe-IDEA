@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentstest"
@@ -20,8 +19,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-// Canned display metadata exercises the view without a real CLI. All token
-// boundaries and reference reconciliation still run in the linked Rust Core.
+// Canned display metadata exercises the view without a real CLI.
 type composerCore struct {
 	agentstest.Core
 	suggestions []agents.ComposerSuggestion
@@ -47,10 +45,7 @@ func (f *composerCore) Execute(ctx context.Context, command string, payload, res
 	switch command {
 	case "agents.composerSuggest":
 		request := payload.(agents.ComposerSuggestRequest)
-		analysis, err := agents.NewClient(core.NewClient()).ComposerAnalyze(ctx, request.Text, request.Cursor)
-		if err != nil {
-			return err
-		}
+		analysis := agents.AnalyzeComposer(request.Text, request.Cursor)
 		answer := agents.ComposerSuggestResult{Analysis: analysis, Source: "session", Items: []agents.ComposerSuggestion{}}
 		if analysis.TriggerKind != nil {
 			answer.Items = composerCandidates(*analysis.TriggerKind)
@@ -237,9 +232,9 @@ func TestAgentComposerFileMentionAttachmentSync(t *testing.T) {
 	if err := os.WriteFile(other, []byte("package other\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	links, paths, draft, err := reconcileAgentFileMentions(context.Background(), h.app.agentKernel, "prefix@cart.go @cart.go-more", []string{file, other}, []agentFileMention{{file, "cart.go"}})
-	if err != nil || len(links) != 0 || !slices.Equal(paths, []string{other}) || draft != "prefix@cart.go @cart.go-more" {
-		t.Fatalf("Core token boundary: %+v %q %q %v", links, paths, draft, err)
+	links, paths, draft := reconcileAgentFileMentions("prefix@cart.go @cart.go-more", []string{file, other}, []agentFileMention{{file, "cart.go"}})
+	if len(links) != 0 || !slices.Equal(paths, []string{other}) || draft != "prefix@cart.go @cart.go-more" {
+		t.Fatalf("token boundary: %+v %q %q", links, paths, draft)
 	}
 }
 
@@ -401,12 +396,12 @@ func TestAgentComposerSendsReconciledReferencesAndRestoresFailure(t *testing.T) 
 	}
 	c := sampleAgentConversation()
 	h, fake := showComposer(t, c)
-	fake.Fail("agents.composerReconcile", errors.New("synthetic reconcile failure"))
+	fake.Fail("agents.prompt", errors.New("synthetic prompt failure"))
 	c.prompt = "$check-changes"
 	c.references = []agents.ComposerReference{{Kind: "skill", ID: "check-id", Name: "check-changes"}}
 	h.app.sendPrompt(h.app.project(), c, SurfaceButton)
 	h.settleChain()
-	if c.prompt != "$check-changes" || len(c.references) != 1 || fake.Count("agents.prompt") != 0 {
+	if c.prompt != "$check-changes" || len(c.references) != 1 {
 		t.Fatalf("restored=%q %+v", c.prompt, c.references)
 	}
 }

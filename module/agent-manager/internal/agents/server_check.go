@@ -55,7 +55,7 @@ type ServerCheck struct {
 	ToolCount             int           `json:"toolCount"`
 	Tools                 []ServerTool  `json:"tools"`
 	ToolsTruncated        bool          `json:"toolsTruncated,omitempty"`
-	UnlistedDisabledTools []string      `json:"unlistedDisabledTools,omitempty"`
+	UnlistedDisabledTools []string      `json:"unlistedDisabledTools,omitzero"`
 	CleanupFailed         bool          `json:"cleanupFailed,omitempty"`
 	Stderr                *ServerStderr `json:"stderr,omitempty"`
 }
@@ -96,12 +96,10 @@ type ProcessParent struct {
 	Name      string `json:"name,omitempty"`
 }
 
-// ProcessAgent is the agent whose CLI started a server's process; Session is the running session's
-// when Lithe started that CLI.
+// ProcessAgent is the agent whose CLI started a server's process.
 type ProcessAgent struct {
 	PluginID string `json:"pluginID"`
 	AgentID  string `json:"agentID"`
-	Session  string `json:"session,omitempty"`
 }
 
 // ServerProcess is a process of this machine that runs library stdio servers: the topmost of its

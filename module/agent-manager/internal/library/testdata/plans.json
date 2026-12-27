@@ -1,0 +1,80 @@
+{
+  "description": "Agent plans (agentPlans, plan API-45). `file` is a `plans.json` as Core writes it in the library directory, and as `agentPlans.list` answers its `plans`: per agent key the profile, provider, model, effort and speed the user set, the models Lithe's pickers hide (`[]` hides none), which library MCP servers, hooks and skills are on, and whether the instruction file follows the library; per instruction set its switch. A field left out is one the plan leaves as it is. `withheld` lists what Core set aside when it read the plan because it looked like a key: the value is no longer in the file, and the record stays until the user captures the plan again, or, for `name` and `icon`, updates them. `items` is every value of `item` in the preview and apply answers; `withheldItems` every value of `item` in `withheld`; `previewStates`, `agentResults` and `itemResults` are every value of an agent's `state` in `agentPlans.preview`, of an agent's `result` and of an item's `result` in `agentPlans.apply`.",
+  "file": {
+    "version": 0,
+    "plans": [
+      {
+        "id": "plan-3f1c0a9e5b7d2c4a",
+        "name": "Focus",
+        "icon": "bolt",
+        "createdAtMs": 1764806400000,
+        "capturedAtMs": 1764810000000,
+        "agents": {
+          "dev.lithe.test.agents/sample": {
+            "profile": "work",
+            "model": "alpha-mini",
+            "effort": "low",
+            "hiddenModels": ["alpha-large"],
+            "mcpServers": { "docs": true, "search": false },
+            "hooks": { "check-on-stop": true },
+            "skills": { "review": true },
+            "instructions": true
+          },
+          "dev.lithe.test.agents/other": {
+            "model": "beta-chat",
+            "hiddenModels": []
+          }
+        },
+        "instructionSets": {
+          "default": { "on": true },
+          "review-rules": { "on": false, "agents": ["dev.lithe.test.agents/sample"] }
+        }
+      },
+      {
+        "id": "plan-7a2e9c4b1d3f5e60",
+        "name": "Review",
+        "createdAtMs": 1764813600000,
+        "capturedAtMs": 1764813600000,
+        "agents": {
+          "dev.lithe.test.agents/sample": { "effort": "high", "mcpServers": { "docs": true } }
+        },
+        "withheld": [
+          { "item": "icon", "reason": "agentPlans.secretLike" },
+          { "item": "instructionSet", "key": "review-rules", "reason": "agentPlans.secretLike" },
+          { "agent": "dev.lithe.test.agents/sample", "item": "model", "reason": "agentPlans.secretLike" }
+        ]
+      }
+    ]
+  },
+  "items": [
+    "profile",
+    "provider",
+    "model",
+    "effort",
+    "speed",
+    "modelShown",
+    "mcpServer",
+    "hook",
+    "skill",
+    "instructions",
+    "instructionSet"
+  ],
+  "withheldItems": [
+    "name",
+    "icon",
+    "agent",
+    "profile",
+    "provider",
+    "model",
+    "effort",
+    "speed",
+    "modelShown",
+    "mcpServer",
+    "hook",
+    "skill",
+    "instructionSet"
+  ],
+  "previewStates": ["changes", "unchanged", "skipped", "unreadable"],
+  "agentResults": ["applied", "unchanged", "partial", "failed", "skipped"],
+  "itemResults": ["changed", "unchanged", "failed", "skipped"]
+}

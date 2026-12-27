@@ -51,9 +51,6 @@ func (f *Core) Execute(ctx context.Context, command string, args, result any) er
 	if result == nil {
 		return nil
 	}
-	if answer == "" && (command == "agents.composerAnalyze" || command == "agents.composerReconcile") {
-		return core.NewClient().Execute(ctx, command, args, result)
-	}
 	if answer == "" {
 		answer = "{}"
 	}

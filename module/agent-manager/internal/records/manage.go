@@ -29,12 +29,12 @@ func (r *Records) archive(_ context.Context, request archiveRequest) (nothing, e
 		return nothing{}, unknownAgent()
 	}
 	if !validSessionID(request.SessionID) {
-		return nothing{}, refusal(coreapi.CodeInvalidRequest, "agentSessions.invalidSession", "The session ID is not valid.")
+		return nothing{}, agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.invalidSession", "The session ID is not valid.")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.kept.directory == "" {
-		return nothing{}, refusal(coreapi.CodeInvalidRequest, "agentSessions.noDataDirectory", "No data directory is configured for archived sessions.")
+		return nothing{}, agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.noDataDirectory", "No data directory is configured for archived sessions.")
 	}
 	marked := maps.Clone(r.kept.archived[request.Agent])
 	if _, is := marked[request.SessionID]; is == request.Archived {
@@ -46,7 +46,7 @@ func (r *Records) archive(_ context.Context, request archiveRequest) (nothing, e
 			count += len(of)
 		}
 		if count >= maxArchived {
-			return nothing{}, refusal(coreapi.CodeInvalidRequest, "agentSessions.tooManyArchived", "Too many sessions are archived.")
+			return nothing{}, agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.tooManyArchived", "Too many sessions are archived.")
 		}
 		if marked == nil {
 			marked = map[string]int64{}
@@ -57,7 +57,7 @@ func (r *Records) archive(_ context.Context, request archiveRequest) (nothing, e
 	}
 	if err := r.kept.setArchived(request.Agent, marked); err != nil {
 		r.failed("agent_archive", err)
-		return nothing{}, refusal(coreapi.CodePermissionDenied, "agentSessions.archiveSaveFailed", "The archived sessions could not be saved.")
+		return nothing{}, agents.Refuse(coreapi.CodePermissionDenied, "agentSessions.archiveSaveFailed", "The archived sessions could not be saved.")
 	}
 	return nothing{}, nil
 }
@@ -156,10 +156,10 @@ func (r *Records) resume(ctx context.Context, request resumeRequest) (agents.Res
 		return none, err
 	}
 	if !known.MayRun {
-		return none, refusal(coreapi.CodePermissionDenied, "agentSessions.runNotGranted", "The user has not allowed this plugin to run its agents.")
+		return none, agents.Refuse(coreapi.CodePermissionDenied, "agentSessions.runNotGranted", "The user has not allowed this plugin to run its agents.")
 	}
 	if info, err := os.Stat(request.ToolPath); err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(request.ToolPath) {
-		return none, refusal(coreapi.CodeInvalidRequest, "agentSessions.toolNotFound", "The agent's tool is not an existing absolute file.")
+		return none, agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.toolNotFound", "The agent's tool is not an existing absolute file.")
 	}
 	at, err := r.at()
 	if err != nil {
@@ -169,14 +169,14 @@ func (r *Records) resume(ctx context.Context, request resumeRequest) (agents.Res
 	if err != nil {
 		return none, err
 	}
-	if known.declared.Terminal == nil || known.declared.Terminal.ResumeArguments == nil {
-		return none, refusal(coreapi.CodeNotSupported, "agentSessions.noResume", "The agent declares no way to continue a session in its terminal.")
+	if known.Declared.Terminal == nil || known.Declared.Terminal.ResumeArguments == nil {
+		return none, agents.Refuse(coreapi.CodeNotSupported, "agentSessions.noResume", "The agent declares no way to continue a session in its terminal.")
 	}
 	if !resumable(session.SessionID) {
-		return none, refusal(coreapi.CodeInvalidRequest, "agentSessions.unsafeResume", "The session's ID cannot be put on a command line.")
+		return none, agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.unsafeResume", "The session's ID cannot be put on a command line.")
 	}
-	arguments := make([]string, len(known.declared.Terminal.ResumeArguments))
-	for i, argument := range known.declared.Terminal.ResumeArguments {
+	arguments := make([]string, len(known.Declared.Terminal.ResumeArguments))
+	for i, argument := range known.Declared.Terminal.ResumeArguments {
 		arguments[i] = strings.ReplaceAll(argument, "${sessionID}", session.SessionID)
 	}
 	shell := shellOf(runtime.GOOS)
