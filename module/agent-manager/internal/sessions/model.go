@@ -30,6 +30,11 @@ type Tokens struct {
 	Reasoning    *uint64 `json:"reasoning,omitempty"`
 }
 
+// CacheWrite is what was written to the cache for either lifetime, and whether that was recorded.
+func (t Tokens) CacheWrite() (uint64, bool) {
+	return count(t.CacheWrite5m) + count(t.CacheWrite1h), t.CacheWrite5m != nil || t.CacheWrite1h != nil
+}
+
 // reportsCache tells the calls of providers without cache data, which stay out of the hit rate.
 func (t Tokens) reportsCache() bool {
 	return t.CacheRead != nil || t.CacheWrite5m != nil || t.CacheWrite1h != nil
@@ -69,6 +74,14 @@ type CallRecord struct {
 	// PromptRange holds what the user typed to start the turn, before the end of Range. Every
 	// request of the turn may name the same.
 	PromptRange *ByteRange `json:"promptRange,omitempty"`
+}
+
+// ModelName is the model a call counts under: the one that answered, or else the requested one.
+func (c *CallRecord) ModelName() string {
+	if c.Model != "" {
+		return c.Model
+	}
+	return c.RequestedModel
 }
 
 // SessionMeta is what a file says about a session. The cache keeps the latest present value of
