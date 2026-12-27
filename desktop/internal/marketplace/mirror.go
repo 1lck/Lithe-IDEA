@@ -24,6 +24,7 @@ const (
 	CNBCommunityDeltasURL          = "https://cnb.cool/lithe-idea/Lithe-store/-/git/raw/main/lithe-plugin-deltas.json"
 	CNBCommunityRecommendationsURL = "https://cnb.cool/lithe-idea/Lithe-store/-/git/raw/main/lithe-plugin-recommendations.json"
 	CNBCommunityUnreviewedURL      = "https://cnb.cool/lithe-idea/Lithe-store/-/git/raw/main/lithe-plugin-unreviewed.json"
+	CNBCommunityDependenciesURL    = "https://cnb.cool/lithe-idea/Lithe-store/-/git/raw/main/lithe-plugin-dependencies.json"
 	CNBCommunityReleaseBaseURL     = "https://cnb.cool/lithe-idea/Lithe-store/-/releases/download"
 	// CNBOfficialIndexURL and CNBOfficialRecommendationsURL mirror 1lck/Lithe-IDEA's
 	// official marketplace files on CNB. When the mirror repository only hosts release

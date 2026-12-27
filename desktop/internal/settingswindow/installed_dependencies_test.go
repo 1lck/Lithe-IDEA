@@ -68,3 +68,58 @@ func TestInstalledOverviewLeadsToDependencies(t *testing.T) {
 		}
 	}
 }
+
+// A listing names what its plugin depends on before it is installed, and leads there: to the
+// details of an installed plugin, or to the listing of one that is not, in whichever store has it.
+func TestListingLeadsToDependencies(t *testing.T) {
+	const themes, tables, charts, shipped = "dev.lithe.test.themes", "dev.lithe.test.tables", "dev.lithe.test.charts", "dev.lithe.test.shipped"
+	community := marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{
+		{ID: charts, Name: "Charts listing"},
+		{ID: themes, Name: "Themes", Dependencies: []core.PluginDependency{
+			{ID: tables, Name: "Tables"}, {ID: charts, Name: "Charts"}, {ID: shipped, Name: "Shipped"}}},
+	}}}
+	official := marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: shipped, Name: "Shipped listing"}}}}
+	w := newWindow(NewController(Options{
+		Text: func() *i18n.Messages { return i18n.For(i18n.English) }, Language: func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English, SystemDark: func() bool { return true },
+		Marketplace:         func(context.Context) (marketplace.Snapshot, error) { return community, nil },
+		MarketplaceOfficial: func(context.Context) (marketplace.Snapshot, error) { return official, nil },
+		MarketplaceBundled:  official.Index.Plugins,
+		InstalledPlugins:    func() []PluginFacts { return []PluginFacts{{ID: tables, Name: "Tables", Version: "1.0.0"}} },
+		PluginState:         func(id string) PluginState { return PluginState{Installed: id == tables, Enabled: id == tables} },
+	}), Values{Theme: "dark", Language: "en"})
+	w.sess.page = pagePlugins
+	d := openWindow(t, w, func(config *app.Config) { config.Width, config.Height = 1100, 800 })
+	show := func(id string) {
+		w.showMarketplacePlugin(id)
+		w.inv.Invalidate()
+		d.until("the listing of "+id, func() bool {
+			return w.market.status == marketReady && w.market.source == linkedSource && w.market.selected == id
+		})
+		d.pump()
+	}
+	label := i18n.Shared(i18n.English, "desktop.plugins.dependency.label")
+	show(charts)
+	if d.text(label) {
+		t.Fatal("a listing without dependencies has a row for them")
+	}
+	for _, missing := range []struct {
+		name, id string
+		source   int
+	}{{"Charts", charts, linkedSource}, {"Shipped", shipped, officialSource}} {
+		show(themes)
+		if !d.text(label) {
+			t.Fatal("the listing does not name the dependencies")
+		}
+		d.click(missing.name)
+		d.until("the listing of "+missing.name, func() bool {
+			return w.market.status == marketReady && w.market.source == missing.source && w.market.selected == missing.id
+		})
+		if w.pluginTab != pluginTabMarketplace || w.market.linkedMissing() {
+			t.Fatalf("%s leads to tab %d without its listing", missing.name, w.pluginTab)
+		}
+	}
+	show(themes)
+	d.click("Tables")
+	d.until("the installed plugin", func() bool { return w.pluginTab == pluginTabInstalled && w.installed.selected == tables })
+}

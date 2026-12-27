@@ -50,9 +50,12 @@ type MarketplaceSource struct {
 	DeltasURL          string `json:"deltasURL"`
 	// UnreviewedURL is the source's companion list of plugins nobody reviewed, empty when the
 	// source cannot have one. It is also the identity of what was installed from that list.
-	UnreviewedURL string  `json:"unreviewedURL"`
-	Repository    *string `json:"repository"`
-	DisplayName   string  `json:"displayName"`
+	UnreviewedURL string `json:"unreviewedURL"`
+	// DependenciesURL is the source's companion list of what its plugins depend on, empty when
+	// the source cannot have one.
+	DependenciesURL string  `json:"dependenciesURL"`
+	Repository      *string `json:"repository"`
+	DisplayName     string  `json:"displayName"`
 	// Revision is the GitHub repository and ref a GitHub-hosted index follows; nil for any
 	// other source and for an index URL already at a commit.
 	Revision *MarketplaceRevision `json:"revision"`
@@ -75,6 +78,7 @@ type MarketplacePinned struct {
 	RecommendationsURL string `json:"recommendationsURL"`
 	DeltasURL          string `json:"deltasURL"`
 	UnreviewedURL      string `json:"unreviewedURL"`
+	DependenciesURL    string `json:"dependenciesURL"`
 }
 
 // MarketplaceAvailability is Core's platform and capability decision.
@@ -122,6 +126,8 @@ type MarketplacePlugin struct {
 	// Unreviewed says the plugin comes from the source's companion list, which is collected
 	// automatically: nobody looked at it.
 	Unreviewed bool `json:"unreviewed"`
+	// Dependencies are the plugins the newest version extends, as the source publishes them.
+	Dependencies []PluginDependency `json:"dependencies"`
 	// Bundled is native-only provenance, never a claim from a remote index.
 	Bundled bool `json:"-"`
 	// Overview is a bundled plugin's introduction in Markdown, and LocalizedOverviews its
@@ -185,19 +191,26 @@ func (c *Client) resolveMarketplaceSource(ctx context.Context, url, commit strin
 	return *result.Source, nil
 }
 
+// MarketplaceFiles is a source's index with its companions, each nil when the source has none.
+type MarketplaceFiles struct {
+	Index json.RawMessage `json:"index"`
+	// Unreviewed lists plugins nobody reviewed. Core puts them after the index's own and never
+	// lets one take the index's place.
+	Unreviewed json.RawMessage `json:"unreviewed,omitempty"`
+	// Dependencies names the plugins each plugin depends on.
+	Dependencies json.RawMessage `json:"dependencies,omitempty"`
+}
+
 // ValidateMarketplaceIndex asks Core to reject untrusted entries and compute availability.
-// unreviewed is the source's companion list, nil when it has none; Core lists its plugins after
-// the index's own and never lets one take the index's place.
 // hostCapabilities must describe what this client actually supports, not what Core can parse.
-func (c *Client) ValidateMarketplaceIndex(ctx context.Context, index, unreviewed json.RawMessage, kind MarketplaceSourceKind, platform string, hostCapabilities map[string][]int) (MarketplaceIndex, error) {
+func (c *Client) ValidateMarketplaceIndex(ctx context.Context, files MarketplaceFiles, kind MarketplaceSourceKind, platform string, hostCapabilities map[string][]int) (MarketplaceIndex, error) {
 	const command = "plugins.marketplace.validateIndex"
 	request := struct {
-		Index            json.RawMessage       `json:"index"`
-		Unreviewed       json.RawMessage       `json:"unreviewed,omitempty"`
+		MarketplaceFiles
 		SourceKind       MarketplaceSourceKind `json:"sourceKind"`
 		Platform         string                `json:"platform"`
 		HostCapabilities map[string][]int      `json:"hostCapabilities,omitempty"`
-	}{index, unreviewed, kind, platform, hostCapabilities}
+	}{files, kind, platform, hostCapabilities}
 	var result marketplaceOutcome
 	if err := c.Execute(ctx, command, request, &result); err != nil {
 		return MarketplaceIndex{}, err
