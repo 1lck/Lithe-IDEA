@@ -19,6 +19,7 @@
 | 确定版本、准备或发布桌面预发布版及稳定版 | [release-lithe](.agents/skills/release-lithe/SKILL.md) |
 | 整理问题、功能建议、起草或提交 Issue、登记既有技术债 | [submit-lithe-issue](.agents/skills/submit-lithe-issue/SKILL.md) |
 | Windows 本地构建、测试、调试或交互验收 | [debug-windows-on-parallels](.agents/skills/debug-windows-on-parallels/SKILL.md) |
+| 编写、修改或调试 Viva 界面（`desktop/` 或插件 UI） | [building-with-viva](.agents/skills/building-with-viva/SKILL.md) |
 
 ## 协作与交付
 
