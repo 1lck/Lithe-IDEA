@@ -1,6 +1,6 @@
 # Viva 界面基线与高频易错点
 
-适用于 Viva 跨平台桌面端（`desktop/`）的界面实现、共享控件与交互改动；通用架构、i18n、设置和连续列表规则见 [Lithe 开发规范](../SKILL.md)。路径均相对于仓库根目录。
+适用于 Viva 跨平台桌面端（`desktop/`）的界面实现、共享控件与交互改动；Viva 通用 API 与写法见 [building-with-viva](../../building-with-viva/SKILL.md)，视觉审美、主题 DIY 与动效分级见 [design-and-motion.md](../../building-with-viva/design-and-motion.md)，通用架构、i18n、设置和连续列表规则见 [Lithe 开发规范](../SKILL.md)。路径均相对于仓库根目录。
 
 ---
 
@@ -14,7 +14,8 @@
 
 - 兄弟元素的键必须唯一，重复会让窗口无法绘制。插件合并、LSP/DAP、多个仓库或可编辑列表的数据可能重复，按每次绘制的每个列表重新声明 `rowkey.Keys`。优先用稳定的数据 ID，多个字段组成键时要能区分每个字段。
 - 一组子行需要独立作用域。命名组容器，在 `ui.Column().Children(...)` 内声明子行，见[推送窗口](../../../../desktop/internal/workbench/gitpush_workspace_view.go)和[重复键故障](../../../notes/implemented/bug-fix/2026-12-04-viva-duplicate-row-keys.md)。`ui.Part` 用于固定结构，`ui.Key` 用于动态数据。
-- `ui.Text`、`ui.Wrap`、`ui.Icon`、`ui.Spacer`、`ui.Divider`、`ui.Effect` 和 `ui.ContextMenu(target, items)` 不消费新名字。`Menu`、`MenuAt`、`ContextMenuAt`、`ModalWith` 和 `PopoverWith` 关闭时直接返回。给这类调用提前命名可能触发开发断言或影响下个元素，见[设置窗口故障](../../../notes/implemented/bug-fix/2026-11-21-viva-settings-and-window-shutdown.md)。
+- `ui.Text`、`ui.Wrap`、`ui.Icon`、`ui.Spacer`、`ui.Divider`、`ui.Effect` 和 `ui.ContextMenu(target, items)` 不消费新名字。`Menu`、`MenuAt`、`ContextMenuAt`、`ModalWith` 和 `PopoverWith` 关闭时直接返回。给这类调用提前命名可能触发开发断言或影响下个元素（包括把身份传给虚拟列表占位 `Slot`），见[设置窗口故障](../../../notes/implemented/bug-fix/2026-11-21-viva-settings-and-window-shutdown.md)与[工作台交互边界](../../../notes/implemented/bug-fix/2026-12-12-workbench-viva-input-lifetimes.md)。
+- **`ListState.Key` 与 `TreeState.Key` 必须返回 `[0, 2^31-1]` 的唯一非负标识**：加载页脚等不可选行保留 `0`，真实行从 `1` 编号，禁止用负数表达“不可选”或截断哈希摘要，见 [Viva Fork 维护记录](../../../notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md)。
 
 ```go
 ui.Part("checks")
@@ -32,7 +33,11 @@ ui.Column().Children(func() {
 
 ### 2. 事件通道、重绘与输入状态
 
-- **直接处理输入变化**。`ui.After` 仅在点击或指针事件通道排队。键盘输入、IME 提交、方向键步进可能在普通重绘帧触发 `Changed()`，此时回调会被丢弃。直接更新模型，如影响已声明的控件，再请求下一帧。按钮点击、菜单选择和拖放可以用 `ui.After` 推迟结构变化。见[故障与复现](../../../notes/implemented/bug-fix/2026-12-07-viva-changed-callbacks-outside-event-pass.md)。
+- **严格区分 `ui.After` 适用范围**。`ui.After` 仅在点击或指针事件通道排队，普通重绘帧会静默丢弃回调：
+  - 键盘输入、IME 提交、方向键步进触发的 `TextField`/`TextArea`/`InputNumber` `.Changed()`，必须在分支内直接更新模型并按需请求下一帧，不得包进 `ui.After`，见[故障与复现](../../../notes/implemented/bug-fix/2026-12-07-viva-changed-callbacks-outside-event-pass.md)。
+  - 悬停展开的子菜单、弹窗或面板“一出现就要启动”的后台查询（如“打开方式”），在声明当帧直接启动并用状态去重，不得放进 `ui.After`，见[悬停查询故障](../../../notes/implemented/bug-fix/2026-11-18-open-with-lookup-on-hover.md)。
+  - 绘制结束后执行的 `ui.After` 不能再读页面画布焦点，必须消费此前捕获的焦点标识（菜单展开时用 `ui.State` 保存），见[工作台交互边界](../../../notes/implemented/bug-fix/2026-12-12-workbench-viva-input-lifetimes.md)。
+  - 按钮点击、菜单选择和拖放可继续用 `ui.After` 推迟结构变化。
 - [运行配置表单](../../../../desktop/internal/workbench/runconfig_form_view.go)的 `markRunConfigFormEdited` 直接标记修改并调用 `ui.Canvas()` 请求重绘。
 
 ```go
@@ -45,20 +50,25 @@ if ui.TextField(&variable.value, valueLabel, valueLabel).Disabled(!ready).Change
 - **重绘同步模型值时不要覆盖聚焦中的输入框**：调 `field.SetText(...)` 前先检查 `!editing && ui.Canvas().Focused() != fieldID`，否则重绘会把用户刚敲的字洗掉（见 #2910）。
 - **保存/提交期间禁用表单输入**：异步保存期间给输入框加 `.Disabled(saving)`，防止并发修改丢失（见 #2967）。
 - **`ui.Effect` 声明在输入同步之后**：先处理本帧输入变化，再声明依赖最新请求键的 `ui.Effect`，并把 `requestKey` 带入结果防止过期响应回写（见 #2948）。
-- **关闭弹层/查找栏后主动恢复焦点**：关闭按钮销毁时，仅靠模型保留旧目标 ID 不会把键盘焦点拉回原控件（如终端网格），须标记并在目标控件下一帧绘制时请求一次焦点（见 `.agents/notes/implemented/bug-fix/2026-12-04-terminal-find-shortcut-and-focus.md`）。
+- **关闭弹层/查找栏后主动恢复焦点**：关闭按钮销毁时，仅靠模型保留旧目标 ID 不会把键盘焦点拉回原控件（如终端网格），须标记并在目标控件下一帧绘制时请求一次焦点（见[终端查找与焦点恢复](../../../notes/implemented/bug-fix/2026-12-04-terminal-find-shortcut-and-focus.md)）。
+- **修饰键多选与空焦点 ID 防护**：Cmd/Ctrl 追加多选时，指针按下带来的焦点先让给点击处理，不得抢先覆写当前选中；匹配 Viva 焦点行时必须检查焦点 ID 非空（复用 `treelist.FocusedRow`），避免新加入行首次绘制前的空 ID 与“焦点清空”误匹配（见[主修饰键追加选择](../../../notes/implemented/bug-fix/2026-11-20-primary-click-selection.md)）。
+- **原生自绘/终端画布按有效变化刷新缓存键**：仅在读到实际字节、视觉状态变化或视口改变时，在 UI 线程更新 Viva 画面缓存键并合并多次唤醒；进入提供者推进前先清除待处理标记，避免吞掉推进期间的新唤醒或造成空闲空转（见[原生终端画布刷新](../../../notes/implemented/bug-fix/2026-12-22-native-terminal-canvas-refresh.md)）。
 
 ### 3. 布局、滚动与裁切
 
 - **可滚区域用 `ui.Scroll` / `ui.List` / `ui.Tree` 并显式 `.Scrollbars()`**：不要给普通 `ui.Column().MaxHeight(...)` 挂 `.Scrollbars()`，溢出时会触发 Viva scroll/bounds panic（见 #2963）；也不要漏 `.Scrollbars()`（Viva 默认不画滚动条）。
 - **不要在虚拟 `ui.List` 内嵌套第二个 `ui.List`**：内外列表会共用行高测量范围导致外层定位错乱；长日志或工具输出改用 `ui/textview`（支持虚拟滚动与字符级拖选复制，见 `.agents/notes/implemented/bug-fix/2026-12-12-agent-tool-output-text-viewport.md`）。
 - **窄宽度 `ui.Row` 里的徽标、计数和操作按钮必须加 `.Shrink(0)`**：否则空间不足时会把 pill/徽标压扁裁切，只让可省略的主文本收缩（见 #2968）；行内动态标签/按钮过多时设可见上限并把溢出项收进下拉菜单。
-- **热路径交给画布的字符串保持不可变**：不得用 `unsafe` 把复用缓冲转成 `string` 传给 Viva 画布。
+- **工作台浮层压原生 WebView 必须进 `LayerPaneChrome`**：悬停说明、补全和导航等浮层必须放入 `ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, ...})`，单靠写在正文之后仍在 0 层，会被系统原生 WebView 遮挡（见[插件网页浮层与层级](../../../notes/implemented/bug-fix/2026-11-24-web-content-overlays-and-function-failures.md)）。
+- **工作台主外壳分隔缝隙不画线**：主外壳 `shellSplitter` 加 `.Opacity(0)` 隐藏 Viva 默认 1pt 分隔线及 3pt 悬停/按住高亮，仅保留间隙尺寸、拖动、光标与键盘路由；工具窗口内部次级分隔条保留分隔线（见[主分隔间隙不绘线](../../../notes/implemented/bug-fix/2026-12-19-workbench-shell-splitter-gap.md)）。
+- **热路径不跨帧存 `ui.Box`、不复制大表、字符串保持不可变**：不得跨帧保存 Viva `ui.Box`；按钮快捷键提示与窗口绑定走只读快照和有界缓存（见[滚读预取与快捷键快照](../../../notes/implemented/bug-fix/2026-12-20-workbench-scroll-prefetch-and-shortcuts.md)）；交给画布的字符串不得用 `unsafe` 复用缓冲。
 
 ### 4. Page 结构、测试与窗口退出
 
 - **一窗一 Page**。参照[工作台](../../../../desktop/internal/workbench/root.go)使用 `ui.NewPage(ui.PageConfig{View: m.page})` 和 `func (m *model) page()`。面板和弹窗由页面调用，后台工作用 `ui.Effect`，自绘控件用 `ui.Control` 和 `ui.Handlers`。
-- **UI 回归测试必须跑 `-tags dev`**：Viva 的无身份叶子命名和严格属性校验只在 `dev` 构建开启，漏加 `-tags dev` 会放过真实 panic。
-- **窗口循环返回后直接收尾**：退出时直接取消存活项目、释放服务器并写恢复草稿，不要再往已停的 `OnWake` 投递 UI 回调（见 `.agents/notes/implemented/bug-fix/2026-11-21-viva-settings-and-window-shutdown.md`）。
+- **`app.WebHost` 归原生窗口，设置页禁嵌 WebView**：同一原生窗口的多项目标签共用 `windowSessions` 持有的 `app.WebHost` 与就绪态，各项目只留自己的页面状态（见[多项目共享网页宿主](../../../notes/implemented/bug-fix/2026-11-24-project-tabs-web-host-lifetime.md)）；设置窗口严禁嵌入 WebView，插件自定义设置区域走 JSON 节点树与有界矢量画布由 Viva 原生绘制（见[插件视图原生绘制](../../../notes/implemented/architecture/2026-11-12-plugin-authored-settings-content.md)）。
+- **UI 回归测试必须跑 `-tags dev`，并过滤屏外命中**：Viva 的无身份叶子命名和严格属性校验只在 `dev` 构建开启；无头命中测试用 `Hit.Offscreen` 过滤 Viva 为屏外控件保留的零宽高键盘停靠点（见[工作台交互边界](../../../notes/implemented/bug-fix/2026-12-12-workbench-viva-input-lifetimes.md)）。
+- **窗口循环返回后直接收尾**：退出时直接取消存活项目、释放服务器并写恢复草稿，不要再往已停的 `OnWake` 投递 UI 回调（见[设置属性校验与窗口收尾](../../../notes/implemented/bug-fix/2026-11-21-viva-settings-and-window-shutdown.md)）。
 
 ---
 

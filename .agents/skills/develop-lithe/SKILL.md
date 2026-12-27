@@ -52,7 +52,7 @@ description: 在 Lithe 仓库开始实现、重构、修复、评审、调试、
 | 插件 API、内置工具迁移、插件测试/矩阵/i18n/资源边界 | [插件架构与零依赖](references/plugin-architecture.md) 及 `.agents/notes/implemented/architecture/2026-10-31-plugin-capability-and-domain-boundaries.md` |
 | 创建插件或为已有插件新增提供者 | [create-lithe-plugin](../create-lithe-plugin/SKILL.md) |
 | 新增或修改语言服务器插件 | [LSP 插件构建与资源归属](../../notes/implemented/architecture/2026-09-30-lsp-plugin-build-and-distribution.md) |
-| 界面、控件、Viva 写法或视觉交互 | [Viva 界面基线与高频易错点](references/viva-ui.md) |
+| 界面、控件、Viva 写法或视觉交互 | [building-with-viva](../building-with-viva/SKILL.md) 与 [Viva 界面基线与高频易错点](references/viva-ui.md) |
 | 滚动列表、树、表格、日志、长文本或分页列表 | [滚动内容与连续列表](references/scrolling-content.md) |
 | 编辑器模块（`desktop/internal/editor/**`、`editorview/**`）或基线 | [编辑器性能基线](references/editor-performance.md) |
 | 工作台启动、打开项目、项目树、搜索、控制台、Agent 对话或输入 | [工作台性能基线](references/workbench-performance.md) |
@@ -185,7 +185,7 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 
 - 用 `gofmt` 格式化，依赖固定在 `desktop/go.mod`。桌面项目的 Go 命令统一由 `scripts/desktop/desktop-go.sh` 执行。查询工具链本身的 `go version`、`go env` 不需要构建 Core。
 - Viva 固定到 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 的 commit（见 `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md`）：Viva 缺陷在 fork 修复、向 `vivaui/viva` 提 PR 后再升 `replace`，不在应用层绕过；fork `main` 只用 merge；脚本调用 Viva CLI 不得用 `go run`/`go install ...@<版本>`（会忽略 `replace`）。
-- 一窗一 Page。Viva 0.7 的 `ui.PageConfig.View` 接受无参函数，命名与事件用 `ui.Key`、`ui.Part`、`ui.After` 等包函数。以 `desktop/go.mod` 固定提交的 `docs/skills/building-with-viva/SKILL.md` 和[工作台入口](../../../desktop/internal/workbench/root.go)为准。
+- 一窗一 Page。Viva 0.7 的 `ui.PageConfig.View` 接受无参函数，命名与事件用 `ui.Key`、`ui.Part`、`ui.After` 等包函数。以 [building-with-viva](../building-with-viva/SKILL.md)（同步自 `desktop/go.mod` 固定提交的 Viva `docs/skills/building-with-viva/SKILL.md`）和[工作台入口](../../../desktop/internal/workbench/root.go)为准。
 - 写 UI 前读[Viva 界面基线与常见故障](references/viva-ui.md)。重点复核重名或误挂的键、键盘输入和焦点、异步结果回写、滚动与裁切。定向 UI 测试带 `-tags dev`。
 
 ### Rust
