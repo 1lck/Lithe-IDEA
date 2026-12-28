@@ -720,6 +720,7 @@ func (a *App) reloadBuildSystems(p *project) {
 	b.generation++
 	b.loading = false
 	b.instances = nil
+	p.invalidateRunConfigGroups()
 	a.publishWorkspaceBuildOptions(nil)
 	b.loaded = false
 	b.selected = 0

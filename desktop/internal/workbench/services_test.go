@@ -58,6 +58,13 @@ func TestServicesWindowFollowsTheResolvedConfigurations(t *testing.T) {
 	if p.runConfigs.selected != service.ID || p.runConfigs.currentFile {
 		t.Fatal("running a service left a different target selected in the title")
 	}
+	// A refresh may replace the selected service without changing the list size.
+	replacement := service
+	replacement.ID, replacement.Name = "worker", "Background Worker"
+	resolve(replacement, plain)
+	if !h.shows(replacement.Name) || p.panels.services.selected != replacement.ID || p.runConfigs.configuration(service.ID) != nil {
+		t.Fatal("Services kept the old rows or selection after a same-size refresh")
+	}
 	resolve(plain)
 	if _, ok := a.chrome.index["services"]; ok {
 		t.Fatal("a removed service still owns a stripe button")

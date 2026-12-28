@@ -209,7 +209,7 @@ func (a *App) settleTitleAction(p *project) {
 	}
 	if pending := p.runConfigs.pendingCurrentFile; pending != titleActionNone && p.runConfigsSettled() {
 		p.runConfigs.pendingCurrentFile = titleActionNone
-		if !p.safeMode() {
+		if !p.safeMode() && p.runConfigs.pendingTarget.matches(p) {
 			a.performCurrentFileAction(p, pending)
 		}
 	}

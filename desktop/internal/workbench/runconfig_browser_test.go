@@ -207,3 +207,34 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 		t.Fatalf("the pinned scope without pins shows %q", got)
 	}
 }
+
+func TestServiceRowsReuseTheSortedGroupsUntilInputsChange(t *testing.T) {
+	p := &project{}
+	s, b := &p.runConfigs, &p.panels.services.browser
+	s.list = []core.RunConfiguration{
+		{ID: "b", Name: "Beta", Execution: "service", Provider: "process.program"},
+		{ID: "app", Name: "App", Execution: "application", Provider: "process.program"},
+		{ID: "a", Name: "Alpha", Execution: "service", Provider: "process.program"},
+	}
+	b.scope = "service"
+	b.collectRunConfigRows(p, i18n.English)
+	if len(b.rows) != 3 || b.selectedRunConfigRow("b") != 2 || b.selectedRunConfigRow("app") != -1 {
+		t.Fatalf("service rows = %+v", b.rows)
+	}
+	if allocs := testing.AllocsPerRun(20, func() {
+		b.collectRunConfigRows(p, i18n.English)
+	}); allocs != 0 {
+		t.Fatalf("unchanged tree allocated %v times per repaint", allocs)
+	}
+	b.toggleRunConfigGroup(runProcessGroupKey, runProcessGroupKey)
+	b.collectRunConfigRows(p, i18n.English)
+	if len(b.rows) != 1 || b.selectedRunConfigRow("a") != 0 {
+		t.Fatalf("collapsed rows = %+v", b.rows)
+	}
+	b.toggleRunConfigGroup("", runProcessGroupKey)
+	b.group, b.scope = "", ""
+	b.collectRunConfigRows(p, i18n.Chinese)
+	if len(b.rows) != 4 || b.selectedRunConfigRow("app") != 2 || b.groups[0].title != i18n.Shared(i18n.Chinese, "desktop.runConfig.builtInGroup") {
+		t.Fatalf("expanded rows = %+v, groups = %+v", b.rows, b.groups)
+	}
+}

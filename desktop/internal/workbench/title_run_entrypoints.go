@@ -39,6 +39,18 @@ type entrypointFound struct {
 	project      core.BuildProject
 }
 
+// A queued Run or Debug must still refer to the same open file and contents.
+// Keep identifiers only, so waiting for a provider cannot retain a closed editor.
+type currentFileTarget struct {
+	id, revision int
+	path         string
+}
+
+func (t currentFileTarget) matches(p *project) bool {
+	doc := p.selectedDocument(p.docs.group)
+	return doc != nil && doc.id == t.id && doc.path == t.path && doc.view.Revision() == t.revision
+}
+
 // performCurrentFileAction asks the build providers whose instance holds the open file for its
 // entrypoints, innermost instance first, and starts the first that supports the action. An instance's model is
 // loaded first, since the configuration names the model's project; a press waits for it as a
@@ -47,15 +59,23 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 	if a.refuseRemote(p, "run_current_file") {
 		return
 	}
+	doc := p.selectedDocument(p.docs.group)
+	var target currentFileTarget
+	if doc != nil {
+		target = currentFileTarget{id: doc.id, revision: doc.view.Revision(), path: doc.path}
+	}
 	if p.safeMode() {
-		a.askToTrustProject(p, func() { a.performCurrentFileAction(p, action) })
+		a.askToTrustProject(p, func() {
+			if target.matches(p) {
+				a.performCurrentFileAction(p, action)
+			}
+		})
 		return
 	}
 	s := &p.runConfigs
 	if s.findingEntrypoint {
 		return
 	}
-	doc := p.selectedDocument(p.docs.group)
 	if doc == nil || doc.path == "" {
 		a.runCurrentFileEditorAction(p, doc, action, nil)
 		return
@@ -67,11 +87,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 	}
 	file := filepath.ToSlash(relative)
 	if !p.build.loaded {
-		if s.currentFile {
-			s.pending = action
-		} else {
-			s.pendingCurrentFile = action
-		}
+		s.pendingCurrentFile, s.pendingTarget = action, target
 		a.loadBuildSystems(p)
 		return
 	}
@@ -79,11 +95,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 	for _, candidate := range candidates {
 		instance := &p.build.instances[candidate.index]
 		if instance.modelLoading || (!instance.modelLoaded && instance.modelError == "") {
-			if s.currentFile {
-				s.pending = action
-			} else {
-				s.pendingCurrentFile = action
-			}
+			s.pendingCurrentFile, s.pendingTarget = action, target
 			if !instance.modelLoading {
 				a.loadBuildModel(p, candidate.index)
 			}
@@ -99,18 +111,14 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 		candidates[i].inputCapture = p.captureBuildModelInputs(candidates[i].instance)
 	}
 	if s.loading {
-		if s.currentFile {
-			s.pending = action
-		} else {
-			s.pendingCurrentFile = action
-		}
+		s.pendingCurrentFile, s.pendingTarget = action, target
 		return
 	}
 	if doc.dirty() || doc.saving || doc.conflicted {
 		s.findingEntrypoint = true
 		a.saveBeforeClose(p, doc, func(ok bool) {
 			s.findingEntrypoint = false
-			if ok && a.project == p && p.selectedDocument(p.docs.group) == doc {
+			if ok && a.project == p && target.matches(p) {
 				a.performCurrentFileAction(p, action)
 			}
 		})
@@ -121,7 +129,6 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 	}
 	s.findingEntrypoint = true
 	kernel := a.kernel
-	documentPath, revision := doc.path, doc.view.Revision()
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		found, err := a.findEntrypoint(ctx, p, kernel, candidates, file, action)
 		cancelled := errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, errBuildModelInputsRevoked)
@@ -131,7 +138,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 			if cancelled {
 				return
 			}
-			if p.selectedDocument(p.docs.group) != doc || doc.path != documentPath || doc.view.Revision() != revision {
+			if !target.matches(p) {
 				if err != nil {
 					a.backgroundFailed("title_run_current_file", err)
 				}
@@ -143,11 +150,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 					return
 				}
 				if s.loading {
-					if s.currentFile {
-						s.pending = action
-					} else {
-						s.pendingCurrentFile = action
-					}
+					s.pendingCurrentFile, s.pendingTarget = action, target
 					return
 				}
 				configs := slices.Clone(s.list)
@@ -170,7 +173,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 							// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期入口启动。
 							return
 						}
-						docChanged := p.selectedDocument(p.docs.group) != doc || doc.path != documentPath || doc.view.Revision() != revision
+						docChanged := !target.matches(p)
 						if err != nil {
 							if docChanged {
 								a.backgroundFailed("title_run_current_file", err)
@@ -185,11 +188,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 								return
 							}
 							if s.loading {
-								if s.currentFile {
-									s.pending = action
-								} else {
-									s.pendingCurrentFile = action
-								}
+								s.pendingCurrentFile, s.pendingTarget = action, target
 								return
 							}
 							if s.generation != configGen {

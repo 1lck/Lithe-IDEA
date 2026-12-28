@@ -62,6 +62,7 @@ export const scenarios = {
     'BenchmarkProjectTreeResize1000', 'BenchmarkProjectTreeFirstExpand500', 'BenchmarkOpenProjectWithSyntheticBuildBackend',
     ...cases('VcsChangeLists', ['Paint', 'Scroll'], ['1000changes']),
     ...cases('ProjectPanels', ['Build', 'Services', 'Scratches'], ['Paint', 'Scroll'], ['1000rows']),
+    ...cases('ProjectPanels', ['Services'], ['Paint', 'Scroll'], ['10000rows']),
     ...cases('GitPanels', ['CommitPaint/1000changes', 'CommitScroll/1000changes', 'DiffPaint/5000lines', 'DiffScroll/5000lines']),
     ...cases('LargeDocumentWindow', ['wheel', 'fling'], ['10MiB']), 'BenchmarkPluginProcessView/Paint/1000rows',
   ],

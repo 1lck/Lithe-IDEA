@@ -154,7 +154,7 @@ func (a *App) drawRunConfigRows(p *project, b *runConfigBrowser, target *string,
 			return b.groups[b.rows[i].group].title
 		}
 	}
-	selected := b.selectedRunConfigRow(s, *target)
+	selected := b.selectedRunConfigRow(*target)
 	if !b.view.Changed() && b.view.Selected() != selected {
 		b.view.Select(selected)
 	}

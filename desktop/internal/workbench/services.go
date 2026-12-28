@@ -103,7 +103,9 @@ func (a *App) showService(p *project, cfg *core.RunConfiguration) bool {
 	panel := &p.panels.services
 	panel.selected = cfg.ID
 	panel.browser.group = ""
-	delete(panel.browser.closed, p.runConfigs.treeGroup(cfg))
+	if key := p.runConfigs.treeGroup(cfg); panel.browser.closed[key] {
+		panel.browser.toggleRunConfigGroup("", key)
+	}
 	a.openToolWindow(itemServices)
 	return true
 }

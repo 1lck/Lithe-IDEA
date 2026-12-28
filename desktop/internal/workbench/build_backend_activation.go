@@ -1475,6 +1475,7 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 	p.build.teamLinkedRoots = snapshot.teamLinkedRoots
 	p.build.modelInputProducers = snapshot.modelInputProducers
 	p.build.instances = merged
+	p.invalidateRunConfigGroups()
 	a.reconcileBuildTools(p)
 	p.build.syncWatchPaths = buildSyncWatchPathSet(merged)
 	newProducers := snapshotProducerSlots(p.build.modelInputProducers, merged, reportSnapshotErr)

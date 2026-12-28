@@ -11,17 +11,17 @@ import (
 // BenchmarkProjectPanels exercises the actual window after the model or
 // recovery headers have arrived. The regular tree baseline covers files.
 func BenchmarkProjectPanels(b *testing.B) {
-	measure := func(b *testing.B, h *harness, first string) {
+	measure := func(b *testing.B, h *harness, first string, size int) {
 		b.Helper()
 		h.await("visible first row "+first, func() bool { _, ok := h.findPageHit(first); return ok })
 		at := center(h.pageHit(first).Bounds)
-		b.Run("Paint/1000rows", func(b *testing.B) {
+		b.Run(fmt.Sprintf("Paint/%drows", size), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				perfPaint(b, h)
 			}
 		})
-		b.Run("Scroll/1000rows", func(b *testing.B) { benchWheel(b, h, at) })
+		b.Run(fmt.Sprintf("Scroll/%drows", size), func(b *testing.B) { benchWheel(b, h, at) })
 	}
 	b.Run("Build", func(b *testing.B) {
 		instance := nestedEngine("alpha")
@@ -43,23 +43,26 @@ func BenchmarkProjectPanels(b *testing.B) {
 		})
 		h.settle()
 		h.await("expanded build tasks", func() bool { return len(window.build.rows) >= 1000 })
-		measure(b, h, "goal0000")
+		measure(b, h, "goal0000", len(instance.Model.Tasks))
 	})
 	b.Run("Services", func(b *testing.B) {
-		h := perfHarness(b)
-		h.open(b.TempDir())
-		p := h.app.project
-		configs := make([]core.RunConfiguration, 1000)
-		for i := range configs {
-			id := fmt.Sprintf("service%04d", i)
-			configs[i] = core.RunConfiguration{ID: id, Name: id, Execution: "service", Provider: "process.program"}
+		// Same viewport, different totals: repainting must not regroup offscreen services.
+		for _, size := range []int{1000, 10000} {
+			h := perfHarness(b)
+			h.open(b.TempDir())
+			p := h.app.project
+			configs := make([]core.RunConfiguration, size)
+			for i := range configs {
+				id := fmt.Sprintf("service%04d", i)
+				configs[i] = core.RunConfiguration{ID: id, Name: id, Execution: "service", Provider: "process.program"}
+			}
+			h.app.post(func(a *App) {
+				a.finishRunConfigurations(p, p.runConfigs.generation, core.RunConfigResolution{Configurations: configs}, nil)
+				a.openToolWindow("services")
+			})
+			h.settle()
+			measure(b, h, configs[0].Name, size)
 		}
-		h.app.post(func(a *App) {
-			a.finishRunConfigurations(p, p.runConfigs.generation, core.RunConfigResolution{Configurations: configs}, nil)
-			a.openToolWindow("services")
-		})
-		h.settle()
-		measure(b, h, configs[0].Name)
 	})
 	b.Run("Scratches", func(b *testing.B) {
 		h := perfHarness(b)
@@ -73,6 +76,6 @@ func BenchmarkProjectPanels(b *testing.B) {
 		}
 		v.scratch.expanded, v.scratch.files, v.dirty = true, &scratchListing{entries: entries}, true
 		h.redraw()
-		measure(b, h, entries[0].Name)
+		measure(b, h, entries[0].Name, len(entries))
 	})
 }

@@ -989,6 +989,7 @@ func (a *App) finishBuildDetectionWithProducers(p *project, generation uint64, i
 	a.applyStaticModelErrors(instances)
 	p.build.modelInputProducers = modelInputProducers
 	p.build.instances = instances
+	p.invalidateRunConfigGroups()
 	if !reloading {
 		a.reconcileBuildTools(p)
 	}

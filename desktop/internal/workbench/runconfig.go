@@ -24,6 +24,7 @@ type runConfigState struct {
 	refreshCancel context.CancelFunc
 	loading       bool
 	list          []core.RunConfiguration
+	byID          map[string]int
 	presentations map[string]runPresentation
 	selected      string
 	failure       string
@@ -80,17 +81,21 @@ type runConfigState struct {
 	recent    []*temporaryLaunch
 	// pending is the title bar's Run or Debug waiting for the configurations to be read.
 	pending titleAction
-	// pendingCurrentFile is a Current File Run or Debug requested while currentFile is false
-	// (such as from the editor context menu) that waits for the in-flight configuration refresh.
+	// File-specific actions must not follow the active tab while providers load.
 	pendingCurrentFile titleAction
+	pendingTarget      currentFileTarget
 }
 
 // configuration is the listed configuration id, or nil.
 func (s *runConfigState) configuration(id string) *core.RunConfiguration {
-	for index := range s.list {
-		if s.list[index].ID == id {
-			return &s.list[index]
+	if len(s.byID) != len(s.list) {
+		s.byID = make(map[string]int, len(s.list))
+		for i := range s.list {
+			s.byID[s.list[i].ID] = i
 		}
+	}
+	if index, ok := s.byID[id]; ok {
+		return &s.list[index]
 	}
 	return nil
 }
@@ -363,6 +368,8 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 		}
 		return !ok || c.Disabled
 	})
+	s.byID = nil
+	p.invalidateRunConfigGroups()
 	a.reconcileServiceTool(p)
 	s.manualOrder = !resolved.SortAlphabetically
 	a.settleRunConfigDialog(p)

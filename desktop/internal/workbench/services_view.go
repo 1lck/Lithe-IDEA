@@ -88,6 +88,7 @@ func (a *App) serviceTreeToolbar(p *project, b *runConfigBrowser) {
 		if _, clicked := a.toolIconButton(i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, false); clicked {
 			ui.After(func() {
 				clear(b.closed)
+				b.rowsDirty = true
 				b.group = ""
 			})
 		}
