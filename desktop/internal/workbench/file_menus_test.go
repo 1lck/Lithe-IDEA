@@ -42,7 +42,8 @@ func TestPluginEntriesInFileMenus(t *testing.T) {
 	openUIPlugin(h)
 	p := h.app.project
 	writeTreeFiles(t, p.root, "notes.md", "plan.board", "main.txt")
-	closeLabel, own := h.shared("desktop.tab.close"), h.shared("desktop.fileMenu.host")
+	// Not "Close", which the window's own button is also called on Linux and Windows.
+	closeAll, own := h.shared("native.closeAllTabs"), h.shared("desktop.fileMenu.host")
 	open := func(name string) *document { return h.openTreeFileTab(p, filepath.Join(p.root, name)) }
 	menu := func(name string) {
 		t.Helper()
@@ -51,14 +52,14 @@ func TestPluginEntriesInFileMenus(t *testing.T) {
 
 	open("main.txt")
 	menu("main.txt")
-	if h.hasPopupItem("Export") || h.hasPopupItem("Edit Lanes") || !h.hasPopupItem(closeLabel) {
+	if h.hasPopupItem("Export") || h.hasPopupItem("Edit Lanes") || !h.hasPopupItem(closeAll) {
 		t.Fatal("a file the plugin does not name has its entries")
 	}
 	h.key(gfx.KeyEscape)
 
 	notes := open("notes.md")
 	menu("notes.md")
-	if !h.hasPopupItem(closeLabel) || h.hasPopupItem(own) {
+	if !h.hasPopupItem(closeAll) || h.hasPopupItem(own) {
 		t.Fatal("added entries took the place of the window's")
 	}
 	h.popupClick("Export")
@@ -76,11 +77,11 @@ func TestPluginEntriesInFileMenus(t *testing.T) {
 
 	open("plan.board")
 	menu("plan.board")
-	if h.hasPopupItem(closeLabel) || !h.hasPopupItem("Edit Lanes") {
+	if h.hasPopupItem(closeAll) || !h.hasPopupItem("Edit Lanes") {
 		t.Fatal("the plugin's menu did not take the place of the window's")
 	}
 	h.popupClick(own)
-	if !h.hasPopupItem(closeLabel) {
+	if !h.hasPopupItem(closeAll) {
 		t.Fatal("the window's entries are not in the submenu")
 	}
 	h.popupClick("Edit Lanes")

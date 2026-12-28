@@ -70,8 +70,12 @@ func (w *fakeWorkbench) Documents(context.Context, string) ([]DocumentSummary, e
 	return []DocumentSummary{{DocumentID: "d1", Version: 3, Encoding: "utf-8", LineEnding: "lf"}}, nil
 }
 
-func (w *fakeWorkbench) Snapshot(_ context.Context, _, id string, _ int) (DocumentSummary, string, error) {
-	return DocumentSummary{DocumentID: id, Version: 3}, w.snapshot, nil
+func (w *fakeWorkbench) Snapshot(_ context.Context, _ string, request SnapshotRequest) (DocumentSnapshot, error) {
+	text := w.snapshot
+	if request.Offset != nil {
+		text = text[*request.Offset:min(len(text), *request.Offset+DocumentSnapshotMaxBytes)]
+	}
+	return DocumentSnapshot{Document: DocumentSummary{DocumentID: request.DocumentID, Version: 3}, Text: text, ByteCount: len(w.snapshot)}, nil
 }
 
 func (w *fakeWorkbench) Active(context.Context, string) (*DocumentSummary, error) { return nil, nil }
@@ -252,9 +256,24 @@ func TestSnapshotRefusesWhatExceedsTheBudget(t *testing.T) {
 	if refusal == nil || refusal.Code != CodeLimitExceeded {
 		t.Fatalf("oversize snapshot = %+v", refusal)
 	}
+	for _, part := range []struct {
+		offset string
+		size   int
+		next   string
+	}{{"0", DocumentSnapshotMaxBytes, "131072"}, {"131072", 1, "null"}} {
+		result, refusal := respond(t, service, "a", "documents/getSnapshot", `{`+contextJSONOf(workspace)+`,"documentID":"d1","expectedVersion":3,"offset":`+part.offset+`}`)
+		var answer struct {
+			Text       string
+			ByteCount  int
+			NextOffset json.RawMessage
+		}
+		if err := json.Unmarshal(result, &answer); refusal != nil || err != nil || len(answer.Text) != part.size || answer.ByteCount != DocumentSnapshotMaxBytes+1 || string(answer.NextOffset) != part.next {
+			t.Fatalf("part at %s = %d bytes of %d, next %s, %+v", part.offset, len(answer.Text), answer.ByteCount, answer.NextOffset, refusal)
+		}
+	}
 	workbench.snapshot = "hello"
 	result, refusal := respond(t, service, "a", "documents/getSnapshot", `{`+contextJSONOf(workspace)+`,"documentID":"d1"}`)
-	if refusal != nil || !strings.Contains(string(result), `"text":"hello"`) {
+	if refusal != nil || !strings.Contains(string(result), `"text":"hello"`) || strings.Contains(string(result), "nextOffset") {
 		t.Fatalf("snapshot = %s %+v", result, refusal)
 	}
 }

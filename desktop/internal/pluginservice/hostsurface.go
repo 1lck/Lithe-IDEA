@@ -134,6 +134,23 @@ type PromptRequest struct {
 	Actions []string
 }
 
+// SnapshotRequest asks for the text of a document, or with Offset for the part that starts there.
+// Offsets count the UTF-8 bytes of the text.
+type SnapshotRequest struct {
+	DocumentID string `json:"documentID"`
+	Offset     *int   `json:"offset"`
+	// ExpectedVersion refuses any other version with CodeVersionConflict. Core requires it for
+	// every part after the first, so parts of two versions are never joined.
+	ExpectedVersion *int `json:"expectedVersion"`
+}
+
+// DocumentSnapshot is what SnapshotRequest asked for. ByteCount is the length of the whole text.
+type DocumentSnapshot struct {
+	Document  DocumentSummary
+	Text      string
+	ByteCount int
+}
+
 // Workbench is what the window provides to the host services. Every method does
 // its work on the window's thread and returns when it is done or ctx ends; none
 // is called with a lock held. Errors that are not *HostError become a generic
@@ -141,9 +158,10 @@ type PromptRequest struct {
 type Workbench interface {
 	// Documents lists the open text documents of the project at root.
 	Documents(ctx context.Context, root string) ([]DocumentSummary, error)
-	// Snapshot returns a document and its live text. A document longer than
-	// maxBytes is refused with CodeLimitExceeded before its text is copied.
-	Snapshot(ctx context.Context, root, documentID string, maxBytes int) (DocumentSummary, string, error)
+	// Snapshot returns a document and its live text, or a part of it. A text longer than
+	// DocumentSnapshotMaxBytes is refused with CodeLimitExceeded before it is copied, unless
+	// the request asks for a part.
+	Snapshot(ctx context.Context, root string, request SnapshotRequest) (DocumentSnapshot, error)
 	// Active is the foreground text document, or nil.
 	Active(ctx context.Context, root string) (*DocumentSummary, error)
 	Selections(ctx context.Context, root, documentID string) (SelectionsResult, error)

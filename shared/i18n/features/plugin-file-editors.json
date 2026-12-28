@@ -31,7 +31,7 @@
     },
     {
       "id": "desktop.customEditor.tooLarge",
-      "description": "Why a plugin's editor cannot be chosen in the menu: the file is larger than plugins may read.",
+      "description": "Why a plugin's editor cannot be chosen in the menu: the file opens as a large document, which only the text editor shows.",
       "platforms": [
         "desktop"
       ]
@@ -93,7 +93,7 @@
       "desktop.customEditor.openWith": "Open with: {editor}",
       "desktop.customEditor.text": "Text Editor",
       "desktop.customEditor.always": "Always open {pattern} with {editor}",
-      "desktop.customEditor.tooLarge": "This file is larger than 128 KB.",
+      "desktop.customEditor.tooLarge": "This file is too large.",
       "desktop.customEditor.remote": "Not available in remote workspaces yet.",
       "desktop.customEditor.refused": "“{editor}” couldn’t open {file}, so it’s in the text editor. {reason}",
       "desktop.fileMenu.host": "More from Lithe",
@@ -105,7 +105,7 @@
       "desktop.customEditor.openWith": "打开方式：{editor}",
       "desktop.customEditor.text": "文本编辑器",
       "desktop.customEditor.always": "始终用“{editor}”打开 {pattern}",
-      "desktop.customEditor.tooLarge": "文件超过 128 KB。",
+      "desktop.customEditor.tooLarge": "文件太大。",
       "desktop.customEditor.remote": "远程工作区暂不支持。",
       "desktop.customEditor.refused": "“{editor}”无法打开 {file}，已改用文本编辑器。{reason}",
       "desktop.fileMenu.host": "Lithe 菜单",
