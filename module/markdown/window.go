@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/markdownhtml"
@@ -100,6 +101,15 @@ type previewWindow struct {
 	contentX      float32
 	contentW      float32
 	input         ui.Handlers
+
+	mode              viewMode
+	splitH, splitV    splitPaneTrack
+	sourceView        *editorview.View
+	sourceViewSeq     uint64
+	sourceViewDocID   string
+	sourceViewVersion uint64
+	sourceViewPath    string
+	sourceViewText    string
 
 	contents       ui.ListState
 	contentsOpen   bool
@@ -284,6 +294,12 @@ func (w *previewWindow) clearDocument() {
 	w.fmUserToggled = false
 	w.alerts = nil
 	w.alertGroups = nil
+	w.sourceView = nil
+	w.sourceViewSeq = 0
+	w.sourceViewDocID = ""
+	w.sourceViewVersion = 0
+	w.sourceViewPath = ""
+	w.sourceViewText = ""
 	w.laidWidth = -1
 	w.laidSeq = 0
 	w.scroll = 0
@@ -310,6 +326,8 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.scroll = 0
 		w.contentsOpen = false
 		w.fmUserToggled = false
+		w.path = snap.Path
+		w.applyOpenViewMode()
 	}
 	w.docID = snap.DocumentID
 	w.path = snap.Path
@@ -398,7 +416,7 @@ func (w *previewWindow) declare() {
 			})
 			return
 		}
-		w.declarePreviewCanvas(look)
+		w.declareBody(look)
 	})
 }
 
@@ -452,6 +470,9 @@ func (w *previewWindow) declareToolbar(look windowLook) {
 		ui.Spacer()
 		if len(w.headings) > 0 {
 			w.declareContentsButton(look)
+		}
+		if w.path != "" {
+			w.declareModeSwitch(look)
 		}
 		if w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, false, look).Clicked() {
 			w.refreshAsync()
@@ -508,8 +529,9 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 }
 
 func (w *previewWindow) declarePreviewCanvas(look windowLook) {
+	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, w.path)
 	ui.Column().Fill().Clip().Children(func() {
-		w.declareFrontMatterCard(look, 0)
+		w.declareFrontMatterCard(look, float32(layout.MaxWidth))
 		ui.Part("markdown-canvas")
 		ui.Control(tr(w.lang, "preview.title"), &w.input).Fill().Draw(func(dc *ui.DrawContext) {
 			w.paintPreview(dc, look)
@@ -521,11 +543,12 @@ func (w *previewWindow) declarePreviewCanvas(look windowLook) {
 func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	oldArea, oldScroll := w.area, w.scroll
 	w.area = dc.Rect
-	width := dc.Rect.Width - 2*previewPadding
+	layout := resolveLayout(w.m.settings.get(), float64(dc.Rect.Width), float64(previewPadding), 0, w.path)
+	width := float32(layout.ContentWidth)
 	if width <= 0 {
 		return
 	}
-	w.contentX = dc.Rect.X + previewPadding
+	w.contentX = dc.Rect.X + previewPadding + float32(layout.OffsetX)
 	w.contentW = width
 	relaid := false
 	if w.laidSeq != w.docSeq || w.laidWidth != width {
