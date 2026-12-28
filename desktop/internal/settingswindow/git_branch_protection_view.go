@@ -21,6 +21,36 @@ type branchProtectionRuleDraft struct {
 	blockDelete     bool
 	blockDirectPush bool
 	err             string
+	initialized     bool
+}
+
+func newBranchProtectionRuleDraft() branchProtectionRuleDraft {
+	return branchProtectionRuleDraft{
+		blockForcePush:  true,
+		blockDelete:     true,
+		blockDirectPush: false,
+		initialized:     true,
+	}
+}
+
+func (d *branchProtectionRuleDraft) ensureInitialized() {
+	if d.initialized {
+		return
+	}
+	d.blockForcePush = true
+	d.blockDelete = true
+	d.blockDirectPush = false
+	d.initialized = true
+}
+
+func (d *branchProtectionRuleDraft) reset() {
+	d.pattern.SetText("")
+	d.lastText = ""
+	d.blockForcePush = true
+	d.blockDelete = true
+	d.blockDirectPush = false
+	d.err = ""
+	d.initialized = true
 }
 
 type branchProtectionState struct {
@@ -79,16 +109,14 @@ func (w *window) repoBranchProtectionDraft(key string) *branchProtectionRuleDraf
 	}
 	draft := w.branchProtection.repoDrafts[key]
 	if draft == nil {
-		draft = &branchProtectionRuleDraft{}
+		initial := newBranchProtectionRuleDraft()
+		draft = &initial
 		w.branchProtection.repoDrafts[key] = draft
 	}
 	return draft
 }
 
-func validateBranchProtectionRuleInput(language i18n.Language, pattern string, existingCount int) string {
-	if existingCount >= core.MaxBranchProtectionRules {
-		return i18n.Shared(language, "desktop.git.settings.branchProtectionErrorTooMany")
-	}
+func validateBranchProtectionRuleInput(language i18n.Language, pattern string, existingRules []core.BranchProtectionRule) string {
 	if pattern == "" {
 		return i18n.Shared(language, "desktop.git.settings.branchProtectionErrorEmpty")
 	}
@@ -102,6 +130,11 @@ func validateBranchProtectionRuleInput(language i18n.Language, pattern string, e
 	}
 	if strings.HasPrefix(pattern, "/") || strings.HasSuffix(pattern, "/") || strings.Contains(pattern, "..") || strings.Contains(pattern, "//") {
 		return i18n.Shared(language, "desktop.git.settings.branchProtectionErrorSlashes")
+	}
+	if len(existingRules) >= core.MaxBranchProtectionRules && !slices.ContainsFunc(existingRules, func(r core.BranchProtectionRule) bool {
+		return r.Pattern == pattern
+	}) {
+		return i18n.Shared(language, "desktop.git.settings.branchProtectionErrorTooMany")
 	}
 	return ""
 }
@@ -178,7 +211,7 @@ func (w *window) resetGlobalBranchProtection() {
 	if w.sess.finished.Load() {
 		return
 	}
-	w.branchProtection.global.err = ""
+	w.branchProtection.global.reset()
 	w.sess.values.BranchProtectionConfigured = false
 	w.sess.values.BranchProtectionRules = nil
 	if w.ctrl.opts.ResetGitGlobalBranchProtection != nil {
@@ -192,7 +225,12 @@ func (w *window) resetGitBranchProtection() {
 	if w.sess.finished.Load() {
 		return
 	}
-	w.branchProtection.global.err = ""
+	w.branchProtection.global.reset()
+	for _, draft := range w.branchProtection.repoDrafts {
+		if draft != nil {
+			draft.reset()
+		}
+	}
 	w.branchProtection.repoDrafts = nil
 	w.sess.values.BranchProtectionConfigured = false
 	w.sess.values.BranchProtectionRules = nil
@@ -227,7 +265,7 @@ func (w *window) gitBranchProtectionCard(language i18n.Language) {
 					i18n.Shared(language, "desktop.git.settings.branchProtectionEmpty"),
 					func(next []core.BranchProtectionRule) { w.setGitBranchProtectionRules(next) },
 				)
-				w.branchProtectionAddRow(language, "", &w.branchProtection.global, len(globalRules),
+				w.branchProtectionAddRow(language, "", &w.branchProtection.global, globalRules,
 					func(rule core.BranchProtectionRule) {
 						w.setGitBranchProtectionRules(upsertBranchProtectionRule(globalRules, rule))
 					},
@@ -284,7 +322,7 @@ func (w *window) gitBranchProtectionCard(language i18n.Language) {
 											i18n.Shared(language, "desktop.git.settings.branchProtectionRepoEmpty"),
 											func(next []core.BranchProtectionRule) { w.setGitBranchProtectionRepo(repo.Key, next) },
 										)
-										w.branchProtectionAddRow(language, display, draft, len(overrideRules),
+										w.branchProtectionAddRow(language, display, draft, overrideRules,
 											func(rule core.BranchProtectionRule) {
 												w.setGitBranchProtectionRepo(repo.Key, upsertBranchProtectionRule(overrideRules, rule))
 											},
@@ -370,9 +408,10 @@ func (w *window) branchProtectionAddRow(
 	language i18n.Language,
 	repoName string,
 	draft *branchProtectionRuleDraft,
-	existingCount int,
+	existingRules []core.BranchProtectionRule,
 	onAdd func(core.BranchProtectionRule),
 ) {
+	draft.ensureInitialized()
 	if current := draft.pattern.Text(); current != draft.lastText {
 		draft.lastText = current
 		draft.err = ""
@@ -397,10 +436,27 @@ func (w *window) branchProtectionAddRow(
 		addLabel = i18n.SharedFormat(language, "desktop.git.settings.branchProtectionRepoAdd", map[string]string{"repo": repoName})
 	}
 
+	submit := func() {
+		pattern := strings.TrimSpace(draft.pattern.Text())
+		if msg := validateBranchProtectionRuleInput(language, pattern, existingRules); msg != "" {
+			draft.err = msg
+			return
+		}
+		onAdd(core.BranchProtectionRule{
+			Pattern:         pattern,
+			BlockForcePush:  draft.blockForcePush,
+			BlockDelete:     draft.blockDelete,
+			BlockDirectPush: draft.blockDirectPush,
+			Source:          core.BranchProtectionSourceLocal,
+		})
+		draft.reset()
+		w.inv.Invalidate()
+	}
+
 	ui.Column().FillWidth().Gap(4).Children(func() {
 		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 			ui.Part("pattern")
-			ui.TextField(&draft.pattern, patternLabel, placeholder).Grow(1).MinWidth(140)
+			submitted := ui.TextField(&draft.pattern, patternLabel, placeholder).Grow(1).MinWidth(140).Submitted()
 			ui.Part("force")
 			ui.Checkbox(&draft.blockForcePush, forceText).Label(forceLabel)
 			ui.Part("delete")
@@ -408,25 +464,9 @@ func (w *window) branchProtectionAddRow(
 			ui.Part("direct")
 			ui.Checkbox(&draft.blockDirectPush, directText).Label(directLabel)
 			ui.Part("add")
-			if ui.Button(i18n.Shared(language, "desktop.git.settings.branchProtectionAdd")).Label(addLabel).Outline().Clicked() {
-				pattern := draft.pattern.Text()
-				if msg := validateBranchProtectionRuleInput(language, pattern, existingCount); msg != "" {
-					draft.err = msg
-					return
-				}
-				onAdd(core.BranchProtectionRule{
-					Pattern:         pattern,
-					BlockForcePush:  draft.blockForcePush,
-					BlockDelete:     draft.blockDelete,
-					BlockDirectPush: draft.blockDirectPush,
-					Source:          core.BranchProtectionSourceLocal,
-				})
-				draft.pattern.SetText("")
-				draft.lastText = ""
-				draft.blockForcePush = false
-				draft.blockDelete = false
-				draft.blockDirectPush = false
-				draft.err = ""
+			clicked := ui.Button(i18n.Shared(language, "desktop.git.settings.branchProtectionAdd")).Label(addLabel).Outline().Clicked()
+			if submitted || clicked {
+				submit()
 			}
 		})
 		if draft.err != "" {

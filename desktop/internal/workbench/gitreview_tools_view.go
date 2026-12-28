@@ -97,12 +97,24 @@ func (a *App) drawPushDialog(p *project) {
 					FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 				ui.Row().FillWidth().Shrink(0).Gap(8).Children(func() {
 					publish := s.target == core.PushTargetPublish
-					if ui.Checkbox(&publish, i18n.SharedFormat(a.language(), "git.pushDialog.publishSameName", map[string]string{"remote": pv.Remote, "branch": pv.LocalBranch})).Disabled(locked).Clicked() && !locked {
-						ui.After(func() { s.target = core.PushTargetPublish; a.loadPush(p) })
+					if ui.Checkbox(&publish, i18n.SharedFormat(a.language(), "git.pushDialog.publishSameName", map[string]string{"remote": pv.Remote, "branch": pv.LocalBranch})).Disabled(locked).Clicked() && !locked && s.target != core.PushTargetPublish {
+						ui.After(func() {
+							if a.project != p || !s.open || s.busy || s.loading {
+								return
+							}
+							s.target = core.PushTargetPublish
+							a.loadPush(p)
+						})
 					}
 					toUpstream := s.target == core.PushTargetUpstream
-					if ui.Checkbox(&toUpstream, i18n.SharedFormat(a.language(), "git.pushDialog.pushToUpstream", map[string]string{"branch": upstream})).Disabled(locked).Clicked() && !locked {
-						ui.After(func() { s.target = core.PushTargetUpstream; a.loadPush(p) })
+					if ui.Checkbox(&toUpstream, i18n.SharedFormat(a.language(), "git.pushDialog.pushToUpstream", map[string]string{"branch": upstream})).Disabled(locked).Clicked() && !locked && s.target != core.PushTargetUpstream {
+						ui.After(func() {
+							if a.project != p || !s.open || s.busy || s.loading {
+								return
+							}
+							s.target = core.PushTargetUpstream
+							a.loadPush(p)
+						})
 					}
 				})
 			}
@@ -142,7 +154,12 @@ func (a *App) drawPushDialog(p *project) {
 				if locked {
 					s.tags = before
 				} else if s.tags != before {
-					ui.After(func() { a.loadPush(p) })
+					ui.After(func() {
+						if a.project != p || !s.open || s.busy || s.loading {
+							return
+						}
+						a.loadPush(p)
+					})
 				}
 				ui.Spacer()
 				if forceBlocked {

@@ -304,7 +304,11 @@ type windowSize struct {
 
 // newWindow returns a window whose values start from the settings in force.
 func newWindow(c *Controller, current Values) *window {
-	w := &window{ctrl: c, sess: newSession(current)}
+	w := &window{
+		ctrl:             c,
+		sess:             newSession(current),
+		branchProtection: branchProtectionState{global: newBranchProtectionRuleDraft()},
+	}
 	width := current.MarketplaceWidth
 	if width <= 0 {
 		width = marketListWidth

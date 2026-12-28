@@ -13,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/gfx"
 )
 
 func TestGitBranchProtectionDefaultsAndEmptyPersistenceAcrossReload(t *testing.T) {
@@ -153,6 +154,105 @@ func TestGitBranchProtectionSingleRepoPushDialog(t *testing.T) {
 	}
 }
 
+func TestGitBranchProtectionSingleRepoPushDivergentTargetSwitch(t *testing.T) {
+	requireTestGit(t)
+	dir := newTestRepository(t)
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	gitRun(t, dir, "clone", "--bare", dir, bare)
+	gitRun(t, dir, "remote", "add", "origin", bare)
+	gitRun(t, dir, "push", "-u", "origin", "main")
+	gitRun(t, dir, "switch", "-q", "-c", "feature")
+	gitRun(t, dir, "branch", "--set-upstream-to=origin/main", "feature")
+	commitFile(t, dir, "feature.txt", "feature commit")
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	// Protect main against direct and force push while leaving feature unprotected.
+	h.app.setGitBranchProtectionRules([]core.BranchProtectionRule{
+		{Pattern: "main", BlockForcePush: true, BlockDelete: true, BlockDirectPush: true, Source: core.BranchProtectionSourceLocal},
+	})
+
+	h.app.openPush(p, surfaceButton)
+	h.awaitWithin(reviewTimeout, "divergent push preview", func() bool { return p.review.push.hasPrev && !p.review.push.loading })
+	h.settleChain()
+
+	lang := h.app.language()
+	publishLabel := i18n.SharedFormat(lang, "git.pushDialog.publishSameName", map[string]string{"remote": "origin", "branch": "feature"})
+	upstreamLabel := i18n.SharedFormat(lang, "git.pushDialog.pushToUpstream", map[string]string{"branch": "origin/main"})
+	forceLabel := i18n.Shared(lang, "git.pushDialog.forcePush")
+	pushBtnLabel := i18n.Shared(lang, "git.push")
+	banner := i18n.SharedFormat(lang, "desktop.git.branchProtection.directPushBlocked", map[string]string{"branch": "main", "patterns": "main"})
+	forceHint := i18n.Shared(lang, "git.pushDialog.forcePushHint")
+
+	s := &p.review.push
+	if s.preview.TargetKind != "divergent" || s.canPush() {
+		t.Fatalf("initial divergent state = targetKind:%q canPush:%v, want divergent & false", s.preview.TargetKind, s.canPush())
+	}
+
+	// 1) Switch to Upstream (origin/main, protected): banner shown, Force Push and Push disabled.
+	h.sendClick(center(h.pageHit(upstreamLabel).Bounds))
+	h.awaitWithin(reviewTimeout, "upstream push preview", func() bool {
+		return !s.loading && s.hasPrev && s.target == core.PushTargetUpstream && s.preview.RemoteBranch == "main"
+	})
+	h.settleChain()
+	if s.canPush() || !h.showsWrapped(banner) {
+		t.Fatalf("upstream main should block direct push: canPush=%v, banner=%v", s.canPush(), h.showsWrapped(banner))
+	}
+	if hit, ok := topmostPageHit(h, forceLabel, gfx.RoleCheckbox); !ok || !hit.Disabled {
+		t.Fatalf("force checkbox on protected upstream = %+v (ok=%v), want Disabled=true", hit, ok)
+	}
+	if hit, ok := topmostPageHit(h, pushBtnLabel, gfx.RoleButton); !ok || !hit.Disabled {
+		t.Fatalf("push button on protected upstream = %+v (ok=%v), want Disabled=true", hit, ok)
+	}
+
+	// 2) Switch to Publish (origin/feature, unprotected): banner clears, Force Push and Push enable.
+	h.sendClick(center(h.pageHit(publishLabel).Bounds))
+	h.awaitWithin(reviewTimeout, "publish push preview", func() bool {
+		return !s.loading && s.hasPrev && s.target == core.PushTargetPublish && s.preview.RemoteBranch == "feature"
+	})
+	h.settleChain()
+	if !s.canPush() || h.showsWrapped(banner) {
+		t.Fatalf("publish feature should be allowed without banner: canPush=%v, banner=%v", s.canPush(), h.showsWrapped(banner))
+	}
+	forceHit, ok := topmostPageHit(h, forceLabel, gfx.RoleCheckbox)
+	if !ok || forceHit.Disabled {
+		t.Fatalf("force checkbox on unprotected publish = %+v (ok=%v), want Disabled=false", forceHit, ok)
+	}
+	if hit, ok := topmostPageHit(h, pushBtnLabel, gfx.RoleButton); !ok || hit.Disabled {
+		t.Fatalf("push button on unprotected publish = %+v (ok=%v), want Disabled=false", hit, ok)
+	}
+
+	// 3) Enable Force Push on Publish, then switch back to Upstream -> s.force clears cleanly.
+	h.sendClick(center(forceHit.Bounds))
+	h.settleChain()
+	if !s.force || !h.showsWrapped(forceHint) {
+		t.Fatalf("expected force push checked with hint, force=%v", s.force)
+	}
+	h.sendClick(center(h.pageHit(upstreamLabel).Bounds))
+	h.awaitWithin(reviewTimeout, "upstream reload clears force", func() bool {
+		return !s.loading && s.hasPrev && s.target == core.PushTargetUpstream && s.preview.RemoteBranch == "main"
+	})
+	h.settleChain()
+	if s.force || h.showsWrapped(forceHint) || !h.showsWrapped(banner) || s.canPush() {
+		t.Fatalf("stale state after switching back to upstream: force=%v canPush=%v", s.force, s.canPush())
+	}
+
+	// 4) Switch back to Publish -> force stays false (no stale resurrect) and push succeeds.
+	h.sendClick(center(h.pageHit(publishLabel).Bounds))
+	h.awaitWithin(reviewTimeout, "publish reload after clear", func() bool {
+		return !s.loading && s.hasPrev && s.target == core.PushTargetPublish && s.preview.RemoteBranch == "feature"
+	})
+	h.settleChain()
+	if s.force || !s.canPush() {
+		t.Fatalf("expected force=false and canPush=true on publish, got force=%v canPush=%v", s.force, s.canPush())
+	}
+	h.sendNamed(pushBtnLabel)
+	h.awaitWithin(reviewTimeout, "divergent publish push", func() bool { return !s.busy && !s.open })
+	if got, want := gitRun(t, bare, "rev-parse", "refs/heads/feature"), gitRun(t, dir, "rev-parse", "HEAD"); got != want {
+		t.Fatalf("remote feature = %s, want pushed %s", got, want)
+	}
+}
+
 func TestGitBranchProtectionWorkspacePushBlocksProtectedRepoAndPushesUnprotectedRepo(t *testing.T) {
 	requireTestGit(t)
 	root := t.TempDir()
@@ -195,8 +295,32 @@ func TestGitBranchProtectionWorkspacePushBlocksProtectedRepoAndPushesUnprotected
 	if !h.showsWrapped(blockedMsg) {
 		t.Fatalf("workspace push dialog missing inline blocked message %q", blockedMsg)
 	}
+	betaCheck, ok := topmostPageHit(h, "beta", gfx.RoleCheckbox)
+	if !ok || !betaCheck.Disabled || betaCheck.Checked {
+		t.Fatalf("protected beta checkbox = %+v (ok=%v), want Disabled=true Checked=false", betaCheck, ok)
+	}
+	h.sendClick(center(betaCheck.Bounds))
+	h.settleChain()
+	if s.checked["beta"] {
+		t.Fatalf("clicking disabled protected beta checkbox mutated checked state")
+	}
 
-	h.sendNamed(i18n.Shared(lang, "desktop.git.pushAll.push"))
+	// Uncheck unprotected alpha -> Push button disables cleanly.
+	alphaCheck, ok := topmostPageHit(h, "alpha", gfx.RoleCheckbox)
+	if !ok || alphaCheck.Disabled || !alphaCheck.Checked {
+		t.Fatalf("alpha checkbox = %+v (ok=%v), want Disabled=false Checked=true", alphaCheck, ok)
+	}
+	h.sendClick(center(alphaCheck.Bounds))
+	h.settleChain()
+	pushBtnLabel := i18n.Shared(lang, "desktop.git.pushAll.push")
+	if pushBtn, ok := topmostPageHit(h, pushBtnLabel, gfx.RoleButton); !ok || !pushBtn.Disabled || s.canPushWorkspace() {
+		t.Fatalf("push button with no pushable repos checked = %+v (ok=%v canPush=%v), want Disabled=true", pushBtn, ok, s.canPushWorkspace())
+	}
+	// Re-check alpha and push.
+	h.sendClick(center(h.pageHit("alpha").Bounds))
+	h.settleChain()
+
+	h.sendNamed(pushBtnLabel)
 	h.awaitWithin(reviewTimeout, "workspace push", func() bool { return !s.busy && !s.open })
 
 	if got, want := remoteHead(t, alphaRemote), gitRun(t, alpha, "rev-parse", "HEAD"); got != want {
@@ -242,8 +366,31 @@ func TestGitBranchProtectionDeleteDialogAllProtectedAndMixedBatch(t *testing.T) 
 	h.app.cancelBranchDialog()
 	h.settleChain()
 
-	// 2) Mixed batch: scratch (unprotected) + release-1.0 (local protected) + origin/release-1.0 (remote protected).
-	h.markLogRefs("scratch", "release-1.0", "origin/release-1.0")
+	// 2) Multi-branch all-protected batch: release-1.0 + origin/release-1.0 -> Delete disabled and confirmDelete is a no-op.
+	h.clickLogRef("release-1.0")
+	h.markLogRefs("origin/release-1.0")
+	h.sendNamed(h.app.text.Git.DeleteBranch)
+	if b.dialog != branchDialogDelete || len(b.deleting) != 2 {
+		t.Fatalf("all-protected batch dialog = %v, deleting = %d; want 2", b.dialog, len(b.deleting))
+	}
+	allSkippedMsg := i18n.SharedFormat(lang, "desktop.branch.deleteProtectedAllSkipped", map[string]string{"count": "2"})
+	if !h.showsWrapped(allSkippedMsg) {
+		t.Fatalf("delete dialog missing all-protected warning %q", allSkippedMsg)
+	}
+	delBtn = popupHitInfo(t, h, h.app.text.Branch.DeleteButton)
+	if !delBtn.Disabled {
+		t.Fatalf("DeleteButton = %+v, want Disabled=true when all batch branches are protected", delBtn)
+	}
+	h.app.confirmDelete(p)
+	if b.busy || b.dialog != branchDialogDelete {
+		t.Fatalf("confirmDelete mutated all-protected dialog: busy=%v dialog=%v", b.busy, b.dialog)
+	}
+	h.app.cancelBranchDialog()
+	h.settleChain()
+
+	// 3) Mixed batch: scratch (unprotected) + release-1.0 (local protected) + origin/release-1.0 (remote protected).
+	h.clickLogRef("scratch")
+	h.markLogRefs("release-1.0", "origin/release-1.0")
 	h.sendNamed(h.app.text.Git.DeleteBranch)
 	if b.dialog != branchDialogDelete || len(b.deleting) != 3 {
 		t.Fatalf("dialog = %v, deleting = %d; want 3", b.dialog, len(b.deleting))
