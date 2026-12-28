@@ -249,27 +249,46 @@ func (w pluginWorkbench) Documents(ctx context.Context, root string) ([]pluginse
 	})
 }
 
-func (w pluginWorkbench) Snapshot(ctx context.Context, root, id string, maxBytes int) (pluginservice.DocumentSummary, string, error) {
-	type snapshot struct {
-		summary pluginservice.DocumentSummary
-		text    string
-	}
-	result, err := onWindow(w.app, ctx, func(a *App) (snapshot, error) {
+func (w pluginWorkbench) Snapshot(ctx context.Context, root string, request pluginservice.SnapshotRequest) (pluginservice.DocumentSnapshot, error) {
+	return onWindow(w.app, ctx, func(a *App) (pluginservice.DocumentSnapshot, error) {
+		var none pluginservice.DocumentSnapshot
 		p, err := a.projectAt(root)
 		if err != nil {
-			return snapshot{}, err
+			return none, err
 		}
-		d := p.publicDocument(id)
+		d := p.publicDocument(request.DocumentID)
 		if d == nil {
-			return snapshot{}, hostError(pluginservice.CodeNotFound, "The document is not open.")
+			return none, hostError(pluginservice.CodeNotFound, "The document is not open.")
+		}
+		if request.ExpectedVersion != nil && *request.ExpectedVersion != d.view.Revision() {
+			return none, staleDocument(d.view.Revision())
 		}
 		text := d.view.TextSnapshot()
-		if text.Len() > maxBytes {
-			return snapshot{}, hostError(pluginservice.CodeLimitExceeded, "The document is larger than a snapshot may be.")
+		start, end := 0, text.Len()
+		if request.Offset == nil {
+			if end > pluginservice.DocumentSnapshotMaxBytes {
+				return none, hostError(pluginservice.CodeLimitExceeded, "The document is larger than a snapshot may be.")
+			}
+		} else {
+			// A part begins and ends between characters, so that each is valid text of its own.
+			between := func(offset int) bool { return offset == text.Len() || utf8.RuneStart(text.ByteAt(offset)) }
+			start = *request.Offset
+			if start < 0 || start > end || !between(start) {
+				return none, hostError(pluginservice.CodeInvalidParams, "The offset is not the start of a character in the document.")
+			}
+			end = min(end, start+pluginservice.DocumentSnapshotMaxBytes)
+			for !between(end) {
+				end--
+			}
 		}
-		return snapshot{summarize(p, d), text.String()}, nil
+		return pluginservice.DocumentSnapshot{Document: summarize(p, d), Text: string(text.AppendRange(nil, start, end)), ByteCount: text.Len()}, nil
 	})
-	return result.summary, result.text, err
+}
+
+// staleDocument refuses a request about a version of the document that is not the current one.
+func staleDocument(current int) error {
+	return &pluginservice.HostError{Code: pluginservice.CodeVersionConflict,
+		Message: "The document changed since the plugin read it.", Details: map[string]any{"currentVersion": current}}
 }
 
 func (w pluginWorkbench) Active(ctx context.Context, root string) (*pluginservice.DocumentSummary, error) {
@@ -354,8 +373,7 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		}
 		current := d.view.Revision()
 		if current != request.ExpectedVersion {
-			return prepared{}, &pluginservice.HostError{Code: pluginservice.CodeVersionConflict,
-				Message: "The document changed since the plugin read it.", Details: map[string]any{"currentVersion": current}}
+			return prepared{}, staleDocument(current)
 		}
 		if d.view.ReadOnly() {
 			return prepared{}, hostError(pluginservice.CodeReadOnly, "The document is read-only.")
@@ -423,8 +441,7 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		}
 		current := d.view.Revision()
 		if current != request.ExpectedVersion || !d.view.TextSnapshot().Same(snapshot.rope) {
-			return pluginservice.EditResult{}, &pluginservice.HostError{Code: pluginservice.CodeVersionConflict,
-				Message: "The document changed since the plugin read it.", Details: map[string]any{"currentVersion": current}}
+			return pluginservice.EditResult{}, staleDocument(current)
 		}
 		if d.view.ReadOnly() {
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeReadOnly, "The document is read-only.")

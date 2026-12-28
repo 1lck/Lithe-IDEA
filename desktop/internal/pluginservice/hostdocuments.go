@@ -29,8 +29,8 @@ const (
 	methodWindowError          = pluginhost.MethodPrefix + "window/showError"
 	methodBrowserOpenExternal  = pluginhost.MethodPrefix + "browser/openExternal"
 
-	// DocumentSnapshotMaxBytes is what one snapshot may carry: it leaves room for
-	// worst-case JSON escaping under the 1 MiB result budget.
+	// DocumentSnapshotMaxBytes is what one snapshot, or one part of a longer text, may carry: it
+	// leaves room for worst-case JSON escaping under the 1 MiB result budget.
 	DocumentSnapshotMaxBytes = 128 * 1024
 	maxEditsPerBatch         = 1000
 	maxMessageText           = 2000
@@ -245,22 +245,32 @@ func (s *Service) handleDocumentsList(ctx context.Context, params json.RawMessag
 }
 
 func (s *Service) handleDocumentsSnapshot(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
-	request, refusal := decodeDocumentParams(params)
-	if refusal != nil {
-		return nil, refusal
+	var request struct {
+		Context ContextRef `json:"context"`
+		SnapshotRequest
+	}
+	if err := decodeStrictEmbedded(params, &request, "context", "documentID", "offset", "expectedVersion"); err != nil {
+		return nil, invalidParams(err)
 	}
 	_, workspace, refusal := s.workspaceRequest(ctx, request.Context)
 	if refusal != nil {
 		return nil, refusal
 	}
-	summary, text, err := s.workbench.Snapshot(ctx, workspace.Path, request.DocumentID, DocumentSnapshotMaxBytes)
+	snapshot, err := s.workbench.Snapshot(ctx, workspace.Path, request.SnapshotRequest)
 	if err != nil {
 		return nil, hostFailureOf(err)
 	}
-	if len(text) > DocumentSnapshotMaxBytes {
+	if len(snapshot.Text) > DocumentSnapshotMaxBytes {
 		return nil, failure(CodeLimitExceeded, "The document is larger than a snapshot may be.")
 	}
-	return marshalResult(map[string]any{"document": summary, "text": text})
+	result := map[string]any{"document": snapshot.Document, "text": snapshot.Text}
+	if request.Offset != nil {
+		result["byteCount"], result["nextOffset"] = snapshot.ByteCount, nil
+		if next := *request.Offset + len(snapshot.Text); next < snapshot.ByteCount {
+			result["nextOffset"] = next
+		}
+	}
+	return marshalResult(result)
 }
 
 func (s *Service) handleEditorActive(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
