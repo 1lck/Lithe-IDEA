@@ -103,7 +103,7 @@ func TestMarkdownTabCommandOpensTheActiveDocument(t *testing.T) {
 		if step.method == "documents/getSnapshot" && params["documentID"] != "doc" {
 			t.Fatal(params)
 		}
-		if step.method == "editor/openView" && (params["key"] != "notes/当前.md" || params["title"] != "当前.md" || params["viewID"] != previewWindowID) {
+		if step.method == "editor/openView" && (params["key"] != previewKey("doc", "notes/当前.md") || params["title"] != "当前.md" || params["viewID"] != previewWindowID) {
 			t.Fatal(params)
 		}
 		send(object{"id": frame["id"], "result": step.result})
@@ -118,6 +118,14 @@ func TestMarkdownTabCommandOpensTheActiveDocument(t *testing.T) {
 	}
 }
 
+func TestPinnedPreviewSamePathAcrossRoots(t *testing.T) {
+	docs := []markdownDocument{{DocumentID: "a", Path: "README.md"}, {DocumentID: "b", Path: "README.md"}}
+	key := previewKey("b", "README.md")
+	if pinnedDocumentID(docs, key) != "b" || pinnedDocumentID(docs[:1], key) != "" || pinnedDocumentID(docs, "README.md") != "" {
+		t.Fatal("preview must not substitute another root's README")
+	}
+}
+
 func TestOpenPreviewTabUsesHostPrefixAndSurfacesErrors(t *testing.T) {
 	client, server := net.Pipe()
 	defer client.Close()
@@ -128,7 +136,7 @@ func TestOpenPreviewTabUsesHostPrefixAndSurfacesErrors(t *testing.T) {
 	m := &module{backend: backend}
 	errCh := make(chan error, 1)
 	if err := backend.OnCommand("test.open", func(_ string, ref *lithe.WorkspaceContext) error {
-		err := m.openPreviewTab(*ref, "docs/guide.md")
+		err := m.openPreviewTab(*ref, "guide", "docs/guide.md")
 		errCh <- err
 		return err
 	}); err != nil {
@@ -197,7 +205,7 @@ func TestOpenPreviewTabUsesHostPrefixAndSurfacesErrors(t *testing.T) {
 	if ctx["contextID"] != "window1" || ctx["generation"] != float64(2) {
 		t.Fatalf("wrong workspace context: %v", params)
 	}
-	if params["viewID"] != previewWindowID || params["key"] != "docs/guide.md" || params["title"] != "guide.md" {
+	if params["viewID"] != previewWindowID || params["key"] != previewKey("guide", "docs/guide.md") || params["title"] != "guide.md" {
 		t.Fatalf("unexpected openView params: %v", params)
 	}
 	send(object{"id": frame["id"], "error": object{"code": -32000, "message": "denied"}})
