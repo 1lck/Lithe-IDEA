@@ -12,10 +12,12 @@ import (
 	"testing"
 )
 
-// TestMain lets this test binary serve as the AskPass helper Core names to the interactive Git
-// processes the tests start: such a run relays its one question and exits instead of running the
-// tests, as the Lithe executable does in main.
+// TestMain lets this binary stand in for a stalled history walk or the
+// AskPass helper used by interactive Git commands.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "log" && strings.HasPrefix(os.Args[2], historyWaitRef) {
+		os.Exit(waitAfterHistoryOutput(os.Args[2]))
+	}
 	if prompt, helper := GitAskPassRequest(os.Args); helper {
 		os.Exit(GitAskPass(prompt))
 	}
