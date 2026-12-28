@@ -92,70 +92,94 @@ func TestSettingsStoreRejectsCorruptJSON(t *testing.T) {
 }
 
 func TestSettingsViewSurfacesSaveFailureAndRevertsNodeID(t *testing.T) {
-	// Point settings.json inside a regular file so atomic write fails portably across OSes.
-	blocker := filepath.Join(t.TempDir(), "not-a-dir")
-	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	store := &settingsStore{path: filepath.Join(blocker, "settings.json")}
-	m := &module{settings: store}
+	for _, tc := range []struct {
+		name            string
+		initial, choice any
+		saved           func(moduleSettings) bool
+	}{
+		{settingCodeLineNumbers, false, true, func(s moduleSettings) bool { return s.CodeLineNumbersByDefault }},
+		{settingFrontMatterOpen, false, true, func(s moduleSettings) bool { return s.FrontMatterExpanded }},
+		{settingContentWidth, "wide", "narrow", func(s moduleSettings) bool { return s.ContentWidthPreset == "narrow" }},
+		{settingCustomWidth, "760", "932", func(s moduleSettings) bool { return s.CustomContentWidth == 932 }},
+		{settingSplitPlacement, "right", "top", func(s moduleSettings) bool { return s.SplitPlacement == "top" }},
+		{settingDefaultMode, "split", "source", func(s moduleSettings) bool { return s.DefaultViewMode == "source" }},
+		{settingRememberMode, false, true, func(s moduleSettings) bool { return s.RememberFileMode }},
+		{settingSyncScroll, true, false, func(s moduleSettings) bool { return s.DisableSyncScroll }},
+		{settingSourceLineNums, false, true, func(s moduleSettings) bool { return s.ShowSourceLineNumbers }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Point settings.json inside a regular file so atomic write fails portably across OSes.
+			blocker := filepath.Join(t.TempDir(), "not-a-dir")
+			if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			store := &settingsStore{path: filepath.Join(blocker, "settings.json")}
+			m := &module{settings: store}
 
-	decodeView := func(res lithe.ViewResult) []map[string]any {
-		t.Helper()
-		raw, err := json.Marshal(res)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var payload struct {
-			View []map[string]any `json:"view"`
-		}
-		if err := json.Unmarshal(raw, &payload); err != nil {
-			t.Fatalf("unmarshal %s: %v", raw, err)
-		}
-		return payload.View
-	}
+			decodeView := func(res lithe.ViewResult) []map[string]any {
+				t.Helper()
+				raw, err := json.Marshal(res)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var payload struct {
+					View []map[string]any `json:"view"`
+				}
+				if err := json.Unmarshal(raw, &payload); err != nil {
+					t.Fatalf("unmarshal %s: %v", raw, err)
+				}
+				return payload.View
+			}
 
-	res, err := m.settingsView(&lithe.ViewEvent{
-		Kind:     lithe.ViewChange,
-		Node:     settingCodeLineNumbers,
-		Value:    true,
-		Language: "en-US",
-	}, nil)
-	if err != nil {
-		t.Fatalf("settingsView returned error: %v", err)
-	}
-	if store.get().CodeLineNumbersByDefault {
-		t.Fatal("failed save must not mutate persisted settings")
-	}
-	nodes := decodeView(res)
-	if len(nodes) == 0 {
-		t.Fatal("expected rendered nodes")
-	}
-	if nodes[0]["type"] != "banner" || nodes[0]["tone"] != "error" {
-		t.Fatalf("first node = %#v, want error banner", nodes[0])
-	}
-	last := nodes[len(nodes)-1]
-	if last["id"] != settingCodeLineNumbers+".1" || last["value"] != false {
-		t.Fatalf("reverted toggle = %#v, want id=%s.1 value=false", last, settingCodeLineNumbers)
-	}
+			res, err := m.settingsView(&lithe.ViewEvent{
+				Kind:     lithe.ViewChange,
+				Node:     tc.name,
+				Value:    tc.choice,
+				Language: "en-US",
+			}, nil)
+			if err != nil {
+				t.Fatalf("settingsView returned error: %v", err)
+			}
+			if tc.saved(store.get()) {
+				t.Fatal("failed save must not mutate persisted settings")
+			}
+			nodes := decodeView(res)
+			if len(nodes) == 0 {
+				t.Fatal("expected rendered nodes")
+			}
+			if nodes[0]["type"] != "banner" || nodes[0]["tone"] != "error" {
+				t.Fatalf("first node = %#v, want error banner", nodes[0])
+			}
+			var reverted map[string]any
+			for _, node := range nodes {
+				if node["id"] == tc.name+".1" {
+					reverted = node
+					break
+				}
+			}
+			if reverted == nil || reverted["value"] != tc.initial {
+				t.Fatalf("reverted control = %#v, want id=%s.1 value=%v", reverted, tc.name, tc.initial)
+			}
 
-	// Subsequent successful update on a writable directory accepts the suffixed node ID.
-	store.path = filepath.Join(t.TempDir(), "settings.json")
-	res, err = m.settingsView(&lithe.ViewEvent{
-		Kind:     lithe.ViewChange,
-		Node:     settingCodeLineNumbers + ".1",
-		Value:    true,
-		Language: "zh-CN",
-	}, nil)
-	if err != nil {
-		t.Fatalf("settingsView retry returned error: %v", err)
-	}
-	if !store.get().CodeLineNumbersByDefault {
-		t.Fatal("retry with suffixed node ID did not persist setting")
-	}
-	nodes = decodeView(res)
-	if len(nodes) == 0 || nodes[0]["type"] == "banner" {
-		t.Fatalf("unexpected error banner after successful save: %#v", nodes)
+			// Subsequent successful update on a writable directory accepts the suffixed node ID.
+			store.path = filepath.Join(t.TempDir(), "settings.json")
+			res, err = m.settingsView(&lithe.ViewEvent{
+				Kind:     lithe.ViewChange,
+				Node:     tc.name + ".1",
+				Value:    tc.choice,
+				Language: "zh-CN",
+			}, nil)
+			if err != nil {
+				t.Fatalf("settingsView retry returned error: %v", err)
+			}
+			if !tc.saved(store.get()) {
+				t.Fatal("retry with suffixed node ID did not persist setting")
+			}
+			nodes = decodeView(res)
+			if len(nodes) == 0 || nodes[0]["type"] == "banner" {
+				t.Fatalf("unexpected error banner after successful save: %#v", nodes)
+			}
+		})
 	}
 }
 

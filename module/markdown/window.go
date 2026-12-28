@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/markdownhtml"
@@ -81,18 +82,36 @@ type previewWindow struct {
 	headings   []headingItem
 
 	// Native Viva Markdown layout state.
-	parsed    markdown.Document
-	doc       markdown.Document
-	view      components.MarkdownView
-	code      codeBlocksState
-	laidWidth float32
-	laidSeq   uint64
-	scroll    float32
-	height    float32
-	area      gfx.Rect
-	contentX  float32
-	contentW  float32
-	input     ui.Handlers
+	parsed        markdown.Document
+	doc           markdown.Document
+	view          components.MarkdownView
+	code          codeBlocksState
+	frontMatter   *frontMatterBlock
+	fmOffset      int
+	fmLines       int
+	fmExpanded    bool
+	fmUserToggled bool
+	alerts        []alertBlock
+	alertGroups   []alertGroup
+	sourceMarkers []sourceLineMarker
+	laidWidth     float32
+	laidSeq       uint64
+	scroll        float32
+	height        float32
+	area          gfx.Rect
+	contentX      float32
+	contentW      float32
+	input         ui.Handlers
+
+	mode              viewMode
+	splitH, splitV    splitPaneTrack
+	sourceView        *editorview.View
+	sourceViewSeq     uint64
+	sourceViewDocID   string
+	sourceViewVersion uint64
+	sourceViewPath    string
+	sourceViewText    string
+	lastSourceScroll  float32
 
 	contents       ui.ListState
 	contentsOpen   bool
@@ -107,10 +126,10 @@ type previewWindow struct {
 	postUI        func(func())
 }
 
-func (w *previewWindow) fileByte(local int) int { return local }
-func (w *previewWindow) localByte(at int) int   { return at }
-func (w *previewWindow) fileLine(local int) int { return local }
-func (w *previewWindow) localLine(line int) int { return line }
+func (w *previewWindow) fileByte(local int) int { return w.fmOffset + local }
+func (w *previewWindow) localByte(at int) int   { return at - w.fmOffset }
+func (w *previewWindow) fileLine(local int) int { return w.fmLines + local }
+func (w *previewWindow) localLine(line int) int { return line - w.fmLines }
 
 func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, error) {
 	opened, err := readOpening(params)
@@ -184,6 +203,7 @@ func (w *previewWindow) initHandlers() {
 				return gfx.EventResult{Handled: true}
 			}
 			w.scroll = next
+			w.leadSourceFromPreview()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		},
 		Pointer: func(e gfx.PointerEvent) gfx.EventResult {
@@ -270,7 +290,21 @@ func (w *previewWindow) clearDocument() {
 	w.parsed = markdown.Document{}
 	w.doc = markdown.Document{}
 	w.view = components.MarkdownView{}
+	w.sourceMarkers = nil
 	w.code.resetForRevision()
+	w.frontMatter = nil
+	w.fmOffset = 0
+	w.fmLines = 0
+	w.fmUserToggled = false
+	w.alerts = nil
+	w.alertGroups = nil
+	w.sourceView = nil
+	w.sourceViewSeq = 0
+	w.sourceViewDocID = ""
+	w.sourceViewVersion = 0
+	w.sourceViewPath = ""
+	w.sourceViewText = ""
+	w.lastSourceScroll = 0
 	w.laidWidth = -1
 	w.laidSeq = 0
 	w.scroll = 0
@@ -293,9 +327,12 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	if w.docID == snap.DocumentID && w.path == snap.Path && w.version == snap.Version && w.rawSource == snap.Text {
 		return
 	}
-	if w.path != snap.Path {
+	if w.docID != snap.DocumentID || w.path != snap.Path {
 		w.scroll = 0
 		w.contentsOpen = false
+		w.fmUserToggled = false
+		w.path = snap.Path
+		w.applyOpenViewMode()
 	}
 	w.docID = snap.DocumentID
 	w.path = snap.Path
@@ -308,10 +345,11 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 }
 
 func (w *previewWindow) rebuildDocument() {
-	w.source = w.rawSource
+	w.applyFrontMatterAndAlerts()
 	w.lineStarts = computeLineStarts(w.source)
 	w.parsed.Parse(w.source)
 	markdownhtml.Apply(&w.doc, &w.parsed, w.source)
+	w.applyAlertBlocks()
 	w.indexCodeBlocks()
 	w.headings = w.headings[:0]
 	for i := range w.doc.Blocks {
@@ -383,7 +421,7 @@ func (w *previewWindow) declare() {
 			})
 			return
 		}
-		w.declarePreviewCanvas(look)
+		w.declareBody(look)
 	})
 }
 
@@ -440,6 +478,11 @@ func (w *previewWindow) declareToolbar(look windowLook) {
 		if len(w.headings) > 0 {
 			w.declareContentsButton(look)
 		}
+		if w.path != "" {
+			w.declareSourceLinesButton(look)
+			w.declareSyncScrollButton(look)
+			w.declareModeSwitch(look)
+		}
 		if w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, false, look).Clicked() {
 			w.refreshAsync()
 		}
@@ -495,7 +538,9 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 }
 
 func (w *previewWindow) declarePreviewCanvas(look windowLook) {
+	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, "")
 	ui.Column().Fill().Clip().Children(func() {
+		w.declareFrontMatterCard(look, float32(layout.MaxWidth))
 		ui.Part("markdown-canvas")
 		ui.Control(tr(w.lang, "preview.title"), &w.input).Fill().Draw(func(dc *ui.DrawContext) {
 			w.paintPreview(dc, look)
@@ -507,12 +552,19 @@ func (w *previewWindow) declarePreviewCanvas(look windowLook) {
 func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	oldArea, oldScroll := w.area, w.scroll
 	w.area = dc.Rect
-	width := dc.Rect.Width - 2*previewPadding
+	gutterW := w.sourceGutterWidth(dc.Canvas, look)
+	gutterSpace := float32(0)
+	if gutterW > 0 {
+		gutterSpace = gutterW + sourceGutterGap
+	}
+	layout := resolveLayout(w.m.settings.get(), float64(max(dc.Rect.Width-gutterSpace, 0)), float64(previewPadding), 0, "")
+	width := float32(layout.ContentWidth)
 	if width <= 0 {
 		return
 	}
-	w.contentX = dc.Rect.X + previewPadding
+	w.contentX = dc.Rect.X + previewPadding + gutterSpace + float32(layout.OffsetX)
 	w.contentW = width
+	gutterX := w.contentX - gutterSpace
 	relaid := false
 	if w.laidSeq != w.docSeq || w.laidWidth != width {
 		keep := -1
@@ -527,6 +579,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			CodeBlock:  w.codeStyleFor,
 		}
 		w.height = w.view.Layout(dc.Canvas, style, &w.doc, width) + 2*previewPadding
+		w.sourceMarkers = nil
 		w.laidWidth, w.laidSeq = width, w.docSeq
 		relaid = true
 		if keep >= 0 {
@@ -539,12 +592,16 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	if len(w.code.blocks) > 0 && (relaid || oldArea != w.area || oldScroll != w.scroll) {
 		w.wakes.Invalidate()
 	}
+	originY := dc.Rect.Y + previewPadding - w.scroll
+	w.paintSourceLineGutter(dc, look, gutterX, gutterW, originY)
+	w.paintAlertFrames(dc, look, w.contentX, w.contentW, originY)
 	w.view.Paint(dc.Canvas, components.MarkdownPaint{
 		CodeOffset: w.codeOffsetFor,
 		Look:       components.MarkdownLookFor(look.Theme),
 		X:          w.contentX,
-		Y:          dc.Rect.Y + previewPadding - w.scroll,
+		Y:          originY,
 		Clip:       dc.Rect,
 		Links:      w.input.Parts(),
 	})
+	w.paintAlertIcons(dc, look, w.contentX, originY)
 }

@@ -9,10 +9,18 @@ import (
 )
 
 const (
+	settingsViewTextLimit  = 1000
 	settingsViewFunction   = "settings.view"
 	settingCodeWrap        = "codeWrap"
 	settingCodeLineNumbers = "codeLineNumbers"
-	settingsViewTextLimit  = 1000
+	settingFrontMatterOpen = "frontMatterExpanded"
+	settingCustomWidth     = "customContentWidth"
+	settingContentWidth    = "contentWidthPreset"
+	settingSplitPlacement  = "splitPlacement"
+	settingDefaultMode     = "defaultViewMode"
+	settingRememberMode    = "rememberFileMode"
+	settingSyncScroll      = "syncScroll"
+	settingSourceLineNums  = "sourceLineNumbers"
 )
 
 func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.ViewResult, error) {
@@ -23,11 +31,34 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 	if event.Kind == lithe.ViewChange {
 		name, _, _ := strings.Cut(event.Node, ".")
 		on, _ := event.Value.(bool)
+		choice, _ := event.Value.(string)
 		switch name {
 		case settingCodeWrap:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableCodeWrapByDefault = !on })
 		case settingCodeLineNumbers:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.CodeLineNumbersByDefault = on })
+		case settingFrontMatterOpen:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.FrontMatterExpanded = on })
+		case settingContentWidth:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.ContentWidthPreset = normalizeWidthPreset(choice) })
+		case settingCustomWidth:
+			width, err := strconv.Atoi(choice)
+			if err != nil || width < widthCustomMinPx || width > widthCustomMaxPx {
+				return lithe.Unchanged(), nil
+			}
+			saveErr = m.settings.update(func(s *moduleSettings) { s.CustomContentWidth = width })
+		case settingSplitPlacement:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.SplitPlacement = normalizePlacement(choice) })
+		case settingDefaultMode:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.DefaultViewMode = string(normalizeViewMode(choice)) })
+		case settingRememberMode:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.RememberFileMode = on })
+		case settingSyncScroll:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableSyncScroll = !on })
+		case settingSourceLineNums:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.ShowSourceLineNumbers = on })
+		default:
+			return lithe.Unchanged(), nil
 		}
 		if saveErr != nil {
 			m.settings.reverted.Add(1)
@@ -56,7 +87,11 @@ func formatSettingsSaveError(lang i18n.Language, err error) string {
 
 func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	cur := m.settings.get()
-	nodes := make([]any, 0, 5)
+	customWidth := cur.CustomContentWidth
+	if customWidth <= 0 {
+		customWidth = widthStandardPx
+	}
+	nodes := make([]any, 0, 13)
 	if saveErr != nil {
 		nodes = append(nodes, map[string]any{
 			"type": "banner",
@@ -85,6 +120,74 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 			"id":    m.settingID(settingCodeLineNumbers),
 			"label": tr(lang, "settings.defaultLines"),
 			"value": cur.CodeLineNumbersByDefault,
+		},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingFrontMatterOpen),
+			"label": tr(lang, "settings.frontMatterExpanded"),
+			"value": cur.FrontMatterExpanded,
+		},
+		map[string]any{
+			"type":  "select",
+			"id":    m.settingID(settingContentWidth),
+			"label": tr(lang, "settings.contentWidth"),
+			"value": normalizeWidthPreset(cur.ContentWidthPreset),
+			"options": []map[string]any{
+				{"value": "narrow", "label": tr(lang, "width.narrow")},
+				{"value": "standard", "label": tr(lang, "width.standard")},
+				{"value": "wide", "label": tr(lang, "width.wide")},
+				{"value": "full", "label": tr(lang, "width.full")},
+				{"value": "custom", "label": tr(lang, "width.custom")},
+			},
+		},
+		map[string]any{
+			"type":    "textField",
+			"id":      m.settingID(settingCustomWidth),
+			"label":   tr(lang, "width.pixels"),
+			"value":   strconv.Itoa(customWidth),
+			"enabled": cur.ContentWidthPreset == "custom",
+			"width":   6,
+		},
+		map[string]any{
+			"type":  "select",
+			"id":    m.settingID(settingSplitPlacement),
+			"label": tr(lang, "settings.splitPlacement"),
+			"value": normalizePlacement(cur.SplitPlacement),
+			"options": []map[string]any{
+				{"value": "right", "label": tr(lang, "split.right")},
+				{"value": "left", "label": tr(lang, "split.left")},
+				{"value": "bottom", "label": tr(lang, "split.bottom")},
+				{"value": "top", "label": tr(lang, "split.top")},
+			},
+		},
+		map[string]any{
+			"type":  "select",
+			"id":    m.settingID(settingDefaultMode),
+			"label": tr(lang, "settings.defaultMode"),
+			"value": string(normalizeViewMode(cur.DefaultViewMode)),
+			"options": []map[string]any{
+				{"value": "split", "label": tr(lang, "mode.split")},
+				{"value": "source", "label": tr(lang, "mode.source")},
+				{"value": "preview", "label": tr(lang, "mode.preview")},
+			},
+		},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingRememberMode),
+			"label": tr(lang, "settings.rememberMode"),
+			"value": cur.RememberFileMode,
+		},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingSyncScroll),
+			"label": tr(lang, "settings.syncScroll"),
+			"value": !cur.DisableSyncScroll,
+		},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingSourceLineNums),
+			"label": tr(lang, "settings.sourceLineNumbers"),
+			"value": cur.ShowSourceLineNumbers,
 		},
 	)
 	return nodes
