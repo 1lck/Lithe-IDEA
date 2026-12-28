@@ -44,17 +44,19 @@ func NewRemoteArchiveCache() (RemoteArchiveCache, error) {
 	return RemoteArchiveCache{filepath.Join(root, "Lithe", "remote-plugin-archives"), remoteCacheBytes}, nil
 }
 
-// Read holds the entry in place until consume completes, including on Windows.
-// The returned boolean reports whether consume ran. An absent entry is a miss.
-func (c RemoteArchiveCache) Read(ctx context.Context, digest string, consume func(string) error) (used bool, err error) {
+// Read pins the bytes with a file handle. Digest verification and extraction
+// run outside the cross-process inventory lock. The callback borrows the file.
+func (c RemoteArchiveCache) Read(ctx context.Context, digest string, consume func(*os.File) error) (used bool, err error) {
 	name, err := remoteArchiveName(digest)
 	if err != nil {
 		return false, err
 	}
+	path := filepath.Join(c.directory, name)
+	var file *os.File
+	var opened fs.FileInfo
 	err = c.locked(ctx, func() error {
-		path := filepath.Join(c.directory, name)
 		info, err := os.Lstat(path)
-		// log-exempt: 预期的缺失：只有已经下载且尚未被清理的包才有缓存。
+		// log-exempt: A missing cache entry is a normal cache miss.
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
@@ -64,18 +66,51 @@ func (c RemoteArchiveCache) Read(ctx context.Context, digest string, consume fun
 		if !info.Mode().IsRegular() || info.Size() > MaxArchiveBytes {
 			return errRemoteCacheFile
 		}
-		used = true
-		if err := consume(path); err != nil {
+		file, err = os.Open(path)
+		if err != nil {
 			return err
+		}
+		opened, err = file.Stat()
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(info, opened) || !opened.Mode().IsRegular() || opened.Size() > MaxArchiveBytes {
+			return errRemoteCacheFile
+		}
+		return nil
+	})
+	if file == nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := consume(file); err != nil {
+		return true, err
+	}
+	// A concurrent eviction or replacement must not inherit this hit.
+	return true, c.locked(ctx, func() error {
+		current, err := os.Lstat(path)
+		// log-exempt: Eviction after opening does not invalidate verified bytes.
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(opened, current) {
+			return nil
 		}
 		now := time.Now()
 		return os.Chtimes(path, now, now)
 	})
-	return used, err
 }
 
-// Store publishes a fully downloaded archive. Files reviewed or read by other
-// instances are pinned by the same native lock until the reader releases it.
+// Store publishes a fully downloaded archive under the inventory lock.
 func (c RemoteArchiveCache) Store(ctx context.Context, digest string, archive *DownloadedArchive) error {
 	name, err := remoteArchiveName(digest)
 	if err != nil {

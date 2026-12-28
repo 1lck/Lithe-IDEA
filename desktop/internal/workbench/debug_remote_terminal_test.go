@@ -142,3 +142,28 @@ func TestRemoteDebugTerminalRepliesWithHostPIDAndStopsWithSession(t *testing.T) 
 		t.Fatal("the debug session left its terminal tab behind")
 	}
 }
+
+func TestRemoteDebugStreamBufferOverflowCancelsTransport(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s := &remoteDebugStream{output: make(chan []byte, 2), cancel: cancel}
+	s.enqueue([]byte("abc"), 3)
+	if s.bufferFull() || ctx.Err() != nil {
+		t.Fatal("exactly filling the byte limit must succeed")
+	}
+	s.enqueue([]byte("d"), 3)
+	if !s.bufferFull() || ctx.Err() != context.Canceled {
+		t.Fatal("overflow must cancel the transport")
+	}
+	select {
+	case got := <-s.output:
+		if string(got) != "abc" {
+			t.Fatalf("unexpected buffered data: %q", got)
+		}
+	default:
+		t.Fatal("accepted bytes were lost")
+	}
+	if len(s.output) != 0 {
+		t.Fatal("overflowing payload was queued")
+	}
+}

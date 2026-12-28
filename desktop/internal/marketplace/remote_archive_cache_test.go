@@ -3,6 +3,7 @@ package marketplace
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,8 +34,12 @@ func TestRemoteArchiveCacheKeepsRecentlyUsedArchivesWithinItsBudget(t *testing.T
 	}
 	read := func(digest, want string) error {
 		t.Helper()
-		used, err := cache.Read(ctx, digest, func(path string) error {
-			bytes, err := os.ReadFile(path)
+		used, err := cache.Read(ctx, digest, func(file *os.File) error {
+			// Another process can acquire the inventory lock during extraction.
+			if err := cache.locked(ctx, func() error { return nil }); err != nil {
+				return err
+			}
+			bytes, err := io.ReadAll(file)
 			if err == nil && string(bytes) != want {
 				t.Errorf("cached bytes = %q, want %q", bytes, want)
 			}

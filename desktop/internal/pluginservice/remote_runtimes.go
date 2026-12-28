@@ -93,7 +93,10 @@ func (s *Service) prepareRemoteRuntimes(ctx context.Context, installed pluginpkg
 			}
 		}
 	}
-	return environment, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return RuntimeEnvironment{}, err
+	}
+	return environment, nil
 }
 
 func (s *Service) prepareRemoteRuntime(ctx context.Context, kernel remoteRuntimeKernel, installed pluginpkg.Installed, dependency core.ManagedRuntimeDependency, progress func(pluginruntime.Progress)) (*core.RemoteManagedRuntimePaths, error) {

@@ -720,3 +720,41 @@ func TestContentDigestIsStableAndSensitive(t *testing.T) {
 		t.Fatal("a changed package kept the same content digest")
 	}
 }
+
+func TestRemoteVariantBorrowsVerifiedArchiveAndRejectsWrongDigest(t *testing.T) {
+	archive := writeArchive(t, sampleManifest, map[string]string{"lib/a.txt": "reviewed"})
+	digest := digestOf(t, archive)
+	other := digestOf(t, writeArchive(t, sampleManifest, map[string]string{"lib/a.txt": "other"}))
+	for _, want := range []string{other, digest} {
+		file, err := os.Open(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		staging := t.TempDir()
+		reviewed := false
+		result, extractErr := ExtractRemoteVariant(t.Context(), file, want, staging, core.MarketplaceVariantReview{PluginID: sampleID}, func(_ context.Context, request core.MarketplaceVariantReview) (json.RawMessage, error) {
+			reviewed = true
+			return request.VariantManifest, nil
+		})
+		if err := file.Close(); err != nil {
+			t.Fatalf("borrowed archive closed by extraction: %v", err)
+		}
+		if want != digest {
+			if reviewed || !errors.Is(extractErr, ErrArchiveDigest) {
+				t.Fatalf("wrong digest reached review: reviewed=%t err=%v", reviewed, extractErr)
+			}
+			entries, err := os.ReadDir(staging)
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("staging after refusal: %v, %v", entries, err)
+			}
+			continue
+		}
+		if extractErr != nil || !reviewed || string(result.Manifest) != sampleManifest {
+			t.Fatalf("verified result: reviewed=%t manifest=%s error=%v", reviewed, result.Manifest, extractErr)
+		}
+		data, err := os.ReadFile(filepath.Join(result.Directory, "lib", "a.txt"))
+		if err != nil || string(data) != "reviewed" {
+			t.Fatalf("wrong extracted bytes: %q, %v", data, err)
+		}
+	}
+}

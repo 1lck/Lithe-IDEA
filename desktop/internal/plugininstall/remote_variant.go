@@ -18,8 +18,8 @@ type RemoteVariant struct {
 }
 
 // ExtractRemoteVariant binds the manifest check to the same archive handle
-// used to verify the marketplace digest. The caller owns the resulting directory.
-func ExtractRemoteVariant(ctx context.Context, archivePath, sha256, stagingRoot string, review core.MarketplaceVariantReview, verify func(context.Context, core.MarketplaceVariantReview) (json.RawMessage, error)) (_ RemoteVariant, err error) {
+// used to verify the marketplace digest. The caller owns the input file and resulting directory.
+func ExtractRemoteVariant(ctx context.Context, archive *os.File, sha256, stagingRoot string, review core.MarketplaceVariantReview, verify func(context.Context, core.MarketplaceVariantReview) (json.RawMessage, error)) (_ RemoteVariant, err error) {
 	if sha256 == "" {
 		return RemoteVariant{}, ErrArchiveDigest
 	}
@@ -32,7 +32,7 @@ func ExtractRemoteVariant(ctx context.Context, archivePath, sha256, stagingRoot 
 			err = errors.Join(err, os.RemoveAll(staging))
 		}
 	}()
-	extracted, err := extractVerified(ctx, archivePath, sha256, staging)
+	extracted, err := extractVerifiedFile(ctx, archive, sha256, staging)
 	if err != nil {
 		return RemoteVariant{}, err
 	}

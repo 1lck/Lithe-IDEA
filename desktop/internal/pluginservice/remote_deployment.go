@@ -110,6 +110,27 @@ func (s *Service) prepareRemoteDeployment(ctx context.Context, installed pluginp
 		return "", err
 	}
 	key := core.RemotePluginDeployment{PluginID: installed.ID, Version: installed.Version, SHA256: plan.SHA256}
+	// The installed snapshot is already available even on a cache hit.
+	// Have Core validate all requested resources against that exact inventory.
+	var selected core.MarketplaceDeployment
+	selectFiles := func(variant plugininstall.RemoteVariant) error {
+		if len(variant.Files) == 0 {
+			return errors.New("the verified package has no deployable files")
+		}
+		request.ArchiveFiles = make([]string, 0, len(variant.Files))
+		for _, file := range variant.Files {
+			request.ArchiveFiles = append(request.ArchiveFiles, file.Path)
+		}
+		result, err := kernel.PlanMarketplaceRemoteDeployment(ctx, request)
+		if err != nil {
+			return err
+		}
+		if result.SHA256 != key.SHA256 || len(result.Paths) == 0 {
+			return errors.New("the deployment plan changed after package verification")
+		}
+		selected = result
+		return nil
+	}
 	var variant plugininstall.RemoteVariant
 	defer func() {
 		if variant.Directory != "" {
@@ -121,6 +142,9 @@ func (s *Service) prepareRemoteDeployment(ctx context.Context, installed pluginp
 		// deployment. Its manifest and mode bits may have changed on disk.
 		variant, err = plugininstall.SnapshotInstalledVariant(ctx, installed.Path, approval.SealedTreeSHA256, review, kernel.VerifyMarketplaceRemoteVariant)
 		if err != nil {
+			return "", err
+		}
+		if err := selectFiles(variant); err != nil {
 			return "", err
 		}
 	}
@@ -137,26 +161,18 @@ func (s *Service) prepareRemoteDeployment(ctx context.Context, installed pluginp
 		if err != nil {
 			return "", err
 		}
-	}
-	request.ArchiveFiles = make([]string, 0, len(variant.Files))
-	for _, file := range variant.Files {
-		request.ArchiveFiles = append(request.ArchiveFiles, file.Path)
-	}
-	selected, err := kernel.PlanMarketplaceRemoteDeployment(ctx, request)
-	if err != nil {
-		return "", err
-	}
-	if selected.SHA256 != key.SHA256 || len(selected.Paths) == 0 {
-		return "", errors.New("the deployment plan changed after package verification")
+		if err := selectFiles(variant); err != nil {
+			return "", err
+		}
 	}
 	return s.publishRemoteDeployment(ctx, kernel, key, selected.Paths, variant)
 }
 
 func (s *Service) extractRemoteVariant(ctx context.Context, kernel remoteDeploymentKernel, selection core.MarketplaceAvailability, review core.MarketplaceVariantReview, progress func(pluginruntime.Progress)) (plugininstall.RemoteVariant, error) {
 	var variant plugininstall.RemoteVariant
-	consume := func(archivePath string) error {
+	consume := func(file *os.File) error {
 		var err error
-		variant, err = plugininstall.ExtractRemoteVariant(ctx, archivePath, selection.SHA256, "", review, kernel.VerifyMarketplaceRemoteVariant)
+		variant, err = plugininstall.ExtractRemoteVariant(ctx, file, selection.SHA256, "", review, kernel.VerifyMarketplaceRemoteVariant)
 		return err
 	}
 	cache, cacheErr := marketplace.NewRemoteArchiveCache()
@@ -192,7 +208,12 @@ func (s *Service) extractRemoteVariant(ctx context.Context, kernel remoteDeploym
 		return variant, err
 	}
 	defer func() { s.recordDeploymentCleanup(ctx, archive.Discard()) }()
-	if err := consume(archive.Path()); err != nil {
+	file, err := os.Open(archive.Path())
+	if err != nil {
+		return variant, err
+	}
+	defer func() { s.recordDeploymentCleanup(ctx, file.Close()) }()
+	if err := consume(file); err != nil {
 		return variant, err
 	}
 	if cacheAvailable {

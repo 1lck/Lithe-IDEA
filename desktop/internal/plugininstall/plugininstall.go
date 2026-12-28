@@ -288,6 +288,15 @@ func extractVerified(ctx context.Context, archivePath, archiveSHA256, staging st
 		return pluginpkg.Package{}, err
 	}
 	defer file.Close()
+	return extractVerifiedFile(ctx, file, archiveSHA256, staging)
+}
+
+// extractVerifiedFile borrows a freshly opened archive for the entire review.
+func extractVerifiedFile(ctx context.Context, file *os.File, archiveSHA256, staging string) (pluginpkg.Package, error) {
+	if err := ctx.Err(); err != nil {
+		return pluginpkg.Package{}, err
+	}
+	archivePath := file.Name()
 	info, err := file.Stat()
 	if err != nil {
 		return pluginpkg.Package{}, err

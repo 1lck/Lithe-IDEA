@@ -112,7 +112,7 @@ func (a *App) openRemoteDebugTransport(p *project, session *debugSession, prepar
 		if err != nil {
 			stop()
 			cancel()
-			if stream.full {
+			if stream.bufferFull() {
 				err = errors.New(messages.BufferLimit)
 			}
 			return nil, err
@@ -123,7 +123,7 @@ func (a *App) openRemoteDebugTransport(p *project, session *debugSession, prepar
 			defer stop()
 			defer close(stream.done)
 			err := process.Wait()
-			if stream.full {
+			if stream.bufferFull() {
 				err = errors.New(messages.BufferLimit)
 			}
 			stream.err = err
@@ -149,6 +149,12 @@ func remoteDebugProcessSpec(p *project, prepared preparedDebugLaunch, stdio bool
 		PipeStdin:   stdio,
 		Label:       core.NewRemoteResourceLabel("debug", prepared.Configuration.Name),
 	}
+}
+
+func (s *remoteDebugStream) bufferFull() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.full
 }
 
 func (s *remoteDebugStream) enqueue(data []byte, byteLimit int) {
