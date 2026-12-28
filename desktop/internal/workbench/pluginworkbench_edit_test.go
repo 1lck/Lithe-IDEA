@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -515,79 +516,191 @@ func TestPluginWorkbenchEditVersionConflictAfterPlanning(t *testing.T) {
 	}
 }
 
-func TestPluginWorkbenchEditRejectsReopenedProjectDuringPlanning(t *testing.T) {
-	started := make(chan struct{})
-	release := make(chan struct{})
-	spy := &spyPlanEditsKernel{
-		testKernel: &testKernel{Client: core.NewClient()},
-		started:    started,
-		release:    release,
-	}
-	h := newHarness(t, spy)
-	spy.wake = func() { h.app.post(func(*App) {}) }
-	root, d := openNote(t, h, "alpha")
-	docID := documentPublicID(d)
-	initialRev := d.view.Revision()
-	w := pluginWorkbench{app: h.app}
+type reopenCloseHooks struct {
+	afterCloseDocument func()
+	beforeCloseProject func()
+	afterCloseProject  func()
+}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, err := w.Edit(ctx, root, pluginservice.EditRequest{
-			DocumentID:      docID,
-			ExpectedVersion: initialRev,
-			Edits:           []pluginservice.RangeEdit{rangeEdit(1, 1, 1, 6, "STALE")},
-		})
-		done <- err
-		h.app.post(func(*App) {})
-	}()
-	consumed := false
-	releaseOnce := func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
+// closeAndReopenProjectWithFile closes openDoc and waits for its asynchronous
+// disk check and tab removal to finish, closes the project until neither a
+// project nor an in-flight close remains, reopens root as a distinct *project,
+// and opens nextPath in the reopened project.
+func closeAndReopenProjectWithFile(t *testing.T, h *harness, root string, openDoc *document, nextPath string, hooks *reopenCloseHooks) *document {
+	t.Helper()
+	oldProject := h.app.project
+	if oldProject == nil {
+		t.Fatal("expected an open project before closing")
 	}
-	defer func() {
-		cancel()
-		releaseOnce()
-		if !consumed {
-			<-done
-		}
-	}()
-
-	awaitEditSignal(t, h, "planner started", started)
-
-	// Close and reopen the same folder as a fresh *project so the first opened
-	// file reuses document ID "d1" and revision 0.
-	other := filepath.Join(root, "other.txt")
-	if err := os.WriteFile(other, []byte("other"), 0o600); err != nil {
-		t.Fatal(err)
+	h.app.closeDocument(oldProject, openDoc.id)
+	if hooks != nil && hooks.afterCloseDocument != nil {
+		hooks.afterCloseDocument()
 	}
-	h.app.closeDocument(h.app.project, d.id)
-	h.settle()
+	h.await("closed document before project close", func() bool {
+		return oldProject.docs.find(openDoc.id) == nil
+	})
+	if hooks != nil && hooks.beforeCloseProject != nil {
+		hooks.beforeCloseProject()
+	}
 	h.app.closeProject()
-	h.settle()
+	if hooks != nil && hooks.afterCloseProject != nil {
+		hooks.afterCloseProject()
+	}
+	h.await("closed project before reopen", func() bool {
+		return h.app.project == nil && !h.app.closingProject
+	})
 	h.open(root)
-	h.app.openFile(h.app.project, other)
-	h.await("reopened other.txt", func() bool { return h.app.project.docs.byPath(other) != nil })
-	reopened := h.app.project.docs.byPath(other)
-	if documentPublicID(reopened) != docID || reopened.view.Revision() != initialRev {
-		t.Fatalf("expected reopened doc to collide on id/rev (%s/%d), got %s/%d", docID, initialRev, documentPublicID(reopened), reopened.view.Revision())
+	h.await("reopened project", func() bool {
+		return h.app.project != nil && h.app.project != oldProject && !h.app.closingProject
+	})
+	reopenedProject := h.app.project
+	h.app.openFile(reopenedProject, nextPath)
+	h.await("reopened "+filepath.Base(nextPath), func() bool {
+		return h.app.project == reopenedProject && reopenedProject.docs.byPath(nextPath) != nil
+	})
+	return reopenedProject.docs.byPath(nextPath)
+}
+
+func TestPluginWorkbenchEditRejectsReopenedProjectDuringPlanning(t *testing.T) {
+	run := func(t *testing.T, overlapClose bool) {
+		started := make(chan struct{})
+		release := make(chan struct{})
+		spy := &spyPlanEditsKernel{
+			testKernel: &testKernel{Client: core.NewClient()},
+			started:    started,
+			release:    release,
+		}
+		h := newHarness(t, spy)
+		spy.wake = func() { h.app.post(func(*App) {}) }
+		root, d := openNote(t, h, "alpha")
+		docID := documentPublicID(d)
+		initialRev := d.view.Revision()
+		w := pluginWorkbench{app: h.app}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := w.Edit(ctx, root, pluginservice.EditRequest{
+				DocumentID:      docID,
+				ExpectedVersion: initialRev,
+				Edits:           []pluginservice.RangeEdit{rangeEdit(1, 1, 1, 6, "STALE")},
+			})
+			done <- err
+			h.app.post(func(*App) {})
+		}()
+		consumed := false
+		var releaseOnce sync.Once
+		releasePlanner := func() { releaseOnce.Do(func() { close(release) }) }
+		defer func() {
+			cancel()
+			releasePlanner()
+			if !consumed {
+				<-done
+			}
+		}()
+
+		awaitEditSignal(t, h, "planner started", started)
+
+		// Close and reopen the same folder as a fresh *project so the first opened
+		// file reuses document ID "d1" and revision 0.
+		other := filepath.Join(root, "other.txt")
+		if err := os.WriteFile(other, []byte("other"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		var hooks *reopenCloseHooks
+		if overlapClose {
+			// Wait for openNote's watch check to finish and stop the OS watch so
+			// the in-flight document check and pending project-close write run in
+			// a deterministic order (#3605).
+			oldProject := h.app.project
+			h.await("initial document check idle", func() bool { return !d.checking && !d.checkPending })
+			for _, watch := range oldProject.docs.watches {
+				watch.close()
+			}
+			oldProject.docs.watches = nil
+
+			checkStarted := make(chan struct{})
+			checkRelease := make(chan struct{})
+			var startOnce, releaseCheckOnce sync.Once
+			releaseCheck := func() { releaseCheckOnce.Do(func() { close(checkRelease) }) }
+			treeWriteHeld := false
+			releaseTreeWrite := func() {
+				if treeWriteHeld {
+					treeWriteHeld = false
+					oldProject.tree.endWrite()
+				}
+			}
+			defer func() {
+				releaseCheck()
+				releaseTreeWrite()
+				h.app.documentReader = readDocument
+			}()
+			var readCount atomic.Int32
+			h.app.documentReader = func(path string) ([]byte, error) {
+				if readCount.Add(1) == 1 {
+					startOnce.Do(func() {
+						close(checkStarted)
+						h.app.post(func(*App) {})
+					})
+					<-checkRelease
+				}
+				return readDocument(path)
+			}
+
+			d.checkPending = true
+			h.app.scheduleDocumentChecks(oldProject)
+			awaitEditSignal(t, h, "overlapping document check started", checkStarted)
+
+			hooks = &reopenCloseHooks{
+				afterCloseDocument: func() {
+					if !d.checking || !d.checkPending {
+						t.Fatalf("expected closeDocument to queue a follow-up check while checking=%v pending=%v", d.checking, d.checkPending)
+					}
+					releaseCheck()
+				},
+				beforeCloseProject: func() {
+					if readCount.Load() < 2 {
+						t.Fatalf("expected overlapping closeDocument to complete at least 2 disk checks, got %d", readCount.Load())
+					}
+					oldProject.tree.beginWrite()
+					treeWriteHeld = true
+				},
+				afterCloseProject: func() {
+					if !h.app.closingProject || h.app.project != oldProject {
+						t.Fatalf("expected project close to wait asynchronously (closing=%v sameProject=%v)", h.app.closingProject, h.app.project == oldProject)
+					}
+					h.app.background(nil, time.Second, func(context.Context) func(*App) {
+						return func(*App) { releaseTreeWrite() }
+					})
+				},
+			}
+		}
+
+		reopened := closeAndReopenProjectWithFile(t, h, root, d, other, hooks)
+		if documentPublicID(reopened) != docID || reopened.view.Revision() != initialRev {
+			t.Fatalf("expected reopened doc to collide on id/rev (%s/%d), got %s/%d", docID, initialRev, documentPublicID(reopened), reopened.view.Revision())
+		}
+
+		releasePlanner()
+		editErr := awaitEditError(t, h, "edit rejected after reopen", done)
+		consumed = true
+
+		if hostErrorCode(editErr) != pluginservice.CodeContextExpired {
+			t.Fatalf("err = %v, want %s", editErr, pluginservice.CodeContextExpired)
+		}
+		if got := reopened.view.TextSnapshot().String(); got != "other" {
+			t.Fatalf("reopened document was mutated: %q, want %q", got, "other")
+		}
 	}
 
-	releaseOnce()
-	editErr := awaitEditError(t, h, "edit rejected after reopen", done)
-	consumed = true
-
-	if hostErrorCode(editErr) != pluginservice.CodeContextExpired {
-		t.Fatalf("err = %v, want %s", editErr, pluginservice.CodeContextExpired)
-	}
-	if got := reopened.view.TextSnapshot().String(); got != "other" {
-		t.Fatalf("reopened document was mutated: %q, want %q", got, "other")
-	}
+	t.Run("reopen after close", func(t *testing.T) {
+		run(t, false)
+	})
+	t.Run("in-flight document check overlaps close", func(t *testing.T) {
+		run(t, true)
+	})
 }
 
 func TestPluginWorkbenchEditCancelAndKernelError(t *testing.T) {
