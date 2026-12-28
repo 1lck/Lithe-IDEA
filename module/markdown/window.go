@@ -306,7 +306,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	if w.docID == snap.DocumentID && w.path == snap.Path && w.version == snap.Version && w.rawSource == snap.Text {
 		return
 	}
-	if w.path != snap.Path {
+	if w.docID != snap.DocumentID || w.path != snap.Path {
 		w.scroll = 0
 		w.contentsOpen = false
 		w.fmUserToggled = false

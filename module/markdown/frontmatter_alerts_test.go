@@ -122,3 +122,15 @@ func TestScanGitHubAlertsAllFiveKindsAndIgnoresFencesAndPlainQuotes(t *testing.T
 		}
 	}
 }
+
+func TestPreviewSwitchAcrossRootsResetsFrontMatter(t *testing.T) {
+	w := &previewWindow{m: &module{settings: &settingsStore{}}, docID: "a", path: "README.md", scroll: 80, fmUserToggled: true, fmExpanded: true, contentsOpen: true}
+	w.applySnapshot(&documentSnapshot{DocumentID: "b", Path: "README.md", Text: "---\ntitle: B\n---\n> [!TIP]\n> One\n\nText\n\n> [!NOTE]\n> Two\n"})
+	if w.scroll != 0 || w.fmUserToggled || w.fmExpanded || w.contentsOpen {
+		t.Fatal("inherited state from another root")
+	}
+	g := w.alertGroups
+	if len(g) != 2 || g[0].kind != "tip" || g[1].kind != "note" || g[0].lastBlock >= g[1].firstBlock {
+		t.Fatalf("alert groups: %+v", g)
+	}
+}
