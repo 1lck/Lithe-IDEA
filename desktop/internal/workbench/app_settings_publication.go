@@ -114,13 +114,42 @@ func settingsValueEqual(a, b reflect.Value) bool {
 	}
 }
 
+func isGlobalBranchProtectionField(name string) bool {
+	return name == "BranchProtectionConfigured" || name == "BranchProtectionRules"
+}
+
+func hasGlobalBranchProtectionKey(fields map[string]uint64) bool {
+	_, hasConf := fields["BranchProtectionConfigured"]
+	_, hasRules := fields["BranchProtectionRules"]
+	return hasConf || hasRules
+}
+
+func normalizeGlobalBranchProtectionPair(s *settings) {
+	if !s.BranchProtectionConfigured {
+		s.BranchProtectionRules = nil
+	}
+}
+
 func diffAppSettings(base, next settings) []appSettingsFieldSpec {
 	va, vb := reflect.ValueOf(base), reflect.ValueOf(next)
 	var changed []appSettingsFieldSpec
+	var bpSpecs []appSettingsFieldSpec
+	bpChanged := false
 	for _, spec := range appSettingsFields() {
-		if !settingsValueEqual(va.Field(spec.index), vb.Field(spec.index)) {
+		differs := !settingsValueEqual(va.Field(spec.index), vb.Field(spec.index))
+		if isGlobalBranchProtectionField(spec.name) {
+			bpSpecs = append(bpSpecs, spec)
+			if differs {
+				bpChanged = true
+			}
+			continue
+		}
+		if differs {
 			changed = append(changed, spec)
 		}
+	}
+	if bpChanged {
+		changed = append(changed, bpSpecs...)
 	}
 	return changed
 }
@@ -132,10 +161,20 @@ func overlayAppSettings(dst *settings, src settings, fields map[string]uint64) {
 	// The writer already owns a detached snapshot.
 	vdst := reflect.ValueOf(dst).Elem()
 	vsrc := reflect.ValueOf(src)
+	overlayBP := hasGlobalBranchProtectionKey(fields)
 	for _, spec := range appSettingsFields() {
+		if isGlobalBranchProtectionField(spec.name) {
+			if overlayBP {
+				vdst.Field(spec.index).Set(vsrc.Field(spec.index))
+			}
+			continue
+		}
 		if _, ok := fields[spec.name]; ok {
 			vdst.Field(spec.index).Set(vsrc.Field(spec.index))
 		}
+	}
+	if overlayBP {
+		normalizeGlobalBranchProtectionPair(dst)
 	}
 }
 
@@ -144,15 +183,38 @@ func overlayAppSettings(dst *settings, src settings, fields map[string]uint64) {
 func overlayAppSettingsFields(dst *settings, src settings, fields []appSettingsFieldSpec) bool {
 	vdst, vsrc := reflect.ValueOf(dst).Elem(), reflect.ValueOf(src)
 	var detached reflect.Value
+	detach := func() reflect.Value {
+		if !detached.IsValid() {
+			cloned := src.clone()
+			normalizeGlobalBranchProtectionPair(&cloned)
+			detached = reflect.ValueOf(cloned)
+		}
+		return detached
+	}
+	overlayBP := false
 	for _, spec := range fields {
+		if isGlobalBranchProtectionField(spec.name) {
+			overlayBP = true
+			continue
+		}
 		field := vdst.Field(spec.index)
 		if settingsValueEqual(field, vsrc.Field(spec.index)) {
 			continue
 		}
-		if !detached.IsValid() {
-			detached = reflect.ValueOf(src.clone())
+		field.Set(detach().Field(spec.index))
+	}
+	if overlayBP {
+		want := src
+		normalizeGlobalBranchProtectionPair(&want)
+		if dst.BranchProtectionConfigured != want.BranchProtectionConfigured ||
+			!settingsValueEqual(reflect.ValueOf(dst.BranchProtectionRules), reflect.ValueOf(want.BranchProtectionRules)) {
+			d := detach()
+			for _, spec := range appSettingsFields() {
+				if isGlobalBranchProtectionField(spec.name) {
+					vdst.Field(spec.index).Set(d.Field(spec.index))
+				}
+			}
 		}
-		field.Set(detached.Field(spec.index))
 	}
 	return detached.IsValid()
 }
@@ -229,6 +291,8 @@ func mergeConcurrentAppEdits(merged *settings, latest, base settings, fields []a
 		case "GitAutoFetchDisabledRepos":
 			repos := mergeSettingSelection(latest.GitAutoFetchDisabledRepos, base.GitAutoFetchDisabledRepos, merged.GitAutoFetchDisabledRepos)
 			merged.GitAutoFetchDisabledRepos = normalizeAutoFetchDisabledRepos(repos)
+		case "BranchProtectionConfigured", "BranchProtectionRules":
+			normalizeGlobalBranchProtectionPair(merged)
 		case "BranchProtectionRepoOverrides":
 			merged.BranchProtectionRepoOverrides = mergeBranchProtectionRepoOverrides(latest.BranchProtectionRepoOverrides, base.BranchProtectionRepoOverrides, merged.BranchProtectionRepoOverrides)
 		case "DismissedPluginRecommendations":
@@ -241,14 +305,20 @@ func mergeConcurrentAppEdits(merged *settings, latest, base settings, fields []a
 
 func overlayExternalAppSettings(dst *settings, disk settings, dirty map[string]uint64, schemesValid bool) bool {
 	cloned := disk.clone()
+	normalizeGlobalBranchProtectionPair(&cloned)
 	// A settings file read cannot advance or reset the directory's local
 	// copy sequence. A different name still forces an image reload.
 	cloned.WorkbenchBackground.CopyID = dst.WorkbenchBackground.CopyID
 	vdst := reflect.ValueOf(dst).Elem()
 	vsrc := reflect.ValueOf(cloned)
+	branchProtectionDirty := hasGlobalBranchProtectionKey(dirty)
 	changed := false
 	for _, spec := range appSettingsFields() {
-		if _, ok := dirty[spec.name]; ok {
+		if isGlobalBranchProtectionField(spec.name) {
+			if branchProtectionDirty {
+				continue
+			}
+		} else if _, ok := dirty[spec.name]; ok {
 			continue
 		}
 		switch spec.name {

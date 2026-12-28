@@ -313,3 +313,141 @@ func TestGitBranchProtectionWorkspaceRollbackExemptsProtectedBranch(t *testing.T
 	}
 	_ = os.ErrNotExist
 }
+
+func TestGitBranchProtectionConcurrentGlobalSettingsPublication(t *testing.T) {
+	openPair := func(t *testing.T, initial settings) (string, *harness, *harness) {
+		t.Helper()
+		dir := t.TempDir()
+		if err := store.At(dir).Save(settingsFile, initial); err != nil {
+			t.Fatal(err)
+		}
+		open := func() *harness {
+			h := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(dir), Languages: []string{"en"}})
+			h.settle()
+			return h
+		}
+		return dir, open(), open()
+	}
+
+	flushAndLoad := func(t *testing.T, dir string, publisher, other *harness) settings {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), settingsFlushTimeout)
+		defer cancel()
+		if err := publisher.app.queueSettingsSave().wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+		other.app.drainSettings()
+		var disk settings
+		if found, err := store.At(dir).Load(settingsFile, &disk); err != nil || !found {
+			t.Fatalf("store.Load(settingsFile) = found:%v err:%v", found, err)
+		}
+		return disk
+	}
+
+	releaseRule := core.BranchProtectionRule{
+		Pattern:        "release/*",
+		BlockForcePush: true,
+		Source:         core.BranchProtectionSourceLocal,
+	}
+	hotfixRule := core.BranchProtectionRule{
+		Pattern:        "hotfix/*",
+		BlockDelete:    true,
+		Source:         core.BranchProtectionSourceLocal,
+	}
+	customRule := core.BranchProtectionRule{
+		Pattern:         "custom",
+		BlockDirectPush: true,
+		Source:          core.BranchProtectionSourceLocal,
+	}
+
+	t.Run("reset_vs_concurrent_rule_edit_keeps_configured_true", func(t *testing.T) {
+		dir, first, second := openPair(t, settings{
+			BranchProtectionConfigured: true,
+			BranchProtectionRules:      []core.BranchProtectionRule{releaseRule},
+		})
+		// Window A resets to defaults while Window B concurrently adds hotfix/* before draining.
+		first.app.resetGitGlobalBranchProtection()
+		wantRules := []core.BranchProtectionRule{releaseRule, hotfixRule}
+		second.app.setGitBranchProtectionRules(wantRules)
+
+		disk := flushAndLoad(t, dir, second, first)
+		for owner, got := range map[string]settings{"first": first.app.settings, "second": second.app.settings, "disk": disk} {
+			if !got.BranchProtectionConfigured || !slices.Equal(got.BranchProtectionRules, wantRules) {
+				t.Fatalf("%s = configured:%v rules:%+v, want configured:true rules:%+v", owner, got.BranchProtectionConfigured, got.BranchProtectionRules, wantRules)
+			}
+		}
+	})
+
+	t.Run("clear_all_from_unconfigured_baseline_clears_concurrent_rules", func(t *testing.T) {
+		dir, first, second := openPair(t, settings{})
+		// Window A configures custom rules while Window B concurrently clears all rules to explicit empty.
+		first.app.setGitBranchProtectionRules([]core.BranchProtectionRule{customRule})
+		second.app.setGitBranchProtectionRules(nil)
+
+		disk := flushAndLoad(t, dir, second, first)
+		for owner, got := range map[string]settings{"first": first.app.settings, "second": second.app.settings, "disk": disk} {
+			if !got.BranchProtectionConfigured || len(got.BranchProtectionRules) != 0 {
+				t.Fatalf("%s = configured:%v rules:%+v, want configured:true and 0 rules", owner, got.BranchProtectionConfigured, got.BranchProtectionRules)
+			}
+		}
+	})
+
+	t.Run("concurrent_rule_edit_vs_reset_clears_orphaned_rules", func(t *testing.T) {
+		dir, first, second := openPair(t, settings{
+			BranchProtectionConfigured: true,
+			BranchProtectionRules:      []core.BranchProtectionRule{releaseRule},
+		})
+		// Window A edits rules while Window B concurrently resets to defaults before draining.
+		first.app.setGitBranchProtectionRules([]core.BranchProtectionRule{releaseRule, hotfixRule})
+		second.app.resetGitGlobalBranchProtection()
+
+		disk := flushAndLoad(t, dir, second, first)
+		for owner, got := range map[string]settings{"first": first.app.settings, "second": second.app.settings, "disk": disk} {
+			if got.BranchProtectionConfigured || got.BranchProtectionRules != nil {
+				t.Fatalf("%s = configured:%v rules:%+v, want configured:false rules:nil", owner, got.BranchProtectionConfigured, got.BranchProtectionRules)
+			}
+		}
+	})
+
+	t.Run("atomic_pair_overlay_and_external_reload_protection", func(t *testing.T) {
+		// overlayAppSettings treats either field key as covering the pair and normalizes Configured=false.
+		dst := settings{
+			BranchProtectionConfigured: true,
+			BranchProtectionRules:      []core.BranchProtectionRule{customRule},
+		}
+		overlayAppSettings(&dst, settings{
+			BranchProtectionConfigured: false,
+			BranchProtectionRules:      []core.BranchProtectionRule{releaseRule},
+		}, map[string]uint64{"BranchProtectionConfigured": 1})
+		if dst.BranchProtectionConfigured || dst.BranchProtectionRules != nil {
+			t.Fatalf("overlayAppSettings() = configured:%v rules:%+v, want configured:false rules:nil", dst.BranchProtectionConfigured, dst.BranchProtectionRules)
+		}
+
+		// overlayExternalAppSettings protects both fields when either is dirty.
+		live := settings{
+			BranchProtectionConfigured: false,
+			BranchProtectionRules:      nil,
+		}
+		if overlayExternalAppSettings(&live, settings{
+			BranchProtectionConfigured: true,
+			BranchProtectionRules:      []core.BranchProtectionRule{customRule},
+		}, map[string]uint64{"BranchProtectionConfigured": 2}, true) {
+			t.Fatalf("overlayExternalAppSettings() overwrote dirty BranchProtection pair: %+v", live)
+		}
+
+		// Clean external reload normalizes contradictory {Configured: false, Rules: non-empty}.
+		live = settings{
+			BranchProtectionConfigured: true,
+			BranchProtectionRules:      []core.BranchProtectionRule{customRule},
+		}
+		if !overlayExternalAppSettings(&live, settings{
+			BranchProtectionConfigured: false,
+			BranchProtectionRules:      []core.BranchProtectionRule{releaseRule},
+		}, nil, true) {
+			t.Fatal("overlayExternalAppSettings() expected change when resetting from disk")
+		}
+		if live.BranchProtectionConfigured || live.BranchProtectionRules != nil {
+			t.Fatalf("overlayExternalAppSettings() = configured:%v rules:%+v, want configured:false rules:nil", live.BranchProtectionConfigured, live.BranchProtectionRules)
+		}
+	})
+}
