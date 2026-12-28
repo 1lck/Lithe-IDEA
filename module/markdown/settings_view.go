@@ -19,6 +19,8 @@ const (
 	settingSplitPlacement  = "splitPlacement"
 	settingDefaultMode     = "defaultViewMode"
 	settingRememberMode    = "rememberFileMode"
+	settingSyncScroll      = "syncScroll"
+	settingSourceLineNums  = "sourceLineNumbers"
 )
 
 func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.ViewResult, error) {
@@ -51,6 +53,10 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			saveErr = m.settings.update(func(s *moduleSettings) { s.DefaultViewMode = string(normalizeViewMode(choice)) })
 		case settingRememberMode:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.RememberFileMode = on })
+		case settingSyncScroll:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableSyncScroll = !on })
+		case settingSourceLineNums:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.ShowSourceLineNumbers = on })
 		default:
 			return lithe.Unchanged(), nil
 		}
@@ -85,7 +91,7 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	if customWidth <= 0 {
 		customWidth = widthStandardPx
 	}
-	nodes := make([]any, 0, 11)
+	nodes := make([]any, 0, 13)
 	if saveErr != nil {
 		nodes = append(nodes, map[string]any{
 			"type": "banner",
@@ -170,6 +176,18 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 			"id":    m.settingID(settingRememberMode),
 			"label": tr(lang, "settings.rememberMode"),
 			"value": cur.RememberFileMode,
+		},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingSyncScroll),
+			"label": tr(lang, "settings.syncScroll"),
+			"value": !cur.DisableSyncScroll,
+		},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingSourceLineNums),
+			"label": tr(lang, "settings.sourceLineNumbers"),
+			"value": cur.ShowSourceLineNumbers,
 		},
 	)
 	return nodes

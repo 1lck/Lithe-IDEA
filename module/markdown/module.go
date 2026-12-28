@@ -210,6 +210,8 @@ func headingTarget(raw json.RawMessage, path string, line int) (map[string]any, 
 }
 
 func (m *module) revealSourceLine(ref lithe.WorkspaceContext, path string, line int, lang i18n.Language) {
+	// An unbound preview can still scroll locally. Revealing a source
+	// location in the host requires a live workspace reference.
 	if m == nil || m.backend == nil || ref.ID() == "" || path == "" || line < 1 {
 		return
 	}

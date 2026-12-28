@@ -104,6 +104,8 @@ func TestSettingsViewSurfacesSaveFailureAndRevertsNodeID(t *testing.T) {
 		{settingSplitPlacement, "right", "top", func(s moduleSettings) bool { return s.SplitPlacement == "top" }},
 		{settingDefaultMode, "split", "source", func(s moduleSettings) bool { return s.DefaultViewMode == "source" }},
 		{settingRememberMode, false, true, func(s moduleSettings) bool { return s.RememberFileMode }},
+		{settingSyncScroll, true, false, func(s moduleSettings) bool { return s.DisableSyncScroll }},
+		{settingSourceLineNums, false, true, func(s moduleSettings) bool { return s.ShowSourceLineNumbers }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Point settings.json inside a regular file so atomic write fails portably across OSes.
