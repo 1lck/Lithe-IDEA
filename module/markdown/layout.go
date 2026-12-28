@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"math"
 	"path/filepath"
 	"strings"
@@ -206,8 +207,16 @@ func resolveLayout(s moduleSettings, viewportWidth, padding, availableSpan float
 	}
 }
 
+// Document IDs are session-local. Scope project-relative paths by workspace instead.
+func modeMemoryKey(workspace, path string) string {
+	if path == "" {
+		return ""
+	}
+	return "ws-" + base64.RawURLEncoding.EncodeToString([]byte(workspace)) + "/" + base64.RawURLEncoding.EncodeToString([]byte(filepath.ToSlash(filepath.Clean(path))))
+}
+
 func (w *previewWindow) applyOpenViewMode() {
-	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, w.path)
+	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, modeMemoryKey(w.ref.ID(), w.path))
 	w.mode = layout.EffectiveMode
 }
 
@@ -217,7 +226,7 @@ func (w *previewWindow) switchViewMode(next viewMode) {
 	}
 	w.mode = next
 	if w.m.settings.get().RememberFileMode && w.path != "" {
-		path := w.path
+		path := modeMemoryKey(w.ref.ID(), w.path)
 		if err := w.m.settings.update(func(s *moduleSettings) {
 			s.FileModes = upsertFileMode(s.FileModes, path, next)
 		}); err != nil {
@@ -243,6 +252,9 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 			Notify:  w.wakes.Invalidate,
 		})
 		v.SetReadOnly(true)
+		if w.sourceView != nil && w.sourceViewDocID == w.docID && w.sourceViewPath == w.path {
+			v.SetScrollOffset(w.sourceView.ScrollOffset())
+		}
 		w.sourceView = v
 		w.sourceViewSeq = w.docSeq
 		w.sourceViewDocID = w.docID
@@ -300,7 +312,7 @@ func (w *previewWindow) declareBody(look windowLook) {
 		return
 	}
 
-	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, w.path)
+	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, "")
 	track := &w.splitH
 	storedRatio := float32(layout.HorizontalRatio)
 	if layout.Vertical {

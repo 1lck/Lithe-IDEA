@@ -531,7 +531,7 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 }
 
 func (w *previewWindow) declarePreviewCanvas(look windowLook) {
-	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, w.path)
+	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, "")
 	ui.Column().Fill().Clip().Children(func() {
 		w.declareFrontMatterCard(look, float32(layout.MaxWidth))
 		ui.Part("markdown-canvas")
@@ -545,7 +545,7 @@ func (w *previewWindow) declarePreviewCanvas(look windowLook) {
 func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	oldArea, oldScroll := w.area, w.scroll
 	w.area = dc.Rect
-	layout := resolveLayout(w.m.settings.get(), float64(dc.Rect.Width), float64(previewPadding), 0, w.path)
+	layout := resolveLayout(w.m.settings.get(), float64(dc.Rect.Width), float64(previewPadding), 0, "")
 	width := float32(layout.ContentWidth)
 	if width <= 0 {
 		return
