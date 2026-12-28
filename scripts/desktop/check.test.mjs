@@ -51,7 +51,8 @@ case "$1" in
       cat > "$write_target" <<'BIN'
 #!/usr/bin/env bash
 set -eu
-echo "bin-run cwd=$PWD args=$*"
+# Git Bash can spell the native temp directory as /tmp.
+echo "bin-run cwd=${process.platform === 'win32' ? '$(pwd -W)' : '$PWD'} args=$*"
 if [[ "\${FAIL_GROUP:-no}" == yes && "$*" == *'^Test[R-S]'* ]]; then
   exit 17
 fi
@@ -105,12 +106,12 @@ test('check.sh partitions vet/test once per build tag, links workbench once, run
   const workbenchBuilds = tests.filter(line => line.split(' ').includes('./internal/workbench'));
   assert.equal(workbenchBuilds.length, 1, `expected 1 workbench build: ${workbenchBuilds.join('; ')}`);
   const expectedBinPattern = process.platform === 'win32'
-    ? /^test -c -tags dev -o .+workbench\.test\.exe \.\/internal\/workbench$/
+    ? /^test -c -tags dev -o [A-Za-z]:\/[^\\]+\/workbench\.test\.exe \.\/internal\/workbench$/
     : /^test -c -tags dev -o .+workbench\.test \.\/internal\/workbench$/;
   assert.match(workbenchBuilds[0], expectedBinPattern);
   assert.equal(lines.filter(line => line === 'exec-bridge').length, 1);
 
-  const expectedCwd = await realpath(path.join(root, 'desktop/internal/workbench'));
+  const expectedCwd = (await realpath(path.join(root, 'desktop/internal/workbench'))).split(path.sep).join('/');
   const prefix = `bin-run cwd=${expectedCwd} args=-test.paniconexit0 -test.timeout=10m -test.`;
   const groups = ['A-C', 'D-G', 'H-N', 'O-Q', 'R-S', 'T-U', 'V'];
   assert.deepEqual(binRuns, [
@@ -145,7 +146,9 @@ test('check.sh partitions vet/test once per build tag, links workbench once, run
   assert.equal(rel.code, 0, rel.stderr);
   assert.deepEqual(await readdir(relTmp), [], 'relative TMPDIR temp directory must be removed');
 
-  // Windows GOOS uses .exe and converts -o through cygpath -m when cygpath is available.
+  // Git Bash already exercised the real cygpath above and can put it ahead
+  // of PATH overrides. Simulate the Windows conversion on other hosts only.
+  if (process.platform === 'win32') return;
   const stubBin = path.join(root, 'stub-bin');
   await mkdir(stubBin, { recursive: true });
   await writeFile(path.join(stubBin, 'cygpath'), `#!/usr/bin/env bash
