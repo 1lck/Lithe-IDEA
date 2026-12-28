@@ -129,10 +129,8 @@ func TestFilesOpenInThePluginEditorTheUserChose(t *testing.T) {
 		t.Fatal("going to a line did not show it in the text editor")
 	}
 	h.app.closeTab(shownTab{doc: second})
-	h.settle()
-	if second.custom.view != nil {
-		t.Fatal("the closed tab's editor is still open")
-	}
+	// The check of the file before closing may queue behind one already running.
+	h.await("the closed tab's editor to end", func() bool { return second.custom.view == nil })
 }
 
 // An editor that cannot open, was disabled or cannot take the file leaves it in the text editor,
@@ -161,9 +159,13 @@ func TestTheTextEditorStandsInForAPluginEditor(t *testing.T) {
 	insertFirst(t, d, strings.Repeat("x", pluginservice.DocumentSnapshotMaxBytes))
 	h.app.invalidator.Invalidate()
 	h.settle()
+	h.pageHit("Open with: Page")
+	d.large = true
+	h.app.invalidator.Invalidate()
+	h.settle()
 	disconnected(t, conn)
 	h.pageHit("Open with: Text Editor")
-	d.view.Undo()
+	d.large = false
 	h.app.invalidator.Invalidate()
 	h.settle()
 	conn = openedEditor(t, h, d, drawn)
