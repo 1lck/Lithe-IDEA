@@ -551,7 +551,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #433: diff.compareSelection filters selection diffs and plans minimal local-EOL restore edits.
 # Core #443: bound history shutdown and distinguish cursor closure from Git failure.
 # Keep the operation ID when cancellation races a plugin function submission.
-PINNED_CORE_REVISION="71b6ff28dd1a3a6a4dd52591e929bb4ae564b78d"
+PINNED_CORE_REVISION="c172a6968db9d07bb783e82c7b972b6ba6953ffa"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
