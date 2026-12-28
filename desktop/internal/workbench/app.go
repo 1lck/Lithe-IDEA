@@ -575,6 +575,11 @@ type settings struct {
 	// auto-fetch while GitAutoFetch is enabled (git_auto_fetch.go). Bounded to
 	// gitAutoFetchMaxDisabledRepos entries (oldest evicted).
 	GitAutoFetchDisabledRepos []string `json:"gitAutoFetchDisabledRepos,omitempty"`
+	// BranchProtectionConfigured distinguishes an explicit empty rule list from an unconfigured
+	// install that should use DefaultBranchProtectionRules (git_branch_protection.go).
+	BranchProtectionConfigured    bool                                   `json:"branchProtectionConfigured,omitempty"`
+	BranchProtectionRules         []core.BranchProtectionRule            `json:"branchProtectionRules,omitempty"`
+	BranchProtectionRepoOverrides map[string][]core.BranchProtectionRule `json:"branchProtectionRepoOverrides,omitempty"`
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console (gitconsole_settings.go).
 	GitConsole core.GitConsolePreferences `json:"gitConsole,omitzero"`
@@ -901,6 +906,9 @@ type App struct {
 	// autoFetchReposSnap holds the active project's Git repositories for lock-free reads
 	// from the settings window thread.
 	autoFetchReposSnap atomic.Pointer[autoFetchRepoSnapshot]
+	// branchProtectionReposSnap holds the active project's Git repositories for lock-free
+	// reads from the settings window thread.
+	branchProtectionReposSnap atomic.Pointer[branchProtectionRepoSnapshot]
 	// memory is the memory monitor's last reading (memory_monitor.go).
 	memory memoryState
 	// backdrop is the window's background image, shared by its project tabs, and backdropOpen
@@ -2206,6 +2214,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.startGitObservation(p)
 		a.armAutoFetch(p)
 		a.publishAutoFetchRepos()
+		a.publishBranchProtectionRepos()
 		a.loadLog(p)
 		a.activatePluginWorkspace(p)
 		if !p.standalone && !p.safeMode() && p.remote == nil && hasDetectableVcsWindows(a.vcsWindowsShown()) {
@@ -2387,6 +2396,7 @@ func (a *App) disposeProject(p *project) {
 	a.activeProjectMappings.Store(nil)
 	a.project = nil
 	a.publishAutoFetchRepos()
+	a.publishBranchProtectionRepos()
 	if a.sessions != nil {
 		a.sessions.forgetProject(a)
 	}

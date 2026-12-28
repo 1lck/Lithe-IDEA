@@ -205,6 +205,9 @@ type window struct {
 	// localHistory is the General page's unsaved local history settings and the open
 	// project's history size (local_history_view.go).
 	localHistory localHistoryDraft
+	// branchProtection holds the draft inputs and inline errors for global and per-repository
+	// branch protection rules (git_branch_protection_view.go).
+	branchProtection branchProtectionState
 	// about is the About page's copy result, and aboutFacts the build facts it shows, read
 	// on its first paint (about_view.go).
 	about      aboutState

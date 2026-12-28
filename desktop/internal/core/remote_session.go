@@ -796,6 +796,7 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // without touching disk or workspace state.
 // toolchains.executableLayoutHome reads the executable path a host looked up and the layouts a
 // tool definition declares; it reads no file, so the host's own Core answers it.
+// git.branchProtectionCheck validates and evaluates branch protection rules purely from its payload.
 // git.classifyMetadataEffects and git.classifyWorkspacePaths read the paths a watch reported and
 // the Git directories and repository identifiers the window names; they read no file and start
 // no process, so the host's own Core answers them with the platform of the workspace that was
@@ -830,6 +831,7 @@ var payloadOnlyCommands = map[string]bool{
 	"editor.planTextEdits":                    true,
 	"editor.recent.reduce":                    true,
 	"editor.recovery.decide":                  true,
+	"git.branchProtectionCheck":             true,
 	"git.classifyMetadataEffects":             true,
 	"git.classifyWorkspacePaths":              true,
 	"git.historyWindow":                       true,

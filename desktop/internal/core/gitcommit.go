@@ -69,6 +69,9 @@ type gitWriteRequest struct {
 	NoCheckout bool `json:"noCheckout,omitempty"`
 	// Lightweight makes createTag a lightweight tag, which takes no message.
 	Lightweight bool `json:"lightweight,omitempty"`
+	// BranchProtectionRules configures Core branch protection enforcement for push,
+	// pushUpdate, publishBranch, deleteBranch, and deleteRemoteBranch.
+	BranchProtectionRules []BranchProtectionRule `json:"branchProtectionRules,omitempty"`
 }
 
 // GitClone clones source into destination using Core's Git process and validation.
@@ -94,6 +97,8 @@ type gitWriteResponse struct {
 	BranchDeletion *GitBranchDeletion `json:"branchDeletion"`
 	// PushRejection classifies a push the remote refused; OperationError is then set too.
 	PushRejection *GitPushRejection `json:"pushRejection"`
+	// BranchProtection describes the rule(s) that blocked the write; OperationError is then set too.
+	BranchProtection *BranchProtectionViolation `json:"branchProtection"`
 	// PushUpdate is how a pushUpdate ended when it did not fail.
 	PushUpdate *gitPushUpdateResponse `json:"pushUpdate"`
 	// StashRestore names the stash entry Git kept when restoring stashed changes conflicted.
@@ -153,6 +158,8 @@ func (r gitWriteResponse) failure() error {
 		failed := &Error{Command: "git.write", Code: r.OperationError.Code, Message: r.OperationError.Message, Details: r.OperationError.Details}
 		if r.PushRejection != nil {
 			err = &GitPushRejectedError{Kernel: failed, Rejection: *r.PushRejection}
+		} else if r.BranchProtection != nil {
+			err = &GitBranchProtectedError{Kernel: failed, Violation: *r.BranchProtection}
 		} else {
 			err = failed
 		}
@@ -219,6 +226,14 @@ func (c *Client) gitWrite(ctx context.Context, request gitWriteRequest) error {
 // gitWriteAnswer runs one git.write operation and returns its answer, or the error a failed
 // answer reports.
 func (c *Client) gitWriteAnswer(ctx context.Context, request gitWriteRequest) (gitWriteResponse, error) {
+	if request.BranchProtectionRules == nil {
+		switch request.Operation {
+		case "push", "pushUpdate", "publishBranch", "deleteBranch", "deleteRemoteBranch":
+			if rules, ok := branchProtectionRulesOf(ctx); ok && len(rules) > 0 {
+				request.BranchProtectionRules = rules
+			}
+		}
+	}
 	var response gitWriteResponse
 	// Lost progress events only blur the status line; the operation's own result decides.
 	_, err := c.ExecuteWithEvents(ctx, "git.write", request, &response, gitProgressObserver(ctx))

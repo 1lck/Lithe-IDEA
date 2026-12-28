@@ -66,6 +66,7 @@ func (a *App) updateRejectedPush(p *project, push rejectedPush) {
 		return
 	}
 	auto := a.settings.AutoUpdateRejectedPush
+	rules := a.effectiveBranchProtectionRules(p, push.root)
 	lang := a.language()
 	run := a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(lang, push.branch), nil,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
@@ -93,7 +94,7 @@ func (a *App) updateRejectedPush(p *project, push rejectedPush) {
 					})
 				}, nil
 			}
-			return pushUpdateWork(ctx, p, updater, push, plan.DefaultStrategy, false)
+			return pushUpdateWork(ctx, p, updater, push, plan.DefaultStrategy, false, rules)
 		})
 	a.followPushUpdate(run, push)
 }
@@ -116,6 +117,7 @@ func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 		return
 	}
 	push, autoStash := s.pushUpdate.push, s.pushUpdate.plan.AutoStash
+	rules := a.effectiveBranchProtectionRules(p, push.root)
 	s.closeDialog()
 	a.performed("git.pushUpdate", surfaceButton)
 	var snapshot historySnapshot
@@ -131,7 +133,7 @@ func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 			if autoStash {
 				snapshot.take(ctx, "beforeVcsUpdate", nil, &core.HistorySnapshotVcs{RepositoryRoot: root, WorkingChanges: true})
 			}
-			return pushUpdateWork(ctx, p, updater, push, strategy, autoStash)
+			return pushUpdateWork(ctx, p, updater, push, strategy, autoStash, rules)
 		})
 	a.followPushUpdate(run, push)
 }
@@ -139,8 +141,8 @@ func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 // pushUpdateWork updates and pushes the branch of push and says what the window does next: report
 // the push, wait for the conflicts the update stopped on, or report conflicts it left outside any
 // operation.
-func pushUpdateWork(ctx context.Context, p *project, updater pushUpdateKernel, push rejectedPush, strategy core.GitPullStrategy, autoStash bool) (func(*App), error) {
-	result, err := updater.GitPushUpdate(ctx, push.root, core.GitPushUpdateRequest{
+func pushUpdateWork(ctx context.Context, p *project, updater pushUpdateKernel, push rejectedPush, strategy core.GitPullStrategy, autoStash bool, rules []core.BranchProtectionRule) (func(*App), error) {
+	result, err := updater.GitPushUpdate(core.WithBranchProtectionRules(ctx, rules), push.root, core.GitPushUpdateRequest{
 		Branch: push.branch, Strategy: strategy, AutoStash: autoStash, Tags: push.tags, Target: push.target,
 		KeepLocalCommits: push.keepLocalCommits, CheckSubmodules: push.checkSubmodules,
 	})
@@ -233,9 +235,10 @@ func (a *App) resumeWaitingPush(p *project, waiting *waitingPush) {
 		return
 	}
 	push := waiting.push
+	rules := a.effectiveBranchProtectionRules(p, push.root)
 	run := a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(a.language(), push.branch), nil,
 		func(ctx context.Context, _ Kernel, _ string) (func(*App), error) {
-			return pushUpdateWork(ctx, p, updater, push, waiting.strategy, false)
+			return pushUpdateWork(ctx, p, updater, push, waiting.strategy, false, rules)
 		})
 	a.followPushUpdate(run, push)
 }
@@ -262,6 +265,9 @@ func pushUpdateLabel(lang i18n.Language, branch string) string {
 // pushFailureReason words why a push failed: a refusal Core classified in the user's language,
 // with the remote's own words when it gave some, and Git's first line otherwise.
 func pushFailureReason(lang i18n.Language, err error) string {
+	if violation, ok := core.BranchProtectionOf(err); ok {
+		return branchProtectionViolationMessage(lang, violation)
+	}
 	rejection, ok := core.PushRejectionOf(err)
 	if !ok {
 		return syncReason(err)

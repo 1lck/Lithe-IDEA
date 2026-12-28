@@ -229,6 +229,8 @@ func mergeConcurrentAppEdits(merged *settings, latest, base settings, fields []a
 		case "GitAutoFetchDisabledRepos":
 			repos := mergeSettingSelection(latest.GitAutoFetchDisabledRepos, base.GitAutoFetchDisabledRepos, merged.GitAutoFetchDisabledRepos)
 			merged.GitAutoFetchDisabledRepos = normalizeAutoFetchDisabledRepos(repos)
+		case "BranchProtectionRepoOverrides":
+			merged.BranchProtectionRepoOverrides = mergeBranchProtectionRepoOverrides(latest.BranchProtectionRepoOverrides, base.BranchProtectionRepoOverrides, merged.BranchProtectionRepoOverrides)
 		case "DismissedPluginRecommendations":
 			ids := mergeSettingSelection(latest.DismissedPluginRecommendations, base.DismissedPluginRecommendations, merged.DismissedPluginRecommendations)
 			slices.Sort(ids)

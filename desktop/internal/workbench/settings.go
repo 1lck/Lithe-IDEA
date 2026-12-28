@@ -254,6 +254,22 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		ResetGitAutoFetchRepos: func() {
 			a.post(func(a *App) { a.resetGitAutoFetchRepos() })
 		},
+		BranchProtectionRepos: a.branchProtectionReposSnapshot,
+		SetGitBranchProtectionRules: func(rules []core.BranchProtectionRule) {
+			a.post(func(a *App) { a.setGitBranchProtectionRules(rules) })
+		},
+		SetGitBranchProtectionRepo: func(key string, rules []core.BranchProtectionRule) {
+			a.post(func(a *App) { a.setGitBranchProtectionRepoOverride(key, rules) })
+		},
+		ClearGitBranchProtectionRepo: func(key string) {
+			a.post(func(a *App) { a.clearGitBranchProtectionRepoOverride(key) })
+		},
+		ResetGitGlobalBranchProtection: func() {
+			a.post(func(a *App) { a.resetGitGlobalBranchProtection() })
+		},
+		ResetGitBranchProtection: func() {
+			a.post(func(a *App) { a.resetGitBranchProtection() })
+		},
 		SetGitConsole: func(value core.GitConsolePreferences) {
 			a.post(func(a *App) { a.setGitConsolePreferences(value) })
 		},
@@ -744,9 +760,12 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 		HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
 		GitLogLimit: gitLogLimit, GitLogMergedLimit: gitLogMergedLimit,
 		GitAutoFetch: a.settings.GitAutoFetch, GitAutoFetchInterval: a.settings.GitAutoFetchInterval,
-		GitAutoFetchDefault:         a.autoFetchChoices.DefaultIntervalSeconds,
-		GitAutoFetchChoices:         slices.Clone(a.autoFetchChoices.Choices),
-		GitAutoFetchDisabledRepos:   slices.Clone(a.settings.GitAutoFetchDisabledRepos),
+		GitAutoFetchDefault:           a.autoFetchChoices.DefaultIntervalSeconds,
+		GitAutoFetchChoices:           slices.Clone(a.autoFetchChoices.Choices),
+		GitAutoFetchDisabledRepos:     slices.Clone(a.settings.GitAutoFetchDisabledRepos),
+		BranchProtectionConfigured:    a.settings.BranchProtectionConfigured,
+		BranchProtectionRules:         cloneBranchProtectionRuleSlice(a.settings.BranchProtectionRules),
+		BranchProtectionRepoOverrides: cloneBranchProtectionRepoOverridesMap(a.settings.BranchProtectionRepoOverrides),
 		AutoUpdateRejectedPush:      a.settings.AutoUpdateRejectedPush,
 		GitConsole:                  a.settings.GitConsole,
 		GitExecutable:               a.settings.GitExecutable,

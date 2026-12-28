@@ -1,0 +1,529 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.git.settings.branchProtectionSection",
+      "description": "Git settings page: title of the Branch Protection card",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionSectionHelp",
+      "description": "Git settings page: what the Branch Protection card is for",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionPattern",
+      "description": "Git settings page: accessible label of the branch protection pattern field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionPatternHelp",
+      "description": "Git settings page: info explaining glob syntax for branch protection patterns",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionPatternPlaceholder",
+      "description": "Git settings page: placeholder in the branch protection pattern input",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionForcePush",
+      "description": "Git settings page: short toggle label for blocking force push",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionDelete",
+      "description": "Git settings page: short toggle label for blocking branch deletion",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionDirectPush",
+      "description": "Git settings page: short toggle label for blocking direct push",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRuleForcePush",
+      "description": "Git settings page: accessible label for toggling force push protection on a global rule",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "pattern": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRuleDelete",
+      "description": "Git settings page: accessible label for toggling delete protection on a global rule",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "pattern": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRuleDirectPush",
+      "description": "Git settings page: accessible label for toggling direct push protection on a global rule",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "pattern": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionNewForcePush",
+      "description": "Git settings page: accessible label for force push toggle on the new global rule row",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionNewDelete",
+      "description": "Git settings page: accessible label for delete toggle on the new global rule row",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionNewDirectPush",
+      "description": "Git settings page: accessible label for direct push toggle on the new global rule row",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionAdd",
+      "description": "Git settings page: button label to add a branch protection rule",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRemoveRule",
+      "description": "Git settings page: accessible label for removing a global branch protection rule",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "pattern": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionEmpty",
+      "description": "Git settings page: empty state text when all global branch protection rules are cleared",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRestoreDefaults",
+      "description": "Git settings page: action to restore default main and master branch protection rules",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepos",
+      "description": "Git settings page: heading for per-repository branch protection overrides",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionReposHelp",
+      "description": "Git settings page: info explaining per-repository branch protection overrides",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoCustom",
+      "description": "Git settings page: accessible label for toggling custom rules on a repository",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionCustomRules",
+      "description": "Git settings page: visible label beside per-repository custom rules switch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoEmpty",
+      "description": "Git settings page: empty state text when a repository override has zero rules",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoPattern",
+      "description": "Git settings page: accessible label for a repository override pattern input",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoNewForcePush",
+      "description": "Git settings page: accessible label for force push toggle on a repository new rule row",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoNewDelete",
+      "description": "Git settings page: accessible label for delete toggle on a repository new rule row",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoNewDirectPush",
+      "description": "Git settings page: accessible label for direct push toggle on a repository new rule row",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoAdd",
+      "description": "Git settings page: accessible label for adding a rule to a repository override",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoRuleForcePush",
+      "description": "Git settings page: accessible label for toggling force push on a repository rule",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "pattern": "string",
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoRuleDelete",
+      "description": "Git settings page: accessible label for toggling delete on a repository rule",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "pattern": "string",
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoRuleDirectPush",
+      "description": "Git settings page: accessible label for toggling direct push on a repository rule",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "pattern": "string",
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionRepoRemoveRule",
+      "description": "Git settings page: accessible label for removing a rule from a repository override",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "pattern": "string",
+        "repo": "string"
+      }
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionErrorEmpty",
+      "description": "Git settings page: validation error when branch protection pattern is empty",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionErrorTooLong",
+      "description": "Git settings page: validation error when branch protection pattern exceeds 256 characters",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionErrorWhitespace",
+      "description": "Git settings page: validation error when branch protection pattern contains whitespace or control chars",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionErrorSlashes",
+      "description": "Git settings page: validation error when branch protection pattern has invalid slashes or '..'",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionErrorTooMany",
+      "description": "Git settings page: validation error when rule limit of 256 is reached",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.branchProtection.forcePushBlockedInline",
+      "description": "Push dialog: compact inline hint beside disabled Force Push checkbox",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "patterns": "string"
+      }
+    },
+    {
+      "id": "desktop.git.branchProtection.directPushBlocked",
+      "description": "Push dialog: warning banner when direct push is blocked by branch protection",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "branch": "string",
+        "patterns": "string"
+      }
+    },
+    {
+      "id": "desktop.git.branchProtection.workspaceDirectPushBlocked",
+      "description": "Workspace Push dialog: inline message under a repository row blocked from direct push",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "patterns": "string"
+      }
+    },
+    {
+      "id": "desktop.git.branchProtection.rejectedForcePush",
+      "description": "Push failure reason when Core blocked a force push",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "branch": "string",
+        "patterns": "string"
+      }
+    },
+    {
+      "id": "desktop.git.branchProtection.rejectedDirectPush",
+      "description": "Push failure reason when Core blocked a direct push or push update",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "branch": "string",
+        "patterns": "string"
+      }
+    },
+    {
+      "id": "desktop.git.branchProtection.rejectedDeleteLocal",
+      "description": "Branch delete failure reason when Core blocked deleting a local branch",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "branch": "string",
+        "patterns": "string"
+      }
+    },
+    {
+      "id": "desktop.git.branchProtection.rejectedDeleteRemote",
+      "description": "Branch delete failure reason when Core blocked deleting a remote branch",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "branch": "string",
+        "patterns": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.deleteProtectedRow",
+      "description": "Branch delete dialog: badge text on a protected branch row",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "patterns": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.deleteProtectedSingle",
+      "description": "Branch delete dialog: message when the single selected branch is protected against deletion",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "branch": "string",
+        "patterns": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.deleteProtectedAllSkipped",
+      "description": "Branch delete dialog: message when every selected branch in a batch is protected",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.branch.deleteProtectedSomeSkipped",
+      "description": "Branch delete dialog: message when some selected branches are protected and will be skipped",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "deletable": "integer",
+        "protected": "integer"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.git.settings.branchProtectionSection": "Branch Protection",
+      "desktop.git.settings.branchProtectionSectionHelp": "Prevent accidental force pushes, deletions, or direct pushes on branches matching configured patterns.",
+      "desktop.git.settings.branchProtectionPattern": "Branch pattern",
+      "desktop.git.settings.branchProtectionPatternHelp": "Glob pattern matched against short branch names (* matches within a segment, ** matches across slashes, ? matches one character).",
+      "desktop.git.settings.branchProtectionPatternPlaceholder": "e.g. main, release/*, hotfix/**",
+      "desktop.git.settings.branchProtectionForcePush": "Block force push",
+      "desktop.git.settings.branchProtectionDelete": "Block delete",
+      "desktop.git.settings.branchProtectionDirectPush": "Block direct push",
+      "desktop.git.settings.branchProtectionRuleForcePush": "Block force push for {pattern}",
+      "desktop.git.settings.branchProtectionRuleDelete": "Block delete for {pattern}",
+      "desktop.git.settings.branchProtectionRuleDirectPush": "Block direct push for {pattern}",
+      "desktop.git.settings.branchProtectionNewForcePush": "Block force push for new rule",
+      "desktop.git.settings.branchProtectionNewDelete": "Block delete for new rule",
+      "desktop.git.settings.branchProtectionNewDirectPush": "Block direct push for new rule",
+      "desktop.git.settings.branchProtectionAdd": "Add Rule",
+      "desktop.git.settings.branchProtectionRemoveRule": "Remove rule {pattern}",
+      "desktop.git.settings.branchProtectionEmpty": "No global branch protection rules. Clearing all rules is remembered across restarts.",
+      "desktop.git.settings.branchProtectionRestoreDefaults": "Restore defaults",
+      "desktop.git.settings.branchProtectionRepos": "Repository overrides",
+      "desktop.git.settings.branchProtectionReposHelp": "Override global branch protection rules for individual Git repositories in this project.",
+      "desktop.git.settings.branchProtectionRepoCustom": "Custom rules for {repo}",
+      "desktop.git.settings.branchProtectionCustomRules": "Custom rules",
+      "desktop.git.settings.branchProtectionRepoEmpty": "No rules for this repository (global rules are overridden).",
+      "desktop.git.settings.branchProtectionRepoPattern": "Branch pattern for {repo}",
+      "desktop.git.settings.branchProtectionRepoNewForcePush": "Block force push for new rule in {repo}",
+      "desktop.git.settings.branchProtectionRepoNewDelete": "Block delete for new rule in {repo}",
+      "desktop.git.settings.branchProtectionRepoNewDirectPush": "Block direct push for new rule in {repo}",
+      "desktop.git.settings.branchProtectionRepoAdd": "Add rule to {repo}",
+      "desktop.git.settings.branchProtectionRepoRuleForcePush": "Block force push for {pattern} in {repo}",
+      "desktop.git.settings.branchProtectionRepoRuleDelete": "Block delete for {pattern} in {repo}",
+      "desktop.git.settings.branchProtectionRepoRuleDirectPush": "Block direct push for {pattern} in {repo}",
+      "desktop.git.settings.branchProtectionRepoRemoveRule": "Remove rule {pattern} from {repo}",
+      "desktop.git.settings.branchProtectionErrorEmpty": "Branch pattern must not be empty.",
+      "desktop.git.settings.branchProtectionErrorTooLong": "Branch pattern must be at most 256 characters.",
+      "desktop.git.settings.branchProtectionErrorWhitespace": "Branch pattern must not contain whitespace or control characters.",
+      "desktop.git.settings.branchProtectionErrorSlashes": "Branch pattern must not start or end with '/' or contain '//' or '..'.",
+      "desktop.git.settings.branchProtectionErrorTooMany": "At most 256 branch protection rules are allowed.",
+      "desktop.git.branchProtection.forcePushBlockedInline": "Force push blocked ({patterns})",
+      "desktop.git.branchProtection.directPushBlocked": "Direct push to '{branch}' is blocked by branch protection ({patterns}).",
+      "desktop.git.branchProtection.workspaceDirectPushBlocked": "Push blocked by branch protection ({patterns})",
+      "desktop.git.branchProtection.rejectedForcePush": "Force push to '{branch}' is blocked by branch protection ({patterns}).",
+      "desktop.git.branchProtection.rejectedDirectPush": "Direct push to '{branch}' is blocked by branch protection ({patterns}).",
+      "desktop.git.branchProtection.rejectedDeleteLocal": "Deleting branch '{branch}' is blocked by branch protection ({patterns}).",
+      "desktop.git.branchProtection.rejectedDeleteRemote": "Deleting remote branch '{branch}' is blocked by branch protection ({patterns}).",
+      "desktop.branch.deleteProtectedRow": "Protected ({patterns})",
+      "desktop.branch.deleteProtectedSingle": "Branch '{branch}' is protected against deletion ({patterns}).",
+      "desktop.branch.deleteProtectedAllSkipped": "All {count} selected branches are protected against deletion.",
+      "desktop.branch.deleteProtectedSomeSkipped": "{protected} protected branch(es) will be skipped; only the {deletable} unprotected branch(es) will be deleted."
+    },
+    "zh-CN": {
+      "desktop.git.settings.branchProtectionSection": "分支保护",
+      "desktop.git.settings.branchProtectionSectionHelp": "防止对匹配已配置模式的分支误执行强制推送、删除或直接推送。",
+      "desktop.git.settings.branchProtectionPattern": "分支模式",
+      "desktop.git.settings.branchProtectionPatternHelp": "匹配短分支名的通配符模式（* 匹配单段内字符，** 跨斜杠匹配，? 匹配单个字符）。",
+      "desktop.git.settings.branchProtectionPatternPlaceholder": "例如 main、release/*、hotfix/**",
+      "desktop.git.settings.branchProtectionForcePush": "禁止强推",
+      "desktop.git.settings.branchProtectionDelete": "禁止删除",
+      "desktop.git.settings.branchProtectionDirectPush": "禁止直接推送",
+      "desktop.git.settings.branchProtectionRuleForcePush": "为 {pattern} 禁止强推",
+      "desktop.git.settings.branchProtectionRuleDelete": "为 {pattern} 禁止删除",
+      "desktop.git.settings.branchProtectionRuleDirectPush": "为 {pattern} 禁止直接推送",
+      "desktop.git.settings.branchProtectionNewForcePush": "为新规则禁止强推",
+      "desktop.git.settings.branchProtectionNewDelete": "为新规则禁止删除",
+      "desktop.git.settings.branchProtectionNewDirectPush": "为新规则禁止直接推送",
+      "desktop.git.settings.branchProtectionAdd": "添加规则",
+      "desktop.git.settings.branchProtectionRemoveRule": "删除规则 {pattern}",
+      "desktop.git.settings.branchProtectionEmpty": "当前没有全局分支保护规则，清空状态会在重启后保持。",
+      "desktop.git.settings.branchProtectionRestoreDefaults": "恢复默认规则",
+      "desktop.git.settings.branchProtectionRepos": "仓库级覆盖",
+      "desktop.git.settings.branchProtectionReposHelp": "为当前项目中的单个 Git 仓库单独覆盖全局分支保护规则。",
+      "desktop.git.settings.branchProtectionRepoCustom": "为 {repo} 启用自定义规则",
+      "desktop.git.settings.branchProtectionCustomRules": "自定义规则",
+      "desktop.git.settings.branchProtectionRepoEmpty": "此仓库暂无保护规则（已覆盖全局规则）。",
+      "desktop.git.settings.branchProtectionRepoPattern": "{repo} 的分支模式",
+      "desktop.git.settings.branchProtectionRepoNewForcePush": "为 {repo} 的新规则禁止强推",
+      "desktop.git.settings.branchProtectionRepoNewDelete": "为 {repo} 的新规则禁止删除",
+      "desktop.git.settings.branchProtectionRepoNewDirectPush": "为 {repo} 的新规则禁止直接推送",
+      "desktop.git.settings.branchProtectionRepoAdd": "向 {repo} 添加规则",
+      "desktop.git.settings.branchProtectionRepoRuleForcePush": "在 {repo} 中为 {pattern} 禁止强推",
+      "desktop.git.settings.branchProtectionRepoRuleDelete": "在 {repo} 中为 {pattern} 禁止删除",
+      "desktop.git.settings.branchProtectionRepoRuleDirectPush": "在 {repo} 中为 {pattern} 禁止直接推送",
+      "desktop.git.settings.branchProtectionRepoRemoveRule": "从 {repo} 删除规则 {pattern}",
+      "desktop.git.settings.branchProtectionErrorEmpty": "分支模式不能为空。",
+      "desktop.git.settings.branchProtectionErrorTooLong": "分支模式最多 256 个字符。",
+      "desktop.git.settings.branchProtectionErrorWhitespace": "分支模式不能包含空白字符或控制字符。",
+      "desktop.git.settings.branchProtectionErrorSlashes": "分支模式不能以 '/' 开头或结尾，也不能包含 '//' 或 '..'。",
+      "desktop.git.settings.branchProtectionErrorTooMany": "最多只能配置 256 条分支保护规则。",
+      "desktop.git.branchProtection.forcePushBlockedInline": "已禁止强推（{patterns}）",
+      "desktop.git.branchProtection.directPushBlocked": "分支 '{branch}' 受分支保护规则限制，禁止直接推送（{patterns}）。",
+      "desktop.git.branchProtection.workspaceDirectPushBlocked": "受分支保护规则限制，已禁止推送（{patterns}）",
+      "desktop.git.branchProtection.rejectedForcePush": "分支 '{branch}' 受分支保护规则限制，无法强制推送（{patterns}）。",
+      "desktop.git.branchProtection.rejectedDirectPush": "分支 '{branch}' 受分支保护规则限制，无法直接推送（{patterns}）。",
+      "desktop.git.branchProtection.rejectedDeleteLocal": "分支 '{branch}' 受分支保护规则限制，无法删除（{patterns}）。",
+      "desktop.git.branchProtection.rejectedDeleteRemote": "远程分支 '{branch}' 受分支保护规则限制，无法删除（{patterns}）。",
+      "desktop.branch.deleteProtectedRow": "受保护（{patterns}）",
+      "desktop.branch.deleteProtectedSingle": "分支 '{branch}' 受分支保护规则限制，禁止删除（{patterns}）。",
+      "desktop.branch.deleteProtectedAllSkipped": "所选的 {count} 个分支均受保护，禁止删除。",
+      "desktop.branch.deleteProtectedSomeSkipped": "将跳过 {protected} 个受保护分支，仅删除其余 {deletable} 个未受保护分支。"
+    }
+  }
+}

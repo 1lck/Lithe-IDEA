@@ -34,16 +34,18 @@ type GitPushPreview struct {
 	RemoteTrackingOID   *string      `json:"remoteTrackingOid"`
 	Upstream            *string      `json:"upstream"`
 	Tags                []GitPushTag `json:"tags"`
-	Commits             []GitCommit  `json:"commits"`
-	HasMore             bool         `json:"hasMore"`
+	Commits             []GitCommit                 `json:"commits"`
+	HasMore             bool                        `json:"hasMore"`
+	BranchProtection    *BranchProtectionEvaluation `json:"branchProtection,omitempty"`
 }
 
 type gitPushPreviewPayload struct {
-	Root         string               `json:"root"`
-	GitReference *gitReferenceRequest `json:"gitReference,omitempty"`
-	Limit        int                  `json:"limit,omitempty"`
-	PushTags     GitPushTags          `json:"pushTags,omitempty"`
-	PushTarget   PushTargetChoice     `json:"pushTarget,omitempty"`
+	Root                  string                 `json:"root"`
+	GitReference          *gitReferenceRequest   `json:"gitReference,omitempty"`
+	Limit                 int                    `json:"limit,omitempty"`
+	PushTags              GitPushTags            `json:"pushTags,omitempty"`
+	PushTarget            PushTargetChoice       `json:"pushTarget,omitempty"`
+	BranchProtectionRules []BranchProtectionRule `json:"branchProtectionRules,omitempty"`
 }
 
 // GitPushPreviewOf resolves the destination of pushing branch (the checked-out branch when
@@ -57,12 +59,18 @@ func (c *Client) GitPushPreviewOf(ctx context.Context, root string, branch GitRe
 	if branch.FullName != "" {
 		payload.GitReference = branch.request()
 	}
+	if rules, ok := branchProtectionRulesOf(ctx); ok && len(rules) > 0 {
+		payload.BranchProtectionRules = rules
+	}
 	var preview GitPushPreview
 	if err := c.Execute(ctx, "git.pushPreview", payload, &preview); err != nil {
 		return GitPushPreview{}, err
 	}
 	preview.Tags = nonNil(preview.Tags)
 	preview.Commits = nonNil(preview.Commits)
+	if preview.BranchProtection != nil {
+		preview.BranchProtection.MatchedRules = nonNil(preview.BranchProtection.MatchedRules)
+	}
 	return preview, nil
 }
 

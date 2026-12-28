@@ -134,6 +134,8 @@ func clonePublishedValues(values Values) Values {
 	values.MarketplaceSources = slices.Clone(values.MarketplaceSources)
 	values.GitAutoFetchChoices = slices.Clone(values.GitAutoFetchChoices)
 	values.GitAutoFetchDisabledRepos = slices.Clone(values.GitAutoFetchDisabledRepos)
+	values.BranchProtectionRules = cloneBranchProtectionRules(values.BranchProtectionRules)
+	values.BranchProtectionRepoOverrides = cloneBranchProtectionRepoOverrides(values.BranchProtectionRepoOverrides)
 	values.TreeNameDurationMS = cloneValuePtr(values.TreeNameDurationMS)
 	values.Fonts = slices.Clone(values.Fonts)
 	for i := range values.Fonts {

@@ -243,6 +243,7 @@ func (a *App) onAutoFetchReposUpdated(p *project) {
 		return
 	}
 	a.publishAutoFetchRepos()
+	a.publishBranchProtectionRepos()
 	f := &p.autoFetch
 	if a.autoFetchOn(p) && p.git.loaded && !f.deferred && !f.planning && f.timer == nil && f.cancel == nil && !f.paused && len(a.autoFetchEnabledTargets(p)) > 0 {
 		a.armAutoFetch(p)

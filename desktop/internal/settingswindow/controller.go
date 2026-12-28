@@ -134,6 +134,11 @@ type Values struct {
 	GitAutoFetchDefault       int
 	GitAutoFetchChoices       []int
 	GitAutoFetchDisabledRepos []string
+	// BranchProtectionConfigured distinguishes an explicit empty rule list from an unconfigured
+	// install that uses core.DefaultBranchProtectionRules.
+	BranchProtectionConfigured    bool
+	BranchProtectionRules         []core.BranchProtectionRule
+	BranchProtectionRepoOverrides map[string][]core.BranchProtectionRule
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console.
 	GitConsole core.GitConsolePreferences
@@ -658,6 +663,14 @@ type Options struct {
 	GitAutoFetchRepos      func() []GitAutoFetchRepo
 	SetGitAutoFetchRepo    func(key string, enabled bool)
 	ResetGitAutoFetchRepos func()
+	// BranchProtectionRepos reads the active project's Git repositories safely from the
+	// settings window thread.
+	BranchProtectionRepos          func() []GitBranchProtectionRepo
+	SetGitBranchProtectionRules    func([]core.BranchProtectionRule)
+	SetGitBranchProtectionRepo     func(key string, rules []core.BranchProtectionRule)
+	ClearGitBranchProtectionRepo   func(key string)
+	ResetGitGlobalBranchProtection func()
+	ResetGitBranchProtection       func()
 	// SetGitConsole hands a change of Values.GitConsole to the settings owner, like
 	// SetHideGitGutter.
 	SetGitConsole func(core.GitConsolePreferences)
@@ -801,6 +814,13 @@ type GitAutoFetchRepo struct {
 	Name       string
 	Path       string
 	AuthPaused bool
+}
+
+// GitBranchProtectionRepo describes one repository of the open project in the Branch Protection card.
+type GitBranchProtectionRepo struct {
+	Key  string
+	Name string
+	Path string
 }
 
 // WorkspaceBuildOptions identifies the editor for one detected instance of a build system.
