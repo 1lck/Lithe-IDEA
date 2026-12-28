@@ -290,12 +290,15 @@ func TestProcessesShareTheLibrary(t *testing.T) {
 
 func TestViewProcessErrors(t *testing.T) {
 	lockSettingsTest(t)
-	for _, tc := range []struct{ name, flag, surface, title, step, cause string }{
+	for _, tc := range []struct{ name, flag, surface, title, document, step, cause string }{
 		{name: "entry", flag: "-DNO_ENTRY", step: "entry"},
 		{name: "crash", flag: "-DCRASH_OPEN", step: "initialize", cause: segfaultEnd},
 		{name: "open", flag: "-DREFUSE_OPEN", step: "mount"},
 		{name: "bind", surface: "toolWindow:refused", step: "bind"},
 		{name: "title", title: "refused", step: "editor title"},
+		{name: "document", surface: "customEditor:test", document: `{"path":"refused.md"}`, step: "editor document"},
+		{name: "no-document", flag: "-DNO_DOCUMENT", surface: "customEditor:test", document: `{"path":"a.md"}`, step: "editor document"},
+		{name: "untold", surface: "customEditor:test", step: "initialize", cause: "invalid plugin or surface"},
 		{name: "kind", surface: "terminalProvider:test", step: "initialize", cause: "invalid plugin or surface"},
 	} {
 		flags := []string{"-DTEST_NAME=" + tc.name}
@@ -310,6 +313,7 @@ func TestViewProcessErrors(t *testing.T) {
 		if tc.title != "" {
 			o.EditorTitle = tc.title
 		}
+		o.EditorDocument = tc.document
 		v, err := OpenView(t.Context(), o)
 		if v != nil || err == nil || InitializationStep(err) != tc.step || !strings.Contains(err.Error(), tc.cause) {
 			t.Errorf("%s: %v", tc.name, err)
@@ -332,6 +336,25 @@ func TestViewProcessErrors(t *testing.T) {
 	checkTerminal(t, err)
 	cancel()
 	if err := v.View(); !errors.Is(err, context.Canceled) || !errors.Is(v.View(), errSessionClosed) || v.Close() != nil {
+		t.Fatal(err)
+	}
+}
+
+// A custom editor is told its document before its first frame, in either place it runs.
+func TestCustomEditorIsToldItsDocument(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t)
+	o.Surface, o.EditorTitle, o.EditorDocument = "customEditor:test", "", `{"documentID":"d1","path":"a.md"}`
+	for _, execution := range []Execution{{Mode: InProcess}, isolated(t)} {
+		o.Execution = execution
+		openViewPage(t, o).untilText("customEditor:test, zh-CN, 64 calls, " + o.EditorDocument)
+	}
+	o.Execution, o.EditorDocument = Execution{Mode: InProcess}, `{"path":"refused.md"}`
+	v, err := OpenView(t.Context(), o)
+	if err == nil {
+		err = errors.Join(v.View(), v.Close())
+	}
+	if err == nil || InitializationStep(err) != "editor document" {
 		t.Fatal(err)
 	}
 }

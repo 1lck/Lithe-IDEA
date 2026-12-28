@@ -179,12 +179,7 @@ func (a *App) commitActionFailed(title string, err error) {
 		return
 	}
 	a.operationFailed("plugin_commit_action", err)
-	reason := err.Error()
-	var function *pluginservice.FunctionError
-	if errors.As(err, &function) && strings.TrimSpace(function.Message) != "" {
-		reason = strings.TrimSpace(function.Message)
-	}
-	a.notifyError(i18n.SharedFormat(a.language(), "desktop.commitAction.failed", map[string]string{"title": title, "reason": reason}))
+	a.notifyError(i18n.SharedFormat(a.language(), "desktop.commitAction.failed", map[string]string{"title": title, "reason": functionFailure(err)}))
 }
 
 // whileStaged calls apply when the staged changes offer was written for are still what the commit

@@ -6,6 +6,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/ui"
 )
@@ -19,6 +20,18 @@ import (
 
 // tabMenuItems declares the menu of tab t in group, whose tabs are tabs.
 func (a *App) tabMenuItems(group string, t shownTab, tabs []shownTab) func(*ui.MenuItems) {
+	return func(menu *ui.MenuItems) {
+		own := a.ownTabMenuItems(group, t, tabs)
+		if d := t.doc; a.project != nil && d != nil && !d.virtual && d.path != "" {
+			a.withFileMenus(a.project, pluginservice.FileMenuEditorTab, d.path, menu, own)
+			return
+		}
+		own(menu)
+	}
+}
+
+// ownTabMenuItems declares the window's entries of the menu of tab t.
+func (a *App) ownTabMenuItems(group string, t shownTab, tabs []shownTab) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		p := a.project
 		if p == nil {

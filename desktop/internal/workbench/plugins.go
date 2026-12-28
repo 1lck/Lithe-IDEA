@@ -661,6 +661,7 @@ func (a *App) reloadPluginLanguages() {
 		applicationWindows := snapshot.ApplicationWindows()
 		commitActions := snapshot.CommitActions()
 		newItems := snapshot.NewItems()
+		editors, fileMenus := snapshot.CustomEditors(), snapshot.FileMenus()
 		projectFiles := snapshot.ProjectFileNames()
 		inlineGenerators := snapshot.WorkspaceExporters("ai.generate", 1)
 		readIcon := func(pluginID, directory string, icon pluginicons.Declaration) {
@@ -688,6 +689,14 @@ func (a *App) reloadPluginLanguages() {
 				return nil
 			}
 			readIcon(action.PluginID, action.Package, action.Icon)
+		}
+		for _, menu := range fileMenus {
+			for _, icon := range menu.Icons() {
+				if ctx.Err() != nil || a.pluginReloadGeneration.Load() != generation {
+					return nil
+				}
+				readIcon(menu.PluginID, menu.Package, icon)
+			}
 		}
 		commands, commandsErr := snapshot.ToolCommands()
 		terminalPlugins := snapshot.TerminalProviders()
@@ -722,6 +731,7 @@ func (a *App) reloadPluginLanguages() {
 			a.pluginCommands = commands
 			a.pluginCommitActions = commitActions
 			a.pluginNewItems = newItems
+			a.setPluginFiles(editors, fileMenus)
 			a.projectFileNames = projectFiles
 			if p := a.project; p != nil && entries != nil {
 				p.runConfigs.pruneLaunches(entries)

@@ -39,6 +39,8 @@ type ToolWindow struct {
 	NativeView *core.PluginNativeView
 	// ProcessView is a body the plugin's backend draws in its own process (processview.go).
 	ProcessView *core.PluginProcessView
+	// CustomEditor says this is the body of a ui.customEditors entry (customeditors.go).
+	CustomEditor bool
 	// Header is "plugin" when the process draws the docked title row.
 	Header string
 	// IconHost names a host icon; Icon instead names read-only package resources.

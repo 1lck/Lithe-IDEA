@@ -37,12 +37,22 @@ const (
 // ErrProcessViewNotConnected is a process view whose function returned without connecting.
 var ErrProcessViewNotConnected = errors.New("the plugin did not open its window")
 
-// ProcessViewSurface names the declaration a process view shows: exactly one of the two IDs.
+// ProcessViewSurface names the declaration a process view shows: exactly one of the three IDs.
 type ProcessViewSurface struct {
 	ToolWindowID string `json:"toolWindowID,omitempty"`
 	WindowID     string `json:"windowID,omitempty"`
+	// CustomEditorID is the ui.customEditors entry, and Document what it edits.
+	CustomEditorID string          `json:"customEditorID,omitempty"`
+	Document       *EditedDocument `json:"document,omitempty"`
 	// EditorTab says that an editor tab shows the tool window's view; nil in its own place.
 	EditorTab *ProcessViewTab `json:"editorTab,omitempty"`
+}
+
+// EditedDocument is the open document a custom editor shows.
+type EditedDocument struct {
+	DocumentID string `json:"documentID"`
+	// Path is relative to the workspace, nil for a file outside it.
+	Path *string `json:"path"`
 }
 
 // ProcessViewTab is the editor tab a process view is in.

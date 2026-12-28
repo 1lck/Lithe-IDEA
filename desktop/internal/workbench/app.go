@@ -606,6 +606,9 @@ type settings struct {
 	// default, the least recently used). Core resolves both; see tab_limit.go.
 	EditorTabLimit  *int   `json:"editorTabLimit,omitempty"`
 	EditorTabPolicy string `json:"editorTabPolicy,omitempty"`
+	// CustomEditorChoices are the plugin editors the user chose for files, which Core reads and
+	// writes (custom_editors.go).
+	CustomEditorChoices []core.CustomEditorChoice `json:"customEditorChoices,omitempty"`
 	// RecentProjectCapacity is the most unpinned projects the welcome screen
 	// keeps; nil is Core's default of 20. A plugin's recentProjects.setCapacity
 	// writes it, and every recent-projects reduction uses it (recent_store.go).
@@ -970,8 +973,16 @@ type App struct {
 	// offers (plugin_commit_actions.go). Only the window thread reads or writes them.
 	pluginCommitActions []pluginservice.CommitAction
 	pluginNewItems      []pluginservice.NewItem
-	projectCatalog      *projectViewCatalog
-	projectFileNames    map[string]bool
+	// pluginEditors and pluginFileMenus are the ui.customEditors and ui.fileMenus of the enabled
+	// plugins (custom_editors.go, file_menus.go). pluginFilesGeneration counts their changes, which
+	// what was worked out from them for a file is kept for.
+	pluginEditors         []pluginservice.CustomEditor
+	pluginFileMenus       []pluginservice.FileMenu
+	pluginFilesGeneration uint64
+	// fileMenus is what the last file with a context menu was found to have.
+	fileMenus        fileMenuState
+	projectCatalog   *projectViewCatalog
+	projectFileNames map[string]bool
 	// startupSweep is the start-up question about processes an earlier run left behind (startup_sweep.go).
 	startupSweep startupSweepState
 	// stopGraceRequest numbers the requests for Core's stop time, so only the latest is applied.

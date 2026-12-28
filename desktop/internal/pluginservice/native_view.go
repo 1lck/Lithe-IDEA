@@ -25,7 +25,11 @@ func (source NativeSource) isTerminal() bool {
 }
 
 func (w ToolWindow) NativeSource(workspace string) NativeSource {
-	return NativeSource{w.PluginID, w.PluginVersion, w.Package, "toolWindow:" + w.ID, *w.NativeView, w.Manifest, workspace}
+	kind := "toolWindow:"
+	if w.CustomEditor {
+		kind = "customEditor:"
+	}
+	return NativeSource{w.PluginID, w.PluginVersion, w.Package, kind + w.ID, *w.NativeView, w.Manifest, workspace}
 }
 
 func (e SettingsEditor) NativeSource(region *core.PluginSettingsRegion) NativeSource {

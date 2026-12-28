@@ -29,7 +29,7 @@ func malformedPage(t *testing.T, o Options, name string) {
 	const theme = 8 + 24*8
 	surface := "toolWindow:" + name
 	link, err := startProcess(t.Context(), o, isolated(t).Executable, func() {},
-		&processSurface[pageInbox]{entry: "viva_plugin_open", refused: viewRefused, receiver: pageReceiver}, append(appendWords(nil, 64, uint32(len(surface)), 0, 0), surface...))
+		&processSurface[pageInbox]{entry: "viva_plugin_open", refused: viewRefused, receiver: pageReceiver}, append(appendWords(nil, 64, uint32(len(surface)), 0, 0, 0), surface...))
 	checkTerminal(t, err)
 	t.Cleanup(link.close)
 	link.ask(processTextWait, true, procSeen, appendWords(nil, 9, 0, 8, theme, 0, 0), make([]byte, 8), appendWords(nil, theme), make([]byte, theme-4))

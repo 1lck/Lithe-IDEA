@@ -121,6 +121,11 @@ func (s *Service) AttachWorkbench(workbench Workbench) error {
 			return err
 		}
 	}
+	if host, ok := workbench.(DocumentWatchHost); ok {
+		if err := s.registerDocumentWatch(host); err != nil {
+			return err
+		}
+	}
 	if host, ok := workbench.(WorkspaceReadHost); ok {
 		if err := s.registerWorkspaceReads(host); err != nil {
 			return err

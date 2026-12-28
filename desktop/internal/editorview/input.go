@@ -105,6 +105,28 @@ func (v *View) Shortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	return handled, true
 }
 
+// DocumentShortcut does undo, redo and save for a chord pressed where something else shows the text,
+// and reports whether it was one of them.
+func (v *View) DocumentShortcut(event gfx.KeyEvent) bool {
+	redo := event.Modifiers&gfx.ModifierShift != 0
+	if event.Release || event.Key != gfx.KeyUnknown || event.Modifiers&^gfx.ModifierShift != commandKey() {
+		return false
+	}
+	switch key := strings.ToLower(event.Text); {
+	case key == "z" && !redo:
+		v.Undo()
+	case key == "z", key == "y" && !redo && runtime.GOOS != "darwin":
+		v.Redo()
+	case key == "s" && !redo:
+		if v.cfg.Save != nil {
+			v.cfg.Save()
+		}
+	default:
+		return false
+	}
+	return true
+}
+
 // Key moves the caret and edits with the named keys. Typed characters come as text input (see
 // TextInput); the second result is false for a key of another target.
 func (v *View) Key(event gfx.KeyEvent) (gfx.EventResult, bool) {

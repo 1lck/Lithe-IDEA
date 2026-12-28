@@ -97,6 +97,9 @@ type processViewOpening struct {
 	surface    pluginservice.ProcessViewSurface
 	// closed runs on the window's thread after the plugin closed the view itself.
 	closed func(*processViewState)
+	// refused runs on the window's thread when the plugin did not open the view; without it the view
+	// says why itself.
+	refused func(error)
 	// autofocus gives the view the keyboard when it first shows.
 	autofocus bool
 }
@@ -107,10 +110,14 @@ func (a *App) newProcessView(p *project, opening processViewOpening) *processVie
 	v.body = pluginview.NewProcess(pluginview.ProcessOptions{
 		Title: opening.title, Protocol: window.ProcessView.Protocol, Language: language, Context: ctx,
 		Open: func(ctx context.Context) (io.ReadWriteCloser, error) {
-			return a.openProcessView(ctx, pluginservice.ProcessViewRequest{
+			conn, err := a.openProcessView(ctx, pluginservice.ProcessViewRequest{
 				PluginID: window.PluginID, Function: window.ProcessView.Function, Workspace: root,
 				Surface: opening.surface, Language: language.Code(),
 			})
+			if err != nil && ctx.Err() == nil && opening.refused != nil {
+				a.post(func(*App) { opening.refused(err) })
+			}
+			return conn, err
 		},
 		Restart: func() {
 			a.performedIn(ctx, "plugin.window.restart", surfaceButton)
@@ -163,6 +170,11 @@ func (a *App) endProcessViews() {
 	for _, tab := range p.pluginViewTabs.list {
 		if tab.process != nil {
 			tab.process.settle()
+		}
+	}
+	for _, d := range p.docs.list {
+		if v := d.custom.view; v != nil && v.process != nil {
+			v.process.settle()
 		}
 	}
 	for key, v := range p.processViews {
@@ -221,6 +233,11 @@ func (a *App) offerProcessViews(take func(*pluginview.Process) bool) bool {
 	}
 	for _, tab := range a.project.pluginViewTabs.list {
 		if v := tab.process; v != nil && v.visible && take(v.body) {
+			return true
+		}
+	}
+	for _, d := range a.project.docs.list {
+		if v := d.custom.view; v != nil && v.process != nil && v.process.visible && take(v.process.body) {
 			return true
 		}
 	}

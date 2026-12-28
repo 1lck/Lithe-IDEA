@@ -16,11 +16,12 @@ func TestNativeExecutionFollowsTheSharedCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fixture struct {
-		Manifest           json.RawMessage
-		TerminalManifest   json.RawMessage
-		ToolWindowManifest json.RawMessage
-		PlainManifest      json.RawMessage
-		Options            []struct {
+		Manifest             json.RawMessage
+		TerminalManifest     json.RawMessage
+		ToolWindowManifest   json.RawMessage
+		CustomEditorManifest json.RawMessage
+		PlainManifest        json.RawMessage
+		Options              []struct {
 			Name, Manifest string
 			Request        NativeExecutionOptionsRequest
 			Response       struct{ Options NativeExecutionOptions }
@@ -38,7 +39,8 @@ func TestNativeExecutionFollowsTheSharedCases(t *testing.T) {
 	client := NewClient()
 	manifests := map[string]json.RawMessage{
 		"manifest": fixture.Manifest, "terminalManifest": fixture.TerminalManifest,
-		"toolWindowManifest": fixture.ToolWindowManifest, "plainManifest": fixture.PlainManifest,
+		"toolWindowManifest": fixture.ToolWindowManifest, "customEditorManifest": fixture.CustomEditorManifest,
+		"plainManifest": fixture.PlainManifest,
 	}
 	for _, tc := range fixture.Options {
 		t.Run(tc.Name, func(t *testing.T) {

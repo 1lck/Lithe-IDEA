@@ -127,6 +127,7 @@ func (source NativeSource) declaresView(official bool) bool {
 		} `json:"vendor"`
 		UI struct {
 			Windows   []surface `json:"toolWindows"`
+			Editors   []surface `json:"customEditors"`
 			Terminals []surface `json:"terminalProviders"`
 		} `json:"ui"`
 		Regions []surface `json:"settingRegions"`
@@ -143,6 +144,8 @@ func (source NativeSource) declaresView(official bool) bool {
 	switch kind {
 	case "toolWindow":
 		items = manifest.UI.Windows
+	case "customEditor":
+		items = manifest.UI.Editors
 	case "terminalProvider":
 		// A manual grant cannot waive a required publisher signature. Only
 		// unsigned community packages can run without a distribution pin.

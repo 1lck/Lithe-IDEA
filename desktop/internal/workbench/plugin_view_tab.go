@@ -216,7 +216,7 @@ func (a *App) pluginViewTabBody(p *project, tab *pluginViewTab) {
 		tab.end()
 	}
 	if tab.view == nil {
-		tab.view = a.newPluginView(p, &tab.window, tab.title)
+		tab.view = a.newPluginView(p, &tab.window, pluginViewPlace{title: tab.title})
 	}
 	ui.KeyInt(tab.id)
 	ui.Column().Grow(1).MinWidth(0).MinHeight(0).Children(func() {

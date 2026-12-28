@@ -29,6 +29,7 @@ type Dependency struct {
 // Wake schedules a frame, never synchronously entering View or Close.
 type Options struct {
 	EditorTitle                                         string // Visible document title, empty outside an editor tab.
+	EditorDocument                                      string // JSON for lithe_native_editor_document, set for a customEditor surface only.
 	Package, Library, SHA256, PluginID, Surface, Locale string
 	Version                                             string // of the plugin, for Mapping
 	MaxPending                                          uint32 // v2: 1..256; zero means unspecified. v1 always permits one.
@@ -77,7 +78,9 @@ func OpenView(ctx context.Context, o Options) (OpenedView, error) {
 
 func (o *Options) checkView() error {
 	kind, id, _ := strings.Cut(o.Surface, ":")
-	if (kind != "toolWindow" && kind != "settingRegion") || strings.TrimSpace(id) == "" || strings.TrimSpace(o.PluginID) == "" || strings.ContainsAny(o.Surface+o.Locale+o.EditorTitle, "\x00") {
+	known := kind == "toolWindow" || kind == "settingRegion" || kind == "customEditor"
+	if !known || (kind == "customEditor") != (o.EditorDocument != "") || strings.TrimSpace(id) == "" || strings.TrimSpace(o.PluginID) == "" ||
+		strings.ContainsAny(o.Surface+o.Locale+o.EditorTitle+o.EditorDocument, "\x00") {
 		return errors.New("nativeplugin: invalid plugin or surface")
 	}
 	if o.MaxPending > maxPendingLimit {
@@ -159,6 +162,17 @@ func (s *Session) View() error {
 			purego.RegisterFunc(&present, s.module.editorTitle)
 			if status := present(slot.InstancePointer(), title); status != 0 {
 				return errors.Join(fmt.Errorf("%w rejected (%d)", viewStep("editor title"), status), s.closeLocked())
+			}
+		}
+		if document := b.opts.EditorDocument; document != "" {
+			// A library that cannot be told which document it edits is no editor.
+			if s.module.editorDocument == 0 {
+				return errors.Join(fmt.Errorf("%w: no lithe_native_editor_document", viewStep("editor document")), s.closeLocked())
+			}
+			var accept func(uintptr, string) int32
+			purego.RegisterFunc(&accept, s.module.editorDocument)
+			if status := accept(slot.InstancePointer(), document); status != 0 {
+				return errors.Join(fmt.Errorf("%w rejected (%d)", viewStep("editor document"), status), s.closeLocked())
 			}
 		}
 	}

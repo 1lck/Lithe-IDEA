@@ -26,12 +26,17 @@ type NativeHost interface {
 
 type NativeOptions struct {
 	EditorTitle string
-	Source      pluginservice.NativeSource
-	Host        NativeHost
-	Language    i18n.Language
-	Context     context.Context
-	Wake        func()
-	Failed      func(error)
+	// EditorDocument names the document of a custom editor, as JSON; empty for any other view.
+	EditorDocument string
+	Source         pluginservice.NativeSource
+	Host           NativeHost
+	Language       i18n.Language
+	Context        context.Context
+	Wake           func()
+	Failed         func(error)
+	// Refused runs while painting, with why, after the view could not open at its first frame. The
+	// owner then shows something else in its place; without it the view says why itself.
+	Refused func(reason string)
 	// Persisted runs on the worker after an always-trust grant was written, so the
 	// host can refresh what it shows about the plugin's trust.
 	Persisted func()
@@ -152,7 +157,7 @@ func (v *Native) start(mode pluginservice.NativeConsent, first func() error) {
 		var session nativeplugin.OpenedView
 		if err == nil && ctx.Err() == nil {
 			session, err = v.open(ctx, nativeplugin.Options{
-				PluginID: o.Source.PluginID, Version: o.Source.Version, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle,
+				PluginID: o.Source.PluginID, Version: o.Source.Version, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle, EditorDocument: o.EditorDocument,
 				Library: o.Source.View.Library, SHA256: o.Source.View.SHA256, MaxPending: o.Source.View.MaxPending, Locale: o.Language.Code(),
 				Dependencies: nativeDependencies(o.Source.View),
 				Wake:         o.Wake, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
@@ -278,7 +283,7 @@ func (v *Native) frame() {
 	if result, ok := load.attempt.Ended(load.ctx, stage, err); ok {
 		if result.Stage == core.StageInitialize && v.opts.Failed != nil {
 			surface := "native view"
-			if v.opts.EditorTitle != "" {
+			if v.opts.EditorTitle != "" || v.opts.EditorDocument != "" {
 				surface = "native editor"
 			}
 			v.opts.Failed(nativeInitializationError{op: result.OperationID, message: surface + ": " + nativeplugin.InitializationStep(err)})
@@ -290,6 +295,11 @@ func (v *Native) frame() {
 		v.paused = true
 		v.retire()
 		v.opts.Wake()
+		return
+	}
+	if err != nil && v.opts.Refused != nil {
+		v.Close()
+		v.opts.Refused(failureNotice(v.opts.Language, failureText(err)))
 		return
 	}
 	if err != nil {
@@ -335,6 +345,21 @@ func failureText(err error) string {
 		return "desktop.nativeView.crashing"
 	}
 	return "desktop.nativeView.failed"
+}
+
+// failureNotice is what failureText named in language, empty for anything else.
+func failureNotice(language i18n.Language, failure string) string {
+	switch failure {
+	case "desktop.nativeView.isolated":
+		return i18n.Shared(language, "desktop.nativeView.isolated")
+	case "desktop.nativeView.unsupported":
+		return i18n.Shared(language, "desktop.nativeView.unsupported")
+	case "desktop.nativeView.crashing":
+		return i18n.Shared(language, "desktop.nativeView.crashing")
+	case "desktop.nativeView.failed":
+		return i18n.Shared(language, "desktop.nativeView.failed")
+	}
+	return ""
 }
 
 // Find asks the showing view to reveal its own find field, if it has one.
