@@ -1,18 +1,18 @@
 package main
 
 import (
-	"strconv"
-	"strings"
-
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
+	"strconv"
+	"strings"
 )
 
 const (
+	settingsViewTextLimit  = 1000
 	settingsViewFunction   = "settings.view"
 	settingCodeWrap        = "codeWrap"
 	settingCodeLineNumbers = "codeLineNumbers"
-	settingsViewTextLimit  = 1000
+	settingFrontMatterOpen = "frontMatterExpanded"
 )
 
 func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.ViewResult, error) {
@@ -28,6 +28,10 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableCodeWrapByDefault = !on })
 		case settingCodeLineNumbers:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.CodeLineNumbersByDefault = on })
+		case settingFrontMatterOpen:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.FrontMatterExpanded = on })
+		default:
+			return lithe.Unchanged(), nil
 		}
 		if saveErr != nil {
 			m.settings.reverted.Add(1)
@@ -56,7 +60,7 @@ func formatSettingsSaveError(lang i18n.Language, err error) string {
 
 func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	cur := m.settings.get()
-	nodes := make([]any, 0, 5)
+	nodes := make([]any, 0, 6)
 	if saveErr != nil {
 		nodes = append(nodes, map[string]any{
 			"type": "banner",
@@ -85,6 +89,12 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 			"id":    m.settingID(settingCodeLineNumbers),
 			"label": tr(lang, "settings.defaultLines"),
 			"value": cur.CodeLineNumbersByDefault,
+		},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingFrontMatterOpen),
+			"label": tr(lang, "settings.frontMatterExpanded"),
+			"value": cur.FrontMatterExpanded,
 		},
 	)
 	return nodes
