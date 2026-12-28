@@ -186,6 +186,10 @@ func runTypeIconDeclaration(icon *core.RunTypeIcon) pluginicons.Declaration {
 
 // runTypeKind is the declared kind key names among the kinds read, or nil.
 func (s *runConfigState) runTypeKind(key core.RunTypeKey) *core.RunConfigurationType {
+	return s.kinds().runTypeKind(key)
+}
+
+func (s runConfigKinds) runTypeKind(key core.RunTypeKey) *core.RunConfigurationType {
 	index := slices.IndexFunc(s.types, func(kind core.RunConfigurationType) bool {
 		return kind.RunType != nil && *kind.RunType == key
 	})
@@ -242,7 +246,7 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 		}
 	}
 	op.setModelInputs(slots)
-	root, kernel, messages, pluginRoot, logs := p.root, a.kernel, a.text.Build, a.plugins.Root, a.logSink
+	root, kernel, messages, pluginRoot := p.root, a.kernel, a.text.Build, a.plugins.Root
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		defer cancel()
@@ -256,28 +260,34 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 			releaseLeases()
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
-		if err := prepare.Err(); err != nil {
-			releaseLeases()
-			return func(a *App) { a.finishBuildError(p, op, err) }
-		}
 		if !op.beginLaunch() {
 			releaseLeases()
 			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
 		}
 		releaseLeases()
-		span := startRunProcessSpan(ctx, logs, spec.Executable)
-		process, err := buildprocess.Start(ctx, spec, func(_ buildprocess.Stream, text string) {
-			a.streamBuildOutput(p, op, text)
-		})
-		if err != nil {
-			span.finishStartError(ctx, op, err, err)
-			return func(a *App) { a.finishBuildError(p, op, err) }
-		}
-		a.post(func(a *App) { a.attachProcess(p, op, process) })
-		err = process.Wait()
-		span.finishExit(ctx, op, err, err)
-		return func(a *App) { a.finishBuildRun(p, op, err) }
+		return a.runDeclaredProcess(ctx, p, op, spec)
 	})
+}
+
+// runDeclaredProcess keeps the terminal, debugger and stop lifecycle identical for both kinds.
+func (a *App) runDeclaredProcess(ctx context.Context, p *project, op *buildOperation, spec buildprocess.Spec) func(*App) {
+	span := startRunProcessSpan(ctx, a.logSink, spec.Executable)
+	process, err := buildprocess.Start(ctx, spec, func(_ buildprocess.Stream, text string) {
+		a.streamBuildOutput(p, op, text)
+	})
+	if err != nil {
+		span.finishStartError(ctx, op, err, err)
+		return func(a *App) { a.finishBuildError(p, op, err) }
+	}
+	a.post(func(a *App) { a.attachProcess(p, op, process) })
+	ended := make(chan struct{})
+	if op.debug != nil {
+		go a.attachServiceDebugger(ctx, p, op, *op.debug, ended)
+	}
+	err = process.Wait()
+	close(ended)
+	span.finishExit(ctx, op, err, err)
+	return func(a *App) { a.finishBuildRun(p, op, err) }
 }
 
 // declaredRunSpec is the process a configuration of a declared kind starts: Core's plan
@@ -419,7 +429,7 @@ func (s *runConfigState) kindIcon(k runConfigKind, cache *pluginicons.Cache, dar
 	return runExecutionIcon(kind.Execution)
 }
 
-// kindOrder places kind k's group in the dialog: where Core lists the kind, after every listed
+// kindOrder places kind k's group in the dialog: where the menu lists the kind, after every listed
 // kind when no read lists it.
 func (s *runConfigState) kindOrder(k runConfigKind) int {
 	order := slices.IndexFunc(s.types, func(kind core.RunConfigurationType) bool { return runConfigKindOfType(kind) == k })

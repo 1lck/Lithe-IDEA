@@ -132,6 +132,19 @@ var ErrNoContentProvider = errors.New("no content provider serves this URI")
 // it read-only at a zero-based position. Any failure, malformed answer or timeout
 // returns an error and opens nothing.
 func (s *Service) OpenContentURI(ctx context.Context, root, uri string, line, column int) error {
+	return s.openContent(ctx, root, "", uri, line, column)
+}
+
+// OpenProjectContent only accepts URIs served by the plugin that supplied
+// the Project tree item. A foreign scheme must never wake its provider.
+func (s *Service) OpenProjectContent(ctx context.Context, root, pluginID, uri string) error {
+	if pluginID == "" {
+		return ErrNoContentProvider
+	}
+	return s.openContent(ctx, root, pluginID, uri, 0, 0)
+}
+
+func (s *Service) openContent(ctx context.Context, root, owner, uri string, line, column int) error {
 	if s == nil || s.providers == nil || s.virtualHost == nil {
 		return ErrNoContentProvider
 	}
@@ -146,7 +159,7 @@ func (s *Service) OpenContentURI(ctx context.Context, root, uri string, line, co
 	s.providers.mu.Lock()
 	binding := s.providers.byName[providerKey(workspace.ContextID, strings.ToLower(parsed.Scheme))]
 	s.providers.mu.Unlock()
-	if binding == nil {
+	if binding == nil || owner != "" && owner != binding.pluginID {
 		return ErrNoContentProvider
 	}
 	session := s.Host.Running(binding.pluginID)
@@ -162,6 +175,14 @@ func (s *Service) OpenContentURI(ctx context.Context, root, uri string, line, co
 	text, err := s.decodeContent(ctx, answer)
 	if err != nil {
 		return err
+	}
+	if owner != "" {
+		s.providers.mu.Lock()
+		current := s.providers.byName[providerKey(workspace.ContextID, strings.ToLower(parsed.Scheme))]
+		s.providers.mu.Unlock()
+		if binding != current {
+			return ErrNoContentProvider
+		}
 	}
 	name := parsed.Path
 	if i := strings.LastIndexAny(name, "/!"); i >= 0 {

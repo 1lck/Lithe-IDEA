@@ -13,6 +13,7 @@ func toolMessages(language Language) ToolMessages {
 		Problems:      Shared(language, "native.problems"),
 		References:    Shared(language, "desktop.semantics.references"),
 		Run:           Shared(language, "workbench.run"),
+		Services:      Shared(language, "native.services"),
 		Build:         Shared(language, "workbench.build"),
 		Agents:        Shared(language, "desktop.agents.title"),
 		Tests:         Shared(language, "native.tests"),

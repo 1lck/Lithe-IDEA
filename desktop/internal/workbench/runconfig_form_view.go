@@ -452,7 +452,28 @@ func (a *App) drawRunConfigFormControl(p *project, f *runConfigForm, field core.
 			})
 		}
 	default:
-		if ui.TextField(f.texts[field.ID], label, placeholder).Grow(1).MinWidth(0).Disabled(!ready).Changed() {
+		var launcher *core.ApplicationLauncher
+		if f.kind.declared() && !f.task && field.Kind == runFieldText {
+			launcher = p.applicationLauncher(f.kind.runType)
+		}
+		if launcher != nil && launcher.RuntimeVersionField != "" && field.ID == "field:"+launcher.RuntimeVersionField {
+			a.drawApplicationRuntimes(p, f, field.ID, label, placeholder, ready)
+			return
+		}
+		box := ui.TextField(f.texts[field.ID], label, placeholder).Grow(1).MinWidth(0).Disabled(!ready)
+
+		if launcher != nil && launcher.Targets != nil && field.ID == "field:"+launcher.Targets.Field {
+			title := i18n.SharedFormat(language, "desktop.runConfig.selectTarget", map[string]string{"name": label})
+			box = box.Action(icons.Ellipsis, title)
+			if box.ActionClicked() {
+				ui.After(func() {
+					if isReady() {
+						a.openApplicationPicker(p, f, title, *launcher)
+					}
+				})
+			}
+		}
+		if box.Changed() {
 			edited()
 		}
 	}

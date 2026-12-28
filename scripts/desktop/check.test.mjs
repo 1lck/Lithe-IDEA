@@ -51,8 +51,9 @@ case "$1" in
       cat > "$write_target" <<'BIN'
 #!/usr/bin/env bash
 set -eu
-echo "bin-run cwd=$PWD args=$*"
-if [[ "\${FAIL_GROUP:-no}" == yes && "$*" == *'^Test[H-P]'* ]]; then
+# Git Bash can spell the native temp directory as /tmp.
+echo "bin-run cwd=${process.platform === 'win32' ? '$(pwd -W)' : '$PWD'} args=$*"
+if [[ "\${FAIL_GROUP:-no}" == yes && "$*" == *'^Test[R-S]'* ]]; then
   exit 17
 fi
 BIN
@@ -69,7 +70,7 @@ esac
   return { root, tmpDir };
 }
 
-test('check.sh partitions vet/test once per build tag, links workbench once, runs four disjoint groups, and cleans up', async (t) => {
+test('check.sh partitions vet/test once per build tag, links workbench once, runs disjoint groups, and cleans up', async (t) => {
   const { root, tmpDir } = await setupCheckFixture(t);
   async function check(failGroup, extraEnv = {}) {
     const result = await runProcess({
@@ -101,22 +102,31 @@ test('check.sh partitions vet/test once per build tag, links workbench once, run
   assert.equal(vets[2], 'vet -C ../module/agent-manager -tags dev ./internal/...');
   assert.ok(tests.includes('test -C ../module/agent-manager -tags dev ./internal/...'));
 
-  // workbench is compiled/linked once with -c -tags dev, and executed 4 times via a single --exec bridge.
+  // workbench is compiled/linked once with -c -tags dev, and executed in groups via a single --exec bridge.
   const workbenchBuilds = tests.filter(line => line.split(' ').includes('./internal/workbench'));
   assert.equal(workbenchBuilds.length, 1, `expected 1 workbench build: ${workbenchBuilds.join('; ')}`);
   const expectedBinPattern = process.platform === 'win32'
-    ? /^test -c -tags dev -o .+workbench\.test\.exe \.\/internal\/workbench$/
+    ? /^test -c -tags dev -o [A-Za-z]:\/[^\\]+\/workbench\.test\.exe \.\/internal\/workbench$/
     : /^test -c -tags dev -o .+workbench\.test \.\/internal\/workbench$/;
   assert.match(workbenchBuilds[0], expectedBinPattern);
   assert.equal(lines.filter(line => line === 'exec-bridge').length, 1);
 
-  const expectedCwd = await realpath(path.join(root, 'desktop/internal/workbench'));
+  const expectedCwd = (await realpath(path.join(root, 'desktop/internal/workbench'))).split(path.sep).join('/');
+  const prefix = `bin-run cwd=${expectedCwd} args=-test.paniconexit0 -test.timeout=10m -test.`;
+  const groups = ['A-C', 'D-G', 'H-N', 'O-Q', 'R-S', 'T-U', 'V'];
   assert.deepEqual(binRuns, [
-    `bin-run cwd=${expectedCwd} args=-test.paniconexit0 -test.timeout=10m -test.run ^Test[A-C]`,
-    `bin-run cwd=${expectedCwd} args=-test.paniconexit0 -test.timeout=10m -test.run ^Test[D-G]`,
-    `bin-run cwd=${expectedCwd} args=-test.paniconexit0 -test.timeout=10m -test.run ^Test[H-P]`,
-    `bin-run cwd=${expectedCwd} args=-test.paniconexit0 -test.timeout=10m -test.skip ^Test[A-P]`,
+    ...groups.map(group => `${prefix}run ^Test[${group}]`),
+    `${prefix}skip ^Test[${groups.join('')}]`,
   ]);
+  // Check the actual filters, including cases outside the named groups.
+  const filters = binRuns.map(line => {
+    const [mode, pattern] = line.slice(prefix.length).split(' ');
+    return name => new RegExp(pattern).test(name) === (mode === 'run');
+  });
+  for (const name of [...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', c => `Test${c}ase`),
+    'Test', 'Test_Extra', 'Test9', 'Test界面', 'ExampleView', 'FuzzEdit']) {
+    assert.equal(filters.filter(matches => matches(name)).length, 1, name);
+  }
   assert.equal(tests.filter(line => line.includes('./internal/workbench/terminalui')).length, 1);
   assert.equal(tests.filter(line => line.includes('./cmd/lithe')).length, 1);
   assert.equal(tests.filter(line => line.includes('./internal/buildinfo')).length, 2);
@@ -125,6 +135,8 @@ test('check.sh partitions vet/test once per build tag, links workbench once, run
   // A failing workbench group propagates its exact exit code and still removes the temp directory.
   const fail = await check('yes');
   assert.equal(fail.code, 17, fail.stderr);
+  assert.deepEqual(fail.stdout.split('\n').filter(line => line.startsWith('bin-run ')),
+    binRuns.slice(0, groups.indexOf('R-S') + 1), 'stop at the first failed group');
   assert.deepEqual(await readdir(tmpDir), [], 'temp workbench binary directory must be removed after failure');
 
   // Relative TMPDIR is canonicalized before desktop-go.sh changes directory into desktop/.
@@ -134,7 +146,9 @@ test('check.sh partitions vet/test once per build tag, links workbench once, run
   assert.equal(rel.code, 0, rel.stderr);
   assert.deepEqual(await readdir(relTmp), [], 'relative TMPDIR temp directory must be removed');
 
-  // Windows GOOS uses .exe and converts -o through cygpath -m when cygpath is available.
+  // Git Bash already exercised the real cygpath above and can put it ahead
+  // of PATH overrides. Simulate the Windows conversion on other hosts only.
+  if (process.platform === 'win32') return;
   const stubBin = path.join(root, 'stub-bin');
   await mkdir(stubBin, { recursive: true });
   await writeFile(path.join(stubBin, 'cygpath'), `#!/usr/bin/env bash

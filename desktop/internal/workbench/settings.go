@@ -629,9 +629,13 @@ const (
 	// settingsGit is the Git page under Version Control, which the settings buttons of the Git
 	// console and the Git Log open.
 	settingsGit
+	settingsBuild
+	settingsDebuggers
+	settingsLanguages
 	// settingsToolchainsPage is the Toolchains page, where a build's options dialog leads to the
 	// runtime its builds and launches use.
 	settingsToolchainsPage
+	settingsProjectStructure
 	// settingsDirectoryMarks is the Directory Marks & Colors page under Appearance & Behavior.
 	settingsDirectoryMarks
 	// settingsInstalledPlugin is the Installed tab of the Plugins page on one plugin, whose ID is
@@ -641,6 +645,17 @@ const (
 	// ID is the query; a lithe://plugins/ link leads there.
 	settingsMarketplacePlugin
 )
+
+func (a *App) hasProjectStructure() bool {
+	p := a.project
+	return p != nil && !p.standalone && p.remote == nil
+}
+
+func (a *App) openProjectStructure(surface actionSurface) {
+	if a.hasProjectStructure() {
+		a.openSettingsPage(surface, settingsProjectStructure)
+	}
+}
 
 func (a *App) openSettingsPage(surface actionSurface, page settingsPage) {
 	a.openSettingsPageWith(surface, page, "")
@@ -759,7 +774,12 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 
 // openSettingsPageWith is openSettingsPage with the marketplace search text the plugin page starts with.
 func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, query string) {
-	a.performed("settings.open", surface)
+	projectAtOpen := a.project
+	if page == settingsProjectStructure {
+		a.performed("project.structure", surface)
+	} else {
+		a.performed("settings.open", surface)
+	}
 	// Users can enter Plugins from any settings page. Publish native installed
 	// state when the window opens, including its general-settings entry point.
 	a.refreshPluginState()
@@ -770,6 +790,9 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 		a.reloadPluginLanguages()
 	}
 	a.post(func(a *App) {
+		if page == settingsProjectStructure && (projectAtOpen != a.project || !a.hasProjectStructure()) {
+			return
+		}
 		if a.application == nil || (page == settingsTerminal && len(a.terminalPlugins.list) == 0) {
 			return
 		}
@@ -787,6 +810,14 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			err = a.settingsWindow.OpenKeymap(a.application, current)
 		case settingsGit:
 			err = a.settingsWindow.OpenGit(a.application, current)
+		case settingsBuild:
+			err = a.settingsWindow.OpenBuild(a.application, current)
+		case settingsDebuggers:
+			err = a.settingsWindow.OpenDebuggers(a.application, current)
+		case settingsLanguages:
+			err = a.settingsWindow.OpenLanguages(a.application, current)
+		case settingsProjectStructure:
+			err = a.settingsWindow.OpenProjectStructure(a.application, current)
 		case settingsToolchainsPage:
 			err = a.settingsWindow.OpenToolchains(a.application, current)
 		case settingsDirectoryMarks:

@@ -46,7 +46,7 @@ func (a *App) placeScratch(p *project, entry draftstore.Entry, content editorvie
 		d.scratch, d.virtual = true, false
 		d.view.SetReadOnly(false)
 		d.view.GoToNavigation(entry.Line, entry.Column, false)
-		a.flushCheckpoint(p, d, false)
+		a.writeCheckpoint(p, d, false, true)
 		a.refreshOpenFilesSearchIfActive(p)
 	}
 }
@@ -188,6 +188,7 @@ func (a *App) scratchPopup() {
 							a.removeDocument(p, d)
 						}
 						a.enqueueCheckpoint(checkpoint{entry: entry, remove: true, after: func(a *App) {
+							a.refreshScratchTree()
 							if a.project == p && v.open {
 								a.openScratchList()
 							}

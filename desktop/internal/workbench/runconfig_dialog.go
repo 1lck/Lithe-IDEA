@@ -255,7 +255,7 @@ func (draft *runConfigDraft) dirty() bool {
 	case draft.form != nil:
 		return draft.form.open && (draft.form.dirty || draft.form.id == "")
 	case draft.editor != nil:
-		return draft.editor.dirty()
+		return draft.pendingCopy() || draft.editor.dirty()
 	}
 	return draft.pendingCopy()
 }
@@ -484,7 +484,7 @@ func (p *project) runConfigDialogGroupKey(key string) string {
 		if kind, ok := runConfigKindOf(*configuration); ok {
 			return kind.groupKey()
 		}
-		return runConfigGroupKey(configuration)
+		return p.runConfigs.treeGroup(configuration)
 	}
 	if draft := p.runConfigs.dialog.drafts[key]; draft != nil {
 		if draft.form != nil {
@@ -561,7 +561,7 @@ func (p *project) collectRunConfigDialogRows(a *App) {
 			continue
 		}
 		place(configuration.ID, runConfigDialogGroup{
-			key: runConfigGroupKey(configuration), title: p.runConfigGroupTitle(language, configuration), icon: icons.Wrench, order: len(s.types) + 1,
+			key: s.treeGroup(configuration), title: p.runConfigGroupTitle(language, configuration), icon: a.providerIcon(p, configuration, icons.Wrench), order: len(s.types) + 1,
 		})
 	}
 	for _, key := range d.added {
@@ -901,6 +901,10 @@ func (a *App) runConfigDraftUnavailable(p *project, key string) string {
 func (a *App) runConfigDialogRunnable(p *project) bool {
 	d := &p.runConfigs.dialog
 	draft := d.drafts[d.selected]
+	if draft != nil && draft.pendingCopy() && draft.editor != nil {
+		source := p.runConfigs.configuration(draft.copyOf)
+		return source != nil && draft.editor.ready() && strings.TrimSpace(draft.copyName) != "" && p.runConfigurationReady(*source)
+	}
 	if draft == nil || draft.copyOf != "" || a.runConfigDraftUnavailable(p, d.selected) != "" {
 		return false
 	}
@@ -993,9 +997,12 @@ func (a *App) applyRunConfigDialog(p *project, step runConfigDialogStep) {
 				})
 				return
 			}
-			a.saveRunConfigEditor(p, draft.editor, func(ok bool) {
+			a.saveRunConfigEditor(p, draft, func(ok bool) {
 				if !ok {
 					failedAt(draft.key, "")
+				} else if current() && draft.pendingCopy() {
+					d.rekey(draft, draft.editor.id)
+					draft.copied = true
 				}
 				done(ok)
 			})
@@ -1065,6 +1072,7 @@ func (a *App) applyRunConfigDialog(p *project, step runConfigDialogStep) {
 		if ok {
 			s := &p.runConfigs
 			if id := d.selected; id != "" && !strings.HasPrefix(id, runConfigNewKey) {
+				s.temporary = nil
 				s.reveal, s.currentFile = id, false
 				if step == runConfigDialogRun {
 					s.start, s.startAction = id, titleActionRun
@@ -1105,7 +1113,7 @@ func (p *project) runConfigDialogSaveOrder() (saves, copies []string) {
 		draft := d.drafts[key]
 		switch {
 		case draft == nil || !draft.dirty() || slices.Contains(saves, key) || slices.Contains(copies, key):
-		case draft.pendingCopy():
+		case draft.pendingCopy() && draft.editor == nil:
 			copies = append(copies, key)
 		default:
 			saves = append(saves, key)

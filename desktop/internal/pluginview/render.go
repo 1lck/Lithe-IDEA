@@ -671,44 +671,10 @@ func (r *renderer) tree(n *Node) {
 	if i, ok := state.tree.Toggled(); ok {
 		toggled = i
 		item := state.rows[i].item
-		open := !state.expanded(item)
-		ui.After(func() {
-			state.open[item.ID] = open
-			if item.HasChildren {
-				r.s.Send(Event{Name: "expand", Node: n.ID, Item: item.ID, Value: open})
-			}
-		})
+		ui.After(func() { r.s.ChooseTreeItem(n, item, true, false, false) })
 	}
-	// Only viewport changes cross Core; a failed event pauses until explicit Retry.
-	if r.s.options.Page != nil {
-		if state.paging == nil {
-			state.paging = ui.NewEffectKeyed(func(ctx context.Context, key pageKey) (bool, error) {
-				bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
-				defer cancel()
-				var result struct {
-					Load bool `json:"load"`
-				}
-				err := r.s.options.Page(bounded, map[string]any{"operation": "treePage", "cursor": key.Cursor, "lastCursor": key.LastCursor, "count": key.Count, "lastCount": key.LastCount, "rows": key.Rows, "lastVisible": key.Visible}, &result)
-				return result.Load, err
-			})
-		}
-		_, last := state.tree.Visible()
-		key := pageKey{n.Cursor, state.cursor, len(n.Items), state.count, len(state.rows), max(0, last)}
-		ui.Effect(state.paging, key)
-		if load, err, ok := state.paging.Take(); ok {
-			if err != nil {
-				if r.s.options.Failed != nil {
-					r.s.options.Failed(err)
-				}
-			} else if load && r.s.Err() == nil {
-				// Take runs on an effect-woken ordinary paint (outside any click/pointer pass),
-				// where c.After drops callbacks. Send loadMore directly once the tree is laid out.
-				state.cursor = n.Cursor
-				state.count = len(n.Items)
-				r.s.Send(Event{Name: "loadMore", Node: n.ID, Cursor: state.cursor})
-			}
-		}
-	}
+	_, last := state.tree.Visible()
+	r.s.PageTree(n, last)
 	i, ok := state.tree.Chosen()
 	if !ok {
 		return
@@ -716,26 +682,10 @@ func (r *renderer) tree(n *Node) {
 	canvas := ui.Canvas()
 	byKey := canvas.ClickedByKey(state.tree.RowID(i))
 	info, _ := canvas.ClickInfo()
-	item, tree, session := state.rows[i].item, n.ID, r.s
+	item, session := state.rows[i].item, r.s
 	activate := byKey || info.Clicks >= 2
 	branch := (len(item.Children) > 0 || item.HasChildren) && toggled != i
-	open := !state.expanded(item)
-	ui.After(func() {
-		if item.ID != state.selected {
-			state.selected = item.ID
-			session.Send(Event{Name: "select", Node: tree, Item: item.ID})
-		}
-		if !activate {
-			return
-		}
-		if branch {
-			state.open[item.ID] = open
-			if item.HasChildren {
-				session.Send(Event{Name: "expand", Node: tree, Item: item.ID, Value: open})
-			}
-		}
-		session.Send(Event{Name: "activate", Node: tree, Item: item.ID})
-	})
+	ui.After(func() { session.ChooseTreeItem(n, item, activate && branch, true, activate) })
 }
 
 // keyValue declares label and value pairs, the labels in one column.
@@ -793,4 +743,70 @@ func (r *renderer) table(n *Node) {
 			})
 		}
 	})
+}
+
+// PageTree shares the same Core paging decision between a tree with its own
+// scrollbar and a Project root embedded in the workspace tree.
+func (s *Session) PageTree(n *Node, last int) {
+	state := s.tree(n.ID)
+	// Only viewport changes cross Core; a failed event pauses until explicit Retry.
+	if s.options.Page != nil {
+		if state.paging == nil {
+			state.paging = ui.NewEffectKeyed(func(ctx context.Context, key pageKey) (bool, error) {
+				bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+				defer cancel()
+				var result struct {
+					Load bool `json:"load"`
+				}
+				err := s.options.Page(bounded, map[string]any{"operation": "treePage", "cursor": key.Cursor, "lastCursor": key.LastCursor, "count": key.Count, "lastCount": key.LastCount, "rows": key.Rows, "lastVisible": key.Visible}, &result)
+				return result.Load, err
+			})
+		}
+		key := pageKey{n.Cursor, state.cursor, len(n.Items), state.count, len(state.rows), max(0, last)}
+		ui.Effect(state.paging, key)
+		if load, err, ok := state.paging.Take(); ok {
+			if err != nil {
+				if s.options.Failed != nil {
+					s.options.Failed(err)
+				}
+			} else if load && s.Err() == nil {
+				// Take runs on an effect-woken ordinary paint (outside any click/pointer pass),
+				// where c.After drops callbacks. Send loadMore directly once the tree is laid out.
+				state.cursor = n.Cursor
+				state.count = len(n.Items)
+				s.Send(Event{Name: "loadMore", Node: n.ID, Cursor: state.cursor})
+			}
+		}
+	}
+
+}
+
+// TreeRows visits a checked tree's visible items after a replacement or
+// disclosure change. The consumer owns the viewport and its row keys.
+func (s *Session) TreeRows(n *Node, add func(*Item, int, bool)) {
+	state := s.tree(n.ID)
+	state.flatten(n.Items)
+	for _, row := range state.rows {
+		add(row.item, row.depth, state.expanded(row.item))
+	}
+}
+
+// ChooseTreeItem records a Project row action. Disclosure stays local for
+// static branches. Dynamic branches receive the existing expand event.
+func (s *Session) ChooseTreeItem(n *Node, item *Item, toggle, choose, activate bool) {
+	state := s.tree(n.ID)
+	if choose && state.selected != item.ID {
+		state.selected = item.ID
+		s.Send(Event{Name: "select", Node: n.ID, Item: item.ID})
+	}
+	if toggle {
+		open := !state.expanded(item)
+		state.open[item.ID] = open
+		if item.HasChildren {
+			s.Send(Event{Name: "expand", Node: n.ID, Item: item.ID, Value: open})
+		}
+	}
+	if activate {
+		s.Send(Event{Name: "activate", Node: n.ID, Item: item.ID})
+	}
 }

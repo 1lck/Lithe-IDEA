@@ -59,6 +59,7 @@ const (
 // runConfigBrowser is the state of the list of run configurations. Only the window thread
 // reads or writes it.
 type runConfigBrowser struct {
+	collapsed bool
 	// scope is the scope the list shows; see runScopePinned.
 	scope string
 	// pins are the pinned configuration ids, read from the data store once the first
@@ -70,11 +71,17 @@ type runConfigBrowser struct {
 	// while a group's row rather than a configuration is selected.
 	closed map[string]bool
 	group  string
-	// groups and rows are the list as it shows, collected on each paint.
-	groups []runConfigGroup
-	rows   []runConfigRow
-	view   ui.ListState
-	split  ui.SplitterState
+	// Sorting depends on the resolved model and scope. Expanding a group
+	// only changes the visible row indices, not the sorted groups.
+	sorted                bool
+	sortedScope           string
+	language              i18n.Language
+	groups                []runConfigGroup
+	rowsDirty             bool
+	rows                  []runConfigRow
+	groupRows, configRows map[string]int
+	view                  ui.ListState
+	split                 ui.SplitterState
 }
 
 // runConfigGroup is the configurations of one build system in the scope, as indexes into the
@@ -159,22 +166,53 @@ func (a *App) runScopeLabel(s *runConfigState, scope string) string {
 	return i18n.SharedFormat(language, "native.lld.variant2", map[string]string{"arg1": title, "arg2": strconv.Itoa(s.scopeCount(scope))})
 }
 
-// collectRunConfigRows groups the configurations of the scope under their build systems, the
-// groups by title and the configurations by name, and lists the rows as they show: each
-// group, then its configurations unless the user closed it.
-func (p *project) collectRunConfigRows(language i18n.Language) {
+// Both trees depend on the resolved configurations and build system titles.
+func (p *project) invalidateRunConfigGroups() {
+	p.runConfigs.browser.sorted = false
+	p.panels.services.browser.sorted = false
+}
+
+// collectRunConfigRows reuses the previous projection during paint and scroll.
+func (b *runConfigBrowser) collectRunConfigRows(p *project, language i18n.Language) {
+	if !b.sorted || b.sortedScope != b.scope || b.language != language {
+		b.sortRunConfigGroups(p, language)
+		b.sorted, b.sortedScope, b.language = true, b.scope, language
+		b.rowsDirty = true
+	}
+	if !b.rowsDirty {
+		return
+	}
+	b.rowsDirty = false
+	b.rows = b.rows[:0]
+	b.groupRows = make(map[string]int, len(b.groups))
+	b.configRows = make(map[string]int)
+	for g, group := range b.groups {
+		b.groupRows[group.key] = len(b.rows)
+		b.rows = append(b.rows, runConfigRow{group: g, configuration: -1})
+		if b.closed[group.key] {
+			continue
+		}
+		for _, index := range group.configurations {
+			b.configRows[p.runConfigs.list[index].ID] = len(b.rows)
+			b.rows = append(b.rows, runConfigRow{group: g, configuration: index})
+		}
+	}
+}
+
+func (b *runConfigBrowser) sortRunConfigGroups(p *project, language i18n.Language) {
 	s := &p.runConfigs
-	b := &s.browser
-	b.groups, b.rows = b.groups[:0], b.rows[:0]
+	b.groups = nil
+	byKey := make(map[string]int)
 	for index := range s.list {
 		configuration := &s.list[index]
 		if !b.inScope(configuration, b.scope) {
 			continue
 		}
-		key := runConfigGroupKey(configuration)
-		g := slices.IndexFunc(b.groups, func(group runConfigGroup) bool { return group.key == key })
-		if g < 0 {
+		key := s.treeGroup(configuration)
+		g, ok := byKey[key]
+		if !ok {
 			g = len(b.groups)
+			byKey[key] = g
 			b.groups = append(b.groups, runConfigGroup{key: key, title: p.runConfigGroupTitle(language, configuration)})
 		}
 		b.groups[g].configurations = append(b.groups[g].configurations, index)
@@ -187,13 +225,6 @@ func (p *project) collectRunConfigRows(language i18n.Language) {
 		slices.SortStableFunc(group.configurations, func(x, y int) int {
 			return cmp.Or(strings.Compare(strings.ToLower(s.list[x].Name), strings.ToLower(s.list[y].Name)), strings.Compare(s.list[x].ID, s.list[y].ID))
 		})
-		b.rows = append(b.rows, runConfigRow{group: g, configuration: -1})
-		if b.closed[group.key] {
-			continue
-		}
-		for _, index := range group.configurations {
-			b.rows = append(b.rows, runConfigRow{group: g, configuration: index})
-		}
 	}
 }
 
@@ -201,6 +232,9 @@ func (p *project) collectRunConfigRows(language i18n.Language) {
 // name its detected build system gives itself, else the build system's identity, or the name
 // of the plugin a run that cannot resolve needs.
 func (p *project) runConfigGroupTitle(language i18n.Language, configuration *core.RunConfiguration) string {
+	if meta, ok := p.runConfigs.presentations[configuration.ID]; ok {
+		return meta.editor.DisplayName
+	}
 	if configuration.IsProcess() {
 		return i18n.Shared(language, "desktop.runConfig.builtInGroup")
 	}
@@ -225,25 +259,21 @@ func (p *project) runConfigGroupTitle(language i18n.Language, configuration *cor
 
 // selectedRunConfigRow is the index of the selected row among the rows as they show, -1 when
 // the selection is hidden in a closed group or outside the scope.
-func (p *project) selectedRunConfigRow() int {
-	s := &p.runConfigs
-	b := &s.browser
-	for index, row := range b.rows {
-		if row.configuration < 0 {
-			if b.group != "" && b.groups[row.group].key == b.group {
-				return index
-			}
-		} else if b.group == "" && s.list[row.configuration].ID == s.selected {
-			return index
-		}
+func (b *runConfigBrowser) selectedRunConfigRow(id string) int {
+	index, ok := b.configRows[id]
+	if b.group != "" {
+		index, ok = b.groupRows[b.group]
 	}
-	return -1
+	if !ok {
+		return -1
+	}
+	return index
 }
 
 // toggleRunConfigGroup closes the group key when it is open and opens it when it is closed.
 // Closing the group of the selected configuration leaves the selection on the group's row.
-func (s *runConfigState) toggleRunConfigGroup(key string) {
-	b := &s.browser
+func (b *runConfigBrowser) toggleRunConfigGroup(selectedGroup, key string) {
+	b.rowsDirty = true
 	if b.closed[key] {
 		delete(b.closed, key)
 		return
@@ -252,7 +282,7 @@ func (s *runConfigState) toggleRunConfigGroup(key string) {
 		b.closed = map[string]bool{}
 	}
 	b.closed[key] = true
-	if configuration := s.configuration(s.selected); b.group == "" && configuration != nil && runConfigGroupKey(configuration) == key {
+	if b.group == "" && selectedGroup == key {
 		b.group = key
 	}
 }
@@ -298,6 +328,9 @@ func (a *App) toggleRunConfigPin(p *project, id string) {
 		return
 	}
 	b.pins = pins
+	if b.scope == runScopePinned {
+		b.sorted = false
+	}
 }
 
 // storeRunConfigPins writes the pins of the project at root, dropping the project from the

@@ -246,7 +246,7 @@ func (a *App) beginOperation(p *project, kind, label, configuration, key string,
 	operation := &buildOperation{configuration: configuration, key: key, stopped: make(chan struct{}), decoder: newOutputDecoder(a.kernel, a.outputEncodingPolicy())}
 	p.build.sessions++
 	operation.session = &runEntry{
-		id: "build-" + strconv.Itoa(p.build.sessions), label: label, restart: restart, operation: operation,
+		id: "build-" + strconv.Itoa(p.build.sessions), label: label, restart: restart, operation: operation, configuration: configuration,
 		running: true, started: a.now(), output: newOutputBuffer(buildOutputMaxLines, buildOutputBytes),
 		remote: p.remote != nil,
 	}
@@ -989,6 +989,10 @@ func (a *App) finishBuildDetectionWithProducers(p *project, generation uint64, i
 	a.applyStaticModelErrors(instances)
 	p.build.modelInputProducers = modelInputProducers
 	p.build.instances = instances
+	p.invalidateRunConfigGroups()
+	if !reloading {
+		a.reconcileBuildTools(p)
+	}
 	p.build.syncWatchPaths = buildSyncWatchPathSet(instances)
 	afterProducerSlots := snapshotProducerSlots(p.build.modelInputProducers, p.build.instances, reportSnapshotErr)
 	if changedSlots := diffProducerSlots(beforeProducerSlots, afterProducerSlots); len(changedSlots) > 0 {
@@ -1184,7 +1188,7 @@ func (a *App) reloadBuildModel(p *project, index int) {
 		if instance.ModelSource != "" {
 			p.unloadBuildModel(instance)
 			instance.Model = core.BuildModel{}
-			instance.trees.whole, instance.trees.filtered = nil, nil
+			instance.trees.invalidate()
 		}
 		instance.Options, instance.DroppedOptions, instance.OptionFingerprint = pending.Options, pending.DroppedOptions, pending.OptionFingerprint
 		instance.pendingOptions = nil

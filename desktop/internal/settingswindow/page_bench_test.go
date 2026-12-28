@@ -94,3 +94,36 @@ func BenchmarkSettingsPagePaint(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkProjectStructure paints the standalone window with a populated
+// module tree and an actual provider form. Snapshot loading is outside the loop.
+func BenchmarkProjectStructure(b *testing.B) {
+	b.Run("Paint/1000modules", func(b *testing.B) {
+		_, d := openLargeModuleTree(b)
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := d.driver.Paint(); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("Scroll/1000modules", func(b *testing.B) {
+		_, d := openLargeModuleTree(b)
+		r := d.hit("module0010").Bounds
+		wheel := func(delta float32) {
+			if err := d.driver.Scroll(gfx.ScrollEvent{X: r.X + r.Width/2, Y: r.Y + r.Height/2, DeltaY: delta, Precise: true}); err != nil {
+				b.Fatal(err)
+			}
+		}
+		wheel(240)
+		if next := d.hit("module0010").Bounds; next.Y >= r.Y {
+			b.Fatalf("module did not move up after scrolling, before %v, after %v", r, next)
+		}
+		delta := float32(-240)
+		b.ReportAllocs()
+		for b.Loop() {
+			wheel(delta)
+			delta = -delta
+		}
+	})
+}

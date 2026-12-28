@@ -9,6 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -30,7 +31,16 @@ func (n *newProjectState) sidebarRows(language i18n.Language) []sidebarRow {
 			if choice.section != section || (n.visible != nil && !n.visible[choice.key]) {
 				continue
 			}
-			rows = append(rows, sidebarRow{title: choice.name, key: choice.key, id: index + 2})
+			key := choice.key
+			if group := choice.builds; group != nil && n.visible == nil {
+				if choice.key != group.keys[0] {
+					continue
+				}
+				if slices.Contains(group.keys, n.choice) {
+					key = n.choice
+				}
+			}
+			rows = append(rows, sidebarRow{title: choice.name, key: key, id: index + 2})
 		}
 		if len(rows) > start {
 			title := i18n.Shared(language, "desktop.newProject.section")
@@ -51,8 +61,9 @@ func (a *App) collectNewProjectCatalog() {
 	if !n.open || n.busy || n.created != "" {
 		return
 	}
-	revision := strconv.Itoa(n.revision)
-	n.catalogFx.declare(revision, struct{}{})
+	language := a.language().Code()
+	revision := strconv.Itoa(n.revision) + "\x00" + language
+	n.catalogFx.declare(revision, language)
 	if result, err, ok := n.catalogFx.take(); ok {
 		if err != nil {
 			a.operationFailed("new_project_catalog", documentLogError(err))
@@ -168,7 +179,7 @@ func (a *App) declareNewProjectForm(form *generatorForm) {
 		return
 	}
 	input := form.input(n.name)
-	key := requestKey(form.key, input)
+	key := requestKey(form.options.formKey(form.key+"\x00"+form.plugin.Version+"\x00"+strconv.Itoa(n.revision)), input)
 	form.currentKey = key
 	n.formFx.declare(key, formRequest{
 		generatorKey: form.key,
@@ -195,6 +206,10 @@ func (a *App) newProjectModal() {
 	open := true
 	ui.Modal(&open, i18n.Shared(language, "desktop.newProject.title"), ui.ModalSpec{Width: 880, Height: 660, NoClose: n.cancelling}, func() {
 		ui.Row().Fill().Children(func() {
+			if g := n.form(); g != nil && g.nextPage && g.hasOptionPage() && !n.busy && n.created == "" {
+				a.newProjectOptionPage(language, g)
+				return
+			}
 			a.newProjectSidebar(language, sidebar, divider)
 			ui.Column().Width(1).FillHeight().Shrink(0).Background(divider)
 			a.newProjectContent(language)
@@ -244,7 +259,13 @@ func (a *App) newProjectSidebar(language i18n.Language, background, divider gfx.
 					element.Background(background)
 				}
 				element.Children(func() {
-					ui.Icon(icons.Folder).Size(15, 15).Color(a.colors.Subtle)
+					icon := &icons.Folder
+					if source := n.choices[entry.id-2].entry; source != nil && source.Generator.Icon != nil {
+						if asset := a.pluginPackageIcon(source.PluginID, pluginicons.Declaration(*source.Generator.Icon)); asset != nil {
+							icon = asset
+						}
+					}
+					ui.Icon(*icon).Size(16, 16).Color(a.colors.Subtle)
 					text := ui.Text(entry.title)
 					if locked && !selected {
 						text.Color(a.colors.Subtle)
@@ -292,20 +313,20 @@ func (a *App) newProjectSidebar(language i18n.Language, background, divider gfx.
 func (a *App) newProjectContent(language i18n.Language) {
 	n := &a.newProject
 	choice := n.current()
-	ui.Column().Grow(1).FillHeight().PadSides(20, 24, 0, 24).Gap(12).Children(func() {
+	ui.Column().Grow(1).FillHeight().PadSides(16, 24, 0, 24).Gap(8).Children(func() {
 		description := i18n.Shared(language, "desktop.newProject.description")
 		if choice != nil && choice.entry != nil {
 			// The generator's own words, as its plugin declared them.
 			description = choice.entry.Generator.Description
 		}
 		if description != "" {
-			ui.Text(description).FontSize(12.5).Muted()
+			ui.Paragraph(description, 2).FillWidth().FontSize(12.5).Muted()
 		}
 		if n.busy {
 			a.newProjectProgress(language)
 			return
 		}
-		ui.Scroll().Scrollbars().FillWidth().Grow(1).Gap(12).Children(func() {
+		ui.Scroll().Scrollbars().FillWidth().Grow(1).Gap(8).Children(func() {
 			a.newProjectFields(language, choice)
 		})
 	})
@@ -358,14 +379,6 @@ func (a *App) newProjectFields(language i18n.Language, choice *projectChoice) {
 			ui.Paragraph(a.checkProblemMessage(language, n.check.problem), 3).Color(a.theme.Danger)
 		})
 	}
-	if choice != nil && choice.entry != nil {
-		if form := n.form(); form != nil {
-			a.collectNewProjectTools(form)
-			a.applyNewProjectForm(form)
-			a.generatorFields(language, form, locked)
-			a.declareNewProjectForm(form)
-		}
-	}
 	ui.Row().FillWidth().Items(ui.Center).PadSides(0, 0, 0, 132).Children(func() {
 		if locked {
 			shown := n.git
@@ -376,6 +389,37 @@ func (a *App) newProjectFields(language i18n.Language, choice *projectChoice) {
 		ui.Part("git")
 		ui.Checkbox(&n.git, i18n.Shared(language, "desktop.newProject.git"))
 	})
+	if choice != nil && choice.builds != nil {
+		group := choice.builds
+		labelled(i18n.Shared(language, "native.buildSystem"), func() {
+			selected := choice.key
+			title := func(key string) string {
+				if key == group.keys[0] {
+					return i18n.Shared(language, "desktop.newProject.builtIn")
+				}
+				return group.titles[key]
+			}
+			ui.Part("build-system")
+			if len(group.keys) <= 3 && group.compact {
+				ui.Choice(&selected, group.keys, title).Disabled(locked)
+			} else {
+				ui.Select(&selected, group.keys, title).Label(i18n.Shared(language, "native.buildSystem")).Width(220).Disabled(locked)
+			}
+			if !locked && selected != choice.key {
+				n.choice, n.err = selected, ""
+				ui.Canvas().RequestFrame()
+			}
+		})
+	}
+	if choice != nil && choice.entry != nil {
+		if form := n.form(); form != nil {
+			a.collectNewProjectTools(form)
+			a.applyNewProjectForm(form)
+			ui.Key(form.key)
+			ui.Column().FillWidth().Gap(8).Children(func() { a.generatorFields(language, form, locked) })
+			a.declareNewProjectForm(form)
+		}
+	}
 	if n.err != "" {
 		ui.Paragraph(n.err, 6).FillWidth().Color(a.theme.Danger)
 	}
@@ -406,7 +450,7 @@ func (a *App) generatorFields(language i18n.Language, form *generatorForm, locke
 		}
 	}
 	for _, field := range form.fields {
-		if field.state.Visible && !field.decl.Advanced {
+		if field.state.Visible && !field.decl.Advanced && (locked || !form.onOptionPage(field)) {
 			a.generatorField(language, form, field, locked)
 		}
 	}
@@ -452,7 +496,7 @@ func (a *App) generatorField(language i18n.Language, form *generatorForm, field 
 	}
 	// Core rejects a generator that declares a field ID twice, so the ID names the field
 	// among its siblings and keeps each field's ⓘ apart from the others'.
-	ui.Key(decl.ID)
+	ui.Key("field:" + decl.ID)
 	ui.Column().FillWidth().Gap(4).Children(func() {
 		ui.Row().FillWidth().Items(ui.Center).Gap(12).Children(func() {
 			ui.Row().Width(120).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
@@ -601,7 +645,7 @@ func (a *App) requirementNotices(language i18n.Language, form *generatorForm, lo
 			missing = append(missing, requirement)
 		}
 	}
-	for _, requirement := range missing {
+	for index, requirement := range missing {
 		name := requirement.LanguageID + requirement.BuildSystemID
 		var disabled *core.ProjectGeneratorProvider
 		for index := range requirement.Providers {
@@ -610,7 +654,7 @@ func (a *App) requirementNotices(language i18n.Language, form *generatorForm, lo
 				break
 			}
 		}
-		ui.Key(name)
+		ui.Key("requirement:" + strconv.Itoa(index) + ":" + name)
 		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 			if disabled != nil {
 				ui.Text(i18n.SharedFormat(language, "desktop.newProject.requiresPlugin", map[string]string{"name": disabled.PluginName})).Grow(1)
@@ -663,6 +707,13 @@ func (a *App) projectOutput(language i18n.Language, lines []string) {
 
 func (a *App) newProjectFooter(language i18n.Language) {
 	n := &a.newProject
+	form := n.form()
+	if form != nil && form.nextPage && !n.busy && n.created == "" {
+		if ui.Button(i18n.Shared(language, "desktop.newProject.back")).Outline().Clicked() {
+			form.nextPage = false
+			ui.Canvas().RequestFrame()
+		}
+	}
 	if ui.Button(i18n.Shared(language, "desktop.newProject.cancel")).Outline().Disabled(n.cancelling).Clicked() {
 		a.cancelNewProject()
 	}
@@ -674,7 +725,10 @@ func (a *App) newProjectFooter(language i18n.Language) {
 	case n.created != "":
 		label = i18n.Shared(language, "desktop.newProject.openCreated")
 	default:
-		if form := n.form(); form != nil && !form.ready() {
+		if form != nil && form.hasOptionPage() && !form.nextPage {
+			label = i18n.Shared(language, "desktop.newProject.next")
+			disabled = !form.canAdvance()
+		} else if form != nil && !form.ready() {
 			disabled = true
 		}
 		if n.checked && n.check.key == n.parent+"\x00"+n.name && n.check.problem != "" {

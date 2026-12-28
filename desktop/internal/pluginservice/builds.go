@@ -26,6 +26,7 @@ type BuildPlugin struct {
 // BuildSystemDeclaration is the presentation part of one validated build
 // system. The fields are generic; no host decision depends on an ID.
 type BuildSystemDeclaration struct {
+	Icon             core.ContributedIcon
 	Options          []core.ContributedBuildOption
 	Markers          []string
 	PackagedProvider bool
@@ -130,7 +131,8 @@ func (r BuildRunDeclaration) ActionName(target string) string {
 
 // BuildRunDeclaration is one provider-owned application, service, or task run.
 type BuildRunDeclaration struct {
-	ID string
+	Editor *core.ProviderRunEditor
+	ID     string
 	// Name is the entry name the run declares, empty when it declares none: the contract then
 	// names each entry after its target (EntryName, ActionName).
 	Name      string
@@ -159,6 +161,24 @@ func (s *Service) BuildPlugins(ctx context.Context, entries []pluginmanager.Entr
 	return contributions, errors.Join(readErr, err)
 }
 
+// ProjectFileNames collects the file markers already validated and projected by
+// Core. Multiple systems can recognize one file. Opening its directory lets the
+// regular detection pass decide which systems actually provide a model.
+func (snapshot InstalledSnapshot) ProjectFileNames() map[string]bool {
+	var names map[string]bool
+	for _, plugin := range snapshot.catalog.Plugins {
+		for _, system := range plugin.BuildSystems {
+			for _, name := range system.Markers {
+				if names == nil {
+					names = make(map[string]bool)
+				}
+				names[name] = true
+			}
+		}
+	}
+	return names
+}
+
 // BuildPlugins lists the plugins whose build systems Core's contribution catalog holds.
 func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 	var plugins []BuildPlugin
@@ -168,7 +188,7 @@ func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 		if len(declared) == 0 {
 			continue
 		}
-		nativeConfigs, err := declaredNativeConfiguration(installed.manifest)
+		presentation, err := declaredBuildPresentation(installed.manifest)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("plugin %s: decode build configuration: %w", installed.entry.Installed.ID, err))
 		}
@@ -176,7 +196,8 @@ func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 		systems := make(map[string]BuildSystemDeclaration, len(declared))
 		for _, system := range declared {
 			decl := buildSystemDeclaration(system)
-			decl.NativeConfiguration = system.Provider && nativeConfigs[system.ID]
+			decl.NativeConfiguration = system.Provider && presentation[system.ID].native
+			decl.Icon = presentation[system.ID].icon
 			decl.ModelSharing = modelSharing[system.ID]
 			decl.ModelInputs = slices.Clone(modelInputs[system.ID])
 			systems[system.ID] = decl
@@ -228,6 +249,8 @@ func (s *Service) LocalizeBuildPresentation(ctx context.Context, plugins []Build
 			system, ok := systems[localized.ID]
 			if ok {
 				system.Options = localized.Options
+				system.Runs = buildRuns(localized.Runs)
+				system.EntrypointRuns = buildRuns(localized.EntrypointRuns)
 				systems[localized.ID] = system
 			}
 		}
@@ -270,13 +293,21 @@ func buildRuns(runs []core.ContributedBuildRun) []BuildRunDeclaration {
 	return declarations
 }
 
-func declaredNativeConfiguration(manifest json.RawMessage) (map[string]bool, error) {
+type buildPresentation struct {
+	native bool
+	icon   core.ContributedIcon
+}
+
+// This is presentation metadata from a Core-admitted declaration. Match it
+// only to systems present in the installed contributions for that package.
+func declaredBuildPresentation(manifest json.RawMessage) (map[string]buildPresentation, error) {
 	if len(manifest) == 0 {
 		return nil, nil
 	}
 	var decoded struct {
 		BuildSystems []struct {
-			ID            string `json:"id"`
+			ID            string               `json:"id"`
+			Icon          core.ContributedIcon `json:"icon"`
 			Configuration *struct {
 				Source string `json:"source"`
 			} `json:"configuration"`
@@ -285,14 +316,19 @@ func declaredNativeConfiguration(manifest json.RawMessage) (map[string]bool, err
 	if err := json.Unmarshal(manifest, &decoded); err != nil {
 		return nil, err
 	}
-	var result map[string]bool
+	var result map[string]buildPresentation
 	for _, system := range decoded.BuildSystems {
-		if system.ID != "" && system.Configuration != nil && system.Configuration.Source == "provider" {
-			if result == nil {
-				result = make(map[string]bool)
-			}
-			result[system.ID] = true
+		if system.ID == "" {
+			continue
 		}
+		native := system.Configuration != nil && system.Configuration.Source == "provider"
+		if !native && system.Icon.Path == "" && system.Icon.Host == "" {
+			continue
+		}
+		if result == nil {
+			result = make(map[string]buildPresentation)
+		}
+		result[system.ID] = buildPresentation{native: native, icon: system.Icon}
 	}
 	return result, nil
 }

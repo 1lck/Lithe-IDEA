@@ -114,7 +114,7 @@ func activeTreePath(p *project) (string, bool) {
 func (a *App) continueTreeActions(p *project) {
 	t := &p.tree
 	if t.failed != "" {
-		t.reveal, t.revealAsked = "", nil
+		t.reveal, t.revealAsked, t.revealInEditor = "", nil, false
 		t.expandingAll, t.expandSeen = false, nil
 	}
 	a.stepTreeReveal(p)
@@ -131,7 +131,7 @@ func (a *App) revealActiveFile(p *project) {
 	if !ok {
 		return
 	}
-	p.tree.reveal, p.tree.revealAsked = rel, nil
+	p.tree.reveal, p.tree.revealAsked, p.tree.revealInEditor = rel, nil, false
 	a.stepTreeReveal(p)
 }
 
@@ -197,14 +197,22 @@ func childTreePath(parent, name string) string {
 // giveUpTreeReveal ends locating a file the tree cannot show, for reason.
 func (a *App) giveUpTreeReveal(p *project, reason string) {
 	a.operationRejected("project_tree_reveal", reason)
-	p.tree.reveal, p.tree.revealAsked = "", nil
+	p.tree.reveal, p.tree.revealAsked, p.tree.revealInEditor = "", nil, false
 }
 
 // refreshProjectTree reads the folders the tree shows from disk again, for changes the watches
 // missed, keeping what is open and selected. A root that could not be listed is asked for
 // again.
 func (a *App) refreshProjectTree(p *project) {
+	if a.project == p {
+		a.refreshScratchTree()
+	}
 	t := &p.tree
+	for _, r := range t.views.roots {
+		if r.session != nil && r.expanded {
+			r.session.Refresh()
+		}
+	}
 	if t.failed != "" {
 		a.retryProjectTree(p)
 		return
@@ -297,12 +305,17 @@ func (a *App) stepTreeExpandAll(p *project) {
 // file. A selected row the collapse hides gives the selection to the row it is now hidden
 // under; the focus stays on the button that asked for the collapse.
 func (a *App) collapseProjectTree(p *project) {
+	p.tree.views.collapseScratches()
 	t := &p.tree
+	for i := range t.views.roots {
+		t.views.roots[i].expanded = false
+		t.views.dirty = true
+	}
 	if t.root == nil {
 		return
 	}
 	t.expandingAll, t.expandSeen = false, nil
-	t.reveal, t.revealAsked = "", nil
+	t.reveal, t.revealAsked, t.revealInEditor = "", nil, false
 	var collapse func(*treeNode)
 	collapse = func(n *treeNode) {
 		for _, child := range n.children {

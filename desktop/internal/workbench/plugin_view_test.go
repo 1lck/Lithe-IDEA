@@ -217,7 +217,7 @@ func openUIPlugin(h *harness) {
 
 // uiPluginOptions installs and enables the fixture plugin of installUIPlugin for a window with the
 // given theme and language.
-func uiPluginOptions(t testing.TB, kernel *workbenchPluginViewKernel, theme, language string, activation []string, ui map[string]any) Options {
+func uiPluginOptions(t testing.TB, kernel *workbenchPluginViewKernel, theme, language string, activation []string, ui map[string]any, extraPermissions ...string) Options {
 	t.Helper()
 	pluginRoot := t.TempDir()
 	manifest, err := json.Marshal(map[string]any{
@@ -228,7 +228,7 @@ func uiPluginOptions(t testing.TB, kernel *workbenchPluginViewKernel, theme, lan
 		"pluginAPIVersion": 0,
 		"requires":         map[string]int{"backend": 0, "ui": 0},
 		"vendor":           map[string]string{"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
-		"permissions":      []string{"backend.launch", "ui.contribute", "workspace.metadata"},
+		"permissions":      append([]string{"backend.launch", "ui.contribute", "workspace.metadata"}, extraPermissions...),
 		"activationEvents": activation,
 		"ui":               ui,
 		"backend": map[string]any{

@@ -56,6 +56,8 @@ const (
 // RunEvent is one change of a run the host presents. The observer receives it on
 // a background goroutine and must hand it to its own thread.
 type RunEvent struct {
+	// TestRunID associates a started process with its live Tests invocation.
+	TestRunID string
 	Type      RunEventType
 	RunID     string
 	PluginID  string
@@ -165,7 +167,8 @@ func (d *debugRunProcess) Kill() { d.stop() }
 // Runs owns the processes plugin backends start through run/start. The host owns
 // the process, its output and its end; the backend only decides what to start.
 type Runs struct {
-	service *Service
+	testRunners map[string]testRunnerOwner // guarded by mu
+	service     *Service
 	// Tools resolves {kind: "tool"} executables. A run that needs one fails with
 	// plugin.host.toolUnresolved while it is nil.
 	Tools RunToolResolver
@@ -194,6 +197,7 @@ type Runs struct {
 }
 
 type hostRun struct {
+	unbindTest func() bool
 	// pid is the root process of a started run, recorded in the ledger while it lives.
 	pid       int
 	untrack   func() error
@@ -346,6 +350,14 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 		cleanup()
 		return nil, runStartFailure(err)
 	}
+	var parent context.Context
+	if start.TestRunID != "" {
+		parent = r.testRunnerContext(start.TestRunID, caller, workspace.ContextRef)
+		if parent == nil {
+			cleanup()
+			return nil, failure(CodePreconditionFailed, "This session has no matching test invocation in the workspace.")
+		}
+	}
 	launch := start.Debug != nil && start.Debug.Target.Kind == "launch"
 	if start.Debug != nil && start.Debug.Target.Kind != "connection" && !launch {
 		cleanup()
@@ -360,15 +372,9 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 		cleanup()
 		return nil, refusal
 	}
-	for _, file := range start.TemporaryFiles {
-		data, err := file.Bytes()
-		if err == nil {
-			err = os.WriteFile(file.Path, data, 0o600)
-		}
-		if err != nil {
-			cleanup()
-			return nil, failure(pluginhost.CodeHostFailure, "a temporary file cannot be written")
-		}
+	if err := writeRunTemporaryFiles(start.TemporaryFiles); err != nil {
+		cleanup()
+		return nil, failure(pluginhost.CodeHostFailure, "a temporary file cannot be written")
 	}
 	for key, value := range start.Environment {
 		environment[key] = value
@@ -482,12 +488,19 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	r.runs[run.id] = run
 	r.wait.Add(1)
 	r.mu.Unlock()
-	event := RunEvent{Type: RunStarted, RunID: run.id, PluginID: run.pluginID, Label: start.Label, Workspace: workspace.Path, PID: run.pid, OutputEncoding: start.OutputEncoding}
+	// If cancellation raced process startup, AfterFunc stops it immediately.
+	if parent != nil {
+		run.unbindTest = context.AfterFunc(parent, func() { r.stopRun(run, false) })
+	}
+	event := RunEvent{Type: RunStarted, TestRunID: start.TestRunID, RunID: run.id, PluginID: run.pluginID, Label: start.Label, Workspace: workspace.Path, PID: run.pid, OutputEncoding: start.OutputEncoding}
 	if start.Debug != nil && start.Debug.Target.Kind == "connection" && start.Debug.Target.Port > 0 {
 		event.DebugPort = start.Debug.Target.Port
 	}
 	if start.Rerun != nil {
-		event.Rerun = &RunRerun{PluginID: run.pluginID, Function: start.Rerun.Function, Data: start.Rerun.Data, Workspace: workspace.Path}
+		event.Rerun = &RunRerun{
+			PluginID: run.pluginID, Function: start.Rerun.Function, Workspace: workspace.Path,
+			Data: start.Rerun.Data, AlternateData: start.Rerun.AlternateData, Debug: start.Debug != nil,
+		}
 	}
 	r.emit(event)
 	close(started)
@@ -563,6 +576,9 @@ func (r *Runs) cleanupTemporary(opCtx context.Context, temporary string) {
 func (r *Runs) supervise(run *hostRun) {
 	defer r.wait.Done()
 	err := run.process.Wait()
+	if run.unbindTest != nil {
+		run.unbindTest()
+	}
 	r.untrackRun(run)
 	run.cancel()
 	r.cleanupTemporary(run.opCtx, run.temporary)
@@ -820,10 +836,14 @@ func (r *Runs) Rerun(ctx context.Context, run RunRerun) error {
 
 // RunRerun names the function and data a rerun calls, as the start carried them.
 type RunRerun struct {
-	PluginID  string
-	Function  string
-	Data      json.RawMessage
-	Workspace string
+	PluginID string
+	Function string
+	Data     json.RawMessage
+	// AlternateData, when present, calls the same function for the other
+	// mode. Debug describes Data, not AlternateData.
+	AlternateData json.RawMessage
+	Debug         bool
+	Workspace     string
 }
 
 // installedPlugin finds an enabled plugin's directory entry and its manifest.
@@ -844,4 +864,18 @@ func (s *Service) installedPlugin(ctx context.Context, pluginID string) (pluginm
 		return entry, manifest, nil
 	}
 	return pluginmanager.Entry{}, nil, errors.Join(fmt.Errorf("%w: %s", ErrBackendUnavailable, pluginID), selectionErr)
+}
+
+func writeRunTemporaryFiles(files []core.RunStartFile) error {
+	for _, file := range files {
+		data, err := file.Bytes()
+		if err == nil {
+			err = os.WriteFile(file.Path, data, 0o600)
+		}
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

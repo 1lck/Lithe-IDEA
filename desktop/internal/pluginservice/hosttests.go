@@ -106,6 +106,8 @@ func (s *NativeTestSource) Run(ctx context.Context, runID, project, suite, caseN
 	if caseName != "" {
 		params["case"] = caseName
 	}
+	unbind := s.session.host.service.Runs.bindTestRunner(ctx, runID, s.caller, s.Context)
+	defer unbind()
 	raw, err := s.session.call(ctx, s.Runner, mustMarshal(params), mustMarshal(s.Context), 30*time.Minute, func(value json.RawMessage) {
 		var update struct{ Message string }
 		if json.Unmarshal(value, &update) == nil && update.Message != "" {

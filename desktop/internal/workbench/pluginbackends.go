@@ -103,6 +103,9 @@ type pluginServer struct {
 	// state is the last state Core reported (starting, ready, failed, stopped); only the window
 	// thread reads or writes it.
 	state string
+	// preparingProject is the UI's view of Core's request gates. The
+	// transport can be ready for editing while project queries still wait.
+	preparingProject bool
 	// sharedState is state again for other windows: the settings window's plugin page asks
 	// whether the plugin is running from its own thread, so it reads this copy, which the
 	// window thread writes whenever it writes state.
@@ -677,7 +680,7 @@ func (a *App) servePluginServer(server *pluginServer, ctx context.Context) {
 		defer server.endBuild()
 		observe := func(event core.BackendEvent) {
 			server.forwardBuild(event)
-			if event.Type == "stateChanged" {
+			if event.Type == "stateChanged" || event.Type == pluginServerReadinessChanged {
 				a.post(func(a *App) { a.recordServerEvent(server, event) })
 			}
 			switch event.Type {

@@ -93,6 +93,31 @@ func TestBuildModelLoadShowsTheToolsLogInARunWindowSession(t *testing.T) {
 // it shows the load's session in the Run window. Stopping the session ends the tool, ends the
 // load as stopped without recording a failure or loading again by itself, and leaves a line
 // that is no warning; the session's rerun loads the model again in the same tab.
+func TestBuildSyncBackgroundTaskFollowsTheRunningSession(t *testing.T) {
+	a := &App{text: i18n.For(i18n.English)}
+	first := &runEntry{id: "one", label: "Sync One", running: true, sync: &buildSync{latest: "Downloading", stopped: make(chan struct{})}}
+	second := &runEntry{id: "two", label: "Sync Two", running: true, sync: &buildSync{stopped: make(chan struct{})}}
+	p := &project{}
+	p.build.runs = []*runEntry{first, {id: "other", running: true}, second}
+	tasks := a.activeBackgroundTasks(p)
+	if len(tasks) != 2 || tasks[0].title != first.label || tasks[0].detail != "Downloading" || tasks[0].cancel == nil {
+		t.Fatalf("sync tasks = %+v", tasks)
+	}
+	tasks[0].cancel()
+	if !first.sync.cancelled || second.sync.cancelled || a.activeBackgroundTasks(p)[0].cancel != nil {
+		t.Fatal("cancelling the first task must stop only that sync")
+	}
+	second.running = false
+	tasks[1].cancel()
+	if second.sync.cancelled || len(a.activeBackgroundTasks(p)) != 1 {
+		t.Fatal("a stale cancel must not affect a finished session")
+	}
+	first.running = false
+	if len(a.activeBackgroundTasks(p)) != 0 {
+		t.Fatal("finished synchronizations stayed visible")
+	}
+}
+
 func TestBuildModelLoadTheUserStopsEndsStoppedAndRerunsInItsTab(t *testing.T) {
 	h, plugins, p := openBuildCommand(t)
 	writeBuildCommandMarker(t, p.root, "download-hang")

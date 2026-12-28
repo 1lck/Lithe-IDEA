@@ -28,6 +28,9 @@ type WorkspaceEntryCreation struct {
 	Kind       string  `json:"kind"`
 	Text       *string `json:"text,omitempty"`
 	LinkTarget *string `json:"linkTarget,omitempty"`
+	// An existing directory below which a template may create intermediate
+	// directories. An empty string names the workspace. Nil requires every parent.
+	CreateParentsFrom *string `json:"createParentsFrom,omitempty"`
 }
 
 // CreateWorkspaceEntry creates one file, directory or symbolic link without replacing anything

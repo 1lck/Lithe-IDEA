@@ -171,12 +171,13 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 		t.Fatalf("run request %+v, want the service run of the main target", request)
 	}
 	h.settle()
-	// The run's console comes forward in the Run window. Its tab is named as the
-	// configuration is, so the window is closed again before the row is pressed by name.
-	if !h.app.chrome.isOpen(catalogIndex[itemRun]) {
-		t.Fatal("the run did not bring the Run window forward")
+	// Services shows the selected service's console and shares its stop action
+	// with Build. Close it before looking up that same row in Build by name.
+	index, found := h.app.chrome.index[itemServices]
+	if !found || !h.app.chrome.isOpen(index) || p.panels.services.selected != serve || p.serviceRun(serve) == nil {
+		t.Fatal("the service run did not bring its console forward in Services")
 	}
-	h.app.post(func(a *App) { a.reduceChrome(core.ToggleChrome(itemRun)) })
+	h.app.post(func(a *App) { a.reduceChrome(core.ToggleChrome(itemServices)) })
 	h.settle()
 
 	// The row of the configuration that runs shows it running, and its button stops it.
@@ -204,5 +205,36 @@ func TestRunConfigurationListScopesGroupsPinsAndRuns(t *testing.T) {
 	}
 	if got := rows(); len(got) != 0 || !h.shows(i18n.Shared(lang, "native.noConfigurationsInThisScope")) {
 		t.Fatalf("the pinned scope without pins shows %q", got)
+	}
+}
+
+func TestServiceRowsReuseTheSortedGroupsUntilInputsChange(t *testing.T) {
+	p := &project{}
+	s, b := &p.runConfigs, &p.panels.services.browser
+	s.list = []core.RunConfiguration{
+		{ID: "b", Name: "Beta", Execution: "service", Provider: "process.program"},
+		{ID: "app", Name: "App", Execution: "application", Provider: "process.program"},
+		{ID: "a", Name: "Alpha", Execution: "service", Provider: "process.program"},
+	}
+	b.scope = "service"
+	b.collectRunConfigRows(p, i18n.English)
+	if len(b.rows) != 3 || b.selectedRunConfigRow("b") != 2 || b.selectedRunConfigRow("app") != -1 {
+		t.Fatalf("service rows = %+v", b.rows)
+	}
+	if allocs := testing.AllocsPerRun(20, func() {
+		b.collectRunConfigRows(p, i18n.English)
+	}); allocs != 0 {
+		t.Fatalf("unchanged tree allocated %v times per repaint", allocs)
+	}
+	b.toggleRunConfigGroup(runProcessGroupKey, runProcessGroupKey)
+	b.collectRunConfigRows(p, i18n.English)
+	if len(b.rows) != 1 || b.selectedRunConfigRow("a") != 0 {
+		t.Fatalf("collapsed rows = %+v", b.rows)
+	}
+	b.toggleRunConfigGroup("", runProcessGroupKey)
+	b.group, b.scope = "", ""
+	b.collectRunConfigRows(p, i18n.Chinese)
+	if len(b.rows) != 4 || b.selectedRunConfigRow("app") != 2 || b.groups[0].title != i18n.Shared(i18n.Chinese, "desktop.runConfig.builtInGroup") {
+		t.Fatalf("expanded rows = %+v, groups = %+v", b.rows, b.groups)
 	}
 }

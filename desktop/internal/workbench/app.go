@@ -141,6 +141,7 @@ type Kernel interface {
 	DecideTitleAction(ctx context.Context, facts core.TitleActionFacts) (string, error)
 	ProviderLaunchInputs(ctx context.Context, root, configurationID, providerRoot string) (core.RunProviderLaunchInputs, error)
 	UpdateRunConfigurationOptions(ctx context.Context, edit core.RunOptionsEdit) ([]core.RunConfigChange, error)
+	SaveProviderCopy(ctx context.Context, edit core.RunOptionsEdit, name string) (string, []core.RunConfigChange, error)
 	UpdateRunToolPreferences(ctx context.Context, root string, preferences json.RawMessage) ([]core.RunConfigChange, error)
 	// RunConfigurationTypes, RunEditorForm, SaveRunConfiguration, DeleteRunConfiguration and
 	// CreateRunLaunchPlan create, edit and start the built-in process runs (runconfig_process.go).
@@ -239,7 +240,7 @@ type Kernel interface {
 	GitStage(ctx context.Context, root string, paths []string) error
 	GitClone(ctx context.Context, root, source, destination string) error
 	CheckProjectName(context.Context, string) (core.ProjectNameProblem, error)
-	ProjectGeneratorCatalogOf(context.Context, []core.ProjectGeneratorPlugin) (core.ProjectGeneratorCatalog, error)
+	ProjectGeneratorCatalogOf(context.Context, []core.ProjectGeneratorPlugin, string) (core.ProjectGeneratorCatalog, error)
 	ProjectGeneratorFormOf(context.Context, json.RawMessage, string, core.ProjectGeneratorFormInput) (core.ProjectGeneratorForm, error)
 	ProjectGenerationPlanOf(context.Context, json.RawMessage, string, string, core.ProjectGeneratorFormInput) (core.ProjectGenerationPlan, error)
 	ExtractProjectArchive(context.Context, string, string) (int, error)
@@ -968,6 +969,9 @@ type App struct {
 	// pluginCommitActions are the ui.commitActions of the enabled plugins, which the commit area
 	// offers (plugin_commit_actions.go). Only the window thread reads or writes them.
 	pluginCommitActions []pluginservice.CommitAction
+	pluginNewItems      []pluginservice.NewItem
+	projectCatalog      *projectViewCatalog
+	projectFileNames    map[string]bool
 	// startupSweep is the start-up question about processes an earlier run left behind (startup_sweep.go).
 	startupSweep startupSweepState
 	// stopGraceRequest numbers the requests for Core's stop time, so only the latest is applied.
@@ -2035,10 +2039,7 @@ func (a *App) activate(index int) {
 	it := a.chrome.catalog[index]
 	switch {
 	case it.panel:
-		a.reduceChrome(core.ToggleChrome(it.id))
-		if it.id == itemFind && a.chrome.isOpen(index) {
-			a.searchView.focus = true
-		}
+		a.togglePanel(it.id)
 	case it.id == itemTitleSettings:
 		a.title.gearOpen = !a.title.gearOpen
 		a.title.projectOpen, a.title.runConfigOpen = false, false
@@ -2356,6 +2357,11 @@ func (a *App) disposeProject(p *project) {
 	a.resetLSPLog()
 	a.clearAllPluginDiagnostics()
 	a.problems.reset()
+	if a.settingsWindow != nil {
+		a.settingsWindow.CloseProjectStructure()
+	}
+	a.reconcileServiceTool(nil)
+	a.reconcileBuildTools(nil)
 	a.toolchainRoot.Store(nil)
 	a.gitProject.Store(nil)
 	a.publishWorkspaceBuildOptions(nil)

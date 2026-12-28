@@ -67,12 +67,29 @@ type buildTree struct {
 	targets           map[string]int
 }
 
-// buildTrees are the trees of one instance: the whole tree and the latest filtered one, each
-// with whether a layout of it is out. A filtered tree for an older query keeps showing until
-// the layout for the current one arrives, so typing does not empty the window.
+// All panes share the complete tree. Each instance can also appear in its
+// own build system's window, whose search must not displace a concurrent
+// search in Build. Both caches keep the previous result during a new layout.
 type buildTrees struct {
-	whole, filtered       *buildTree
-	wholeOut, filteredOut bool
+	whole               *buildTree
+	wholeOut            bool
+	filtered, dedicated buildTreeSearch
+}
+
+type buildTreeSearch struct {
+	shown   *buildTree
+	pending bool
+}
+
+func (t *buildTrees) search(dedicated bool) *buildTreeSearch {
+	if dedicated {
+		return &t.dedicated
+	}
+	return &t.filtered
+}
+
+func (t *buildTrees) invalidate() {
+	t.whole, t.filtered.shown, t.dedicated.shown = nil, nil, nil
 }
 
 // buildOpenState is what the user left a node of the tree as; dependencies marks a
@@ -128,16 +145,35 @@ func (p *project) setBuildGroupOpen(index int, open bool) {
 // user opened and closed inside the groups and stores the fold for each instance instead, so
 // it costs as many steps as the user made, not as many as the trees hold. Opening keeps the
 // dependencies nodes as they were, since each opened one runs the build tool.
-func (p *project) setAllBuildGroups(open bool) {
+func (p *project) setAllBuildGroups(open bool) { p.foldBuildTools(nil, open) }
+
+func (p *project) foldBuildTools(tool *buildToolWindow, open bool) {
 	if p.panels.buildFold == nil {
 		p.panels.buildFold = map[string]bool{}
 	}
+	var roots map[string]bool
+	if tool != nil {
+		roots = make(map[string]bool)
+		for index := range p.build.instances {
+			b := &p.build.instances[index]
+			if tool.matches(b) {
+				roots[b.ID] = true
+			}
+		}
+	}
 	for key, state := range p.panels.buildOpen {
-		if _, node, _ := strings.Cut(key, "\x00"); node != "" && !(open && state.dependencies) {
+		id, node, _ := strings.Cut(key, "\x00")
+		if tool != nil && !roots[id] {
+			continue
+		}
+		if node != "" && !(open && state.dependencies) {
 			delete(p.panels.buildOpen, key)
 		}
 	}
 	for index := range p.build.instances {
+		if !tool.matches(&p.build.instances[index]) {
+			continue
+		}
 		p.panels.buildFold[p.build.instances[index].ID] = open
 		p.setBuildGroupOpen(index, open)
 	}
@@ -162,7 +198,9 @@ func (a *App) chooseBuildInstance(p *project, index int) {
 // together. A model that failed or whose load the user stopped is not tried again by itself:
 // the group shows the error and the user reloads it. The view calls it on every frame; a model that loads or is loaded asks
 // for nothing.
-func (a *App) loadOpenBuildModels(p *project) {
+func (a *App) loadOpenBuildModels(p *project) { a.loadBuildWindowModels(p, nil) }
+
+func (a *App) loadBuildWindowModels(p *project, tool *buildToolWindow) {
 	b := &p.build
 	loading := 0
 	for index := range b.instances {
@@ -175,7 +213,7 @@ func (a *App) loadOpenBuildModels(p *project) {
 			return
 		}
 		instance := &b.instances[index]
-		if instance.modelLoaded || instance.modelLoading || instance.modelError != "" || !p.buildGroupOpen(index) {
+		if !tool.matches(instance) || instance.modelLoaded || instance.modelLoading || instance.modelError != "" || !p.buildGroupOpen(index) {
 			continue
 		}
 		a.loadBuildModel(p, index)
@@ -191,14 +229,15 @@ func (a *App) loadOpenBuildModels(p *project) {
 // the next when the tree it brought is already stale, so fast typing lays out only the
 // queries the window still shows. The result is nil while the first layout is out and the
 // model is not loaded; a filtered tree for an older query stands in for the current one.
-func (a *App) buildTreeOf(p *project, index int, query string) *buildTree {
+func (a *App) buildTreeOf(p *project, index int, query string, dedicated bool) *buildTree {
 	instance := &p.build.instances[index]
 	if !instance.modelLoaded {
 		return nil
 	}
 	shown, out := instance.trees.whole, &instance.trees.wholeOut
 	if query != "" {
-		shown, out = instance.trees.filtered, &instance.trees.filteredOut
+		search := instance.trees.search(dedicated)
+		shown, out = search.shown, &search.pending
 	}
 	language := a.language()
 	current := shown != nil && shown.version == instance.modelVersion &&
@@ -206,7 +245,7 @@ func (a *App) buildTreeOf(p *project, index int, query string) *buildTree {
 		shown.query == query && shown.language == language
 	if !current && !*out {
 		*out = true
-		a.layOutBuildTree(p, instance, query, language)
+		a.layOutBuildTree(p, instance, query, language, dedicated)
 	}
 	return shown
 }
@@ -214,7 +253,7 @@ func (a *App) buildTreeOf(p *project, index int, query string) *buildTree {
 // layOutBuildTree asks Core for the tree of instance's model for query off the window thread.
 // The model's slices are never changed in place, only replaced, so the goroutine reads them as
 // they were when the layout started.
-func (a *App) layOutBuildTree(p *project, instance *buildInstance, query string, language i18n.Language) {
+func (a *App) layOutBuildTree(p *project, instance *buildInstance, query string, language i18n.Language, dedicated bool) {
 	kernel := a.kernel
 	id, generation := instance.ID, p.build.generation
 	manifest, buildSystemID, version := instance.Manifest, instance.BuildSystemID, instance.modelVersion
@@ -251,14 +290,14 @@ func (a *App) layOutBuildTree(p *project, instance *buildInstance, query string,
 				}
 			}
 		}
-		return func(a *App) { a.finishBuildTree(p, id, generation, tree) }
+		return func(a *App) { a.finishBuildTree(p, id, generation, tree, dedicated) }
 	})
 }
 
 // finishBuildTree stores a laid out tree in its instance, unless the instances were detected
 // again since the layout started or the model changed under it. A stale tree is dropped and
 // the next frame lays out the current one.
-func (a *App) finishBuildTree(p *project, id string, generation uint64, tree *buildTree) {
+func (a *App) finishBuildTree(p *project, id string, generation uint64, tree *buildTree, dedicated bool) {
 	if a.project != p || p.build.generation != generation {
 		return
 	}
@@ -270,7 +309,7 @@ func (a *App) finishBuildTree(p *project, id string, generation uint64, tree *bu
 	if tree.query == "" {
 		trees.wholeOut = false
 	} else {
-		trees.filteredOut = false
+		trees.search(dedicated).pending = false
 	}
 	if !instance.modelLoaded || tree.version != instance.modelVersion || tree.optionFingerprint != instance.optionEditorState().OptionFingerprint {
 		return
@@ -278,7 +317,7 @@ func (a *App) finishBuildTree(p *project, id string, generation uint64, tree *bu
 	if tree.query == "" {
 		trees.whole = tree
 	} else {
-		trees.filtered = tree
+		trees.search(dedicated).shown = tree
 	}
 }
 
@@ -313,11 +352,6 @@ func buildMatches(query, label, detail string) bool {
 	return strings.Contains(strings.ToLower(label), query) || strings.Contains(strings.ToLower(detail), query)
 }
 
-// buildFilterQuery is the tree's filter as it is matched: trimmed and lower case.
-func (p *project) buildFilterQuery() string {
-	return strings.ToLower(strings.TrimSpace(p.panels.buildFilter))
-}
-
 // buildTreeRows lists the rows of the tree in the order it shows them, into a buffer the
 // window reuses. Without a filter every group shows as the user left it. With one, a group
 // whose name or root matches shows as without a filter; another shows what Core kept of its
@@ -327,11 +361,21 @@ func (p *project) buildFilterQuery() string {
 // a group was left out only because its first filtered tree is still being laid out, so an
 // empty tree is not yet known to match nothing.
 func (a *App) buildTreeRows(p *project) (rows []buildRow, pending bool) {
+	return a.buildWindowRows(p, nil)
+}
+
+func (a *App) buildWindowRows(p *project, tool *buildToolWindow) (rows []buildRow, pending bool) {
 	b := &p.build
-	query := p.buildFilterQuery()
+	query := tool.query(p)
 	rows = p.panels.buildRows[:0]
+	if tool != nil {
+		rows = tool.rows[:0]
+	}
 	for index := range b.instances {
 		instance := &b.instances[index]
+		if !tool.matches(instance) {
+			continue
+		}
 		group := buildRow{
 			kind: buildRowGroup, instance: index, label: buildSystemName(instance), detail: buildRootDetail(instance),
 			selected: index == b.selected, loading: instance.modelLoading, warning: instance.modelError != "" && !instance.modelStopped,
@@ -340,7 +384,7 @@ func (a *App) buildTreeRows(p *project) (rows []buildRow, pending bool) {
 			group.open = p.buildGroupOpen(index)
 			// A closed group is laid out too once its model is loaded, so its row names the
 			// project it stands for whether it is open or not. The layout only reads the model.
-			tree := a.buildTreeOf(p, index, "")
+			tree := a.buildTreeOf(p, index, "", false)
 			group.node = rootProjectOf(tree)
 			rows = append(rows, group)
 			if group.open {
@@ -348,9 +392,9 @@ func (a *App) buildTreeRows(p *project) (rows []buildRow, pending bool) {
 			}
 			continue
 		}
-		tree := a.buildTreeOf(p, index, query)
+		tree := a.buildTreeOf(p, index, query, tool != nil)
 		if tree == nil || tree.failed != "" {
-			pending = pending || tree == nil && instance.trees.filteredOut
+			pending = pending || tree == nil && instance.trees.search(tool != nil).pending
 			continue
 		}
 		group.node = rootProjectOf(tree)
@@ -364,7 +408,11 @@ func (a *App) buildTreeRows(p *project) (rows []buildRow, pending bool) {
 			rows = rows[:start-1]
 		}
 	}
-	p.panels.buildRows = rows
+	if tool != nil {
+		tool.rows = rows
+	} else {
+		p.panels.buildRows = rows
+	}
 	return rows, pending
 }
 
@@ -451,7 +499,7 @@ func (a *App) appendBuildNodes(rows []buildRow, p *project, index int, tree *bui
 	selected := index == b.selected
 	query := ""
 	if filtering {
-		query = p.buildFilterQuery()
+		query = tree.query
 	}
 	for at := range nodes {
 		node := &nodes[at]
@@ -672,6 +720,7 @@ func (a *App) reloadBuildSystems(p *project) {
 	b.generation++
 	b.loading = false
 	b.instances = nil
+	p.invalidateRunConfigGroups()
 	a.publishWorkspaceBuildOptions(nil)
 	b.loaded = false
 	b.selected = 0

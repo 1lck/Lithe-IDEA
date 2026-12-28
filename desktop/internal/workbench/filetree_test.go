@@ -1568,8 +1568,11 @@ func TestProjectTreeKeepsSelectionWhenFocusClearsBeforeNewRowsPaint(t *testing.T
 	}
 
 	// A directory listing has added a row to the model, but Viva has yet to paint it.
+	// Project views follow the files, so the inserted file may reuse a painted
+	// index. The last row of the expanded model has no ID yet.
+	unpainted := len(tree.rows) + len(tree.views.rows)
 	tree.rows = append(tree.rows, &treeNode{id: 1, name: "kept.go", path: "kept.go", depth: 1})
-	if !tree.view.RowID(1).IsZero() {
+	if !tree.view.RowID(unpainted).IsZero() {
 		t.Fatal("the new row already has a row ID")
 	}
 

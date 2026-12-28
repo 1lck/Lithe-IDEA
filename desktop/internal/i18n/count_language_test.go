@@ -15,6 +15,10 @@ func TestCountNoticesUseNumberNeutralEnglish(t *testing.T) {
 		values    map[string]string
 		want      string
 	}{
+		// New project
+		{"one remote option", "desktop.newProject.optionLoaded", map[string]string{"count": "1", "server": "example.org"}, "1 available from example.org"},
+		{"multiple remote options", "desktop.newProject.optionLoaded", map[string]string{"count": "3", "server": "example.org"}, "3 available from example.org"},
+
 		// Search
 		{"one search match", "desktop.search.count", map[string]string{"count": "1", "files": "1"}, "Matches: 1 · Files: 1"},
 		{"multiple search matches", "desktop.search.count", map[string]string{"count": "2", "files": "3"}, "Matches: 2 · Files: 3"},

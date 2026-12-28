@@ -326,6 +326,9 @@ func (s *Service) validateRuntimeTool(ctx context.Context, manifest json.RawMess
 	}
 	selected, err := toolchain.Resolve(ctx, kernel, "", ".", dependency.Tool, "", &toolchain.Fixed{Home: installation.Home}, []json.RawMessage{manifest}, toolchain.Options{
 		Global: true, GlobalRoot: s.Settings.PreferenceDirectory(), WorkspaceRoots: workspaceRoots,
+		// This fresh installation may be absent from the settings snapshot.
+		// Still require the exact fixed home and verify both file identities below.
+		ManagedHomes:     map[string][]string{dependency.Tool: {installation.Home}},
 		BackgroundFailed: s.ToolchainBackgroundFailed,
 	})
 	if err != nil {

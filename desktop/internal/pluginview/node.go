@@ -76,6 +76,7 @@ type Item struct {
 	Detail      string `json:"detail,omitempty"`
 	Expanded    bool   `json:"expanded,omitempty"`
 	HasChildren bool   `json:"hasChildren,omitempty"`
+	ContentURI  string `json:"contentURI,omitempty"`
 	Children    []Item `json:"children,omitempty"`
 }
 

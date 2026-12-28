@@ -978,7 +978,16 @@ func (a *App) endDebugSession(p *project, session *debugSession) {
 // first sends its DAP disconnect and lets Core's bounded drain flush it, so a
 // shared language server learns the session ended.
 func (a *App) stopDebugByUser(p *project) {
-	if p != nil && p.debug.activeSession() != nil {
+	if p == nil {
+		return
+	}
+	if op := p.pendingDebugOperation(); op != nil {
+		if !op.cancelled {
+			a.stopOperation(p, op)
+		}
+		return
+	}
+	if p.debug.activeSession() != nil {
 		p.debug.activeSession().drainOnStop.Store(true)
 	}
 	a.stopDebug(p)

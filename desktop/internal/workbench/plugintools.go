@@ -60,6 +60,11 @@ func pluginToolIcon(host string) *gfx.Icon {
 // with the containing control without reading files while painting.
 func (a *App) chromeItemIcon(i int) *gfx.Icon {
 	it := &a.chrome.catalog[i]
+	if b := it.build; b != nil {
+		if icon := a.pluginPackageIcon(b.owner.plugin, b.owner.icon); icon != nil {
+			return icon
+		}
+	}
 	if tool := it.tool; tool != nil {
 		if icon := a.pluginPackageIcon(tool.PluginID, tool.Icon); icon != nil {
 			return icon
@@ -89,6 +94,9 @@ func pluginItems(windows []pluginservice.ToolWindow, vcs []vcsWindow) []item {
 	items := append(make([]item, 0, len(catalog)+len(windows)+len(vcs)), catalog...)
 	for i := range windows {
 		window := &windows[i]
+		if window.Placement == "project" {
+			continue
+		}
 		title := window.Title
 		items = append(items, item{
 			id: pluginItemPrefix + window.ID, zone: placementZone(window.Placement), icon: pluginToolIcon(window.IconHost),
@@ -122,6 +130,10 @@ func samePluginItem(a, b *item) bool {
 	switch {
 	case a.tool != nil && b.tool != nil:
 		return sameToolWindow(a.tool, b.tool)
+	case a.id == itemServices && b.id == itemServices:
+		return true
+	case a.build != nil && b.build != nil:
+		return a.build.owner == b.build.owner
 	case a.vcs != nil && b.vcs != nil:
 		return sameVcsWindow(a.vcs, b.vcs)
 	}
@@ -132,7 +144,7 @@ func samePluginItem(a, b *item) bool {
 // package, so a page open for one can stay open for the other.
 func sameToolWindow(a, b *pluginservice.ToolWindow) bool {
 	return a.PluginID == b.PluginID && a.PluginName == b.PluginName && a.Package == b.Package &&
-		a.ID == b.ID && a.Title == b.Title && a.Header == b.Header && a.Placement == b.Placement && a.Order == b.Order &&
+		a.ID == b.ID && a.Title == b.Title && a.Header == b.Header && a.Placement == b.Placement && a.LanguageID == b.LanguageID && a.Order == b.Order &&
 		a.Text == b.Text && a.Web == b.Web && a.View == b.View && sameNativeView(a.NativeView, b.NativeView) && sameProcessView(a.ProcessView, b.ProcessView) &&
 		a.IconHost == b.IconHost && a.Icon == b.Icon && bytes.Equal(a.Manifest, b.Manifest)
 }
@@ -154,7 +166,17 @@ func sameProcessView(a, b *core.PluginProcessView) bool {
 // windows whose plugin is back. When the providers change, the project forgets its working
 // copies and stops their sessions, so the next provider window detects again.
 func (a *App) setPluginTools(windows []pluginservice.ToolWindow, vcs []vcsWindow) {
+	a.setProjectViews(windows)
 	items := pluginItems(windows, vcs)
+	for _, it := range a.chrome.catalog[len(catalog):] {
+		if it.id == itemServices || it.build != nil {
+			items = append(items, it)
+		}
+	}
+	a.setToolCatalog(items)
+}
+
+func (a *App) setToolCatalog(items []item) {
 	current, next := a.chrome.catalog[len(catalog):], items[len(catalog):]
 	if slices.EqualFunc(current, next, func(x, y item) bool { return samePluginItem(&x, &y) }) {
 		return
@@ -240,6 +262,12 @@ func (a *App) pluginCommandAction(command pluginservice.ToolCommand) func() {
 		}
 		p := a.project
 		return func() { a.runPluginCommand(p, command.PluginID, command.ID) }
+	}
+	if root := a.projectViewByID(command.ToolWindowID); root != nil && root.PluginID == command.PluginID {
+		if a.projectViewCatalogFor(a.project) == nil {
+			return nil
+		}
+		return func() { a.showProjectRoot(root.ID) }
 	}
 	windowID := pluginItemPrefix + command.ToolWindowID
 	index, ok := a.chrome.index[windowID]

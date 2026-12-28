@@ -439,10 +439,12 @@ func TestGearMenuListsAndRunsPluginMenuCommands(t *testing.T) {
 
 	h.openGearMenu()
 	title := h.app.text.Title
-	want := []string{
-		title.Preferences, title.Plugins, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap,
-		"Open Sample Manager", "Toggle Sample Panel",
+	wantHostOnly := []string{
+		title.Preferences, h.app.text.Commands.ProjectStructure, title.Plugins,
+		h.app.text.Settings.Build, h.app.text.Settings.Toolchains, h.app.text.Settings.Debuggers, h.app.text.Settings.Languages,
+		title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap,
 	}
+	want := append(slices.Clone(wantHostOnly), "Open Sample Manager", "Toggle Sample Panel")
 	if got := h.topMenuItems(); !slices.Equal(got, want) {
 		t.Fatalf("settings menu = %q, want %q", got, want)
 	}
@@ -480,7 +482,6 @@ func TestGearMenuListsAndRunsPluginMenuCommands(t *testing.T) {
 	h.app.pluginCommands = nil
 	h.settle()
 	h.openGearMenu()
-	wantHostOnly := []string{title.Preferences, title.Plugins, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap}
 	if got := h.topMenuItems(); !slices.Equal(got, wantHostOnly) {
 		t.Fatalf("settings menu after removing plugin = %q, want %q", got, wantHostOnly)
 	}

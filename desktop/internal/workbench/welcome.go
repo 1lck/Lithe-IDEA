@@ -24,7 +24,8 @@ type welcomeState struct {
 	// service, so it lives as long as the window.
 	search ui.Field
 	// menuOpen is whether a recent project's action menu is open, which menuPath names.
-	menuOpen bool
+	menuOpen    bool
+	openOptions bool
 	// list is the recent project list's selection and scroll.
 	list ui.ListState
 

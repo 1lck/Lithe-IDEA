@@ -170,7 +170,7 @@ func (a *App) drawRunConfigNewMenu(p *project, anchor ui.Box, at runConfigNewMen
 }
 
 // runConfigDialogTypeItems adds an item per kind to the menu of kinds, each creating a new
-// configuration of that kind: the built-in kinds, then the ones enabled plugins declare. Every
+// configuration of that kind. Workspace launchers precede generic process types. Every
 // row stays one line: the description its plugin gives, and for a kind this platform cannot
 // run (still offered) the note saying so, are the tip of an ⓘ at the row's end.
 func (a *App) runConfigDialogTypeItems(menu *ui.MenuItems, p *project) {
@@ -178,6 +178,7 @@ func (a *App) runConfigDialogTypeItems(menu *ui.MenuItems, p *project) {
 	s := &p.runConfigs
 	more := i18n.Shared(language, "native.moreInformation")
 	viewport := ui.PageBounds()
+	a.providerTemplateItems(menu, p)
 	for _, listed := range s.types {
 		kind := runConfigKindOfType(listed)
 		item := menu.Item(s.kindTitle(language, kind)).Icon(s.kindIcon(kind, &a.pluginIcons, a.colors.Dark))
@@ -500,7 +501,18 @@ func (a *App) drawRunConfigDraft(p *project, draft *runConfigDraft) {
 			ui.Paragraph(f.failure, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 		}
 	case draft.editor != nil:
-		ui.Text(draft.editor.name).Weight(gfx.WeightSemibold).Ellipsis().FillWidth()
+		if draft.copyOf != "" {
+			ui.Part("variant")
+			a.drawRunConfigNameRow(func(label string) {
+				ui.TextField(&draft.copyName, label, "").FillWidth().Disabled(d.saving || draft.copied)
+			})
+		} else if draft.editor.presentation != nil {
+			a.drawRunConfigNameRow(func(label string) {
+				ui.TextField(&draft.editor.name, label, "").ReadOnly(true).FillWidth()
+			})
+		} else {
+			ui.Text(draft.editor.name).Weight(gfx.WeightSemibold).Ellipsis().FillWidth()
+		}
 		if draft.editor.loading {
 			ui.Text(i18n.Shared(language, "native.loading")).Color(a.colors.Subtle)
 		}
@@ -540,11 +552,16 @@ func (a *App) drawRunConfigFolderPane(p *project) {
 // drawRunConfigNameRow declares a Name row laid out as the form's are: the label in the form's
 // label column and what field declares beside it.
 func (a *App) drawRunConfigNameRow(field func(label string)) {
-	label := i18n.Shared(a.language(), "desktop.runConfig.fieldName")
+	runConfigLabeledField(i18n.Shared(a.language(), "desktop.runConfig.fieldName"), field)
+}
+
+// The form label is visible even for a populated field. The control keeps
+// its own accessibility label too.
+func runConfigLabeledField(label string, field func(string)) {
 	ui.Row().FillWidth().Items(ui.Start).Gap(8).Children(func() {
 		ui.Part("title")
 		ui.Row().Width(runConfigFormLabelWidth).MinHeight(28).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
-			ui.Text(label)
+			ui.Text(label).Ellipsis().FillWidth()
 		})
 		ui.Part("value")
 		ui.Column().Grow(1).MinWidth(0).Gap(4).Children(func() {
@@ -558,10 +575,7 @@ func (a *App) drawRunConfigNameRow(field func(label string)) {
 // run or a kind a plugin declares, its execution's for a build provider run, its original's for a copy not saved yet.
 func (a *App) runConfigDraftIcon(p *project, key string) gfx.Icon {
 	if configuration := p.runConfigs.configuration(key); configuration != nil {
-		if kind, ok := runConfigKindOf(*configuration); ok {
-			return p.runConfigs.kindIcon(kind, &a.pluginIcons, a.colors.Dark)
-		}
-		return runExecutionIcon(configuration.Execution)
+		return a.configurationIcon(p, configuration)
 	}
 	if draft := p.runConfigs.dialog.drafts[key]; draft != nil {
 		switch {

@@ -92,6 +92,10 @@ func (a *App) checkpointDocument(p *project, d *document) {
 	})
 }
 func (a *App) flushCheckpoint(p *project, d *document, remove bool) {
+	a.writeCheckpoint(p, d, remove, false)
+}
+
+func (a *App) writeCheckpoint(p *project, d *document, remove, firstScratch bool) {
 	// A large document keeps no draft: each one hashes its saved text and writes all of its own.
 	if d.virtual || d.large || a.recovery == nil {
 		return
@@ -106,6 +110,9 @@ func (a *App) flushCheckpoint(p *project, d *document, remove bool) {
 		root = ""
 	}
 	job := checkpoint{caret: caret, entry: draftstore.Entry{Root: root, Path: d.path, Name: d.name, Scratch: d.scratch}, text: d.view.TextSnapshot(), base: d.view.SavedSnapshot(), remove: remove || (!d.scratch && !d.dirty())}
+	if firstScratch || (d.scratch && remove) {
+		job.after = (*App).refreshScratchTree
+	}
 	a.enqueueCheckpoint(job)
 }
 func (a *App) enqueueCheckpoint(job checkpoint) {
@@ -122,6 +129,11 @@ func (a *App) enqueueCheckpoint(job checkpoint) {
 			job.after(a)
 		}
 		return
+	}
+	// Edits can supersede the first snapshot before the worker starts.
+	// Keep its inventory update, without re-listing drafts on every edit.
+	if job.entry.Scratch && job.after == nil {
+		job.after = writer.pending[key].after
 	}
 	writer.pending[key] = job
 	if writer.running {

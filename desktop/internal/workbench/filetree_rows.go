@@ -90,6 +90,7 @@ func (a *App) refreshTreeRows(p *project, top *string) bool {
 	rows := make([]*treeNode, len(result.Rows))
 	for i, at := range result.Rows {
 		n := order[at]
+		n.packageLabel = p.packageRowLabel(n)
 		t.chainExtras += n.depth - n.head.depth
 		rows[i] = n
 	}

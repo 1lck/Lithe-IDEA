@@ -62,7 +62,7 @@ func (a *App) sessionConfig() app.Config {
 		OnPointer:     a.onPointer,
 		// Switching to another window saves the changed files (document_autosave.go).
 		OnFocusLost: a.onFocusLost,
-		// Files dropped on the welcome page open a folder; on a terminal they become paths.
+		// The welcome page accepts folders and project files. Terminals accept paths.
 		OnFileDrop: a.fileDrop,
 		OnAccess:   a.onAccess,
 		// Plugin web tool windows show their pages in views of the system's web engine.
@@ -449,6 +449,7 @@ func (a *App) overlays() {
 		a.drawRunConfigDialog(p)
 		a.drawRunConfigDelete(p)
 		a.drawRunConfigTask(p)
+		a.drawApplicationPicker(p)
 		a.drawBeforeLaunchConfirmation(p)
 		a.buildOptionsDialog(p)
 		a.drawStartupSweep()

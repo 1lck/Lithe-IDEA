@@ -1021,7 +1021,8 @@ func TestSettingsButtonOpensItsMenu(t *testing.T) {
 		t.Fatal("the settings button did not open its menu")
 	}
 	title := h.app.text.Title
-	want := []string{title.Preferences, title.Plugins, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap}
+	settingsLabels := h.app.text.Settings
+	want := []string{title.Preferences, h.app.text.Commands.ProjectStructure, title.Plugins, settingsLabels.Build, settingsLabels.Toolchains, settingsLabels.Debuggers, settingsLabels.Languages, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap}
 	if got := h.topMenuItems(); !slices.Equal(got, want) {
 		t.Fatalf("settings menu = %q, want %q", got, want)
 	}

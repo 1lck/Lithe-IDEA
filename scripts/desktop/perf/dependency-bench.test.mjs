@@ -120,6 +120,18 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
   assert.throws(() => historyRSS(history.replace('PASS', 'SKIP'), 'linux'), /RSS/);
 });
 
+test('project structure prepares pinned Core fixtures even with a cached library', () => {
+  for (const only of [null, new Set(['BenchmarkProjectStructure'])]) {
+    const plan = commands('out', 'linux', only);
+    const prep = plan.findIndex(item => item.name === 'core-fixtures');
+    assert.ok(prep >= 0 && prep < plan.findIndex(item => item.name === 'modules'));
+    assert.equal(plan[prep].cmd, 'scripts/desktop/build-desktop-core.sh');
+    assert.deepEqual(plan[prep].args, ['--checkout-only']);
+  }
+  const unrelated = commands('out', 'linux', new Set(['BenchmarkCoreCommand']));
+  assert.deepEqual(unrelated.map(item => item.name), ['modules']);
+});
+
 test('a failed suite is reported and the rest still run', () => {
   const ran = [];
   const failed = attempt(['a', 'b', 'c'], name => {
@@ -131,7 +143,7 @@ test('a failed suite is reported and the rest still run', () => {
 });
 
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 28, 9, 61, 5, 30]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 36, 9, 63, 5, 30]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);

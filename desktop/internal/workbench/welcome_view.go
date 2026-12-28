@@ -108,9 +108,7 @@ func (a *App) welcomeContent() {
 			if ui.Button(a.text.Welcome.NewProject).Outline().MinWidth(72).Clicked() {
 				ui.After(func() { a.openNewProject(surfaceButton) })
 			}
-			if ui.Button(a.text.Welcome.Open).Outline().MinWidth(72).Clicked() {
-				ui.After(func() { a.chooseProject(surfaceButton) })
-			}
+			a.welcomeOpenButton()
 			// The four ways to start are buttons side by side, none folded into a menu; the
 			// search field gives up its width first when the window is narrow.
 			if ui.Button(a.text.Welcome.Clone).Outline().MinWidth(72).Clicked() {

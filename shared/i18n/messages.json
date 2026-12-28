@@ -15469,6 +15469,71 @@
       ]
     },
     {
+      "id": "desktop.runConfig.selectTarget",
+      "description": "Application picker title and field action. Name is the localized label of the field.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.filterTargets",
+      "description": "Filter of the application target picker.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.loadingTargets",
+      "description": "An application picker is querying its project.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.noTargets",
+      "description": "The project currently has no targets for this application field.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.targetsFailed",
+      "description": "The project could not provide any application targets.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.runtimeUnavailable",
+      "description": "An exact runtime version cannot be resolved locally. Name is the requested version.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.runtimeMissing",
+      "description": "A saved application runtime is missing. Name is the saved version.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.runConfig.projectRuntime",
+      "description": "Follow the project toolchain in a run configuration.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.runConfig.variableName",
       "description": "Placeholder of the name field of an environment variable row.",
       "platforms": [

@@ -4,7 +4,7 @@
   "group": "运行配置",
   "capability": "从标题栏选择运行配置或当前文件，启动运行与调试，并在对应工具窗口查看结果。",
   "owner": "Run",
-  "verification": "用合成构建提供者列出运行配置，检查默认选择与运行；声明公共调试类型后使用另一合成插件的附加适配器，检查端口等待、停止联动和无匹配或多匹配时的拒绝；模型失败和信任受限时检查入口提示。",
+  "verification": "用合成构建提供者列出运行配置，检查默认选择与运行；声明公共调试类型后使用另一合成插件的附加适配器，检查端口等待、停止联动和无匹配或多匹配时的拒绝；模型失败和信任受限时检查入口提示。核对标题栏运行和调试按钮在可用和不可用配置下的颜色，确认调试按钮仍可通过菜单移动。对比标题栏和快捷键启动的配置，检查当前文件菜单、多会话停止和单实例重新运行。",
   "notes": "准备阶段有时限，已启动的常驻运行不因该时限结束。忙碌操作不排队；按公共配置类型连接的运行调试在单项目中限一个会话。同包适配器的提供者调试暂不携带运行配置启动选项。",
   "macos": {
     "implementationStatus": "implemented",
@@ -18,7 +18,12 @@
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/debug_start.go",
       "desktop/internal/workbench/title_run_test.go",
-      "desktop/internal/workbench/build_connection_debug_test.go"
+      "desktop/internal/workbench/build_connection_debug_test.go",
+      "desktop/internal/workbench/chrome_view.go",
+      "desktop/internal/workbench/title_stripe_test.go",
+      "desktop/internal/workbench/title_launch_view.go",
+      "desktop/internal/workbench/title_launch_test.go",
+      "desktop/internal/workbench/commands.go"
     ]
   },
   "windows": {
@@ -33,7 +38,12 @@
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/debug_start.go",
       "desktop/internal/workbench/title_run_test.go",
-      "desktop/internal/workbench/build_connection_debug_test.go"
+      "desktop/internal/workbench/build_connection_debug_test.go",
+      "desktop/internal/workbench/chrome_view.go",
+      "desktop/internal/workbench/title_stripe_test.go",
+      "desktop/internal/workbench/title_launch_view.go",
+      "desktop/internal/workbench/title_launch_test.go",
+      "desktop/internal/workbench/commands.go"
     ]
   },
   "linux": {
@@ -48,7 +58,12 @@
       "desktop/internal/workbench/plugins.go",
       "desktop/internal/workbench/debug_start.go",
       "desktop/internal/workbench/title_run_test.go",
-      "desktop/internal/workbench/build_connection_debug_test.go"
+      "desktop/internal/workbench/build_connection_debug_test.go",
+      "desktop/internal/workbench/chrome_view.go",
+      "desktop/internal/workbench/title_stripe_test.go",
+      "desktop/internal/workbench/title_launch_view.go",
+      "desktop/internal/workbench/title_launch_test.go",
+      "desktop/internal/workbench/commands.go"
     ]
   }
 }

@@ -47,6 +47,12 @@ func TestVisualProjectMenuRemove(t *testing.T) {
 					return session.Driver(), session.Close, nil
 				})
 				h.open(current)
+				h.openGearMenu()
+				if err := session.Screenshot(filepath.Join(out, "settings-menu-"+theme+"-"+language+".png")); err != nil {
+					t.Fatal(err)
+				}
+				h.sendClick(center(h.button(itemTitleSettings)))
+				h.settleUntil("settings menu dismissed", func() bool { return !h.app.title.gearOpen })
 				missing := filepath.Join(root, "MissingProject")
 				h.seedRecent([]core.RecentProject{{Path: recent, LastOpenedAt: 3}, {Path: missing, LastOpenedAt: 2}})
 				h.app.openProjectMenu()

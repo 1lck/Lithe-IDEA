@@ -37,6 +37,9 @@ func (a *App) chromeBox(row ui.Box, id gfx.ID, i int, open bool, value string, i
 	switch {
 	case iconOnly:
 		tooltip = a.chromeTooltip(i, label)
+		if it.id == itemTitleRun || it.id == itemTitleDebug {
+			tooltip = a.titleLaunchHint(it.id, tooltip)
+		}
 	case it.id == itemFPS:
 		tooltip = a.text.Status.FPSTooltip
 	}
@@ -131,7 +134,11 @@ func (a *App) chromeGlyph(i int, layout glyphLayout, rest, hover gfx.Color, open
 	box := a.chromeBox(ui.Row().Size(layout.side, layout.side).Shrink(0).Center(), ui.ID(), i, open, "", true).
 		TooltipOn(layout.tooltip)
 	box.Children(func() {
-		ui.Icon(*a.chromeItemIcon(i)).Size(layout.icon, layout.icon).Color(rest).
+		icon := *a.chromeItemIcon(i)
+		if a.chrome.catalog[i].id == itemTitleRun && a.titleReruns() {
+			icon = icons.RotateCcw
+		}
+		ui.Icon(icon).Size(layout.icon, layout.icon).Color(rest).
 			StateFrom(box).Hover(ui.Look{}.Color(hover))
 		item := a.chrome.catalog[i]
 		if item.tool != nil && a.project != nil && a.project.toolBadges[item.tool] != nil {
@@ -167,6 +174,9 @@ func (a *App) titleBar() {
 			for _, i := range a.chrome.items[zoneTitle] {
 				if a.chromeTitleButton(i) {
 					clicked = i
+				}
+				if a.chrome.catalog[i].id == itemTitleDebug || (a.chrome.catalog[i].id == itemTitleRun && a.chrome.zoneOf(catalogIndex[itemTitleDebug]) != zoneTitle) {
+					a.titleStopButton()
 				}
 			}
 		})
@@ -236,7 +246,13 @@ func (a *App) chromeTitleButton(i int) bool {
 		wasOpen := a.title.runConfigOpen
 		box := a.chromeBox(ui.Row().Height(m.titleButton).Shrink(0).Items(ui.Center).Gap(m.gap).PadX(m.edge), ui.ID(), i, wasOpen, "", false)
 		box.Children(func() {
-			ui.Icon(*a.chrome.catalog[i].icon).Size(chromeIconSize, chromeIconSize).Color(a.colors.Subtle)
+			icon := *a.chrome.catalog[i].icon
+			if a.project != nil && a.project.runConfigs.temporary != nil {
+				icon = icons.Play
+			} else if config := a.project.titleConfiguration(); config != nil {
+				icon = a.configurationIcon(a.project, config)
+			}
+			ui.Icon(icon).Size(chromeIconSize, chromeIconSize).Color(a.colors.Subtle)
 			ui.Text(a.titleRunLabel()).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().MaxWidth(chromeProjectMax)
 			ui.Icon(icons.ChevronDown).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Subtle)
 		})
@@ -248,15 +264,18 @@ func (a *App) chromeTitleButton(i int) bool {
 			ui.After(a.openRunConfigMenu)
 		}
 		return false
-	case itemTitleRun:
-		// Run is the one button that keeps its color at rest: green says what it does. It
+	case itemTitleRun, itemTitleDebug:
+		// Both launch actions share a color beside the configuration selector. Each
 		// greys while the chosen configuration cannot run here, such as a batch script off
 		// Windows; a press still says why.
 		color := a.colors.Success
 		if configuration := a.project.titleConfiguration(); configuration != nil && configuration.Unavailable() {
 			color = a.colors.Subtle
 		}
-		_, clicked := a.chromeGlyph(i, m.titleGlyph(), color, color, false)
+		box, clicked := a.chromeGlyph(i, m.titleGlyph(), color, color, false)
+		if a.chrome.catalog[i].id == itemTitleDebug {
+			a.titleButtonMenu(i, box)
+		}
 		return clicked
 	case itemTitleSettings:
 		box, clicked := a.chromeGlyph(i, m.titleGlyph(), a.colors.Text, a.colors.Text, a.title.gearOpen)
@@ -437,7 +456,11 @@ func (a *App) hiddenToolWindowsButton(i int, z zone, layout glyphLayout) ui.Box 
 		button = button.Background(a.colors.Active).Hover(ui.Look{}.Background(a.colors.Active))
 	}
 	button.Children(func() {
-		ui.Icon(*a.chromeItemIcon(i)).Size(layout.icon, layout.icon).Color(rest).
+		icon := *a.chromeItemIcon(i)
+		if a.chrome.catalog[i].id == itemTitleRun && a.titleReruns() {
+			icon = icons.RotateCcw
+		}
+		ui.Icon(icon).Size(layout.icon, layout.icon).Color(rest).
 			StateFrom(button).Hover(ui.Look{}.Color(hover))
 	})
 	clicked := button.Clicked()
@@ -664,7 +687,7 @@ func (a *App) chromeBranch() {
 func (a *App) projectMenu(anchor ui.Box) {
 	var buf [chromeMenuRecents]int
 	recents := a.menuRecents(&buf)
-	var created, chosen, cloned, remote, currentHit, closing bool
+	var created, chosen, projectFile, cloned, remote, currentHit, closing, linked, builds, structure bool
 	var switchTo *App
 	picked, removed := -1, -1
 	spec := ui.PopoverSpec{Align: ui.Start, Offset: chromeMenuOffset, Width: chromeMenuWidth, ConsumeOutsidePress: true}
@@ -675,6 +698,21 @@ func (a *App) projectMenu(anchor ui.Box) {
 			created = a.menuAction(icons.Plus, a.text.Title.NewProjectItem)
 			ui.Part("open")
 			chosen = a.menuAction(icons.FolderOpen, a.text.Title.OpenItem)
+			if len(a.projectFileNames) > 0 {
+				projectFile = a.menuAction(icons.FileCode, i18n.Shared(a.language(), "desktop.projectFile.choose"))
+			}
+			if a.hasProjectStructure() {
+				ui.Part("project-structure")
+				structure = a.menuAction(icons.Folder, a.text.Commands.ProjectStructure)
+			}
+			if p := a.project; p != nil && !p.standalone && p.remote == nil && len(p.build.systems) > 0 {
+				if !p.build.loading && !p.build.optionSaving && p.build.operation == nil {
+					ui.Part("link-build")
+					linked = a.menuAction(icons.Plus, i18n.Shared(a.language(), "desktop.launch.import"))
+				}
+				ui.Part("build-tools")
+				builds = a.menuAction(icons.Wrench, i18n.Shared(a.language(), "desktop.launch.buildTools"))
+			}
 			ui.Part("clone")
 			cloned = a.menuAction(icons.Download, a.text.Title.CloneItem)
 			ui.Part("remote")
@@ -776,6 +814,25 @@ func (a *App) projectMenu(anchor ui.Box) {
 	case chosen:
 		a.title.projectOpen = false
 		ui.After(func() { a.chooseProject(surfaceMenu) })
+	case projectFile:
+		a.title.projectOpen = false
+		ui.After(func() { a.chooseProjectFile(surfaceMenu) })
+	case structure:
+		a.title.projectOpen = false
+		ui.After(func() { a.openProjectStructure(surfaceMenu) })
+	case linked, builds:
+		a.title.projectOpen = false
+		p := a.project
+		ui.After(func() {
+			if p == nil || a.project != p {
+				return
+			}
+			a.openToolWindow(itemBuild)
+			if linked && !p.build.loading && !p.build.optionSaving && p.build.operation == nil {
+				a.performed("build.linkedRoots.addDialog", surfaceMenu)
+				a.chooseBuildProjectToLink(p)
+			}
+		})
 	case cloned:
 		a.title.projectOpen = false
 		ui.After(func() { a.openClone(surfaceMenu) })
@@ -906,11 +963,29 @@ func (a *App) gearMenu(anchor ui.Box, beside bool) {
 		if beside {
 			menu.Beside()
 		}
-		if menu.Item(a.text.Title.Preferences).Keys(ui.Primary, ",").Clicked() {
+		if a.withCommandKeys(menu.Item(a.text.Title.Preferences), "settings.open").Clicked() {
 			ui.After(func() { a.openSettings(surfaceMenu) })
+		}
+		if a.hasProjectStructure() && a.withCommandKeys(menu.Item(a.text.Commands.ProjectStructure), "project.structure").Clicked() {
+			ui.After(func() { a.openProjectStructure(surfaceMenu) })
 		}
 		if menu.Item(a.text.Title.Plugins).Clicked() {
 			ui.After(func() { a.openPluginSettings(surfaceMenu) })
+		}
+		if a.project != nil {
+			menu.Separator()
+			settings := &a.text.Settings
+			for _, entry := range [...]struct {
+				label string
+				page  settingsPage
+			}{
+				{settings.Build, settingsBuild}, {settings.Toolchains, settingsToolchainsPage}, {settings.Debuggers, settingsDebuggers}, {settings.Languages, settingsLanguages},
+			} {
+				if menu.Item(entry.label).Clicked() {
+					ui.After(func() { a.openSettingsPage(surfaceMenu, entry.page) })
+				}
+			}
+			menu.Separator()
 		}
 		if menu.Item(a.text.Title.LogsAndDiagnostics).Keys(ui.Primary|ui.Shift, "l").Clicked() {
 			ui.After(a.openLogs)

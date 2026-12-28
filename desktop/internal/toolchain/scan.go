@@ -498,7 +498,7 @@ func prependPath(home, template string) (string, bool) {
 // select. Probes are bounded in count, concurrency and time, and every process
 // is owned by this call. Workspace executables are never probed unless
 // projectCodeAllowed is true.
-func (w *workspace) probeAll(ctx context.Context, definition core.ToolchainToolDefinition, executables []string, projectCodeAllowed bool) []core.ToolchainProbe {
+func (w *workspace) probeAll(ctx context.Context, definition core.ToolchainToolDefinition, executables []string, projectCodeAllowed bool, managedHomes ...string) []core.ToolchainProbe {
 	// Core returns native absolute paths with portable separators. Pins and
 	// filesystem discovery can name the same Windows file with backslashes or
 	// different case. Probe each native identity once; Core rejects duplicates.
@@ -533,7 +533,7 @@ func (w *workspace) probeAll(ctx context.Context, definition core.ToolchainToolD
 	for i := 0; i < workers; i++ {
 		go func() {
 			for index := range jobs {
-				output, code, err := w.probe(ctx, executables[index], definition.Version.Arguments)
+				output, code, err := w.probeVersion(ctx, executables[index], definition.Version.Arguments, managedHomes)
 				if err != nil {
 					code = -1
 					output = ""

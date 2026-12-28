@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Run on two clean, already checked-out PR endpoints. No checkout, ref
+// Run on two clean, already checked-out PR endpoints. No desktop checkout, ref
 // mutation, secret, write token or persistent runner is needed.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
@@ -100,7 +100,11 @@ export function commands(out, platform = process.platform, only = null) {
       '-run', `^${historyTest}$`, './internal/workbench'] }));
   const tests = { name: 'checks', cmd, args: ['test', '-json', '-count=1', '-timeout=5m', '-run', `^(${Object.values(checks).flat().join('|')})$`,
     ...Object.keys(checks).map(name => `./internal/${name}`)], stdout: 'checks.jsonl' };
-  return [...(only ? [] : [tests]), ...plan, ...history];
+  // A cached Core library lacks the source editor fixtures used by the project structure window.
+  const fixtures = names('modules').includes('BenchmarkProjectStructure')
+    ? [{ name: 'core-fixtures', cmd: coreScript, args: ['--checkout-only'], stdout: 'core-fixtures.log' }]
+    : [];
+  return [...(only ? [] : [tests]), ...fixtures, ...plan, ...history];
 }
 
 export function execute({ root, env }, dir, { name, cmd, args, stdout, work }) {

@@ -230,7 +230,7 @@ func TestBuildTreePresentsAndTogglesModelOptionChoices(t *testing.T) {
 		t.Helper()
 		h.settleUntil("tree layout before toggling "+choice, func() bool {
 			trees := &p.build.instances[0].trees
-			return !trees.wholeOut && !trees.filteredOut
+			return !trees.wholeOut && !trees.filtered.pending
 		})
 		h.settle()
 		label := i18n.SharedFormat(language, "desktop.build.toggleOptionChoice", map[string]string{

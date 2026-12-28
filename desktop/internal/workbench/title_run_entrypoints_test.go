@@ -1028,3 +1028,38 @@ func TestCurrentFileActionWorkspaceBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestCurrentFileActionDoesNotFollowTabSwitchDuringRefresh(t *testing.T) {
+	h := entrypointHarness(t)
+	root := entrypointWorkspace(t)
+	h.open(root)
+	p := h.app.project
+	h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
+	awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
+		return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
+	})
+	openSource(t, h, p, filepath.Join(root, "src", "Util.java"))
+	other := p.selectedDocument(p.docs.group).id
+	openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+	main := p.selectedDocument(p.docs.group).id
+	for _, action := range []titleAction{titleActionRun, titleActionDebug} {
+		result := make(chan bool, 1)
+		h.app.post(func(a *App) {
+			a.selectDocument(p, main)
+			// Make the fixture provider a candidate for both Run and Debug.
+			p.build.instances[0].System.EntrypointRuns[0].DebugConfigurationType = "fixture"
+			s := &p.runConfigs
+			s.currentFile = false
+			s.loading = true
+			s.generation++
+			a.performCurrentFileAction(p, action)
+			queued := s.pendingCurrentFile == action
+			a.selectDocument(p, other)
+			a.finishRunConfigurations(p, s.generation, core.RunConfigResolution{}, nil)
+			result <- queued && p.selectedDocument(p.docs.group).id == other && s.pendingCurrentFile == titleActionNone && !s.findingEntrypoint && !p.build.active()
+		})
+		if !awaitValueWithin(t, h, 10*time.Second, result, "settle the file action after switching tabs") {
+			t.Fatalf("action %v did not cancel after switching files", action)
+		}
+	}
+}

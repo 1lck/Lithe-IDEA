@@ -35,8 +35,10 @@ type treeNode struct {
 	// head is, for a row, the first folder of the compact chain the row ends, or the row
 	// itself; nil for a node that is no row. level is how deep the row is indented, which a
 	// chain above it makes less than depth (filetree_compact.go).
-	head  *treeNode
-	level int
+	// packageLabel only changes what a row shows. All operations keep using path.
+	packageLabel string
+	head         *treeNode
+	level        int
 	// row is relative to its block so a splice need not renumber every row below it.
 	width float32 // zero until the row's current label and indent have been measured
 	block *treeRowBlock
@@ -46,7 +48,8 @@ type treeNode struct {
 // fileTree is the state of the Project tool window's tree of the project folder. The zero
 // value is a tree that has not been asked for yet.
 type fileTree struct {
-	root *treeNode
+	views projectViews
+	root  *treeNode
 	// byPath indexes only already loaded nodes; it never enumerates disk.
 	byPath map[string]*treeNode
 	// selected is the node whose row is highlighted, which the arrow keys move.
@@ -125,6 +128,14 @@ type fileTree struct {
 	reveal      string
 	revealAsked *treeNode
 	show        *treeNode
+	// When a newly created file opens, reveal its row but keep typing in the editor.
+	revealInEditor bool
+	// newMenu anchors a keyboard-opened New menu to a Project row.
+	newMenu struct {
+		open   bool
+		at     gfx.Point
+		folder *treeNode
+	}
 	// expandingAll says Expand All is still opening folders as their listings arrive.
 	// expandSeen is the ids of the folders it opened, each of them once and no more than
 	// treeExpandAllLimit of them. refreshing says the refresh button is reading the

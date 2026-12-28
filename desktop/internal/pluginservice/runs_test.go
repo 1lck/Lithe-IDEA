@@ -236,6 +236,24 @@ func exitedEvent(events []RunEvent) *RunEvent {
 	return nil
 }
 
+func TestRunStartPreservesSeparateRunAndDebugParameters(t *testing.T) {
+	h := newRunHarness(t)
+	params := h.params(t, "print", map[string]any{
+		"rerun": map[string]any{
+			"function":      "script.launch",
+			"data":          map[string]any{"mode": "normal"},
+			"alternateData": map[string]any{"mode": "debug"},
+		},
+	})
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", params)
+	startedRunID(t, result, refusal)
+	events := h.await(t, "the run to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+	r := events[0].Rerun
+	if r == nil || r.Debug || string(r.Data) != `{"mode":"normal"}` || string(r.AlternateData) != `{"mode":"debug"}` {
+		t.Fatalf("launch choices = %+v", r)
+	}
+}
+
 func TestRunStartReportsOutputAndTheExitCode(t *testing.T) {
 	h := newRunHarness(t)
 	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "print", map[string]any{"outputEncoding": "cp936"}))

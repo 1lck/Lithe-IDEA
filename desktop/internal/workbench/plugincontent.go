@@ -27,6 +27,7 @@ type contentOpenKey struct{}
 type contentOpenRequest struct {
 	project                   *project
 	source                    *document
+	origin                    *pluginservice.ToolWindow
 	sourceGroup, sourceMember string
 	revision, line, column    int
 	rightSplit                bool
@@ -49,7 +50,14 @@ func newContentOpenRequest(p *project, rightSplit bool, anchor string) *contentO
 }
 
 func (r *contentOpenRequest) current(a *App) bool {
-	if r.project != a.project || r.project.ctx.Err() != nil || r.project.docs.group != r.sourceGroup {
+	if r.project != a.project || r.project.ctx.Err() != nil {
+		return false
+	}
+	if r.origin != nil {
+		current := a.pluginToolWindow(r.origin.PluginID, r.origin.ID)
+		return current != nil && sameToolWindow(r.origin, current)
+	}
+	if r.project.docs.group != r.sourceGroup {
 		return false
 	}
 	if r.source == nil {
@@ -85,11 +93,17 @@ func (a *App) servedByContentProvider(uri string) bool {
 // opened document into the right split relative to anchor when rightSplit is set. A failure
 // opens nothing and tells the user once.
 func (a *App) openContentTargetWith(p *project, uri string, line, column int, rightSplit bool, anchor string) {
+	a.openReadOnlyContent(p, nil, uri, line, column, rightSplit, anchor)
+}
+
+// Project activations have no source caret and can open the first tab.
+// Reuse the same cancellation, editor and host error path as Go to Definition.
+func (a *App) openReadOnlyContent(p *project, origin *pluginservice.ToolWindow, uri string, line, column int, rightSplit bool, anchor string) {
 	a.cancelContentOpen()
 	if a.plugins == nil {
 		return
 	}
-	if d := p.docs.byPath(uri); d != nil {
+	if d := p.docs.byPath(uri); origin == nil && d != nil {
 		if rightSplit {
 			a.openExistingDocumentInRightSplit(p, d, anchor)
 		} else {
@@ -99,7 +113,8 @@ func (a *App) openContentTargetWith(p *project, uri string, line, column int, ri
 		return
 	}
 	request := newContentOpenRequest(p, rightSplit, anchor)
-	if request.source == nil {
+	request.origin = origin
+	if origin == nil && request.source == nil {
 		return
 	}
 	readContext, cancel := context.WithCancel(context.Background())
@@ -110,7 +125,12 @@ func (a *App) openContentTargetWith(p *project, uri string, line, column int, ri
 		stop := context.AfterFunc(ctx, cancel)
 		defer stop()
 		defer cancel()
-		err := a.plugins.OpenContentURI(readContext, p.root, uri, line, column)
+		var err error
+		if origin != nil {
+			err = a.plugins.OpenProjectContent(readContext, p.root, origin.PluginID, uri)
+		} else {
+			err = a.plugins.OpenContentURI(readContext, p.root, uri, line, column)
+		}
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 			err = ctx.Err()
 		}

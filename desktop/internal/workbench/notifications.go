@@ -155,7 +155,7 @@ func (a *App) notifyOperationAction(title, detail, label string, act func(*App))
 	a.recordNotification(title, detail, ui.ToastError, label, act, "", nil, false)
 }
 
-func (a *App) recordNotification(title, detail string, kind ui.ToastKind, label string, act func(*App), secondaryLabel string, secondaryAct func(*App), merge bool) {
+func (a *App) recordNotification(title, detail string, kind ui.ToastKind, label string, act func(*App), secondaryLabel string, secondaryAct func(*App), merge bool) ui.ToastID {
 	if detail != "" {
 		a.notice = detail
 	} else {
@@ -183,6 +183,7 @@ func (a *App) recordNotification(title, detail string, kind ui.ToastKind, label 
 		entry.op = a.op.id
 	}
 	a.showNotification(entry)
+	return entry.toast
 }
 
 // showNotification puts entry at the top of the history and pops it up.

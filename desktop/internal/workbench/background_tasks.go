@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"sort"
 	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -79,6 +80,40 @@ func (a *App) activeBackgroundTasks(p *project) []backgroundTask {
 			title: i18n.Shared(lang, "desktop.git.shelving"),
 		})
 	}
+	for _, entry := range p.build.runs {
+		if !entry.running || entry.sync == nil {
+			continue
+		}
+		task := backgroundTask{
+			id: "build:" + entry.id, title: entry.label, detail: entry.sync.latest,
+		}
+		if !entry.sync.cancelled {
+			task.cancel = func() { a.stopRun(p, entry) }
+		}
+		tasks = append(tasks, task)
+	}
+
+	// Read the live registry so a stopped or replaced server leaves no task
+	// behind. No server list or sorting is needed in the steady state.
+	start := len(tasks)
+	a.pluginServerMu.Lock()
+	for id, server := range a.pluginServers {
+		if server == nil || server.project != p || !server.preparingProject {
+			continue
+		}
+		name := id
+		if server.session != nil && server.session.PluginName != "" {
+			name = server.session.PluginName
+		}
+		tasks = append(tasks, backgroundTask{
+			id: "lsp:" + id, title: i18n.Shared(lang, "desktop.status.preparingProject"), detail: name,
+		})
+	}
+	a.pluginServerMu.Unlock()
+	if pending := tasks[start:]; len(pending) > 1 {
+		sort.Slice(pending, func(i, j int) bool { return pending[i].id < pending[j].id })
+	}
+
 	for _, progress := range p.workflow.progress {
 		var pct *float32
 		if progress.Percentage != nil {

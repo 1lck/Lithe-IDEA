@@ -93,6 +93,9 @@ func (a *App) commands() []command {
 		add("document.open", t.GroupEditor, i18n.Shared(a.language(), "desktop.singleFile.openFile"), "", true, a.chooseStandaloneFile)
 	}
 	addFrom("project.open", t.GroupProject, t.OpenProject, true, a.chooseProject)
+	if len(a.projectFileNames) > 0 {
+		addFrom("project.openFile", t.GroupProject, i18n.Shared(a.language(), "desktop.projectFile.choose"), true, a.chooseProjectFile)
+	}
 	addFrom("project.new", t.GroupProject, t.NewProject, true, a.openNewProject)
 	addFrom("project.clone", t.GroupProject, t.Clone, true, a.openClone)
 	if p == nil {
@@ -102,6 +105,9 @@ func (a *App) commands() []command {
 	add("editor.scratchFiles", t.GroupEditor, a.text.Commands.ScratchFiles, "", true, a.openScratchList)
 	add("editor.recentFiles", t.GroupEditor, a.text.Commands.RecentFiles, "", true, func() { a.openRecentFiles(false) })
 	add("editor.recentEdits", t.GroupEditor, a.text.Commands.RecentEdits, "", true, func() { a.openRecentFiles(true) })
+	if a.hasProjectStructure() {
+		addFrom("project.structure", t.GroupProject, t.ProjectStructure, true, a.openProjectStructure)
+	}
 	add("project.close", t.GroupProject, t.CloseProject, "", true, a.closeProject)
 	add("documents.saveAll", t.GroupProject, t.SaveAll, "", true, func() { a.saveProjectDocuments(p, func(bool) {}) })
 	if d := p.selectedDocument(p.docs.group); d != nil && d.scratch {
@@ -186,10 +192,7 @@ func (a *App) commands() []command {
 				a.toggleStandaloneTerminal()
 				return
 			}
-			a.reduceChrome(core.ToggleChrome(id))
-			if id == itemFind && a.chrome.isOpen(index) {
-				a.searchView.focus = true
-			}
+			a.togglePanel(id)
 		})
 	}
 
@@ -243,8 +246,8 @@ func (a *App) commands() []command {
 		a.chooseGitPatch(p, p.logRepositoryRoot(), surface)
 	})
 
-	add("run.selected", t.GroupRun, t.Run, "", true, func() { a.runSelectedBuildTask(p) })
-	add("debug.start", t.GroupRun, t.Debug, "", true, func() { a.startDebug(p) })
+	add("run.selected", t.GroupRun, t.Run, "", true, func() { a.launchSelection(p, titleActionRun) })
+	add("debug.start", t.GroupRun, t.Debug, "", true, func() { a.launchSelection(p, titleActionDebug) })
 	add("debug.toggleBreakpoint", t.GroupRun, t.ToggleBreakpoint, "", true, func() { a.toggleBreakpoint(p) })
 	list = append(list, a.keymapCommands(p)...)
 

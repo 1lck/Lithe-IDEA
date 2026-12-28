@@ -1,0 +1,554 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.newProject.builtIn",
+      "description": "Build system choice for a language's standalone project generator.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.newProject.removeOption",
+      "description": "Remove a selected generator option.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.newProject.back",
+      "description": "Return to the generator fields.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.newProject.next",
+      "description": "Show the generator options.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.newProject.selected",
+      "description": "Checked generator options.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.launch.stop",
+      "description": "Title bar action to end a running session.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.launch.stopping",
+      "description": "Title bar action while ending a session.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.launch.stopMenu",
+      "description": "Choose a session to stop.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.launch.rerun",
+      "description": "Repeat the active title configuration.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.launch.import",
+      "description": "Attach a build definition to this workspace.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.launch.buildTools",
+      "description": "Open the build tool window for this project.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.launch.configuration",
+      "description": "Edit a provider's launch fields.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.structure.title",
+      "description": "Standalone project structure dialog and command.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.structure.projectSettings",
+      "description": "Project-level structure section.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.structure.project",
+      "description": "Current project and runtime choices.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.structure.platformSettings",
+      "description": "Machine-level structure section.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.structure.sdks",
+      "description": "Machine SDK registrations.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.structure.sdk",
+      "description": "Runtime SDK used for this project.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.structure.name",
+      "description": "Name of the open project folder.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.structure.location",
+      "description": "Folder containing the project.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.structure.noSDKs",
+      "description": "How to add an SDK when no user-facing runtimes are available.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.newItem.title",
+      "description": "Name dialog for a template provided by an enabled plugin.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "type": "string"
+      }
+    },
+    {
+      "id": "desktop.newItem.unavailable",
+      "description": "The selected template or workspace is no longer available.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.newItem.failed",
+      "description": "A template provider could not return a valid proposal.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.launch.temporary",
+      "description": "Heading for recently launched targets from a plugin.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.launch.retryFailed",
+      "description": "The plugin could not start a previous target.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.projectFile.choose",
+      "description": "Choose the descriptor of an existing project.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.projectFile.menu",
+      "description": "More ways to open a project on the welcome page.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.projectFile.title",
+      "description": "Choose how to open a build descriptor.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.projectFile.detail",
+      "description": "The selected file is a known project descriptor.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string",
+        "folder": "string"
+      }
+    },
+    {
+      "id": "desktop.projectFile.project",
+      "description": "Import the folder containing this descriptor.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.projectFile.onlyFile",
+      "description": "Open only the descriptor in the standalone editor.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.projectFile.notRecognized",
+      "description": "The chosen file is not a descriptor from an enabled plugin.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.status.preparingProject",
+      "description": "Status of a connected language service waiting for its workspace model.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.services.notRunning",
+      "description": "Services window when the selected configuration has no output yet.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.newProject.optionLoading",
+      "description": "Shown while loading versions and choices from a generator's selected server.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "server": "string"
+      }
+    },
+    {
+      "id": "desktop.newProject.optionLoaded",
+      "description": "Service and number of options for the currently selected version.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string",
+        "server": "string"
+      }
+    },
+    {
+      "id": "desktop.newProject.optionFallback",
+      "description": "A generator's service is unavailable. The user may continue editing.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "server": "string"
+      }
+    },
+    {
+      "id": "desktop.newProject.optionStale",
+      "description": "Refresh failed but the last good server result can still be used.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "server": "string"
+      }
+    },
+    {
+      "id": "desktop.newProject.optionRefresh",
+      "description": "Reload the list of options for an archive generator.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.newProject.optionRemoved",
+      "description": "Explanation after changing a version or the source server of a project generator.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "names": "string"
+      }
+    },
+    {
+      "id": "desktop.launch.duplicateVariable",
+      "description": "Shown if an environment key has a dedicated input and also appears in the environment editor.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "variable": "string",
+        "field": "string"
+      }
+    },
+    {
+      "id": "desktop.launch.preparingDebug",
+      "description": "Shown while a program is compiled before debugging.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.launch.attachDebug",
+      "description": "Shown while the debugger attaches to a program.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.launch.runtimeArgumentsHint",
+      "description": "Placeholder for the command-line style runtime arguments field.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.launch.defaultEntrypoint",
+      "description": "Placeholder for a provider entry point when no override is specified.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.project.scratchesAndConsoles",
+      "description": "Project tree root for scratch documents and consoles.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.project.scratches",
+      "description": "Project tree folder for local scratch documents.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.project.consoles",
+      "description": "Project tree folder linking to the terminal and current run sessions.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.project.newScratch",
+      "description": "Create a scratch document from the project tree.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.project.manageScratches",
+      "description": "Show the list of scratch documents with discard actions.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {}
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.newProject.builtIn": "Lithe",
+      "desktop.newProject.removeOption": "Remove {name}",
+      "desktop.newProject.back": "Back",
+      "desktop.newProject.next": "Next",
+      "desktop.newProject.selected": "Selected",
+      "desktop.launch.stop": "Stop '{name}'",
+      "desktop.launch.stopping": "Stopping '{name}'…",
+      "desktop.launch.stopMenu": "Stop…",
+      "desktop.launch.rerun": "Rerun '{name}'",
+      "desktop.launch.import": "Link Build Project…",
+      "desktop.launch.buildTools": "Build Tools",
+      "desktop.launch.configuration": "Configuration",
+      "desktop.structure.title": "Project Structure",
+      "desktop.structure.projectSettings": "Project Settings",
+      "desktop.structure.project": "Project",
+      "desktop.structure.platformSettings": "Platform Settings",
+      "desktop.structure.sdks": "SDKs",
+      "desktop.structure.sdk": "Project SDK",
+      "desktop.structure.name": "Name",
+      "desktop.structure.location": "Location",
+      "desktop.structure.noSDKs": "No SDK providers are enabled. Install or enable a language plugin in Settings → Plugins.",
+      "desktop.newItem.title": "New {type}",
+      "desktop.newItem.unavailable": "This template is no longer available. Reopen the New menu.",
+      "desktop.newItem.failed": "Could not prepare the template. Check the plugin and try again.",
+      "desktop.launch.temporary": "Temporary Configurations",
+      "desktop.launch.retryFailed": "Couldn’t restart this target. Open its source file and run it again.",
+      "desktop.projectFile.choose": "Open Project File…",
+      "desktop.projectFile.menu": "More Open Options",
+      "desktop.projectFile.title": "Open File or Project",
+      "desktop.projectFile.detail": "“{file}” is a project file. Open the project in “{folder}” or open just the file?",
+      "desktop.projectFile.project": "Open as Project",
+      "desktop.projectFile.onlyFile": "Open as File",
+      "desktop.projectFile.notRecognized": "No enabled plugin recognizes “{file}” as a project file. Open the project folder instead.",
+      "desktop.status.preparingProject": "Preparing project…",
+      "desktop.services.notRunning": "Service is not running",
+      "desktop.newProject.optionLoading": "Loading options from {server}…",
+      "desktop.newProject.optionLoaded": "{count} available from {server}",
+      "desktop.newProject.optionFallback": "Couldn't load options from {server}. Using the built-in list.",
+      "desktop.newProject.optionStale": "Couldn't refresh {server}. Keeping the last list.",
+      "desktop.newProject.optionRefresh": "Refresh options",
+      "desktop.newProject.optionRemoved": "Unavailable options removed ({names})",
+      "desktop.launch.duplicateVariable": "Set {variable} in {field} and remove the duplicate line from Environment variables.",
+      "desktop.launch.preparingDebug": "Preparing to debug {name}…",
+      "desktop.launch.attachDebug": "Waiting for the debugger to attach to {name}…",
+      "desktop.launch.runtimeArgumentsHint": "Separate options with spaces. Quote values containing spaces.",
+      "desktop.launch.defaultEntrypoint": "Use the build tool’s default",
+      "desktop.project.scratchesAndConsoles": "Scratches and Consoles",
+      "desktop.project.scratches": "Scratches",
+      "desktop.project.consoles": "Consoles",
+      "desktop.project.newScratch": "New Scratch File",
+      "desktop.project.manageScratches": "Manage Scratches…"
+    },
+    "zh-CN": {
+      "desktop.newProject.builtIn": "Lithe",
+      "desktop.newProject.removeOption": "移除 {name}",
+      "desktop.newProject.back": "上一步",
+      "desktop.newProject.next": "下一步",
+      "desktop.newProject.selected": "已选择",
+      "desktop.launch.stop": "停止“{name}”",
+      "desktop.launch.stopping": "正在停止“{name}”…",
+      "desktop.launch.stopMenu": "停止…",
+      "desktop.launch.rerun": "重新运行“{name}”",
+      "desktop.launch.import": "关联构建项目…",
+      "desktop.launch.buildTools": "构建工具",
+      "desktop.launch.configuration": "配置",
+      "desktop.structure.title": "项目结构",
+      "desktop.structure.projectSettings": "项目设置",
+      "desktop.structure.project": "项目",
+      "desktop.structure.platformSettings": "平台设置",
+      "desktop.structure.sdks": "SDK",
+      "desktop.structure.sdk": "项目 SDK",
+      "desktop.structure.name": "名称",
+      "desktop.structure.location": "位置",
+      "desktop.structure.noSDKs": "没有已启用的 SDK 提供者。请在「设置 → 插件」中安装或启用语言插件。",
+      "desktop.newItem.title": "新建{type}",
+      "desktop.newItem.unavailable": "此模板已不可用，请重新打开“新建”菜单。",
+      "desktop.newItem.failed": "无法准备模板，请检查插件后重试。",
+      "desktop.launch.temporary": "临时配置",
+      "desktop.launch.retryFailed": "无法重新启动此目标。请打开对应的源文件并重新运行。",
+      "desktop.projectFile.choose": "打开项目文件…",
+      "desktop.projectFile.menu": "更多打开方式",
+      "desktop.projectFile.title": "打开文件或项目",
+      "desktop.projectFile.detail": "“{file}”是项目文件。要打开“{folder}”中的项目，还是仅打开此文件？",
+      "desktop.projectFile.project": "作为项目打开",
+      "desktop.projectFile.onlyFile": "作为文件打开",
+      "desktop.projectFile.notRecognized": "已启用的插件未将“{file}”识别为项目文件。请直接打开项目文件夹。",
+      "desktop.status.preparingProject": "正在准备项目…",
+      "desktop.services.notRunning": "服务尚未运行",
+      "desktop.newProject.optionLoading": "正在从 {server} 加载选项…",
+      "desktop.newProject.optionLoaded": "{server} 提供了 {count} 个可选项",
+      "desktop.newProject.optionFallback": "无法从 {server} 加载，已使用内置列表。",
+      "desktop.newProject.optionStale": "刷新 {server} 失败，已保留上次的列表。",
+      "desktop.newProject.optionRefresh": "刷新选项",
+      "desktop.newProject.optionRemoved": "已移除当前不可用的选项（{names}）",
+      "desktop.launch.duplicateVariable": "请在「{field}」中设置 {variable}，并删除环境变量中的重复行。",
+      "desktop.launch.preparingDebug": "正在准备调试 {name}…",
+      "desktop.launch.attachDebug": "正在等待调试器连接到 {name}…",
+      "desktop.launch.runtimeArgumentsHint": "选项用空格分隔，包含空格的值用引号括起。",
+      "desktop.launch.defaultEntrypoint": "默认由构建工具确定",
+      "desktop.project.scratchesAndConsoles": "临时文件和控制台",
+      "desktop.project.scratches": "临时文件",
+      "desktop.project.consoles": "控制台",
+      "desktop.project.newScratch": "新建临时文件",
+      "desktop.project.manageScratches": "管理临时文件…"
+    }
+  }
+}

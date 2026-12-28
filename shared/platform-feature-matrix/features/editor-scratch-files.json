@@ -4,8 +4,8 @@
   "group": "文档编辑",
   "capability": "创建无需先选路径的临时文档，并可恢复、另存或丢弃草稿",
   "owner": "Editor / Core",
-  "verification": "在项目内创建临时文档并输入中文和表情，关闭后从草稿列表恢复；另存为真实文件后检查草稿移除，丢弃后重开列表不应出现。",
-  "notes": "临时文档通过应用草稿存储持久化，不会在创建时要求指定工作区文件路径。恢复存储不可用（例如初始化失败）时打开草稿安全跳过，不发生空指针崩溃。",
+  "verification": "在项目内创建临时文档并输入中文和表情，关闭后从草稿列表恢复；另存为真实文件后检查草稿移除，丢弃后重开列表不应出现。在受信任的本地项目树展开临时文件和控制台，单击选中后检查文件批量操作目标为空，双击或回车打开。关闭运行会话后检查入口消失，折叠全部应隐藏子项。",
+  "notes": "临时文档通过应用草稿存储持久化，不会在创建时要求指定工作区文件路径。恢复存储不可用（例如初始化失败）时打开草稿安全跳过，不发生空指针崩溃。展开时读取草稿头，控制台按会话标识切换已有输出。远程工作区、单文件和安全模式隐藏该节点。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,7 +13,12 @@
       "desktop/internal/workbench/scratch_files.go",
       "desktop/internal/draftstore/store.go",
       "desktop/internal/workbench/editor_essentials_test.go",
-      "desktop/internal/workbench/editor_essentials_visual_test.go"
+      "desktop/internal/workbench/editor_essentials_visual_test.go",
+      "desktop/internal/workbench/filetree_scratches.go",
+      "desktop/internal/workbench/filetree_scratches_test.go",
+      "desktop/internal/workbench/filetree_project_views.go",
+      "desktop/internal/workbench/editor_recovery.go",
+      "desktop/internal/workbench/project_panels_bench_test.go"
     ]
   },
   "windows": {
@@ -23,7 +28,12 @@
       "desktop/internal/workbench/scratch_files.go",
       "desktop/internal/draftstore/store.go",
       "desktop/internal/workbench/editor_essentials_test.go",
-      "desktop/internal/workbench/editor_essentials_visual_test.go"
+      "desktop/internal/workbench/editor_essentials_visual_test.go",
+      "desktop/internal/workbench/filetree_scratches.go",
+      "desktop/internal/workbench/filetree_scratches_test.go",
+      "desktop/internal/workbench/filetree_project_views.go",
+      "desktop/internal/workbench/editor_recovery.go",
+      "desktop/internal/workbench/project_panels_bench_test.go"
     ]
   },
   "linux": {
@@ -33,7 +43,12 @@
       "desktop/internal/workbench/scratch_files.go",
       "desktop/internal/draftstore/store.go",
       "desktop/internal/workbench/editor_essentials_test.go",
-      "desktop/internal/workbench/editor_essentials_visual_test.go"
+      "desktop/internal/workbench/editor_essentials_visual_test.go",
+      "desktop/internal/workbench/filetree_scratches.go",
+      "desktop/internal/workbench/filetree_scratches_test.go",
+      "desktop/internal/workbench/filetree_project_views.go",
+      "desktop/internal/workbench/editor_recovery.go",
+      "desktop/internal/workbench/project_panels_bench_test.go"
     ]
   }
 }

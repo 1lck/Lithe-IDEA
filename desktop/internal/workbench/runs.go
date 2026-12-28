@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
@@ -45,7 +46,9 @@ const (
 // or a run a plugin started (pluginID). It keeps the execution's console, when it started and ended, and
 // how. A plugin's process belongs to the plugin service, which also owns stopping it.
 type runEntry struct {
-	id string
+	// When set, the Tests window owns focus and also receives this console.
+	testRunID string
+	id        string
 	// pluginID is the plugin that started the run, "" for an execution of the host.
 	pluginID string
 	// groupID aggregates non-detached sessions from the same plugin or build system into one
@@ -77,11 +80,10 @@ type runEntry struct {
 	summary string
 	// remote says the execution runs on a remote workspace's host, which its tab shows.
 	remote bool
-	// console is the console's selection and scroll state; scrollToEnd requests jumping to
-	// the newest line on the next paint when horizontal scrolling owns the outer scroll area.
-	console     textview.View
-	scrollToEnd bool
-	find        outputFind
+	runConsoleState
+	// configuration is retained after the operation ends. Services can
+	// still show the log of a stopped deployment without matching a label.
+	configuration string
 	// snapshots counts the output snapshots taken of this run, so each tab has its own URI.
 	snapshots int
 	// samples are the process tree's CPU and memory, oldest first, bounded; stopSampling ends the sampler.
@@ -242,16 +244,19 @@ func (a *App) applyRunEvent(event pluginservice.RunEvent) {
 		}
 		p.links.loaded, p.links.sources = false, nil
 		entry := &runEntry{
-			id: event.RunID, pluginID: event.PluginID, label: event.Label, rerun: event.Rerun, running: true,
+			id: event.RunID, testRunID: event.TestRunID, pluginID: event.PluginID, label: event.Label, rerun: event.Rerun, running: true,
 			processRunning: true, started: a.now(), output: newOutputBuffer(runOutputMaxLines, runOutputBytes),
 		}
 		entry.setRunGroup(event.PluginID, a.runGroupLabel(p, event.PluginID))
+		p.runConfigs.rememberLaunch(event.Label, event.Rerun)
 		a.addRunSession(p, entry)
 		if event.PID > 0 {
 			a.startRunSampling(entry, event.PID)
 			a.startRunPortSampling(p, entry, event.PID, event.DebugPort)
 		}
-		a.openToolWindow(itemRun)
+		if entry.testRunID == "" {
+			a.openToolWindow(itemRun)
+		}
 	case pluginservice.RunExited:
 		entry := p.runEntry(event.RunID)
 		if entry == nil || !entry.running {
@@ -287,6 +292,9 @@ func (a *App) applyRunOutput(id string, chunk outputChunk) {
 	if p := a.project; p != nil {
 		if entry := p.runEntry(id); entry != nil && entry.running {
 			entry.output.apply(chunk)
+			if entry.testRunID != "" && p.tests.runID == entry.testRunID && p.tests.running {
+				p.tests.output.apply(chunk)
+			}
 		}
 	}
 }
@@ -296,10 +304,11 @@ func (a *App) applyRunOutput(id string, chunk outputChunk) {
 // tab of what it repeats; past maxRunEntries the oldest finished sessions go, those of model
 // loads first, so the loads of many modules never push out what the user ran.
 func (a *App) addRunSession(p *project, entry *runEntry) {
+	p.tree.views.consoleTabsChanged()
 	b := &p.build
 	replaced := false
 	for index, candidate := range b.runs {
-		if !candidate.running && candidate.label == entry.label {
+		if !candidate.running && candidate.label == entry.label && candidate.configuration == entry.configuration {
 			entry.detached = candidate.detached
 			if entry.groupID == "" && candidate.groupID != "" {
 				entry.groupID, entry.groupLabel = candidate.groupID, candidate.groupLabel
@@ -337,6 +346,7 @@ func (p *project) closeRunSession(id string) {
 	if index < 0 || b.runs[index].running {
 		return
 	}
+	p.tree.views.consoleTabsChanged()
 	closed := b.runs[index]
 	closed.find.dispose()
 	delete(p.panels.runExpanded, id)
@@ -591,6 +601,7 @@ func (p *project) closeRunTab(tab runTab) {
 		kept = append(kept, entry)
 	}
 	p.build.runs = kept
+	p.tree.views.consoleTabsChanged()
 	if removing[p.build.view] {
 		p.build.view = ""
 		if len(p.build.runs) > 0 {
@@ -687,6 +698,7 @@ func (p *project) reorderRunTab(tabKey string, beforeTabIndex int) {
 		rebuilt = append(rebuilt, tab.entries...)
 	}
 	p.build.runs = rebuilt
+	p.tree.views.consoleTabsChanged()
 }
 
 func (p *project) runEntry(id string) *runEntry {
@@ -770,7 +782,20 @@ func (a *App) rerunRun(p *project, entry *runEntry) {
 	if a.plugins == nil || entry.rerun == nil {
 		return
 	}
-	runs, rerun := a.plugins.Runs, *entry.rerun
+	a.repeatPluginLaunch(p, *entry.rerun)
+}
+
+// repeatPluginLaunch shares the save and fresh-context checks between the
+// original console and a temporary target chosen from the title bar.
+func (a *App) repeatPluginLaunch(p *project, rerun pluginservice.RunRerun) {
+	if a.project != p || a.plugins == nil || a.plugins.Runs == nil || p.remote != nil {
+		return
+	}
+	if p.safeMode() {
+		a.askToTrustProject(p, func() { a.repeatPluginLaunch(p, rerun) })
+		return
+	}
+	runs := a.plugins.Runs
 	// The rerun starts a process on the files on disk, so save first.
 	a.saveProjectDocuments(p, func(ok bool) {
 		if !ok {
@@ -780,6 +805,7 @@ func (a *App) rerunRun(p *project, entry *runEntry) {
 			if err := runs.Rerun(ctx, rerun); err != nil {
 				return func(a *App) {
 					a.operationFailed("run_rerun", err)
+					a.notifyError(i18n.Shared(a.language(), "desktop.launch.retryFailed"))
 				}
 			}
 			return nil
@@ -793,6 +819,7 @@ func (a *App) stopRunsForProject(p *project) {
 	if p == nil {
 		return
 	}
+	p.panels.services.showLog("")
 	for _, entry := range p.build.runs {
 		entry.find.dispose()
 		stopRunSampling(entry)
@@ -806,4 +833,14 @@ func (a *App) stopRunsForProject(p *project) {
 		runs.StopWorkspace(root)
 		return nil
 	})
+}
+
+// runConsoleState keeps selection, scroll and find local to one view. A
+// docked Services pane may show the same output as a separate Run pane.
+type runConsoleState struct {
+	// console is the console's selection and scroll state; scrollToEnd requests jumping to
+	// the newest line on the next paint when horizontal scrolling owns the outer scroll area.
+	console     textview.View
+	scrollToEnd bool
+	find        outputFind
 }

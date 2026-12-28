@@ -188,10 +188,10 @@ func TestBuildKindIsOneRowThatOpensItsPage(t *testing.T) {
 	w.sess.open[pageBuild] = true
 	d.until("the kind's row", func() bool { return len(buildRows(w)) > 0 })
 	rows := buildRows(w)
-	if len(rows) != 1 || rows[0].kind != "buildSystem" || rows[0].group || rows[0].expanded || rows[0].count != count || rows[0].level != 1 {
+	if len(rows) != 1 || rows[0].kind != "buildSystem" || !rows[0].group || rows[0].expanded || rows[0].count != count || rows[0].level != 1 {
 		t.Fatalf("rows below Build = %+v, want one build systems row of %d pages right below it", rows, count)
 	}
-	d.clickHit(d.sidebarHit(kindTitle(i18n.English, "buildSystem")))
+	d.clickHit(d.contentHit(kindTitle(i18n.English, "buildSystem")))
 	d.until("the kind's page", func() bool { return w.shownKind() == "buildSystem" && d.text(w.dynamic.pages[1].Title) })
 	if w.dynamicPage != w.dynamic.pages[0].Key {
 		t.Fatalf("the kind's row opened %q, want the first page %q", w.dynamicPage, w.dynamic.pages[0].Key)
@@ -262,7 +262,7 @@ func TestBuildKindFilterKeepsThePagesItMatchesAndTheKindRemembersOne(t *testing.
 	}
 	w.selectSettingsPage(pageGeneral, "")
 	d.until("another page", func() bool { return w.shownKind() == "" && d.has(kindTitle(i18n.English, "buildSystem")) })
-	d.clickHit(d.sidebarHit(kindTitle(i18n.English, "buildSystem")))
+	d.clickHit(d.contentHit(kindTitle(i18n.English, "buildSystem")))
 	d.until("the kind's page again", func() bool { return w.shownKind() == "buildSystem" })
 	if w.dynamicPage != key {
 		t.Fatalf("the kind opened %q again, want the page it showed last, %q", w.dynamicPage, key)
@@ -309,5 +309,23 @@ func TestSearchListsOnlyTheKindPagesItMatches(t *testing.T) {
 	d.until("the page", func() bool { return w.dynamicPage == target.Key })
 	if w.shownKind() != "buildSystem" || w.query != "" {
 		t.Fatalf("choosing the search's row showed kind %q with search %q, want the build systems page with the search ended", w.shownKind(), w.query)
+	}
+}
+
+func TestBuildTreeSelectsPageWithoutDuplicateList(t *testing.T) {
+	w, d := buildPagesWindow(t, 3)
+	w.sess.open[pageBuild] = true
+	d.until("build group", func() bool { return len(buildRows(w)) == 1 })
+	w.toggleRow(buildRows(w)[0])
+	d.until("build children", func() bool { return len(buildRows(w)) == 4 })
+	target := w.dynamic.pages[1]
+	d.clickHit(d.sidebarHit(target.Title))
+	d.until("selected tool", func() bool { return w.dynamicPage == target.Key && d.wrapped("Parallel jobs") })
+	if !w.rowSelected(buildRows(w)[2]) || d.has(i18n.Shared(i18n.English, "desktop.buildSettings.kindFilter")) {
+		t.Fatal("expected a selected tool with a single navigation list")
+	}
+	crumbs := w.appendCrumbs(nil)
+	if len(crumbs) != 3 || crumbs[2].title != target.Title {
+		t.Fatalf("breadcrumb = %+v", crumbs)
 	}
 }

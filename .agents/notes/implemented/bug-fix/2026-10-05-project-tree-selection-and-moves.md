@@ -21,6 +21,12 @@
 
 正确示例：同时选择 `src`、`src/A.java`、`README.md`，拖到 `archive`，实际只移动 `src` 与 `README.md`，后代随目录移动。不要将 `src/A.java` 再移动一次，也不要为了目录高亮去遍历或加载未展开的后代。
 
+### 项目树中的插件内容、草稿与控制台
+
+同一棵树里可以有文件、插件提供的库、临时文档和运行会话。它们共用滚动区域和行号分配器。只有文件行有工作区路径。选择其余行时清空文件选择，按插件和节点标识、草稿存储键或会话标识找回选中项。两个会话同名时，打开其中一个必须回到对应的输出，不能靠显示名查找，也不能启动新进程。
+
+展开插件根才订阅视图，收起后结束订阅。展开临时文件目录时只在后台读取草稿头，首次写入、丢弃或另存完成后再更新列表。读取失败可重试，收起后重新展开会建立新列表，先前的读取不能向它回写。单击叶子只选中，双击或回车才打开。文件批处理、拖动和删除始终只接收文件目标。
+
 ### 懒加载与视口
 
 只为视口及少量相邻行创建控件。目录变化时重新测量可见树中最长名称，保证最长行尚未滚入视口时也能横向滚动。这一策略仍需遍历已加载且展开的行，不等于完整的增量虚拟树。
@@ -63,6 +69,8 @@ Core 用 `workspace.planPaste` 选择名字，以排他复制或改名确认目�
 
 ## 考虑过的备选方案
 
+- 给每个库或草稿构造一个文件路径可以复用文件菜单，但路径可能和真实文件冲突。把两类选择分开还可以阻止删除操作落到上一次选中的文件。
+
 - 仅修复高亮：无法补齐批量移动，不能满足完整操作链。
 - 点击目录仍展开：把选择和大目录布局绑在同一次动作上，不采用。
 - 完整替换为原生树控件：会扩大菜单、图标、定位和滚动的改动范围，本次保留现有行呈现。
@@ -74,6 +82,8 @@ Core 用 `workspace.planPaste` 选择名字，以排他复制或改名确认目�
 当前 Viva 已具备独立选择、多选、右键菜单和本地系统文件剪贴板入口。批量拖移的设计要求与实现验收仍按对应功能矩阵记录；无头用例不能替代真实 macOS / Windows 的系统剪贴板和拖动验收。
 
 ## 验证
+
+- 运行 `scripts/desktop/desktop-go.sh test -tags dev ./internal/workbench -run '^TestProject(ViewAppears|ScratchTree|Consoles|TreePluginPackages)' -count=1`，检查订阅时机、文件目标隔离、草稿恢复、会话选择和折叠。
 
 - `scripts/desktop/desktop-go.sh test ./internal/core ./internal/workbench -run 'Test(ProjectTree|ProjectCloseWaitsForClipboard|ProjectCloseWaitsForCreateAndDuplicate|ClipboardCopy|PlanWorkspacePaste|PlanWorkspaceDuplicate)' -count=1`：覆盖共享复制与建副本规划 fixture、新建与建副本经 Core 不覆盖执行及迟到应答隔离、系统剪贴板菜单与快捷键、重名不覆盖、外部替换后旧剪切失效、编辑器/弹窗作用域和慢写期间输入及关闭。
 - `scripts/desktop/desktop-go.sh test -tags vivahead,lithevisual ./internal/workbench -run '^TestVisualProjectTreeClipboardAndDelete$' -count=1`：设置 `LITHE_VISUAL_OUTPUT_DIR` 后生成明暗主题、中英文的外部文件粘贴菜单和 Delete 确认截图；Windows 资源管理器双向互通仍需本机 Windows 验收。
@@ -87,6 +97,12 @@ Core 用 `workspace.planPaste` 选择名字，以排他复制或改名确认目�
 - `./scripts/agent-notes/verify-agent-notes.sh`
 
 ## 适用范围
+
+- `desktop/internal/workbench/filetree_project_views.go`
+- `desktop/internal/workbench/filetree_scratches.go`
+- `desktop/internal/workbench/filetree_packages.go`
+- `desktop/internal/workbench/filetree_project_views_test.go`
+- `desktop/internal/workbench/filetree_scratches_test.go`
 
 - `desktop/internal/workbench/filetree.go`
 - `desktop/internal/workbench/filetree_menu.go`

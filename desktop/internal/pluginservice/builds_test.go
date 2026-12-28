@@ -296,7 +296,7 @@ func TestBuildPluginsReadsModelSharingAndSortedModelInputs(t *testing.T) {
 }
 
 func TestDeclaredNativeConfigurationReportsDecodeError(t *testing.T) {
-	if configs, err := declaredNativeConfiguration(nil); configs != nil || err != nil {
+	if configs, err := declaredBuildPresentation(nil); configs != nil || err != nil {
 		t.Fatalf("empty manifest = (%v, %v), want (nil, nil)", configs, err)
 	}
 	for _, tc := range []struct {
@@ -341,5 +341,30 @@ func TestDeclaredNativeConfigurationReportsDecodeError(t *testing.T) {
 				t.Fatalf("plugins = %+v, want fixture preserved with NativeConfiguration false", plugins)
 			}
 		})
+	}
+}
+
+func TestBuildPresentationKeepsTheDeclaredToolIcon(t *testing.T) {
+	data := json.RawMessage(`{"buildSystems":[{"id":"builder","icon":{"path":"icons/tool.svg","darkPath":"icons/tool-dark.svg","mode":"original"}},{"id":"other","configuration":{"source":"provider"}}]}`)
+	configs, err := declaredBuildPresentation(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configs["builder"].icon != (core.ContributedIcon{Path: "icons/tool.svg", DarkPath: "icons/tool-dark.svg", Mode: "original"}) || configs["builder"].native || !configs["other"].native {
+		t.Fatalf("build presentations: %+v", configs)
+	}
+}
+
+func TestProjectFileNamesUseDeduplicatedCoreDeclarations(t *testing.T) {
+	if got := (InstalledSnapshot{}).ProjectFileNames(); got != nil {
+		t.Fatalf("unavailable catalog gave %v", got)
+	}
+	plugin := func(markers ...string) core.PluginContributions {
+		return core.PluginContributions{BuildSystems: []core.ContributedBuildSystem{{Markers: markers}}}
+	}
+	s := InstalledSnapshot{catalog: core.InstalledContributions{Plugins: []core.PluginContributions{plugin("project.demo", "build.demo"), plugin("build.demo", "module.demo")}}}
+	names := s.ProjectFileNames()
+	if len(names) != 3 || !names["project.demo"] || !names["build.demo"] || !names["module.demo"] {
+		t.Fatalf("names = %v", names)
 	}
 }

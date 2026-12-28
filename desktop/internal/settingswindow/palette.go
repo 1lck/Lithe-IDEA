@@ -2,7 +2,6 @@ package settingswindow
 
 import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/gfx"
 )
@@ -122,28 +121,6 @@ func windowTheme(dark bool, p palette) gfx.Theme {
 	theme.Accent, theme.AccentForeground = p.selection, p.text
 	theme.Tooltip = uistyle.Tooltip(dark)
 	return theme
-}
-
-// tile is the rounded square in front of a page of the sidebar's top level: a glyph in
-// white on a color that names the kind of settings.
-type tile struct {
-	color gfx.Color
-	icon  gfx.Icon
-}
-
-// tiles are the tiles of the groups and pages on the top level, by page. A page inside a
-// group has none and its entry is the zero tile. The colors are the same in both looks
-// (a white glyph needs a mid-tone ground to read on in either), and are mid-tones in
-// the family of the colors the log window gives its channel chips.
-var tiles = [pageCount]tile{
-	pageAppearance:     {color: gfx.RGB24(0xa371f7), icon: icons.LayoutGrid},
-	pagePlugins:        {color: gfx.RGB24(0xe16f24), icon: icons.Cpu},
-	pageVersionControl: {color: gfx.RGB24(0xcf222e), icon: icons.GitBranch},
-	pageBuild:          {color: gfx.RGB24(0x2da44e), icon: icons.Play},
-	pageLanguages:      {color: gfx.RGB24(0x2f81f7), icon: icons.FileCode},
-	pageTools:          {color: gfx.RGB24(0x6e7681), icon: icons.Settings},
-	pageAI:             {color: gfx.RGB24(0x8957e5), icon: icons.Sparkles},
-	pageAbout:          {color: gfx.RGB24(0x1b7c83), icon: icons.Info},
 }
 
 // Buttons, footers and tool pages historically used a second set of

@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
@@ -243,6 +244,9 @@ func (a *App) onAccess(request app.AccessRequest) gfx.EventResult {
 
 // openPluginToolWindow opens a tool window by its chrome identifier, or leaves it open.
 func (a *App) openPluginToolWindow(id string) bool {
+	if view, ok := strings.CutPrefix(id, pluginItemPrefix); ok && a.showProjectRoot(view) {
+		return true
+	}
 	index, ok := a.chrome.index[id]
 	if !ok || !a.chrome.present(index) {
 		return false

@@ -49,13 +49,14 @@ const (
 // field; err is a name the dialog rejected and shows under the field. Delete has its own dialog
 // (treeRemovalDialog in filetree_batch.go).
 type treePrompt struct {
-	kind treePromptKind
-	open bool
-	busy bool
-	seq  uint64
-	node *treeNode
-	name string
-	err  string
+	kind     treePromptKind
+	open     bool
+	busy     bool
+	seq      uint64
+	node     *treeNode
+	name     string
+	err      string
+	template *newItemForm
 }
 
 // projectTreeMenu makes the name of row the label of that row and declares the row's context
@@ -79,6 +80,13 @@ func (a *App) projectTreeMenu(p *project, row gfx.ID, n *treeNode, target ui.Box
 	if n.dir && !root {
 		target.DropTarget(&a.dnd.tree, a.treeDragAccept, a.treeDragDrop)
 	}
+	// The virtual tree itself is a container. Only its rows carry a focus ID.
+	if m := &p.tree.newMenu; m.open && n == p.tree.selected {
+		ui.ContextMenuAt(target, &m.open, m.at, func(menu *ui.MenuItems) {
+			a.treeNewEntries(p, menu, m.folder)
+		})
+		return
+	}
 	ui.ContextMenu(target, func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 300)
 		if nodes := p.tree.batchTargets(); len(nodes) > 1 && p.tree.marked[n.path] {
@@ -87,12 +95,12 @@ func (a *App) projectTreeMenu(p *project, row gfx.ID, n *treeNode, target ui.Box
 		}
 		full := filepath.Join(p.root, filepath.FromSlash(n.path))
 		// New and Paste on a file act on the folder that holds it, as the IDE's do.
-		folder := n
-		if !n.dir {
-			folder = p.tree.find(treeFolderOf(n))
-		}
+		folder := p.tree.newItemFolder(n)
 		if folder != nil {
 			a.treeNewMenu(p, menu, folder)
+			if root && a.hasProjectStructure() && a.withCommandKeys(menu.Item(a.text.Commands.ProjectStructure), "project.structure").Clicked() {
+				ui.After(func() { a.openProjectStructure(surfaceContextMenu) })
+			}
 			menu.Separator()
 		}
 		if !root {
@@ -229,28 +237,40 @@ func treeFolderOf(n *treeNode) string {
 	return ""
 }
 
-// treeNewMenu declares the New submenu of folder: a file, a folder, and a scratch file, which
-// is not in the project.
+// treeNewMenu presents enabled templates and the standard creation actions.
 func (a *App) treeNewMenu(p *project, menu *ui.MenuItems, folder *treeNode) {
-	language := a.language()
-	menu.Sub(i18n.Shared(language, "native.new"), func(sub *ui.MenuItems) {
-		if sub.Item(i18n.Shared(language, "desktop.files.newFile")).Clicked() {
-			ui.After(func() { a.openTreePrompt(p, treePromptNewFile, folder) })
-		}
-		if sub.Item(i18n.Shared(language, "desktop.files.newDirectory")).Icon(a.actionIcon(actionicons.NewFolder)).Clicked() {
-			ui.After(func() { a.openTreePrompt(p, treePromptNewDirectory, folder) })
-		}
-		if p.standalone {
-			return
-		}
-		sub.Separator()
-		if a.withCommandKeys(sub.Item(a.text.Commands.NewScratch), "editor.newScratch").Clicked() {
-			ui.After(func() {
-				a.performed("command.editor.newScratch", surfaceContextMenu)
-				a.newScratch(p)
-			})
-		}
+	item := menu.Sub(i18n.Shared(a.language(), "native.new"), func(sub *ui.MenuItems) {
+		a.treeNewEntries(p, sub, folder)
 	}).Icon(a.actionIcon(actionicons.Add))
+	if len(a.newItemsOf(p)) > 0 {
+		mods, key := a.treeNewChord()
+		item.Keys(mods, key)
+	}
+}
+
+func (a *App) treeNewEntries(p *project, sub *ui.MenuItems, folder *treeNode) {
+	language := a.language()
+	a.newItemMenu(p, sub, folder)
+	if sub.Item(i18n.Shared(language, "desktop.files.newFile")).Clicked() {
+		ui.After(func() { a.openTreePrompt(p, treePromptNewFile, folder) })
+	}
+	if sub.Item(i18n.Shared(language, "desktop.files.newDirectory")).Icon(a.actionIcon(actionicons.NewFolder)).Clicked() {
+		ui.After(func() { a.openTreePrompt(p, treePromptNewDirectory, folder) })
+	}
+	if p.standalone {
+		return
+	}
+	sub.Separator()
+	scratch := sub.Item(a.text.Commands.NewScratch)
+	if mods, _ := a.treeNewChord(); mods != gfx.ModifierMeta || len(a.newItemsOf(p)) == 0 {
+		scratch = a.withCommandKeys(scratch, "editor.newScratch")
+	}
+	if scratch.Clicked() {
+		ui.After(func() {
+			a.performed("command.editor.newScratch", surfaceContextMenu)
+			a.newScratch(p)
+		})
+	}
 }
 
 // treeFolderGitMenu declares the Git submenu of the folder at full: the changes of the repository
@@ -386,25 +406,38 @@ func (a *App) treePromptDialog(p *project) {
 		pr.open = false
 		return
 	}
+	if pr.template != nil {
+		title = i18n.SharedFormat(language, "desktop.newItem.title", map[string]string{"type": pr.template.action.Title})
+	}
 	open := pr.open
-	closed := ui.Modal(&open, title, ui.ModalSpec{NoClose: pr.busy}, func() {
-		submitted := ui.TextField(&pr.name, i18n.Shared(language, "desktop.files.name"), i18n.Shared(language, "desktop.files.name")).FillWidth().Disabled(pr.busy).Submitted()
+	writing := pr.busy && (pr.template == nil || pr.template.cancel == nil)
+	closed := ui.Modal(&open, title, ui.ModalSpec{NoClose: writing, InitialFocus: treeItemField}, func() {
+		label := i18n.Shared(language, "desktop.files.name")
+		field := ui.TextField(&pr.name, label, label, ui.WithID(treeItemField)).FillWidth().Disabled(pr.busy)
+		if pr.template != nil {
+			field.OnKey(func(event gfx.KeyEvent) gfx.EventResult { return a.newItemKey(pr, event) })
+			a.newItemVariants(p, pr)
+		}
+		submitted := field.Submitted()
 		if pr.err != "" {
-			ui.Text(pr.err).FontSize(12).Color(a.colors.Deleted)
+			ui.Wrap(pr.err).FontSize(12).Color(a.colors.Deleted)
 		}
 		if submitted && !pr.busy {
 			ui.After(func() { a.submitTreePrompt(p) })
 		}
 	}, func() {
-		if ui.Button(i18n.Shared(language, "desktop.files.cancel")).Outline().Disabled(pr.busy).Clicked() && !pr.busy {
+		if pr.busy && pr.template != nil {
+			ui.Spinner().Size(16, 16)
+		}
+		if ui.Button(i18n.Shared(language, "desktop.files.cancel")).Outline().Disabled(writing).Clicked() && !writing {
 			open = false
 		}
 		if ui.Button(confirm).Primary().Disabled(pr.busy).Clicked() {
 			ui.After(func() { a.submitTreePrompt(p) })
 		}
 	})
-	if (closed || !open) && !pr.busy {
-		pr.open, pr.kind, pr.node, pr.err, pr.name, pr.busy, pr.seq = false, treePromptNone, nil, "", "", false, 0
+	if (closed || !open) && !writing {
+		a.cancelTreePrompt(p)
 	}
 }
 
@@ -445,12 +478,27 @@ func (a *App) createTreeItem(p *project) {
 	if !ok || !pr.node.dir {
 		return
 	}
+	if pr.template != nil {
+		a.planTreeItem(p, name)
+		return
+	}
 	if p.remote != nil {
 		a.remoteCreateTreeItem(p, name)
 		return
 	}
+	a.createLocalTreeItem(p, name, nil)
+}
+
+// createLocalTreeItem keeps name conflicts and the actual write under the same
+// Core operation for empty files, directories and backend-proposed templates.
+func (a *App) createLocalTreeItem(p *project, name string, text *string) {
+	pr := &p.tree.prompt
 	kind := pr.kind
 	parent := pr.node.path
+	var anchor *string
+	if pr.template != nil {
+		anchor = &parent
+	}
 	rel := path.Join(parent, name)
 	if a.rejectTreeWrite(p, "project_tree_create", true, rel) {
 		pr.err = a.notice
@@ -474,6 +522,7 @@ func (a *App) createTreeItem(p *project) {
 				Root: root,
 				Path: rel,
 				Kind: entryKind,
+				Text: text, CreateParentsFrom: anchor,
 			})
 		}
 		return func(a *App) {
@@ -499,7 +548,12 @@ func (a *App) createTreeItem(p *project) {
 				a.notifyError(i18n.SharedFormat(language, "desktop.files.createFailed", map[string]string{"reason": treeErrorReason(err)}))
 			default:
 				if samePrompt {
-					pr.open, pr.kind, pr.node, pr.err, pr.name, pr.busy, pr.seq = false, treePromptNone, nil, "", "", false, 0
+					*pr = treePrompt{}
+					if anchor != nil {
+						// Start walking when the fresh parent listing arrives.
+						p.tree.reveal, p.tree.revealAsked, p.tree.revealInEditor = rel, nil, kind == treePromptNewFile
+						p.tree.show, p.tree.focusNode = nil, nil
+					}
 				}
 				a.listTree(p, parent)
 				if samePrompt && kind == treePromptNewFile {
