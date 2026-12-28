@@ -147,6 +147,8 @@ type document struct {
 	svg      *svgPreviewState
 	html     *htmlPreviewState
 	pageMode pageMode
+	// custom is what the document keeps of the plugins' editors for it (custom_editors.go).
+	custom customEditorState
 	// virtual marks a read-only document a plugin provides for a URI that names no
 	// file (a class inside a jar). path then holds the URI: the document is never
 	// watched, saved or synchronized with a language server, and the host keeps no
@@ -228,6 +230,8 @@ type documentLocation struct {
 type documentSet struct {
 	list []*document
 	next int
+	// followers are the plugins that follow a document (document_watch.go).
+	followers []*documentFollower
 	// clock orders the documents by when they were last shown (tab_limit.go).
 	clock uint64
 	// opening are the paths being read, so a second click while one is read opens nothing.
@@ -538,6 +542,10 @@ func (a *App) applyDocumentLocation(d *document, location documentLocation) {
 	if d == nil {
 		return
 	}
+	if location.line > 0 && !location.scrollSet {
+		// Only the text editor shows a line; a tab of an earlier session comes back as it was.
+		d.custom.pick("")
+	}
 	if location.columnSet {
 		d.view.GoToNavigation(location.line-1, location.column, false)
 	} else if location.line > 0 {
@@ -557,6 +565,7 @@ func (a *App) openFileAt(p *project, path string, line int) {
 	if d := p.docs.byPath(path); d != nil {
 		a.selectDocument(p, d.id)
 		if line > 0 {
+			d.custom.pick("")
 			d.view.GoToLine(line)
 		}
 		return
@@ -599,6 +608,7 @@ func (a *App) selectDocumentAtPosition(p *project, d *document, path string, lin
 	if path != d.path && (path == p.debug.executionPath || path == p.debug.executionAlias) {
 		p.debug.executionAlias = d.path
 	}
+	d.custom.pick("")
 	a.selectDocument(p, d.id)
 	d.view.GoToNavigation(line, column, false)
 }
@@ -642,6 +652,7 @@ func (a *App) openFileAtPositionWithOptions(p *project, path string, line, colum
 	if d != nil {
 		if rightSplit {
 			a.openExistingDocumentInRightSplit(p, d, anchor)
+			d.custom.pick("")
 			d.view.GoToNavigation(line, column, false)
 			return
 		}
@@ -1641,6 +1652,7 @@ func (d *document) caretView() *editorview.View {
 }
 
 func (d *document) closeEditorView() {
+	d.custom.close()
 	d.gitConflicts.dispose()
 	if d.markerCancel != nil {
 		d.markerCancel()

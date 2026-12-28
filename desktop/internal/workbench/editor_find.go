@@ -83,6 +83,13 @@ func (a *App) openEditorFind(replace bool, surface actionSurface) {
 	if d == nil || d.view.IsComposing() {
 		return
 	}
+	if v := d.custom.view; v != nil {
+		// The find bar works on the text editor; a plugin's editor has its own, if any.
+		if v.native != nil {
+			v.native.native.Find()
+		}
+		return
+	}
 	f := &d.find
 	start, end := d.view.Selection()
 	isCurrentMatch := f.open && f.computed && !f.pending && f.key.version == d.view.Revision() &&

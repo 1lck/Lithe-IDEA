@@ -8,6 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -51,16 +52,8 @@ func (a *App) gutterMenuPainted(d *document, shown bool) {
 func (a *App) editorMenuItems(p *project, d *document) func(*ui.MenuItems) {
 	language := a.language()
 	primary := primaryModifier()
-	return func(menu *ui.MenuItems) {
+	own := func(menu *ui.MenuItems) {
 		menu.WidthRange(240, 300)
-		if press := d.gutterMenu; press != nil {
-			if press.inBlame {
-				a.blameGutterMenuItems(p, d, menu, press.line)
-			} else {
-				a.gutterMenuItems(p, d, menu, press.line)
-			}
-			return
-		}
 		readOnly := d.view.ReadOnly()
 		if !p.standalone {
 			_, codeActions := a.editorServer(d, featureCodeActions)
@@ -111,17 +104,28 @@ func (a *App) editorMenuItems(p *project, d *document) func(*ui.MenuItems) {
 			a.fileGitMenu(p, menu, d.path, d)
 		}
 		a.editorCompareMenuItems(p, d, menu)
-		if !p.standalone {
+		if !p.standalone && a.inlineEditReady() {
 			menu.Separator()
-			if a.inlineEditReady() {
-				item := a.withCommandKeys(menu.Item(a.text.Keymap.InlineEdit), shortcuts.InlineEdit)
-				if item.Disabled(readOnly).Clicked() {
-					ui.After(func() {
-						a.selectDocument(p, d.id)
-						a.requestInlineEdit(p, d.view)
-					})
-				}
+			item := a.withCommandKeys(menu.Item(a.text.Keymap.InlineEdit), shortcuts.InlineEdit)
+			if item.Disabled(readOnly).Clicked() {
+				ui.After(func() {
+					a.selectDocument(p, d.id)
+					a.requestInlineEdit(p, d.view)
+				})
 			}
+		}
+	}
+	return func(menu *ui.MenuItems) {
+		press := d.gutterMenu
+		switch {
+		case press == nil:
+			a.withFileMenus(p, pluginservice.FileMenuEditor, d.path, menu, own)
+		case press.inBlame:
+			menu.WidthRange(240, 300)
+			a.blameGutterMenuItems(p, d, menu, press.line)
+		default:
+			menu.WidthRange(240, 300)
+			a.gutterMenuItems(p, d, menu, press.line)
 		}
 	}
 }

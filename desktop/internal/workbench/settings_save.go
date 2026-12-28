@@ -333,6 +333,7 @@ func (s settings) clone() settings {
 		scheme.Bindings = cloneSettingsBindings(scheme.Bindings)
 	}
 	s.Keymap = cloneSettingsBindings(s.Keymap)
+	s.CustomEditorChoices = slices.Clone(s.CustomEditorChoices)
 	s.MarketplaceSources = slices.Clone(s.MarketplaceSources)
 	s.GitAutoFetchDisabledRepos = slices.Clone(s.GitAutoFetchDisabledRepos)
 	s.DismissedPluginRecommendations = slices.Clone(s.DismissedPluginRecommendations)

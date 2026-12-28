@@ -65,13 +65,18 @@ func (a *App) editorNode(n *splitNode) ui.Box {
 // the selected file or terminal. The group is recorded for the drag, which aims at the strip
 // and the body. A group that shows an open file ends its strip with the soft wrap switch, after
 // the Contents button and the switch of a Markdown file's view, or the switch of an SVG or an
-// HTML file's view where its picture or page can be shown.
+// HTML file's view where its picture or page can be shown. A file plugins have an editor for has the
+// button that switches to it before all of them, which is the only one while such an editor shows it.
 func (a *App) editorGroup(id string) ui.Box {
 	u := &a.term
 	place := newGroupPlace(id)
 	u.groups = append(u.groups, place)
 	p := a.project
 	doc := p.selectedDocument(id)
+	custom := a.customEditorOf(p, doc)
+	if doc != nil {
+		a.settleCustomEditor(doc, custom)
+	}
 	ui.Key(id)
 	return ui.Column().Background(a.colors.Editor).Radius(workbenchPanelRadius).Clip().Children(func() {
 		layout := a.tabLayout()
@@ -83,6 +88,12 @@ func (a *App) editorGroup(id string) ui.Box {
 			// The tabs fill the strip and give up their room before the buttons do, so they
 			// stay at the end of the strip's first row however many files are open.
 			a.tabBar(place, layout, func() {
+				if a.customEditorsOf(p, doc) {
+					a.openWithButton(p, doc, custom)
+				}
+				if custom != nil {
+					return
+				}
 				if isMarkdownDocument(doc) {
 					a.markdownContentsButton(p, doc)
 					a.pageModeSwitch(doc)
@@ -113,9 +124,15 @@ func (a *App) editorGroup(id string) ui.Box {
 		}
 		if doc != nil {
 			doc.group = id
-			a.editorFindBar(p, doc)
+			if custom == nil {
+				a.editorFindBar(p, doc)
+			}
 		}
 		ui.Column().Fill().Draw(place.bodyHook).Children(func() {
+			if custom != nil {
+				a.customEditorBody(id, p, doc, custom)
+				return
+			}
 			a.groupBody(id, doc)
 		})
 	})

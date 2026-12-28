@@ -54,7 +54,7 @@ func openViewProcess(parent context.Context, o Options) (OpenedView, error) {
 	if o.Invoke == nil {
 		limit = 0
 	}
-	request := append(appendWords(nil, limit, uint32(len(o.Surface)), uint32(len(o.Locale)), uint32(len(o.EditorTitle))), o.Surface+o.Locale+o.EditorTitle...)
+	request := append(appendWords(nil, limit, uint32(len(o.Surface)), uint32(len(o.Locale)), uint32(len(o.EditorTitle)), uint32(len(o.EditorDocument))), o.Surface+o.Locale+o.EditorTitle+o.EditorDocument...)
 	start := func() (*processLink[pageInbox], error) {
 		calls := newBridge(ctx, o, true)
 		link, err := startProcess(ctx, o, o.Execution.Executable, wake, &processSurface[pageInbox]{
@@ -89,6 +89,8 @@ func viewRefused(status int32) error {
 		return viewStep("bind")
 	case C.PROC_NO_TITLE:
 		return viewStep("editor title")
+	case C.PROC_NO_DOCUMENT:
+		return viewStep("editor document")
 	}
 	return viewStep("mount")
 }

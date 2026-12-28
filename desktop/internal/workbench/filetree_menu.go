@@ -16,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -70,7 +71,6 @@ type treePrompt struct {
 // (remote_files.go), omitting only items that require this computer's file system (Local
 // History, local search exclusions, Open With and the local file manager).
 func (a *App) projectTreeMenu(p *project, row gfx.ID, n *treeNode, target ui.Box) {
-	language := a.language()
 	root := n == p.tree.root
 	target.LabelFor(row)
 	if !root {
@@ -88,11 +88,26 @@ func (a *App) projectTreeMenu(p *project, row gfx.ID, n *treeNode, target ui.Box
 		return
 	}
 	ui.ContextMenu(target, func(menu *ui.MenuItems) {
-		menu.WidthRange(220, 300)
 		if nodes := p.tree.batchTargets(); len(nodes) > 1 && p.tree.marked[n.path] {
+			menu.WidthRange(220, 300)
 			a.treeBatchMenu(p, menu, nodes)
 			return
 		}
+		own := a.treeRowMenuItems(p, n)
+		if n.dir {
+			own(menu)
+			return
+		}
+		a.withFileMenus(p, pluginservice.FileMenuProjectTree, filepath.Join(p.root, filepath.FromSlash(n.path)), menu, own)
+	})
+}
+
+// treeRowMenuItems declares the window's entries of the context menu of row n.
+func (a *App) treeRowMenuItems(p *project, n *treeNode) func(*ui.MenuItems) {
+	language := a.language()
+	root := n == p.tree.root
+	return func(menu *ui.MenuItems) {
+		menu.WidthRange(220, 300)
 		full := filepath.Join(p.root, filepath.FromSlash(n.path))
 		// New and Paste on a file act on the folder that holds it, as the IDE's do.
 		folder := p.tree.newItemFolder(n)
@@ -212,7 +227,7 @@ func (a *App) projectTreeMenu(p *project, row gfx.ID, n *treeNode, target ui.Box
 				}
 			}
 		}
-	})
+	}
 }
 
 // openTreeNodeInRightSplit selects n in the tree and opens a file node in the editor group to

@@ -306,7 +306,7 @@ func (v *Process) Draw(p Palette, window gfx.Size) {
 	case errors.Is(v.err, errProcessEnded):
 		v.message(p, i18n.SharedFormat(lang, "desktop.processView.stopped", map[string]string{"title": title}), i18n.Shared(lang, "desktop.processView.startAgain"))
 	default:
-		v.message(p, i18n.SharedFormat(lang, "desktop.processView.failed", map[string]string{"title": title, "reason": processReason(v.err)}), i18n.Shared(lang, "desktop.processView.tryAgain"))
+		v.message(p, i18n.SharedFormat(lang, "desktop.processView.failed", map[string]string{"title": title, "reason": ProcessReason(v.err)}), i18n.Shared(lang, "desktop.processView.tryAgain"))
 	}
 }
 
@@ -392,8 +392,8 @@ func (v *Process) message(p Palette, text, action string) {
 	})
 }
 
-// processReason is why a view could not open: the plugin's own words when its function gave any.
-func processReason(err error) string {
+// ProcessReason is why a view could not open: the plugin's own words when its function gave any.
+func ProcessReason(err error) string {
 	var function *pluginservice.FunctionError
 	if errors.As(err, &function) && strings.TrimSpace(function.Message) != "" {
 		return strings.TrimSpace(function.Message)

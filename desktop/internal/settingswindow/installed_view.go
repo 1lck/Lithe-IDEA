@@ -360,7 +360,7 @@ func (w *window) installedMatches(filter int, fact PluginFacts) bool {
 		return has(CapabilityDebugger)
 	case installedInterface:
 		// A plugin that only draws on a settings page or in a terminal has an interface too.
-		return len(fact.Interfaces) > 0 || has(CapabilityToolWindow, CapabilityWindow, CapabilityCommand, CapabilityCommitAction)
+		return len(fact.Interfaces) > 0 || has(CapabilityToolWindow, CapabilityWindow, CapabilityCommand, CapabilityCommitAction, CapabilityCustomEditor, CapabilityFileMenuItem)
 	case installedNativeUI:
 		return slices.Contains(fact.Interfaces, PluginInterfaceNative)
 	case installedProcessUI:
@@ -1204,6 +1204,10 @@ func capabilityKindTitle(language i18n.Language, kind string) string {
 		return i18n.Shared(language, "native.command")
 	case CapabilityCommitAction:
 		return i18n.Shared(language, "desktop.plugins.capabilityCommitAction")
+	case CapabilityCustomEditor:
+		return i18n.Shared(language, "desktop.plugins.capabilityCustomEditor")
+	case CapabilityFileMenuItem:
+		return i18n.Shared(language, "desktop.plugins.capabilityFileMenuItem")
 	case CapabilityVersionControl:
 		return i18n.Shared(language, "native.versionControl")
 	case CapabilityTerminal:

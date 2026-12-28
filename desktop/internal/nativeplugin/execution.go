@@ -27,7 +27,7 @@ type Execution struct {
 // of its own. A terminal provider's settings page goes with its terminals.
 func IsolableSurfaces() []string {
 	if processSupported {
-		return []string{"terminalProvider", "toolWindow", "settingRegion"}
+		return []string{"terminalProvider", "toolWindow", "customEditor", "settingRegion"}
 	}
 	return nil
 }

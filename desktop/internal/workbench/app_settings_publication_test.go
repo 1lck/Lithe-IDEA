@@ -387,7 +387,12 @@ func TestSettingsCloneAndDiff(t *testing.T) {
 		},
 	}
 
+	original.CustomEditorChoices = []core.CustomEditorChoice{{Pattern: "*.md", EditorID: "original"}}
 	cloned := original.clone()
+	cloned.CustomEditorChoices[0].EditorID = "mutated"
+	if original.CustomEditorChoices[0].EditorID != "original" {
+		t.Fatal("a snapshot still aliases the editor choices")
+	}
 	*cloned.EditorPreferences.LineNumbers = false
 	*cloned.EditorPreferences.FoldImportsByDefault = false
 	*cloned.EditorPreferences.FoldMethodsByDefault = false

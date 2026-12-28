@@ -79,15 +79,8 @@ func (v *Native) consentDialog(p Palette) bool {
 	closed := ui.Modal(&v.consentOpen, i18n.Shared(language, "desktop.nativeView.title"),
 		ui.ModalSpec{Description: subtitle, Width: consentDialogWidth}, func() {
 			ui.Column().FillWidth().Gap(10).Children(func() {
-				switch v.failed {
-				case "desktop.nativeView.isolated":
-					ErrorNotice(p, i18n.Shared(language, "desktop.nativeView.isolated"))
-				case "desktop.nativeView.unsupported":
-					ErrorNotice(p, i18n.Shared(language, "desktop.nativeView.unsupported"))
-				case "desktop.nativeView.crashing":
-					ErrorNotice(p, i18n.Shared(language, "desktop.nativeView.crashing"))
-				case "desktop.nativeView.failed":
-					ErrorNotice(p, i18n.Shared(language, "desktop.nativeView.failed"))
+				if notice := failureNotice(language, v.failed); notice != "" {
+					ErrorNotice(p, notice)
 				}
 				WarningNotice(p,
 					i18n.Shared(language, "desktop.nativeView.riskTitle"),

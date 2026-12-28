@@ -54,7 +54,7 @@ func (s *Service) setViewBadge(ctx context.Context, root, pluginID, viewID, targ
 		lease := s.resources.register(caller, workspace.ContextID, func() {
 			badge.expired.Store(true)
 			host.ReleaseViewBadge(root, badge)
-		}, 0, true)
+		}, 0, "", true)
 		badge.forget = func() { s.resources.forget(caller, lease) }
 	}
 	if err := host.SetViewBadge(ctx, root, badge); err != nil {

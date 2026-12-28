@@ -81,7 +81,7 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 		}
 		v.close()
 	}
-	v := a.newPluginView(p, window, "")
+	v := a.newPluginView(p, window, pluginViewPlace{})
 	if p.pluginViews == nil {
 		p.pluginViews = map[string]*pluginViewState{}
 	}
@@ -89,9 +89,18 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 	return v
 }
 
+// pluginViewPlace is where a view shows when it is not its tool window.
+type pluginViewPlace struct {
+	// title is that of the editor tab a view of a tool window is in, and document the one a custom
+	// editor shows (EditedDocument.NativeDocument).
+	title, document string
+	// refused is NativeOptions.Refused.
+	refused func(reason string)
+}
+
 // newPluginView makes one showing of window in p, without keeping it among the project's tool
 // window views: an editor tab shows its own (plugin_view_tab.go) and owns its lifetime.
-func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, editorTitle string) *pluginViewState {
+func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, place pluginViewPlace) *pluginViewState {
 	// The wake is taken now: the window's invalidator is installed before the first paint and
 	// is safe to call from the call's goroutine.
 	wake := a.invalidator.Invalidate
@@ -101,7 +110,8 @@ func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, editor
 		current.NativeView = &declaration
 		v := &pluginViewState{window: current, language: language}
 		v.native = pluginview.NewNative(pluginview.NativeOptions{
-			EditorTitle: editorTitle, Source: current.NativeSource(root), Host: plugins, Context: ctx, Language: language,
+			EditorTitle: place.title, EditorDocument: place.document, Source: current.NativeSource(root),
+			Host: plugins, Context: ctx, Language: language, Refused: place.refused,
 			Wake: wake, Go: a.runPluginViewTask,
 			Failed: func(err error) {
 				a.backgroundFailedIn(pluginview.NativeFailureContext(ctx, err), "plugin_native_view", err)

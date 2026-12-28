@@ -61,6 +61,7 @@ func (a *App) drain() {
 		a.within(operation{}, apply)
 	}
 	a.pumpTerminal()
+	a.reportDocuments()
 }
 
 // background runs work on its own goroutine and applies the function it returns on the

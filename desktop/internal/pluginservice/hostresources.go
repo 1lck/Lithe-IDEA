@@ -17,12 +17,19 @@ type hostResource struct {
 	pluginID  string
 	sessionID string
 	contextID string
-	limited   bool
+	// pool is the limit the resource counts against, empty for none.
+	pool string
 	// Passive UI decorations are cleared on teardown but must not keep a backend alive.
 	passive bool
 	// dispose releases the resource. It runs once, without the registry lock.
 	dispose func()
 }
+
+// The limits of hostResource.pool.
+const (
+	nativePool   = "native"
+	documentPool = "document"
+)
 
 // hostResources is the registry of backend-owned resources.
 //
@@ -41,22 +48,25 @@ func newHostResources() *hostResources {
 
 // add records a resource and returns its subscription ID.
 func (r *hostResources) add(caller pluginhost.Caller, contextID string, dispose func()) string {
-	return r.addLimited(caller, contextID, dispose, 0)
+	return r.register(caller, contextID, dispose, 0, "", false)
 }
 
 // addLimited caps limited resources held by one backend session for callers that
-// allocate a native registration. A zero limit preserves uncapped callers.
+// allocate a native registration, which all count together. A zero limit
+// preserves uncapped callers.
 func (r *hostResources) addLimited(caller pluginhost.Caller, contextID string, dispose func(), limit int) string {
-	return r.register(caller, contextID, dispose, limit, false)
+	return r.register(caller, contextID, dispose, limit, nativePool, false)
 }
 
-func (r *hostResources) register(caller pluginhost.Caller, contextID string, dispose func(), limit int, passive bool) string {
+func (r *hostResources) register(caller pluginhost.Caller, contextID string, dispose func(), limit int, pool string, passive bool) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if limit > 0 {
+	if limit <= 0 {
+		pool = ""
+	} else {
 		count := 0
 		for _, resource := range r.byID {
-			if resource.limited && resource.sessionID == caller.SessionID {
+			if resource.pool == pool && resource.sessionID == caller.SessionID {
 				count++
 			}
 		}
@@ -66,7 +76,7 @@ func (r *hostResources) register(caller pluginhost.Caller, contextID string, dis
 	}
 	r.next++
 	id := "s-" + strconv.FormatUint(r.next, 10)
-	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: contextID, limited: limit > 0, passive: passive, dispose: dispose}
+	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: contextID, pool: pool, passive: passive, dispose: dispose}
 	return id
 }
 

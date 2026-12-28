@@ -170,18 +170,20 @@ static char *string(const uint8_t **p, uint32_t n) {
 }
 
 static int32_t open_view(void *library, void *entry, void *instance, const uint8_t *p, uint32_t n, uint64_t *features) {
-    uint32_t v[4];
+    uint32_t v[5];
     if (n < sizeof v) return PROC_UPDATED;
     memcpy(v, p, sizeof v);
-    if ((uint64_t)v[1] + v[2] + v[3] != n - sizeof v) return PROC_UPDATED;
+    if ((uint64_t)v[1] + v[2] + v[3] + v[4] != n - sizeof v) return PROC_UPDATED;
     p += sizeof v;
-    char *surface = string(&p, v[1]), *locale = string(&p, v[2]), *title = string(&p, v[3]);
+    char *surface = string(&p, v[1]), *locale = string(&p, v[2]), *title = string(&p, v[3]), *document = string(&p, v[4]);
     int32_t (*bind_v2)(void *, uint64_t, const char *, const char *, LitheNativeInvoke, LitheNativeCancel, uint32_t);
     int32_t (*bind_v1)(void *, uint64_t, const char *, const char *, LitheNativeInvoke);
     int32_t (*title_hook)(void *, const char *);
+    int32_t (*document_hook)(void *, const char *);
     *(void **)&bind_v2 = proc_symbol(library, "lithe_native_bind_v2");
     *(void **)&bind_v1 = proc_symbol(library, "lithe_native_bind_v1");
     *(void **)&title_hook = proc_symbol(library, "lithe_native_editor_title");
+    *(void **)&document_hook = proc_symbol(library, "lithe_native_editor_document");
     *(void **)&find_hook = proc_symbol(library, "lithe_native_find");
     *(void **)&notify_hook = proc_symbol(library, "lithe_native_notify");
     view = instance;
@@ -194,9 +196,11 @@ static int32_t open_view(void *library, void *entry, void *instance, const uint8
     else if (bind_v1) rc = bind_v1(instance, OWNER, surface, locale, invoke);
     if (rc) return PROC_NOT_BOUND;
     if (*title && title_hook && title_hook(instance, title)) return PROC_NO_TITLE;
+    if (*document && (!document_hook || document_hook(instance, document))) return PROC_NO_DOCUMENT;
     free(surface);
     free(locale);
     free(title);
+    free(document);
     *features = (find_hook ? PROC_CAN_FIND : 0) | (notify_hook ? PROC_CAN_NOTIFY : 0);
     proc_page_again(0); /* it draws at once, and not only when the desktop does */
     return 0;

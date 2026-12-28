@@ -34,6 +34,8 @@ type InstalledContributions struct {
 	ToolCommands  []ContributedCommand      `json:"toolCommands"`
 	NewItems      []ContributedNewItem      `json:"newItems"`
 	CommitActions []ContributedCommitAction `json:"commitActions"`
+	CustomEditors []ContributedCustomEditor `json:"customEditors"`
+	FileMenus     []ContributedFileMenu     `json:"fileMenus"`
 	AgentPlugins  []ContributedAgents       `json:"agentPlugins"`
 	Summaries     []PluginSummary           `json:"summaries"`
 	Localizations []PluginUILocalization    `json:"localizations,omitempty"`
@@ -442,6 +444,16 @@ func (c *Client) InstalledContributionsLocalized(ctx context.Context, plugins []
 	for _, action := range result.CommitActions {
 		if !valid(action.PluginIndex) {
 			return InstalledContributions{}, newParseError(command, "invalid commit action plugin index", "")
+		}
+	}
+	for _, editor := range result.CustomEditors {
+		if !valid(editor.PluginIndex) || (editor.NativeView == nil) == (editor.ProcessView == nil) {
+			return InstalledContributions{}, newParseError(command, "invalid custom editor", "")
+		}
+	}
+	for _, menu := range result.FileMenus {
+		if !valid(menu.PluginIndex) {
+			return InstalledContributions{}, newParseError(command, "invalid file menu plugin index", "")
 		}
 	}
 	for _, item := range result.AgentPlugins {

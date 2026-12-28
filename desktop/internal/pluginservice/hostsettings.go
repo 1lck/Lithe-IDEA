@@ -67,7 +67,7 @@ func (r *settingsWatchRegistry) watch(caller pluginhost.Caller, version string, 
 		// and ending either the session or the workspace context drops the watch.
 		resources.register(caller, workspace.ContextID, func() {
 			r.remove(key, entry)
-		}, 0, true)
+		}, 0, "", true)
 	}
 	return 1
 }

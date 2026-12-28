@@ -1206,6 +1206,8 @@ const (
 	CapabilityWindow          = "window"
 	CapabilityCommand         = "command"
 	CapabilityCommitAction    = "commitAction"
+	CapabilityCustomEditor    = "customEditor"
+	CapabilityFileMenuItem    = "fileMenuItem"
 	CapabilityVersionControl  = "versionControl"
 	CapabilityTerminal        = "terminalProvider"
 )

@@ -17,7 +17,7 @@ const (
 
 // NativeSurface names one surface of a manifest that a native library draws.
 type NativeSurface struct {
-	Kind string `json:"kind"` // toolWindow, terminalProvider or settingRegion
+	Kind string `json:"kind"` // toolWindow, customEditor, terminalProvider or settingRegion
 	ID   string `json:"id"`
 }
 

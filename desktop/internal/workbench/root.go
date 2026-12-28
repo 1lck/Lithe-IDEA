@@ -110,6 +110,9 @@ func (a *App) sessionConfig() app.Config {
 		return result
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
+		if a.customEditorShortcut(event) {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if a.processViewShortcut(event) {
 			return gfx.EventResult{Handled: true}
 		}
@@ -216,6 +219,7 @@ func (a *App) endPaint() {
 	a.endPreviewFrame()
 	a.endPluginViews()
 	a.endProcessViews()
+	a.reportDocuments()
 }
 
 // page declares the window: one stack, so what is declared after the workbench lies over it

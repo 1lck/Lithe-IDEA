@@ -43,7 +43,8 @@ typedef uint32_t (*LitheNativeInvoke)(uint64_t owner, uint64_t request_id,
                                      LitheNativeComplete complete);
 
 /* Export only if needed. Called once on the UI thread between open and the
- * first draw. surface (toolWindow:<id> or settingRegion:<id>) and locale are
+ * first draw. surface (toolWindow:<id>,
+ * customEditor:<id> or settingRegion:<id>) and locale are
  * NUL-terminated. Nonzero rejects the binding and retires the instance. */
 int32_t lithe_native_bind_v1(void *instance, uint64_t owner,
                              const char *surface, const char *locale,
@@ -72,6 +73,15 @@ int32_t lithe_native_bind_v2(void *instance, uint64_t owner,
  * binding and before first draw. title is the visible, NUL-terminated UTF-8
  * caption, borrowed for this call. Nonzero retires the instance. */
 int32_t lithe_native_editor_title(void *instance, const char *title);
+
+/* Required for ui.customEditors, unused otherwise. Called once on the UI thread
+ * after binding and before the first draw. document is NUL-terminated UTF-8
+ * JSON, {"documentID": "...", "path": "..."}, borrowed for this call; path is
+ * relative to the workspace, or null outside it. The text stays with the host:
+ * read, change and watch it with the backend's documents and editor methods.
+ * Nonzero, or a missing export, retires the instance and the file stays in the
+ * text editor. */
+int32_t lithe_native_editor_document(void *instance, const char *document);
 
 /* Optional presentation hook for native views with their own find field. Called
  * on the UI thread when the user presses the host's Find shortcut while this

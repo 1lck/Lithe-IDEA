@@ -375,6 +375,15 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_editor_title(void *instance, const char 
     return !strcmp(title, "refused");
 }
 
+#ifndef NO_DOCUMENT
+VIVA_PLUGIN_EXPORT int32_t lithe_native_editor_document(void *instance, const char *document) {
+    Panel *p = instance;
+    size_t n = strlen(p->title);
+    snprintf(p->title + n, sizeof p->title - n, ", %s", document);
+    return strstr(document, "refused") != NULL;
+}
+#endif
+
 #ifndef NO_FIND
 VIVA_PLUGIN_EXPORT int32_t lithe_native_find(void *instance) {
     Panel *p = instance;
