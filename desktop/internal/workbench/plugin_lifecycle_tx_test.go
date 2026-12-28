@@ -399,6 +399,24 @@ func pluginOverlapDiag(id, pluginRoot string, installFinished bool, tabs ...*App
 	return strings.Join(parts, " ")
 }
 
+func awaitInstallConfirmReached(t *testing.T, entered <-chan struct{}, installDone <-chan bool, installErr <-chan error, limit time.Duration) {
+	t.Helper()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-entered:
+	case failed := <-installDone:
+		select {
+		case err := <-installErr:
+			t.Fatalf("install finished before confirmInstall plan (failed=%v): %v", failed, err)
+		default:
+			t.Fatalf("install finished before confirmInstall plan (failed=%v)", failed)
+		}
+	case <-timer.C:
+		t.Fatal("commit install never reached confirmInstall plan")
+	}
+}
+
 func awaitCrossTabInstallUninstallConvergence(t *testing.T, id, pluginRoot string, installDone <-chan bool, h, tab2 *harness, what string) {
 	t.Helper()
 	installFinished := false
@@ -524,11 +542,13 @@ func TestWorkbenchPluginLifecycleInstallAndUninstallOverlap(t *testing.T) {
 		})
 
 		installDone := make(chan bool, 1)
+		installErr := make(chan error, 1)
 		feedback := approvingPluginInstall(t)
+		feedback.Failure = func(err error) { installErr <- err }
 		feedback.Finish = func(failed bool) { installDone <- failed }
 		archive := writeTxPluginArchive(t, id, "1.0.0", txBasicManifest(id, "1.0.0"))
 		h.app.installPluginFromFile(archive, feedback)
-		awaitClosedWithin(t, kernel.entered, 10*time.Second, "commit install never reached confirmInstall plan")
+		awaitInstallConfirmReached(t, kernel.entered, installDone, installErr, 10*time.Second)
 
 		// Tab 2 initiates uninstall while CommitInstall is still active (before
 		// h.app.pluginState has recorded Installed=true).
@@ -543,7 +563,7 @@ func TestWorkbenchPluginLifecycleInstallAndUninstallOverlap(t *testing.T) {
 	})
 
 	t.Run("mid-overlap execution refresh clears after cross-tab uninstall", func(t *testing.T) {
-		const id = "dev.lithe.test.tab-install-uninstall-resync"
+		const id = "io.github.example.tab-install-uninstall-resync"
 		prefs := newPluginSnapshotStore(t)
 		pluginRoot := t.TempDir()
 		kernel := &gatedConfirmKernel{
@@ -576,11 +596,13 @@ func TestWorkbenchPluginLifecycleInstallAndUninstallOverlap(t *testing.T) {
 		})
 
 		installDone := make(chan bool, 1)
+		installErr := make(chan error, 1)
 		feedback := approvingPluginInstall(t)
+		feedback.Failure = func(err error) { installErr <- err }
 		feedback.Finish = func(failed bool) { installDone <- failed }
 		archive := writeTxPluginArchive(t, id, "1.0.0", txBasicManifest(id, "1.0.0"))
 		h.app.installPluginFromFile(archive, feedback)
-		awaitClosedWithin(t, kernel.entered, 10*time.Second, "commit install never reached confirmInstall plan")
+		awaitInstallConfirmReached(t, kernel.entered, installDone, installErr, 10*time.Second)
 
 		// Queue uninstall from tab 2 behind CommitInstall, then let CommitInstall
 		// finish writing the package and enablement while holding UninstallWithTicket
