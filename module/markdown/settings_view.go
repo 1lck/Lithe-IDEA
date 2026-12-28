@@ -48,16 +48,20 @@ func (m *module) settingID(name string) string {
 	return name
 }
 
+func formatSettingsSaveError(lang i18n.Language, err error) string {
+	reason := strings.Join(strings.Fields(err.Error()), " ")
+	msg := []rune(trFormat(lang, "settings.saveFailed", map[string]string{"reason": reason}))
+	return string(msg[:min(len(msg), settingsViewTextLimit)])
+}
+
 func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	cur := m.settings.get()
 	nodes := make([]any, 0, 5)
 	if saveErr != nil {
-		reason := strings.Join(strings.Fields(saveErr.Error()), " ")
-		msg := []rune(trFormat(lang, "settings.saveFailed", map[string]string{"reason": reason}))
 		nodes = append(nodes, map[string]any{
 			"type": "banner",
 			"tone": "error",
-			"text": string(msg[:min(len(msg), settingsViewTextLimit)]),
+			"text": formatSettingsSaveError(lang, saveErr),
 		})
 	}
 	nodes = append(nodes,

@@ -74,28 +74,37 @@ type previewWindow struct {
 	docID      string
 	path       string
 	version    uint64
+	docSeq     uint64
 	rawSource  string
 	source     string
 	lineStarts []int
 	headings   []headingItem
 
 	// Native Viva Markdown layout state.
-	parsed      markdown.Document
-	doc         markdown.Document
-	view        components.MarkdownView
-	code        codeBlocksState
-	laidWidth   float32
-	laidVersion uint64
-	scroll      float32
-	height      float32
-	area        gfx.Rect
-	contentX    float32
-	contentW    float32
-	input       ui.Handlers
+	parsed    markdown.Document
+	doc       markdown.Document
+	view      components.MarkdownView
+	code      codeBlocksState
+	laidWidth float32
+	laidSeq   uint64
+	scroll    float32
+	height    float32
+	area      gfx.Rect
+	contentX  float32
+	contentW  float32
+	input     ui.Handlers
 
-	contents     ui.ListState
-	contentsOpen bool
-	loading      bool
+	contents       ui.ListState
+	contentsOpen   bool
+	loading        bool
+	refreshPending bool
+	closed         bool
+	loadError      string
+	saveError      string
+
+	// Optional hooks for deterministic unit and headless tests.
+	fetchSnapshot func(lithe.WorkspaceContext, string) (*documentSnapshot, error)
+	postUI        func(func())
 }
 
 func (w *previewWindow) fileByte(local int) int { return local }
@@ -139,6 +148,8 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 		m.windows[w] = struct{}{}
 		m.mu.Unlock()
 		cfg.OnClosed = func() {
+			w.closed = true
+			w.refreshPending = false
 			m.mu.Lock()
 			delete(m.windows, w)
 			m.mu.Unlock()
@@ -195,24 +206,87 @@ func (w *previewWindow) initHandlers() {
 }
 
 func (w *previewWindow) refreshAsync() {
-	if w.loading {
+	if w.closed {
 		return
 	}
+	if w.loading {
+		w.refreshPending = true
+		return
+	}
+	w.startRefresh()
+}
+
+func (w *previewWindow) startRefresh() {
 	w.loading = true
+	w.refreshPending = false
 	ref := w.ref
 	target := w.tabKey
+	fetch := w.fetchSnapshot
+	if fetch == nil {
+		fetch = w.m.readMarkdownSnapshot
+	}
+	post := w.postUI
+	if post == nil {
+		post = w.m.guest.Post
+	}
 	go func() {
-		snap, err := w.m.readMarkdownSnapshot(ref, target)
-		w.m.guest.Post(func() {
-			w.loading = false
-			if err != nil || snap == nil {
-				w.wakes.Invalidate()
-				return
-			}
-			w.applySnapshot(snap)
-			w.wakes.Invalidate()
+		snap, err := fetch(ref, target)
+		post(func() {
+			w.finishRefresh(snap, err)
 		})
 	}()
+}
+
+func (w *previewWindow) finishRefresh(snap *documentSnapshot, err error) {
+	w.loading = false
+	if w.closed {
+		w.refreshPending = false
+		return
+	}
+	switch {
+	case err != nil:
+		w.loadError = tr(w.lang, "preview.loadFailed")
+	case snap == nil:
+		w.clearDocument()
+	default:
+		w.loadError = ""
+		w.applySnapshot(snap)
+	}
+	if w.refreshPending {
+		w.startRefresh()
+	}
+	w.wakes.Invalidate()
+}
+
+func (w *previewWindow) clearDocument() {
+	w.docID = ""
+	w.path = ""
+	w.version = 0
+	w.docSeq++
+	w.rawSource = ""
+	w.source = ""
+	w.lineStarts = nil
+	w.headings = w.headings[:0]
+	w.parsed = markdown.Document{}
+	w.doc = markdown.Document{}
+	w.view = components.MarkdownView{}
+	w.code.resetForRevision()
+	w.laidWidth = -1
+	w.laidSeq = 0
+	w.scroll = 0
+	w.height = 0
+	w.contentsOpen = false
+	w.loadError = ""
+}
+
+func (w *previewWindow) reportSettingsSaveError(err error) {
+	msg := formatSettingsSaveError(w.lang, err)
+	w.saveError = msg
+	w.m.notifyError(w.ref, msg)
+}
+
+func (w *previewWindow) clearSettingsSaveError() {
+	w.saveError = ""
 }
 
 func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
@@ -226,7 +300,9 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	w.docID = snap.DocumentID
 	w.path = snap.Path
 	w.version = snap.Version
+	w.docSeq++
 	w.rawSource = snap.Text
+	w.loadError = ""
 	w.code.resetForRevision()
 	w.rebuildDocument()
 }
@@ -296,9 +372,14 @@ func (w *previewWindow) declare() {
 	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
 		w.declareToolbar(look)
 		ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
+		w.declareNoticeBanners(look)
 		if w.path == "" {
+			msg := tr(w.lang, "preview.empty")
+			if w.tabKey != "" {
+				msg = tr(w.lang, "preview.closed")
+			}
 			ui.Column().Fill().Center().Pad(24).Children(func() {
-				ui.Text(tr(w.lang, "preview.empty")).FontSize(13).Color(look.Colors.Subtle)
+				ui.Text(msg).FontSize(13).Color(look.Colors.Subtle)
 			})
 			return
 		}
@@ -306,10 +387,49 @@ func (w *previewWindow) declare() {
 	})
 }
 
+func (w *previewWindow) declareNoticeBanners(look windowLook) {
+	if w.loadError != "" {
+		w.declareBanner("load-error", w.loadError, tr(w.lang, "preview.retry"), func() {
+			w.refreshAsync()
+		}, look)
+	}
+	if w.saveError != "" {
+		w.declareBanner("save-error", w.saveError, tr(w.lang, "preview.dismiss"), func() {
+			w.saveError = ""
+			w.wakes.Invalidate()
+		}, look)
+	}
+}
+
+func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction func(), look windowLook) {
+	ui.Key("md-banner-" + id)
+	ui.Row().FillWidth().Shrink(0).Background(look.Colors.Panel).PadSides(6, 10, 6, 10).Gap(8).Items(ui.Center).Children(func() {
+		ui.Icon(icons.CircleAlert).Size(14, 14).Color(look.Colors.Accent)
+		ui.Text(message).FontSize(12).Color(look.Colors.Text).Grow(1).Shrink(1)
+		if actionLabel != "" && onAction != nil {
+			ui.Part(id + "-action")
+			btn := ui.ButtonBase(actionLabel).Height(24).PadX(8).Shrink(0).Center().
+				Radius(4).Background(look.Colors.Editor).Border(1, look.Colors.Line).
+				Hover(ui.Look{}.Background(look.Colors.Hover)).
+				Pressed(ui.Look{}.Background(look.Colors.Active)).
+				Focus(ui.Look{}.Ring(2, look.Colors.Accent))
+			btn.Children(func() {
+				ui.Text(actionLabel).FontSize(12).Weight(gfx.WeightMedium).Color(look.Colors.Text)
+			})
+			if btn.Clicked() {
+				onAction()
+			}
+		}
+	})
+	ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
+}
+
 func (w *previewWindow) declareToolbar(look windowLook) {
 	title := tr(w.lang, "preview.title")
 	if w.path != "" {
 		title = filepath.Base(w.path)
+	} else if w.tabKey != "" {
+		title = filepath.Base(w.tabKey)
 	}
 	ui.Row().FillWidth().Height(34).Background(look.Colors.Panel).PadX(8).Gap(6).Items(ui.Center).Children(func() {
 		ui.Icon(icons.FileText).Size(15, 15).Color(look.Colors.Subtle)
@@ -392,9 +512,9 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	w.contentX = dc.Rect.X + previewPadding
 	w.contentW = width
 	relaid := false
-	if w.laidVersion != w.version || w.laidWidth != width {
+	if w.laidSeq != w.docSeq || w.laidWidth != width {
 		keep := -1
-		if w.laidVersion == w.version && w.laidWidth > 0 {
+		if w.laidSeq == w.docSeq && w.laidWidth > 0 {
 			if offset, ok := w.view.SourceAtY(w.source, w.scroll); ok {
 				keep = offset
 			}
@@ -405,7 +525,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			CodeBlock:  w.codeStyleFor,
 		}
 		w.height = w.view.Layout(dc.Canvas, style, &w.doc, width) + 2*previewPadding
-		w.laidWidth, w.laidVersion = width, w.version
+		w.laidWidth, w.laidSeq = width, w.docSeq
 		relaid = true
 		if keep >= 0 {
 			if y, ok := w.view.YAtSource(w.source, keep); ok {

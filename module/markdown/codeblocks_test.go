@@ -4,9 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
+	"github.com/vivaui/viva/app"
 )
 
 func TestScanFenceBlocksHandlesBackticksTildesQuotesCRLFAndUnclosed(t *testing.T) {
@@ -152,5 +156,73 @@ func TestSettingsViewSurfacesSaveFailureAndRevertsNodeID(t *testing.T) {
 	nodes = decodeView(res)
 	if len(nodes) == 0 || nodes[0]["type"] == "banner" {
 		t.Fatalf("unexpected error banner after successful save: %#v", nodes)
+	}
+}
+
+func TestRefreshAsyncCoalescesConcurrentRefreshesAndRunsFinalUpdate(t *testing.T) {
+	store, err := loadSettingsStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	posted := make(chan func(), 4)
+	var calls atomic.Int32
+
+	w := &previewWindow{
+		m:      &module{settings: store},
+		tabKey: "notes/A.md",
+		wakes:  new(app.Invalidator),
+		lang:   i18n.English,
+		fetchSnapshot: func(_ lithe.WorkspaceContext, _ string) (*documentSnapshot, error) {
+			n := calls.Add(1)
+			if n == 1 {
+				close(firstStarted)
+				<-releaseFirst
+				return &documentSnapshot{DocumentID: "doc-a", Path: "notes/A.md", Version: 1, Text: "# v1\n"}, nil
+			}
+			return &documentSnapshot{DocumentID: "doc-a", Path: "notes/A.md", Version: 2, Text: "# v2\n"}, nil
+		},
+		postUI: func(fn func()) { posted <- fn },
+	}
+
+	w.refreshAsync()
+	select {
+	case <-firstStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first refresh did not start")
+	}
+
+	// Multiple refreshes arriving during an in-flight load coalesce into one follow-up.
+	w.refreshAsync()
+	w.refreshAsync()
+	if !w.loading || !w.refreshPending {
+		t.Fatalf("expected loading=true and refreshPending=true, got loading=%v pending=%v", w.loading, w.refreshPending)
+	}
+
+	close(releaseFirst)
+	select {
+	case fn := <-posted:
+		fn()
+	case <-time.After(5 * time.Second):
+		t.Fatal("first refresh did not post completion")
+	}
+	if w.version != 1 || !w.loading || w.refreshPending {
+		t.Fatalf("after first completion version=%d loading=%v pending=%v, want v1 loading=true pending=false",
+			w.version, w.loading, w.refreshPending)
+	}
+
+	select {
+	case fn := <-posted:
+		fn()
+	case <-time.After(5 * time.Second):
+		t.Fatal("coalesced follow-up refresh did not complete")
+	}
+	if w.version != 2 || w.rawSource != "# v2\n" || w.loading || w.refreshPending {
+		t.Fatalf("final state version=%d raw=%q loading=%v pending=%v, want v2 idle",
+			w.version, w.rawSource, w.loading, w.refreshPending)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("fetch calls = %d, want 2 (coalesced)", got)
 	}
 }

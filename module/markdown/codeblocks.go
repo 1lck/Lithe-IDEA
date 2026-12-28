@@ -152,7 +152,7 @@ func (w *previewWindow) codeOffsetFor(index int) float32 {
 }
 
 func (w *previewWindow) copyCodeBlock(info codeBlockInfo) {
-	if info.text == "" {
+	if w.path == "" || info.text == "" {
 		return
 	}
 	if len(info.text) > maxCodeCopyBytes {

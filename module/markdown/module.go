@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -130,6 +131,11 @@ func decodeSnapshot(raw json.RawMessage, id, target string) (*documentSnapshot, 
 	return &documentSnapshot{DocumentID: doc.DocumentID, Path: doc.Path, Version: doc.Version, Text: snapshot.Text, ReadOnly: doc.ReadOnly, LineEnding: doc.LineEnding}, nil
 }
 
+func isHostNotFound(err error) bool {
+	var sdkErr *lithe.SdkError
+	return errors.As(err, &sdkErr) && sdkErr.Code() == "plugin.host.notFound"
+}
+
 // readMarkdownSnapshot fetches the pinned document for an editor tab, or the
 // active Markdown document for the tool window, falling back to an open file.
 func (m *module) readMarkdownSnapshot(ref lithe.WorkspaceContext, targetPath string) (*documentSnapshot, error) {
@@ -138,14 +144,17 @@ func (m *module) readMarkdownSnapshot(ref lithe.WorkspaceContext, targetPath str
 	if targetPath == "" {
 		raw, err := host.Editor().GetActive(ref)
 		if err != nil {
-			return nil, err
-		}
-		var active markdownDocument
-		if err := json.Unmarshal(raw, &active); err != nil {
-			return nil, err
-		}
-		if active.matches("") {
-			id = active.DocumentID
+			if !isHostNotFound(err) {
+				return nil, err
+			}
+		} else {
+			var active markdownDocument
+			if err := json.Unmarshal(raw, &active); err != nil {
+				return nil, err
+			}
+			if active.matches("") {
+				id = active.DocumentID
+			}
 		}
 	}
 	if id == "" {
@@ -171,6 +180,9 @@ func (m *module) readMarkdownSnapshot(ref lithe.WorkspaceContext, targetPath str
 	}
 	raw, err := host.Documents().GetSnapshot(ref, map[string]any{"documentID": id})
 	if err != nil {
+		if isHostNotFound(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return decodeSnapshot(raw, id, targetPath)
@@ -198,7 +210,7 @@ func headingTarget(raw json.RawMessage, path string, line int) (map[string]any, 
 }
 
 func (m *module) revealSourceLine(ref lithe.WorkspaceContext, path string, line int, lang i18n.Language) {
-	if path == "" || line < 1 {
+	if m == nil || m.backend == nil || ref.ID() == "" || path == "" || line < 1 {
 		return
 	}
 	go func() {
@@ -241,12 +253,18 @@ func (m *module) openActiveTab(_ string, ref *lithe.WorkspaceContext) error {
 }
 
 func (m *module) notifyInfo(ref lithe.WorkspaceContext, msg string) {
+	if m == nil || m.backend == nil || ref.ID() == "" {
+		return
+	}
 	go func() {
 		_, _ = m.host().Window().ShowInformation(ref, map[string]any{"text": msg})
 	}()
 }
 
 func (m *module) notifyError(ref lithe.WorkspaceContext, msg string) {
+	if m == nil || m.backend == nil || ref.ID() == "" {
+		return
+	}
 	go func() {
 		_, _ = m.host().Window().ShowError(ref, map[string]any{"text": msg})
 	}()

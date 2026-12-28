@@ -12,6 +12,10 @@ type msgPair struct{ en, zh string }
 var moduleStrings = map[string]msgPair{
 	"preview.title":         {"Markdown Preview", "Markdown 预览"},
 	"preview.empty":         {"Open a Markdown file to preview it here.", "打开 Markdown 文件即可在此原生预览。"},
+	"preview.closed":        {"The source Markdown document is closed. Reopen it and refresh to preview.", "源 Markdown 文档已关闭，重新打开后刷新即可预览。"},
+	"preview.loadFailed":    {"Could not read the Markdown document. Retry to refresh.", "读取 Markdown 文档失败，请重试。"},
+	"preview.retry":         {"Retry", "重试"},
+	"preview.dismiss":       {"Dismiss", "关闭"},
 	"preview.refresh":       {"Refresh preview", "刷新预览"},
 	"preview.openTab":       {"Open in editor tab", "在编辑器标签页打开"},
 	"preview.openTabFailed": {"Could not open Markdown preview tab.", "无法在编辑器标签页中打开 Markdown 预览。"},
