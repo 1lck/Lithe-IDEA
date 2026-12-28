@@ -418,8 +418,15 @@ func TestViewNotifyInProcessAndIsolated(t *testing.T) {
 			// Show the view again: coalesced "account" (rev:5) and "refresh" (seq:9)
 			// arrive as 2 deliveries (notices 3 and 4) and trigger exactly one follow call.
 			p.hidden = false
-			p.untilText(`notify 4 refresh: {"seq":9} after draw 2`)
-			p.until("single follow after unhide", func() bool { return p.followed.Load() == followedBefore+1 })
+			// The backend may answer before the first frame is visible. Observe
+			// the completed call and its triggering notification in the same frame.
+			p.untilText(`answer 1 to 204: 0 {"function":"follow","params":[]}`)
+			if got := p.followed.Load() - followedBefore; got != 1 {
+				t.Fatalf("follow calls after unhide = %d, want 1", got)
+			}
+			if !slices.Contains(p.h.Texts(), `notify 4 refresh: {"seq":9} after draw 2`) {
+				t.Fatal("the follow reply obscured the coalesced refresh notification")
+			}
 
 			if tc.exec.Mode == Isolated && Stats() != loadedBefore {
 				t.Fatalf("isolated view loaded the library in the host process: before=%+v after=%+v", loadedBefore, Stats())
