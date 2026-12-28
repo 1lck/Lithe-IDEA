@@ -289,11 +289,15 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 		ui.Control(tr(w.lang, "mode.source"), &ui.Handlers{
 			Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
 				x, y := v.ScrollOffset()
-				dy := e.DeltaY
+				dx, dy := e.DeltaX, e.DeltaY
 				if !e.Precise {
+					dx *= 3
 					dy *= 3
 				}
-				v.SetScrollOffset(x, max(y+dy, 0))
+				v.SetScrollOffset(max(x+dx, 0), max(y+dy, 0))
+				if _, nextY := v.ScrollOffset(); dy != 0 && nextY != y {
+					w.followSourceScroll()
+				}
 				return gfx.EventResult{Handled: true, Repaint: true}
 			},
 		}).Fill().Draw(func(dc *ui.DrawContext) {

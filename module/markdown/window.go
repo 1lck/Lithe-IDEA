@@ -93,6 +93,7 @@ type previewWindow struct {
 	fmUserToggled bool
 	alerts        []alertBlock
 	alertGroups   []alertGroup
+	sourceMarkers []sourceLineMarker
 	laidWidth     float32
 	laidSeq       uint64
 	scroll        float32
@@ -110,6 +111,7 @@ type previewWindow struct {
 	sourceViewVersion uint64
 	sourceViewPath    string
 	sourceViewText    string
+	lastSourceScroll  float32
 
 	contents       ui.ListState
 	contentsOpen   bool
@@ -201,6 +203,7 @@ func (w *previewWindow) initHandlers() {
 				return gfx.EventResult{Handled: true}
 			}
 			w.scroll = next
+			w.leadSourceFromPreview()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		},
 		Pointer: func(e gfx.PointerEvent) gfx.EventResult {
@@ -287,6 +290,7 @@ func (w *previewWindow) clearDocument() {
 	w.parsed = markdown.Document{}
 	w.doc = markdown.Document{}
 	w.view = components.MarkdownView{}
+	w.sourceMarkers = nil
 	w.code.resetForRevision()
 	w.frontMatter = nil
 	w.fmOffset = 0
@@ -300,6 +304,7 @@ func (w *previewWindow) clearDocument() {
 	w.sourceViewVersion = 0
 	w.sourceViewPath = ""
 	w.sourceViewText = ""
+	w.lastSourceScroll = 0
 	w.laidWidth = -1
 	w.laidSeq = 0
 	w.scroll = 0
@@ -474,6 +479,8 @@ func (w *previewWindow) declareToolbar(look windowLook) {
 			w.declareContentsButton(look)
 		}
 		if w.path != "" {
+			w.declareSourceLinesButton(look)
+			w.declareSyncScrollButton(look)
 			w.declareModeSwitch(look)
 		}
 		if w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, false, look).Clicked() {
@@ -545,13 +552,19 @@ func (w *previewWindow) declarePreviewCanvas(look windowLook) {
 func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	oldArea, oldScroll := w.area, w.scroll
 	w.area = dc.Rect
-	layout := resolveLayout(w.m.settings.get(), float64(dc.Rect.Width), float64(previewPadding), 0, "")
+	gutterW := w.sourceGutterWidth(dc.Canvas, look)
+	gutterSpace := float32(0)
+	if gutterW > 0 {
+		gutterSpace = gutterW + sourceGutterGap
+	}
+	layout := resolveLayout(w.m.settings.get(), float64(max(dc.Rect.Width-gutterSpace, 0)), float64(previewPadding), 0, "")
 	width := float32(layout.ContentWidth)
 	if width <= 0 {
 		return
 	}
-	w.contentX = dc.Rect.X + previewPadding + float32(layout.OffsetX)
+	w.contentX = dc.Rect.X + previewPadding + gutterSpace + float32(layout.OffsetX)
 	w.contentW = width
+	gutterX := w.contentX - gutterSpace
 	relaid := false
 	if w.laidSeq != w.docSeq || w.laidWidth != width {
 		keep := -1
@@ -566,6 +579,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			CodeBlock:  w.codeStyleFor,
 		}
 		w.height = w.view.Layout(dc.Canvas, style, &w.doc, width) + 2*previewPadding
+		w.sourceMarkers = nil
 		w.laidWidth, w.laidSeq = width, w.docSeq
 		relaid = true
 		if keep >= 0 {
@@ -579,6 +593,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 		w.wakes.Invalidate()
 	}
 	originY := dc.Rect.Y + previewPadding - w.scroll
+	w.paintSourceLineGutter(dc, look, gutterX, gutterW, originY)
 	w.paintAlertFrames(dc, look, w.contentX, w.contentW, originY)
 	w.view.Paint(dc.Canvas, components.MarkdownPaint{
 		CodeOffset: w.codeOffsetFor,
