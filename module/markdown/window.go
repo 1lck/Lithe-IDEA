@@ -327,7 +327,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	if w.docID == snap.DocumentID && w.path == snap.Path && w.version == snap.Version && w.rawSource == snap.Text {
 		return
 	}
-	if w.path != snap.Path {
+	if w.docID != snap.DocumentID || w.path != snap.Path {
 		w.scroll = 0
 		w.contentsOpen = false
 		w.fmUserToggled = false
@@ -467,7 +467,9 @@ func (w *previewWindow) declareToolbar(look windowLook) {
 	if w.path != "" {
 		title = filepath.Base(w.path)
 	} else if w.tabKey != "" {
-		title = filepath.Base(w.tabKey)
+		if !strings.HasPrefix(w.tabKey, "md:") {
+			title = filepath.Base(w.tabKey)
+		}
 	}
 	ui.Row().FillWidth().Height(34).Background(look.Colors.Panel).PadX(8).Gap(6).Items(ui.Center).Children(func() {
 		ui.Icon(icons.FileText).Size(15, 15).Color(look.Colors.Subtle)
@@ -486,9 +488,9 @@ func (w *previewWindow) declareToolbar(look windowLook) {
 		}
 		if w.tabKey == "" && w.path != "" {
 			if w.codeButton("open-tab", tr(w.lang, "preview.openTab"), icons.ExternalLink, false, false, look).Clicked() {
-				ref, path, lang := w.ref, w.path, w.lang
+				ref, id, path, lang := w.ref, w.docID, w.path, w.lang
 				go func() {
-					if err := w.m.openPreviewTab(ref, path); err != nil {
+					if err := w.m.openPreviewTab(ref, id, path); err != nil {
 						w.m.notifyError(ref, tr(lang, "preview.openTabFailed"))
 					}
 				}()
@@ -536,7 +538,7 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 }
 
 func (w *previewWindow) declarePreviewCanvas(look windowLook) {
-	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, w.path)
+	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, "")
 	ui.Column().Fill().Clip().Children(func() {
 		w.declareFrontMatterCard(look, float32(layout.MaxWidth))
 		ui.Part("markdown-canvas")
@@ -555,7 +557,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	if gutterW > 0 {
 		gutterSpace = gutterW + sourceGutterGap
 	}
-	layout := resolveLayout(w.m.settings.get(), float64(max(dc.Rect.Width-gutterSpace, 0)), float64(previewPadding), 0, w.path)
+	layout := resolveLayout(w.m.settings.get(), float64(max(dc.Rect.Width-gutterSpace, 0)), float64(previewPadding), 0, "")
 	width := float32(layout.ContentWidth)
 	if width <= 0 {
 		return

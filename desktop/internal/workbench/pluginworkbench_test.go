@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -124,16 +125,9 @@ func TestPluginEditsGoThroughTheUndoStackAndAreVersioned(t *testing.T) {
 		t.Fatalf("one undo did not take back the whole batch: %q", text)
 	}
 
-	snapshotDocument, text, err := callOnWindow2(h, "snapshot", func(ctx context.Context) (pluginservice.DocumentSummary, string, error) {
-		return w.Snapshot(ctx, root, id, 1024)
-	})
-	if err != nil || text != "alpha\nbeta\n" || snapshotDocument.Version != d.view.Revision() {
-		t.Fatalf("snapshot = %+v %q %v", snapshotDocument, text, err)
-	}
-	if _, _, err = callOnWindow2(h, "small snapshot", func(ctx context.Context) (pluginservice.DocumentSummary, string, error) {
-		return w.Snapshot(ctx, root, id, 3)
-	}); hostErrorCode(err) != pluginservice.CodeLimitExceeded {
-		t.Fatalf("oversize snapshot = %v", err)
+	snapshot, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id})
+	if err != nil || snapshot.Text != "alpha\nbeta\n" || snapshot.Document.Version != d.view.Revision() {
+		t.Fatalf("snapshot = %+v %v", snapshot, err)
 	}
 	// A context of another workspace is expired.
 	if _, err = callOnWindow(h, "other root", func(ctx context.Context) ([]pluginservice.DocumentSummary, error) {
@@ -143,16 +137,47 @@ func TestPluginEditsGoThroughTheUndoStackAndAreVersioned(t *testing.T) {
 	}
 }
 
-func callOnWindow2[A, B any](h *harness, what string, call func(ctx context.Context) (A, B, error)) (A, B, error) {
-	type pair struct {
-		a A
-		b B
-	}
-	result, err := callOnWindow(h, what, func(ctx context.Context) (pair, error) {
-		a, b, err := call(ctx)
-		return pair{a, b}, err
+func (h *harness) snapshot(root string, request pluginservice.SnapshotRequest) (pluginservice.DocumentSnapshot, error) {
+	return callOnWindow(h, "snapshot", func(ctx context.Context) (pluginservice.DocumentSnapshot, error) {
+		return pluginWorkbench{app: h.app}.Snapshot(ctx, root, request)
 	})
-	return result.a, result.b, err
+}
+
+// A text longer than one snapshot is read in parts, which cut no character and are all of the
+// version the first one had.
+func TestPluginReadsALongDocumentInParts(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	whole := strings.Repeat("墨", 100_000) + "\n"
+	root, d := openNote(t, h, whole)
+	id := documentPublicID(d)
+	if _, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id}); hostErrorCode(err) != pluginservice.CodeLimitExceeded {
+		t.Fatalf("the whole of a long document = %v", err)
+	}
+	version, read, parts := d.view.Revision(), "", 0
+	for offset := 0; offset < len(whole); offset = len(read) {
+		part, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id, Offset: &offset, ExpectedVersion: &version})
+		if err != nil || part.Text == "" || !utf8.ValidString(part.Text) || part.ByteCount != len(whole) {
+			t.Fatalf("part at %d: %d bytes of %d, %v", offset, len(part.Text), part.ByteCount, err)
+		}
+		read += part.Text
+		parts++
+	}
+	if read != whole || parts != 3 {
+		t.Fatalf("%d parts of %d bytes, want 3 of %d", parts, len(read), len(whole))
+	}
+	for _, offset := range []int{1, len(whole) + 1} {
+		if _, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id, Offset: &offset, ExpectedVersion: &version}); hostErrorCode(err) != pluginservice.CodeInvalidParams {
+			t.Fatalf("part at %d = %v", offset, err)
+		}
+	}
+	end := len(whole)
+	if part, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id, Offset: &end, ExpectedVersion: &version}); err != nil || part.Text != "" {
+		t.Fatalf("part at the end = %q, %v", part.Text, err)
+	}
+	insertFirst(t, d, "x")
+	if _, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id, Offset: &end, ExpectedVersion: &version}); hostErrorCode(err) != pluginservice.CodeVersionConflict {
+		t.Fatalf("a part of a changed document = %v", err)
+	}
 }
 
 func TestPluginOpenWaitsForTheFileAndSelectsItsCaret(t *testing.T) {

@@ -547,13 +547,10 @@ func TestEditorActionsUsePublicDocumentIdentity(t *testing.T) {
 		if click.AlternativeID != alternative {
 			t.Errorf("%s invoked alternative %q, want %q", entry, click.AlternativeID, alternative)
 		}
-		window := pluginWorkbench{app: h.app}
-		snapshot, content, err := callOnWindow2(h, entry+" document snapshot", func(ctx context.Context) (pluginservice.DocumentSummary, string, error) {
-			return window.Snapshot(ctx, p.root, click.DocumentID, 1024)
-		})
-		if err != nil || content != text || click.ExpectedVersion != snapshot.Version {
-			t.Errorf("%s could not read the invoked document %q at version %d: snapshot=%+v, content=%q, err=%v",
-				entry, click.DocumentID, click.ExpectedVersion, snapshot, content, err)
+		snapshot, err := h.snapshot(p.root, pluginservice.SnapshotRequest{DocumentID: click.DocumentID})
+		if err != nil || snapshot.Text != text || click.ExpectedVersion != snapshot.Document.Version {
+			t.Errorf("%s could not read the invoked document %q at version %d: snapshot=%+v, err=%v",
+				entry, click.DocumentID, click.ExpectedVersion, snapshot, err)
 		}
 		var collection struct {
 			Document struct {
@@ -673,7 +670,6 @@ func TestEditorProvidersAndOutsidePathUsePublicDocumentIdentity(t *testing.T) {
 	})
 	<-collectArgs
 
-	window := pluginWorkbench{app: h.app}
 	for name, ch := range map[string]chan json.RawMessage{"codeLens": lensArgs, "documentLink": linkArgs} {
 		var payload struct {
 			Document struct {
@@ -687,12 +683,10 @@ func TestEditorProvidersAndOutsidePathUsePublicDocumentIdentity(t *testing.T) {
 		if payload.Document.DocumentID != documentPublicID(d) {
 			t.Errorf("%s received documentID %q, want %q", name, payload.Document.DocumentID, documentPublicID(d))
 		}
-		snapshot, content, err := callOnWindow2(h, name+" snapshot", func(ctx context.Context) (pluginservice.DocumentSummary, string, error) {
-			return window.Snapshot(ctx, p.root, payload.Document.DocumentID, 1024)
-		})
-		if err != nil || content != text || payload.Document.Version != snapshot.Version {
-			t.Errorf("%s snapshot(%q) = (%+v, %q, %v), want text %q at version %d",
-				name, payload.Document.DocumentID, snapshot, content, err, text, payload.Document.Version)
+		snapshot, err := h.snapshot(p.root, pluginservice.SnapshotRequest{DocumentID: payload.Document.DocumentID})
+		if err != nil || snapshot.Text != text || payload.Document.Version != snapshot.Document.Version {
+			t.Errorf("%s snapshot(%q) = (%+v, %v), want text %q at version %d",
+				name, payload.Document.DocumentID, snapshot, err, text, payload.Document.Version)
 		}
 	}
 

@@ -70,3 +70,11 @@ func TestLayoutFourWaySplitAndMinimumPaneClamp(t *testing.T) {
 		}
 	}
 }
+
+func TestModeMemoryWorkspaceIsolation(t *testing.T) {
+	a, b := modeMemoryKey("one", "README.md"), modeMemoryKey("two", "README.md")
+	s := moduleSettings{RememberFileMode: true, FileModes: upsertFileMode(nil, a, modeSource)}
+	if !resolveLayout(s, 0, 0, 0, a).FromFileMemory || resolveLayout(s, 0, 0, 0, b).FromFileMemory {
+		t.Fatal("mode memory crossed workspace boundary")
+	}
+}

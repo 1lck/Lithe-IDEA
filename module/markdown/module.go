@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -136,12 +137,44 @@ func isHostNotFound(err error) bool {
 	return errors.As(err, &sdkErr) && sdkErr.Code() == "plugin.host.notFound"
 }
 
+func previewKey(id, path string) string {
+	return "md:" + base64.RawURLEncoding.EncodeToString([]byte(id)) + ":" + filepath.ToSlash(path)
+}
+
+func pinnedDocumentID(docs []markdownDocument, key string) string {
+	var id string
+	for _, doc := range docs {
+		if !doc.matches("") {
+			continue
+		}
+		if strings.HasPrefix(key, "md:") {
+			if key == previewKey(doc.DocumentID, doc.Path) {
+				return doc.DocumentID
+			}
+			continue
+		}
+		if !doc.matches(key) {
+			continue
+		}
+		// Legacy path-only keys cannot disambiguate workspace roots.
+		if key != "" && id != "" && id != doc.DocumentID {
+			return ""
+		}
+		id = doc.DocumentID
+		if key == "" {
+			break
+		}
+	}
+	return id
+}
+
 // readMarkdownSnapshot fetches the pinned document for an editor tab, or the
 // active Markdown document for the tool window, falling back to an open file.
-func (m *module) readMarkdownSnapshot(ref lithe.WorkspaceContext, targetPath string) (*documentSnapshot, error) {
+func (m *module) readMarkdownSnapshot(ref lithe.WorkspaceContext, tabKey string) (*documentSnapshot, error) {
 	host := m.host()
 	var id string
-	if targetPath == "" {
+	var targetPath string
+	if tabKey == "" {
 		raw, err := host.Editor().GetActive(ref)
 		if err != nil {
 			if !isHostNotFound(err) {
@@ -168,11 +201,10 @@ func (m *module) readMarkdownSnapshot(ref lithe.WorkspaceContext, targetPath str
 		if err := json.Unmarshal(raw, &listed); err != nil {
 			return nil, err
 		}
-		for _, doc := range listed.Documents {
-			if doc.matches(targetPath) {
-				id = doc.DocumentID
-				break
-			}
+		id = pinnedDocumentID(listed.Documents, tabKey)
+		targetPath = tabKey
+		if strings.HasPrefix(tabKey, "md:") {
+			_, targetPath, _ = strings.Cut(tabKey[3:], ":")
 		}
 	}
 	if id == "" {
@@ -230,14 +262,14 @@ func (m *module) revealSourceLine(ref lithe.WorkspaceContext, path string, line 
 	}()
 }
 
-func (m *module) openPreviewTab(ref lithe.WorkspaceContext, path string) error {
+func (m *module) openPreviewTab(ref lithe.WorkspaceContext, id, path string) error {
 	title := filepath.Base(path)
 	if title == "" || title == "." {
 		title = tr(i18n.English, "preview.title")
 	}
 	_, err := m.host().Editor().OpenView(ref, map[string]any{
 		"viewID": previewWindowID,
-		"key":    filepath.ToSlash(path),
+		"key":    previewKey(id, path),
 		"title":  title,
 	})
 	return err
@@ -251,7 +283,7 @@ func (m *module) openActiveTab(_ string, ref *lithe.WorkspaceContext) error {
 	if err != nil || snap == nil {
 		return err
 	}
-	return m.openPreviewTab(*ref, snap.Path)
+	return m.openPreviewTab(*ref, snap.DocumentID, snap.Path)
 }
 
 func (m *module) notifyInfo(ref lithe.WorkspaceContext, msg string) {
