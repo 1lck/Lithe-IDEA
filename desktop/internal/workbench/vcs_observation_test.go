@@ -1272,7 +1272,7 @@ func TestVcsMetadataWatchPendingRefreshSurvivesRedetectAndAutoDiffLogsBackground
 func TestVcsMetadataWatchPromotesMissingDirAndMixedMatchers(t *testing.T) {
 	mixedManifest := strings.Replace(vcsFixtureManifest,
 		`"metadataPaths": [".fakevcs/db"]`,
-		`"metadataPaths": [".fakevcs", ".fakevcs/locks", ".fakevcs/nested/aux.db"]`,
+		`"metadataPaths": [".fakevcs", ".fakevcs/locks", ".fakevcs/nested/metadata.db"]`,
 		1,
 	)
 	dir := t.TempDir()
@@ -1312,7 +1312,7 @@ func TestVcsMetadataWatchPromotesMissingDirAndMixedMatchers(t *testing.T) {
 		t.Fatal("unrelated write should not have replaced single .fakevcs watch")
 	}
 
-	// Delayed creation of both .fakevcs/locks directory and .fakevcs/nested/aux.db promotes
+	// Delayed creation of both .fakevcs/locks directory and .fakevcs/nested/metadata.db promotes
 	// dedicated directory watches even though .fakevcs already had matchAll.
 	locksDir := filepath.Join(fakeDir, "locks")
 	nestedDir := filepath.Join(fakeDir, "nested")
@@ -1322,7 +1322,7 @@ func TestVcsMetadataWatchPromotesMissingDirAndMixedMatchers(t *testing.T) {
 	if err := os.MkdirAll(nestedDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(nestedDir, "aux.db"), []byte("1"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(nestedDir, "metadata.db"), []byte("1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fakeWatch.push(app.DirectoryChanges{Names: []string{"locks", "nested"}})
@@ -1341,8 +1341,8 @@ func TestVcsMetadataWatchPromotesMissingDirAndMixedMatchers(t *testing.T) {
 	})
 
 	countBeforeWal := readStatusCount(t, fakeDir)
-	nestedWatch.push(app.DirectoryChanges{Names: []string{"aux.db-wal"}})
-	h.await("promoted aux.db SQLite companion triggered refresh", func() bool {
+	nestedWatch.push(app.DirectoryChanges{Names: []string{"metadata.db-wal"}})
+	h.await("promoted metadata.db SQLite companion triggered refresh", func() bool {
 		return readStatusCount(t, fakeDir) != countBeforeWal && !p.vcs.views[vcsFixtureID].roots[""].loading
 	})
 }
