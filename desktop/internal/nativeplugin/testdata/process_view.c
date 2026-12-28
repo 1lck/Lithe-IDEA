@@ -26,7 +26,7 @@ typedef struct Panel {
     int selected, dialog, focus, jump, clear, spin, submitted, chords, narrow, watch, late, follow;
     int64_t next;
     uint32_t color, answers, notices, drawn_notices;
-    char title[128], answer[160], filter[64], link[64];
+    char title[128], answer[160], notice[160], filter[64], link[64];
     Target rows[ROWS];
 } Panel;
 
@@ -289,6 +289,8 @@ PART(all) {
     TRY(viva_row(p->call, ctx, 1, 0, 4, tools, p));
     TRY(viva_row(p->call, ctx, 2, 0, 4, orders, p));
     TRY(viva_row(p->call, ctx, 3, 0, 6, search, p));
+    /* A fast follow reply must not overwrite the notification under test. */
+    if (p->notices) TRY(say(p, ctx, p->notice));
     TRY(say(p, ctx, p->answer));
     TRY(viva_divider(p->call, ctx));
     TRY(viva_row(p->call, ctx, 4, 1, 6, panes, p));
@@ -398,11 +400,11 @@ VIVA_PLUGIN_EXPORT void lithe_native_notify(void *instance, const char *topic, u
                                             const uint8_t *payload, uint32_t payload_len) {
     Panel *p = instance;
     p->notices++;
-    snprintf(p->answer, sizeof p->answer, "notify %u %.*s: %.*s", (unsigned)p->notices,
+    snprintf(p->notice, sizeof p->notice, "notify %u %.*s: %.*s", (unsigned)p->notices,
              (int)topic_len, topic ? topic : "", (int)payload_len, payload ? (const char *)payload : "");
     if (topic_len == 7 && !memcmp(topic, "refresh", 7)) {
-        size_t used = strlen(p->answer);
-        snprintf(p->answer + used, sizeof p->answer - used, " after draw %u", (unsigned)p->drawn_notices);
+        size_t used = strlen(p->notice);
+        snprintf(p->notice + used, sizeof p->notice - used, " after draw %u", (unsigned)p->drawn_notices);
         call(p, 200 + p->notices, "follow", "[]");
     }
     redraw(p);
