@@ -138,7 +138,7 @@
     },
     {
       "id": "dev.lithe.agent-manager",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "agent-manager/dist/package",
       "icon": "agent-manager/assets/icon.svg",
@@ -147,7 +147,7 @@
     },
     {
       "id": "dev.lithe.agent-manager",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "agent-manager/dist/package",
       "icon": "agent-manager/assets/icon.svg",
@@ -156,7 +156,7 @@
     },
     {
       "id": "dev.lithe.agent-manager",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "agent-manager/dist/package",
       "icon": "agent-manager/assets/icon.svg",
@@ -165,7 +165,7 @@
     },
     {
       "id": "dev.lithe.agent-manager",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "agent-manager/dist/package",
       "icon": "agent-manager/assets/icon.svg",
@@ -174,7 +174,7 @@
     },
     {
       "id": "dev.lithe.agent-manager",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "agent-manager/dist/package",
       "icon": "agent-manager/assets/icon.svg",
