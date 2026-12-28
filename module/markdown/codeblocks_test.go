@@ -99,6 +99,11 @@ func TestSettingsViewSurfacesSaveFailureAndRevertsNodeID(t *testing.T) {
 	}{
 		{settingCodeLineNumbers, false, true, func(s moduleSettings) bool { return s.CodeLineNumbersByDefault }},
 		{settingFrontMatterOpen, false, true, func(s moduleSettings) bool { return s.FrontMatterExpanded }},
+		{settingContentWidth, "wide", "narrow", func(s moduleSettings) bool { return s.ContentWidthPreset == "narrow" }},
+		{settingCustomWidth, "760", "932", func(s moduleSettings) bool { return s.CustomContentWidth == 932 }},
+		{settingSplitPlacement, "right", "top", func(s moduleSettings) bool { return s.SplitPlacement == "top" }},
+		{settingDefaultMode, "split", "source", func(s moduleSettings) bool { return s.DefaultViewMode == "source" }},
+		{settingRememberMode, false, true, func(s moduleSettings) bool { return s.RememberFileMode }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Point settings.json inside a regular file so atomic write fails portably across OSes.
