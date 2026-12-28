@@ -93,6 +93,7 @@ type previewWindow struct {
 	fmUserToggled bool
 	alerts        []alertBlock
 	alertGroups   []alertGroup
+	sourceMarkers []sourceLineMarker
 	laidWidth     float32
 	laidSeq       uint64
 	scroll        float32
@@ -289,6 +290,7 @@ func (w *previewWindow) clearDocument() {
 	w.parsed = markdown.Document{}
 	w.doc = markdown.Document{}
 	w.view = components.MarkdownView{}
+	w.sourceMarkers = nil
 	w.code.resetForRevision()
 	w.frontMatter = nil
 	w.fmOffset = 0
@@ -575,6 +577,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			CodeBlock:  w.codeStyleFor,
 		}
 		w.height = w.view.Layout(dc.Canvas, style, &w.doc, width) + 2*previewPadding
+		w.sourceMarkers = nil
 		w.laidWidth, w.laidSeq = width, w.docSeq
 		relaid = true
 		if keep >= 0 {

@@ -4,6 +4,26 @@ import (
 	"testing"
 )
 
+func TestClearDocumentDropsSourceMarkers(t *testing.T) {
+	w := &previewWindow{sourceMarkers: []sourceLineMarker{{1, 0}}}
+	w.clearDocument()
+	if w.sourceMarkers != nil {
+		t.Fatal("cleared document retained source markers")
+	}
+}
+
+func TestVisibleSourceMarkers(t *testing.T) {
+	markers := []sourceLineMarker{{1, 0}, {2, 20}, {3, 20}, {4, 40}, {5, 60}}
+	if got := visibleSourceMarkers(markers, 20, 40); len(got) != 3 || got[0].line != 2 || got[2].line != 4 {
+		t.Fatalf("inclusive clip with repeated tops: %v", got)
+	}
+	for _, top := range []float32{-10, 21, 61} {
+		if got := visibleSourceMarkers(markers, top, top+5); len(got) != 0 {
+			t.Fatalf("unexpected markers at %v: %v", top, got)
+		}
+	}
+}
+
 func TestSyncScrollDefaultAndToggle(t *testing.T) {
 	dir := t.TempDir()
 	store, err := loadSettingsStore(dir)

@@ -43,8 +43,22 @@ func TestReverseScrollAndWrappedSourceLines(t *testing.T) {
 			t.Fatalf("unexpected source anchors: %v", markers)
 		}
 	}
+	if again := w.blockSourceLines(); len(again) != len(markers) || &again[0] != &markers[0] {
+		t.Fatal("unchanged layout rebuilt source markers")
+	}
+	// A stale sync baseline makes an accidental vertical follow observable.
+	w.lastSourceScroll = -1
+	check(session.Scroll(gfx.ScrollEvent{X: 220, Y: 370, DeltaX: 48, Precise: true}))
+	check(session.Frame())
+	if x, y := w.sourceView.ScrollOffset(); x != 48 || y != 0 || w.scroll != 0 || w.lastSourceScroll != -1 {
+		t.Fatalf("horizontal scroll: source=(%v,%v) preview=%v baseline=%v", x, y, w.scroll, w.lastSourceScroll)
+	}
+	w.lastSourceScroll = 0
 	check(session.ClickLabel(tr(w.lang, "gutter.hide")))
 	check(session.Frame())
+	if w.sourceMarkers != nil {
+		t.Fatal("width change retained stale source markers")
+	}
 	if w.showSourceLineNumbers() || len(w.code.blocks) != 1 {
 		t.Fatal("expected a hidden source gutter and one code block")
 	}

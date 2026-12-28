@@ -123,9 +123,12 @@ type sourceLineMarker struct {
 // start line, deduplicating consecutive display blocks from the same source start line and never
 // inflating counts on soft-wrapped lines.
 func (w *previewWindow) blockSourceLines() []sourceLineMarker {
+	if w.sourceMarkers != nil {
+		return w.sourceMarkers
+	}
 	anchors := w.view.Anchors()
-	if len(anchors) == 0 || len(w.lineStarts) == 0 {
-		return nil
+	if len(w.lineStarts) == 0 {
+		anchors = nil
 	}
 	markers := make([]sourceLineMarker, 0, len(anchors))
 	lastLine := -1
@@ -138,7 +141,16 @@ func (w *previewWindow) blockSourceLines() []sourceLineMarker {
 		lastLine = absLine
 		markers = append(markers, sourceLineMarker{line: absLine, top: anchor.Top})
 	}
+	w.sourceMarkers = markers
 	return markers
+}
+
+// Layout anchors are ordered by top. Include both clip boundaries.
+func visibleSourceMarkers(markers []sourceLineMarker, top, bottom float32) []sourceLineMarker {
+	first := sort.Search(len(markers), func(i int) bool { return markers[i].top >= top })
+	markers = markers[first:]
+	end := sort.Search(len(markers), func(i int) bool { return markers[i].top > bottom })
+	return markers[:end]
 }
 
 func (w *previewWindow) sourceGutterWidth(canvas *gfx.Canvas, look windowLook) float32 {
@@ -176,14 +188,8 @@ func (w *previewWindow) paintSourceLineGutter(dc *ui.DrawContext, look windowLoo
 	}
 	topClip := dc.Rect.Y - 24
 	bottomClip := dc.Rect.Y + dc.Rect.Height + 4
-	for _, m := range markers {
+	for _, m := range visibleSourceMarkers(markers, topClip-originY, bottomClip-originY) {
 		y := originY + m.top
-		if y < topClip {
-			continue
-		}
-		if y > bottomClip {
-			break
-		}
 		text := strconv.Itoa(m.line)
 		textW := float32(len(text)) * cell
 		x := max(gutterX+2, dividerX-6-textW)
