@@ -322,7 +322,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	if w.docID == snap.DocumentID && w.path == snap.Path && w.version == snap.Version && w.rawSource == snap.Text {
 		return
 	}
-	if w.path != snap.Path {
+	if w.docID != snap.DocumentID || w.path != snap.Path {
 		w.scroll = 0
 		w.contentsOpen = false
 		w.fmUserToggled = false
@@ -462,7 +462,9 @@ func (w *previewWindow) declareToolbar(look windowLook) {
 	if w.path != "" {
 		title = filepath.Base(w.path)
 	} else if w.tabKey != "" {
-		title = filepath.Base(w.tabKey)
+		if !strings.HasPrefix(w.tabKey, "md:") {
+			title = filepath.Base(w.tabKey)
+		}
 	}
 	ui.Row().FillWidth().Height(34).Background(look.Colors.Panel).PadX(8).Gap(6).Items(ui.Center).Children(func() {
 		ui.Icon(icons.FileText).Size(15, 15).Color(look.Colors.Subtle)
@@ -479,9 +481,9 @@ func (w *previewWindow) declareToolbar(look windowLook) {
 		}
 		if w.tabKey == "" && w.path != "" {
 			if w.codeButton("open-tab", tr(w.lang, "preview.openTab"), icons.ExternalLink, false, false, look).Clicked() {
-				ref, path, lang := w.ref, w.path, w.lang
+				ref, id, path, lang := w.ref, w.docID, w.path, w.lang
 				go func() {
-					if err := w.m.openPreviewTab(ref, path); err != nil {
+					if err := w.m.openPreviewTab(ref, id, path); err != nil {
 						w.m.notifyError(ref, tr(lang, "preview.openTabFailed"))
 					}
 				}()

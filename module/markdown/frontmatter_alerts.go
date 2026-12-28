@@ -92,27 +92,26 @@ func parseLeadingFrontMatter(source string) *frontMatterBlock {
 	if strings.HasPrefix(source, utf8BOM) {
 		from = len(utf8BOM)
 	}
-	lines := splitSourceLines(source, from)
-	if len(lines) == 0 || !isYAMLOpen(lines[0].text) {
+	first, rest, found := strings.Cut(source[from:], "\n")
+	if !found || !isYAMLOpen(strings.TrimSuffix(first, "\r")) {
 		return nil
 	}
-	for idx := 1; idx < len(lines); idx++ {
-		if !isYAMLClose(lines[idx].text) {
+	bodyStart := len(source) - len(rest)
+	for rest != "" {
+		end := len(source) - len(rest)
+		line, tail, _ := strings.Cut(rest, "\n")
+		rest = tail
+		if !isYAMLClose(strings.TrimSuffix(line, "\r")) {
 			continue
 		}
-		body := lines[1:idx]
-		rawParts := make([]string, len(body))
-		for i, l := range body {
-			rawParts[i] = l.text
-		}
-		raw := strings.Join(rawParts, "\n")
+		raw := strings.TrimSuffix(strings.ReplaceAll(source[bodyStart:end], "\r\n", "\n"), "\n")
 		entries, ok := parseValidatedYAMLFrontMatter(raw)
 		if !ok {
 			return nil
 		}
 		return &frontMatterBlock{
 			Start:   0,
-			End:     lines[idx].next,
+			End:     len(source) - len(rest),
 			Raw:     raw,
 			Entries: entries,
 		}
@@ -395,15 +394,16 @@ func (w *previewWindow) applyAlertBlocks() {
 	if len(w.alerts) == 0 || len(w.doc.Blocks) == 0 {
 		return
 	}
+	// Alerts and blocks are in source order; never rescan earlier blocks.
+	next := 0
 	for _, al := range w.alerts {
 		first, last := -1, -1
-		for i := range w.doc.Blocks {
+		for next < len(w.doc.Blocks) && w.doc.Blocks[next].Start < al.End {
+			i := next
+			next++
 			b := &w.doc.Blocks[i]
 			if b.Quote <= 0 || b.End <= al.Start {
 				continue
-			}
-			if b.Start >= al.End {
-				break
 			}
 			if first < 0 {
 				first = i

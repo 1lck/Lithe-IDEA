@@ -141,7 +141,7 @@ func (a *App) pluginEditor(id string) *pluginservice.CustomEditor {
 func (a *App) customEditorObstacle(p *project, d *document, editor *pluginservice.CustomEditor) string {
 	view := editor.View.ProcessView
 	switch {
-	case d.large || d.view.TextSnapshot().Len() > pluginservice.DocumentSnapshotMaxBytes:
+	case d.large:
 		return i18n.Shared(a.language(), "desktop.customEditor.tooLarge")
 	case view != nil && p.remote != nil:
 		return i18n.Shared(a.language(), "desktop.customEditor.remote")
