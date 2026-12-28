@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { checkMerge } from "./check-merge.mjs";
-import { isReleaseOnlyChange } from "../../../../scripts/ci/desktop-ci/detect-release-only.mjs";
+import { classifyChange } from "../../../../scripts/ci/desktop-ci/detect-release-only.mjs";
 
 const base = "a".repeat(40);
 const head = "b".repeat(40);
@@ -73,7 +73,7 @@ function fixture() {
     check(files = ["desktop/main.go"], vivaTomlDiff = "") {
       return checkMerge("42", base, head, api, (commits) => {
         assert.deepEqual(commits, { baseSha: base, headSha: head });
-        return isReleaseOnlyChange({ changedFiles: files, vivaTomlDiff });
+        return classifyChange({ changedFiles: files, vivaTomlDiff });
       });
     },
   };
@@ -87,7 +87,7 @@ test("an independent approval and one complete Ready run pass even with an old D
   assert.deepEqual(result.gaps, []);
   assert.equal(result.id, 102);
   assert.equal(result.attempt, 1);
-  assert.equal(result.releaseOnly, false);
+  assert.equal(result.scope, "full");
   assert.deepEqual(result.approval, { reviewer: "reviewer", url: f.review.url });
 });
 
@@ -128,7 +128,7 @@ test("even for release-only changes, a Draft summary cannot replace the Ready ga
   assert.match(f.check(["docs/releases/v0.8.33.md"]).gaps.join(), /Desktop CI/);
 });
 
-test("only a verified release-only diff admits the five skipped lanes", () => {
+test("only a verified lightweight diff admits the five skipped lanes", () => {
   const f = fixture();
   f.checks.splice(3, 7, ...run(2, ["Vet and test on Linux", "Remote server", "Compare dependency performance", "Vet and test on macOS", "Vet and test on Windows"])
     .map((job) => ({ ...job, conclusion: "SKIPPED" })));
@@ -136,9 +136,14 @@ test("only a verified release-only diff admits the five skipped lanes", () => {
   const versionDiff = '@@ -12 +12 @@\n-version = "0.8.32"\n+version = "0.8.33"\n';
   const release = f.check([note, "desktop/viva.toml"], versionDiff);
   assert.deepEqual(release.gaps, []);
-  assert.equal(release.releaseOnly, true);
+  assert.equal(release.scope, "release_only");
   assert.ok(f.check([note, "desktop/viva.toml"], versionDiff.replace("0.8.33", "0.8.34")).gaps.length);
   assert.ok(f.check([note, "desktop/main.go"]).gaps.length);
+  for (const file of ["docs/ci-builds.md", "module/github/frontend/panel.zig"]) {
+    assert.deepEqual(f.check([file]).gaps, []);
+    assert.ok(f.check([file, "desktop/main.go"]).gaps.length);
+  }
+  assert.ok(f.check(["module/agent-manager/main.go"]).gaps.length);
   f.checks[1].conclusion = "FAILURE";
   assert.match(f.check([note]).gaps.join(), /pins=failure/);
 });

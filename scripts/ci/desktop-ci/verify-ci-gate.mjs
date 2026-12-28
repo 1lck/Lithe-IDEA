@@ -2,15 +2,22 @@ import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "dependency-perf", "macos", "windows"];
+const scopes = new Map([
+  ["full", "Full"],
+  ["release_only", "Release only"],
+  ["docs_only", "Documentation only"],
+  ["module_only", "Independent module"],
+]);
 
 // Keep the required lanes explicit: an omitted dependency must never pass the gate.
-export function verifyCIGate(needs, draft, releaseOnly = false) {
-  const skippedForReleaseOnly = ["linux-test", "remote-server", "dependency-perf", "macos", "windows"];
+export function verifyCIGate(needs, draft, scope) {
+  if (!scopes.has(scope)) throw new Error("Invalid desktop CI scope");
+  const desktopLanes = ["linux-test", "remote-server", "dependency-perf", "macos", "windows"];
   const skippedForDraft = ["macos", "windows"];
   const failures = lanes.filter((lane) => {
     const result = needs?.[lane]?.result;
     if (result === "success") return false;
-    if (releaseOnly && skippedForReleaseOnly.includes(lane) && result === "skipped") return false;
+    if (scope !== "full" && desktopLanes.includes(lane) && result === "skipped") return false;
     if (draft && skippedForDraft.includes(lane) && result === "skipped") return false;
     return true;
   });
@@ -21,12 +28,13 @@ export function verifyCIGate(needs, draft, releaseOnly = false) {
 
 // Show the exact merge and scope even when a dependency failed. Never copy
 // arbitrary step outputs, branch names or PR text into runner Markdown.
-function writeSummary(needs, draft, releaseOnly) {
+function writeSummary(needs, draft, scope) {
   const { GITHUB_STEP_SUMMARY, CI_BASE_SHA, CI_HEAD_SHA, GITHUB_SHA } = process.env;
   if (!GITHUB_STEP_SUMMARY) return;
   const sha = (value) => /^[a-f0-9]{40}$/.test(value) ? "`" + value + "`" : "—";
+  const label = draft && scope === "full" ? "Linux" : scopes.get(scope) ?? "Unknown";
   const lines = [
-    "### Desktop CI · " + (draft ? "Draft · " : "") + (releaseOnly ? "Release only" : draft ? "Linux" : "Full"),
+    "### Desktop CI · " + (draft ? "Draft · " : "") + label,
     "",
     "- Base " + sha(CI_BASE_SHA),
     "- Head " + sha(CI_HEAD_SHA),
@@ -45,11 +53,10 @@ function writeSummary(needs, draft, releaseOnly) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!["true", "false"].includes(process.env.CI_DRAFT)) throw new Error("CI_DRAFT must be true or false");
-  if (!["true", "false"].includes(process.env.CI_RELEASE_ONLY)) throw new Error("CI_RELEASE_ONLY must be true or false");
   const needs = JSON.parse(process.env.CI_NEEDS);
   const draft = process.env.CI_DRAFT === "true";
-  const releaseOnly = process.env.CI_RELEASE_ONLY === "true";
-  writeSummary(needs, draft, releaseOnly);
-  verifyCIGate(needs, draft, releaseOnly);
+  const scope = process.env.CI_SCOPE;
+  writeSummary(needs, draft, scope);
+  verifyCIGate(needs, draft, scope);
   console.log("Required Desktop CI lanes passed.");
 }

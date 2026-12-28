@@ -2,7 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
-import { detectReleaseOnlyInRepo } from "../ci/desktop-ci/detect-release-only.mjs";
+import { detectChangeScopeInRepo } from "../ci/desktop-ci/detect-release-only.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", timeout: 10_000 });
 const base = process.argv[2] || process.env.MATRIX_BASE_SHA;
@@ -15,7 +15,7 @@ const platformChanges = changed(platformPaths);
 if (platformChanges.length === 0) {
   console.log("matrix change gate passed: no platform implementation paths changed");
 } else if (platformChanges.length === 1 && platformChanges[0] === "desktop/viva.toml" &&
-           detectReleaseOnlyInRepo({ baseSha: base, headSha: head }).pairedRelease) {
+           detectChangeScopeInRepo({ baseSha: base, headSha: head }).pairedRelease) {
   console.log("matrix change gate passed: only the app version and matching new release notes changed");
 } else if (process.env.MATRIX_UPDATE_EXEMPT === "true") {
   console.log("matrix change gate passed: explicit matrix-exempt label is present");

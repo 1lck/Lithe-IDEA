@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-// Detects whether a commit range is strictly a desktop release preparation change:
-// only docs/releases/v<MAJOR.MINOR.PATCH>.md plus an optional single-line [app] version
-// update in desktop/viva.toml matching that exact version. New notes must match
-// the checked-in app and pass the publisher's validator. Missing history selects full CI.
+// Classify both Git trees before skipping any desktop checks. New release notes
+// must match the checked-in app and pass the publisher's validator in every scope.
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -43,12 +41,32 @@ export function isVivaTomlVersionOnlyDiff(diffText, expectedVersion) {
   return newMatch[1] === expectedVersion && oldMatch[1] !== newMatch[1];
 }
 
-// This only checks the shape of a diff. Call detectReleaseOnlyInRepo for
+// Markdown in desktop/ and module/ may be a fixture or a packaged asset.
+// Keep release notes on their stricter path, including deletions and mixed changes.
+function isDocumentation(file) {
+  if (file.startsWith("docs/releases/")) return false;
+  if (file.startsWith("docs/")) return /\.(md|txt|html|png|jpe?g|svg|webp|gif)$/.test(file);
+  if (file.startsWith(".agents/notes/")) return file.endsWith(".md") || file.endsWith("/.gitkeep");
+  return /^[^/]+\.md$/.test(file) || (file.startsWith(".agents/skills/") && file.endsWith(".md")) ||
+    file === ".github/pull_request_template.md" || file === "shared/i18n/README.md" ||
+    file === "module/README.md" || file === "module/CREATING.md";
+}
+
+// Only native-modules.yml owns these modules. check.sh also tests agent-manager,
+// and dependency-bench.mjs tracks terminal-motty's Go dependency files.
+function isIndependentModuleChange(files) {
+  const root = /^module\/(github|dependencies|terminal-motty)\//.exec(files[0])?.[0];
+  return root && files.every((file) => file.startsWith(root) && !file.startsWith("module/terminal-motty/go."));
+}
+
+// This only checks the shape of a diff. Call detectChangeScopeInRepo for
 // decisions that depend on the contents of the two Git trees.
-export function isReleaseOnlyChange({ changedFiles, vivaTomlDiff = "" }) {
+export function classifyChange({ changedFiles, vivaTomlDiff = "" }) {
   if (!Array.isArray(changedFiles) || changedFiles.length === 0) {
-    return { releaseOnly: false, reason: "no changed files" };
+    return { scope: "full", reason: "no changed files" };
   }
+  if (changedFiles.every(isDocumentation)) return { scope: "docs_only", reason: "documentation only" };
+  if (isIndependentModuleChange(changedFiles)) return { scope: "module_only", reason: "one independent native module" };
 
   const releaseVersions = [];
   let changedVivaToml = false;
@@ -63,12 +81,12 @@ export function isReleaseOnlyChange({ changedFiles, vivaTomlDiff = "" }) {
       changedVivaToml = true;
       continue;
     }
-    return { releaseOnly: false, reason: `non-release file changed: ${file}` };
+    return { scope: "full", reason: "mixed or unrecognized changes" };
   }
 
   if (releaseVersions.length !== 1) {
     return {
-      releaseOnly: false,
+      scope: "full",
       reason: `expected exactly one docs/releases/v<version>.md file, found ${releaseVersions.length}`,
     };
   }
@@ -76,13 +94,13 @@ export function isReleaseOnlyChange({ changedFiles, vivaTomlDiff = "" }) {
   const version = releaseVersions[0];
   if (changedVivaToml && !isVivaTomlVersionOnlyDiff(vivaTomlDiff, version)) {
     return {
-      releaseOnly: false,
+      scope: "full",
       reason: `desktop/viva.toml diff is not a single [app] version bump to ${version}`,
     };
   }
 
   return {
-    releaseOnly: true,
+    scope: "release_only",
     version,
     reason: changedVivaToml
       ? `release prep only: desktop/viva.toml version=${version} and docs/releases/v${version}.md`
@@ -104,9 +122,9 @@ function appVersion(manifest) {
   return version;
 }
 
-export function detectReleaseOnlyInRepo({ baseSha, headSha, cwd = process.cwd() }) {
+export function detectChangeScopeInRepo({ baseSha, headSha, cwd = process.cwd() }) {
   if (!baseSha || !headSha || ZERO_SHA.test(baseSha) || ZERO_SHA.test(headSha)) {
-    return { releaseOnly: false, reason: "missing or initial commit base SHA" };
+    return { scope: "full", reason: "missing or initial commit SHA" };
   }
   const git = (...args) =>
     execFileSync("git", args, { cwd, encoding: "utf8", timeout: 10_000 });
@@ -120,18 +138,18 @@ export function detectReleaseOnlyInRepo({ baseSha, headSha, cwd = process.cwd() 
     const manifest = "desktop/viva.toml";
     const vivaTomlDiff = changes.has(manifest)
       ? diff("-U0", "--no-color", baseSha, headSha, "--", manifest) : "";
-    const scope = isReleaseOnlyChange({ changedFiles, vivaTomlDiff });
+    const result = classifyChange({ changedFiles, vivaTomlDiff });
     const notes = changedFiles.filter((file) => RELEASE_NOTE_PATTERN.test(file));
     const added = notes.filter((file) => changes.get(file) === "A");
     if (added.length === 0) {
       // Corrections to historical notes keep their original format and version.
-      if (notes.length === 1 && changes.get(notes[0]) === "M" && !changes.has(manifest)) return scope;
-      return scope.releaseOnly ? { releaseOnly: false, reason: "not a new release or a notes correction" } : scope;
+      if (notes.length === 1 && changes.get(notes[0]) === "M" && !changes.has(manifest)) return result;
+      return result.scope === "release_only" ? { scope: "full", reason: "not a new release or a notes correction" } : result;
     }
 
     // A new release note must agree with the app even if other files changed.
     // Read the PR tree, never the caller's working copy or a script from the PR.
-    const invalid = (reason) => ({ releaseOnly: false, invalidPreparation: true, reason });
+    const invalid = (reason) => ({ scope: "full", invalidPreparation: true, reason });
     if (added.length !== 1) return invalid("Prepare one new stable desktop version at a time");
     const version = RELEASE_NOTE_PATTERN.exec(added[0])[1];
     try {
@@ -142,9 +160,9 @@ export function detectReleaseOnlyInRepo({ baseSha, headSha, cwd = process.cwd() 
     } catch (error) {
       return invalid(error.message);
     }
-    return { ...scope, pairedRelease: scope.releaseOnly && changes.get(manifest) === "M" };
+    return { ...result, pairedRelease: result.scope === "release_only" && changes.get(manifest) === "M" };
   } catch (error) {
-    return { releaseOnly: false, reason: `git diff failed: ${error.message}` };
+    return { scope: "full", reason: `git diff failed: ${error.message}` };
   }
 }
 
@@ -152,11 +170,11 @@ function main() {
   const eventName = process.env.GITHUB_EVENT_NAME || "";
   let result;
   if (eventName === "workflow_dispatch") {
-    result = { releaseOnly: false, reason: "workflow_dispatch always runs full CI" };
+    result = { scope: "full", reason: "workflow_dispatch always runs full CI" };
   } else {
-    result = detectReleaseOnlyInRepo({
+    result = detectChangeScopeInRepo({
       baseSha: process.env.RELEASE_CHECK_BASE_SHA || "",
-      headSha: process.env.RELEASE_CHECK_HEAD_SHA || "HEAD",
+      headSha: process.env.RELEASE_CHECK_HEAD_SHA,
     });
   }
   if (result.invalidPreparation) {
@@ -164,9 +182,9 @@ function main() {
     console.error(result.reason);
     return;
   }
-  console.log(`release_only=${result.releaseOnly} (${result.reason})`);
+  console.log(`scope=${result.scope} (${result.reason})`);
   if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `release_only=${result.releaseOnly}\n`, "utf8");
+    appendFileSync(process.env.GITHUB_OUTPUT, `scope=${result.scope}\n`, "utf8");
   }
 }
 

@@ -1,7 +1,7 @@
 // Read GitHub evidence from a trusted checkout. Never approve, resolve, rerun or merge.
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { detectReleaseOnlyInRepo } from "../../../../scripts/ci/desktop-ci/detect-release-only.mjs";
+import { detectChangeScopeInRepo } from "../../../../scripts/ci/desktop-ci/detect-release-only.mjs";
 import { verifyCIGate } from "../../../../scripts/ci/desktop-ci/verify-ci-gate.mjs";
 
 const repo = "1lck/Lithe-IDEA";
@@ -71,7 +71,7 @@ function complete(connection) {
 
 // GitHub can expose the fork-point as baseRefOid. Compare the live target and both
 // parents of the tested merge instead. Fork runs can also have empty pull_requests.
-export function checkMerge(number, base, head, api = github, classify = detectReleaseOnlyInRepo) {
+export function checkMerge(number, base, head, api = github, classify = detectChangeScopeInRepo) {
   if (!valid(number, base, head)) {
     throw new TypeError("Expected PR number and two full lowercase commit IDs");
   }
@@ -154,16 +154,16 @@ export function checkMerge(number, base, head, api = github, classify = detectRe
     "remote-server": remotePassed ? "success" : remoteSkipped ? "skipped" : "failure",
   };
   const skipped = Object.values(lanes).includes("skipped");
-  const scope = skipped ? classify({ baseSha: base, headSha: head }) : null;
-  const releaseOnly = scope?.releaseOnly === true;
+  const change = skipped ? classify({ baseSha: base, headSha: head }) : null;
+  const scope = change?.scope ?? "full";
   const needs = Object.fromEntries(Object.entries(lanes).map(([key, result]) => [key, { result }]));
   try {
-    verifyCIGate(needs, false, releaseOnly);
+    verifyCIGate(needs, false, scope);
   } catch (error) {
     gaps.push(error.message);
-    if (scope && !releaseOnly) gaps.push("未证明是纯发版改动。请核对本地提交对象和差异。" + scope.reason);
+    if (change && scope === "full") gaps.push("未证明可以跳过桌面检查。请核对本地提交对象和差异。" + change.reason);
   }
-  return { gaps, id, releaseOnly, approval, attempt: run.runAttempt };
+  return { gaps, id, scope, approval, attempt: run.runAttempt };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -173,11 +173,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 2;
   } else {
     try {
-      const { gaps, id, releaseOnly, approval, attempt } = checkMerge(number, base, head);
+      const { gaps, id, scope, approval, attempt } = checkMerge(number, base, head);
       console.log(repo + " #" + number, base, head);
       if (approval) console.log("当前 head 的批准记录", "@" + approval.reviewer, approval.url);
       if (id) console.log("https://github.com/" + repo + "/actions/runs/" + id + (attempt ? "/attempts/" + attempt : ""));
-      if (releaseOnly) console.log("已核对纯发版差异，允许对应任务跳过");
+      if (scope && scope !== "full") console.log("已核对差异范围，允许对应任务跳过", scope);
       for (const gap of gaps) console.log("- " + gap);
       if (gaps.length) process.exitCode = 1;
       else console.log("自动核对项通过。仍须人工核对行为、讨论、分支规则和合入授权。");

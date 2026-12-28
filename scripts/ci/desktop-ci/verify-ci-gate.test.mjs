@@ -11,12 +11,12 @@ const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "depen
 const passed = () => Object.fromEntries(lanes.map((lane) => [lane, { result: "success" }]));
 
 test("ready PRs and main pushes require every lane to pass", { timeout: 1000 }, () => {
-  assert.doesNotThrow(() => verifyCIGate(passed(), false, false));
+  assert.doesNotThrow(() => verifyCIGate(passed(), false, "full"));
   for (const lane of lanes) {
     for (const result of ["failure", "cancelled", "skipped", undefined]) {
       const needs = passed();
       needs[lane].result = result;
-      assert.throws(() => verifyCIGate(needs, false, false), new RegExp(lane));
+      assert.throws(() => verifyCIGate(needs, false, "full"), new RegExp(lane));
     }
   }
 });
@@ -35,37 +35,47 @@ test("drafts defer only native lanes and still require all Linux lanes", { timeo
   const needs = passed();
   needs.macos.result = "skipped";
   needs.windows.result = "skipped";
-  assert.doesNotThrow(() => verifyCIGate(needs, true, false));
+  assert.doesNotThrow(() => verifyCIGate(needs, true, "full"));
   for (const lane of lanes) {
     const broken = structuredClone(needs);
     broken[lane].result = "failure";
-    assert.throws(() => verifyCIGate(broken, true, false), new RegExp(lane));
+    assert.throws(() => verifyCIGate(broken, true, "full"), new RegExp(lane));
     delete broken[lane];
-    assert.throws(() => verifyCIGate(broken, true, false), /missing/);
+    assert.throws(() => verifyCIGate(broken, true, "full"), /missing/);
   }
   for (const lane of ["prepare", "pins", "linux", "linux-test", "remote-server", "dependency-perf"]) {
     const broken = structuredClone(needs);
     broken[lane].result = "skipped";
-    assert.throws(() => verifyCIGate(broken, true, false), new RegExp(lane));
+    assert.throws(() => verifyCIGate(broken, true, "full"), new RegExp(lane));
   }
 });
 
-test("release-only commits skip heavy platform lanes but still require prepare, pins and linux", { timeout: 1000 }, () => {
+for (const scope of ["release_only", "docs_only", "module_only"]) {
+  test(scope + " skips heavy lanes but still requires prepare, pins and linux", { timeout: 1000 }, () => {
+    const needs = passed();
+    for (const lane of ["linux-test", "remote-server", "dependency-perf", "macos", "windows"]) {
+      needs[lane].result = "skipped";
+    }
+    for (const draft of [false, true]) assert.doesNotThrow(() => verifyCIGate(needs, draft, scope));
+    for (const lane of ["prepare", "pins", "linux"]) {
+      const broken = structuredClone(needs);
+      broken[lane].result = "skipped";
+      assert.throws(() => verifyCIGate(broken, false, scope), new RegExp(lane));
+    }
+    for (const lane of lanes) {
+      for (const result of ["failure", "cancelled", undefined]) {
+        const broken = structuredClone(needs);
+        broken[lane].result = result;
+        assert.throws(() => verifyCIGate(broken, false, scope), new RegExp(lane));
+      }
+    }
+  });
+}
+
+test("an unknown scope cannot excuse a skipped job", { timeout: 1000 }, () => {
   const needs = passed();
-  for (const lane of ["linux-test", "remote-server", "dependency-perf", "macos", "windows"]) {
-    needs[lane].result = "skipped";
-  }
-  assert.doesNotThrow(() => verifyCIGate(needs, false, true));
-  for (const lane of ["prepare", "pins", "linux"]) {
-    const broken = structuredClone(needs);
-    broken[lane].result = "skipped";
-    assert.throws(() => verifyCIGate(broken, false, true), new RegExp(lane));
-  }
-  for (const lane of lanes) {
-    const broken = structuredClone(needs);
-    broken[lane].result = "failure";
-    assert.throws(() => verifyCIGate(broken, false, true), new RegExp(lane));
-  }
+  needs["linux-test"].result = "skipped";
+  assert.throws(() => verifyCIGate(needs, false, "other"));
 });
 
 test("the gate job depends on exactly the lanes it requires", { timeout: 1000 }, () => {
@@ -90,6 +100,11 @@ test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second wor
   assert.deepEqual(jobNeeds("wait-for-release"), ["prepare", "linux-test"]);
   assert.deepEqual(jobNeeds("macos"), ["prepare", "linux-test", "wait-for-release"]);
   assert.deepEqual(jobNeeds("windows"), ["prepare", "linux-test", "wait-for-release"]);
+  assert.ok(jobBlock("prepare").includes("scope: ${{ steps.scope.outputs.scope || 'full' }}"));
+  assert.ok(jobBlock("gate").includes("CI_SCOPE: ${{ needs.prepare.outputs.scope }}"));
+  for (const lane of ["linux-test", "remote-server", "dependency-perf", "wait-for-release", "macos", "windows"]) {
+    assert.match(jobBlock(lane), /^    if: .*needs\.prepare\.outputs\.scope == 'full'$/m, lane);
+  }
 
   // Local checks are targeted. A platform job with only wrapper tests or screenshots
   // must not count as full desktop coverage.
@@ -147,7 +162,7 @@ test("the summary shows the tested commits and failed lanes without exposing job
   needs.pins.result = "private";
   const result = spawnSync(process.execPath, [script], {
     env: {
-      ...process.env, CI_NEEDS: JSON.stringify(needs), CI_DRAFT: "true", CI_RELEASE_ONLY: "false",
+      ...process.env, CI_NEEDS: JSON.stringify(needs), CI_DRAFT: "true", CI_SCOPE: "full",
       CI_BASE_SHA: "a".repeat(40), CI_HEAD_SHA: "b".repeat(40), GITHUB_SHA: "c".repeat(40),
       GITHUB_STEP_SUMMARY: summary,
     },
@@ -167,17 +182,20 @@ test("the summary shows the tested commits and failed lanes without exposing job
 });
 
 test("workflow entry point fails closed for missing or malformed inputs", { timeout: 15000 }, () => {
-  for (const [draft, releaseOnly, needs, success] of [
-    ["false", "false", JSON.stringify(passed()), true],
-    ["false", "true", JSON.stringify({ ...passed(), "linux-test": { result: "skipped" }, "remote-server": { result: "skipped" }, macos: { result: "skipped" }, windows: { result: "skipped" } }), true],
+  for (const [draft, scope, needs, success] of [
+    ["false", "full", JSON.stringify(passed()), true],
+    ["false", "release_only", JSON.stringify({ ...passed(), "linux-test": { result: "skipped" }, "remote-server": { result: "skipped" }, macos: { result: "skipped" }, windows: { result: "skipped" } }), true],
+    ["false", "docs_only", JSON.stringify(passed()), true],
+    ["false", "module_only", JSON.stringify(passed()), true],
+    ["false", "other", JSON.stringify(passed()), false],
     ["false", "", JSON.stringify(passed()), false],
-    ["false", "false", "{}", false],
-    ["true", "false", "null", false],
-    ["false", "false", "invalid json", false],
-    ["", "false", JSON.stringify(passed()), false],
+    ["false", "full", "{}", false],
+    ["true", "full", "null", false],
+    ["false", "full", "invalid json", false],
+    ["", "full", JSON.stringify(passed()), false],
   ]) {
     const result = spawnSync(process.execPath, [script], {
-      env: { ...process.env, GITHUB_STEP_SUMMARY: "", CI_DRAFT: draft, CI_RELEASE_ONLY: releaseOnly, CI_NEEDS: needs },
+      env: { ...process.env, GITHUB_STEP_SUMMARY: "", CI_DRAFT: draft, CI_SCOPE: scope, CI_NEEDS: needs },
       encoding: "utf8", timeout: 2000,
     });
     assert.ifError(result.error);
