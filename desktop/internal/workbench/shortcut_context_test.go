@@ -10,8 +10,11 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -276,17 +279,34 @@ func TestShortcutContextFailsClosedOnCoreErrorWithoutSpamming(t *testing.T) {
 }
 
 func TestShortcutContextSteadyEvaluationZeroAllocations(t *testing.T) {
-	spy := &spyKeymapContextKernel{Kernel: &testKernel{}, delegate: core.NewClient()}
-	h := newHarness(t, spy)
-	h.open(t.TempDir())
-	editorID, termID := focusIDsForShortcutContextTest(t, h)
-	a := h.app
+	// AllocsPerRun counts allocations across the process. Exercise the real
+	// focus checks and compiled plans without starting a project scan, shell
+	// or plugin. The integration tests above drive actual window focus.
+	var tree gfx.Tree
+	editorScope, termScope := tree.Feature("editor"), tree.Feature("terminal")
+	editorID, termID := tree.ID(editorScope, "text"), tree.ID(termScope, "grid")
+	editor := editorview.New(editorview.Config{})
+	t.Cleanup(editor.Close)
+	editor.Bind(editorID, editorScope)
+	term := termview.New(termview.Config{})
+	t.Cleanup(func() { term.Close() })
+	term.Bind(termID, termScope)
+	a := &App{kernel: core.NewClient(), project: &project{}, plugins: &pluginservice.Service{}}
+	a.project.docs.list = []*document{{view: editor}}
+	a.project.terms.list = []*terminal{{view: term}}
+	const generator = "dev.lithe.test.inline"
+	a.inlineGenerators = map[string]bool{generator: true}
+	a.settings.AIGeneration.InlineEditPluginID = generator
 	enabled := []string{shortcuts.StepOver}
 	toolID := toolCommandPrefix + "project"
 
 	// Warm compilation before measuring steady-state evaluation.
-	if !a.shortcutAppliesWith(toolID, editorID, enabled) {
-		t.Fatal("warmup failed")
+	if !a.shortcutAppliesWith(toolID, editorID, enabled) ||
+		!a.shortcutAppliesWith(shortcuts.StepOver, editorID, enabled) ||
+		a.shortcutAppliesWith(shortcuts.StartOrContinue, termID, enabled) ||
+		!a.shortcutAppliesWith(shortcuts.InlineEdit, editorID, enabled) ||
+		!a.shortcutAppliesWith(shortcuts.GoToLine, editorID, enabled) {
+		t.Fatal("unexpected shortcut decisions during warmup")
 	}
 	allocs := testing.AllocsPerRun(100, func() {
 		_ = a.shortcutAppliesWith(toolID, editorID, enabled)

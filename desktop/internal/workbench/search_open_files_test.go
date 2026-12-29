@@ -160,14 +160,6 @@ func TestOpenFilesSearchCoversUnsavedProjectScratchAndExternalFiles(t *testing.T
 }
 
 func TestSearchEmptyScopeOmitsProjectPlaceholder(t *testing.T) {
-	root := t.TempDir()
-	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.app.searchView.delay = 0
-	h.open(root)
-	p := h.app.project
-	lang := h.app.language()
-	projectHint := i18n.Shared(lang, "native.searchAcrossTheProject")
-
 	for _, tc := range []struct {
 		mode string
 		key  string
@@ -176,9 +168,20 @@ func TestSearchEmptyScopeOmitsProjectPlaceholder(t *testing.T) {
 		{mode: "module", key: "desktop.search.noModules"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
+			// Start each scope with its own window and query. Reopening an
+			// already visible pane with unchanged text need not queue a frame.
+			root := t.TempDir()
+			h := newHarness(t, &testKernel{Client: core.NewClient()})
+			h.app.searchView.delay = 0
+			h.open(root)
+			p := h.app.project
+			lang := h.app.language()
+			projectHint := i18n.Shared(lang, "native.searchAcrossTheProject")
+
 			h.app.openFindInFiles(p, false)
 			h.app.searchView.scopeMode = tc.mode
 			h.app.searchView.query.SetText("needle")
+			h.app.invalidator.Invalidate()
 			h.settleChain()
 			want := i18n.Shared(lang, tc.key)
 			h.await(tc.key+" shown", func() bool { return h.shows(want) })

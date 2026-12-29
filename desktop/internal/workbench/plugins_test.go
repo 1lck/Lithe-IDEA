@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -434,10 +435,21 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 				manifest = vcsFixtureManifest
 			}
 			kernel := &uninstallOrderKernel{testKernel: &testKernel{Client: core.NewClient()}, destroyed: make(chan bool, 16)}
-			h := providerTestsHarnessWith(t, manifest, kernel)
+			logger := &treeRecordingLog{}
+			options := providerTestsOptions(t, manifest, kernel)
+			options.Logs = logger
+			h := newHarnessWithOptions(t, options)
 			const id = "dev.lithe.test.provider-tests"
 			directory := filepath.Join(h.app.plugins.Root, id, "1.0.0")
 			kernel.directory = directory
+			// Uninstall ignores an unknown plugin. Publish its installation before
+			// opening a project, so the first refresh cannot trigger new adapter
+			// reads of the package while the test is trying to delete it.
+			h.app.refreshPluginState()
+			h.await("the installed provider", func() bool {
+				states := h.app.pluginState.Load()
+				return states != nil && (*states)[id].Installed && (*states)[id].Version == "1.0.0"
+			})
 			root := t.TempDir()
 			if err := os.WriteFile(filepath.Join(root, "fixture.marker"), nil, 0o600); err != nil {
 				t.Fatal(err)
@@ -473,12 +485,23 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 			if client == nil {
 				t.Fatal("the provider did not start")
 			}
-			h.app.refreshPluginState()
-			h.settle()
+			if client.Closed() {
+				t.Fatal("the provider stopped before uninstall")
+			}
 			h.app.uninstallPlugin(id)
-			awaitStateWithin(t, h, 30*time.Second, "the provider package's removal", func() bool {
+			awaitStateWithinDiag(t, h, 30*time.Second, "the provider package's removal", func() bool {
+				for _, event := range loggedEvents(logger, operationFailedEvent) {
+					if event.Fields["operation"] == "plugin_uninstall" {
+						t.Fatalf("uninstalling the provider: %v", event.Fields["error"])
+					}
+				}
 				_, err := os.Stat(directory)
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
 				return errors.Is(err, os.ErrNotExist)
+			}, func() string {
+				return fmt.Sprintf("closed=%t, active lifecycle=%t, %s", client.Closed(), h.app.plugins.HasActiveLifecycle(id), h.taskState())
 			})
 			if !client.Closed() {
 				t.Fatal("the provider was still live when its files were removed")

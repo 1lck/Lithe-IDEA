@@ -15,10 +15,19 @@ EXPORT void crashes_without_stack(void) {
     UnhandledExceptionFilter(&(EXCEPTION_POINTERS){&record, &context});
 }
 #else
+#include <errno.h>
 #include <pthread.h>
 #include <unistd.h>
 #define EXPORT
-void waits(void) { sleep(30); }
+/* Signal readiness from inside the plugin. An unrelated runtime signal
+   must not end the wait. EOF releases us if the test parent goes away. */
+void waits(void) {
+    char byte;
+    ssize_t n;
+    do { n = write(STDOUT_FILENO, "R", 1); } while (n < 0 && errno == EINTR);
+    if (n != 1) return;
+    while (read(STDIN_FILENO, &byte, 1) < 0 && errno == EINTR) {}
+}
 static int down(int levels) { volatile int here = levels; return levels ? down(levels - 1) + here : getpid(); }
 int leaves_traces(void) { return down(300); }
 static void *run(void *what) { ((void (*)(void))what)(); return NULL; }

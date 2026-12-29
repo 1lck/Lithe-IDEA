@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1580,10 +1581,16 @@ func TestBuildReloadBuildModelWhileAppliedReloadInFlightWithPendingOptionsDoesNo
 	}
 	kernel.onPlanModel = func(ctx context.Context, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error) {
 		if buildSystemID == "fixture-reactor" {
-			planned <- request
+			// Capture the destination and its gate together before publishing.
+			// An earlier plan must never be blocked by a later test phase.
 			gateMu.Lock()
-			gate := planGate
+			out, gate := planned, planGate
 			gateMu.Unlock()
+			select {
+			case out <- request:
+			case <-ctx.Done():
+				return core.BuildPlan{}, ctx.Err()
+			}
 			if gate != nil {
 				select {
 				case <-gate:
@@ -1633,8 +1640,12 @@ func TestBuildReloadBuildModelWhileAppliedReloadInFlightWithPendingOptionsDoesNo
 	})
 	awaitPlanned("initial plan")
 	awaitStateWithin(t, h, 8*time.Second, "initial load settled", func() bool {
-		return !p.build.instances[0].modelLoading && !p.build.markerRefreshing && p.build.watchReady
+		return !p.build.instances[0].modelLoading && !p.build.markerRefreshing &&
+			!p.build.markerProbeRunning && p.build.watchReady
 	})
+	// Native marker events are covered separately. Stop them before the option
+	// write so that only the explicit reloads below can initiate the next plan.
+	h.app.detachBuildMarkerWatch(p)
 
 	// Mark loaded with real model option choices and toggle a persisted choice to populate pendingOptions (fpNew).
 	p.build.instances[0].modelLoaded = true
@@ -1660,7 +1671,14 @@ func TestBuildReloadBuildModelWhileAppliedReloadInFlightWithPendingOptionsDoesNo
 
 	// Start an applied-option reload (fpOld) blocked in flight.
 	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
 	gateMu.Lock()
+	// Keep any queued startup observations out of the two manual requests.
+	if extra := len(planned); extra != 0 {
+		t.Logf("%d additional startup plan(s) completed before manual reload", extra)
+	}
+	planned = make(chan core.BuildPlanRequest, 2)
 	planGate = gate
 	gateMu.Unlock()
 	h.app.reloadAppliedBuildModel(p, 0)
@@ -1687,13 +1705,11 @@ func TestBuildReloadBuildModelWhileAppliedReloadInFlightWithPendingOptionsDoesNo
 
 	// Release the first (fpOld) load: finishBuildModelFor must NOT reject it or wedge modelLoading=true;
 	// it must launch the follow-up load with fpNew and settle cleanly.
-	gateMu.Lock()
-	planGate = nil
-	gateMu.Unlock()
-	close(gate)
+	release()
 
 	secondReq := awaitPlanned("follow-up reload after committed pendingOptions runs")
-	if !strings.Contains(string(secondReq.Options["profiles"]), "prod") {
+	var profiles []string
+	if err := json.Unmarshal(secondReq.Options["profiles"], &profiles); err != nil || !slices.Contains(profiles, "prod") {
 		t.Fatalf("follow-up reload did not carry committed profiles=[\"prod\"], got %s", string(secondReq.Options["profiles"]))
 	}
 	awaitStateWithin(t, h, 8*time.Second, "follow-up reload settles without wedging modelLoading", func() bool {
