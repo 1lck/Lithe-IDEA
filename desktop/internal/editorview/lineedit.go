@@ -32,7 +32,10 @@ func (v *View) LineEditInput() (LineEditInput, bool) {
 	start, end := v.Selection()
 	first, last := v.text.LineOf(start), v.text.LineOf(end)
 	first, last = max(first-1, 0), min(last+1, v.text.LineCount()-1)
-	from, to := v.text.LineStart(first), v.text.LineEnd(last)
+	// Include the neighbor's entire separator. Without it an empty neighbor
+	// looks like EOF and a CRLF neighbor ends in a bare CR. LineStart past
+	// the last line is Len, including when the file has no final newline.
+	from, to := v.text.LineStart(first), v.text.LineStart(last+1)
 	if to-from > lineEditLimit {
 		return LineEditInput{}, false
 	}

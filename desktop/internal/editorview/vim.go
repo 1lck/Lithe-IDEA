@@ -220,6 +220,9 @@ func (v *View) vimKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if event.Key == gfx.KeyEscape && event.Modifiers == 0 && !v.vimBusy() && st.regName == 0 {
 		return gfx.EventResult{}, false
 	}
+	if (event.Key == gfx.KeyUp || event.Key == gfx.KeyDown) && event.Modifiers&gfx.ModifierAlt != 0 {
+		return gfx.EventResult{}, false
+	}
 	text, ok := vimKeyText(event.Key)
 	if !ok {
 		// A chord that is not the Vim mode's goes on to the chords of the view; a named key the
