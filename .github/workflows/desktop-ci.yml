@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      release_only: ${{ steps.scope.outputs.release_only }}
+      scope: ${{ steps.scope.outputs.scope || 'full' }}
       core_revision: ${{ steps.core.outputs.revision }}
 
     steps:
@@ -41,7 +41,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect release-prep-only changes
+      - name: Classify documentation, module and release changes
         id: scope
         env:
           RELEASE_CHECK_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
@@ -68,7 +68,7 @@ jobs:
   wait-for-release:
     name: Wait for active Desktop Release
     needs: [prepare, linux-test]
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.scope == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
@@ -237,7 +237,7 @@ jobs:
   linux-test:
     name: Vet and test on Linux
     needs: [prepare, pins, linux]
-    if: needs.prepare.outputs.release_only != 'true'
+    if: needs.prepare.outputs.scope == 'full'
     # Core builds and the desktop glibc compatibility check run inside an AlmaLinux 8.10 (glibc 2.28)
     # container so the staged Core and binaries run on distributions with glibc 2.28+, while the
     # host runner executes Go vet, tests, and headless visual checks against that staged Core.
@@ -597,7 +597,7 @@ jobs:
   remote-server:
     name: Remote server
     needs: [prepare, pins, linux]
-    if: needs.prepare.outputs.release_only != 'true'
+    if: needs.prepare.outputs.scope == 'full'
     uses: ./.github/workflows/desktop-remote-server.yml
     with:
       core-revision: ${{ needs.prepare.outputs.core_revision }}
@@ -605,10 +605,10 @@ jobs:
   macos:
     name: Vet and test on macOS
     # Draft PRs run only the Linux lane; marking the PR ready runs this one.
-    # Release-prep-only changes skip heavy native lanes; active Desktop Release takes priority.
+    # Only full checks need native runners; active Desktop Release takes priority.
     # Gate on linux-test so broken PRs and quickly superseded main pushes never claim macOS runners.
     needs: [prepare, linux-test, wait-for-release]
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.scope == 'full'
     runs-on: macos-26
     # Allow for a cold Core and the workbench dev compilation plus all test groups.
     # Pure vivahead workbench screenshots run on Linux so macOS compiles workbench only once.
@@ -758,7 +758,7 @@ jobs:
   windows:
     name: Vet and test on Windows
     needs: [prepare, linux-test, wait-for-release]
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.scope == 'full'
     runs-on: windows-2022
     timeout-minutes: 60
     env:
@@ -911,7 +911,7 @@ jobs:
   dependency-perf:
     name: Compare dependency performance
     needs: [prepare, linux-test]
-    if: needs.prepare.outputs.release_only != 'true'
+    if: needs.prepare.outputs.scope == 'full'
     runs-on: ubuntu-22.04
     timeout-minutes: 200
     env:
@@ -1022,7 +1022,7 @@ jobs:
           retention-days: 14
 
   # A Draft and Ready run may share the same head. Only the latter may
-  # satisfy the required check, including when both are release-only.
+  # satisfy the required check, even when both skip desktop tests.
   gate:
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && 'Desktop CI draft' || 'Desktop CI gate' }}
     needs: [prepare, pins, linux, linux-test, remote-server, dependency-perf, macos, windows]
@@ -1042,5 +1042,5 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
-          CI_RELEASE_ONLY: ${{ needs.prepare.outputs.release_only == 'true' }}
+          CI_SCOPE: ${{ needs.prepare.outputs.scope }}
         run: node scripts/ci/desktop-ci/verify-ci-gate.mjs

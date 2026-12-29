@@ -48,7 +48,10 @@ CI 在 ubuntu-22.04 托管机上运行，机器标签为 `github-hosted-ubuntu-2
 
 ### Desktop CI 如何判定
 
-- [分类器](../scripts/ci/desktop-ci/detect-release-only.mjs) 比较事件中的两个提交。新增 `docs/releases/v<版本>.md` 时，范围分类还要检查说明格式和目标提交内的 `desktop/viva.toml` 应用版本。只改历史说明时保留旧版本。手动运行始终选择完整检查。[汇总脚本](../scripts/ci/desktop-ci/verify-ci-gate.mjs) 判定选中的作业是否成功。Draft、Ready 和纯发版允许跳过的任务见[合入核对表](../CONTRIBUTING.md#维护者在合入前核对)。缺失、失败、取消和意外跳过均不能视为通过。
+- [分类器](../scripts/ci/desktop-ci/detect-release-only.mjs) 比较事件中的两个提交。新增 `docs/releases/v<版本>.md` 时，范围分类还要检查说明格式和目标提交内的 `desktop/viva.toml` 应用版本。只改历史说明时保留旧版本。手动运行始终选择完整检查。[汇总脚本](../scripts/ci/desktop-ci/verify-ci-gate.mjs) 判定选中的作业是否成功。各范围允许跳过的任务见[合入核对表](../CONTRIBUTING.md#维护者在合入前核对)。缺失、失败、取消和意外跳过均不能视为通过。
+- 纯文档（`docs_only`）包括根目录 Markdown、`docs/` 下的文档和插图、Agent 笔记与 Skill 文档等。发版说明单独判定。桌面目录中的 Markdown 可能是测试样本或打包资源，仍跑完整检查。
+- 单个独立模块（`module_only`）限于 `module/github/`、`module/dependencies/` 或 `module/terminal-motty/` 中的一个。[Native module packages](../.github/workflows/native-modules.yml) 独立运行模块测试与打包。`agent-manager` 随桌面脚本一起测试，终端模块的 Go 依赖文件还要做性能对比，这两类改动都走完整检查。
+- 以上两类改动仍检查版本固定、格式、文档、笔记、功能矩阵和脚本。跨范围、无法识别、缺少历史或没有差异时保留普通检查。普通 Draft 仍延后 macOS 和 Windows。
 - Draft 的汇总任务名为 `Desktop CI draft`，转 Ready 后的运行才会上报 PR 要求的 `Desktop CI gate`。两轮检查可能使用同一 head。转 Ready 会取消仍在执行的 Draft。已取消的 Draft 不再启动汇总，其他 Draft 失败仍正常报告。Ready 和主线仍会汇总失败及取消情况。打开本轮运行的摘要，核对目标提交（Base）、分支提交（Head）、实际测试的提交（Tested）和各任务结果。PR 的 Tested 是 GitHub 生成的试合并提交。主线推送的 Tested 就是推送后的提交。
 - Linux 测试与远端服务作业在范围分类、版本固定与格式脚本作业通过后再启动；普通 Ready、主线和手动运行的 macOS / Windows 作业在 `linux-test` 通过并等待进行中的 Desktop Release 结束后再分配原生 runner，避免在格式/单测失败或主线快速连续合入时浪费原生机时。每个 PR 的新运行会取消旧运行，`main` 的新 push 也会取消旧运行。手动运行独立。关闭 PR 后另有[取消清理](../.github/workflows/cancel-closed-pr-runs.yml)。
 - Linux 的格式与脚本作业覆盖 gofmt、ShellCheck、本地化、笔记、矩阵、安装目录和脚本测试。[文档检查](../scripts/ci/desktop-ci/verify-guides.test.mjs)核对 Agent 入口能否找到各 Skill，以及 Skill 和现行开发指南里的相对链接目标是否存在。合入工具在这里运行离线回归测试，核对任务名称和远端测试架构，不向 GitHub 发起评审或合入操作。

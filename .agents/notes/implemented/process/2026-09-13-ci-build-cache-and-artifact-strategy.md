@@ -14,9 +14,9 @@ Viva 桌面端要在 macOS、Windows 和 Linux 上构建，Rust Core 和 Go 桌�
 
 - 日常开发只使用 `main` 作为基线：新分支从最新 `origin/main` 创建，PR 直接合入 `main`。每日 AutoBuild 默认构建 `main`，Agent Notes 和功能矩阵网页也跟随 `main`；`preview` 不再承担集成或发布源码入口。预发布渠道、标签和 appcast 名称是产品更新协议，不随源码分支改名。
 - `main` 的保护由 GitHub 规则集控制。用 `gh api repos/1lck/Lithe-IDEA/rules/branches/main` 查询生效条件，审批人员和豁免名单随授权变化，不在笔记中固定。仓库所有者和 `LITHE_RELEASE_ACTOR` 控制 Desktop Release 工作流的运行资格，不能由此推断所有手工发布权限。
-- `Desktop CI gate` 依赖范围分类、版本固定、格式与脚本、Linux 测试、远端服务、macOS 和 Windows 的结果。只有[汇总脚本](../../../../scripts/ci/desktop-ci/verify-ci-gate.mjs)允许的 Draft 和纯发版任务可以跳过。Linux 作业还检查 Agent 笔记、功能矩阵源数据及平台变更对应的能力记录，防止独立工作流的路径过滤遗漏必需检查。
+- `Desktop CI gate` 依赖范围分类、版本固定、格式与脚本、Linux 测试、远端服务、依赖性能对比、macOS 和 Windows 的结果。纯文档、单个独立模块和纯发版按[分类结果](../../../../docs/ci-builds.md#desktop-ci-如何判定)跳过桌面测试。保留工作流入口，让[汇总脚本](../../../../scripts/ci/desktop-ci/verify-ci-gate.mjs)始终能上报正式评审所需的检查。Linux 作业还检查 Agent 笔记、功能矩阵源数据及平台变更对应的能力记录，防止独立工作流的路径过滤遗漏必需检查。
 - 更换 PR 目标后需要对新目标重新取证。标题、正文或仅修改目标分支不会触发 Desktop CI，原有结果可能仍对应旧基线。
-- `Desktop CI` 采用快速失败分层依赖：`linux-test` 与 `remote-server` 等待 `prepare`、`pins`、`linux` 通过后再启动；`wait-for-release`、`macos` 与 `windows` 等待 `linux-test` 通过后再分配原生 runner，既避免格式/单测失败时浪费原生机时，也在 `main` 快速连续合入被取消时把消耗留在 Linux 阶段，不改变 `Desktop CI gate` 对全部七条必需泳道的校验。
+- `Desktop CI` 采用快速失败分层依赖：`linux-test` 与 `remote-server` 等待 `prepare`、`pins`、`linux` 通过后再启动；`wait-for-release`、`macos` 与 `windows` 等待 `linux-test` 通过后再分配原生 runner，既避免格式/单测失败时浪费原生机时，也在 `main` 快速连续合入被取消时把消耗留在 Linux 阶段，汇总时仍逐项核对本轮应执行的任务。
 - `check.sh` 将 `./cmd/lithe` 与所有 UI 包归入 `DEV_TESTED`，按同一分区执行 `go vet` 和 `go test`（`buildinfo` 在无标签和 `-tags dev` 下各跑一次，Linux CI 另在 glibc 2.28 容器内无标签编译 `./cmd/lithe`），避免无标签阶段重复编译 `workbench`。`workbench` 通过 `go test -c -tags dev` 一次性编译链接测试二进制，再经 `desktop-go.sh --exec` 分八组执行，前七组按名称选择 A–C、D–G、H–N、O–Q、R–S、T–U、V，最后一组执行其余用例（每组显式 `-test.timeout=10m`，退出时清理临时目录），避免每组重复 cgo 链接并让 macOS 硬链接测试替身复用同一代码签名身份。Windows 上以 T 到 Z 开头的工作台测试一起运行仍会达到 10 分钟时限（#3569），因此单独运行包含版本控制测试的 V 组。拆分耗时较长的组，沿用每组时限。最后一组排除前面实际运行的范围，保留其他名称和示例。用 `node --test --test-timeout=60000 scripts/desktop/check.test.mjs` 检查分区、单次链接、分组、退出码与清理。
 - macOS 的 Desktop CI 测试任务设置 `GOMEMLIMIT=3600MiB`，并对 `workbench` 测试包设置 `-dwarf=false -N -l -c=1`（关闭测试编译优化、内联与编译器后端并发）。标准 `macos-26` 运行器仅有 7 GB 物理内存（系统常驻约 1.6 GB），随着 `workbench` 规模增长，旧配置 `GOMEMLIMIT=5600MiB` + `-l` 的编译峰值已升至约 5.65 GiB（6.06 GB），触发 macOS 内核压缩内存膨胀至 2.66 GB 与 71% 内核 `sys` CPU 抖动，单次编译耗去约 39 分钟（见 2026-12-18 运行 `50354298493`）；以 `GOMAXPROCS=3` 本地对照实测，改为 `GOMEMLIMIT=3600MiB` + `-N -l -c=1` 后峰值 RSS 降至约 4.90 GiB（5.26 GB，下降约 800 MB），落回物理内存安全区。发布构建保持原有无限制优化配置。
 - `linux-test` 将 `Vet and test` 前置到字体安装（`cjk-fonts`）、无头测试二进制预编译（`visual-bins`）及全部 10 组无头截图之前；PR 中即便 `Vet and test` 存在无关单测失败仍继续采集视觉证据，而 `main` 推送或手动运行在 `Vet and test` 失败时跳过无头视觉编译与截图以缩短失败反馈（字体安装失败时同样跳过后续视觉编译与截图）。纯软渲染的 `workbench` 截图测试（`TestVisualDiagnosticUnderline`、`TestVisualUpdateDialog`）统一归口到 `linux-test` 复用预编译无头二进制（避免 9 次重复链接）；`macos` 与 `windows` 仅保留轻量包 `./internal/settingswindow` 的原生设置无头截图，使原生 runner 上 `workbench` 只编译一次，同时保留 120 分钟上限给冷 Core 与调试观测（`top` 与 `/usr/bin/time -l`）。
@@ -103,7 +103,7 @@ Release 编译和打包会把反馈推迟到最慢的任务结束。Draft PR 和
 
 - `node --test scripts/ci/desktop-autobuild/package-autobuild.test.mjs`：离线验证 Linux 双架构 RPM 收集及校验和、macOS 临时签名选择和无效签名拒绝发布。
 
-- `node --test --test-timeout=60000 scripts/ci/desktop-ci/verify-ci-gate.test.mjs scripts/ci/desktop-ci/detect-release-only.test.mjs` 验证汇总规则、纯发版分类、失败、取消、缺失结果及命令入口。
+- `node --test --test-timeout=60000 scripts/ci/desktop-ci/verify-ci-gate.test.mjs scripts/ci/desktop-ci/detect-release-only.test.mjs` 验证汇总规则、改动范围分类、失败、取消、缺失结果及命令入口。
 - `actionlint` 核对工作流事件、依赖和表达式。另查 GitHub 上 `main` 的实际必需检查与权限范围。
 - Core 缓存共用的验收要在 GitHub 上看：main 上的 Desktop CI 和 Desktop Core cache 跑完后，`gh cache list --repo 1lck/Lithe-IDEA --ref refs/heads/main --key desktop-core-staged-` 能列出五个目标当前修订的键；之后的 AutoBuild 或 Desktop Release 日志里，五个 “Restore staged … Core” 步骤都显示命中，“Restore the core build” 步骤被跳过。
 - `make -C desktop check`：当前 macOS 本机的格式、vet 和 Go 测试；它不证明 GitHub Actions 或 Windows 已通过。
