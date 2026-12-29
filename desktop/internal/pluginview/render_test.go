@@ -123,6 +123,24 @@ func (d *viewDriver) sent() map[string]any {
 	return d.b.last()
 }
 
+func TestAgentButtonsRequireHostSupport(t *testing.T) {
+	d := drawView(t, `[
+		{"type":"agentPair","id":"team","label":"Writer","peerLabel":"Reader"},
+		{"type":"button","id":"draft","text":"Draft","enabled":true,"agentDraft":{"thread":"t","text":"Check"}},
+		{"type":"button","id":"relay","text":"Relay","agentRelay":{"run":"r","scope":"workspace","step":1,"text":"Check"}},
+		{"type":"button","id":"preview","text":"Preview","agentPreview":"relay"},
+		{"type":"button","id":"sync","text":"Sync"}
+	]`)
+	for _, label := range []string{"Draft", "Relay", "Preview"} {
+		d.click(label)
+		assertNoPendingEvents(t, d, label)
+	}
+	d.click("Sync")
+	if event := d.sent(); event["event"] != "click" || event["node"] != "sync" {
+		t.Fatalf("ordinary button sent %v", event)
+	}
+}
+
 func TestDrawSendsClickForAButtonAndDrawsItsText(t *testing.T) {
 	d := drawView(t, `[
 		{"type": "label", "id": "count", "text": "3 modules"},
