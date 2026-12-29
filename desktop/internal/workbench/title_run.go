@@ -105,6 +105,7 @@ func (a *App) chooseTitleConfiguration(p *project, id string) {
 		return
 	}
 	if id == "" {
+		p.runConfigs.reveal = ""
 		p.runConfigs.temporary = nil
 		p.runConfigs.currentFile = true
 		return
@@ -112,6 +113,7 @@ func (a *App) chooseTitleConfiguration(p *project, id string) {
 	if p.runConfigs.configuration(id) == nil {
 		return
 	}
+	p.runConfigs.reveal = ""
 	p.runConfigs.temporary = nil
 	p.runConfigs.currentFile = false
 	p.runConfigs.selected = id

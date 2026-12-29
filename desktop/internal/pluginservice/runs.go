@@ -26,9 +26,10 @@ import (
 )
 
 const (
-	methodRunStart   = pluginhost.MethodPrefix + "run/start"
-	methodRunStop    = pluginhost.MethodPrefix + "run/stop"
-	notifyRunDidExit = pluginhost.MethodPrefix + "run/didExit"
+	methodRunStart               = pluginhost.MethodPrefix + "run/start"
+	methodRunStop                = pluginhost.MethodPrefix + "run/stop"
+	methodRunEnsureConfiguration = pluginhost.MethodPrefix + "run/ensureConfiguration"
+	notifyRunDidExit             = pluginhost.MethodPrefix + "run/didExit"
 
 	// RunDebugConnectTimeout bounds waiting for a debuggee to open the port its
 	// run listens on. A runtime that never listens must not hold the run forever.
@@ -180,6 +181,10 @@ type Runs struct {
 	// sessionID form of run/stop. Without a starter the method is unavailable.
 	StartDebugSession DebugSessionStarter
 	StopDebugSession  DebugSessionStopper
+	// EnsureConfiguration serves lithe/host/run/ensureConfiguration (API-29):
+	// reuses or creates a local configuration of the calling plugin's own
+	// runConfigurationTypes and optionally selects or starts it.
+	EnsureConfiguration RunConfigurationEnsurer
 	// debugSessions maps a session a backend started to the plugin that owns it.
 	debugSessions map[string]string
 	// Logs receives run.process.execution span events for started runs.
@@ -816,6 +821,96 @@ func (r *Runs) handleStop(ctx context.Context, params json.RawMessage) (json.Raw
 		r.stopDebugSession(caller.PluginID, request.SessionID)
 	}
 	return nil, nil
+}
+
+// RunEnsureRequest carries a validated `lithe/host/run/ensureConfiguration`
+// call from pluginservice to the workbench.
+type RunEnsureRequest struct {
+	PluginID      string
+	Manifest      json.RawMessage
+	WorkspaceRoot string
+	BuildSystemID string
+	Type          string
+	Name          string
+	Cwd           string
+	Values        map[string]json.RawMessage
+	MatchFields   []string
+	Select        bool
+	Start         string
+}
+
+// RunEnsureResult is the answer of `lithe/host/run/ensureConfiguration`.
+type RunEnsureResult struct {
+	ConfigurationID string `json:"configurationID"`
+	Created         bool   `json:"created"`
+}
+
+// RunConfigurationEnsurer creates or reuses a local configuration of a plugin's
+// own declared runConfigurationTypes. Refusals use *HostError so their stable
+// contract code and details cross the RPC boundary intact.
+type RunConfigurationEnsurer func(ctx context.Context, request RunEnsureRequest) (RunEnsureResult, error)
+
+type runEnsureConfigurationParams struct {
+	Context       ContextRef                 `json:"context"`
+	BuildSystemID string                     `json:"buildSystemID"`
+	Type          string                     `json:"type"`
+	Name          string                     `json:"name"`
+	Cwd           string                     `json:"cwd"`
+	Values        map[string]json.RawMessage `json:"values"`
+	MatchFields   []string                   `json:"matchFields"`
+	Select        bool                       `json:"select"`
+	Start         string                     `json:"start"`
+}
+
+// handleEnsureConfiguration answers lithe/host/run/ensureConfiguration (API-29).
+func (r *Runs) handleEnsureConfiguration(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+	caller, ok := pluginhost.CallerFrom(ctx)
+	if !ok {
+		return nil, failure(pluginhost.CodeHostFailure, "the request has no calling plugin")
+	}
+	var request runEnsureConfigurationParams
+	if err := json.Unmarshal(params, &request); err != nil {
+		return nil, invalidParams(err)
+	}
+	workspace, err := r.service.Contexts.Lookup(request.Context)
+	if err != nil {
+		return nil, contextFailure(err)
+	}
+	if r.EnsureConfiguration == nil {
+		return nil, failure(CodeUnavailable, "Run configuration management is unavailable.")
+	}
+	_, manifest, err := r.service.installedPlugin(ctx, caller.PluginID)
+	if err != nil {
+		return nil, failure(pluginhost.CodeHostFailure, err.Error())
+	}
+	start := request.Start
+	if start == "" {
+		start = "none"
+	}
+	result, err := r.EnsureConfiguration(ctx, RunEnsureRequest{
+		PluginID:      caller.PluginID,
+		Manifest:      manifest,
+		WorkspaceRoot: workspace.Path,
+		BuildSystemID: request.BuildSystemID,
+		Type:          request.Type,
+		Name:          request.Name,
+		Cwd:           request.Cwd,
+		Values:        request.Values,
+		MatchFields:   request.MatchFields,
+		Select:        request.Select,
+		Start:         start,
+	})
+	if err != nil {
+		var hostErr *HostError
+		if errors.As(err, &hostErr) {
+			return nil, &pluginhost.Failure{Code: hostErr.Code, Message: hostErr.Message, Details: detailsOf(hostErr.Details)}
+		}
+		if errors.Is(err, context.Canceled) {
+			return nil, failure("plugin.host.cancelled", "The request was cancelled.")
+		}
+		return nil, failure(pluginhost.CodeHostFailure, err.Error())
+	}
+	return marshalResult(result)
 }
 
 // Rerun asks the plugin to start the run again: the host calls the function the

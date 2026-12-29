@@ -148,6 +148,7 @@ type Kernel interface {
 	RunConfigurationTypes(ctx context.Context, plugins *core.RunTypePlugins) ([]core.RunConfigurationType, []core.RunTypeLocalization, error)
 	RunEditorForm(ctx context.Context, request core.RunEditorFormRequest) (core.RunEditorForm, error)
 	SaveRunConfiguration(ctx context.Context, request core.RunConfigurationSave) (core.RunConfigurationSaved, error)
+	EnsurePluginRunConfiguration(ctx context.Context, request core.RunEnsurePluginConfigurationRequest) (core.RunEnsurePluginConfigurationResult, error)
 	DeleteRunConfiguration(ctx context.Context, root, configurationID string, plugins []core.RunInstalledPlugin) ([]core.RunConfigChange, error)
 	CreateRunLaunchPlan(ctx context.Context, root, configurationID, inlineScriptBase string) (core.RunLaunchPlan, error)
 	// CopyRunConfiguration and ArrangeRunConfigurations copy any configuration and save the
