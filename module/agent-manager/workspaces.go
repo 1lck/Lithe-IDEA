@@ -37,6 +37,7 @@ type workspace struct {
 	// Managed CLI status per agent key, owned by the windows' thread.
 	cliStates      map[string]agentchat.AgentCLIStatus
 	cliAutoChecked bool
+	cliGeneration  uint64
 }
 
 // place is how Lithe describes an open workspace.
@@ -111,7 +112,7 @@ func (m *module) contextsChanged(json.RawMessage) error {
 					if previous.trusted && (!place.trusted || previous.reference != place.reference || previous.root != place.root || previous.remote != place.remote) {
 						w.chat.CloseProject()
 					}
-					if previous.trusted != place.trusted || previous.reference != place.reference || previous.root != place.root || previous.remote != place.remote {
+					if *previous != *place {
 						w.resetCLIStates()
 					}
 					w.Invalidate()
