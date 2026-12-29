@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,7 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 	if event.Kind == lithe.ViewClose {
 		return lithe.Unchanged(), nil
 	}
+	lang, _ := i18n.Parse(event.Language)
 	var saveErr error
 	if event.Kind == lithe.ViewChange {
 		name, _, _ := strings.Cut(event.Node, ".")
@@ -45,9 +47,10 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 		case settingContentWidth:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.ContentWidthPreset = normalizeWidthPreset(choice) })
 		case settingCustomWidth:
-			width, err := strconv.Atoi(choice)
+			width, err := strconv.Atoi(strings.TrimSpace(choice))
 			if err != nil || width < widthCustomMinPx || width > widthCustomMaxPx {
-				return lithe.Unchanged(), nil
+				saveErr = errors.New(tr(lang, "width.invalid"))
+				break
 			}
 			saveErr = m.settings.update(func(s *moduleSettings) { s.CustomContentWidth = width })
 		case settingSplitPlacement:
@@ -75,7 +78,6 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			m.invalidateAll()
 		}
 	}
-	lang, _ := i18n.Parse(event.Language)
 	return lithe.View(m.settingsNodes(lang, saveErr)...), nil
 }
 
@@ -96,131 +98,75 @@ func formatSettingsSaveError(lang i18n.Language, err error) string {
 
 func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	cur := m.settings.get()
-	customWidth := cur.CustomContentWidth
-	if customWidth <= 0 {
-		customWidth = widthStandardPx
+	type node = map[string]any
+	control := func(kind, id, label string, value any) node {
+		return node{"type": kind, "id": m.settingID(id), "label": tr(lang, label), "value": value}
 	}
-	nodes := make([]any, 0, 20)
-	modes := make([]map[string]any, 0, len(editorModes))
+	option := func(value, label string) node {
+		return node{"value": value, "label": tr(lang, label)}
+	}
+	section := func(title string, children ...node) node {
+		return node{"type": "section", "title": tr(lang, title), "children": children}
+	}
+
+	modes := make([]node, 0, len(editorModes))
 	for _, entry := range editorModes {
 		value := string(entry.mode)
-		modes = append(modes, map[string]any{"value": value, "label": tr(lang, "mode."+value)})
+		modes = append(modes, option(value, "mode."+value))
 	}
-	if saveErr != nil {
-		nodes = append(nodes, map[string]any{
-			"type": "banner",
-			"tone": "error",
-			"text": formatSettingsSaveError(lang, saveErr),
-		})
-	}
-	nodes = append(nodes,
-		map[string]any{
-			"type":  "label",
-			"style": "title",
-			"text":  tr(lang, "settings.heading"),
-		},
-		map[string]any{
-			"type":  "label",
-			"style": "caption",
-			"text":  tr(lang, "settings.note"),
-		},
-		map[string]any{
-			"type":    "segmented",
-			"id":      m.settingID(settingDefaultMode),
-			"label":   tr(lang, "settings.defaultMode"),
-			"value":   string(normalizeViewMode(cur.DefaultViewMode)),
-			"options": modes,
-		},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingRememberMode),
-			"label": tr(lang, "settings.rememberMode"),
-			"value": cur.RememberFileMode,
-		},
-		map[string]any{
-			"type":  "select",
-			"id":    m.settingID(settingSplitPlacement),
-			"label": tr(lang, "settings.splitPlacement"),
-			"value": normalizePlacement(cur.SplitPlacement),
-			"options": []map[string]any{
-				{"value": "right", "label": tr(lang, "split.right")},
-				{"value": "left", "label": tr(lang, "split.left")},
-				{"value": "bottom", "label": tr(lang, "split.bottom")},
-				{"value": "top", "label": tr(lang, "split.top")},
-			},
-		},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingSyncScroll),
-			"label": tr(lang, "settings.syncScroll"),
-			"value": !cur.DisableSyncScroll,
-		},
-		map[string]any{"type": "label", "style": "strong", "text": tr(lang, "settings.writing")},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingSlashMenu),
-			"label": tr(lang, "settings.slashMenu"),
-			"value": !cur.DisableSlashMenu,
-		},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingToolbar),
-			"label": tr(lang, "settings.toolbar"),
-			"value": cur.ShowFormattingToolbar,
-		},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingFloatingBar),
-			"label": tr(lang, "settings.floatingBar"),
-			"value": !cur.HideFloatingBar,
-		},
-		map[string]any{"type": "label", "style": "strong", "text": tr(lang, "settings.preview")},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingSourceLineNums),
-			"label": tr(lang, "settings.sourceLineNumbers"),
-			"value": cur.ShowSourceLineNumbers,
-		},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingFrontMatterOpen),
-			"label": tr(lang, "settings.frontMatterExpanded"),
-			"value": cur.FrontMatterExpanded,
-		},
-		map[string]any{
-			"type":  "select",
-			"id":    m.settingID(settingContentWidth),
-			"label": tr(lang, "settings.contentWidth"),
-			"value": normalizeWidthPreset(cur.ContentWidthPreset),
-			"options": []map[string]any{
-				{"value": "narrow", "label": tr(lang, "width.narrow")},
-				{"value": "standard", "label": tr(lang, "width.standard")},
-				{"value": "wide", "label": tr(lang, "width.wide")},
-				{"value": "full", "label": tr(lang, "width.full")},
-				{"value": "custom", "label": tr(lang, "width.custom")},
-			},
-		},
-		map[string]any{
-			"type":    "textField",
-			"id":      m.settingID(settingCustomWidth),
-			"label":   tr(lang, "width.pixels"),
-			"value":   strconv.Itoa(customWidth),
-			"enabled": cur.ContentWidthPreset == "custom",
-			"width":   6,
-		},
-		map[string]any{"type": "label", "style": "strong", "text": tr(lang, "settings.code")},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingCodeWrap),
-			"label": tr(lang, "settings.defaultWrap"),
-			"value": !cur.DisableCodeWrapByDefault,
-		},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingCodeLineNumbers),
-			"label": tr(lang, "settings.defaultLines"),
-			"value": cur.CodeLineNumbersByDefault,
-		},
+	mode := control("segmented", settingDefaultMode, "settings.defaultMode", string(normalizeViewMode(cur.DefaultViewMode)))
+	mode["options"] = modes
+	mode["info"] = tr(lang, "settings.modeHelp")
+	remember := control("toggle", settingRememberMode, "settings.rememberMode", cur.RememberFileMode)
+	remember["info"] = tr(lang, "settings.rememberHelp")
+	opening := section("settings.heading", node{"type": "row", "children": []node{mode, remember}})
+	opening["info"] = tr(lang, "settings.openingHelp")
+
+	writing := section("settings.writing",
+		control("toggle", settingSlashMenu, "settings.slashMenu", !cur.DisableSlashMenu),
+		control("toggle", settingToolbar, "settings.toolbar", cur.ShowFormattingToolbar),
+		control("toggle", settingFloatingBar, "settings.floatingBar", !cur.HideFloatingBar),
 	)
-	return nodes
+	preset := normalizeWidthPreset(cur.ContentWidthPreset)
+	width := control("select", settingContentWidth, "settings.contentWidth", preset)
+	width["options"] = []node{
+		option("narrow", "width.narrow"), option("standard", "width.standard"),
+		option("wide", "width.wide"), option("full", "width.full"), option("custom", "width.custom"),
+	}
+	previewControls := []node{width}
+	if preset == "custom" {
+		pixels := resolveLayout(cur, 0, 0, 0, "").MaxWidth
+		field := control("textField", settingCustomWidth, "width.pixels", strconv.Itoa(pixels))
+		field["width"] = 6
+		previewControls = append(previewControls, field)
+	}
+	previewControls = append(previewControls,
+		control("toggle", settingSourceLineNums, "settings.sourceLineNumbers", cur.ShowSourceLineNumbers),
+		control("toggle", settingFrontMatterOpen, "settings.frontMatterExpanded", cur.FrontMatterExpanded),
+	)
+	preview := section("settings.preview", previewControls...)
+	preview["info"] = tr(lang, "settings.previewHelp")
+
+	placement := control("select", settingSplitPlacement, "settings.splitPlacement", normalizePlacement(cur.SplitPlacement))
+	placement["options"] = []node{
+		option("right", "split.right"), option("left", "split.left"),
+		option("bottom", "split.bottom"), option("top", "split.top"),
+	}
+	split := section("mode.split", placement,
+		control("toggle", settingSyncScroll, "settings.syncScroll", !cur.DisableSyncScroll),
+	)
+	code := section("settings.code",
+		control("toggle", settingCodeWrap, "settings.defaultWrap", !cur.DisableCodeWrapByDefault),
+		control("toggle", settingCodeLineNumbers, "settings.defaultLines", cur.CodeLineNumbersByDefault),
+	)
+	code["info"] = tr(lang, "settings.codeHelp")
+
+	var nodes []any
+	if saveErr != nil {
+		nodes = append(nodes, node{"type": "banner", "tone": "error", "text": formatSettingsSaveError(lang, saveErr)})
+	}
+	return append(nodes, opening,
+		node{"type": "row", "children": []node{writing, preview}},
+		node{"type": "row", "children": []node{split, code}},
+	)
 }

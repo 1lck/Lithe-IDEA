@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -347,6 +348,74 @@ func (s *regionOnlySource) Load(context.Context, string, i18n.Language) (plugins
 	return editor, nil
 }
 
+func regionOnlyLanguagePage(t *testing.T, view string) (*windowDriver, *regionOnlySource) {
+	t.Helper()
+	source := &regionOnlySource{regionSource{calls: make(chan regionCall, 32), view: json.RawMessage(view)}}
+	w, d := contributedWindow(t, func(opts *Options) {
+		opts.PluginSettings = source
+		opts.SettingsPages = func(context.Context, i18n.Language) ([]core.SettingsPage, error) {
+			return []core.SettingsPage{{Key: "language:fixture", ID: "fixture", Kind: "language", Title: "Fixture",
+				Contributors: []core.SettingsPageContribution{{PluginID: regionPlugin, Title: "Fixture", Region: regionEditor().Snapshot.State.Region}},
+			}}, nil
+		}
+	}, nil, 1)
+	w.selectSettingsPage(pageLanguages, w.dynamic.pages[0].Key)
+	return d, source
+}
+
+func TestRegionOnlyLanguagePageKeepsScopeForToolPickers(t *testing.T) {
+	d, _ := regionOnlyLanguagePage(t, `[{"type":"section","title":"Tools","children":[
+		{"type":"tool","tool":"fixture","choose":true},{"type":"button","id":"probe","text":"Probe"}]}]`)
+	d.until("a scope for the tool picker", func() bool {
+		return d.has("Probe") && d.has(i18n.Shared(i18n.English, "desktop.pluginSettings.scope"))
+	})
+}
+
+func TestRegionOnlyLanguagePageLaysOutSettingsGroups(t *testing.T) {
+	d, source := regionOnlyLanguagePage(t, `[
+		{"type":"section","title":"Defaults","children":[{"type":"row","children":[
+			{"type":"toggle","id":"scan","label":"Scan on open","value":true},
+			{"type":"toggle","id":"clean","label":"Clean on close","value":false}]}]},
+		{"type":"row","children":[
+			{"type":"section","title":"Files","children":[
+				{"type":"toggle","id":"watch","label":"Watch","value":true},
+				{"type":"toggle","id":"reload","label":"Reload on change","value":false}]},
+			{"type":"section","title":"Formatting","children":[
+				{"type":"toggle","id":"trim","label":"Trim spaces","value":false}]}
+		]}
+	]`)
+	d.until("the settings groups", func() bool { return d.has("Trim spaces") })
+	if call := source.next(t); call.params["event"] != "open" {
+		t.Fatalf("first event = %v", call.params)
+	}
+	for _, key := range []string{"scope", "save", "reload", "openProject", "title"} {
+		label := i18n.Shared(i18n.English, "desktop.pluginSettings."+key)
+		if d.has(label) || d.text(label) {
+			t.Errorf("standalone page shows %q", label)
+		}
+	}
+	left, right := d.hit("Scan on open").Bounds, d.hit("Clean on close").Bounds
+	first, second, other := d.hit("Watch").Bounds, d.hit("Reload on change").Bounds, d.hit("Trim spaces").Bounds
+	if left.Y != right.Y || left.X >= right.X || right.X != other.X {
+		t.Errorf("expected one row aligned with the groups, got %v, %v and %v", left, right, other)
+	}
+	if first.X != second.X || first.Y >= second.Y || first.X >= other.X || first.Y != other.Y {
+		t.Errorf("expected aligned switches in two groups, got %v, %v, %v", first, second, other)
+	}
+	if err := d.driver.Resize(740, 900); err != nil {
+		t.Fatal(err)
+	}
+	d.pump()
+	second, other = d.hit("Reload on change").Bounds, d.hit("Trim spaces").Bounds
+	if other.Y <= second.Y || other.X != second.X {
+		t.Errorf("expected groups stacked in a narrow view, got %v, %v", second, other)
+	}
+	d.click("Trim spaces")
+	if call := source.next(t); call.params["event"] != "change" || call.params["node"] != "trim" || call.params["value"] != true {
+		t.Fatalf("toggle after reflow = %v", call.params)
+	}
+}
+
 // A plugin that declares no setting still shows the region it draws, without the parts of the page
 // that only settings need.
 func TestAPluginWithoutSettingsShowsItsRegion(t *testing.T) {
@@ -366,6 +435,10 @@ func TestAPluginWithoutSettingsShowsItsRegion(t *testing.T) {
 	w.installed.tab = installedSettings
 	d := openWindow(t, w)
 	d.until("the region", func() bool { return d.has("Probe") })
+	// The marketplace gear has this accessible name even without a form title.
+	if d.text(i18n.Shared(i18n.English, "desktop.pluginSettings.title")) {
+		t.Error("the region repeats the settings tab heading")
+	}
 	for _, key := range []string{"scope", "save", "reload"} {
 		if label := i18n.Shared(i18n.English, "desktop.pluginSettings."+key); d.has(label) {
 			t.Errorf("the page offers %q for no setting", label)
@@ -525,6 +598,46 @@ func installedRegionWindow(t *testing.T, source PluginSettingsLoader, loader Too
 	w.sess.page = pagePlugins
 	w.installed.tab = installedSettings
 	return w, openWindow(t, w)
+}
+
+func TestNarrowInstalledRegionKeepsChoiceCaptionAndOptions(t *testing.T) {
+	source := &regionOnlySource{regionSource{calls: make(chan regionCall, 32), view: json.RawMessage(`[
+		{"type":"section","title":"File checks","children":[
+			{"type":"segmented","id":"checks","label":"Default check level","value":"quick","options":[
+				{"value":"quick","label":"Quick"},{"value":"regular","label":"Regular"},{"value":"complete","label":"Complete"}]}
+		]}
+	]`)}}
+	w, d := installedRegionWindow(t, source, nil)
+	// A wide saved list must leave room for all the options on a narrow screen.
+	w.marketPreferred = marketMaxWidth
+	if err := d.driver.Resize(900, 900); err != nil {
+		t.Fatal(err)
+	}
+	d.until("the check level", func() bool { return d.text("File checks") || d.has("Quick") })
+	d.pump()
+	if call := source.next(t); call.params["event"] != "open" {
+		t.Fatalf("first event = %v", call.params)
+	}
+	if !d.text("Default check level") {
+		t.Error("narrow form cut off the choice caption")
+	}
+	for _, option := range []string{"Regular", "Complete", "Quick"} {
+		if bounds := d.hit(option).Bounds; bounds.X+bounds.Width > 900 {
+			t.Fatalf("option %q outside the window: %v", option, bounds)
+		}
+		d.click(option)
+		d.pump()
+		call := source.next(t)
+		if call.params["event"] != "change" || call.params["node"] != "checks" || call.params["value"] != strings.ToLower(option) {
+			t.Fatalf("selecting %q sent %v", option, call.params)
+		}
+	}
+	if err := d.driver.Resize(1270, 900); err != nil {
+		t.Fatal(err)
+	}
+	if w.marketApplied != marketMaxWidth {
+		t.Fatalf("widening the window should restore the saved list width, got %v", w.marketApplied)
+	}
 }
 
 func TestNarrowInstalledRegionKeepsReadOnlyFieldActionClickable(t *testing.T) {

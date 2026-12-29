@@ -68,6 +68,8 @@ type regionView struct {
 	// paint drew it, so a picker whose row the view no longer shows closes.
 	picker      string
 	pickerShown bool
+	// Tool rows need a scope, and grouped controls need room in the detail pane.
+	hasTools, hasGroups bool
 }
 
 // The tool picker's width, and the height its choices scroll beyond.
@@ -155,8 +157,13 @@ func (w *window) pluginRegion(p *pluginSettingsForm, hasSource bool) {
 	v.host.Palette, v.host.Language = w.regionPalette(), language
 	v.host.Settings = regionSettings{w: w, p: p, hasSource: hasSource}
 	v.pickerShown = false
+	hadTools, hadGroups := v.hasTools, v.hasGroups
+	v.hasTools, v.hasGroups = false, false
 	ui.Key("plugin-region:" + region.ID)
 	pluginview.Draw(v.session, &v.host, false)
+	if hadTools != v.hasTools || hadGroups != v.hasGroups {
+		w.inv.Invalidate()
+	}
 	if !v.pickerShown {
 		v.picker = ""
 	}
@@ -204,7 +211,13 @@ func (w *window) openRegion(key regionKey, loader PluginViewLoader, p *pluginSet
 			return func() {}
 		},
 	})
-	v.host = pluginview.Host{Icon: pluginview.HostIcon, Images: v.images, Info: w.infoButton}
+	v.host = pluginview.Host{
+		Icon: pluginview.HostIcon, Images: v.images, Info: w.infoButton,
+		SettingsSection: func(title, info string, body func()) {
+			v.hasGroups = true
+			w.card(title, info, body)
+		},
+	}
 	v.session.Open()
 	return v
 }
@@ -295,6 +308,7 @@ func (s regionSettings) toolScope(t *toolchainState) *toolchainScope {
 // with choose, a tool the user may pin opens its picker instead (toolPicker).
 func (s regionSettings) Tool(tool string, choose bool, key pluginview.NodeKey) bool {
 	w := s.w
+	w.region.hasTools = true
 	t := w.toolchains
 	if t == nil || !t.available() {
 		return false

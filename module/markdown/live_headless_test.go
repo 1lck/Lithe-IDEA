@@ -5,6 +5,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/vivaui/viva/headless"
 )
@@ -37,6 +38,12 @@ func openLiveEditor(t testing.TB, source string) (*testHost, *headless.Session) 
 }
 
 func TestLiveEditingInFileTab(t *testing.T) {
+	// A scheduler pause during font layout can trip the editor's slow-block
+	// fallback. Keep time fixed while testing selection and IME in rendered text.
+	synctest.Test(t, testLiveEditingInFileTab)
+}
+
+func testLiveEditingInFileTab(t *testing.T) {
 	const original = "# 标题\r\n\r\n**同文🙂**\r\n\r\n**同文🙂**\r\n\r\n~~~go\r\n# code\r\n~~~"
 	h, session := openLiveEditor(t, original)
 	w := h.w
@@ -46,11 +53,6 @@ func TestLiveEditingInFileTab(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	// Visible layouts use a per-frame budget. Advance at most one frame per
-	// candidate rather than relying on machine speed or a time delay.
-	for i := 0; i < v.DocBlockCount() && !v.DocBlockRendered(6); i++ {
-		check(session.Frame())
 	}
 	if v.DocBlockRendered(0) || !v.DocBlockRendered(4) || !v.DocBlockRendered(6) || len(w.headings) != 1 {
 		t.Fatalf("wrong initial projection: %d/%d rendered", v.ActiveDocBlockCount(), v.DocBlockCount())
