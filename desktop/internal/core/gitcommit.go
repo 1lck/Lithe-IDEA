@@ -69,6 +69,8 @@ type gitWriteRequest struct {
 	NoCheckout bool `json:"noCheckout,omitempty"`
 	// Lightweight makes createTag a lightweight tag, which takes no message.
 	Lightweight bool `json:"lightweight,omitempty"`
+	// NoVerify skips Git hooks with --no-verify on commit, push, and pushUpdate.
+	NoVerify bool `json:"noVerify,omitempty"`
 }
 
 // GitClone clones source into destination using Core's Git process and validation.
@@ -328,6 +330,8 @@ type WorkspaceCommitRequest struct {
 	Author string
 	// SignOff adds a Signed-off-by trailer for the committer to every commit.
 	SignOff bool
+	// NoVerify skips Git hooks (--no-verify) for commits and pushes in this plan.
+	NoVerify bool
 	// PushTargets are the destinations the user confirmed by repository ID, answering the
 	// questions of an earlier preparation.
 	PushTargets map[string]WorkspaceCommitPushTarget
@@ -357,6 +361,7 @@ type workspaceCommitPrepareRequest struct {
 	Push                    bool                                 `json:"push"`
 	Author                  string                               `json:"author,omitempty"`
 	SignOff                 bool                                 `json:"signOff,omitempty"`
+	NoVerify                bool                                 `json:"noVerify,omitempty"`
 	PushTargets             map[string]WorkspaceCommitPushTarget `json:"pushTargets,omitempty"`
 	IncludeParentReferences bool                                 `json:"includeParentReferences"`
 	PathScope               *ChangeListScope                     `json:"pathScope,omitempty"`
@@ -421,8 +426,9 @@ type WorkspaceCommitSession struct {
 	Push         bool
 	// Author is the "Name <email>" the plan records its commits under, empty for the
 	// configured identity.
-	Author  string
-	SignOff bool
+	Author   string
+	SignOff  bool
+	NoVerify bool
 	// IsRetry reports a plan that continues a failed attempt.
 	IsRetry bool
 	// States are the reviewed states of the plan's repositories by ID.
@@ -470,6 +476,7 @@ func (s *WorkspaceCommitSession) UnmarshalJSON(data []byte) error {
 		Push         bool                            `json:"push"`
 		Author       string                          `json:"author"`
 		SignOff      bool                            `json:"signOff"`
+		NoVerify     bool                            `json:"noVerify"`
 		IsRetry      bool                            `json:"isRetry"`
 		OrderedIDs   []string                        `json:"orderedIds"`
 		Repositories []WorkspaceCommitRepository     `json:"repositories"`
@@ -491,6 +498,7 @@ func (s *WorkspaceCommitSession) UnmarshalJSON(data []byte) error {
 		Push:          plan.Push,
 		Author:        plan.Author,
 		SignOff:       plan.SignOff,
+		NoVerify:      plan.NoVerify,
 		IsRetry:       plan.IsRetry,
 		States:        plan.States,
 		Results:       wire.Results,
@@ -531,6 +539,7 @@ func (c *Client) WorkspaceCommitPrepare(ctx context.Context, request WorkspaceCo
 		Push:                    request.Push,
 		Author:                  request.Author,
 		SignOff:                 request.SignOff,
+		NoVerify:                request.NoVerify,
 		PushTargets:             request.PushTargets,
 		IncludeParentReferences: request.IncludeParentReferences,
 		PathScope:               request.PathScope,

@@ -75,8 +75,8 @@ func (c *Client) WorkspacePushPreview(ctx context.Context, repositories []Worksp
 // push while a submodule commit it records is on no remote (--recurse-submodules=check).
 //
 // GitPushInWorkspace starts git and blocks; call it from a background goroutine.
-func (c *Client) GitPushInWorkspace(ctx context.Context, root string, preview GitPushPreview, tags GitPushTags, target PushTargetChoice) error {
-	request, err := pushRequest(root, preview, tags, target, false)
+func (c *Client) GitPushInWorkspace(ctx context.Context, root string, preview GitPushPreview, tags GitPushTags, target PushTargetChoice, noVerify bool) error {
+	request, err := pushRequest(root, preview, tags, target, false, noVerify)
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func (c *Client) GitPushInWorkspace(ctx context.Context, root string, preview Gi
 }
 
 // pushRequest is the git.write request of a push validated against preview.
-func pushRequest(root string, preview GitPushPreview, tags GitPushTags, target PushTargetChoice, force bool) (gitWriteRequest, error) {
+func pushRequest(root string, preview GitPushPreview, tags GitPushTags, target PushTargetChoice, force, noVerify bool) (gitWriteRequest, error) {
 	reviewed := expectedPush{
 		LocalBranch: preview.LocalBranch, LocalHead: preview.LocalHead, Remote: preview.Remote,
 		RemoteBranch: preview.RemoteBranch, TargetKind: preview.TargetKind,
@@ -96,7 +96,7 @@ func pushRequest(root string, preview GitPushPreview, tags GitPushTags, target P
 		return gitWriteRequest{}, err
 	}
 	return gitWriteRequest{
-		Root: root, Operation: "push", Force: force, PushTags: string(tags), PushTarget: string(target),
+		Root: root, Operation: "push", Force: force, NoVerify: noVerify, PushTags: string(tags), PushTarget: string(target),
 		ExpectedPush: raw,
 		GitReference: &gitReferenceRequest{FullName: "refs/heads/" + preview.LocalBranch, ShortName: preview.LocalBranch, Kind: "local"},
 	}, nil
