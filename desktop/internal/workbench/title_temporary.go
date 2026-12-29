@@ -71,6 +71,7 @@ func (a *App) chooseTemporaryLaunch(p *project, launch *temporaryLaunch) {
 	if p == nil || p != a.project || !slices.Contains(p.runConfigs.recent, launch) {
 		return
 	}
+	p.runConfigs.reveal = ""
 	p.runConfigs.temporary = launch
 	p.runConfigs.currentFile = false
 }

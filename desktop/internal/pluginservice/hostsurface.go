@@ -37,7 +37,8 @@ const (
 	CodeTimeout              = "plugin.host.timeout"
 	CodeUnavailable          = "plugin.host.unavailable"
 	CodeInvalidParams        = "plugin.host.invalidParams"
-	codeAuthorityUnsupported = "plugin.host.authorityUnsupported"
+	CodeAuthorityUnsupported = "plugin.host.authorityUnsupported"
+	codeAuthorityUnsupported = CodeAuthorityUnsupported
 )
 
 // Position is a one-based line and one-based UTF-16 column, as the contract

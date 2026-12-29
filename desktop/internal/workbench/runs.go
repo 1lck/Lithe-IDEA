@@ -110,6 +110,7 @@ func (a *App) wirePluginRuns() {
 	runs.LaunchDebug = a.launchDebugForRun
 	runs.StartDebugSession = a.startDebugForBackend
 	runs.StopDebugSession = a.stopDebugForBackend
+	runs.EnsureConfiguration = a.ensurePluginRunConfiguration
 	decoders := &runDecoders{byID: map[string]*outputDecoder{}}
 	runs.SetObserver(func(event pluginservice.RunEvent) {
 		// Output is decoded here, on the goroutine that read it, so the window thread

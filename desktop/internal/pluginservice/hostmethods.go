@@ -82,6 +82,9 @@ func (s *Service) registerHostServices() error {
 	if err := s.HostServices.Register(methodRunStop, s.Runs.handleStop); err != nil {
 		return err
 	}
+	if err := s.HostServices.Register(methodRunEnsureConfiguration, s.Runs.handleEnsureConfiguration); err != nil {
+		return err
+	}
 	if err := s.HostServices.Register(methodDebugStart, s.Runs.handleDebugStart); err != nil {
 		return err
 	}
