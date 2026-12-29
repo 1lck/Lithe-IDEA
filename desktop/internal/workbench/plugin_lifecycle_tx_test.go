@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -43,9 +44,12 @@ func (k *gatedEnableKernel) PlanPluginLifecycle(ctx context.Context, request cor
 
 type gatedConfirmKernel struct {
 	*testKernel
-	entered chan struct{}
-	release chan struct{}
-	once    sync.Once
+	entered          chan struct{}
+	release          chan struct{}
+	once             sync.Once
+	uninstallEntered chan struct{}
+	uninstallRelease chan struct{}
+	uninstallOnce    sync.Once
 }
 
 func (k *gatedConfirmKernel) PlanPluginLifecycle(ctx context.Context, request core.PluginLifecycleRequest) (core.PluginLifecycle, error) {
@@ -55,6 +59,20 @@ func (k *gatedConfirmKernel) PlanPluginLifecycle(ctx context.Context, request co
 		case <-k.release:
 		case <-ctx.Done():
 			return core.PluginLifecycle{}, ctx.Err()
+		}
+	}
+	if request.Action == core.PluginUninstall && k.uninstallEntered != nil && k.uninstallRelease != nil {
+		blocked := false
+		k.uninstallOnce.Do(func() {
+			close(k.uninstallEntered)
+			blocked = true
+		})
+		if blocked {
+			select {
+			case <-k.uninstallRelease:
+			case <-ctx.Done():
+				return core.PluginLifecycle{}, ctx.Err()
+			}
 		}
 	}
 	return k.testKernel.PlanPluginLifecycle(ctx, request)
@@ -306,6 +324,11 @@ func awaitClosedWithin(t *testing.T, ch <-chan struct{}, limit time.Duration, ms
 
 func awaitWindowsWithin(t *testing.T, harnesses []*harness, limit time.Duration, what string, condition func() bool) {
 	t.Helper()
+	awaitWindowsWithinDiag(t, harnesses, limit, what, condition, nil)
+}
+
+func awaitWindowsWithinDiag(t *testing.T, harnesses []*harness, limit time.Duration, what string, condition func() bool, diag func() string) {
+	t.Helper()
 	deadline := time.NewTimer(limit)
 	defer deadline.Stop()
 	tick := time.NewTicker(20 * time.Millisecond)
@@ -333,7 +356,114 @@ func awaitWindowsWithin(t *testing.T, harnesses []*harness, limit time.Duration,
 				}
 			}
 		case <-deadline.C:
+			if diag != nil {
+				t.Fatalf("%s did not happen before the deadline (%s)", what, diag())
+			}
 			t.Fatalf("%s did not happen before the deadline", what)
+		}
+	}
+}
+
+func tabTasksIdle(a *App) bool {
+	if a.tasks.running.Count() != 0 {
+		return false
+	}
+	a.tasks.mu.Lock()
+	pending := len(a.tasks.pending)
+	a.tasks.mu.Unlock()
+	return pending == 0
+}
+
+func pluginOverlapDiag(id, pluginRoot string, installFinished bool, tabs ...*App) string {
+	_, statErr := os.Stat(filepath.Join(pluginRoot, id))
+	parts := []string{
+		fmt.Sprintf("installFinished=%v", installFinished),
+		fmt.Sprintf("pkgExists=%v", !errors.Is(statErr, os.ErrNotExist)),
+	}
+	for idx, tab := range tabs {
+		tab.pluginServerMu.Lock()
+		suppressed := tab.pluginServerSuppressed[id]
+		tab.pluginServerMu.Unlock()
+		tab.tasks.mu.Lock()
+		pending := len(tab.tasks.pending)
+		tab.tasks.mu.Unlock()
+		active := tab.plugins != nil && tab.plugins.HasActiveLifecycle(id)
+		states := tab.pluginState.Load()
+		var state settingswindow.PluginState
+		if states != nil {
+			state = (*states)[id]
+		}
+		parts = append(parts, fmt.Sprintf("tab%d(running=%d pending=%d active=%v suppressed=%v snapshot=%v state=%+v)",
+			idx+1, tab.tasks.running.Count(), pending, active, suppressed, states != nil, state))
+	}
+	return strings.Join(parts, " ")
+}
+
+func awaitInstallConfirmReached(t *testing.T, entered <-chan struct{}, installDone <-chan bool, installErr <-chan error, limit time.Duration) {
+	t.Helper()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-entered:
+	case failed := <-installDone:
+		select {
+		case err := <-installErr:
+			t.Fatalf("install finished before confirmInstall plan (failed=%v): %v", failed, err)
+		default:
+			t.Fatalf("install finished before confirmInstall plan (failed=%v)", failed)
+		}
+	case <-timer.C:
+		t.Fatal("commit install never reached confirmInstall plan")
+	}
+}
+
+func awaitCrossTabInstallUninstallConvergence(t *testing.T, id, pluginRoot string, installDone <-chan bool, h, tab2 *harness, what string) {
+	t.Helper()
+	installFinished := false
+	awaitWindowsWithinDiag(t, []*harness{h, tab2}, 15*time.Second, what, func() bool {
+		if !installFinished {
+			select {
+			case failed := <-installDone:
+				if failed {
+					t.Fatal("overlapped install unexpectedly failed")
+				}
+				installFinished = true
+			default:
+			}
+		}
+		if !installFinished || h.app.plugins.HasActiveLifecycle(id) {
+			return false
+		}
+		if _, err := os.Stat(filepath.Join(pluginRoot, id)); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+		if !tabTasksIdle(h.app) || !tabTasksIdle(tab2.app) {
+			return false
+		}
+		hStates := h.app.pluginState.Load()
+		tab2States := tab2.app.pluginState.Load()
+		return hStates != nil && !(*hStates)[id].Installed &&
+			tab2States != nil && !(*tab2States)[id].Installed
+	}, func() string {
+		return pluginOverlapDiag(id, pluginRoot, installFinished, h.app, tab2.app)
+	})
+}
+
+func assertCrossTabUninstalledAndSuppressed(t *testing.T, id, pluginRoot string, tabs ...*App) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(pluginRoot, id)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("package survived overlapped install+uninstall: %v", err)
+	}
+	for idx, tab := range tabs {
+		tab.pluginServerMu.Lock()
+		suppressed := tab.pluginServerSuppressed[id]
+		tab.pluginServerMu.Unlock()
+		if !suppressed {
+			t.Fatalf("tab %d reopened suppression after overlapped uninstall", idx+1)
+		}
+		states := tab.pluginState.Load()
+		if states == nil || (*states)[id].Installed {
+			t.Fatalf("tab %d still shows %s installed (or unloaded): %v", idx+1, id, states)
 		}
 	}
 }
@@ -402,34 +532,98 @@ func TestWorkbenchPluginLifecycleInstallAndUninstallOverlap(t *testing.T) {
 		t.Cleanup(unlock)
 		h.app.sessions = &windowSessions{list: []*App{h.app, tab2.app}, active: h.app}
 		tab2.app.sessions = h.app.sessions
-		h.app.refreshPluginState()
+		// Finish the initial preferences watch scan before listing plugins so its
+		// initial execution revision bump does not supersede the baseline refresh
+		// and leave an extra refreshPluginState running during the overlap.
 		h.settle()
+		h.app.refreshPluginState()
+		h.await("initial plugin state", func() bool {
+			return h.app.pluginState.Load() != nil
+		})
 
+		installDone := make(chan bool, 1)
+		installErr := make(chan error, 1)
+		feedback := approvingPluginInstall(t)
+		feedback.Failure = func(err error) { installErr <- err }
+		feedback.Finish = func(failed bool) { installDone <- failed }
 		archive := writeTxPluginArchive(t, id, "1.0.0", txBasicManifest(id, "1.0.0"))
-		h.app.installPluginFromFile(archive, approvingPluginInstall(t))
-		awaitClosedWithin(t, kernel.entered, 10*time.Second, "commit install never reached confirmInstall plan")
+		h.app.installPluginFromFile(archive, feedback)
+		awaitInstallConfirmReached(t, kernel.entered, installDone, installErr, 10*time.Second)
 
 		// Tab 2 initiates uninstall while CommitInstall is still active (before
 		// h.app.pluginState has recorded Installed=true).
 		tab2.app.uninstallPlugin(id)
 		unlock()
-		h.settle()
-		tab2.settle()
 
-		if _, err := os.Stat(filepath.Join(pluginRoot, id)); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("package survived overlapped install+uninstall: %v", err)
+		// Wait for both tabs to finish the overlapped install callback, uninstall,
+		// and the post-uninstall cross-tab refreshPluginState dispatched by
+		// applyPluginLifecycleChange (including any mid-overlap FSEvents resync).
+		awaitCrossTabInstallUninstallConvergence(t, id, pluginRoot, installDone, h, tab2, "overlapped install and cross-tab uninstall refresh")
+		assertCrossTabUninstalledAndSuppressed(t, id, pluginRoot, h.app, tab2.app)
+	})
+
+	t.Run("mid-overlap execution refresh clears after cross-tab uninstall", func(t *testing.T) {
+		const id = "io.github.example.tab-install-uninstall-resync"
+		prefs := newPluginSnapshotStore(t)
+		pluginRoot := t.TempDir()
+		kernel := &gatedConfirmKernel{
+			testKernel:       &testKernel{Client: core.NewClient()},
+			entered:          make(chan struct{}),
+			release:          make(chan struct{}),
+			uninstallEntered: make(chan struct{}),
+			uninstallRelease: make(chan struct{}),
 		}
-		for idx, tab := range []*App{h.app, tab2.app} {
-			tab.pluginServerMu.Lock()
-			suppressed := tab.pluginServerSuppressed[id]
-			tab.pluginServerMu.Unlock()
-			if !suppressed {
-				t.Fatalf("tab %d reopened suppression after overlapped uninstall", idx+1)
-			}
-			if states := tab.pluginState.Load(); states != nil && (*states)[id].Installed {
-				t.Fatalf("tab %d still shows %s installed: %+v", idx+1, id, (*states)[id])
-			}
-		}
+		var confirmOnce, uninstallOnce sync.Once
+		unlockConfirm := func() { confirmOnce.Do(func() { close(kernel.release) }) }
+		unlockUninstall := func() { uninstallOnce.Do(func() { close(kernel.uninstallRelease) }) }
+
+		h := newHarnessWithOptions(t, Options{
+			Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
+		})
+		tab2 := newHarnessWithOptions(t, Options{
+			Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
+		})
+		t.Cleanup(func() {
+			unlockConfirm()
+			unlockUninstall()
+		})
+		h.app.sessions = &windowSessions{list: []*App{h.app, tab2.app}, active: h.app}
+		tab2.app.sessions = h.app.sessions
+		h.settle()
+		h.app.refreshPluginState()
+		h.await("initial plugin state", func() bool {
+			return h.app.pluginState.Load() != nil
+		})
+
+		installDone := make(chan bool, 1)
+		installErr := make(chan error, 1)
+		feedback := approvingPluginInstall(t)
+		feedback.Failure = func(err error) { installErr <- err }
+		feedback.Finish = func(failed bool) { installDone <- failed }
+		archive := writeTxPluginArchive(t, id, "1.0.0", txBasicManifest(id, "1.0.0"))
+		h.app.installPluginFromFile(archive, feedback)
+		awaitInstallConfirmReached(t, kernel.entered, installDone, installErr, 10*time.Second)
+
+		// Queue uninstall from tab 2 behind CommitInstall, then let CommitInstall
+		// finish writing the package and enablement while holding UninstallWithTicket
+		// before it deletes the package from disk.
+		tab2.app.uninstallPlugin(id)
+		unlockConfirm()
+		awaitClosedWithin(t, kernel.uninstallEntered, 10*time.Second, "uninstall never reached PluginUninstall plan")
+
+		// Simulate an FSEvents initial/Resync delivery bumping pluginExecutionRevision
+		// mid-overlap so tab 1 refreshes pluginState while the package is still on disk.
+		h.app.settingsSaveState().publishPluginExecutionChange()
+		awaitStateWithin(t, h, 10*time.Second, "tab 1 mid-overlap refresh observes installed plugin", func() bool {
+			states := h.app.pluginState.Load()
+			return states != nil && (*states)[id].Installed && (*states)[id].Version == "1.0.0" && (*states)[id].Enabled
+		})
+
+		// Release uninstall and wait for post-uninstall cross-tab refreshPluginState
+		// to clear tab 1's transient Installed=true snapshot.
+		unlockUninstall()
+		awaitCrossTabInstallUninstallConvergence(t, id, pluginRoot, installDone, h, tab2, "post-uninstall cross-tab refresh clears transient installed state")
+		assertCrossTabUninstalledAndSuppressed(t, id, pluginRoot, h.app, tab2.app)
 	})
 
 	t.Run("disabled update keeps explicit disable and suppression", func(t *testing.T) {
