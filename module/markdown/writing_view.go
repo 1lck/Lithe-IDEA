@@ -13,9 +13,30 @@ import (
 
 func (w *previewWindow) declareWritingTools(look windowLook) {
 	v := w.sourceView
-	if v == nil || v.ReadOnly() || v.HasExtraCarets() || w.contentsOpen || !v.Owns(ui.Canvas().Focused()) {
+	if v == nil || v.ReadOnly() || v.HasExtraCarets() || w.contentsOpen {
 		w.slash = nil
+		w.gutter.menuOpen = false
+		w.formatLinkOpen = false
+		w.formatTurnOpen = false
 		return
+	}
+	w.declareBlockGutter(look)
+	w.declareLiveBlockDecorations(look)
+	if w.formatLinkOpen {
+		if bounds, ok := v.SelectionBounds(); ok {
+			w.declareFormatLinkBar(look, bounds)
+			return
+		}
+		w.formatLinkOpen = false
+	}
+	if !v.Owns(ui.Canvas().Focused()) {
+		if w.slash == nil || !w.slash.awaitingFocus {
+			w.slash = nil
+			w.formatTurnOpen = false
+			return
+		}
+	} else if w.slash != nil {
+		w.slash.awaitingFocus = false
 	}
 	if m := w.slash; m != nil {
 		m.visible = false
@@ -38,6 +59,8 @@ func (w *previewWindow) declareWritingTools(look windowLook) {
 		if selection := w.formatRange(); selection.allowed {
 			w.declareFormatBar(look, bounds, selection)
 		}
+	} else {
+		w.formatTurnOpen = false
 	}
 }
 
@@ -68,16 +91,16 @@ func writingPanel(rect ui.Rect, c palette) ui.Box {
 }
 
 func (w *previewWindow) declareSlashMenu(look windowLook, m *slashMenu, caret gfx.Rect) {
-	const rowH, groupH, inset = 30, 23, 10
+	const rowH, groupH, footerH, inset = 34, 24, 24, 10
 	groupStart := func(i int) bool { return i == 0 || m.matches[i-1].section != m.matches[i].section }
-	height := float32(inset)
+	height := float32(inset + footerH)
 	for i := range min(len(m.matches), 8) {
 		if groupStart(i) {
 			height += groupH
 		}
 		height += rowH
 	}
-	r := w.writingOverlay(caret, 296, height, false)
+	r := w.writingOverlay(caret, 304, height, false)
 	if r.Height < rowH+groupH+inset || r.Width < 120 {
 		w.slash = nil
 		return
@@ -87,45 +110,54 @@ func (w *previewWindow) declareSlashMenu(look windowLook, m *slashMenu, caret gf
 	ui.Key("markdown-block-menu")
 	chosen := -1
 	writingPanel(r, c).Children(func() {
-		list := ui.Scroll().Scrollbars().Fill().Label(tr(w.lang, "slash.insert"))
-		list.Children(func() {
-			top := float32(0)
-			for i, item := range m.matches {
-				if groupStart(i) {
-					ui.Row().FillWidth().Height(groupH).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
-						ui.Text(tr(w.lang, "slash."+item.section)).Color(c.Subtle).FontSize(11).Weight(gfx.WeightMedium)
-					})
-					top += groupH
-				}
-				if m.reveal && i == max(m.selected, 0) {
-					scroll := list.ScrollState()
-					if i == 0 || top < scroll.Offset {
-						scroll.ScrollTo(max(0, top-groupH))
-					} else if bottom := top + rowH; bottom > scroll.Offset+r.Height-inset {
-						scroll.ScrollTo(bottom - (r.Height - inset))
+		ui.Column().Fill().Children(func() {
+			list := ui.Scroll().Scrollbars().Grow(1).FillWidth().Label(tr(w.lang, "slash.insert"))
+			list.Children(func() {
+				top := float32(0)
+				for i, item := range m.matches {
+					if groupStart(i) {
+						ui.Row().FillWidth().Height(groupH).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
+							ui.Text(tr(w.lang, "slash."+item.section)).Color(c.Subtle).FontSize(11).Weight(gfx.WeightMedium)
+						})
+						top += groupH
 					}
-					m.reveal = false
+					if m.reveal && i == max(m.selected, 0) {
+						scroll := list.ScrollState()
+						availH := max(rowH, r.Height-inset-footerH)
+						if i == 0 || top < scroll.Offset {
+							scroll.ScrollTo(max(0, top-groupH))
+						} else if bottom := top + rowH; bottom > scroll.Offset+availH {
+							scroll.ScrollTo(bottom - availH)
+						}
+						m.reveal = false
+					}
+					ui.Key(item.id)
+					selected := i == m.selected
+					entry := ui.Row().FillWidth().Height(rowH).Shrink(0).PadX(6).Gap(9).Items(ui.Center).Radius(5).
+						HitWith(ui.ID(), item.title(w.lang), gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true, Selected: selected, Cursor: gfx.PointerCursorHand}).
+						Hover(ui.Look{}.Background(c.Hover))
+					if entry.State().Hovered && ui.Canvas().HoverCrossed() && i != m.hovered {
+						m.hovered, m.selected = i, -1
+						w.wakes.Invalidate()
+					}
+					if selected {
+						entry.Background(c.Selection)
+					}
+					if item.id == "table" {
+						entry.Tooltip(tr(w.lang, "slash.tableSize"))
+					}
+					entry.Children(func() { w.declareSlashItem(c, m, item, i == max(m.selected, 0), r.Width) })
+					if entry.Clicked() {
+						chosen = i
+					}
+					top += rowH
 				}
-				ui.Key(item.id)
-				selected := i == m.selected
-				entry := ui.Row().FillWidth().Height(rowH).Shrink(0).PadX(8).Gap(9).Items(ui.Center).Radius(5).
-					HitWith(ui.ID(), item.title(w.lang), gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true, Selected: selected, Cursor: gfx.PointerCursorHand}).
-					Hover(ui.Look{}.Background(c.Hover))
-				if entry.State().Hovered && ui.Canvas().HoverCrossed() && i != m.hovered {
-					m.hovered, m.selected = i, -1
-					w.wakes.Invalidate()
-				}
-				if selected {
-					entry.Background(c.Selection)
-				}
-				if item.id == "table" {
-					entry.Tooltip(tr(w.lang, "slash.tableSize"))
-				}
-				entry.Children(func() { w.declareSlashItem(c, m, item, i == max(m.selected, 0), r.Width) })
-				if entry.Clicked() {
-					chosen = i
-				}
-				top += rowH
+			})
+			if r.Height >= rowH+groupH+footerH+inset {
+				ui.Row().FillWidth().Height(1).Background(c.Line)
+				ui.Row().FillWidth().Height(footerH).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
+					ui.Text(tr(w.lang, "slash.hint")).FontSize(10.5).Color(c.Subtle).Ellipsis()
+				})
 			}
 		})
 	})
@@ -203,41 +235,171 @@ func (w *previewWindow) slashSample(item *slashItem) string {
 }
 
 func (w *previewWindow) declareSlashItem(c palette, m *slashMenu, item *slashItem, active bool, width float32) {
-	switch {
-	case item.section == "technical" && item.id != "math":
-		ui.Icon(icons.ListTree).Size(16, 16).Color(c.Subtle)
-	case item.id == "table":
-		ui.Icon(icons.LayoutGrid).Size(16, 16).Color(c.Subtle)
-	default:
-		ui.Text(item.syntax).Mono().FontSize(11).Color(c.Subtle).Width(48).Ellipsis()
+	iconInk := c.Subtle
+	if active {
+		iconInk = c.Accent
 	}
+	ui.Row().Size(24, 24).Center().Shrink(0).Radius(5).Background(c.Editor).Border(1, c.Line).Children(func() {
+		switch item.id {
+		case "h1", "h2", "h3", "h4", "h5", "h6":
+			ui.Text(strings.ToUpper(item.id)).FontSize(10.5).Weight(gfx.WeightBold).Color(iconInk)
+		case "code":
+			ui.Icon(icons.FileCode).Size(14, 14).Color(iconInk)
+		case "rule":
+			ui.Icon(icons.Minus).Size(14, 14).Color(iconInk)
+		case "toc":
+			ui.Icon(icons.ListTree).Size(14, 14).Color(iconInk)
+		case "frontmatter":
+			ui.Icon(icons.Tag).Size(13, 13).Color(iconInk)
+		case "bullet":
+			ui.Icon(icons.ListTree).Size(14, 14).Color(iconInk)
+		case "ordered":
+			ui.Text("1.").FontSize(11).Weight(gfx.WeightMedium).Color(iconInk)
+		case "task":
+			ui.Icon(icons.ListChecks).Size(14, 14).Color(iconInk)
+		case "quote":
+			ui.Icon(icons.MessageSquare).Size(13, 13).Color(iconInk)
+		case "callout":
+			ui.Icon(icons.Sparkles).Size(14, 14).Color(iconInk)
+		case "footnote":
+			ui.Text("^1").FontSize(10.5).Weight(gfx.WeightMedium).Color(iconInk)
+		case "table":
+			ui.Icon(icons.LayoutGrid).Size(14, 14).Color(iconInk)
+		case "image":
+			ui.Icon(icons.Image).Size(14, 14).Color(iconInk)
+		case "link":
+			ui.Icon(icons.Link2).Size(14, 14).Color(iconInk)
+		case "math":
+			ui.Text("∑").FontSize(12.5).Weight(gfx.WeightMedium).Color(iconInk)
+		default:
+			ui.Icon(icons.ListTree).Size(14, 14).Color(iconInk)
+		}
+	})
 	ui.Text(item.title(w.lang)).FontSize(13).Color(c.Text).Ellipsis().Grow(1).Shrink(1)
 	if item.id == "table" && active {
-		ui.Text(fmt.Sprintf("%d × %d", m.rows, m.columns)).FontSize(12).Color(c.Text)
-	} else if width >= 218 && item.section != "technical" {
-		ui.Text("/" + item.id).FontSize(11).Color(c.Subtle)
+		ui.Text(fmt.Sprintf("%d × %d", m.rows, m.columns)).FontSize(11.5).Weight(gfx.WeightMedium).Color(c.Accent).Shrink(0)
+	} else if width >= 220 && item.section != "technical" {
+		ui.Text("/" + item.id).Mono().FontSize(10.5).Color(c.Subtle).Shrink(0)
 	}
 }
 
 func (w *previewWindow) declareFormatBar(look windowLook, selection gfx.Rect, span formatRange) {
-	const width = 158
+	const width = 276
 	r := w.writingOverlay(selection, width, 38, true)
-	if r.Height < 38 || r.Width < width {
+	if r.Height < 38 || r.Width < 180 {
 		return
 	}
+	c := look.Colors
 	ui.Key("markdown-format-bar")
-	writingPanel(r, look.Colors).Children(func() {
-		ui.Row().Fill().Items(ui.Center).Gap(2).Children(func() { w.declareFormatButtons(look, span) })
+	writingPanel(r, c).Children(func() {
+		ui.Row().Fill().Items(ui.Center).Gap(2).Children(func() {
+			if r.Width >= 248 && w.sourceView != nil {
+				line := w.sourceView.TextSnapshot().LineOf(span.start)
+				curKind := w.currentLineBlockKind(line)
+				turnTitle := tr(w.lang, "format.turnInto")
+				ui.Part("turn-into")
+				turnBtn := ui.Row().Height(28).PadX(6).Gap(3).Center().Shrink(0).Radius(4).
+					HitWith(ui.ID(), turnTitle, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+					Hover(ui.Look{}.Background(c.Hover)).Tooltip(turnTitle)
+				if w.formatTurnOpen {
+					turnBtn.Background(c.Active)
+				}
+				turnBtn.Children(func() {
+					ui.Text(w.blockKindTitle(curKind)).FontSize(11.5).Weight(gfx.WeightMedium).Color(c.Text).Shrink(0)
+					ui.Icon(icons.ChevronDown).Size(12, 12).Color(c.Subtle)
+				})
+				if turnBtn.Clicked() {
+					w.formatTurnOpen = !w.formatTurnOpen
+					w.wakes.Invalidate()
+				}
+				if w.formatTurnOpen {
+					startLine, endLine, ok := w.activeBlockSpan(line)
+					if !ok {
+						startLine, endLine = line, line
+					}
+					ui.Popover(turnBtn, &w.formatTurnOpen, ui.PopoverSpec{Align: ui.Start, Width: 184, ConsumeOutsidePress: true, Title: turnTitle}, func() {
+						ui.Column().FillWidth().Pad(4).Gap(2).Children(func() {
+							for _, choice := range turnIntoChoices {
+								label := w.blockKindTitle(choice.id)
+								active := choice.id == curKind
+								ui.Key("fmt-turn-" + choice.id)
+								opt := ui.ButtonBase(label).FillWidth().Height(26).PadX(8).Radius(4).
+									Hover(ui.Look{}.Background(c.Hover)).
+									Pressed(ui.Look{}.Background(c.Active))
+								if active {
+									opt = opt.Background(c.Selection)
+								}
+								opt.Children(func() {
+									ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+										ui.Text(label).FontSize(12).Color(c.Text).Grow(1).Shrink(1)
+										if active {
+											ui.Icon(icons.Check).Size(13, 13).Color(c.Accent)
+										}
+									})
+								})
+								if opt.Clicked() {
+									w.formatTurnOpen = false
+									w.convertBlockKind(startLine, endLine, choice.id)
+								}
+							}
+						})
+					})
+				}
+				ui.Row().Size(1, 16).Shrink(0).Background(c.Line)
+			}
+			w.declareFormatButtons(look, span)
+		})
+	})
+}
+
+func (w *previewWindow) declareFormatLinkBar(look windowLook, selection gfx.Rect) {
+	const width = 286
+	r := w.writingOverlay(selection, width, 42, true)
+	if r.Height < 38 || r.Width < 200 {
+		w.formatLinkOpen = false
+		return
+	}
+	c := look.Colors
+	ui.Key("markdown-format-link-bar")
+	writingPanel(r, c).Children(func() {
+		ui.Row().Fill().Items(ui.Center).Gap(4).PadX(2).Children(func() {
+			ui.Part("link-url")
+			field := ui.TextField(&w.formatLinkURL, tr(w.lang, "format.link"), tr(w.lang, "format.linkPlaceholder")).Grow(1).Height(28).AutoFocus()
+			apply := field.Submitted()
+			applyLabel := tr(w.lang, "format.linkApply")
+			ui.Part("link-apply")
+			btn := ui.ButtonBase(applyLabel).Height(28).PadX(8).Center().Shrink(0).Radius(4).
+				Background(c.Selection).
+				Hover(ui.Look{}.Background(c.Hover)).
+				Focus(ui.Look{}.Ring(2, c.Accent))
+			btn.Children(func() {
+				ui.Text(applyLabel).FontSize(12).Weight(gfx.WeightMedium).Color(c.Text)
+			})
+			if btn.Clicked() {
+				apply = true
+			}
+			if apply {
+				dest := strings.TrimSpace(w.formatLinkURL.Text())
+				w.formatLinkOpen = false
+				if w.sourceView != nil && w.formatLinkSpan.allowed {
+					w.sourceView.SetSelection(w.formatLinkSpan.start, w.formatLinkSpan.end)
+					w.formatSelection("link", dest)
+				}
+				w.focusSource = true
+				w.wakes.Invalidate()
+			}
+		})
 	})
 }
 
 func (w *previewWindow) declareFormatButtons(look windowLook, span formatRange) {
 	c := look.Colors
 	for _, action := range []struct{ label, mark, key string }{
-		{"B", "**", "bold"}, {"I", "*", "italic"}, {"S", "~~", "strike"}, {"<>", "`", "code"}, {"", "link", "link"},
+		{"B", "**", "bold"}, {"I", "*", "italic"}, {"S", "~~", "strike"}, {"<>", "`", "code"}, {"H", "==", "highlight"}, {"", "link", "link"},
 	} {
 		ui.Part(action.key)
 		enabled := span.allowed && (span.codeWidth == 0 || action.key == "code")
+		active := enabled && action.key != "link" && w.isWrappedWith(span, action.mark)
 		title := tr(w.lang, "format."+action.key)
 		button := ui.Row().Size(28, 28).Center().Shrink(0).Radius(4).
 			HitWith(ui.ID(), title, gfx.HitOptions{Role: gfx.RoleButton, Disabled: !enabled, SkipFocus: true, Cursor: gfx.PointerCursorHand}).Tooltip(title)
@@ -246,12 +408,16 @@ func (w *previewWindow) declareFormatButtons(look windowLook, span formatRange) 
 			button.Hover(ui.Look{}.Background(c.Hover))
 			ink = c.Text
 		}
+		if active {
+			button.Background(c.Selection)
+			ink = c.Accent
+		}
 		button.Children(func() {
 			if action.key == "link" {
-				ui.Icon(icons.Link2).Size(16, 16).Color(ink)
+				ui.Icon(icons.Link2).Size(15, 15).Color(ink)
 				return
 			}
-			label := ui.Text(action.label).FontSize(13).Color(ink)
+			label := ui.Text(action.label).FontSize(12.5).Color(ink)
 			switch action.key {
 			case "bold":
 				label.Weight(gfx.WeightBold)
@@ -261,10 +427,20 @@ func (w *previewWindow) declareFormatButtons(look windowLook, span formatRange) 
 				label.Strike()
 			case "code":
 				label.Mono()
+			case "highlight":
+				label.Weight(gfx.WeightMedium)
 			}
 		})
 		if enabled && button.Clicked() {
-			w.formatSelection(action.mark, "")
+			if action.key == "link" {
+				w.formatLinkSpan = span
+				w.formatLinkURL.SetText("")
+				w.formatLinkOpen = true
+				w.formatTurnOpen = false
+				w.wakes.Invalidate()
+			} else {
+				w.formatSelection(action.mark, "")
+			}
 		}
 	}
 }

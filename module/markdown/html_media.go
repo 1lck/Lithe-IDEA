@@ -1,0 +1,234 @@
+// Markdown HTML & Obsidian embed preprocessing for Markdown Studio:
+// - Expands Obsidian ![[image.png]] / ![[image.png|width]] embeds into native image syntax.
+// - Replaces video embeds (<video>, GitHub user-attachments, .mp4/.mov/.webm) with inline
+//   lithe-video:// slots so MarkdownView and live DocBlocks reserve exact mini-player space.
+// - Preserves safe relative links (./README.zh-CN.md, #anchor) in HTML <a> tags.
+// - Extracts explicit <img width="..."> attributes so icons/QR codes render at intended scale.
+// - Applies markdownhtml in both split preview and live-editing blocks.
+
+package main
+
+import (
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/markdownhtml"
+	"github.com/vivaui/viva/markdown"
+)
+
+var (
+	obsidianImgRe   = regexp.MustCompile(`!\[\[([^\]|]+?)(?:\|([0-9]{2,4}))?\]\]`)
+	htmlImgAttrRe   = regexp.MustCompile(`(?i)<img\b[^>]*>`)
+	htmlSrcAttrRe   = regexp.MustCompile(`(?i)\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))`)
+	htmlWidthAttrRe = regexp.MustCompile(`(?i)\bwidth\s*=\s*(?:"([0-9]+)(?:px)?"|'([0-9]+)(?:px)?'|([0-9]+))`)
+	htmlRelAnchorRe = regexp.MustCompile(`(?i)<a\b([^>]*?)\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')([^>]*)>(.*?)</a>`)
+)
+
+func (w *previewWindow) collectImageWidths(source string) {
+	if w.imageWidths == nil {
+		w.imageWidths = make(map[string]int)
+	} else {
+		clear(w.imageWidths)
+	}
+	for _, m := range htmlImgAttrRe.FindAllString(source, -1) {
+		sm := htmlSrcAttrRe.FindStringSubmatch(m)
+		wm := htmlWidthAttrRe.FindStringSubmatch(m)
+		if sm == nil || wm == nil {
+			continue
+		}
+		src := firstNonEmpty(sm[1], sm[2], sm[3])
+		wStr := firstNonEmpty(wm[1], wm[2], wm[3])
+		if px, err := strconv.Atoi(wStr); err == nil && px >= 16 && px <= 2048 {
+			w.imageWidths[src] = px
+		}
+	}
+	for _, m := range obsidianImgRe.FindAllStringSubmatch(source, -1) {
+		if m[2] == "" {
+			continue
+		}
+		if px, err := strconv.Atoi(m[2]); err == nil && px >= 16 && px <= 2048 {
+			w.imageWidths[strings.TrimSpace(m[1])] = px
+		}
+	}
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func containsVideoSyntax(s string) bool {
+	lower := strings.ToLower(s)
+	return strings.Contains(lower, "<video") ||
+		strings.Contains(lower, "github.com/user-attachments/assets/") ||
+		strings.Contains(lower, ".mp4") ||
+		strings.Contains(lower, ".mov") ||
+		strings.Contains(lower, ".webm") ||
+		strings.Contains(lower, ".m4v")
+}
+
+func videoSlotMarkdown(src string) string {
+	return "![video](" + videoSlotScheme + url.QueryEscape(src) + ")"
+}
+
+// preprocessRichMarkdown rewrites Obsidian image embeds and inline video blocks
+// into forms Viva + markdownhtml lay out cleanly without mutating the user's buffer.
+func preprocessRichMarkdown(source string) string {
+	out := source
+	if containsVideoSyntax(out) {
+		out = preprocessVideoBlocks(out)
+	}
+	if strings.Contains(out, "![[") {
+		out = obsidianImgRe.ReplaceAllStringFunc(out, func(match string) string {
+			sub := obsidianImgRe.FindStringSubmatch(match)
+			if len(sub) < 2 {
+				return match
+			}
+			dest := strings.TrimSpace(sub[1])
+			if isVideoExtension(dest) {
+				return videoSlotMarkdown(dest)
+			}
+			return "![" + dest + "](" + encodeMarkdownPath(dest) + ")"
+		})
+	}
+	return out
+}
+
+// preprocessVideoBlocks replaces standalone video URLs, video embeds, and <video>
+// tags outside fenced code blocks with synthetic ![video](lithe-video://...) slots
+// while preserving line counts so heading and anchor line numbers stay aligned.
+func preprocessVideoBlocks(source string) string {
+	lines := strings.Split(source, "\n")
+	var active *fenceSpec
+	changed := false
+	for i := 0; i < len(lines); i++ {
+		raw := strings.TrimSuffix(lines[i], "\r")
+		m, l, rest, quoted, isFence := parseFenceLine(raw)
+		if active != nil {
+			if active.quoted && !quoted {
+				active = nil
+			} else if isFence && m == active.marker && l >= active.length && strings.Trim(rest, " \t") == "" {
+				active = nil
+				continue
+			} else {
+				continue
+			}
+		}
+		if isFence && (m != '`' || strings.IndexByte(rest, '`') < 0) {
+			active = &fenceSpec{marker: m, length: l, quoted: quoted}
+			continue
+		}
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if ghVideoURLRe.MatchString(trimmed) || directVideoRe.MatchString(trimmed) {
+			lines[i] = videoSlotMarkdown(trimmed)
+			changed = true
+			continue
+		}
+		if sub := mdVideoEmbedRe.FindStringSubmatch(trimmed); sub != nil {
+			lines[i] = videoSlotMarkdown(strings.TrimSpace(sub[2]))
+			changed = true
+			continue
+		}
+		if sub := obsidianVideoRe.FindStringSubmatch(trimmed); sub != nil {
+			lines[i] = videoSlotMarkdown(strings.TrimSpace(sub[1]))
+			changed = true
+			continue
+		}
+		if strings.Contains(strings.ToLower(trimmed), "<video") {
+			chunk := trimmed
+			j := i
+			for !strings.Contains(strings.ToLower(chunk), "</video>") && !strings.HasSuffix(trimmed, "/>") && j+1 < len(lines) && j-i < 8 {
+				j++
+				chunk += "\n" + strings.TrimSpace(strings.TrimSuffix(lines[j], "\r"))
+			}
+			if src := extractHTMLVideoSrc(chunk); src != "" {
+				lines[i] = videoSlotMarkdown(src)
+				for k := i + 1; k <= j; k++ {
+					lines[k] = ""
+				}
+				changed = true
+				i = j
+			}
+		}
+	}
+	if !changed {
+		return source
+	}
+	return strings.Join(lines, "\n")
+}
+
+// applyStudioHTML runs markdownhtml.Apply and additionally preserves safe
+// relative / anchor href links (./README.zh-CN.md, #section) inside HTML <a> tags.
+func applyStudioHTML(dst, parsed *markdown.Document, source string) {
+	markdownhtml.Apply(dst, parsed, source)
+	if !strings.Contains(strings.ToLower(source), "<a") {
+		return
+	}
+	// Restore relative / fragment links stripped by markdownhtml.safeLink for
+	// untrusted callers; previewWindow.followLink enforces workspace containment.
+	relLinks := extractSafeRelativeHTMLLinks(source)
+	if len(relLinks) == 0 {
+		return
+	}
+	for i := range dst.Blocks {
+		spans := dst.Spans(&dst.Blocks[i])
+		for j := range spans {
+			if spans[j].Link != "" {
+				continue
+			}
+			txt := strings.TrimSpace(spans[j].Text)
+			if dest, ok := relLinks[txt]; ok {
+				spans[j].Link = dest
+			}
+		}
+	}
+}
+
+func extractSafeRelativeHTMLLinks(source string) map[string]string {
+	matches := htmlRelAnchorRe.FindAllStringSubmatch(source, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(matches))
+	for _, m := range matches {
+		href := strings.TrimSpace(firstNonEmpty(m[2], m[3]))
+		if !isSafeRelativeHref(href) {
+			continue
+		}
+		inner := stripSimpleHTMLTags(m[5])
+		inner = strings.TrimSpace(inner)
+		if inner != "" {
+			out[inner] = href
+		}
+	}
+	return out
+}
+
+func isSafeRelativeHref(href string) bool {
+	if href == "" {
+		return false
+	}
+	lower := strings.ToLower(href)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "mailto:") {
+		return false // already handled by markdownhtml
+	}
+	if strings.Contains(lower, ":") {
+		return false // reject javascript:, data:, vbscript:, file:, etc.
+	}
+	return strings.HasPrefix(href, "#") || strings.HasPrefix(href, "./") || strings.HasPrefix(href, "../") || !strings.HasPrefix(href, "//")
+}
+
+var simpleTagRe = regexp.MustCompile(`<[^>]+>`)
+
+func stripSimpleHTMLTags(s string) string {
+	return simpleTagRe.ReplaceAllString(s, "")
+}

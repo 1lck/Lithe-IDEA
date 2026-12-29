@@ -87,13 +87,18 @@ func (m *module) invalidateAll() {
 
 // A root ID is stable across workspace sessions. The document summary does
 // not disambiguate multiple roots, so only use a known root for file settings.
-func (m *module) workspaceRoot(ref lithe.WorkspaceContext) string {
+func (m *module) workspaceRoot(ref lithe.WorkspaceContext) (rootID, rootPath string) {
 	raw, err := m.host().Workspace().GetFolders(ref)
-	var result struct{ Folders []struct{ RootID string } }
-	if err != nil || json.Unmarshal(raw, &result) != nil || len(result.Folders) != 1 {
-		return ""
+	var result struct {
+		Folders []struct {
+			RootID string
+			Path   string
+		}
 	}
-	return result.Folders[0].RootID
+	if err != nil || json.Unmarshal(raw, &result) != nil || len(result.Folders) != 1 {
+		return "", ""
+	}
+	return result.Folders[0].RootID, result.Folders[0].Path
 }
 
 // Each part is a slice of the same live UTF-8 document, including unsaved edits.

@@ -28,6 +28,11 @@ type moduleSettings struct {
 	ShowFormattingToolbar    bool            `json:"showFormattingToolbar,omitempty"`
 	HideFloatingBar          bool            `json:"hideFloatingBar,omitempty"`
 	DisableSlashMenu         bool            `json:"disableSlashMenu,omitempty"`
+	DisableImagePaste        bool            `json:"disableImagePaste,omitempty"`
+	ImagePasteMode           string          `json:"imagePasteMode,omitempty"`
+	ImagePasteDir            string          `json:"imagePasteDir,omitempty"`
+	ImagePasteSyntax         string          `json:"imagePasteSyntax,omitempty"`
+	DisableRemoteImages      bool            `json:"disableRemoteImages,omitempty"`
 }
 
 type settingsStore struct {

@@ -57,9 +57,6 @@ type runConfigState struct {
 	dialog runConfigDialog
 	// reveal is the configuration a save just wrote, selected once the next refresh lists it.
 	reveal string
-	// revealScript is the workspace-relative script path of a plugin script run whose saved
-	// configuration should be selected in the title bar once the next refresh lists it.
-	revealScript string
 	// deleting is the user configuration whose delete waits for confirmation.
 	deleting *runConfigDeletion
 	// task is the open form of a before-launch task step, over the dialog (runconfig_steps.go).
@@ -378,15 +375,8 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 	a.settleRunConfigDialog(p)
 	if s.reveal != "" && s.configuration(s.reveal) != nil {
 		s.selected = s.reveal
-	} else if s.revealScript != "" {
-		if cfg := findScriptConfiguration(s.list, s.revealScript); cfg != nil {
-			s.selected = cfg.ID
-			s.temporary = nil
-			s.currentFile = false
-		}
 	}
 	s.reveal = ""
-	s.revealScript = ""
 	started := false
 	if start := s.start; start != "" {
 		action := s.startAction
@@ -441,50 +431,6 @@ func (a *App) runConfiguration(p *project, id string) {
 
 // configurationRunKey is the run key of run configuration id.
 func configurationRunKey(id string) string { return "config:" + id }
-
-// normalizeRunScriptPath normalizes a workspace-relative script path for matching.
-func normalizeRunScriptPath(raw string) string {
-	cleaned := strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/"))
-	return strings.TrimPrefix(cleaned, "./")
-}
-
-// findScriptConfiguration returns the first enabled build.run-type configuration
-// targeting script (relative to workspace root), or nil if none matches.
-func findScriptConfiguration(list []core.RunConfiguration, script string) *core.RunConfiguration {
-	target := normalizeRunScriptPath(script)
-	if target == "" {
-		return nil
-	}
-	for i := range list {
-		c := &list[i]
-		if c.Disabled {
-			continue
-		}
-		if _, ok := c.RunTypeReference(); !ok {
-			continue
-		}
-		raw, ok := c.Extensions["build"]
-		if !ok {
-			continue
-		}
-		var ext struct {
-			Values struct {
-				TargetKind string `json:"targetKind"`
-				Script     string `json:"script"`
-			} `json:"values"`
-		}
-		if json.Unmarshal(raw, &ext) != nil {
-			continue
-		}
-		if ext.Values.TargetKind != "" && ext.Values.TargetKind != "script" {
-			continue
-		}
-		if normalizeRunScriptPath(ext.Values.Script) == target {
-			return c
-		}
-	}
-	return nil
-}
 
 // startRunConfiguration checks the request on the window thread, reserves the run as the
 // window's operation and starts it once unsaved documents are saved, so the run reads the files
