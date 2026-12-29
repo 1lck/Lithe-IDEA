@@ -792,6 +792,21 @@ func (b *BackendSession) stopIdleTimer() {
 	}
 }
 
+// idleBlocked checks holds owned outside the session. The policy callback
+// can inspect the running backend, so no registry or session lock may be held.
+func (b *BackendSession) idleBlocked(canStop func(string) bool) bool {
+	service := b.host.service
+	return service.resources.hasSession(b.Session.ID) ||
+		service.keymapSnapshots.hasSession(b.Session.ID) ||
+		(service.Runs != nil && len(service.Runs.Active()) > 0) ||
+		(canStop != nil && !canStop(b.PluginID))
+}
+
+// caller holds b.mu.
+func (b *BackendSession) hasActivityLocked() bool {
+	return len(b.waiters) > 0 || b.openChannels > 0 || b.openViews > 0
+}
+
 func (b *BackendSession) checkIdle() {
 	timeout, canStop := b.host.idlePolicy()
 	if timeout <= 0 {
@@ -803,7 +818,7 @@ func (b *BackendSession) checkIdle() {
 		return
 	}
 	// The end of a call, of the last channel or of the last view starts the timer again.
-	if len(b.waiters) > 0 || b.openChannels > 0 || b.openViews > 0 {
+	if b.hasActivityLocked() {
 		b.mu.Unlock()
 		return
 	}
@@ -817,11 +832,7 @@ func (b *BackendSession) checkIdle() {
 	}
 	b.mu.Unlock()
 
-	busy := b.host.service.resources.hasSession(b.Session.ID) ||
-		b.host.service.keymapSnapshots.hasSession(b.Session.ID) ||
-		(b.host.service.Runs != nil && len(b.host.service.Runs.Active()) > 0) ||
-		(canStop != nil && !canStop(b.PluginID))
-	if busy {
+	if b.idleBlocked(canStop) {
 		b.mu.Lock()
 		if !b.ended && !b.detached && b.idleTimer != nil {
 			b.idleTimer.Reset(timeout)
