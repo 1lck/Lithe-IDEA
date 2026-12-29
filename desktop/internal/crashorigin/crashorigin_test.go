@@ -205,6 +205,11 @@ func litheRecovers() {
 			panic("nothing to recover")
 		}
 	}()
+	// The host needs the same room for Windows exception dispatch as the Go plugin.
+	if runtime.GOOS == "windows" {
+		var frame [32 << 10]byte
+		runtime.KeepAlive(&frame)
+	}
 	var missing *Crash
 	println(missing.Offset)
 }

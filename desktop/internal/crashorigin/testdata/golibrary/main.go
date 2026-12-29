@@ -4,14 +4,25 @@ package main
 import "C"
 
 import (
+	"runtime"
 	"runtime/debug"
 	"time"
 )
 
 type page struct{ title string }
 
+// Windows delivers the access violation on the faulting goroutine's stack.
+// On CI the handler's frame was almost 5 KiB below an 8 KiB stack.
+// Force stack growth here, including when missing runs in a new goroutine.
+//
 //go:noinline
-func length(p *page) int { return len(p.title) }
+func length(p *page) int {
+	if runtime.GOOS == "windows" {
+		var frame [32 << 10]byte
+		runtime.KeepAlive(&frame)
+	}
+	return len(p.title)
+}
 
 func fails()   { panic("the plugin gave up") }
 func missing() { println(length(nil)) }
