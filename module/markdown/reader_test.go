@@ -83,12 +83,12 @@ func TestPinnedTabClearsPreviewAndCopyActionWhenSourceClosed(t *testing.T) {
 	)
 	posted := make(chan func(), 4)
 	w := &previewWindow{
-		m:      &module{settings: store},
-		tabKey: "notes/A.md",
-		wakes:  new(app.Invalidator),
-		lang:   i18n.English,
+		m:     &module{settings: store},
+		docID: "doc-a",
+		wakes: new(app.Invalidator),
+		lang:  i18n.English,
 		fetchSnapshot: func(_ lithe.WorkspaceContext, target string) (*documentSnapshot, error) {
-			if target != "notes/A.md" {
+			if target != "doc-a" {
 				return nil, errors.New("unexpected target: " + target)
 			}
 			mu.Lock()
@@ -175,10 +175,10 @@ func TestTransientReadFailureShowsRetryWithoutClearingPreview(t *testing.T) {
 	)
 	posted := make(chan func(), 4)
 	w := &previewWindow{
-		m:      &module{settings: store},
-		tabKey: "notes/A.md",
-		wakes:  new(app.Invalidator),
-		lang:   i18n.English,
+		m:     &module{settings: store},
+		docID: "doc-a",
+		wakes: new(app.Invalidator),
+		lang:  i18n.English,
 		fetchSnapshot: func(_ lithe.WorkspaceContext, _ string) (*documentSnapshot, error) {
 			mu.Lock()
 			defer mu.Unlock()

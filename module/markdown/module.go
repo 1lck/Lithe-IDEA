@@ -1,22 +1,19 @@
 package main
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/remote"
 )
 
 const (
 	previewOpenFunction = "preview.open"
-	previewWindowID     = "dev.lithe.markdown.preview"
-	openTabCommandID    = "dev.lithe.markdown.open-tab"
+	markdownEditorID    = "dev.lithe.markdown.editor"
 )
 
 type documentSnapshot struct {
@@ -24,15 +21,13 @@ type documentSnapshot struct {
 	Path       string
 	Version    uint64
 	Text       string
-	ReadOnly   bool
-	LineEnding string
+	ReadOnly   bool `json:"isReadOnly"`
 }
 
 type module struct {
 	backend  *lithe.Backend
 	guest    *remote.Guest
 	settings *settingsStore
-	stateDir string
 
 	mu      sync.Mutex
 	windows map[*previewWindow]struct{}
@@ -50,7 +45,6 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, stateDir string) (*m
 		backend:  backend,
 		guest:    guest,
 		settings: store,
-		stateDir: stateDir,
 		windows:  make(map[*previewWindow]struct{}),
 	}, nil
 }
@@ -83,7 +77,7 @@ func (m *module) invalidateAll() {
 	m.mu.Unlock()
 	m.guest.Post(func() {
 		for _, w := range wins {
-			if !w.around.hidden {
+			if !w.closed {
 				w.laidWidth = -1
 				w.wakes.Invalidate()
 			}
@@ -91,199 +85,88 @@ func (m *module) invalidateAll() {
 	})
 }
 
-func isMarkdownPath(path, languageID string) bool {
-	if strings.EqualFold(languageID, "markdown") {
-		return true
+// A root ID is stable across workspace sessions. The document summary does
+// not disambiguate multiple roots, so only use a known root for file settings.
+func (m *module) workspaceRoot(ref lithe.WorkspaceContext) string {
+	raw, err := m.host().Workspace().GetFolders(ref)
+	var result struct{ Folders []struct{ RootID string } }
+	if err != nil || json.Unmarshal(raw, &result) != nil || len(result.Folders) != 1 {
+		return ""
 	}
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".md", ".markdown", ".mdown":
-		return true
-	}
-	return false
+	return result.Folders[0].RootID
 }
 
-type markdownDocument struct {
-	DocumentID string `json:"documentID"`
-	Path       string `json:"path"`
-	LanguageID string `json:"languageID"`
-	Version    uint64 `json:"version"`
-	ReadOnly   bool   `json:"isReadOnly"`
-	LineEnding string `json:"lineEnding"`
-}
-
-func (d markdownDocument) matches(target string) bool {
-	return d.DocumentID != "" && isMarkdownPath(d.Path, d.LanguageID) && (target == "" || filepath.ToSlash(d.Path) == filepath.ToSlash(target))
-}
-
-// The document may change between discovery and the snapshot. Use the
-// metadata paired with the live text, and never retarget a pinned tab.
-func decodeSnapshot(raw json.RawMessage, id, target string) (*documentSnapshot, error) {
-	var snapshot struct {
-		Document markdownDocument `json:"document"`
-		Text     string           `json:"text"`
-	}
-	if err := json.Unmarshal(raw, &snapshot); err != nil {
-		return nil, err
-	}
-	doc := snapshot.Document
-	if doc.DocumentID != id || !doc.matches(target) {
-		return nil, nil
-	}
-	return &documentSnapshot{DocumentID: doc.DocumentID, Path: doc.Path, Version: doc.Version, Text: snapshot.Text, ReadOnly: doc.ReadOnly, LineEnding: doc.LineEnding}, nil
-}
-
-func isHostNotFound(err error) bool {
-	var sdkErr *lithe.SdkError
-	return errors.As(err, &sdkErr) && sdkErr.Code() == "plugin.host.notFound"
-}
-
-func previewKey(id, path string) string {
-	return "md:" + base64.RawURLEncoding.EncodeToString([]byte(id)) + ":" + filepath.ToSlash(path)
-}
-
-func pinnedDocumentID(docs []markdownDocument, key string) string {
-	var id string
-	for _, doc := range docs {
-		if !doc.matches("") {
-			continue
-		}
-		if strings.HasPrefix(key, "md:") {
-			if key == previewKey(doc.DocumentID, doc.Path) {
-				return doc.DocumentID
-			}
-			continue
-		}
-		if !doc.matches(key) {
-			continue
-		}
-		// Legacy path-only keys cannot disambiguate workspace roots.
-		if key != "" && id != "" && id != doc.DocumentID {
-			return ""
-		}
-		id = doc.DocumentID
-		if key == "" {
-			break
-		}
-	}
-	return id
-}
-
-// readMarkdownSnapshot fetches the pinned document for an editor tab, or the
-// active Markdown document for the tool window, falling back to an open file.
-func (m *module) readMarkdownSnapshot(ref lithe.WorkspaceContext, tabKey string) (*documentSnapshot, error) {
-	host := m.host()
-	var id string
-	var targetPath string
-	if tabKey == "" {
-		raw, err := host.Editor().GetActive(ref)
+// Each part is a slice of the same live UTF-8 document, including unsaved edits.
+func (m *module) readMarkdownSnapshot(ref lithe.WorkspaceContext, id string) (*documentSnapshot, error) {
+	params := map[string]any{"documentID": id, "offset": 0}
+	var text strings.Builder
+	var version uint64
+	var size int
+	for {
+		raw, err := m.host().Documents().GetSnapshot(ref, params)
 		if err != nil {
-			if !isHostNotFound(err) {
-				return nil, err
+			var sdkErr *lithe.SdkError
+			if errors.As(err, &sdkErr) && sdkErr.Code() == "plugin.host.notFound" {
+				return nil, nil
 			}
-		} else {
-			var active markdownDocument
-			if err := json.Unmarshal(raw, &active); err != nil {
-				return nil, err
-			}
-			if active.matches("") {
-				id = active.DocumentID
-			}
-		}
-	}
-	if id == "" {
-		raw, err := host.Documents().List(ref)
-		if err != nil {
 			return nil, err
 		}
-		var listed struct {
-			Documents []markdownDocument `json:"documents"`
+		var part struct {
+			Document   documentSnapshot
+			Text       string
+			ByteCount  int
+			NextOffset *int
 		}
-		if err := json.Unmarshal(raw, &listed); err != nil {
+		if err := json.Unmarshal(raw, &part); err != nil {
 			return nil, err
 		}
-		id = pinnedDocumentID(listed.Documents, tabKey)
-		targetPath = tabKey
-		if strings.HasPrefix(tabKey, "md:") {
-			_, targetPath, _ = strings.Cut(tabKey[3:], ":")
+		doc := part.Document
+		if text.Len() == 0 {
+			size = part.ByteCount
+			version = doc.Version
+			params["expectedVersion"] = version
 		}
-	}
-	if id == "" {
-		return nil, nil
-	}
-	raw, err := host.Documents().GetSnapshot(ref, map[string]any{"documentID": id})
-	if err != nil {
-		if isHostNotFound(err) {
-			return nil, nil
+		if doc.DocumentID != id || doc.Version != version || size != part.ByteCount {
+			return nil, errors.New("Markdown document changed during snapshot")
 		}
-		return nil, err
-	}
-	return decodeSnapshot(raw, id, targetPath)
-}
-
-// Editor.Reveal uses the host-issued root and one-based UTF-16 coordinates.
-// Document summaries have no root ID, so a multi-root path is ambiguous.
-func headingTarget(raw json.RawMessage, path string, line int) (map[string]any, error) {
-	var roots struct {
-		Folders []struct {
-			RootID string `json:"rootID"`
-		} `json:"folders"`
-	}
-	if err := json.Unmarshal(raw, &roots); err != nil {
-		return nil, err
-	}
-	if len(roots.Folders) != 1 || roots.Folders[0].RootID == "" || path == "" || line < 1 {
-		return nil, nil
-	}
-	caret := map[string]int{"line": line, "column": 1}
-	return map[string]any{
-		"resource": map[string]string{"rootID": roots.Folders[0].RootID, "path": filepath.ToSlash(path)},
-		"range":    map[string]any{"start": caret, "end": caret},
-	}, nil
-}
-
-func (m *module) revealSourceLine(ref lithe.WorkspaceContext, path string, line int, lang i18n.Language) {
-	// An unbound preview can still scroll locally. Revealing a source
-	// location in the host requires a live workspace reference.
-	if m == nil || m.backend == nil || ref.ID() == "" || path == "" || line < 1 {
-		return
-	}
-	go func() {
-		raw, err := m.host().Workspace().GetFolders(ref)
-		if err == nil {
-			var target map[string]any
-			target, err = headingTarget(raw, path, line)
-			if err == nil && target != nil {
-				_, err = m.host().Editor().Reveal(ref, target)
+		text.WriteString(part.Text)
+		if part.NextOffset == nil {
+			if size != text.Len() {
+				return nil, errors.New("incomplete Markdown snapshot")
 			}
+			doc.Text = text.String()
+			return &doc, nil
 		}
-		if err != nil {
-			m.notifyError(ref, tr(lang, "preview.revealFailed"))
+		if part.Text == "" || *part.NextOffset != text.Len() || text.Len() >= size {
+			return nil, errors.New("invalid Markdown snapshot offset")
 		}
-	}()
+		params["offset"] = text.Len()
+	}
 }
 
-func (m *module) openPreviewTab(ref lithe.WorkspaceContext, id, path string) error {
-	title := filepath.Base(path)
-	if title == "" || title == "." {
-		title = tr(i18n.English, "preview.title")
-	}
-	_, err := m.host().Editor().OpenView(ref, map[string]any{
-		"viewID": previewWindowID,
-		"key":    previewKey(id, path),
-		"title":  title,
+func (m *module) applyEdit(ref lithe.WorkspaceContext, id string, version uint64, edit editorview.Edit) (uint64, error) {
+	// editorview reports zero-based UTF-16 coordinates. The host uses one-based positions.
+	start := map[string]int{"line": edit.StartLine + 1, "column": edit.StartColumn + 1}
+	end := map[string]int{"line": edit.EndLine + 1, "column": edit.EndColumn + 1}
+	raw, err := m.host().Editor().ApplyEdits(ref, map[string]any{
+		"documentID": id, "expectedVersion": version,
+		"edits": []map[string]any{{"range": map[string]any{"start": start, "end": end}, "text": edit.Text}},
 	})
-	return err
-}
-
-func (m *module) openActiveTab(_ string, ref *lithe.WorkspaceContext) error {
-	if ref == nil {
-		return nil
+	if err != nil {
+		return 0, err
 	}
-	snap, err := m.readMarkdownSnapshot(*ref, "")
-	if err != nil || snap == nil {
-		return err
+	var result struct {
+		DocumentID string
+		Version    uint64
+		Applied    bool
 	}
-	return m.openPreviewTab(*ref, snap.DocumentID, snap.Path)
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return 0, err
+	}
+	if !result.Applied || result.DocumentID != id {
+		return 0, errors.New("Markdown edit was not applied")
+	}
+	return result.Version, nil
 }
 
 func (m *module) notifyInfo(ref lithe.WorkspaceContext, msg string) {

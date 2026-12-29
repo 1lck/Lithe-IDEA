@@ -209,14 +209,14 @@ func resolveLayout(s moduleSettings, viewportWidth, padding, availableSpan float
 
 // Document IDs are session-local. Scope project-relative paths by workspace instead.
 func modeMemoryKey(workspace, path string) string {
-	if path == "" {
+	if workspace == "" || path == "" {
 		return ""
 	}
 	return "ws-" + base64.RawURLEncoding.EncodeToString([]byte(workspace)) + "/" + base64.RawURLEncoding.EncodeToString([]byte(filepath.ToSlash(filepath.Clean(path))))
 }
 
 func (w *previewWindow) applyOpenViewMode() {
-	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, modeMemoryKey(w.ref.ID(), w.path))
+	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, modeMemoryKey(w.rootID, w.path))
 	w.mode = layout.EffectiveMode
 }
 
@@ -225,8 +225,9 @@ func (w *previewWindow) switchViewMode(next viewMode) {
 		return
 	}
 	w.mode = next
-	if w.m.settings.get().RememberFileMode && w.path != "" {
-		path := modeMemoryKey(w.ref.ID(), w.path)
+	w.focusSource = next != modePreview
+	path := modeMemoryKey(w.rootID, w.path)
+	if w.m.settings.get().RememberFileMode && path != "" {
 		if err := w.m.settings.update(func(s *moduleSettings) {
 			s.FileModes = upsertFileMode(s.FileModes, path, next)
 		}); err != nil {
@@ -238,31 +239,66 @@ func (w *previewWindow) switchViewMode(next viewMode) {
 	w.wakes.Invalidate()
 }
 
-func (w *previewWindow) ensureSourceEditor() *editorview.View {
-	if w.sourceView == nil ||
-		w.sourceViewSeq != w.docSeq ||
-		w.sourceViewDocID != w.docID ||
-		w.sourceViewVersion != w.version ||
-		w.sourceViewPath != w.path ||
-		w.sourceViewText != w.rawSource {
-		content := editorview.PrepareText(rope.FromString(w.rawSource))
-		v := editorview.New(editorview.Config{
-			Label:   filepath.Base(w.path),
-			Content: content,
-			Notify:  w.wakes.Invalidate,
-		})
-		v.SetReadOnly(true)
-		if w.sourceView != nil && w.sourceViewDocID == w.docID && w.sourceViewPath == w.path {
-			v.SetScrollOffset(w.sourceView.ScrollOffset())
-		}
-		w.sourceView = v
-		w.sourceViewSeq = w.docSeq
-		w.sourceViewDocID = w.docID
-		w.sourceViewVersion = w.version
-		w.sourceViewPath = w.path
-		w.sourceViewText = w.rawSource
+func sourceContent(text string) editorview.Content {
+	return editorview.PrepareText(rope.FromString(text))
+}
+
+func (w *previewWindow) sourceLabel() string {
+	if w.path == "" {
+		return tr(w.lang, "mode.source")
 	}
-	return w.sourceView
+	return filepath.Base(w.path)
+}
+
+func (w *previewWindow) closeSource() {
+	if w.sourceView != nil {
+		w.sourceView.Close()
+		w.sourceView = nil
+		w.sourceInput = ui.Handlers{}
+	}
+}
+
+func (w *previewWindow) ensureSourceEditor() *editorview.View {
+	if w.sourceView != nil {
+		return w.sourceView
+	}
+	v := editorview.New(editorview.Config{
+		Label:   w.sourceLabel(),
+		Content: sourceContent(w.rawSource),
+		Notify:  w.wakes.Invalidate,
+		OnEdit:  w.sourceEdited,
+	})
+	v.SetReadOnly(w.readOnly || w.editFailed)
+	w.sourceView = v
+	w.sourceInput = ui.Handlers{
+		Role: gfx.RoleTerminal,
+		Text: v.TextInput,
+		Key: func(e gfx.KeyEvent) gfx.EventResult {
+			result, _ := v.Key(e)
+			return result
+		},
+		Pointer: func(e gfx.PointerEvent) gfx.EventResult {
+			result, _ := v.Pointer(e)
+			return result
+		},
+		Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
+			_, before := v.ScrollOffset()
+			result, _ := v.Scroll(e)
+			if _, after := v.ScrollOffset(); before != after {
+				w.followSourceScroll()
+			}
+			return result
+		},
+	}
+	return v
+}
+
+func (w *previewWindow) sourceShortcut(event gfx.KeyEvent) gfx.EventResult {
+	if w.sourceView == nil || w.mode == modePreview || w.code.fullscreen.open {
+		return gfx.EventResult{}
+	}
+	result, _ := w.sourceView.Shortcut(event)
+	return result
 }
 
 func (w *previewWindow) declareModeSwitch(look windowLook) {
@@ -286,27 +322,21 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 	v := w.ensureSourceEditor()
 	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
 		ui.Part("markdown-source")
-		ui.Control(tr(w.lang, "mode.source"), &ui.Handlers{
-			Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
-				x, y := v.ScrollOffset()
-				dx, dy := e.DeltaX, e.DeltaY
-				if !e.Precise {
-					dx *= 3
-					dy *= 3
-				}
-				v.SetScrollOffset(max(x+dx, 0), max(y+dy, 0))
-				if _, nextY := v.ScrollOffset(); dy != 0 && nextY != y {
-					w.followSourceScroll()
-				}
-				return gfx.EventResult{Handled: true, Repaint: true}
-			},
-		}).Fill().Draw(func(dc *ui.DrawContext) {
+		hit := ui.ID()
+		ui.Part("markdown-source")
+		box := ui.Control(w.sourceLabel(), &w.sourceInput).Fill().Draw(func(dc *ui.DrawContext) {
+			v.BindWithoutMinimap(hit, w.sourceInput.Parts())
+			v.SetFont(editorview.Font{Face: w.around.mono})
 			v.Paint(dc.Canvas, dc.Rect, look.editorLook())
 		})
+		if w.focusSource {
+			box.RequestFocus()
+			w.focusSource = false
+		}
 	})
 }
 
-func (w *previewWindow) declareBody(look windowLook) {
+func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	switch w.mode {
 	case modeSource:
 		w.declareSourcePane(look)
@@ -317,6 +347,13 @@ func (w *previewWindow) declareBody(look windowLook) {
 	}
 
 	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, "")
+	if bounds.Width < 2*splitMinPanePx+8 {
+		layout.Vertical = true
+	}
+	paneMin := splitMinPanePx
+	if layout.Vertical {
+		paneMin = min(paneMin, max(0, (bounds.Height-34-1-8)/2))
+	}
 	track := &w.splitH
 	storedRatio := float32(layout.HorizontalRatio)
 	if layout.Vertical {
@@ -383,15 +420,15 @@ func (w *previewWindow) declareBody(look windowLook) {
 			} else {
 				first = renderSource()
 			}
-			ui.Splitter(split).Mins(splitMinPanePx, splitMinPanePx).Label(tr(w.lang, "layout.resize"))
+			ui.Splitter(split).Mins(paneMin, paneMin).Label(tr(w.lang, "layout.resize"))
 			if layout.PreviewFirst {
 				second = renderSource()
 			} else {
 				second = renderPreview()
 			}
 		})
-		first.FillWidth().MinHeight(splitMinPanePx).Shrink(1)
-		second.Fill().MinHeight(splitMinPanePx)
+		first.FillWidth().MinHeight(paneMin).Shrink(1)
+		second.Fill().MinHeight(paneMin)
 		return
 	}
 	ui.Row().Fill().Clip().Children(func() {
@@ -400,7 +437,7 @@ func (w *previewWindow) declareBody(look windowLook) {
 		} else {
 			first = renderSource()
 		}
-		ui.Splitter(split).Mins(splitMinPanePx, splitMinPanePx).Label(tr(w.lang, "layout.resize"))
+		ui.Splitter(split).Mins(paneMin, paneMin).Label(tr(w.lang, "layout.resize"))
 		if layout.PreviewFirst {
 			second = renderSource()
 		} else {

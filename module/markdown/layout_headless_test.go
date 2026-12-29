@@ -7,12 +7,168 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
+
+func TestMarkdownEditorInANarrowGroup(t *testing.T) {
+	store, err := loadSettingsStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &previewWindow{m: &module{settings: store}, wakes: new(app.Invalidator), lang: i18n.Chinese}
+	w.initHandlers()
+	w.region = func() gfx.Rect { return gfx.Rect{X: 340, Y: 90, Width: 240, Height: 520} }
+	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "笔记/我的 记录.md", Version: 1, Text: "# Markdown"})
+	cfg := w.config()
+	cfg.Width, cfg.Height = 1200, 800
+	session, err := headless.Open(cfg, nil, headless.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if err := session.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if w.sourceView == nil || w.sourceView.ReadOnly() {
+		t.Error("source must be editable")
+	}
+	region := w.region()
+	if w.area.X < region.X || w.area.Right() > region.Right() || w.area.Width < 180 || w.area.Bottom() > region.Bottom() {
+		t.Errorf("preview clipped in narrow group: %+v", w.area)
+	}
+	for _, label := range []string{"mode.source", "mode.split", "mode.preview", "settings.open"} {
+		control, err := session.Locate(tr(w.lang, label))
+		if err != nil || control.Bounds.X < region.X || control.Bounds.Right() > region.Right() || control.Bounds.Y < region.Y {
+			t.Errorf("%s outside toolbar: %v", label, err)
+		}
+	}
+}
+
+func TestTypingInTheFileTabUpdatesTheHostAndPreview(t *testing.T) {
+	h := newTestHost(t)
+	w := h.w
+	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "docs/笔记 1.md", Version: 7, Text: "# 🙂"})
+	cfg := w.config()
+	cfg.Width, cfg.Height = 900, 500
+	session, err := headless.Open(cfg, nil, headless.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if err := session.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if !w.sourceView.SetSelection(len(w.rawSource), len(w.rawSource)) {
+		t.Fatal("cannot place caret")
+	}
+	for _, word := range []string{"甲", "乙"} {
+		if err := session.Type(word); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.rawSource != "# 🙂甲乙" || len(w.headings) != 1 || w.headings[0].text != "🙂甲乙" {
+		t.Fatalf("typing missed preview %q", w.rawSource)
+	}
+	for i, word := range []string{"甲", "乙"} {
+		id, params := h.request("editor/applyEdits")
+		edit := params["edits"].([]any)[0].(object)
+		pos := edit["range"].(object)["start"].(object)
+		if params["expectedVersion"] != float64(7+i) || edit["text"] != word || pos["column"] != float64(5+i) || pos["line"] != float64(1) {
+			t.Fatal(params)
+		}
+		h.reply(id, object{"documentID": "doc", "version": 8 + i, "applied": true})
+		h.dispatch()
+	}
+	w.finishRefresh(&documentSnapshot{DocumentID: "doc", Version: 7, Path: w.path, Text: "# old"}, nil)
+	if w.version != 9 || w.rawSource != "# 🙂甲乙" {
+		t.Fatal("stale read replaced user input")
+	}
+	if err := session.ClickLabel(tr(w.lang, "settings.open")); err != nil {
+		t.Fatal(err)
+	}
+	id, params := h.request("window/openSettings")
+	if params["target"] != "plugin" {
+		t.Fatal(params)
+	}
+	h.reply(id, object{"opened": true})
+}
+
+func TestAMissedVersionPreservesTheLocalDraft(t *testing.T) {
+	h := newTestHost(t)
+	w := h.w
+	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "notes.md", Version: 8, Text: ""})
+	cfg := w.config()
+	cfg.Width, cfg.Height = 900, 500
+	session, err := headless.Open(cfg, nil, headless.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if err := session.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Type("draft"); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := h.request("editor/applyEdits")
+	w.refreshAsync()
+	h.send(object{"id": id, "error": object{"code": -32017, "message": "version conflict"}})
+	h.dispatch()
+	w.finishRefresh(&documentSnapshot{DocumentID: "doc", Path: w.path, Version: 9, Text: "host"}, nil)
+	if err := session.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if w.rawSource != "draft" || !w.sourceView.ReadOnly() || !session.HasText(tr(w.lang, "edit.failed")) {
+		t.Fatalf("lost draft or missing notice: %q %v", w.rawSource, session.Texts())
+	}
+}
+
+// One input event, the split editor's frame and the host acknowledgement.
+// Replace the same character to keep the document size constant across runs.
+func BenchmarkMarkdownSplitTyping(b *testing.B) {
+	h := newTestHost(b)
+	w := h.w
+	body := "# Guide\n\n" + strings.Repeat("## Heading\n\nSome **text** and a link [here](guide.md).\n\n", 250)
+	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "guide.md", Version: 1, Text: body})
+	cfg := w.config()
+	cfg.Width, cfg.Height = 1000, 640
+	session, err := headless.Open(cfg, nil, headless.Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer session.Close()
+	if err := session.Frame(); err != nil {
+		b.Fatal(err)
+	}
+	next := "g"
+	b.ReportAllocs()
+	for b.Loop() {
+		w.sourceView.SetSelection(2, 3)
+		if err := session.Type(next); err != nil {
+			b.Fatal(err)
+		}
+		if err := session.Frame(); err != nil {
+			b.Fatal(err)
+		}
+		id, _ := h.request("editor/applyEdits")
+		h.reply(id, object{"documentID": "doc", "version": w.version + 1, "applied": true})
+		h.dispatch()
+		if w.headings[0].text != next+"uide" {
+			b.Fatal("split preview missed the edit")
+		}
+		if next == "g" {
+			next = "G"
+		} else {
+			next = "g"
+		}
+	}
+}
 
 func TestSplitSwapPreservesSourceRatioHorizontalAndVertical(t *testing.T) {
 	check := func(err error) {
@@ -200,6 +356,7 @@ func TestModeMemoryAndSplitRatioSurfaceSaveFailure(t *testing.T) {
 	}
 	w := &previewWindow{m: &module{settings: store}, wakes: new(app.Invalidator), lang: i18n.English}
 	w.initHandlers()
+	w.rootID = "root-one"
 	w.applySnapshot(&documentSnapshot{
 		DocumentID: "doc-1",
 		Path:       "notes/save-fail.md",

@@ -65,6 +65,9 @@ func (c *codeBlocksState) resetForRevision() {
 }
 
 func (c *codeBlocksState) closeFullscreen() {
+	if c.fullscreen.view != nil {
+		c.fullscreen.view.Close()
+	}
 	c.fullscreen.open = false
 	c.fullscreen.view = nil
 	c.fullscreen.text = ""
@@ -152,7 +155,7 @@ func (w *previewWindow) codeOffsetFor(index int) float32 {
 }
 
 func (w *previewWindow) copyCodeBlock(info codeBlockInfo) {
-	if w.path == "" || info.text == "" {
+	if !w.loaded || info.text == "" {
 		return
 	}
 	if len(info.text) > maxCodeCopyBytes {

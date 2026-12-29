@@ -25,7 +25,7 @@ const previewPadding float32 = 14
 type opening struct {
 	language i18n.Language
 	endpoint string
-	tabKey   string
+	docID    string
 }
 
 func readOpening(params json.RawMessage) (*opening, error) {
@@ -34,20 +34,18 @@ func readOpening(params json.RawMessage) (*opening, error) {
 		Language string `json:"language"`
 		Endpoint string `json:"endpoint"`
 		Surface  struct {
-			EditorTab *struct {
-				Key string `json:"key"`
-			} `json:"editorTab"`
+			CustomEditorID string
+			Document       struct{ DocumentID string }
 		} `json:"surface"`
 	}
 	if err := json.Unmarshal(params, &req); err != nil || req.Event != "open" {
 		return nil, err
 	}
 	lang, _ := i18n.Parse(req.Language)
-	o := &opening{language: lang, endpoint: req.Endpoint}
-	if req.Surface.EditorTab != nil {
-		o.tabKey = req.Surface.EditorTab.Key
+	if req.Surface.CustomEditorID != markdownEditorID || req.Surface.Document.DocumentID == "" {
+		return nil, lithe.NewPluginError("document.missing", "Markdown Studio requires a file tab.")
 	}
-	return o, nil
+	return &opening{language: lang, endpoint: req.Endpoint, docID: req.Surface.Document.DocumentID}, nil
 }
 
 func (o *opening) dial() (*net.UnixConn, error) {
@@ -64,22 +62,32 @@ type headingItem struct {
 type previewWindow struct {
 	m      *module
 	ref    lithe.WorkspaceContext
-	tabKey string
+	rootID string
 	lang   i18n.Language
 	shown  *remote.Window
+	region func() gfx.Rect
 	page   *ui.Page
 	wakes  *app.Invalidator
 	around surroundings
 
 	// Current document snapshot state.
-	docID      string
-	path       string
-	version    uint64
-	docSeq     uint64
-	rawSource  string
-	source     string
-	lineStarts []int
-	headings   []headingItem
+	docID       string
+	loaded      bool
+	readOnly    bool
+	watch       *lithe.Subscription
+	watching    bool
+	watchFailed bool
+	edits       []editorview.Edit
+	editFailed  bool
+	sourceInput ui.Handlers
+	focusSource bool
+	path        string
+	version     uint64
+	docSeq      uint64
+	rawSource   string
+	source      string
+	lineStarts  []int
+	headings    []headingItem
 
 	// Native Viva Markdown layout state.
 	parsed        markdown.Document
@@ -102,16 +110,14 @@ type previewWindow struct {
 	contentX      float32
 	contentW      float32
 	input         ui.Handlers
+	images        map[string]*gfx.Bitmap
+	imageBytes    int
+	loadingImages int
 
-	mode              viewMode
-	splitH, splitV    splitPaneTrack
-	sourceView        *editorview.View
-	sourceViewSeq     uint64
-	sourceViewDocID   string
-	sourceViewVersion uint64
-	sourceViewPath    string
-	sourceViewText    string
-	lastSourceScroll  float32
+	mode             viewMode
+	splitH, splitV   splitPaneTrack
+	sourceView       *editorview.View
+	lastSourceScroll float32
 
 	contents       ui.ListState
 	contentsOpen   bool
@@ -148,9 +154,10 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 		w := &previewWindow{
 			m:      m,
 			ref:    *ref,
-			tabKey: opened.tabKey,
+			docID:  opened.docID,
 			lang:   opened.language,
 			shown:  shown,
+			region: shown.Region,
 			wakes:  new(app.Invalidator),
 		}
 		w.initHandlers()
@@ -167,8 +174,7 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 		m.windows[w] = struct{}{}
 		m.mu.Unlock()
 		cfg.OnClosed = func() {
-			w.closed = true
-			w.refreshPending = false
+			w.close()
 			m.mu.Lock()
 			delete(m.windows, w)
 			m.mu.Unlock()
@@ -179,7 +185,7 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 			m.mu.Unlock()
 			return err
 		}
-		w.refreshAsync()
+		w.watchDocument()
 		return nil
 	})
 	return nil, nil
@@ -188,7 +194,7 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 func (w *previewWindow) config() app.Config {
 	var tree gfx.Tree
 	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Invalidator: w.wakes})
-	return desktop.Configure(w.page, app.Config{Title: tr(w.lang, "preview.title"), Tree: &tree, Invalidator: w.wakes})
+	return desktop.Configure(w.page, app.Config{Title: tr(w.lang, "settings.heading"), OnShortcut: w.sourceShortcut, Tree: &tree, Invalidator: w.wakes})
 }
 
 func (w *previewWindow) initHandlers() {
@@ -214,22 +220,17 @@ func (w *previewWindow) initHandlers() {
 			if !ok {
 				return gfx.EventResult{}
 			}
-			dest := w.view.Link(index)
-			if strings.HasPrefix(dest, "#") {
-				w.jumpAnchor(dest[1:])
-			} else if err := app.OpenURL(dest); err != nil {
-				return gfx.EventResult{}
-			}
+			w.followLink(w.view.Link(index))
 			return gfx.EventResult{Handled: true, Repaint: true}
 		},
 	}
 }
 
 func (w *previewWindow) refreshAsync() {
-	if w.closed {
+	if w.closed || w.docID == "" || w.editFailed {
 		return
 	}
-	if w.loading {
+	if w.loading || len(w.edits) > 0 || (w.sourceView != nil && w.sourceView.IsComposing()) {
 		w.refreshPending = true
 		return
 	}
@@ -240,18 +241,14 @@ func (w *previewWindow) startRefresh() {
 	w.loading = true
 	w.refreshPending = false
 	ref := w.ref
-	target := w.tabKey
+	target := w.docID
 	fetch := w.fetchSnapshot
 	if fetch == nil {
 		fetch = w.m.readMarkdownSnapshot
 	}
-	post := w.postUI
-	if post == nil {
-		post = w.m.guest.Post
-	}
 	go func() {
 		snap, err := fetch(ref, target)
-		post(func() {
+		w.post(func() {
 			w.finishRefresh(snap, err)
 		})
 	}()
@@ -259,11 +256,16 @@ func (w *previewWindow) startRefresh() {
 
 func (w *previewWindow) finishRefresh(snap *documentSnapshot, err error) {
 	w.loading = false
-	if w.closed {
+	if w.closed || w.docID == "" {
 		w.refreshPending = false
 		return
 	}
 	switch {
+	case w.editFailed || len(w.edits) > 0 || (w.sourceView != nil && w.sourceView.IsComposing()):
+		w.refreshPending = true
+		return
+	case snap != nil && (snap.DocumentID != w.docID || w.loaded && snap.Version < w.version):
+		// An edit was acknowledged while this read was in flight.
 	case err != nil:
 		w.loadError = tr(w.lang, "preview.loadFailed")
 	case snap == nil:
@@ -273,13 +275,15 @@ func (w *previewWindow) finishRefresh(snap *documentSnapshot, err error) {
 		w.applySnapshot(snap)
 	}
 	if w.refreshPending {
-		w.startRefresh()
+		w.refreshAsync()
 	}
 	w.wakes.Invalidate()
 }
 
 func (w *previewWindow) clearDocument() {
-	w.docID = ""
+	w.loaded = false
+	w.editFailed = false
+	w.edits = nil
 	w.path = ""
 	w.version = 0
 	w.docSeq++
@@ -290,6 +294,7 @@ func (w *previewWindow) clearDocument() {
 	w.parsed = markdown.Document{}
 	w.doc = markdown.Document{}
 	w.view = components.MarkdownView{}
+	w.resetImages()
 	w.sourceMarkers = nil
 	w.code.resetForRevision()
 	w.frontMatter = nil
@@ -298,14 +303,8 @@ func (w *previewWindow) clearDocument() {
 	w.fmUserToggled = false
 	w.alerts = nil
 	w.alertGroups = nil
-	w.sourceView = nil
-	w.sourceViewSeq = 0
-	w.sourceViewDocID = ""
-	w.sourceViewVersion = 0
-	w.sourceViewPath = ""
-	w.sourceViewText = ""
+	w.closeSource()
 	w.lastSourceScroll = 0
-	w.laidWidth = -1
 	w.laidSeq = 0
 	w.scroll = 0
 	w.height = 0
@@ -324,22 +323,39 @@ func (w *previewWindow) clearSettingsSaveError() {
 }
 
 func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
-	if w.docID == snap.DocumentID && w.path == snap.Path && w.version == snap.Version && w.rawSource == snap.Text {
-		return
+	opened := !w.loaded || w.docID != snap.DocumentID
+	if opened || w.path != snap.Path {
+		w.resetImages()
 	}
-	if w.docID != snap.DocumentID || w.path != snap.Path {
+	w.path = snap.Path
+	if opened {
+		w.closeSource()
+		w.loaded = true
 		w.scroll = 0
 		w.contentsOpen = false
 		w.fmUserToggled = false
-		w.path = snap.Path
+		w.docID = snap.DocumentID
 		w.applyOpenViewMode()
+		w.focusSource = w.mode != modePreview
 	}
-	w.docID = snap.DocumentID
-	w.path = snap.Path
 	w.version = snap.Version
-	w.docSeq++
-	w.rawSource = snap.Text
+	w.readOnly = snap.ReadOnly
 	w.loadError = ""
+	if v := w.sourceView; v != nil {
+		v.SetReadOnly(w.readOnly)
+		v.SetLabel(w.sourceLabel())
+		if w.rawSource != snap.Text {
+			v.ShowContent(sourceContent(snap.Text))
+		}
+	}
+	if opened || w.rawSource != snap.Text {
+		w.setSource(snap.Text)
+	}
+}
+
+func (w *previewWindow) setSource(text string) {
+	w.docSeq++
+	w.rawSource = text
 	w.code.resetForRevision()
 	w.rebuildDocument()
 }
@@ -386,7 +402,10 @@ func (w *previewWindow) jumpHeading(idx int) {
 	if y, ok := w.view.YAtSource(w.source, h.start); ok {
 		w.scroll = w.clampScroll(y)
 	}
-	w.m.revealSourceLine(w.ref, w.path, h.line, w.lang)
+	if w.mode != modePreview {
+		w.ensureSourceEditor().GoToLine(h.line)
+		w.focusSource = true
+	}
 	w.wakes.Invalidate()
 }
 
@@ -402,30 +421,53 @@ func (w *previewWindow) jumpAnchor(anchor string) {
 }
 
 func (w *previewWindow) declare() {
+	// A process view receives the whole workbench canvas. Only the host's
+	// assigned file group belongs to the editor, including in reader mode.
+	page := ui.PageBounds()
+	region := page
+	if w.region != nil {
+		region = w.region()
+	}
+	ui.Column().Fill().PadSides(region.Y, page.Width-region.Right(), page.Height-region.Bottom(), region.X).Children(func() {
+		w.declareEditor(region)
+	})
+}
+
+func (w *previewWindow) declareEditor(region gfx.Rect) {
+	// A cancelled IME composition ends without an edit callback.
+	if w.refreshPending && !w.loading && len(w.edits) == 0 {
+		w.refreshAsync()
+	}
 	look := lookFromSurroundings(&w.around)
 	if w.code.fullscreen.open {
 		w.declareCodeFullscreen(look)
 		return
 	}
 	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
-		w.declareToolbar(look)
+		w.declareToolbar(look, region.Width)
 		ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
 		w.declareNoticeBanners(look)
-		if w.path == "" {
-			msg := tr(w.lang, "preview.empty")
-			if w.tabKey != "" {
-				msg = tr(w.lang, "preview.closed")
+		if !w.loaded {
+			if w.loading || w.watching || w.loadError != "" {
+				return
 			}
+			msg := tr(w.lang, "preview.closed")
 			ui.Column().Fill().Center().Pad(24).Children(func() {
 				ui.Text(msg).FontSize(13).Color(look.Colors.Subtle)
 			})
 			return
 		}
-		w.declareBody(look)
+		w.declareBody(look, region)
 	})
 }
 
 func (w *previewWindow) declareNoticeBanners(look windowLook) {
+	if w.editFailed {
+		w.declareBanner("edit-error", tr(w.lang, "edit.failed"), tr(w.lang, "edit.recover"), w.recoverDraft, look)
+	}
+	if w.watchFailed {
+		w.declareBanner("watch-error", tr(w.lang, "watch.failed"), tr(w.lang, "preview.retry"), w.watchDocument, look)
+	}
 	if w.loadError != "" {
 		w.declareBanner("load-error", w.loadError, tr(w.lang, "preview.retry"), func() {
 			w.refreshAsync()
@@ -462,41 +504,36 @@ func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction 
 	ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
 }
 
-func (w *previewWindow) declareToolbar(look windowLook) {
-	title := tr(w.lang, "preview.title")
-	if w.path != "" {
-		title = filepath.Base(w.path)
-	} else if w.tabKey != "" {
-		if !strings.HasPrefix(w.tabKey, "md:") {
-			title = filepath.Base(w.tabKey)
+func (w *previewWindow) declareToolbar(look windowLook, width float32) {
+	ui.Row().FillWidth().Height(34).Shrink(0).Background(look.Colors.Panel).PadX(4).Gap(2).Items(ui.Center).Children(func() {
+		if width >= 380 && w.path != "" {
+			ui.Text(filepath.Base(w.path)).FontSize(12.5).Weight(gfx.WeightMedium).Color(look.Colors.Text).Ellipsis().Shrink(1)
 		}
-	}
-	ui.Row().FillWidth().Height(34).Background(look.Colors.Panel).PadX(8).Gap(6).Items(ui.Center).Children(func() {
-		ui.Icon(icons.FileText).Size(15, 15).Color(look.Colors.Subtle)
-		ui.Text(title).FontSize(12.5).Weight(gfx.WeightMedium).Color(look.Colors.Text).Ellipsis().Shrink(1)
 		ui.Spacer()
-		if len(w.headings) > 0 {
+		if len(w.headings) > 0 && width >= 180 {
 			w.declareContentsButton(look)
 		}
-		if w.path != "" {
-			w.declareSourceLinesButton(look)
-			w.declareSyncScrollButton(look)
+		if w.loaded {
+			if width >= 240 {
+				w.declareSourceLinesButton(look)
+				w.declareSyncScrollButton(look)
+			}
 			w.declareModeSwitch(look)
 		}
-		if w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, false, look).Clicked() {
+		if width >= 210 && w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, w.editFailed, look).Clicked() {
+			w.resetImages()
 			w.refreshAsync()
 		}
-		if w.tabKey == "" && w.path != "" {
-			if w.codeButton("open-tab", tr(w.lang, "preview.openTab"), icons.ExternalLink, false, false, look).Clicked() {
-				ref, id, path, lang := w.ref, w.docID, w.path, w.lang
-				go func() {
-					if err := w.m.openPreviewTab(ref, id, path); err != nil {
-						w.m.notifyError(ref, tr(lang, "preview.openTabFailed"))
-					}
-				}()
-			}
+		if w.codeButton("settings", tr(w.lang, "settings.open"), icons.Settings, false, false, look).Clicked() {
+			go w.openSettings()
 		}
 	})
+}
+
+func (w *previewWindow) openSettings() {
+	if _, err := w.m.host().Window().OpenSettings(w.ref, map[string]any{"target": "plugin"}); err != nil {
+		w.m.notifyError(w.ref, tr(w.lang, "settings.openFailed"))
+	}
 }
 
 func (w *previewWindow) declareContentsButton(look windowLook) {
@@ -577,6 +614,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			Size:       look.Theme.Metrics.FontSizeM,
 			LineHeight: 20,
 			CodeBlock:  w.codeStyleFor,
+			Image:      w.previewImage,
 		}
 		w.height = w.view.Layout(dc.Canvas, style, &w.doc, width) + 2*previewPadding
 		w.sourceMarkers = nil

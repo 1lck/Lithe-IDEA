@@ -1,7 +1,7 @@
 {
-  "description": "Native Viva-rendered Markdown preview and reader module with per-block code controls, folding, and full-screen inspection.",
+  "description": "Edit Markdown in its file tab with live preview, synchronized split panes and a full-screen code reader.",
   "localizedDescriptions": {
-    "zh-Hans": "基于 Viva 原生渲染的 Markdown 预览与阅读模块，提供代码块折叠、工具栏与全屏只读查看。"
+    "zh-Hans": "在原文件标签中编辑 Markdown，支持实时预览、分栏同步滚动和全屏阅读代码块。"
   },
   "overview": "overview.md",
   "localizedOverviews": {

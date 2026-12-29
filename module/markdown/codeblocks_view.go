@@ -135,7 +135,7 @@ func (w *previewWindow) codeBlockHeader(info codeBlockInfo, width float32, full 
 }
 
 func (w *previewWindow) declareCodeOverlays(look windowLook) {
-	if w.path == "" || w.laidSeq != w.docSeq || len(w.code.blocks) == 0 {
+	if !w.loaded || w.laidSeq != w.docSeq || len(w.code.blocks) == 0 {
 		return
 	}
 	codes := w.view.Codes()

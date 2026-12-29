@@ -1,14 +1,16 @@
 {
   "displayName": "Markdown 工作室",
-  "toolWindows": {
-    "dev.lithe.markdown.preview": "Markdown 预览"
-  },
-  "commands": {
-    "dev.lithe.markdown.open-tab": "打开 Markdown 工作室标签页"
+  "ui": {
+    "customEditors": {
+      "dev.lithe.markdown.editor": { "title": "Markdown 工作室" }
+    }
   },
   "settingRegions": {
     "general": {
-      "keywords": ["Markdown", "预览", "代码块", "折叠", "行号"]
+      "keywords": ["Markdown", "分栏", "预览", "代码块", "折叠", "行号"]
+    },
+    "markdown": {
+      "keywords": ["Markdown 工作室", "源码", "分栏", "预览", "同步滚动", "代码块", "折叠", "行号"]
     }
   }
 }

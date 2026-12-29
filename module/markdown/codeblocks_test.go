@@ -194,10 +194,10 @@ func TestRefreshAsyncCoalescesConcurrentRefreshesAndRunsFinalUpdate(t *testing.T
 	var calls atomic.Int32
 
 	w := &previewWindow{
-		m:      &module{settings: store},
-		tabKey: "notes/A.md",
-		wakes:  new(app.Invalidator),
-		lang:   i18n.English,
+		m:     &module{settings: store},
+		docID: "doc-a",
+		wakes: new(app.Invalidator),
+		lang:  i18n.English,
 		fetchSnapshot: func(_ lithe.WorkspaceContext, _ string) (*documentSnapshot, error) {
 			n := calls.Add(1)
 			if n == 1 {

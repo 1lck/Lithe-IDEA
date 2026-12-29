@@ -1,6 +1,4 @@
-// Command markdown is the backend of the Lithe Markdown Studio module: native Viva-rendered
-// Markdown preview, per-block code controls, and reader features running in an isolated
-// processView process.
+// Command markdown hosts Markdown Studio's in-tab source editor and Viva preview.
 package main
 
 import (
@@ -37,7 +35,6 @@ func run(state string) error {
 	}
 	if err := errors.Join(
 		backend.Function(previewOpenFunction, m.openPreview),
-		backend.OnCommand(openTabCommandID, m.openActiveTab),
 		backend.View(settingsViewFunction, m.settingsView),
 	); err != nil {
 		return err

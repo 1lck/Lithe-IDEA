@@ -13,32 +13,33 @@
   "permissions": [
     "backend.launch",
     "documents.read",
+    "editor.edit",
     "editor.open",
     "ui.contribute",
     "window.messages",
-    "window.show",
+    "window.openSettings",
+    "workspace.files.read",
     "workspace.metadata"
   ],
   "activationEvents": [
-    "onCommand:dev.lithe.markdown.open-tab",
-    "onView:dev.lithe.markdown.preview"
+    "onView:dev.lithe.markdown.editor"
   ],
   "settingRegions": [{
     "id": "general",
-    "keywords": ["markdown", "preview", "code block", "folding"],
+    "keywords": ["markdown", "split", "preview", "code block", "folding"],
+    "view": { "function": "settings.view" }
+  }, {
+    "id": "markdown",
+    "page": { "languageID": "markdown" },
+    "keywords": ["Markdown Studio", "source", "preview", "split", "scroll", "code block", "folding"],
     "view": { "function": "settings.view" }
   }],
   "ui": {
-    "toolWindows": [{
-      "id": "dev.lithe.markdown.preview",
-      "title": "Markdown Preview",
-      "placement": "right",
+    "customEditors": [{
+      "id": "dev.lithe.markdown.editor",
+      "title": "Markdown Studio",
+      "files": ["*.md", "*.markdown", "*.mdown"],
       "processView": { "function": "preview.open", "protocol": 1 }
-    }],
-    "commands": [{
-      "id": "dev.lithe.markdown.open-tab",
-      "title": "Open Markdown Studio Tab",
-      "placements": ["commandPalette"]
     }]
   },
   "backend": {

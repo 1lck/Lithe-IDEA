@@ -91,7 +91,7 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	if customWidth <= 0 {
 		customWidth = widthStandardPx
 	}
-	nodes := make([]any, 0, 13)
+	nodes := make([]any, 0, 15)
 	if saveErr != nil {
 		nodes = append(nodes, map[string]any{
 			"type": "banner",
@@ -106,20 +106,51 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 			"text":  tr(lang, "settings.heading"),
 		},
 		map[string]any{
-			"type": "label",
-			"text": tr(lang, "settings.note"),
+			"type":  "label",
+			"style": "caption",
+			"text":  tr(lang, "settings.note"),
+		},
+		map[string]any{
+			"type":  "segmented",
+			"id":    m.settingID(settingDefaultMode),
+			"label": tr(lang, "settings.defaultMode"),
+			"value": string(normalizeViewMode(cur.DefaultViewMode)),
+			"options": []map[string]any{
+				{"value": "source", "label": tr(lang, "mode.source")},
+				{"value": "split", "label": tr(lang, "mode.split")},
+				{"value": "preview", "label": tr(lang, "mode.preview")},
+			},
 		},
 		map[string]any{
 			"type":  "toggle",
-			"id":    m.settingID(settingCodeWrap),
-			"label": tr(lang, "settings.defaultWrap"),
-			"value": !cur.DisableCodeWrapByDefault,
+			"id":    m.settingID(settingRememberMode),
+			"label": tr(lang, "settings.rememberMode"),
+			"value": cur.RememberFileMode,
+		},
+		map[string]any{
+			"type":  "select",
+			"id":    m.settingID(settingSplitPlacement),
+			"label": tr(lang, "settings.splitPlacement"),
+			"value": normalizePlacement(cur.SplitPlacement),
+			"options": []map[string]any{
+				{"value": "right", "label": tr(lang, "split.right")},
+				{"value": "left", "label": tr(lang, "split.left")},
+				{"value": "bottom", "label": tr(lang, "split.bottom")},
+				{"value": "top", "label": tr(lang, "split.top")},
+			},
 		},
 		map[string]any{
 			"type":  "toggle",
-			"id":    m.settingID(settingCodeLineNumbers),
-			"label": tr(lang, "settings.defaultLines"),
-			"value": cur.CodeLineNumbersByDefault,
+			"id":    m.settingID(settingSyncScroll),
+			"label": tr(lang, "settings.syncScroll"),
+			"value": !cur.DisableSyncScroll,
+		},
+		map[string]any{"type": "label", "style": "strong", "text": tr(lang, "settings.preview")},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingSourceLineNums),
+			"label": tr(lang, "settings.sourceLineNumbers"),
+			"value": cur.ShowSourceLineNumbers,
 		},
 		map[string]any{
 			"type":  "toggle",
@@ -148,46 +179,18 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 			"enabled": cur.ContentWidthPreset == "custom",
 			"width":   6,
 		},
+		map[string]any{"type": "label", "style": "strong", "text": tr(lang, "settings.code")},
 		map[string]any{
-			"type":  "select",
-			"id":    m.settingID(settingSplitPlacement),
-			"label": tr(lang, "settings.splitPlacement"),
-			"value": normalizePlacement(cur.SplitPlacement),
-			"options": []map[string]any{
-				{"value": "right", "label": tr(lang, "split.right")},
-				{"value": "left", "label": tr(lang, "split.left")},
-				{"value": "bottom", "label": tr(lang, "split.bottom")},
-				{"value": "top", "label": tr(lang, "split.top")},
-			},
-		},
-		map[string]any{
-			"type":  "select",
-			"id":    m.settingID(settingDefaultMode),
-			"label": tr(lang, "settings.defaultMode"),
-			"value": string(normalizeViewMode(cur.DefaultViewMode)),
-			"options": []map[string]any{
-				{"value": "split", "label": tr(lang, "mode.split")},
-				{"value": "source", "label": tr(lang, "mode.source")},
-				{"value": "preview", "label": tr(lang, "mode.preview")},
-			},
+			"type":  "toggle",
+			"id":    m.settingID(settingCodeWrap),
+			"label": tr(lang, "settings.defaultWrap"),
+			"value": !cur.DisableCodeWrapByDefault,
 		},
 		map[string]any{
 			"type":  "toggle",
-			"id":    m.settingID(settingRememberMode),
-			"label": tr(lang, "settings.rememberMode"),
-			"value": cur.RememberFileMode,
-		},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingSyncScroll),
-			"label": tr(lang, "settings.syncScroll"),
-			"value": !cur.DisableSyncScroll,
-		},
-		map[string]any{
-			"type":  "toggle",
-			"id":    m.settingID(settingSourceLineNums),
-			"label": tr(lang, "settings.sourceLineNumbers"),
-			"value": cur.ShowSourceLineNumbers,
+			"id":    m.settingID(settingCodeLineNumbers),
+			"label": tr(lang, "settings.defaultLines"),
+			"value": cur.CodeLineNumbersByDefault,
 		},
 	)
 	return nodes

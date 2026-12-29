@@ -1,8 +1,7 @@
 # Markdown Studio
 
-Native Viva-rendered Markdown preview and editing module incubated under `module/markdown/` to evolve independently of the Lithe host and eventually replace the WebView-based preview.
+Choose **Open with → Markdown Studio** on a Markdown file tab. Choose **Always open** for the matching file pattern to make it your default editor.
 
-## Capabilities
+Switch between source, split panes and live preview in the same tab. Save, undo and redo use your usual editor shortcuts. Jump to headings, fold or copy a code block, or read it full screen.
 
-- Native code block header with declared language label, collapse/expand, complete code copy, block-local line numbers, soft-wrap toggle with horizontal scrolling, and a read-only full-screen code reader (`#3331`).
-- Runs in its own `processView` process so rendering and crash isolation stay decoupled from the main workbench.
+Use the toolbar gear or **Settings → Languages & Frameworks → markdown** to set the initial view, pane position, scroll sync, reading width and code block defaults.
