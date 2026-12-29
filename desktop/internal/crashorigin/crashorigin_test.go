@@ -21,14 +21,14 @@ const childCase = "LITHE_TEST_CRASH_CASE"
 type crashCase struct {
 	name     string
 	function string
-	golang   bool   // in the library built with Go, otherwise the C one
-	alone    bool   // without the library built with Go, whose runtime takes some signals first
-	loading  bool   // crashes before it is loaded
-	survives bool   // nothing crashes the process
-	lithe    bool   // no plugin's mistake
-	report   string // in what the runtime reports
-	before   func()
-	after    func() // the function returned
+	golang   bool                            // in the library built with Go, otherwise the C one
+	alone    bool                            // without the library built with Go, whose runtime takes some signals first
+	loading  bool                            // crashes before it is loaded
+	survives bool                            // nothing crashes the process
+	lithe    bool                            // no plugin's mistake
+	report   string                          // in what the runtime reports
+	runChild func(*exec.Cmd) ([]byte, error) // optional coordination with the parent
+	after    func()                          // the function returned
 }
 
 var crashCases = []crashCase{
@@ -81,12 +81,20 @@ func TestCrashNamesThePlugin(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			file := filepath.Join(t.TempDir(), "crash")
-			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			timeout := time.Minute
+			if c.runChild != nil {
+				timeout = 10 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			defer cancel()
 			child := exec.CommandContext(ctx, os.Args[0], dir, file)
 			child.Env = append(os.Environ(), childCase+"="+c.name)
 			child.WaitDelay = time.Second
-			out, err := child.CombinedOutput()
+			run := c.runChild
+			if run == nil {
+				run = (*exec.Cmd).CombinedOutput
+			}
+			out, err := run(child)
 			if exit := (*exec.ExitError)(nil); c.survives != (err == nil) || err != nil && (!errors.As(err, &exit) || ctx.Err() != nil) {
 				t.Fatalf("the process ended with %v:\n%s", err, out)
 			}
@@ -171,9 +179,6 @@ func crashChild(c crashCase) {
 		if c.golang {
 			handle = golang
 		}
-	}
-	if c.before != nil {
-		c.before()
 	}
 	switch {
 	case c.loading:

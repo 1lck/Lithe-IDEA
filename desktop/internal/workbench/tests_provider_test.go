@@ -532,6 +532,11 @@ func providerTestsHarness(t *testing.T, supplied ...pluginservice.Kernel) *harne
 // provider.
 func providerTestsHarnessWith(t *testing.T, manifest string, supplied ...pluginservice.Kernel) *harness {
 	t.Helper()
+	return newHarnessWithOptions(t, providerTestsOptions(t, manifest, supplied...))
+}
+
+func providerTestsOptions(t *testing.T, manifest string, supplied ...pluginservice.Kernel) Options {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -571,7 +576,7 @@ func providerTestsHarnessWith(t *testing.T, manifest string, supplied ...plugins
 	if len(supplied) > 0 {
 		backendKernel = supplied[0]
 	}
-	return newHarnessWithOptions(t, Options{
+	return Options{
 		Kernel:       &testKernel{Client: core.NewClient()},
 		PluginKernel: backendKernel,
 		PluginRoot:   pluginRoot,
@@ -581,7 +586,7 @@ func providerTestsHarnessWith(t *testing.T, manifest string, supplied ...plugins
 		// load its start can exceed Core's 10s default, which would read as a
 		// provider failure. The bound stays finite, never an unbounded wait.
 		PluginInitializeTimeout: 60 * time.Second,
-	})
+	}
 }
 
 func TestTestsPanelProviderRunPublishesDecodedResults(t *testing.T) {

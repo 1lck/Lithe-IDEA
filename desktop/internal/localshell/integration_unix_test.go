@@ -341,11 +341,22 @@ func TestClosingAnIntegratedBashHangsUpAStoppedJob(t *testing.T) {
 // keep the terminal open or execute as part of the close.
 func TestClosingAnIntegratedBashWithUnfinishedInputHangsUpItsJobs(t *testing.T) {
 	s := startHangupShell(t, "bash", nil)
-	s.run("sleep 300 & echo job=$!\r", 1, "\r\njob=")
+	s.run("PS2='more> '; sleep 300 & echo job=$!\r", 1, "\r\njob=")
 	job := jobOf(t, s.output)
 	marker := filepath.Join(t.TempDir(), "was-run")
-	s.shell.Write([]byte("touch " + strconv.Quote(marker) + " \\\ncontinued-input"))
-	s.await("the unfinished input", func() bool { return strings.Contains(s.output, "continued-input") })
+	// Echoed bytes alone do not show that Bash has read the first line and
+	// entered its continuation prompt. Send the unfinished part only after
+	// that prompt, excluding the earlier echo of the PS2 assignment.
+	before := len(s.output)
+	if !s.shell.Write([]byte("touch " + strconv.Quote(marker) + " \\\n")) {
+		t.Fatal("shell refused the first line")
+	}
+	s.await("the continuation prompt", func() bool { return strings.Contains(s.output[before:], "more> ") })
+	before = len(s.output)
+	if !s.shell.Write([]byte("continued-input")) {
+		t.Fatal("shell refused the continuation")
+	}
+	s.await("the unfinished input", func() bool { return strings.Contains(s.output[before:], "continued-input") })
 
 	closeAndAwaitEnd(t, s.shell)
 	awaitProcessEnd(t, job)
