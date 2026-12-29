@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -230,6 +231,22 @@ func (a *App) resolveLanguageTool(ctx context.Context, root, tool string) (*core
 	return &selection, nil
 }
 
+// pluginRunScriptPath returns the workspace-relative script path for a plugin
+// script run (such as python.runAction), or "" for tests and non-script runs.
+func pluginRunScriptPath(event pluginservice.RunEvent) string {
+	if event.TestRunID != "" || event.Rerun == nil || len(event.Rerun.Data) == 0 {
+		return ""
+	}
+	var payload struct {
+		Kind string `json:"kind"`
+		Path string `json:"path"`
+	}
+	if json.Unmarshal(event.Rerun.Data, &payload) != nil || payload.Kind != "script" {
+		return ""
+	}
+	return normalizeRunScriptPath(payload.Path)
+}
+
 // applyRunEvent shows one run event. Events of a workspace that is not open are
 // dropped: the run keeps going, but there is nowhere to show it.
 func (a *App) applyRunEvent(event pluginservice.RunEvent) {
@@ -250,6 +267,10 @@ func (a *App) applyRunEvent(event pluginservice.RunEvent) {
 		entry.setRunGroup(event.PluginID, a.runGroupLabel(p, event.PluginID))
 		p.runConfigs.rememberLaunch(event.Label, event.Rerun)
 		a.addRunSession(p, entry)
+		if script := pluginRunScriptPath(event); script != "" {
+			p.runConfigs.revealScript = script
+			a.refreshRunConfigurations(p)
+		}
 		if event.PID > 0 {
 			a.startRunSampling(entry, event.PID)
 			a.startRunPortSampling(p, entry, event.PID, event.DebugPort)
