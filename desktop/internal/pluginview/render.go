@@ -609,7 +609,9 @@ func (r *renderer) readOnlySettingRow(field, action Node) {
 // button declares a button: the primary tone is filled, the others outlined. With an
 // action it runs that setting action through the page's flow instead of sending click.
 func (r *renderer) button(n *Node, small bool) {
-	enabled := n.enabled()
+	// This host does not advertise agent interactions. Never turn an
+	// unsupported proposal or preview into an ordinary plugin click.
+	enabled := n.enabled() && n.AgentDraft == nil && n.AgentRelay == nil && n.AgentPreview == ""
 	if n.Action != "" {
 		enabled = enabled && r.host.Settings != nil && r.host.Settings.ActionEnabled(n.Action)
 	}
