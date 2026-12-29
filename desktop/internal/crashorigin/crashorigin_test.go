@@ -58,7 +58,7 @@ var crashCases = []crashCase{
 func init() {
 	crashCases = append(crashCases, systemCases...)
 	if os.Getenv(childCase) != "" {
-		runtime.LockOSThread() // a signal for the process goes to its main thread
+		runtime.LockOSThread() // keep the child's plugin call on the startup thread
 	}
 }
 
