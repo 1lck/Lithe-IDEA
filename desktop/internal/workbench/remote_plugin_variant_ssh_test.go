@@ -201,7 +201,7 @@ func TestEditorDeploysPackagedLanguageServerToLinuxX64OverSSH(t *testing.T) {
 	awaitStateWithin(t, h, time.Minute, diagnostic, func() bool {
 		for _, server := range h.app.lspFailedServers() {
 			if server.displayID() == id || server.languageID == "example" {
-				t.Fatalf("start remote language server: %s; logs: %+v", server.message, server.logs)
+				t.Fatalf("start remote language server %s: %s", server.displayID(), server.message)
 			}
 		}
 		return problemMessagesContain(h.app, diagnostic) && diagnosticsForFile(h.app, file) > 0

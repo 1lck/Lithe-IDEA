@@ -90,7 +90,7 @@ func TestRemoteStdioDebugAdapterMapsWorkspaceBreakpointsOverSSH(t *testing.T) {
 			t.Fatalf("toolbar Debug rejected the remote workspace: %s", notice)
 		}
 		if p.debug.failure != "" {
-			t.Fatalf("remote stdio adapter failed: %s\noutput: %q", p.debug.failure, p.debug.output)
+			t.Fatalf("remote stdio adapter failed: %s\noutput: %q", p.debug.failure, debugConsoleText(p))
 		}
 		return p.debug.state == "paused" && len(p.debug.frames) > 0
 	})
