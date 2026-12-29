@@ -81,11 +81,12 @@ func (k *blockingErrorCommitKernel) GitCommitChecks(ctx context.Context, req cor
 
 type preCommitBlockingRunKernel struct {
 	*core.Client
-	planning atomic.Bool
+	planningOnce sync.Once
+	planning     chan struct{}
 }
 
 func (k *preCommitBlockingRunKernel) CreateRunLaunchPlan(ctx context.Context, _, _, _ string) (core.RunLaunchPlan, error) {
-	k.planning.Store(true)
+	k.planningOnce.Do(func() { close(k.planning) })
 	<-ctx.Done()
 	return core.RunLaunchPlan{}, ctx.Err()
 }
@@ -664,7 +665,8 @@ func TestPreCommitRunConfigurationPassFailAndCancel(t *testing.T) {
 	// 4. Cancelling an in-flight run stops the operation and resets checking state cleanly.
 	blockingDir := newTestRepository(t)
 	blockingKernel := &preCommitBlockingRunKernel{
-		Client: core.NewClient(),
+		Client:   core.NewClient(),
+		planning: make(chan struct{}),
 	}
 	hCancel := newHarness(t, blockingKernel)
 	pCancel := hCancel.openCommit(blockingDir)
@@ -678,9 +680,9 @@ func TestPreCommitRunConfigurationPassFailAndCancel(t *testing.T) {
 	hCancel.settle()
 	hCancel.sendNamed(hCancel.app.text.Commit.Commit)
 
-	hCancel.awaitWithin(10*time.Second, "pre-commit run preparation to start", func() bool {
-		return blockingKernel.planning.Load()
-	})
+	// The blocked worker cannot wake the driver until it returns. Wait for
+	// its start signal while pumping the UI work that schedules it.
+	awaitWakeClosedWithin(t, hCancel, blockingKernel.planning, 10*time.Second, "pre-commit run preparation did not start")
 	hCancel.app.post(func(a *App) {
 		a.cancelPreCommitChecks(&pCancel.commit.preCommitCheckState)
 	})

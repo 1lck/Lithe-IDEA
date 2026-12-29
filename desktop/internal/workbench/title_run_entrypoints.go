@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
 // Run and Debug on Current File start the entrypoint a build provider finds in the open file, such as a
@@ -91,7 +89,12 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 		a.loadBuildSystems(p)
 		return
 	}
-	candidates := entrypointCandidates(p.build.instances, file, action)
+	candidates, err := a.entrypointCandidates(p, p.build.instances, file, action)
+	if err != nil {
+		a.operationFailed("title_run_current_file", err)
+		a.notifyError(a.launchFailureText(err))
+		return
+	}
 	for _, candidate := range candidates {
 		instance := &p.build.instances[candidate.index]
 		if instance.modelLoading || (!instance.modelLoaded && instance.modelError == "") {
@@ -228,30 +231,32 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 	})
 }
 
-// entrypointCandidates are the instances that declare an entrypoint run and whose root holds
-// file, the innermost root first.
-func entrypointCandidates(instances []buildInstance, file string, action titleAction) []entrypointCandidate {
-	var candidates []entrypointCandidate
-	for index := range instances {
-		instance := instances[index]
-		if len(instance.System.EntrypointRuns) == 0 || !instance.System.Provider {
-			continue
-		}
-		if action == titleActionDebug && !slices.ContainsFunc(instance.System.EntrypointRuns, func(run pluginservice.BuildRunDeclaration) bool {
-			return run.DebugConfigurationType != ""
-		}) {
-			continue
-		}
-		root := path.Clean(instance.Root)
-		if root != "." && file != root && !strings.HasPrefix(file, root+"/") {
-			continue
-		}
-		candidates = append(candidates, entrypointCandidate{index: index, instance: instance})
+// entrypointCandidates binds Core's indices to the same detection snapshot.
+// Only declaration facts cross this synchronous boundary. Model loads and
+// provider calls still run separately, after candidate selection.
+func (a *App) entrypointCandidates(p *project, instances []buildInstance, file string, action titleAction) ([]entrypointCandidate, error) {
+	if len(instances) == 0 {
+		return nil, nil
 	}
-	slices.SortStableFunc(candidates, func(left, right entrypointCandidate) int {
-		return len(path.Clean(right.instance.Root)) - len(path.Clean(left.instance.Root))
-	})
-	return candidates
+	facts := make([]core.BuildEntrypointInstance, len(instances))
+	for index := range instances {
+		instance := &instances[index]
+		facts[index] = core.BuildEntrypointInstance{Root: instance.Root, Provider: instance.System.Provider}
+		for _, run := range instance.System.EntrypointRuns {
+			facts[index].EntrypointRuns = append(facts[index].EntrypointRuns, core.BuildEntrypointRun{DebugConfigurationType: run.DebugConfigurationType})
+		}
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, kernelCallTimeout)
+	defer cancel()
+	indices, err := a.kernel.BuildRunEntrypointCandidates(ctx, file, action == titleActionDebug, facts)
+	if err != nil {
+		return nil, err
+	}
+	candidates := make([]entrypointCandidate, 0, len(indices))
+	for _, index := range indices {
+		candidates = append(candidates, entrypointCandidate{index: index, instance: instances[index]})
+	}
+	return candidates, nil
 }
 
 // findEntrypoint asks each candidate in turn and returns the first entrypoint whose project the
@@ -260,7 +265,7 @@ func entrypointCandidates(instances []buildInstance, file string, action titleAc
 func (a *App) findEntrypoint(ctx context.Context, p *project, kernel Kernel, candidates []entrypointCandidate, file string, action titleAction) (*entrypointFound, error) {
 	var failures []error
 	for _, candidate := range candidates {
-		entries, err := a.runEntrypoints(ctx, p, kernel, candidate.instance, file, candidate.inputCapture)
+		entries, err := a.runEntrypoints(ctx, p, kernel, candidate.instance, file, action, candidate.inputCapture)
 		if errors.Is(err, errBuildModelInputsRevoked) {
 			return nil, err
 		}
@@ -271,23 +276,21 @@ func (a *App) findEntrypoint(ctx context.Context, p *project, kernel Kernel, can
 		if !candidate.inputCapture.isCurrent() {
 			return nil, errBuildModelInputsRevoked
 		}
-		for _, entry := range entries {
-			if action == titleActionDebug {
-				run, ok := buildRunDeclaration(candidate.instance.System, entry.Run)
-				if !ok || run.DebugConfigurationType == "" {
-					continue
-				}
+		if len(entries) == 1 {
+			entry := entries[0]
+			if entry.ProjectIndex == nil || *entry.ProjectIndex < 0 || *entry.ProjectIndex >= len(candidate.instance.Model.Projects) {
+				failures = append(failures, errors.New("invalid entrypoint project index"))
+				continue
 			}
-			if project, ok := buildProjectByPath(candidate.instance.Model, entry.Project.Path); ok {
-				return &entrypointFound{instance: candidate.instance, inputCapture: candidate.inputCapture, entry: entry, project: project}, nil
-			}
+			project := candidate.instance.Model.Projects[*entry.ProjectIndex]
+			return &entrypointFound{instance: candidate.instance, inputCapture: candidate.inputCapture, entry: entry, project: project}, nil
 		}
 	}
 	return nil, errors.Join(failures...)
 }
 
 // runEntrypoints plans, sends and decodes one instance's lithe/build/runEntrypoints request.
-func (a *App) runEntrypoints(ctx context.Context, p *project, kernel Kernel, instance buildInstance, file string, inputCapture buildModelInputCapture) ([]core.BuildRunEntrypoint, error) {
+func (a *App) runEntrypoints(ctx context.Context, p *project, kernel Kernel, instance buildInstance, file string, action titleAction, inputCapture buildModelInputCapture) ([]core.BuildRunEntrypoint, error) {
 	boundCtx, releaseInputs, _, err := bindBuildModelInputs(ctx, inputCapture)
 	if err != nil {
 		return nil, err
@@ -322,8 +325,13 @@ func (a *App) runEntrypoints(ctx context.Context, p *project, kernel Kernel, ins
 	if !inputCapture.isCurrent() {
 		return nil, errBuildModelInputsRevoked
 	}
+	paths := make([]string, len(instance.Model.Projects))
+	for i := range instance.Model.Projects {
+		paths[i] = instance.Model.Projects[i].Path
+	}
 	entries, err := kernel.DecodeBuildRunEntrypoints(boundCtx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeRunEntrypointsRequest{
-		Root: instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, Result: result, ModelInputs: modelInputs,
+		Selection: &core.BuildRunEntrypointSelection{Debug: action == titleActionDebug, ProjectPaths: paths},
+		Root:      instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, Result: result, ModelInputs: modelInputs,
 	})
 	if err != nil {
 		return nil, err
@@ -444,16 +452,4 @@ func (a *App) startEntrypointConfiguration(p *project, id string, action titleAc
 	s.currentFile = false
 	s.reveal, s.start, s.startAction = id, id, action
 	a.refreshRunConfigurations(p)
-}
-
-// buildProjectByPath is the model project at the instance-relative path, as Core names an
-// entrypoint's project.
-func buildProjectByPath(model core.BuildModel, projectPath string) (core.BuildProject, bool) {
-	want := path.Clean(projectPath)
-	for _, project := range model.Projects {
-		if path.Clean(project.Path) == want {
-			return project, true
-		}
-	}
-	return core.BuildProject{}, false
 }

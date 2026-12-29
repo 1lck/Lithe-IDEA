@@ -217,6 +217,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"build.projectOptions",
 		"build.resolveModelInputs",
 		"build.resolveTestRunOutcome",
+		"build.runEntrypointCandidates",
 		"debug.validateAdapterEndpoint",
 		"diff.compareSelection",
 		"editor.planTextEdits",
