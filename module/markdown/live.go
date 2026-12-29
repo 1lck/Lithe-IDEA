@@ -99,8 +99,33 @@ func (w *previewWindow) stopLiveEditing() {
 	v.SetDocBlockCallbacks(editorview.DocBlockCallbacks{})
 	v.SetDocRenderDefault(false)
 	v.SetWrap(false)
+	v.UnfoldAll()
+	v.SetFoldRanges(nil)
 	v.SetPresentation(editorview.Presentation{})
 	w.live = nil
+}
+
+func (w *previewWindow) collapseFrontMatterInLive(v *editorview.View) {
+	if w.frontMatter == nil || w.fmLines < 2 {
+		v.SetFoldRanges(nil)
+		return
+	}
+	src := v.TextSnapshot()
+	endLine := min(w.fmLines-1, src.LineCount()-1)
+	if endLine <= 0 {
+		return
+	}
+	if a, b := v.Selection(); a == 0 && b == 0 && w.fmLines < src.LineCount() {
+		bodyLine := w.fmLines
+		for bodyLine < src.LineCount()-1 && strings.TrimSpace(src.Line(bodyLine)) == "" {
+			bodyLine++
+		}
+		at := src.LineStart(bodyLine)
+		v.SetSelection(at, at)
+	}
+	rng := []editorview.FoldRange{{StartLine: 0, EndLine: endLine}}
+	v.SetFoldRanges(rng)
+	v.CollapseFolds(rng)
 }
 
 func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
@@ -120,6 +145,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 			SourceOffset: liveSourceOffset,
 			Image:        w.previewImage,
 		})
+		w.collapseFrontMatterInLive(v)
 	}
 	v.SetPresentation(editorview.Presentation{HideLineNumbers: !w.showSourceLineNumbers()})
 	l := w.live
@@ -158,7 +184,49 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	src := v.TextSnapshot()
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
 	var doc markdown.Document
-	doc.Parse(text)
+	if strings.ContainsRune(text, '<') || strings.Contains(text, "![[") || containsVideoSyntax(text) {
+		processed := preprocessRichMarkdown(text)
+		var rawDoc markdown.Document
+		rawDoc.Parse(processed)
+		applyStudioHTML(&doc, &rawDoc, processed)
+	} else {
+		doc.Parse(text)
+	}
+	// Format GitHub Alert marker lines cleanly in live preview blocks too.
+	if len(doc.Blocks) > 0 && doc.Blocks[0].Quote > 0 {
+		firstLine, _, _ := strings.Cut(text, "\n")
+		if kind, ok := parseAlertTag(strings.TrimSuffix(firstLine, "\r")); ok {
+			if spans := doc.Spans(&doc.Blocks[0]); len(spans) > 0 {
+				marker := "[!" + strings.ToUpper(kind) + "]"
+				if strings.EqualFold(strings.TrimSpace(spans[0].Text), marker) {
+					spans[0].Text = alertDisplayLabel(w.lang, kind)
+					spans[0].Style |= markdown.Bold
+				}
+			}
+		}
+	}
+	// Format task list items cleanly so live checkbox overlays replace "[ ]" / "[x]".
+	if len(doc.Blocks) > 0 && doc.Blocks[0].Kind == markdown.Item {
+		spans := doc.Spans(&doc.Blocks[0])
+		if len(spans) > 0 {
+			for _, prefix := range []struct {
+				raw     string
+				checked bool
+			}{
+				{"[ ] ", false}, {"[x] ", true}, {"[X] ", true},
+			} {
+				if strings.HasPrefix(spans[0].Text, prefix.raw) {
+					spans[0].Text = "\u200b\u2003\u2002" + spans[0].Text[len(prefix.raw):]
+					if prefix.checked {
+						for i := range spans {
+							spans[i].Style |= markdown.Strike
+						}
+					}
+					break
+				}
+			}
+		}
+	}
 	// Parsing a single item out of its list loses its parent's indentation.
 	if i := w.live.lowerBound(first); i < len(w.live.blocks) && len(doc.Blocks) == 1 {
 		doc.Blocks[0].Level = w.live.blocks[i].level

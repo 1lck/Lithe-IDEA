@@ -15,10 +15,12 @@
     "documents.read",
     "editor.edit",
     "editor.open",
+    "network.request",
     "ui.contribute",
     "window.messages",
     "window.openSettings",
     "workspace.files.read",
+    "workspace.files.write",
     "workspace.metadata"
   ],
   "activationEvents": [

@@ -439,36 +439,72 @@ func (w *previewWindow) declareFrontMatterCard(look windowLook, maxWidth float32
 	}
 	countText := trFormat(w.lang, "fm.count", map[string]string{"count": strconv.Itoa(len(fm.Entries))})
 	ui.Part("front-matter")
-	outer := ui.Row().FillWidth().Shrink(0).PadSides(previewPadding, previewPadding, 0, previewPadding)
+	outer := ui.Row().FillWidth().Shrink(0).PadSides(12, previewPadding, 4, previewPadding)
 	if maxWidth > 0 {
 		outer = outer.Justify(ui.Center)
 	}
 	outer.Children(func() {
-		card := ui.Column().FillWidth().Radius(6).Background(look.Colors.Panel).Border(1, look.Colors.Line).Clip()
+		card := ui.Column().FillWidth().Radius(8).Background(look.Colors.Panel).Border(1, look.Colors.Line).Clip()
 		if maxWidth > 0 {
 			card = card.MaxWidth(maxWidth)
 		}
 		card.Children(func() {
-			header := ui.ButtonBase(toggleLabel).FillWidth().Height(30).PadX(8).
-				Hover(ui.Look{}.Background(look.Colors.Hover)).
-				Pressed(ui.Look{}.Background(look.Colors.Active)).
-				Focus(ui.Look{}.Ring(2, look.Colors.Accent)).Tooltip(toggleLabel)
-			header.Children(func() {
-				ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
-					ui.Icon(chevron).Size(14, 14).Color(look.Colors.Subtle)
-					ui.Icon(icons.Tag).Size(13, 13).Color(look.Colors.Subtle)
-					ui.Text(tr(w.lang, "fm.title")).FontSize(12.5).Weight(gfx.WeightMedium).Color(look.Colors.Text)
-					ui.Text(countText).FontSize(12).Color(look.Colors.Subtle)
+			ui.Row().FillWidth().Height(32).PadSides(0, 6, 0, 2).Items(ui.Center).Gap(4).Children(func() {
+				header := ui.ButtonBase(toggleLabel).Grow(1).Shrink(1).Height(28).PadX(8).Radius(6).
+					Hover(ui.Look{}.Background(look.Colors.Hover)).
+					Pressed(ui.Look{}.Background(look.Colors.Active)).
+					Focus(ui.Look{}.Ring(2, look.Colors.Accent)).Tooltip(toggleLabel)
+				header.Children(func() {
+					ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+						ui.Icon(chevron).Size(14, 14).Color(look.Colors.Subtle)
+						ui.Icon(icons.Tag).Size(13, 13).Color(look.Colors.Subtle)
+						ui.Text(tr(w.lang, "fm.title")).FontSize(12.5).Weight(gfx.WeightMedium).Color(look.Colors.Text).Shrink(0)
+						ui.Text(countText).FontSize(11.5).Color(look.Colors.Subtle).Shrink(0)
+						if !expanded && len(fm.Entries) > 0 {
+							chipBg := look.Colors.Editor
+							for i := 0; i < min(len(fm.Entries), 2); i++ {
+								e := fm.Entries[i]
+								if e.Value == "" {
+									continue
+								}
+								ui.Key("fm-chip-" + strconv.Itoa(i))
+								ui.Row().Height(20).PadX(7).Radius(4).Background(chipBg).Border(1, look.Colors.Line).Items(ui.Center).Shrink(1).Children(func() {
+									ui.Text(e.Key + ": " + e.Value).FontSize(11).Color(look.Colors.Subtle).Ellipsis()
+								})
+							}
+						}
+					})
 				})
+				if header.Clicked() {
+					w.fmExpanded = !expanded
+					w.fmUserToggled = true
+					w.wakes.Invalidate()
+				}
+				if !w.readOnly && expanded {
+					editLabel := tr(w.lang, "fm.editSource")
+					ui.Part("fm-edit-source")
+					editBtn := ui.ButtonBase(editLabel).Height(24).PadX(8).Shrink(0).Center().Radius(4).
+						Hover(ui.Look{}.Background(look.Colors.Hover)).
+						Pressed(ui.Look{}.Background(look.Colors.Active)).
+						Focus(ui.Look{}.Ring(2, look.Colors.Accent)).Tooltip(editLabel)
+					editBtn.Children(func() {
+						ui.Row().Items(ui.Center).Gap(4).Children(func() {
+							ui.Icon(icons.FileCode).Size(12, 12).Color(look.Colors.Subtle)
+							ui.Text(editLabel).FontSize(11.5).Color(look.Colors.Subtle)
+						})
+					})
+					if editBtn.Clicked() {
+						v := w.ensureSourceEditor()
+						v.UnfoldAll()
+						v.GoToLine(2)
+						w.focusSource = true
+						w.wakes.Invalidate()
+					}
+				}
 			})
-			if header.Clicked() {
-				w.fmExpanded = !expanded
-				w.fmUserToggled = true
-				w.wakes.Invalidate()
-			}
 			if expanded {
 				ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
-				ui.Column().FillWidth().PadSides(6, 10, 8, 10).Gap(4).Children(func() {
+				ui.Column().FillWidth().Background(look.Colors.Editor).PadSides(8, 12, 10, 12).Gap(6).Children(func() {
 					if len(fm.Entries) == 0 {
 						raw := strings.TrimSpace(fm.Raw)
 						if raw == "" {
@@ -479,15 +515,155 @@ func (w *previewWindow) declareFrontMatterCard(look windowLook, maxWidth float32
 					}
 					for i, entry := range fm.Entries {
 						ui.Key("fm-row-" + strconv.Itoa(i))
-						ui.Row().FillWidth().Gap(8).Items(ui.Start).Children(func() {
-							ui.Text(entry.Key).FontSize(12).Weight(gfx.WeightMedium).Color(look.Colors.Subtle).Width(132).Shrink(0).Ellipsis()
-							ui.Text(entry.Value).FontSize(12).Color(look.Colors.Text).Grow(1).Shrink(1)
+						ui.Row().FillWidth().Gap(10).Items(ui.Center).Children(func() {
+							ui.Text(entry.Key).FontSize(12).Weight(gfx.WeightMedium).Color(look.Colors.Subtle).Width(124).Shrink(0).Ellipsis()
+							if !w.readOnly && w.fmEditKey == entry.Key {
+								ui.Part("fm-val-input")
+								field := ui.TextField(&w.fmEditVal, entry.Key, tr(w.lang, "fm.valuePlaceholder")).Grow(1).Height(24).AutoFocus()
+								apply := field.Submitted()
+								saveLabel := tr(w.lang, "fm.apply")
+								ui.Part("fm-val-save")
+								saveBtn := ui.ButtonBase(saveLabel).Height(24).PadX(8).Shrink(0).Center().Radius(4).
+									Background(look.Colors.Selection).
+									Hover(ui.Look{}.Background(look.Colors.Hover))
+								saveBtn.Children(func() { ui.Text(saveLabel).FontSize(11.5).Weight(gfx.WeightMedium).Color(look.Colors.Text) })
+								if saveBtn.Clicked() {
+									apply = true
+								}
+								if apply {
+									val := strings.TrimSpace(w.fmEditVal.Text())
+									w.fmEditKey = ""
+									w.updateFrontMatterProperty(entry.Key, val)
+								}
+								return
+							}
+							if w.readOnly {
+								ui.Text(entry.Value).FontSize(12).Color(look.Colors.Text).Grow(1).Shrink(1)
+								return
+							}
+							ui.Part("fm-val-" + strconv.Itoa(i))
+							valBtn := ui.ButtonBase(entry.Key + ": " + entry.Value).Grow(1).Shrink(1).Height(24).PadX(6).Radius(4).
+								Hover(ui.Look{}.Background(look.Colors.Hover)).
+								Focus(ui.Look{}.Ring(2, look.Colors.Accent))
+							valBtn.Children(func() {
+								ui.Row().FillWidth().Items(ui.Center).Children(func() {
+									ui.Text(entry.Value).FontSize(12).Color(look.Colors.Text).Ellipsis().Grow(1).Shrink(1)
+								})
+							})
+							if valBtn.Clicked() {
+								w.fmAdding = false
+								w.fmEditKey = entry.Key
+								w.fmEditVal.SetText(entry.Value)
+								w.wakes.Invalidate()
+							}
 						})
+					}
+					if !w.readOnly {
+						if w.fmAdding {
+							ui.Row().FillWidth().Gap(6).Items(ui.Center).PadSides(4, 0, 0, 0).Children(func() {
+								ui.Part("fm-new-key")
+								kField := ui.TextField(&w.fmNewKey, tr(w.lang, "fm.keyPlaceholder"), tr(w.lang, "fm.keyPlaceholder")).Width(124).Height(24).AutoFocus()
+								ui.Part("fm-new-val")
+								vField := ui.TextField(&w.fmNewVal, tr(w.lang, "fm.valuePlaceholder"), tr(w.lang, "fm.valuePlaceholder")).Grow(1).Height(24)
+								apply := kField.Submitted() || vField.Submitted()
+								saveLabel := tr(w.lang, "fm.apply")
+								ui.Part("fm-new-save")
+								saveBtn := ui.ButtonBase(saveLabel).Height(24).PadX(8).Shrink(0).Center().Radius(4).
+									Background(look.Colors.Selection).
+									Hover(ui.Look{}.Background(look.Colors.Hover))
+								saveBtn.Children(func() { ui.Text(saveLabel).FontSize(11.5).Weight(gfx.WeightMedium).Color(look.Colors.Text) })
+								if saveBtn.Clicked() {
+									apply = true
+								}
+								if apply {
+									k := strings.TrimSpace(w.fmNewKey.Text())
+									v := strings.TrimSpace(w.fmNewVal.Text())
+									w.fmAdding = false
+									if k != "" {
+										w.updateFrontMatterProperty(k, v)
+									}
+									w.wakes.Invalidate()
+								}
+							})
+						} else {
+							addLabel := tr(w.lang, "fm.addProperty")
+							ui.Row().FillWidth().Items(ui.Start).PadSides(2, 0, 0, 0).Children(func() {
+								ui.Part("fm-add-prop")
+								addBtn := ui.ButtonBase(addLabel).Height(24).PadX(6).Shrink(0).Radius(4).
+									Hover(ui.Look{}.Background(look.Colors.Hover)).
+									Focus(ui.Look{}.Ring(2, look.Colors.Accent))
+								addBtn.Children(func() {
+									ui.Row().Items(ui.Center).Gap(5).Children(func() {
+										ui.Icon(icons.Plus).Size(12, 12).Color(look.Colors.Subtle)
+										ui.Text(addLabel).FontSize(11.5).Color(look.Colors.Subtle)
+									})
+								})
+								if addBtn.Clicked() {
+									w.fmEditKey = ""
+									w.fmAdding = true
+									w.fmNewKey.SetText("")
+									w.fmNewVal.SetText("")
+									w.wakes.Invalidate()
+								}
+							})
+						}
 					}
 				})
 			}
 		})
 	})
+}
+
+func (w *previewWindow) updateFrontMatterProperty(key, value string) bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || w.frontMatter == nil || w.fmLines < 2 {
+		return false
+	}
+	key = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(key, "\r", ""), "\n", ""))
+	if key == "" || strings.ContainsRune(key, ':') {
+		return false
+	}
+	value = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(value, "\r", ""), "\n", ""))
+	src := v.TextSnapshot()
+	closingLine := -1
+	for ln := 1; ln < min(w.fmLines, src.LineCount()); ln++ {
+		raw := strings.TrimSuffix(src.Line(ln), "\r")
+		if isYAMLClose(raw) {
+			closingLine = ln
+			break
+		}
+		colon := strings.IndexByte(raw, ':')
+		if colon <= 0 {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(raw[:colon]), key) {
+			from := src.LineStart(ln)
+			to := trimCR(src, src.LineEnd(ln))
+			nextLine := key + ": " + value
+			if value == "" {
+				nextLine = key + ":"
+			}
+			ok := w.replaceSource(from, to, nextLine, from+len(nextLine), from+len(nextLine))
+			if ok {
+				w.syncPreview()
+			}
+			return ok
+		}
+	}
+	if closingLine <= 0 {
+		return false
+	}
+	insertAt := src.LineStart(closingLine)
+	nl := w.newline()
+	nextLine := key + ": " + value + nl
+	if value == "" {
+		nextLine = key + ":" + nl
+	}
+	ok := w.replaceSource(insertAt, insertAt, nextLine, insertAt+len(nextLine), insertAt+len(nextLine))
+	if ok {
+		w.syncPreview()
+	}
+	return ok
 }
 
 func (w *previewWindow) paintAlertFrames(dc *ui.DrawContext, look windowLook, contentX, contentWidth, originY float32) {
@@ -500,20 +676,25 @@ func (w *previewWindow) paintAlertFrames(dc *ui.DrawContext, look windowLook, co
 	}
 	dc.Canvas.Clip(dc.Rect)
 	defer dc.Canvas.Unclip()
+	borderMix := float32(0.22)
+	if look.Colors.Dark {
+		borderMix = 0.28
+	}
 	for _, g := range w.alertGroups {
 		if g.firstBlock >= len(anchors) {
 			continue
 		}
 		last := min(g.lastBlock, len(anchors)-1)
-		top := originY + anchors[g.firstBlock].Top - 4
-		bottom := originY + anchors[last].Bottom + 4
+		top := originY + anchors[g.firstBlock].Top - 6
+		bottom := originY + anchors[last].Bottom + 6
 		if bottom <= dc.Rect.Y || top >= dc.Rect.Y+dc.Rect.Height {
 			continue
 		}
 		accent, fill := alertPalette(g.kind, look.Colors.Dark)
-		box := gfx.Rect{X: contentX, Y: top, Width: contentWidth, Height: max(bottom-top, 20)}
-		dc.Canvas.Rounded(box, 6, fill)
-		dc.Canvas.Rounded(gfx.Rect{X: contentX, Y: top, Width: 3.5, Height: box.Height}, 1.75, accent)
+		border := look.Colors.Editor.Mix(accent, borderMix)
+		box := gfx.Rect{X: contentX, Y: top, Width: contentWidth, Height: max(bottom-top, 24)}
+		// Rounded soft-bordered card (adapted from MarkStack callout.go; avoids colored left stripe).
+		dc.Canvas.RoundedBorder(box, 8, 1, border, fill)
 	}
 }
 

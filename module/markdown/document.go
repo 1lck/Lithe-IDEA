@@ -20,6 +20,7 @@ func (w *previewWindow) close() {
 	w.closed = true
 	w.refreshPending = false
 	w.closeSource()
+	w.closeVideoPlayers()
 	w.code.closeFullscreen()
 	if w.watch != nil {
 		go w.watch.Dispose()
@@ -35,7 +36,7 @@ func (w *previewWindow) watchDocument() {
 	w.watching = true
 	ref, id := w.ref, w.docID
 	go func() {
-		root := w.m.workspaceRoot(ref)
+		rootID, rootPath := w.m.workspaceRoot(ref)
 		sub, err := w.m.host().Documents().Watch(ref, map[string]any{"documentID": id})
 		w.post(func() {
 			w.watching = false
@@ -45,7 +46,8 @@ func (w *previewWindow) watchDocument() {
 				}
 				return
 			}
-			w.rootID = root
+			w.rootID = rootID
+			w.rootPath = rootPath
 			w.watchFailed = err != nil
 			if err == nil {
 				w.watch = sub
