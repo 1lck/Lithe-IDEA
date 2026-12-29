@@ -118,7 +118,7 @@ Starting from `0.8.1`, releases ship the unified Viva + Rust Core client as `Lit
   </details>
 
 - **macOS manual download:** Grab the `.dmg` from [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest) (`arm64` for Apple Silicon, `amd64` for Intel).
-- **Windows x64:** Download the Windows `.exe` installer from [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest).
+- **Windows x64** users can download the installer ending in `-windows-amd64-setup.exe` from [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest). To run Lithe without installing it, download the file ending in `-windows-amd64.zip`, extract the entire archive, and run `lithe.exe`.
 - **Linux x64 / arm64:** Install for your user with one command (no `sudo`). It downloads the release from the update feed, checks its SHA-256, puts `lithe` in `~/.local/bin` and adds Lithe to the application menu; Lithe then updates itself with incremental patches:
 
   ```bash
