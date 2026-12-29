@@ -1,0 +1,30 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/module/markdown
+cpu: Apple M4
+BenchmarkMarkdownSplitTyping-10    	      40	    791870 ns/op	  262727 B/op	    1355 allocs/op
+BenchmarkMarkdownSplitTyping-10    	      40	    535236 ns/op	  261534 B/op	    1348 allocs/op
+BenchmarkMarkdownSplitTyping-10    	      40	    528578 ns/op	  262102 B/op	    1352 allocs/op
+BenchmarkMarkdownSplitTyping-10    	      40	    525957 ns/op	  262687 B/op	    1355 allocs/op
+BenchmarkMarkdownSplitTyping-10    	      40	    527341 ns/op	  262017 B/op	    1351 allocs/op
+BenchmarkMarkdownSplitTyping-10    	      40	    534584 ns/op	  262251 B/op	    1352 allocs/op
+BenchmarkMarkdownLiveTyping-10     	      40	    185897 ns/op	   23375 B/op	     320 allocs/op
+BenchmarkMarkdownLiveTyping-10     	      40	    182105 ns/op	   22614 B/op	     315 allocs/op
+BenchmarkMarkdownLiveTyping-10     	      40	    177222 ns/op	   22650 B/op	     315 allocs/op
+BenchmarkMarkdownLiveTyping-10     	      40	    175175 ns/op	   22907 B/op	     317 allocs/op
+BenchmarkMarkdownLiveTyping-10     	      40	    179914 ns/op	   22695 B/op	     315 allocs/op
+BenchmarkMarkdownLiveTyping-10     	      40	    176534 ns/op	   22655 B/op	     315 allocs/op
+BenchmarkMarkdownLiveScroll-10     	      40	     81621 ns/op	   11056 B/op	      38 allocs/op
+BenchmarkMarkdownLiveScroll-10     	      40	     81005 ns/op	   11056 B/op	      38 allocs/op
+BenchmarkMarkdownLiveScroll-10     	      40	     80979 ns/op	   11056 B/op	      38 allocs/op
+BenchmarkMarkdownLiveScroll-10     	      40	     80678 ns/op	   11056 B/op	      38 allocs/op
+BenchmarkMarkdownLiveScroll-10     	      40	     81393 ns/op	   11056 B/op	      38 allocs/op
+BenchmarkMarkdownLiveScroll-10     	      40	     80653 ns/op	   11056 B/op	      38 allocs/op
+BenchmarkMarkdownSlashFilter-10    	      40	    321164 ns/op	   43391 B/op	     441 allocs/op
+BenchmarkMarkdownSlashFilter-10    	      40	    305206 ns/op	   43342 B/op	     441 allocs/op
+BenchmarkMarkdownSlashFilter-10    	      40	    304918 ns/op	   43054 B/op	     439 allocs/op
+BenchmarkMarkdownSlashFilter-10    	      40	    303128 ns/op	   42941 B/op	     438 allocs/op
+BenchmarkMarkdownSlashFilter-10    	      40	    302406 ns/op	   42998 B/op	     439 allocs/op
+BenchmarkMarkdownSlashFilter-10    	      40	    306010 ns/op	   43160 B/op	     440 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/module/markdown	0.710s
