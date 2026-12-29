@@ -55,10 +55,10 @@ node .agents/skills/lithe-code-review/scripts/check-merge.mjs <编号> <已审�
 
 | [Desktop CI](.github/workflows/desktop-ci.yml) 场景 | 所需证据 |
 | --- | --- |
-| 普通 Draft | 范围分类、版本固定、格式与脚本、Linux、远端服务、依赖性能对比。macOS 和 Windows 可以跳过。汇总名为 `Desktop CI draft`，**不能合入** |
+| 普通 Draft | 范围分类、版本固定、格式与脚本、Linux 测试、Linux 视觉检查、远端服务、依赖性能对比。macOS 和 Windows 可以跳过。汇总名为 `Desktop CI draft`，**不能合入** |
 | 普通 Ready，包括桌面代码、测试和工作流变更 | 上述检查及 macOS、Windows 均成功，`Desktop CI gate` 成功 |
-| 纯文档或单个独立模块 | [分类器](scripts/ci/desktop-ci/detect-release-only.mjs) 必须确认[改动范围](docs/ci-builds.md#desktop-ci-如何判定)。范围分类、版本固定、格式与脚本、Ready 的 `Desktop CI gate` 均须成功。可跳过 Linux 测试、远端服务、依赖性能对比、macOS 和 Windows。模块改动另核对 [Native module packages](.github/workflows/native-modules.yml) 的测试和打包结果 |
-| 纯发版或单份说明修订 | [分类器](scripts/ci/desktop-ci/detect-release-only.mjs) 确认范围。只改一份版本说明，可同时对 `desktop/viva.toml` 只改一行匹配的应用版本。新增说明必须匹配目标清单并通过格式检查。范围分类、版本固定、格式与脚本、Ready 的 `Desktop CI gate` 均须成功。Linux 测试、远端服务、依赖性能对比、macOS 和 Windows 可跳过。仍须 Ready 和独立评审 |
+| 纯文档或单个独立模块 | [分类器](scripts/ci/desktop-ci/detect-release-only.mjs) 必须确认[改动范围](docs/ci-builds.md#desktop-ci-如何判定)。范围分类、版本固定、格式与脚本、Ready 的 `Desktop CI gate` 均须成功。可跳过 Linux 测试、Linux 视觉检查、远端服务、依赖性能对比、macOS 和 Windows。模块改动另核对 [Native module packages](.github/workflows/native-modules.yml) 的测试和打包结果 |
+| 纯发版或单份说明修订 | [分类器](scripts/ci/desktop-ci/detect-release-only.mjs) 确认范围。只改一份版本说明，可同时对 `desktop/viva.toml` 只改一行匹配的应用版本。新增说明必须匹配目标清单并通过格式检查。范围分类、版本固定、格式与脚本、Ready 的 `Desktop CI gate` 均须成功。Linux 测试、Linux 视觉检查、远端服务、依赖性能对比、macOS 和 Windows 可跳过。仍须 Ready 和独立评审 |
 
 对发版 PR，核对目标版本、清单、说明、下载地址与实际打包脚本。单独修改应用版本、删除说明、同改其他代码均不能使用纯发版例外。修正以前的说明无需把当前版本改回旧版本。
 

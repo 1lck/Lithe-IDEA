@@ -12,7 +12,7 @@ const page = (...nodes) => ({ pageInfo: { hasNextPage: false }, nodes });
 const success = [
   "Classify change scope", "Verify pins", "Format and script tests", "Vet and test on Linux",
   "Remote server / Build for linux amd64 and arm64", "Remote server / Test on linux amd64",
-  "Remote server / Test on linux arm64", "Compare dependency performance", "Vet and test on macOS", "Vet and test on Windows", "Desktop CI gate",
+  "Remote server / Test on linux arm64", "Compare dependency performance", "Vet and test on macOS", "Vet and test on Windows", "Visual checks on Linux", "Desktop CI gate",
 ];
 
 function run(number, names = success) {
@@ -128,9 +128,9 @@ test("even for release-only changes, a Draft summary cannot replace the Ready ga
   assert.match(f.check(["docs/releases/v0.8.33.md"]).gaps.join(), /Desktop CI/);
 });
 
-test("only a verified lightweight diff admits the five skipped lanes", () => {
+test("only a verified lightweight diff admits the six skipped lanes", () => {
   const f = fixture();
-  f.checks.splice(3, 7, ...run(2, ["Vet and test on Linux", "Remote server", "Compare dependency performance", "Vet and test on macOS", "Vet and test on Windows"])
+  f.checks.splice(3, 8, ...run(2, ["Vet and test on Linux", "Visual checks on Linux", "Remote server", "Compare dependency performance", "Vet and test on macOS", "Vet and test on Windows"])
     .map((job) => ({ ...job, conclusion: "SKIPPED" })));
   const note = "docs/releases/v0.8.33.md";
   const versionDiff = '@@ -12 +12 @@\n-version = "0.8.32"\n+version = "0.8.33"\n';
@@ -169,6 +169,7 @@ for (const [name, change] of Object.entries({
   "truncated checks": (f) => { f.rollup.contexts.pageInfo.hasNextPage = true; },
   "a red independent check": (f) => { f.rollup.state = "FAILURE"; },
   "a red Linux lane (#3019)": (f) => { f.checks[3].conclusion = "FAILURE"; },
+  "a missing visual check": (f) => { f.checks.splice(-2, 1); },
   "a missing remote test": (f) => { f.checks.splice(5, 1); },
   "a successful label without remote builds and tests": (f) => {
     f.checks.splice(4, 3, ...run(2, ["Remote server"]));

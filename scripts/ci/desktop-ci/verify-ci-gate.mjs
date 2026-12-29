@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "dependency-perf", "macos", "windows"];
+const lanes = ["prepare", "pins", "linux", "linux-test", "linux-visual", "remote-server", "dependency-perf", "macos", "windows"];
 const scopes = new Map([
   ["full", "Full"],
   ["release_only", "Release only"],
@@ -12,7 +12,7 @@ const scopes = new Map([
 // Keep the required lanes explicit: an omitted dependency must never pass the gate.
 export function verifyCIGate(needs, draft, scope) {
   if (!scopes.has(scope)) throw new Error("Invalid desktop CI scope");
-  const desktopLanes = ["linux-test", "remote-server", "dependency-perf", "macos", "windows"];
+  const desktopLanes = ["linux-test", "linux-visual", "remote-server", "dependency-perf", "macos", "windows"];
   const skippedForDraft = ["macos", "windows"];
   const failures = lanes.filter((lane) => {
     const result = needs?.[lane]?.result;

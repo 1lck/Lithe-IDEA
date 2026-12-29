@@ -78,17 +78,58 @@ if command -v cygpath >/dev/null 2>&1; then
     workbench_bin_go="$(cygpath -m "$workbench_bin")"
 fi
 
+started=$SECONDS
 "$GO" test -c -tags dev -o "$workbench_bin_go" ./internal/workbench
+echo "workbench: built in $((SECONDS - started))s ($(wc -c < "$workbench_bin") bytes)"
 "$GO" --exec "${BASH:-bash}" -euo pipefail -c '
     cd "$1"
     bin="$2"
     covered=""
-    for group in A-C D-G H-N O-Q R-S T-U V; do
+    first_failure=0
+    insufficient_time=0
+    deadline="${LITHE_WORKBENCH_DEADLINE:-0}"
+    if [[ ! "$deadline" =~ ^[0-9]+$ ]]; then
+        echo "workbench: invalid LITHE_WORKBENCH_DEADLINE: $deadline (expected non-negative integer epoch seconds)" >&2
+        exit 2
+    fi
+    report() {
+        echo "workbench: $1"
+        if [[ "$deadline" != 0 && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            echo "- workbench $1" >> "$GITHUB_STEP_SUMMARY"
+        fi
+    }
+    for group in A-C D-G H-N O-Q R-S T-U V remaining; do
+        # After failure, only start another group if its full timeout still fits.
+        # Latch once triggered so a backward clock step cannot run a later group.
+        if (( first_failure != 0 )); then
+            if (( insufficient_time == 0 )) && (( $(date +%s) + 600 > deadline )); then
+                insufficient_time=1
+            fi
+            if (( insufficient_time != 0 )); then
+                report "$group: not run (insufficient time)"
+                continue
+            fi
+        fi
+        if [[ "$group" == remaining ]]; then
+            filter=(-test.skip "^Test[$covered]")
+        else
+            filter=(-test.run "^Test[$group]")
+            # Count attempted ranges even on failure so the complement never retries them.
+            covered+="$group"
+        fi
         echo "workbench: $group"
-        "$bin" -test.paniconexit0 -test.timeout=10m -test.run "^Test[$group]"
-        covered+="$group"
+        started=$SECONDS
+        if "$bin" -test.paniconexit0 -test.timeout=10m "${filter[@]}"; then
+            status=0
+        else
+            status=$?
+        fi
+        report "$group: exit $status in $((SECONDS - started))s"
+        if (( status != 0 )); then
+            # Local checks, launch errors and signals always stop immediately.
+            if (( deadline == 0 || status >= 126 )); then exit "$status"; fi
+            if (( first_failure == 0 )); then first_failure=$status; fi
+        fi
     done
-    # Derive the complement from the same ranges so new names cannot fall through.
-    echo "workbench: remaining tests"
-    "$bin" -test.paniconexit0 -test.timeout=10m -test.skip "^Test[$covered]"
+    exit "$first_failure"
 ' _ "$DESKTOP/internal/workbench" "$workbench_bin"
