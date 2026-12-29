@@ -26,12 +26,12 @@
   ],
   "settingRegions": [{
     "id": "general",
-    "keywords": ["markdown", "split", "preview", "code block", "folding"],
+    "keywords": ["markdown", "live editing", "slash menu", "formatting toolbar", "split", "preview", "code block", "folding"],
     "view": { "function": "settings.view" }
   }, {
     "id": "markdown",
     "page": { "languageID": "markdown" },
-    "keywords": ["Markdown Studio", "source", "preview", "split", "scroll", "code block", "folding"],
+    "keywords": ["Markdown Studio", "source", "live editing", "slash menu", "formatting toolbar", "preview", "split", "scroll", "code block", "folding"],
     "view": { "function": "settings.view" }
   }],
   "ui": {

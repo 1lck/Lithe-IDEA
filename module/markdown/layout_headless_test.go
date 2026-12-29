@@ -24,6 +24,7 @@ func TestMarkdownEditorInANarrowGroup(t *testing.T) {
 	w := &previewWindow{m: &module{settings: store}, wakes: new(app.Invalidator), lang: i18n.Chinese}
 	w.initHandlers()
 	w.region = func() gfx.Rect { return gfx.Rect{X: 340, Y: 90, Width: 240, Height: 520} }
+	store.data.DefaultViewMode = string(modeSplit)
 	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "笔记/我的 记录.md", Version: 1, Text: "# Markdown"})
 	cfg := w.config()
 	cfg.Width, cfg.Height = 1200, 800
@@ -42,7 +43,7 @@ func TestMarkdownEditorInANarrowGroup(t *testing.T) {
 	if w.area.X < region.X || w.area.Right() > region.Right() || w.area.Width < 180 || w.area.Bottom() > region.Bottom() {
 		t.Errorf("preview clipped in narrow group: %+v", w.area)
 	}
-	for _, label := range []string{"mode.source", "mode.split", "mode.preview", "settings.open"} {
+	for _, label := range []string{"mode.source", "mode.preview", "mode.split", "settings.open"} {
 		control, err := session.Locate(tr(w.lang, label))
 		if err != nil || control.Bounds.X < region.X || control.Bounds.Right() > region.Right() || control.Bounds.Y < region.Y {
 			t.Errorf("%s outside toolbar: %v", label, err)
@@ -53,6 +54,7 @@ func TestMarkdownEditorInANarrowGroup(t *testing.T) {
 func TestTypingInTheFileTabUpdatesTheHostAndPreview(t *testing.T) {
 	h := newTestHost(t)
 	w := h.w
+	w.m.settings.data.DefaultViewMode = string(modeSplit)
 	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "docs/笔记 1.md", Version: 7, Text: "# 🙂"})
 	cfg := w.config()
 	cfg.Width, cfg.Height = 900, 500
@@ -102,6 +104,7 @@ func TestTypingInTheFileTabUpdatesTheHostAndPreview(t *testing.T) {
 func TestAMissedVersionPreservesTheLocalDraft(t *testing.T) {
 	h := newTestHost(t)
 	w := h.w
+	w.m.settings.data.DefaultViewMode = string(modeSplit)
 	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "notes.md", Version: 8, Text: ""})
 	cfg := w.config()
 	cfg.Width, cfg.Height = 900, 500
@@ -134,6 +137,7 @@ func TestAMissedVersionPreservesTheLocalDraft(t *testing.T) {
 func BenchmarkMarkdownSplitTyping(b *testing.B) {
 	h := newTestHost(b)
 	w := h.w
+	w.m.settings.data.DefaultViewMode = string(modeSplit)
 	body := "# Guide\n\n" + strings.Repeat("## Heading\n\nSome **text** and a link [here](guide.md).\n\n", 250)
 	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "guide.md", Version: 1, Text: body})
 	cfg := w.config()
@@ -290,6 +294,7 @@ func TestReopenSamePathAndVersionUpdatesBothSourceAndPreview(t *testing.T) {
 	w := &previewWindow{m: &module{settings: store}, wakes: new(app.Invalidator), lang: i18n.English}
 	w.initHandlers()
 
+	store.data.DefaultViewMode = string(modeSplit)
 	firstText := "# First Heading\n\nAlpha body\n"
 	w.applySnapshot(&documentSnapshot{
 		DocumentID: "doc-1",

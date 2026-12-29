@@ -102,8 +102,11 @@ func TestSettingsViewSurfacesSaveFailureAndRevertsNodeID(t *testing.T) {
 		{settingContentWidth, "wide", "narrow", func(s moduleSettings) bool { return s.ContentWidthPreset == "narrow" }},
 		{settingCustomWidth, "760", "932", func(s moduleSettings) bool { return s.CustomContentWidth == 932 }},
 		{settingSplitPlacement, "right", "top", func(s moduleSettings) bool { return s.SplitPlacement == "top" }},
-		{settingDefaultMode, "split", "source", func(s moduleSettings) bool { return s.DefaultViewMode == "source" }},
+		{settingDefaultMode, "preview", "source", func(s moduleSettings) bool { return s.DefaultViewMode == "source" }},
 		{settingRememberMode, false, true, func(s moduleSettings) bool { return s.RememberFileMode }},
+		{settingSlashMenu, true, false, func(s moduleSettings) bool { return s.DisableSlashMenu }},
+		{settingToolbar, false, true, func(s moduleSettings) bool { return s.ShowFormattingToolbar }},
+		{settingFloatingBar, true, false, func(s moduleSettings) bool { return s.HideFloatingBar }},
 		{settingSyncScroll, true, false, func(s moduleSettings) bool { return s.DisableSyncScroll }},
 		{settingSourceLineNums, false, true, func(s moduleSettings) bool { return s.ShowSourceLineNumbers }},
 	} {

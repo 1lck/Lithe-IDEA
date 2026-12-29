@@ -77,6 +77,65 @@ func setupSimpleDocView(t *testing.T, text string, candidates []DocBlockCandidat
 	return v, canvas
 }
 
+func TestDocBlockEditablePositionAndSelection(t *testing.T) {
+	const source = "start\n# Value\n**first**\nsecond\nend"
+	v, canvas := setupSimpleDocView(t, source, []DocBlockCandidate{
+		{StartLine: 1, EndLine: 1, ContentHash: 1},
+		{StartLine: 2, EndLine: 3, ContentHash: 2},
+	}, map[uint64]markdown.Document{
+		1: makeTestMarkdownDoc("# Value"),
+		2: makeTestMarkdownDoc("**first**\nsecond"),
+	}, nil)
+	var upstream bool
+	v.docs.cb.SourceOffset = func(doc *markdown.Document, visible int, end bool) int {
+		upstream = end
+		return visible + 2
+	}
+	paint := func() { v.Paint(canvas, v.area, Look{}) }
+	paint()
+	point := func(index, visible int) gfx.Point {
+		t.Helper()
+		view := v.docs.blocks[index].view
+		if view == nil {
+			t.Fatal("missing projected view")
+		}
+		r, ok := view.CaretAt(visible)
+		if !ok {
+			t.Fatalf("no bounds for offset %d", visible)
+		}
+		return gfx.Point{X: r.X, Y: r.Y + r.Height/2}
+	}
+	a := point(0, 2)
+	v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: a.X, Y: a.Y})
+	paint()
+	if v.caret != strings.Index(source, "lue") || v.DocBlockRendered(1) || !v.DocBlockRendered(2) {
+		t.Fatalf("press moved to %d, rendered %v/%v", v.caret, v.DocBlockRendered(1), v.DocBlockRendered(2))
+	}
+	b := point(1, 3)
+	v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerMove, X: b.X, Y: b.Y})
+	v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerUp, X: b.X, Y: b.Y})
+	paint()
+	if start, end := v.Selection(); !upstream || source[start:end] != "lue\n**fir" || v.ActiveDocBlockCount() != 0 {
+		t.Fatalf("drag selected %q with %d blocks active", source[start:end], v.ActiveDocBlockCount())
+	}
+	v.SetSelection(0, 0)
+	paint()
+	if v.ActiveDocBlockCount() != 2 {
+		t.Fatal("leaving the selection did not restore projections")
+	}
+	for _, line := range []int{1, 2, 3, 4, 3, 2, 1, 0} {
+		if line > v.text.LineOf(v.caret) {
+			v.press(gfx.KeyDown, 0)
+		} else {
+			v.press(gfx.KeyUp, 0)
+		}
+		paint()
+		if got := v.text.LineOf(v.caret); got != line {
+			t.Fatalf("arrow landed on line %d, want %d", got, line)
+		}
+	}
+}
+
 func TestDocBlockDisplayRowMappingNoWrapNoEnsureRows(t *testing.T) {
 	text := strings.Join([]string{
 		"package demo",
@@ -1341,6 +1400,37 @@ func BenchmarkDocBlockPaint(b *testing.B) {
 	v := benchDocBlockView(b, canvas)
 	for b.Loop() {
 		frame(v, canvas)
+	}
+}
+
+func BenchmarkDocBlockNavigate20(b *testing.B) {
+	canvas := new(gfx.Canvas)
+	v := benchDocBlockView(b, canvas)
+	v.docs.cb.SourceOffset = func(_ *markdown.Document, pos int, _ bool) int { return pos }
+	// Alternate between the last line of the sixth block and the following
+	// line, measuring both reveal and restoration of a cached layout.
+	at := v.text.LineStart(32)
+	v.SetSelection(at, at)
+	frame(v, canvas)
+	move := func(key gfx.Key) {
+		v.press(key, 0)
+		frame(v, canvas)
+	}
+	move(gfx.KeyUp)
+	if v.text.LineOf(v.caret) != 31 || v.DocBlockRendered(30) {
+		b.Fatal("navigation did not reveal the block")
+	}
+	move(gfx.KeyDown)
+	if v.text.LineOf(v.caret) != 32 || !v.DocBlockRendered(30) {
+		b.Fatal("navigation did not restore the rendered block")
+	}
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		if i%2 == 0 {
+			move(gfx.KeyUp)
+		} else {
+			move(gfx.KeyDown)
+		}
 	}
 }
 

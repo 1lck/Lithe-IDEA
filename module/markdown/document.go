@@ -100,7 +100,12 @@ func (w *previewWindow) sourceEdited(edit editorview.Edit) {
 	if len(w.edits) == 1 {
 		w.sendEdit()
 	}
-	w.setSource(w.sourceView.TextSnapshot().String())
+	if w.mode == modePreview {
+		w.previewDirty = true
+		w.liveEdited(edit)
+	} else {
+		w.setSource(w.sourceView.TextSnapshot().String())
+	}
 	w.wakes.Invalidate()
 }
 
@@ -142,7 +147,7 @@ func (w *previewWindow) sendEdit() {
 // A refused or timed-out write may have raced a different host edit. Preserve
 // the entire draft before reloading, never replay the old range on new text.
 func (w *previewWindow) recoverDraft() {
-	if err := app.SetClipboardText(w.rawSource); err != nil {
+	if err := app.SetClipboardText(w.draftText()); err != nil {
 		w.m.notifyError(w.ref, tr(w.lang, "edit.copyFailed"))
 		return
 	}

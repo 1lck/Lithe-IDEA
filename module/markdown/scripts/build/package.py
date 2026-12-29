@@ -13,6 +13,7 @@ def translations(root):
 
 
 def render(root, backend):
+    shutil.copyfile(MODULE / 'LICENSE.markstack', root / 'LICENSE.markstack')
     (root / 'plugin.json').write_bytes(
         (MODULE / 'plugin.json.in').read_bytes().replace(b'@BACKEND@', backend.encode()))
     (root / 'l10n').mkdir()
@@ -21,7 +22,7 @@ def render(root, backend):
 
 
 def assemble(root, backend, archive):
-    files = ['plugin.json', *(f'l10n/{name}' for name in translations(root)), backend]
+    files = ['plugin.json', 'LICENSE.markstack', *(f'l10n/{name}' for name in translations(root)), backend]
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
         for name in files:
             info = zipfile.ZipInfo(name)

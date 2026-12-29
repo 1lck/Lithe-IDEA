@@ -21,6 +21,9 @@ const (
 	settingRememberMode    = "rememberFileMode"
 	settingSyncScroll      = "syncScroll"
 	settingSourceLineNums  = "sourceLineNumbers"
+	settingToolbar         = "formattingToolbar"
+	settingFloatingBar     = "floatingBar"
+	settingSlashMenu       = "slashMenu"
 )
 
 func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.ViewResult, error) {
@@ -57,6 +60,12 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableSyncScroll = !on })
 		case settingSourceLineNums:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.ShowSourceLineNumbers = on })
+		case settingToolbar:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.ShowFormattingToolbar = on })
+		case settingFloatingBar:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.HideFloatingBar = !on })
+		case settingSlashMenu:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableSlashMenu = !on })
 		default:
 			return lithe.Unchanged(), nil
 		}
@@ -91,7 +100,12 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	if customWidth <= 0 {
 		customWidth = widthStandardPx
 	}
-	nodes := make([]any, 0, 15)
+	nodes := make([]any, 0, 20)
+	modes := make([]map[string]any, 0, len(editorModes))
+	for _, entry := range editorModes {
+		value := string(entry.mode)
+		modes = append(modes, map[string]any{"value": value, "label": tr(lang, "mode."+value)})
+	}
 	if saveErr != nil {
 		nodes = append(nodes, map[string]any{
 			"type": "banner",
@@ -111,15 +125,11 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 			"text":  tr(lang, "settings.note"),
 		},
 		map[string]any{
-			"type":  "segmented",
-			"id":    m.settingID(settingDefaultMode),
-			"label": tr(lang, "settings.defaultMode"),
-			"value": string(normalizeViewMode(cur.DefaultViewMode)),
-			"options": []map[string]any{
-				{"value": "source", "label": tr(lang, "mode.source")},
-				{"value": "split", "label": tr(lang, "mode.split")},
-				{"value": "preview", "label": tr(lang, "mode.preview")},
-			},
+			"type":    "segmented",
+			"id":      m.settingID(settingDefaultMode),
+			"label":   tr(lang, "settings.defaultMode"),
+			"value":   string(normalizeViewMode(cur.DefaultViewMode)),
+			"options": modes,
 		},
 		map[string]any{
 			"type":  "toggle",
@@ -144,6 +154,25 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 			"id":    m.settingID(settingSyncScroll),
 			"label": tr(lang, "settings.syncScroll"),
 			"value": !cur.DisableSyncScroll,
+		},
+		map[string]any{"type": "label", "style": "strong", "text": tr(lang, "settings.writing")},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingSlashMenu),
+			"label": tr(lang, "settings.slashMenu"),
+			"value": !cur.DisableSlashMenu,
+		},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingToolbar),
+			"label": tr(lang, "settings.toolbar"),
+			"value": cur.ShowFormattingToolbar,
+		},
+		map[string]any{
+			"type":  "toggle",
+			"id":    m.settingID(settingFloatingBar),
+			"label": tr(lang, "settings.floatingBar"),
+			"value": !cur.HideFloatingBar,
 		},
 		map[string]any{"type": "label", "style": "strong", "text": tr(lang, "settings.preview")},
 		map[string]any{

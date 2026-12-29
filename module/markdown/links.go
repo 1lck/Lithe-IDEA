@@ -79,7 +79,15 @@ var nextImageID atomic.Uint64
 func (w *previewWindow) resetImages() {
 	w.images = nil
 	w.imageBytes = 0
+	w.invalidateImageLayouts()
+}
+
+func (w *previewWindow) invalidateImageLayouts() {
 	w.laidWidth = -1
+	if w.live != nil {
+		w.sourceView.ClearDocBlocks()
+		w.live.installed = false
+	}
 }
 
 func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
@@ -115,7 +123,7 @@ func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
 				*slot = bitmap
 				w.imageBytes += len(bitmap.Pix)
 			}
-			w.laidWidth = -1
+			w.invalidateImageLayouts()
 			w.wakes.Invalidate()
 		})
 	}()

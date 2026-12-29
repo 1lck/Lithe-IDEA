@@ -1,0 +1,300 @@
+package main
+
+import (
+	"net/url"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+)
+
+// Keep the editor's native IME and clipboard handling. Only committed input can
+// trigger a slash command, wrap a selection, or turn a pasted URL into a link.
+func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputContext) *app.TextInput {
+	var input app.TextInput
+	var native func(app.TextEvent) (app.TextState, error)
+	onEvent := func(event app.TextEvent) (app.TextState, error) {
+		start, end := v.SelectionOffsets()
+		direct := !v.IsComposing() && !v.ReadOnly() && !v.HasExtraCarets()
+		if direct && start != end && w.wrapInput(event) {
+			return app.TextState{Redraw: true}, nil
+		}
+		startQuery := direct && start == end && event.Text == "/" && !w.m.settings.get().DisableSlashMenu
+		state, err := native(event)
+		if err == nil && event.Kind == app.TextInsert && (w.slash != nil || startQuery) {
+			w.updateSlash(false)
+		}
+		return state, err
+	}
+	return func(ctx app.TextInputContext) *app.TextInput {
+		provided := v.TextInput(ctx)
+		if provided == nil {
+			return nil
+		}
+		input = *provided
+		native = provided.OnEvent
+		input.OnEvent = onEvent
+		return &input
+	}
+}
+
+func (w *previewWindow) wrapInput(event app.TextEvent) bool {
+	switch event.Kind {
+	case app.TextInsert:
+		switch event.Text {
+		case "*", "_", "~", "=", "`":
+			return w.formatSelection(event.Text, "")
+		}
+	case app.TextPaste:
+		return w.pasteLink(event.Text)
+	}
+	return false
+}
+
+func (w *previewWindow) pasteLink(value string) bool {
+	if strings.ContainsAny(value, " \t\r\n") {
+		return false
+	}
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return false
+	}
+	return w.formatSelection("link", value)
+}
+
+func (w *previewWindow) writingShortcut(e gfx.KeyEvent) bool {
+	v := w.sourceView
+	if e.Release || e.Key != gfx.KeyUnknown || !v.Owns(e.Target) || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	primary := gfx.ModifierControl
+	if runtime.GOOS == "darwin" {
+		primary = gfx.ModifierMeta
+	}
+	key := strings.ToLower(e.Text)
+	if e.Modifiers == primary|gfx.ModifierShift && key == "x" {
+		return w.formatSelection("~~", "")
+	}
+	if e.Modifiers != primary {
+		return false
+	}
+	switch key {
+	case "/":
+		w.updateSlash(true)
+		return w.slash != nil
+	case "b":
+		return w.formatSelection("**", "")
+	case "i":
+		return w.formatSelection("*", "")
+	case "k":
+		return w.formatSelection("link", "")
+	case "`":
+		return w.formatSelection(key, "")
+	case "v":
+		if start, end := v.Selection(); start != end {
+			if value, err := app.ClipboardText(); err == nil {
+				return w.pasteLink(value)
+			}
+		}
+	}
+	return false
+}
+
+// Whole inline code spans can be unwrapped. A partial selection inside one
+// must keep the editor's normal typing and paste behavior.
+type formatRange struct {
+	start, end int
+	codeWidth  int
+	allowed    bool
+}
+
+func (w *previewWindow) formatRange() formatRange {
+	v := w.sourceView
+	if v.ReadOnly() || v.HasExtraCarets() || v.IsComposing() {
+		return formatRange{}
+	}
+	start, end := v.Selection()
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	from, to := src.LineSpan(line)
+	if end > to || to-from > maxLiveBlockBytes || !w.proseLine(line) {
+		return formatRange{}
+	}
+	text := src.Line(line)
+	width, open := 0, 0
+	for i := 0; i < len(text); {
+		if width == 0 && text[i] == '\\' {
+			i += 2
+			continue
+		}
+		if text[i] != '`' {
+			i++
+			continue
+		}
+		at := i
+		for i < len(text) && text[i] == '`' {
+			i++
+		}
+		if width == 0 {
+			open, width = from+at, i-at
+			continue
+		}
+		if i-at != width {
+			continue
+		}
+		close := from + i
+		if start == open && end == close || start == open+width && end == close-width {
+			return formatRange{start: open, end: close, codeWidth: width, allowed: true}
+		}
+		if start < close && end > open && (start > open || end < close) {
+			return formatRange{}
+		}
+		width = 0
+	}
+	return formatRange{start: start, end: end, allowed: true}
+}
+
+func (w *previewWindow) formatSelection(marker, dest string) bool {
+	r := w.formatRange()
+	if !r.allowed || r.codeWidth > 0 && marker != "`" {
+		return false
+	}
+	v := w.sourceView
+	start, end := r.start, r.end
+	src := v.TextSnapshot()
+	selected, _ := src.Substring(start, end)
+	w.slash = nil
+	if r.codeWidth > 0 {
+		plain := selected[r.codeWidth : len(selected)-r.codeWidth]
+		return w.replaceSource(start, end, plain, start, start+len(plain))
+	}
+	if marker == "link" {
+		return w.formatLink(start, end, selected, dest)
+	}
+	if marker == "`" {
+		marker = inlineCodeMarker(selected)
+	}
+	left, _ := src.Substring(start-len(marker), start)
+	right, _ := src.Substring(end, end+len(marker))
+	bold := marker == "*" && start >= 2 && src.ByteAt(start-2) == '*' && (start < 3 || src.ByteAt(start-3) != '*')
+	if left == marker && right == marker && !bold {
+		return w.replaceSource(start-len(marker), end+len(marker), selected, start-len(marker), end-len(marker))
+	}
+	return w.replaceSource(start, end, marker+selected+marker, start+len(marker), end+len(marker))
+}
+
+// Choose a delimiter longer than any backtick run in the selection.
+func inlineCodeMarker(selected string) string {
+	run, longest := 0, 0
+	for _, ch := range selected {
+		if ch == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	return strings.Repeat("`", longest+1)
+}
+
+func (w *previewWindow) formatLink(start, end int, selected, dest string) bool {
+	v := w.sourceView
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	base := src.LineStart(line)
+	if a, b, found := existingLink(src.Line(line), start-base, end-base); found {
+		if dest != "" {
+			return w.replaceSource(base+a, base+b, dest, base+a, base+a+len(dest))
+		}
+		w.focusSource = true
+		return v.SetSelection(base+a, base+b)
+	}
+	text := "[" + selected + "](" + dest + ")"
+	at := start + 1
+	if selected != "" {
+		at = start + len(text) - 1
+	}
+	return w.replaceSource(start, end, text, at, at)
+}
+
+func linkEnd(s string) int {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\n', '\r':
+			return -1
+		case '\\':
+			i++
+		case '(':
+			depth++
+		case ')':
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+	}
+	return -1
+}
+
+func existingLink(line string, start, end int) (int, int, bool) {
+	for at := 0; at <= start; {
+		i := strings.Index(line[at:], "](")
+		if i < 0 {
+			break
+		}
+		at += i + 2
+		open := strings.LastIndexByte(line[:at-2], '[')
+		close := linkEnd(line[at:])
+		if close < 0 {
+			break
+		}
+		if open >= 0 && open <= start && end <= at+close+1 && (open == 0 || line[open-1] != '!') {
+			return at, at + close, true
+		}
+		at += close + 1
+	}
+	return 0, 0, false
+}
+
+func (w *previewWindow) newline() string {
+	if w.sourceView.LineEnding() == "crlf" {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+var listPrefix = regexp.MustCompile(`^([ \t]*)([-+*]|([0-9]{1,9})[.)]|>)[ \t]+(\[[ xX]\][ \t]+)?`)
+
+func (w *previewWindow) continueList() bool {
+	v := w.sourceView
+	start, end := v.Selection()
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	from := src.LineStart(line)
+	if start != end || start-from > maxLiveBlockBytes || !w.proseLine(line) {
+		return false
+	}
+	before, _ := src.Substring(from, start)
+	m := listPrefix.FindStringSubmatch(before)
+	if m == nil {
+		return false
+	}
+	if len(before) == len(m[0]) && strings.TrimSpace(src.Line(line)[len(before):]) == "" {
+		return w.replaceSource(from, start, "", from, from)
+	}
+	marker := m[2]
+	if m[3] != "" {
+		n, _ := strconv.Atoi(m[3])
+		marker = strconv.Itoa(n+1) + marker[len(m[3]):]
+	}
+	text := w.newline() + m[1] + marker + " "
+	if m[4] != "" {
+		text += "[ ] "
+	}
+	return w.replaceSource(start, end, text, start+len(text), start+len(text))
+}

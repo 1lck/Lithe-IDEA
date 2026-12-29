@@ -2,7 +2,15 @@
 
 Markdown Studio (`dev.lithe.markdown`) is a removable editor for `*.md`, `*.markdown` and `*.mdown` files. Use **Open with** on the file tab to select Markdown Studio. Select **Always open** for the matching pattern to use it on future opens. The same menu switches back to the text editor.
 
-The toolbar offers Source, Split and Preview. The gear opens the plugin's preferences. The same controls appear under **Settings → Languages & Frameworks → markdown**.
+The file tab has three modes. **Plain text** shows the Markdown source. **Preview** opens by default and lets you edit in place. **Split** pairs an editable source pane with a synchronized preview, including code folding, copy and full-screen reading. Use the gear or **Settings → Languages & Frameworks → markdown** to choose a default, remember the mode per file, or independently toggle slash suggestions, the persistent formatting toolbar and the floating selection bar.
+
+## Writing in a file tab
+
+In **Preview**, click a rendered paragraph to reveal its Markdown at the cursor. Moving away restores the layout. Selecting across blocks reveals their source. Copy, paste and undo use the same source buffer in all three modes. Documents over 2 MiB or 50,000 lines open in editable source with a notice. Blocks over 32 KiB stay in source.
+
+- Type `/` at the start of a line or after a space, then filter by English or Chinese name. Choose with ↑ or ↓ and press Enter, click a choice, or use Tab to complete the first match. Enter alone preserves a path such as `/table`. Escape dismisses the suggestions and keeps the query. Use `Cmd/Ctrl + /` for the manual menu.
+- For a table, use ← and → for columns and Shift + ↑ or ↓ for rows. Typing replaces the selected first header. The math, Mermaid, footnote, image and table of contents commands insert Markdown templates. Mermaid and math stay as source in this editor.
+- Select text to format it or paste an HTTP(S) URL over it to make a link. Use Cmd on macOS or Ctrl elsewhere with B (bold), I (italic), K (link), Shift + X (strikethrough) or backtick (inline code). Enter continues a list, task or quote. Another Enter on an empty item ends it.
 
 ## Architecture Decisions (`module/CREATING.md`)
 
@@ -11,6 +19,7 @@ The toolbar offers Source, Split and Preview. The gear opens the plugin's prefer
 - **Backend & language**: The Go backend uses the official Go Plugin SDK and shares the desktop Viva, editor, and `themeslot` packages through `go.work` without linking Rust Core.
 - Preferences persist to `${stateDir}/settings.json`. Per-file mode memory uses the host's stable workspace root ID and the relative path.
 - Relative file links and local images use the host's workspace APIs. The preview displays alternate text for remote images, unsupported formats and images exceeding the workspace read limit.
+- Live editing adapts the source locator, incremental block parsing, slash queries, commands and templates from [MarkStack](https://github.com/caichangqing1120/markstack/tree/b44d0b8c29b571ebcc4aed24609b1c34ea3a1e1c) for Viva, Lithe's text rope and the host edit queue. Copyright 2026 MarkStack Contributors. The [Apache 2.0 license](LICENSE.markstack) ships with the module.
 
 ## Local Development
 

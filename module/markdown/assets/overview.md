@@ -2,6 +2,8 @@
 
 Choose **Open with → Markdown Studio** on a Markdown file tab. Choose **Always open** for the matching file pattern to make it your default editor.
 
-Switch between source, split panes and live preview in the same tab. Save, undo and redo use your usual editor shortcuts. Jump to headings, fold or copy a code block, or read it full screen.
+The file tab has three modes. **Plain text** shows the Markdown source. **Preview** opens by default for live editing. Click a paragraph to edit its Markdown and move away to see it formatted again. **Split** shows the source alongside a synchronized preview where you can fold, copy or read code full screen. Save, undo and redo use your usual shortcuts.
 
-Use the toolbar gear or **Settings → Languages & Frameworks → markdown** to set the initial view, pane position, scroll sync, reading width and code block defaults.
+Type `/` to find headings, lists, tables and other templates. Pick a command with ↑ or ↓ and Enter, or press Tab to insert the first match. Escape keeps what you typed. Select text to format it or paste a URL to turn it into a link.
+
+Use the gear or **Settings → Languages & Frameworks → markdown** to set your default mode, remember it per file, and adjust slash suggestions, formatting bars, synchronized scrolling, reading width and code blocks.
