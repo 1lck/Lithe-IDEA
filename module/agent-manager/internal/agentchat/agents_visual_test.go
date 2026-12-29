@@ -3,14 +3,12 @@
 package agentchat
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentstest"
 	"github.com/vivaui/viva/ui"

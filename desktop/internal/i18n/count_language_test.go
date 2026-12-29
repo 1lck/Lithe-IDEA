@@ -19,6 +19,12 @@ func TestCountNoticesUseNumberNeutralEnglish(t *testing.T) {
 		{"one remote option", "desktop.newProject.optionLoaded", map[string]string{"count": "1", "server": "example.org"}, "1 available from example.org"},
 		{"multiple remote options", "desktop.newProject.optionLoaded", map[string]string{"count": "3", "server": "example.org"}, "3 available from example.org"},
 
+		// Agent launcher
+		{"one available agent", "desktop.agents.launcher.availableHeading", map[string]string{"count": "1"}, "Available · 1"},
+		{"multiple available agents", "desktop.agents.launcher.availableHeading", map[string]string{"count": "3"}, "Available · 3"},
+		{"one unavailable agent", "desktop.agents.launcher.unavailableHeading", map[string]string{"count": "1"}, "Unavailable here · 1"},
+		{"multiple unavailable agents", "desktop.agents.launcher.unavailableHeading", map[string]string{"count": "2"}, "Unavailable here · 2"},
+
 		// Search
 		{"one search match", "desktop.search.count", map[string]string{"count": "1", "files": "1"}, "Matches: 1 · Files: 1"},
 		{"multiple search matches", "desktop.search.count", map[string]string{"count": "2", "files": "3"}, "Matches: 2 · Files: 3"},

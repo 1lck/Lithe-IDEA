@@ -1,7 +1,6 @@
 package agentchat
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -40,62 +39,38 @@ const (
 )
 
 type launcherCopy struct {
-	title              string
-	subtitle           string
-	availableHeading   string
-	unavailableHeading string
-	checkUpdates       string
-	checking           string
-	ready              string
-	cliOutdated        string
-	cliMissing         string
-	cliUnavailable     string
-	updating           string
-	missingBadge       string
-	updateTooltip      string
-	reasonNotAllowed   string
-	reasonNoNative     string
-	settings           string
+	title    string
+	subtitle string
+
+	checkUpdates   string
+	checking       string
+	ready          string
+	cliOutdated    string
+	cliMissing     string
+	cliUnavailable string
+	updating       string
+	missingBadge   string
+
+	reasonNotAllowed string
+	reasonNoNative   string
+	settings         string
 }
 
 func launcherText(lang i18n.Language) launcherCopy {
-	if strings.HasPrefix(lang.Code(), "zh") {
-		return launcherCopy{
-			title:              "新建对话",
-			subtitle:           "选择一个 Agent 开始协作；有角标表示 CLI 可一键更新。",
-			availableHeading:   "可用 Agent · %d",
-			unavailableHeading: "不可在此对话 · %d",
-			checkUpdates:       "检查更新",
-			checking:           "检查中…",
-			ready:              "已就绪",
-			cliOutdated:        "CLI 可更新",
-			cliMissing:         "CLI 未安装",
-			cliUnavailable:     "状态未知",
-			updating:           "更新中",
-			missingBadge:       "未安装",
-			updateTooltip:      "更新 %s CLI 至 %s",
-			reasonNotAllowed:   "未获准运行程序",
-			reasonNoNative:     "插件未提供原生对话",
-			settings:           "去设置",
-		}
-	}
 	return launcherCopy{
-		title:              "New conversation",
-		subtitle:           "Pick an agent to start; badges indicate available CLI updates.",
-		availableHeading:   "Available · %d",
-		unavailableHeading: "Unavailable here · %d",
-		checkUpdates:       "Check updates",
-		checking:           "Checking…",
-		ready:              "Ready",
-		cliOutdated:        "Update available",
-		cliMissing:         "CLI missing",
-		cliUnavailable:     "Status unknown",
-		updating:           "Updating",
-		missingBadge:       "Missing",
-		updateTooltip:      "Update %s CLI to %s",
-		reasonNotAllowed:   "Not allowed to run programs",
-		reasonNoNative:     "Plugin offers no native conversation",
-		settings:           "Settings",
+		title:            i18n.Shared(lang, "desktop.agents.new"),
+		subtitle:         i18n.Shared(lang, "desktop.agents.launcher.subtitle"),
+		checkUpdates:     i18n.Shared(lang, "desktop.agents.launcher.checkUpdates"),
+		checking:         i18n.Shared(lang, "desktop.aiWindow.agents.checking"),
+		ready:            i18n.Shared(lang, "desktop.agents.launcher.ready"),
+		cliOutdated:      i18n.Shared(lang, "desktop.agents.launcher.cliOutdated"),
+		cliMissing:       i18n.Shared(lang, "desktop.agents.launcher.cliMissing"),
+		cliUnavailable:   i18n.Shared(lang, "desktop.agents.launcher.cliUnavailable"),
+		updating:         i18n.Shared(lang, "desktop.aiWindow.agents.update.running"),
+		missingBadge:     i18n.Shared(lang, "desktop.agents.launcher.missingBadge"),
+		reasonNotAllowed: i18n.Shared(lang, "desktop.agents.launcher.reasonNotAllowed"),
+		reasonNoNative:   i18n.Shared(lang, "desktop.agents.launcher.reasonNoNative"),
+		settings:         i18n.Shared(lang, "desktop.agents.launcher.settings"),
 	}
 }
 
@@ -131,7 +106,7 @@ func (a *Chat) agentsLauncher(p *Project) {
 				if st.Managed {
 					hasManaged = true
 				}
-				if st.Checking {
+				if st.Checking || st.Updating {
 					anyChecking = true
 				}
 			}
@@ -162,7 +137,7 @@ func (a *Chat) agentsLauncher(p *Project) {
 					ui.Part("launcher-available")
 					ui.Column().FillWidth().Gap(7).Children(func() {
 						ui.Row().FillWidth().Items(ui.Center).Justify(ui.Between).Gap(6).PadSides(0, 2, 0, 2).Children(func() {
-							ui.Text(fmt.Sprintf(copyText.availableHeading, len(available))).
+							ui.Text(i18n.SharedFormat(lang, "desktop.agents.launcher.availableHeading", map[string]string{"count": strconv.Itoa(len(available))})).
 								FontSize(11).Weight(gfx.WeightSemibold).Color(tokens.textMuted).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 							if hasManaged && a.cli != nil {
 								checkLabel := copyText.checkUpdates
@@ -210,7 +185,7 @@ func (a *Chat) agentsLauncher(p *Project) {
 					ui.Part("launcher-unavailable")
 					ui.Column().FillWidth().Gap(7).Children(func() {
 						ui.Row().FillWidth().Items(ui.Center).PadSides(0, 2, 0, 2).Children(func() {
-							ui.Text(fmt.Sprintf(copyText.unavailableHeading, len(unavailable))).
+							ui.Text(i18n.SharedFormat(lang, "desktop.agents.launcher.unavailableHeading", map[string]string{"count": strconv.Itoa(len(unavailable))})).
 								FontSize(11).Weight(gfx.WeightSemibold).Color(tokens.textMuted)
 						})
 						ui.Column().FillWidth().Gap(6).Children(func() {
@@ -328,7 +303,7 @@ func (a *Chat) launcherAgentCard(p *Project, agent agents.CatalogAgent, tokens a
 				})
 			case cli.State == "outdated" && cli.CanUpdate && a.cli != nil:
 				badgeLabel := i18n.SharedFormat(lang, "desktop.agents.updateCli", map[string]string{"agent": agent.DisplayName})
-				tip := fmt.Sprintf(copyText.updateTooltip, agent.DisplayName, cli.Latest)
+				tip := i18n.SharedFormat(lang, "desktop.agents.launcher.updateTooltip", map[string]string{"agent": agent.DisplayName, "version": cli.Latest})
 				badge := ui.ButtonBase(badgeLabel).Height(22).PadX(7).Gap(3).Radius(11).
 					Background(tokens.warningSoft).Border(1, tokens.warningBorder).
 					Items(ui.Center).Shrink(0).Tooltip(tip).
@@ -340,7 +315,7 @@ func (a *Chat) launcherAgentCard(p *Project, agent agents.CatalogAgent, tokens a
 				})
 				updateClicked = badge.Clicked()
 			case cli.State == "missing" && a.cli != nil:
-				badge := ui.ButtonBase(copyText.missingBadge + " " + agent.DisplayName).Height(21).PadX(7).Radius(agentRadiusSM).
+				badge := ui.ButtonBase(i18n.SharedFormat(lang, "desktop.agents.launcher.missingLabel", map[string]string{"agent": agent.DisplayName})).Height(21).PadX(7).Radius(agentRadiusSM).
 					Background(tokens.warningSoft).Items(ui.Center).Shrink(0).
 					Hover(ui.Look{}.Background(tokens.warningBorder))
 				badge.Children(func() {
@@ -380,7 +355,7 @@ func (a *Chat) launcherUnavailableCard(agent agents.CatalogAgent, tokens agentTo
 			ui.Text(reason).FillWidth().FontSize(11).Color(tokens.textMuted).Ellipsis()
 		})
 		if agent.PluginID != "" {
-			settingsBtn := ui.ButtonBase(copyText.settings+" "+agent.DisplayName).Height(24).PadX(8).Radius(agentRadiusSM).
+			settingsBtn := ui.ButtonBase(i18n.SharedFormat(a.language(), "desktop.agents.launcher.settingsLabel", map[string]string{"agent": agent.DisplayName})).Height(24).PadX(8).Radius(agentRadiusSM).
 				Border(1, tokens.border).Items(ui.Center).Shrink(0).
 				Hover(ui.Look{}.Background(tokens.surfaceHover)).
 				Focus(ui.Look{}.Ring(ringWidth, ringColor))
@@ -412,7 +387,7 @@ func launcherStatusLine(cli AgentCLIStatus, tokens agentTokens, copyText launche
 		return tokens.warning, version, copyText.cliOutdated
 	case cli.State == "missing":
 		return tokens.warning, "", copyText.cliMissing
-	case cli.State == "error":
+	case cli.State == "error" || (cli.Managed && cli.State == ""):
 		return tokens.textMuted, version, copyText.cliUnavailable
 	default:
 		return tokens.success, version, copyText.ready
