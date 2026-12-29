@@ -1,0 +1,18 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow
+cpu: Apple M4
+BenchmarkLiveSettings/dark-10         	     300	     86978 ns/op	     921 B/op	      45 allocs/op
+BenchmarkLiveSettings/dark-10         	     300	     84746 ns/op	     904 B/op	      45 allocs/op
+BenchmarkLiveSettings/dark-10         	     300	     84690 ns/op	     904 B/op	      45 allocs/op
+BenchmarkLiveSettings/dark-10         	     300	     84032 ns/op	     904 B/op	      45 allocs/op
+BenchmarkLiveSettings/dark-10         	     300	     83850 ns/op	     904 B/op	      45 allocs/op
+BenchmarkLiveSettings/dark-10         	     300	     83899 ns/op	     921 B/op	      45 allocs/op
+BenchmarkLiveSettings/light-10        	     300	     84786 ns/op	     921 B/op	      45 allocs/op
+BenchmarkLiveSettings/light-10        	     300	     85307 ns/op	     904 B/op	      45 allocs/op
+BenchmarkLiveSettings/light-10        	     300	     84534 ns/op	     904 B/op	      45 allocs/op
+BenchmarkLiveSettings/light-10        	     300	     84017 ns/op	     904 B/op	      45 allocs/op
+BenchmarkLiveSettings/light-10        	     300	     83920 ns/op	     904 B/op	      45 allocs/op
+BenchmarkLiveSettings/light-10        	     300	     84236 ns/op	     904 B/op	      45 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	2.955s
