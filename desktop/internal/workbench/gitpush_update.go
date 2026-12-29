@@ -37,6 +37,8 @@ type rejectedPush struct {
 	keepLocalCommits bool
 	// checkSubmodules has Git refuse the push while a recorded submodule commit is on no remote.
 	checkSubmodules bool
+	// noVerify skips Git hooks (--no-verify) when pushing after the update.
+	noVerify bool
 	// after runs once the branch is pushed, and review reopens the push the update came from
 	// after it failed; either may be nil.
 	after, review func(a *App)
@@ -142,7 +144,7 @@ func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 func pushUpdateWork(ctx context.Context, p *project, updater pushUpdateKernel, push rejectedPush, strategy core.GitPullStrategy, autoStash bool) (func(*App), error) {
 	result, err := updater.GitPushUpdate(ctx, push.root, core.GitPushUpdateRequest{
 		Branch: push.branch, Strategy: strategy, AutoStash: autoStash, Tags: push.tags, Target: push.target,
-		KeepLocalCommits: push.keepLocalCommits, CheckSubmodules: push.checkSubmodules,
+		KeepLocalCommits: push.keepLocalCommits, CheckSubmodules: push.checkSubmodules, NoVerify: push.noVerify,
 	})
 	if err != nil {
 		return nil, err

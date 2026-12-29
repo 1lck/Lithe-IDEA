@@ -104,6 +104,14 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 						ui.Canvas().RequestFrame()
 					}
 				}
+				if locked {
+					shown := s.noVerify
+					ui.Part("no-verify-disabled")
+					ui.Checkbox(&shown, i18n.Shared(lang, "desktop.push.noVerify")).Disabled(true)
+				} else {
+					ui.Part("no-verify")
+					ui.Checkbox(&s.noVerify, i18n.Shared(lang, "desktop.push.noVerify"))
+				}
 				ui.Spacer()
 				if s.busy {
 					if run := p.log.sync.last(p.root, "git_push"); run != nil {

@@ -230,6 +230,7 @@ func (a *App) commands() []command {
 	addFrom("git.fetch", t.GroupGit, t.Fetch, p.hasRepository(), func(surface actionSurface) { a.fetchAll(p, surface) })
 	addFrom("git.manageRemotes", t.GroupGit, i18n.Shared(a.language(), "desktop.git.manageRemotes"), a.canManageRemotes(p), func(surface actionSurface) { a.openGitRemotes(p, surface) })
 	addFrom("git.reflog", t.GroupGit, i18n.Shared(a.language(), "desktop.git.reflog"), a.canOpenGitReflog(p), func(surface actionSurface) { a.openGitReflog(p, surface) })
+	addFrom("git.hooks", t.GroupGit, i18n.Shared(a.language(), "desktop.git.hooks"), a.canOpenGitHooks(p), func(surface actionSurface) { a.openGitHooks(p, surface) })
 	addFrom("git.branchTracking", t.GroupGit, i18n.Shared(a.language(), "desktop.git.branchTracking"), a.canManageGitTracking(p), func(surface actionSurface) { a.openGitTracking(p, surface, "") })
 	addFrom("git.updateBranch", t.GroupGit, t.UpdateBranch, currentUpdateBranchName(p) != "", func(surface actionSurface) { a.updateCurrentBranch(p, surface) })
 	if d := p.selectedDocument(p.docs.group); d != nil && !d.virtual {

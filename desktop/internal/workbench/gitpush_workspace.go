@@ -27,7 +27,7 @@ var workspacePushTagChoices = []core.GitPushTags{core.GitPushTagsReachable, core
 // and Commit and Push then only commits.
 type workspacePushKernel interface {
 	WorkspacePushPreview(ctx context.Context, repositories []core.WorkspaceCommitRepository, tags core.GitPushTags, targets map[string]core.PushTargetChoice) ([]core.WorkspacePushRepository, error)
-	GitPushInWorkspace(ctx context.Context, root string, preview core.GitPushPreview, tags core.GitPushTags, target core.PushTargetChoice) error
+	GitPushInWorkspace(ctx context.Context, root string, preview core.GitPushPreview, tags core.GitPushTags, target core.PushTargetChoice, noVerify bool) error
 	GitCommitFiles(ctx context.Context, root, commit string) ([]core.GitCommitFile, error)
 	changedFileGrouper
 }
@@ -58,6 +58,8 @@ type workspacePushState struct {
 	tags             int
 	tagsSelectActive bool
 	tagsSelectGen    int
+	// noVerify skips Git hooks (--no-verify) for this workspace push only.
+	noVerify bool
 	// selRepo and selCommit are the selected commit, whose files the right side lists.
 	selRepo   string
 	selCommit string
@@ -365,7 +367,7 @@ func (a *App) submitWorkspacePush(p *project) {
 	if !s.canPushWorkspace() || p.log.sync.running(p.root, "git_push") {
 		return
 	}
-	steps, tags, lang := s.workspacePushSteps(), s.pushTags(), a.language()
+	steps, tags, noVerify, lang := s.workspacePushSteps(), s.pushTags(), s.noVerify, a.language()
 	reopen := s.reopener(p)
 	a.performed("git.workspacePush", surfaceButton)
 	s.busy, s.open, s.outcomes = true, false, map[string]workspacePushOutcome{}
@@ -381,7 +383,7 @@ func (a *App) submitWorkspacePush(p *project) {
 				outcomes[step.id] = workspacePushOutcome{skippedFor: blocked}
 				continue
 			}
-			if err := pusher.GitPushInWorkspace(ctx, step.root, step.preview, tags, step.target); err != nil {
+			if err := pusher.GitPushInWorkspace(ctx, step.root, step.preview, tags, step.target, noVerify); err != nil {
 				outcomes[step.id] = workspacePushOutcome{err: pushFailureReason(lang, err), updatable: updatableRejection(err)}
 				if first == nil {
 					first = fmt.Errorf("%s: %w", step.id, err)
@@ -463,7 +465,7 @@ func (a *App) updateWorkspaceRejectedPush(p *project, id string) {
 	reopen := s.reopener(p)
 	push := rejectedPush{
 		root: s.rootOf(id), branch: preview.LocalBranch, upstream: preview.Remote + "/" + preview.RemoteBranch,
-		tags: s.pushTags(), target: s.targets[id], checkedOut: true, keepLocalCommits: recorded, checkSubmodules: true,
+		tags: s.pushTags(), target: s.targets[id], checkedOut: true, keepLocalCommits: recorded, checkSubmodules: true, noVerify: s.noVerify,
 		review: func(a *App) { reopen(a, outcomes) },
 	}
 	if left {

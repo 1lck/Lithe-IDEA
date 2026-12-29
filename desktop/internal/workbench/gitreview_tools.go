@@ -24,9 +24,11 @@ type pushState struct {
 	err     string
 	preview core.GitPushPreview
 	hasPrev bool
-	// tags indexes pushTagChoices; force asks for a force push bound to the reviewed commit.
-	tags  int
-	force bool
+	// tags indexes pushTagChoices; force asks for a force push bound to the reviewed commit;
+	// noVerify skips Git hooks (--no-verify) for this push only.
+	tags     int
+	force    bool
+	noVerify bool
 	// target answers a divergent destination; empty until the user picks one.
 	target core.PushTargetChoice
 	// root is the repository the dialog pushes from, and branch the local branch it pushes,
@@ -115,7 +117,7 @@ func (a *App) submitPush(p *project) {
 	if !s.canPush() || p.log.sync.running(s.root, "git_push") {
 		return
 	}
-	preview, tagsIndex, tags, target, force, root, branch := s.preview, s.tags, pushTagChoices[s.tags], s.target, s.force, s.root, s.branch
+	preview, tagsIndex, tags, target, force, noVerify, root, branch := s.preview, s.tags, pushTagChoices[s.tags], s.target, s.force, s.noVerify, s.root, s.branch
 	a.performed("git.push", surfaceButton)
 	s.busy = true
 	s.open = false
@@ -124,7 +126,7 @@ func (a *App) submitPush(p *project) {
 		if !ok {
 			return nil, errors.New("push is not available")
 		}
-		if err := pusher.GitPush(ctx, root, preview, tags, target, force); err != nil {
+		if err := pusher.GitPush(ctx, root, preview, tags, target, force, noVerify); err != nil {
 			return nil, err
 		}
 		return func(a *App) { a.notifySuccess(i18n.Shared(a.language(), "git.changesPushed")) }, nil
@@ -159,7 +161,7 @@ func (a *App) submitPush(p *project) {
 		if updatableRejection(err) {
 			a.updateRejectedPush(p, rejectedPush{
 				root: root, branch: preview.LocalBranch, upstream: preview.Remote + "/" + preview.RemoteBranch,
-				tags: tags, target: target, checkedOut: branch.FullName == "" || branch.IsCurrent, review: review,
+				tags: tags, target: target, checkedOut: branch.FullName == "" || branch.IsCurrent, noVerify: noVerify, review: review,
 			})
 			return
 		}

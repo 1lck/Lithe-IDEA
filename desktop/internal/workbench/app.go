@@ -814,6 +814,7 @@ type project struct {
 	tracking gitTrackingState
 	// reflog is the Reflog dialog (git_reflog.go).
 	reflog gitReflogState
+	hooks  gitHooksState
 	// gitHistory is the history actions of the log's commit menu and the merge, cherry-pick or
 	// revert Git holds active (git_history.go).
 	gitHistory           historyState
