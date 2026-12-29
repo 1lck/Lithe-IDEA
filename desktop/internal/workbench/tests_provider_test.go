@@ -129,6 +129,11 @@ func TestProviderTestRunner(t *testing.T) {
 		if err := json.Unmarshal(body, &request); err != nil {
 			os.Exit(7)
 		}
+		// Core sends exit as a notification after shutdown. Handle it before
+		// dropping notifications so each test can reap its provider promptly.
+		if request.Method == "exit" {
+			os.Exit(0)
+		}
 		if len(request.ID) == 0 {
 			if request.Method == "$/cancelRequest" && len(pending) != 0 {
 				fail(pending, -32800, "Request cancelled")
@@ -328,8 +333,6 @@ func TestProviderTestRunner(t *testing.T) {
 			reply(request.ID, receipt)
 		case "shutdown":
 			reply(request.ID, nil)
-		case "exit":
-			os.Exit(0)
 		default:
 			reply(request.ID, nil)
 		}

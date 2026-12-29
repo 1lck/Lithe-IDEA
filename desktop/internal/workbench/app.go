@@ -189,8 +189,9 @@ type Kernel interface {
 	// BuildModelTree lays out a loaded model as the Build tool window's tree (build_tree.go).
 	BuildModelTree(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildModelTreeRequest) (core.BuildModelTree, error)
 	DecodeBuildRun(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildDecodeRunRequest) (core.BuildLaunch, error)
-	// PlanBuildRunEntrypoints, DecodeBuildRunEntrypoints, SelectRunContextConfiguration and
-	// CreateRunEntrypointConfiguration run the entrypoint the current file holds (title_run_entrypoints.go).
+	// BuildRunEntrypointCandidates orders providers. PlanBuildRunEntrypoints and
+	// DecodeBuildRunEntrypoints discover a matching entrypoint for the current file.
+	BuildRunEntrypointCandidates(ctx context.Context, file string, debug bool, instances []core.BuildEntrypointInstance) ([]int, error)
 	PlanBuildRunEntrypoints(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error)
 	DecodeBuildRunEntrypoints(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildDecodeRunEntrypointsRequest) ([]core.BuildRunEntrypoint, error)
 	PlanBuildConfiguration(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error)

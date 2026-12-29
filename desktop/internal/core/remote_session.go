@@ -741,6 +741,7 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // editor.planTextEdits validates, orders, and normalizes plugin document edit batches strictly
 // from payload text, and github.parseRemote reads the GitHub repository out of a marketplace
 // source URL.
+// build.runEntrypointCandidates orders declarations by root and action using only its payload.
 // build.decodeInlineTestResults, build.mergeTestOutcomes, build.projectOptions,
 // build.resolveModelInputs and build.resolveTestRunOutcome compute purely from their request
 // payloads (inline canonical report validation, test identifier list reduction, team Build
@@ -812,6 +813,7 @@ var payloadOnlyCommands = map[string]bool{
 	"build.projectOptions":                    true,
 	"build.resolveModelInputs":                true,
 	"build.resolveTestRunOutcome":             true,
+	"build.runEntrypointCandidates":           true,
 	"debug.validateAdapterEndpoint":           true,
 	"diff.compareSelection":                   true,
 	"diff.compareTexts":                       true,

@@ -119,6 +119,42 @@ func entrypointWorkspace(t *testing.T) string {
 	return root
 }
 
+// The innermost instance can fail before talking to its provider. Keep the
+// outer instance eligible and stop immediately after its first model match.
+func TestCurrentFileContinuesAfterNestedEntrypointFailure(t *testing.T) {
+	h := entrypointHarness(t)
+	h.open(entrypointWorkspace(t))
+	p := h.app.project
+	awaitStateWithin(t, h, time.Minute, "the outer provider model", func() bool {
+		return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded
+	})
+	outer := p.build.instances[0]
+	inner := outer
+	inner.Root = "src"
+	const file = "src/Main.java"
+	candidates, err := h.app.entrypointCandidates(p, []buildInstance{outer, inner, outer}, file, titleActionRun)
+	if err != nil || len(candidates) != 3 || candidates[0].index != 1 || candidates[1].index != 0 || candidates[2].index != 2 {
+		t.Fatalf("unexpected candidate order or error: %v, %v", candidates, err)
+	}
+	var queries []string
+	kernel := entrypointDiscoveryKernel{Kernel: h.app.kernel, discover: func(_ context.Context, request core.BuildPlanRequest) error {
+		queries = append(queries, request.Root)
+		if request.Root == "src" {
+			return errors.New("nested provider failed")
+		}
+		return nil
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	found, err := h.app.findEntrypoint(ctx, p, kernel, candidates, file, titleActionRun)
+	if err != nil || found == nil || found.entry.Entrypoint != "example.Main" || found.project.Path != outer.Model.Projects[0].Path {
+		t.Fatalf("entrypoint = %+v, error = %v", found, err)
+	}
+	if !slices.Equal(queries, []string{"src", outer.Root}) {
+		t.Fatalf("provider queries = %v", queries)
+	}
+}
+
 // Run on Current File asks the build provider for the open file's entrypoint, saves it as a
 // local run configuration named after it, selects it in the title bar and starts it without a
 // target, with the entrypoint as launchOptions.entrypoint. A file without an entrypoint says
