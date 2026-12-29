@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -33,6 +33,7 @@ case "$1" in
     cd "$ROOT_DIR/desktop"
     echo "$*"
     if [[ "$2" == "-c" ]]; then
+      if [[ "$FAIL_GROUP" == build ]]; then exit 19; fi
       out=""
       shift
       while [[ $# -gt 0 ]]; do
@@ -56,6 +57,11 @@ echo "bin-run cwd=${process.platform === 'win32' ? '$(pwd -W)' : '$PWD'} args=$*
 if [[ "\${FAIL_GROUP:-no}" == yes && "$*" == *'^Test[R-S]'* ]]; then
   exit 17
 fi
+if [[ "$FAIL_GROUP" == multiple ]]; then
+  if [[ "$*" == *'^Test[A-C]'* ]]; then exit 17; fi
+  if [[ "$*" == *'-test.skip'* ]]; then exit 18; fi
+fi
+if [[ "$FAIL_GROUP" == signal ]]; then exit 143; fi
 BIN
       chmod +x "$write_target"
     fi ;;
@@ -75,7 +81,7 @@ test('check.sh partitions vet/test once per build tag, links workbench once, run
   async function check(failGroup, extraEnv = {}) {
     const result = await runProcess({
       command: 'bash', args: ['scripts/desktop/check.sh'], cwd: root,
-      env: { ...process.env, GOOS: 'linux', TMPDIR: tmpDir, FAIL_GROUP: failGroup, ...extraEnv },
+      env: { ...process.env, GOOS: 'linux', TMPDIR: tmpDir, LITHE_WORKBENCH_DEADLINE: '', FAIL_GROUP: failGroup, ...extraEnv },
       timeoutMs: 15_000,
     });
     assert.equal(result.timedOut, false, result.stderr);
@@ -138,6 +144,50 @@ test('check.sh partitions vet/test once per build tag, links workbench once, run
   assert.deepEqual(fail.stdout.split('\n').filter(line => line.startsWith('bin-run ')),
     binRuns.slice(0, groups.indexOf('R-S') + 1), 'stop at the first failed group');
   assert.deepEqual(await readdir(tmpDir), [], 'temp workbench binary directory must be removed after failure');
+
+  const invalid = await check('no', { LITHE_WORKBENCH_DEADLINE: 'not-a-number' });
+  assert.notEqual(invalid.code, 0);
+  assert.match(invalid.stderr, /invalid LITHE_WORKBENCH_DEADLINE/);
+  assert.deepEqual(await readdir(tmpDir), []);
+
+  const summary = path.join(root, 'summary.md').split(path.sep).join('/');
+  const ci = { LITHE_WORKBENCH_DEADLINE: '4102444800', GITHUB_STEP_SUMMARY: summary };
+  const multiple = await check('multiple', ci);
+  assert.equal(multiple.code, 17, multiple.stderr);
+  assert.deepEqual(multiple.stdout.split('\n').filter(line => line.startsWith('bin-run ')), binRuns);
+  assert.match(await readFile(summary, 'utf8'), /A-C.*exit 17[\s\S]*remaining.*exit 18/);
+
+  const late = await check('yes', { ...ci, LITHE_WORKBENCH_DEADLINE: '1' });
+  assert.equal(late.code, 17);
+  assert.doesNotMatch(late.stdout, /bin-run .*Test\[T-U\]/);
+  assert.match(await readFile(summary, 'utf8'), /T-U.*not run[\s\S]*remaining.*not run/);
+  // Simulate a backward clock step after the deadline check triggers: later groups must stay skipped.
+  const clockStub = path.join(root, 'clock-bin');
+  await mkdir(clockStub, { recursive: true });
+  const clockCount = path.join(root, 'clock-count');
+  await writeFile(path.join(clockStub, 'date'), `#!/usr/bin/env bash
+set -eu
+n=0
+if [[ -f "${clockCount}" ]]; then n=$(cat "${clockCount}"); fi
+n=$((n + 1))
+echo "$n" > "${clockCount}"
+if (( n == 1 )); then echo 2000; else echo 100; fi
+`, { mode: 0o755 });
+  const clockSummary = path.join(root, 'clock-summary.md').split(path.sep).join('/');
+  const backward = await check('yes', {
+    LITHE_WORKBENCH_DEADLINE: '1500',
+    GITHUB_STEP_SUMMARY: clockSummary,
+    PATH: `${clockStub}${path.delimiter}${process.env.PATH ?? ''}`,
+  });
+  assert.equal(backward.code, 17);
+  assert.doesNotMatch(backward.stdout, /bin-run .*Test\[T-U\]|bin-run .*-test\.skip/);
+  assert.match(await readFile(clockSummary, 'utf8'), /T-U.*not run[\s\S]*V.*not run[\s\S]*remaining.*not run/);
+  for (const [mode, code, runs] of [['build', 19, 0], ['signal', 143, 1]]) {
+    const result = await check(mode, ci);
+    assert.equal(result.code, code, result.stderr);
+    assert.equal(result.stdout.split('\n').filter(line => line.startsWith('bin-run ')).length, runs);
+    assert.deepEqual(await readdir(tmpDir), []);
+  }
 
   // Relative TMPDIR is canonicalized before desktop-go.sh changes directory into desktop/.
   const relTmp = path.join(root, 'reltmp');

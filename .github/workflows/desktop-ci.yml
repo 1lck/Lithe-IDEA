@@ -134,6 +134,7 @@ jobs:
 
       - name: Check shell script syntax
         run: |
+          bash -n scripts/ci/desktop-ci/install-visual-fonts.sh
           bash -n scripts/desktop/check.sh
           bash -n scripts/desktop/build-desktop-core.sh
           bash -n scripts/desktop/build-remote-server.sh
@@ -156,6 +157,7 @@ jobs:
       - name: Run ShellCheck
         run: |
           shellcheck -S warning \
+            scripts/ci/desktop-ci/install-visual-fonts.sh \
             scripts/desktop/check.sh \
             scripts/desktop/build-desktop-core.sh \
             scripts/desktop/build-remote-server.sh \
@@ -238,9 +240,14 @@ jobs:
     name: Vet and test on Linux
     needs: [prepare, pins, linux]
     if: needs.prepare.outputs.scope == 'full'
+    outputs:
+      core_cache: ${{ steps.core-cache.outcome }}
+      check: ${{ steps.check.outcome }}
+      core_revision: ${{ steps.core-pin.outputs.revision }}
+      core_key: ${{ steps.core-stage.outputs.cache-primary-key }}
     # Core builds and the desktop glibc compatibility check run inside an AlmaLinux 8.10 (glibc 2.28)
     # container so the staged Core and binaries run on distributions with glibc 2.28+, while the
-    # host runner executes Go vet, tests, and headless visual checks against that staged Core.
+    # host runner executes Go vet and tests against that staged Core.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     env:
@@ -248,6 +255,10 @@ jobs:
       LITHE_CORE_REVISION: ${{ needs.prepare.outputs.core_revision }}
 
     steps:
+      # Leave three minutes for reports and cleanup after a failed workbench group.
+      - name: Set workbench failure collection deadline
+        run: echo "LITHE_WORKBENCH_DEADLINE=$(( $(date +%s) + (45 - 3) * 60 ))" >> "$GITHUB_ENV"
+
       - name: Check out source
         uses: actions/checkout@v7
 
@@ -341,22 +352,84 @@ jobs:
         id: check
         run: ./scripts/desktop/check.sh
 
-      # On pull requests, still capture visual evidence even when an unrelated unit test fails.
-      # On main/manual runs, skip visual compilation and captures when Vet and test already failed.
+      - name: Upload native verification reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-cache-${{ runner.os }}-${{ runner.arch }}
+          path: .artifacts/test-stability/
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux-visual:
+    name: Visual checks on Linux
+    needs: [linux-test]
+    # Keep PR evidence after unit failures. A missing check or failed Core setup must not start this job.
+    if: >-
+      ${{ !cancelled() && needs.linux-test.outputs.core_cache == 'success' &&
+          (needs.linux-test.outputs.check == 'success' ||
+           (github.event_name == 'pull_request' && needs.linux-test.outputs.check == 'failure')) }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      LITHE_CORE_LINUX_GLIBC: '2.28'
+      # Reuse the exact revision resolved on Linux, even if upstream main has advanced.
+      LITHE_CORE_REVISION: ${{ needs.linux-test.outputs.core_revision }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - name: Restore staged release Core
+        id: core-stage
+        uses: actions/cache/restore@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release
+          key: ${{ needs.linux-test.outputs.core_key }}
+
+      - name: Set up Rust
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@1.100.0
+
+      - name: Ensure Core fixtures checkout
+        run: ./scripts/desktop/build-desktop-core.sh --checkout-only > /dev/null
+
+      - name: Rebuild missing Core with glibc 2.28
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        run: ./scripts/ci/common/linux-glibc228-env.sh exec ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
+
+      - name: Verify staged Core glibc compatibility
+        run: node scripts/desktop/verify/verify-linux-glibc.mjs --max 2.28 --arch amd64 .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release/bin/lithe-mcp
+
+      - name: Restore CJK font package
+        id: font-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/lithe-visual/fonts.deb
+          key: fonts-noto-cjk-jammy-${{ runner.arch }}-${{ hashFiles('scripts/ci/desktop-ci/install-visual-fonts.sh') }}
+
       - name: Install CJK fonts for visual evidence
         id: cjk-fonts
-        if: ${{ !cancelled() && steps.core-cache.outcome == 'success' && (steps.check.outcome == 'success' || github.event_name == 'pull_request') }}
-        timeout-minutes: 3
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          fc-match 'sans-serif:lang=zh-cn'
+        timeout-minutes: 6
+        run: bash scripts/ci/desktop-ci/install-visual-fonts.sh
+
+      - name: Save CJK font package
+        if: steps.font-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/lithe-visual/fonts.deb
+          key: ${{ steps.font-cache.outputs.cache-primary-key }}
 
       # Compile and link the two headless visual test packages once so all visual capture steps
       # below reuse the same binaries instead of relinking workbench + liblithe_core.a nine times.
       - name: Build headless visual test binaries
         id: visual-bins
-        if: ${{ !cancelled() && steps.core-cache.outcome == 'success' && steps.cjk-fonts.outcome == 'success' && (steps.check.outcome == 'success' || github.event_name == 'pull_request') }}
         timeout-minutes: 10
         run: |
           mkdir -p "$RUNNER_TEMP/lithe-visual-tests"
@@ -582,11 +655,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload native verification reports
-        if: always()
+      - name: Upload visual timing reports
+        if: ${{ !cancelled() && steps.git-graph-visual.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: core-cache-${{ runner.os }}-${{ runner.arch }}
+          name: visual-timing-${{ runner.os }}-${{ runner.arch }}
           path: .artifacts/test-stability/
           if-no-files-found: warn
           retention-days: 14
@@ -626,6 +699,10 @@ jobs:
         "-gcflags=github.com/1lck/Lithe-IDEA/desktop/internal/workbench=-dwarf=false -N -l -c=1"
 
     steps:
+      # Leave three minutes for reports and cleanup after a failed workbench group.
+      - name: Set workbench failure collection deadline
+        run: echo "LITHE_WORKBENCH_DEADLINE=$(( $(date +%s) + (120 - 3) * 60 ))" >> "$GITHUB_ENV"
+
       - name: Check out source
         uses: actions/checkout@v7
 
@@ -768,6 +845,10 @@ jobs:
         shell: bash
 
     steps:
+      # Leave three minutes for reports and cleanup after a failed workbench group.
+      - name: Set workbench failure collection deadline
+        run: echo "LITHE_WORKBENCH_DEADLINE=$(( $(date +%s) + (60 - 3) * 60 ))" >> "$GITHUB_ENV"
+
       - name: Check out source
         uses: actions/checkout@v7
 
@@ -1025,7 +1106,7 @@ jobs:
   # satisfy the required check, even when both skip desktop tests.
   gate:
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true && 'Desktop CI draft' || 'Desktop CI gate' }}
-    needs: [prepare, pins, linux, linux-test, remote-server, dependency-perf, macos, windows]
+    needs: [prepare, pins, linux, linux-test, linux-visual, remote-server, dependency-perf, macos, windows]
     # Ready and main must report even on failure. When Ready supersedes a
     # Draft on the same head, do not leave a failing Draft summary behind.
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft != true || !cancelled())

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { verifyCIGate } from "./verify-ci-gate.mjs";
 
-const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "dependency-perf", "macos", "windows"];
+const lanes = ["prepare", "pins", "linux", "linux-test", "linux-visual", "remote-server", "dependency-perf", "macos", "windows"];
 const passed = () => Object.fromEntries(lanes.map((lane) => [lane, { result: "success" }]));
 
 test("ready PRs and main pushes require every lane to pass", { timeout: 1000 }, () => {
@@ -43,7 +43,7 @@ test("drafts defer only native lanes and still require all Linux lanes", { timeo
     delete broken[lane];
     assert.throws(() => verifyCIGate(broken, true, "full"), /missing/);
   }
-  for (const lane of ["prepare", "pins", "linux", "linux-test", "remote-server", "dependency-perf"]) {
+  for (const lane of ["prepare", "pins", "linux", "linux-test", "linux-visual", "remote-server", "dependency-perf"]) {
     const broken = structuredClone(needs);
     broken[lane].result = "skipped";
     assert.throws(() => verifyCIGate(broken, true, "full"), new RegExp(lane));
@@ -53,7 +53,7 @@ test("drafts defer only native lanes and still require all Linux lanes", { timeo
 for (const scope of ["release_only", "docs_only", "module_only"]) {
   test(scope + " skips heavy lanes but still requires prepare, pins and linux", { timeout: 1000 }, () => {
     const needs = passed();
-    for (const lane of ["linux-test", "remote-server", "dependency-perf", "macos", "windows"]) {
+    for (const lane of ["linux-test", "linux-visual", "remote-server", "dependency-perf", "macos", "windows"]) {
       needs[lane].result = "skipped";
     }
     for (const draft of [false, true]) assert.doesNotThrow(() => verifyCIGate(needs, draft, scope));
@@ -109,6 +109,9 @@ test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second wor
   // Local checks are targeted. A platform job with only wrapper tests or screenshots
   // must not count as full desktop coverage.
   for (const lane of ["linux-test", "macos", "windows"]) {
+    const minutes = jobBlock(lane).match(/^    timeout-minutes: (\d+)$/m)?.[1];
+    assert.ok(minutes && jobBlock(lane).includes('LITHE_WORKBENCH_DEADLINE=$(( $(date +%s) + (' + minutes + ' - 3) * 60 ))'),
+      lane + " must budget failure collection against its job timeout");
     const steps = jobBlock(lane).split(/^      - /m).slice(1);
     const check = steps.find((step) => /^ +(?:run: )?(?:\/usr\/bin\/time -l )?\.\/scripts\/desktop\/check\.sh *$/m.test(step));
     assert.ok(check, `${lane} must run the shared desktop check`);
@@ -119,22 +122,23 @@ test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second wor
   // so macOS and Windows never pay for a second workbench compilation under vivahead.
   const linuxTest = jobBlock("linux-test");
   assert.match(linuxTest, /id: check/);
-  assert.match(linuxTest, /id: cjk-fonts/);
-  assert.match(linuxTest, /id: visual-bins/);
-  assert.ok(
-    linuxTest.indexOf("id: check") < linuxTest.indexOf("id: cjk-fonts")
-      && linuxTest.indexOf("id: cjk-fonts") < linuxTest.indexOf("id: visual-bins"),
-    "linux-test must run Vet and test before installing CJK fonts and building headless visual binaries",
-  );
-  assert.match(
-    linuxTest,
-    /id: visual-bins\n\s+if: \$\{\{ !cancelled\(\) && steps\.core-cache\.outcome == 'success' && steps\.cjk-fonts\.outcome == 'success' && \(steps\.check\.outcome == 'success' \|\| github\.event_name == 'pull_request'\) \}\}/,
-  );
-  assert.match(linuxTest, /test -c -tags 'vivahead lithevisual'/);
-  assert.match(linuxTest, /TestVisualDiagnosticUnderline\|TestVisualUpdateDialog/);
-  assert.match(linuxTest, /go tool test2json -t -p github\.com\/1lck\/Lithe-IDEA\/desktop\/internal\/workbench[\s\S]*-test\.paniconexit0 -test\.v=test2json/);
+  assert.doesNotMatch(linuxTest, /fonts-noto-cjk|lithevisual/);
+  assert.deepEqual(jobNeeds("linux-visual"), ["linux-test"]);
+  const visual = jobBlock("linux-visual");
+  assert.match(visual, /!cancelled\(\) && needs\.linux-test\.outputs\.core_cache == 'success'/);
+  assert.match(visual, /needs\.linux-test\.outputs\.check == 'success' \|\|/);
+  assert.match(visual, /github\.event_name == 'pull_request' && needs\.linux-test\.outputs\.check == 'failure'/);
+  assert.match(visual, /LITHE_CORE_REVISION: .*needs\.linux-test\.outputs\.core_revision/);
+  assert.match(visual, /key: .*needs\.linux-test\.outputs\.core_key/);
+  assert.match(visual, /name: visual-timing-[\s\S]*path: \.artifacts\/test-stability\//);
+  assert.match(visual, /id: font-cache[\s\S]+actions\/cache\/restore@v6[\s\S]+id: cjk-fonts[\s\S]+actions\/cache\/save@v6[\s\S]+id: visual-bins/);
+  assert.match(visual, /id: core-stage[\s\S]+Set up Rust[\s\S]+if: steps\.core-stage\.outputs\.cache-hit != 'true'/);
+  assert.equal(visual.match(/steps\.visual-bins\.outcome == 'success'/g)?.length, 10);
+  assert.match(visual, /test -c -tags 'vivahead lithevisual'/);
+  assert.match(visual, /TestVisualDiagnosticUnderline\|TestVisualUpdateDialog/);
+  assert.match(visual, /go tool test2json -t -p github\.com\/1lck\/Lithe-IDEA\/desktop\/internal\/workbench[\s\S]*-test\.paniconexit0 -test\.v=test2json/);
   // Every direct invocation of a pre-compiled visual test binary must keep -test.paniconexit0.
-  const visualBinaryCalls = linuxTest.match(/(?<!-o )"\$RUNNER_TEMP\/lithe-visual-tests\/(?:workbench|settingswindow)\.test"[^\n]*/g) ?? [];
+  const visualBinaryCalls = visual.match(/(?<!-o )"\$RUNNER_TEMP\/lithe-visual-tests\/(?:workbench|settingswindow)\.test"[^\n]*/g) ?? [];
   assert.equal(visualBinaryCalls.length, 12, `expected 12 direct visual binary calls, got ${visualBinaryCalls.length}`);
   for (const call of visualBinaryCalls) {
     assert.match(call, /-test\.paniconexit0/, `missing -test.paniconexit0 in ${call}`);
@@ -184,7 +188,7 @@ test("the summary shows the tested commits and failed lanes without exposing job
 test("workflow entry point fails closed for missing or malformed inputs", { timeout: 15000 }, () => {
   for (const [draft, scope, needs, success] of [
     ["false", "full", JSON.stringify(passed()), true],
-    ["false", "release_only", JSON.stringify({ ...passed(), "linux-test": { result: "skipped" }, "remote-server": { result: "skipped" }, macos: { result: "skipped" }, windows: { result: "skipped" } }), true],
+    ["false", "release_only", JSON.stringify({ ...passed(), "linux-test": { result: "skipped" }, "linux-visual": { result: "skipped" }, "remote-server": { result: "skipped" }, macos: { result: "skipped" }, windows: { result: "skipped" } }), true],
     ["false", "docs_only", JSON.stringify(passed()), true],
     ["false", "module_only", JSON.stringify(passed()), true],
     ["false", "other", JSON.stringify(passed()), false],
