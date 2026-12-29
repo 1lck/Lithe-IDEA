@@ -53,6 +53,9 @@ func BenchmarkChromeEditorScroll(b *testing.B) {
 				d := p.docs.byPath(path)
 				return d != nil && d.view != nil && d.view.TextSnapshot().Len() == len(text)
 			})
+			// Loading the bytes can finish before the first document's workers.
+			// Drain their results before measuring the steady scroll frames.
+			h.settle()
 			d := p.docs.byPath(path)
 			perfPaint(b, h)
 			var at gfx.Point

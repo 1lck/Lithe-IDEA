@@ -193,10 +193,9 @@ func (t *Terminal) search(query string, options SearchOptions, first, last int, 
 		matched = prefix[matched-1]
 	}
 
-	thawed := len(t.thawed)
+	var scanRow line
 	for lineIndex := first; lineIndex < last; lineIndex++ {
-		t.release(thawed)
-		line := t.bufferLine(lineIndex)
+		line := t.scanLine(lineIndex, &scanRow)
 		used := retainedLineUsedCells(line)
 		mark := 0
 		for column := 0; column < used; column++ {
@@ -277,10 +276,9 @@ func (t *Terminal) searchCompiled(query string, options SearchOptions, first, la
 		ends = append(ends, end)
 	}
 
-	thawed := len(t.thawed)
+	var scanRow line
 	for lineIndex := first; lineIndex < last; lineIndex++ {
-		t.release(thawed)
-		line := t.bufferLine(lineIndex)
+		line := t.scanLine(lineIndex, &scanRow)
 		used := retainedLineUsedCells(line)
 		mark := 0
 		for column := 0; column < used; column++ {

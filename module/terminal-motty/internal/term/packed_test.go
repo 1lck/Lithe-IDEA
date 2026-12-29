@@ -109,6 +109,57 @@ func TestThawedLinesFreezeAgain(t *testing.T) {
 	checkInvariants(t, terminal)
 }
 
+func TestScansReusePackedRowsWithoutChangingVisibleRows(t *testing.T) {
+	terminal := New(60, 4, thawedLines+32)
+	terminal.Write([]byte(strings.Repeat("see https://example.test/one now\r\n", thawedLines+40)))
+	terminal.Write([]byte("中 https://example.test/two\r\n"))
+	terminal.Scroll(10)
+	row := terminal.Row(0)
+	held := slices.Clone(row.Cells)
+	before := slices.Clone(terminal.thawed)
+	if len(held) == 0 || len(before) == 0 {
+		t.Fatal("expected a visible history row")
+	}
+	checkCache := func() {
+		t.Helper()
+		if !slices.Equal(terminal.thawed, before) || !slices.Equal(row.Cells, held) {
+			t.Fatal("scan changed the visible history cache")
+		}
+	}
+	pos := BufferPosition{Line: 0, Column: 9}
+	link, ok := terminal.LinksAt(pos)
+	if !ok || link.Target != "https://example.test/one" {
+		t.Fatalf("early link = %+v, %v", link, ok)
+	}
+	checkCache()
+	if token, ok := terminal.LinkTokenAt(pos); !ok || token != link.Target {
+		t.Fatalf("token = %q, %v", token, ok)
+	}
+	checkCache()
+	links, truncated := terminal.Links(nil, terminal.bufferLineCount()+1)
+	if truncated || len(links) <= thawedLines || links[len(links)-1].Target != "https://example.test/two" {
+		t.Fatalf("link count = %d, truncated = %v", len(links), truncated)
+	}
+	checkCache()
+	if len(terminal.spareCells) == 0 {
+		t.Fatal("scan did not return a reusable buffer")
+	}
+	spare := &terminal.spareCells[0]
+	terminal.Links(links[:0], 1)
+	if len(terminal.spareCells) == 0 || spare != &terminal.spareCells[0] {
+		t.Fatal("limited scan did not reuse the previous buffer")
+	}
+	checkCache()
+	for _, options := range []SearchOptions{{}, {MatchCase: true, WholeWord: true}} {
+		matches, _ := terminal.SearchWith(nil, "one", options, 16)
+		if len(matches) == 0 {
+			t.Fatal("search found no retained links")
+		}
+		checkCache()
+	}
+	checkInvariants(t, terminal)
+}
+
 func benchHistory(b *testing.B) (*Terminal, []byte) {
 	stream := []byte(strings.Repeat(strings.Repeat("The quick brown fox jumps over the lazy dog. ", 3)[:100]+"\r\n", 10040))
 	terminal := New(120, 40, 10000)
