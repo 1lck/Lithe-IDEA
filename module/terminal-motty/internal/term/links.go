@@ -119,8 +119,9 @@ func (t *Terminal) LinkTokenAt(position BufferPosition) (string, bool) {
 		}
 		return false, "", false
 	}
+	var scanRow line
 	for lineIndex := first; lineIndex < last; lineIndex++ {
-		line := t.bufferLine(lineIndex)
+		line := t.scanLine(lineIndex, &scanRow)
 		used := retainedLineUsedCells(line)
 		mark := 0
 		for column := 0; column < used; column++ {
@@ -299,8 +300,9 @@ func (t *Terminal) scanLinks(scanner *linkScanner, first, last int) bool {
 		}
 		return len(scanner.dst) >= scanner.limit
 	}
+	var scanRow line
 	for lineIndex := first; lineIndex < last; lineIndex++ {
-		line := t.bufferLine(lineIndex)
+		line := t.scanLine(lineIndex, &scanRow)
 		used := retainedLineUsedCells(line)
 		mark := 0
 		for column := 0; column < used; column++ {

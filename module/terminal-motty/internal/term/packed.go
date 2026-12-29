@@ -160,6 +160,21 @@ func (t *Terminal) store(l *line, cells []Cell) {
 	l.used, l.cells = len(cells), nil
 }
 
+// scanLine borrows one row for a read-only scan until the next row is
+// requested. A packed row goes into the terminal's spare buffer, never into
+// the view cache. Even a scan that stops mid-row cannot evict a visible Row
+// or leave a newly expanded line behind.
+func (t *Terminal) scanLine(index int, scratch *line) *line {
+	row := t.bufferMeta(index)
+	if row.packed == nil || row.cells != nil {
+		return row
+	}
+	*scratch = *row
+	t.spareCells = unpackCells(t.cellBuffer(row.used), row.packed)
+	scratch.cells = t.spareCells
+	return scratch
+}
+
 // thawedLines is how many lines of the history have their cells at once: more than
 // any view shows, and few enough to not matter.
 const thawedLines = 1024

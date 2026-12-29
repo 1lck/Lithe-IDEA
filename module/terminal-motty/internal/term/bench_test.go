@@ -12,6 +12,18 @@ func benchWriteClock(b *testing.B, stream []byte, clock func() int64) {
 	if clock != nil {
 		term.SetClock(clock)
 	}
+	// Fill scrolling streams with their own row widths and styles before
+	// measuring reuse. A full-screen redraw stays on the screen by design.
+	term.Write(stream)
+	if term.Scrollback() > 0 {
+		for term.Scrollback() < term.ScrollbackLimit() {
+			before := term.Scrollback()
+			term.Write(stream)
+			if term.Scrollback() <= before {
+				b.Fatal("write stream stopped filling scrollback")
+			}
+		}
+	}
 	b.ReportAllocs()
 	cpu := startCPU()
 	for b.Loop() {
