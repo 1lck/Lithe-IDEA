@@ -220,6 +220,8 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"build.runEntrypointCandidates",
 		"debug.validateAdapterEndpoint",
 		"diff.compareSelection",
+		"editor.canApplyLineEdit",
+		"editor.lineEdit",
 		"editor.planTextEdits",
 		"git.classifyMetadataEffects",
 		"git.classifyWorkspacePaths",

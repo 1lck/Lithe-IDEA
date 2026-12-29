@@ -15,9 +15,9 @@
 - 变换规则：`editor.lineEdit` 返回 UTF-16 偏移的替换范围和选区；`applied: false` 是无操作，不改写文档。`toggleLineComment` 必须带 `commentToken`。
 - 注释符号：`syntax.Registry.CommentsForPath` 是唯一来源。内置语言在 `desktop/internal/editor/syntax/languages.go` 声明 `Comments`；插件语言用 `languages[].configuration.lineComment` 声明，替换同 ID 内置语言时未声明的字段沿用内置值；只为服务器或调试器认领文件、既无语法也无注释的插件语言（如调试插件的 `clangd`）沿用按文件名选出的内置语言的注释，与 `SyntaxForPath` 沿用其配色一致。没有行注释符号时提示 `desktop.editor.noLineComment`，不调用 Core。
 - 有界输入：`editorview.View.LineEditInput` 只取选中行及前后各一行，超过 1 MiB 不处理；输入法组合中或只读视图不处理。
-- 接线：快捷键（Alt+上下、Alt+Shift+上下、Primary+Shift+K、Primary+/）和编辑器右键菜单都走 `workbench.runLineOperation`；Core 在后台调用，`ApplyLineEdit` 在文档版本变化后丢弃迟到结果。
-
-整份文档复制的剩余成本跟踪 [#1805](https://github.com/1lck/Lithe-IDEA/issues/1805)。
+- 窗口末尾取下一行的起点，保留相邻行完整的 LF 或 CRLF。截到行尾会把空白邻行误判为文件末尾，向下移动时还可能拆开 CRLF。
+- 快捷键（Alt+上下、Alt+Shift+上下、Primary+Shift+K、Primary+/）通过已有文档 ABI 把局部文本借给本机 Core。它用 `editor.canApplyLineEdit` 同步判断能否应用，既不构造替换内容，也不在 JSON 中传入正文。Core 判定无操作时，两个按键入口都继续传递事件。
+- 快捷键和右键菜单共用 `workbench.startLineOperation`。菜单跳过按键判断。实际变换用同一份窗口在后台调用 `editor.lineEdit`，`ApplyLineEdit` 在文档版本变化后丢弃迟到结果。详见 [#1805](https://github.com/1lck/Lithe-IDEA/issues/1805)。
 
 ## 考虑过的备选方案
 
@@ -35,6 +35,9 @@
 - `scripts/desktop/desktop-go.sh test ./internal/core -run '^TestLineEditsUseCoreFixtures$' -count=1 -timeout=90s`：共享行变换 fixture。
 - `scripts/desktop/desktop-go.sh test ./internal/workbench -run '^Test(LineOperationKeys|LineOperationsThroughCore|EditorContextMenuRunsLineOperation)$' -count=1 -timeout=120s`：快捷键映射、经 Core 的注释切换与右键菜单。
 - `scripts/desktop/desktop-go.sh test ./internal/core -run '^$' -bench '^BenchmarkCoreToggleLineComment$' -benchtime=3x -count=1 -timeout=90s`：Apple M4 上合成 100 KiB、1 MiB 和 8 MiB 文档的平均调用约为 5.37、31.2 和 248.6 ms；8 MiB 的 Go 分配约 29.5 MiB，不包含 Rust 分配或峰值。该单机基准不代表真实窗口或 Windows 性能。
+
+- `TestLineEditWindowMatchesDocument` 逐项对照七种操作在局部窗口和完整文档上的结果，覆盖相邻空行、文件末尾、混合换行符、表情及行首结束的选区。`TestLineOperationShortcutRouting` 检查两个按键入口的无操作传递、空行移动和单步撤销。
+- #1805 在 Apple M5 上用同一份调试版 Core 做了对照。100 KiB、1 MiB、8 MiB 合成文档末尾附近的单行注释窗口均为 33 字节。`BenchmarkCurrentLineEditWindow` 的六轮中位数约为 64、65、67 微秒，每次 Go 分配约 2.77 KB，包含取窗口、按键判断和生成替换内容。`BenchmarkCoreToggleLineComment` 传完整文档时三轮中位数约为 3.78、38.5、318 毫秒。实测均不含异步排队、写回和绘制，无法据此推断用户感知的帧延迟。已有桌面端在此改动前已截取局部文本，这组结果仅对比两种调用方式。
 
 ## 适用范围
 

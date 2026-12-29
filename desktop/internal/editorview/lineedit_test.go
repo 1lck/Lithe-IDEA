@@ -12,11 +12,11 @@ func TestLineEditWindowAndApply(t *testing.T) {
 	if !ok {
 		t.Fatal("window refused")
 	}
-	if in.Source != "a\nb😀\nc" || in.SelectionStart != 2+1+2 || in.SelectionLength != 0 {
+	if in.Source != "a\nb😀\nc\n" || in.SelectionStart != 2+1+2 || in.SelectionLength != 0 {
 		t.Fatalf("window = %q %d %d", in.Source, in.SelectionStart, in.SelectionLength)
 	}
 	// Move line 1 down: "a\nc\nb😀" with the caret at the end of the moved line.
-	if !v.ApplyLineEdit(in, 2, 5, "c\nb😀", 7, 0) {
+	if !v.ApplyLineEdit(in, 2, 6, "c\nb😀\n", 7, 0) {
 		t.Fatal("apply refused")
 	}
 	if got := v.text.String(); got != "a\nc\nb😀\nd\ne" {

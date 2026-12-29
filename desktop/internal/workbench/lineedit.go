@@ -24,13 +24,17 @@ import (
 // application's kernel (core.Client) has all of it; keeping the list here keeps the editor
 // features out of the shared interface.
 type editorKernel interface {
-	LineEdit(context.Context, core.LineEditRequest) (core.LineEditOutcome, error)
 	DecodeFileBytes(context.Context, []byte, string) (core.DecodedFile, error)
 	EncodeFileText(context.Context, string, string, *bool) (core.EncodedText, error)
 	ReduceNavigationHistory(context.Context, core.NavigationHistory, core.NavigationHistoryEvent) (core.NavigationHistory, *core.NavigationLocation, error)
 	DeclarationOrUsages(context.Context, string, core.PluginDocumentPosition, []core.PluginSemanticLocation) (bool, error)
 	ImplementationOrDeclaration(context.Context, string, core.PluginDocumentPosition, []core.PluginSemanticLocation) (bool, error)
 	ClassifyNavigationTarget(context.Context, core.NavigationTargetClassificationRequest) (core.NavigationTargetClassificationResult, error)
+}
+
+type lineEditKernel interface {
+	CanApplyLineEdit(context.Context, core.LineEditRequest) (bool, error)
+	LineEdit(context.Context, core.LineEditRequest) (core.LineEditOutcome, error)
 }
 
 // lineOperationFor maps a chord to its line operation. Alt-Up and Alt-Down move, adding Shift
@@ -75,8 +79,8 @@ func (a *App) lineEditKey(p *project, d *document, event gfx.KeyEvent) (gfx.Even
 	if !ok {
 		return gfx.EventResult{}, false
 	}
-	a.runLineOperation(p, d, op)
-	return gfx.EventResult{Handled: true, Repaint: true}, true
+	result := a.startLineOperation(p, d, op, true)
+	return result, result.Handled
 }
 
 // lineEditShortcut handles a line-operation chord for the editor that owns the keyboard.
@@ -89,25 +93,27 @@ func (a *App) lineEditShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if d == nil {
 		return gfx.EventResult{}
 	}
-	a.runLineOperation(p, d, op)
-	return gfx.EventResult{Handled: true, Repaint: true}
+	return a.startLineOperation(p, d, op, true)
 }
 
-// runLineOperation applies op to the document's selected lines.
+// runLineOperation runs an explicit menu action without preflighting a key.
 func (a *App) runLineOperation(p *project, d *document, op core.LineEditOperation) {
-	kernel, ok := a.kernel.(editorKernel)
+	a.startLineOperation(p, d, op, false)
+}
+
+// Both key routes consult Core on the same immutable window the background
+// edit will use. A no-op must fall through to the next shortcut handler.
+func (a *App) startLineOperation(p *project, d *document, op core.LineEditOperation, shortcut bool) gfx.EventResult {
+	kernel, ok := a.kernel.(lineEditKernel)
 	if !ok || p == nil || d == nil || d.virtual {
-		return
+		return gfx.EventResult{}
 	}
 	view := d.caretView()
-	if view.ReadOnly() {
-		return
-	}
 	in, ok := view.LineEditInput()
 	if !ok {
-		return
+		return gfx.EventResult{}
 	}
-	a.performed("editor.lineEdit."+string(op), surfaceShortcut)
+	handled := gfx.EventResult{Handled: true, Repaint: true}
 	request := core.LineEditRequest{
 		Operation: op, Source: in.Source,
 		SelectionStart: in.SelectionStart, SelectionLength: in.SelectionLength,
@@ -124,10 +130,23 @@ func (a *App) runLineOperation(p *project, d *document, op core.LineEditOperatio
 		}
 		if token == "" {
 			a.notifyInfo(i18n.Shared(a.language(), "desktop.editor.noLineComment"))
-			return
+			return handled
 		}
 		request.CommentToken = &token
 	}
+	if shortcut {
+		ctx, cancel := context.WithTimeout(p.ctx, kernelCallTimeout)
+		applicable, err := kernel.CanApplyLineEdit(ctx, request)
+		cancel()
+		if err != nil {
+			a.lineEditFailed(err)
+			return handled
+		}
+		if !applicable {
+			return gfx.EventResult{}
+		}
+	}
+	a.performed("editor.lineEdit."+string(op), surfaceShortcut)
 	documentID := d.id
 	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		outcome, err := kernel.LineEdit(ctx, request)
@@ -150,6 +169,7 @@ func (a *App) runLineOperation(p *project, d *document, op core.LineEditOperatio
 			}
 		}
 	})
+	return handled
 }
 
 func (a *App) lineEditFailed(err error) {

@@ -823,6 +823,7 @@ var payloadOnlyCommands = map[string]bool{
 	"editor.find":                             true,
 	"editor.fileTypeMappings.normalize":       true,
 	"editor.fileTypeMappings.resolve":         true,
+	"editor.canApplyLineEdit":                 true,
 	"editor.lineEdit":                         true,
 	"editor.navigationHistory.reduce":         true,
 	"editor.parseNavigationInput":             true,

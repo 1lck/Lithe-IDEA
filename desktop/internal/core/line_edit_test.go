@@ -37,6 +37,10 @@ func TestLineEditsUseCoreFixtures(t *testing.T) {
 			if err := json.Unmarshal(item.Expected, &expected); err != nil {
 				t.Fatal(err)
 			}
+			applicable, err := client.CanApplyLineEdit(testContext(t), request)
+			if err != nil || applicable != expected.Applied {
+				t.Fatalf("applicable = %v, error = %v; want %v", applicable, err, expected.Applied)
+			}
 			result, err := client.LineEdit(testContext(t), request)
 			if err != nil || !reflect.DeepEqual(result, expected) {
 				t.Fatalf("result = %#v, error = %v; want %#v", result, err, expected)

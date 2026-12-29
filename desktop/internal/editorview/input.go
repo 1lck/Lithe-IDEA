@@ -201,6 +201,9 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		}
 	// Up and down go by rows, entering editable blocks and skipping comments.
 	case gfx.KeyUp:
+		if mods&gfx.ModifierAlt != 0 {
+			return gfx.EventResult{}, false
+		}
 		switch row := v.caretRow(); {
 		case edge:
 			v.moveTo(0, extend)
@@ -214,6 +217,9 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 			}
 		}
 	case gfx.KeyDown:
+		if mods&gfx.ModifierAlt != 0 {
+			return gfx.EventResult{}, false
+		}
 		switch row := v.caretRow(); {
 		case edge:
 			v.moveTo(v.text.Len(), extend)
