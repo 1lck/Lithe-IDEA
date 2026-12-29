@@ -67,6 +67,14 @@ func (look windowLook) editorLook() editorview.Look {
 	}
 }
 
+// liveEditorLook keeps the Notion-style document canvas calm by omitting the
+// full-width IDE current-line stripe while preserving crisp selection and caret.
+func (look windowLook) liveEditorLook() editorview.Look {
+	l := look.editorLook()
+	l.CurrentLine = gfx.Color{}
+	return l
+}
+
 func lookFromSurroundings(s *surroundings) windowLook {
 	dark := s.dark()
 	colors := defaultPalette(dark)

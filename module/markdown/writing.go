@@ -23,10 +23,18 @@ func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputConte
 		if direct && start != end && w.wrapInput(event) {
 			return app.TextState{Redraw: true}, nil
 		}
+		if direct && event.Kind == app.TextPaste && event.Text == "" && w.tryPasteClipboardImage() {
+			return app.TextState{Redraw: true}, nil
+		}
 		startQuery := direct && start == end && event.Text == "/" && !w.m.settings.get().DisableSlashMenu
 		state, err := native(event)
-		if err == nil && event.Kind == app.TextInsert && (w.slash != nil || startQuery) {
-			w.updateSlash(false)
+		if err == nil && event.Kind == app.TextInsert {
+			if event.Text == " " && w.tryTaskInputRule() {
+				return app.TextState{Redraw: true}, nil
+			}
+			if w.slash != nil || startQuery {
+				w.updateSlash(false)
+			}
 		}
 		return state, err
 	}
@@ -48,11 +56,146 @@ func (w *previewWindow) wrapInput(event app.TextEvent) bool {
 		switch event.Text {
 		case "*", "_", "~", "=", "`":
 			return w.formatSelection(event.Text, "")
+		case "(":
+			return w.wrapPair("(", ")")
+		case "[":
+			return w.wrapPair("[", "]")
+		case "\"":
+			return w.wrapPair("\"", "\"")
 		}
 	case app.TextPaste:
 		return w.pasteLink(event.Text)
 	}
 	return false
+}
+
+func (w *previewWindow) wrapPair(open, close string) bool {
+	r := w.formatRange()
+	if !r.allowed || r.codeWidth > 0 {
+		return false
+	}
+	src := w.sourceView.TextSnapshot()
+	selected, _ := src.Substring(r.start, r.end)
+	w.slash = nil
+	return w.replaceSource(r.start, r.end, open+selected+close, r.start+len(open), r.end+len(open))
+}
+
+// tryTaskInputRule turns "[] " or "[ ] " at the start of a line into "- [ ] ".
+func (w *previewWindow) tryTaskInputRule() bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	if start != end {
+		return false
+	}
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	if !w.proseLine(line) {
+		return false
+	}
+	from := src.LineStart(line)
+	before, _ := src.Substring(from, start)
+	trimmed := strings.TrimLeft(before, " \t")
+	indent := before[:len(before)-len(trimmed)]
+	if trimmed != "[] " && trimmed != "[ ] " {
+		return false
+	}
+	next := indent + "- [ ] "
+	return w.replaceSource(from, start, next, from+len(next), from+len(next))
+}
+
+// indentListItem handles Tab / Shift+Tab on list lines for Notion-style nesting.
+func (w *previewWindow) indentListItem(outdent bool) bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	if start != end {
+		return false
+	}
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	if !w.proseLine(line) {
+		return false
+	}
+	from := src.LineStart(line)
+	raw := strings.TrimSuffix(src.Line(line), "\r")
+	if !listPrefix.MatchString(raw) {
+		return false
+	}
+	if !outdent {
+		return w.replaceSource(from, from, "  ", start+2, start+2)
+	}
+	remove := 0
+	if strings.HasPrefix(raw, "\t") {
+		remove = 1
+	} else if strings.HasPrefix(raw, "  ") {
+		remove = 2
+	} else if strings.HasPrefix(raw, " ") {
+		remove = 1
+	}
+	if remove == 0 {
+		return false
+	}
+	nextCaret := max(from, start-remove)
+	return w.replaceSource(from, from+remove, "", nextCaret, nextCaret)
+}
+
+// completeCodeFence turns Enter right after an opening ```lang line into a closed code block.
+func (w *previewWindow) completeCodeFence() bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	if start != end {
+		return false
+	}
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	_, to := src.LineSpan(line)
+	if start != to && !(start == to-1 && src.ByteAt(start) == '\r') {
+		return false
+	}
+	raw := strings.TrimSuffix(src.Line(line), "\r")
+	marker, length, rest, quoted, ok := parseFenceLine(raw)
+	if !ok || quoted || (marker == '`' && strings.IndexByte(rest, '`') >= 0) {
+		return false
+	}
+	// Do not auto-close if we are already closing an open fence above.
+	open := false
+	for i := w.fmLines; i < line; i++ {
+		m, l, r, q, isF := parseFenceLine(strings.TrimSuffix(src.Line(i), "\r"))
+		if !isF || q {
+			continue
+		}
+		if !open {
+			if m != '`' || strings.IndexByte(r, '`') < 0 {
+				open = true
+			}
+		} else if strings.TrimSpace(r) == "" && l >= 3 {
+			open = false
+		}
+	}
+	if open {
+		return false
+	}
+	// Check if a closing fence already exists immediately below without another opener.
+	for i := line + 1; i < min(src.LineCount(), line+4); i++ {
+		m, l, r, q, isF := parseFenceLine(strings.TrimSuffix(src.Line(i), "\r"))
+		if isF && !q && m == marker && l >= length && strings.TrimSpace(r) == "" {
+			return false
+		}
+	}
+	indent := raw[:len(raw)-len(strings.TrimLeft(raw, " \t"))]
+	nl := w.newline()
+	closeFence := indent + strings.Repeat(string(marker), length)
+	insert := nl + indent + nl + closeFence
+	caret := start + len(nl) + len(indent)
+	return w.replaceSource(start, start, insert, caret, caret)
 }
 
 func (w *previewWindow) pasteLink(value string) bool {
@@ -96,9 +239,12 @@ func (w *previewWindow) writingShortcut(e gfx.KeyEvent) bool {
 		return w.formatSelection(key, "")
 	case "v":
 		if start, end := v.Selection(); start != end {
-			if value, err := app.ClipboardText(); err == nil {
-				return w.pasteLink(value)
+			if value, err := app.ClipboardText(); err == nil && w.pasteLink(value) {
+				return true
 			}
+		}
+		if value, err := app.ClipboardText(); err != nil || value == "" {
+			return w.tryPasteClipboardImage()
 		}
 	}
 	return false
@@ -156,6 +302,28 @@ func (w *previewWindow) formatRange() formatRange {
 		width = 0
 	}
 	return formatRange{start: start, end: end, allowed: true}
+}
+
+func (w *previewWindow) isWrappedWith(span formatRange, marker string) bool {
+	if !span.allowed || w.sourceView == nil {
+		return false
+	}
+	if marker == "`" {
+		return span.codeWidth > 0
+	}
+	src := w.sourceView.TextSnapshot()
+	if span.start < len(marker) || span.end+len(marker) > src.Len() {
+		return false
+	}
+	left, _ := src.Substring(span.start-len(marker), span.start)
+	right, _ := src.Substring(span.end, span.end+len(marker))
+	if left != marker || right != marker {
+		return false
+	}
+	if marker == "*" && span.start >= 2 && src.ByteAt(span.start-2) == '*' && (span.start < 3 || src.ByteAt(span.start-3) != '*') {
+		return false
+	}
+	return true
 }
 
 func (w *previewWindow) formatSelection(marker, dest string) bool {

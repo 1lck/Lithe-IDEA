@@ -21,6 +21,7 @@ type slashMenu struct {
 	selected             int // -1 until the user picks a row
 	hovered              int
 	visible, reveal      bool
+	awaitingFocus        bool
 }
 
 // The editing modes share a single source view. Use the live index when the
@@ -93,6 +94,7 @@ func (w *previewWindow) updateSlash(shortcut bool) {
 	}
 	m.hovered = -1
 	m.reveal = true
+	m.awaitingFocus = shortcut
 	w.slash = m
 }
 
@@ -108,7 +110,16 @@ func (w *previewWindow) writingKey(e gfx.KeyEvent) bool {
 	}
 	m := w.slash
 	if m == nil || !m.visible || !m.current(v) {
-		return e.Key == gfx.KeyEnter && e.Modifiers == 0 && w.continueList()
+		if e.Key == gfx.KeyTab && (e.Modifiers == 0 || e.Modifiers == gfx.ModifierShift) {
+			return w.indentListItem(e.Modifiers == gfx.ModifierShift)
+		}
+		if e.Key == gfx.KeyEnter && e.Modifiers == 0 {
+			if w.completeCodeFence() {
+				return true
+			}
+			return w.continueList()
+		}
+		return false
 	}
 	i := m.selected
 	if m.matches[max(i, 0)].id == "table" {

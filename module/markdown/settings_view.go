@@ -25,6 +25,11 @@ const (
 	settingToolbar         = "formattingToolbar"
 	settingFloatingBar     = "floatingBar"
 	settingSlashMenu       = "slashMenu"
+	settingImagePaste      = "imagePaste"
+	settingImagePasteMode  = "imagePasteMode"
+	settingImagePasteDir   = "imagePasteDir"
+	settingImageSyntax     = "imagePasteSyntax"
+	settingRemoteImages    = "remoteImages"
 )
 
 func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.ViewResult, error) {
@@ -69,6 +74,21 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			saveErr = m.settings.update(func(s *moduleSettings) { s.HideFloatingBar = !on })
 		case settingSlashMenu:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableSlashMenu = !on })
+		case settingImagePaste:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableImagePaste = !on })
+		case settingImagePasteMode:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.ImagePasteMode = normalizeImagePasteMode(choice) })
+		case settingImagePasteDir:
+			cleaned, err := validateImagePasteDir(choice)
+			if err != nil {
+				saveErr = errors.New(tr(lang, "settings.imagePasteDirInvalid"))
+				break
+			}
+			saveErr = m.settings.update(func(s *moduleSettings) { s.ImagePasteDir = cleaned })
+		case settingImageSyntax:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.ImagePasteSyntax = normalizeImagePasteSyntax(choice) })
+		case settingRemoteImages:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableRemoteImages = !on })
 		default:
 			return lithe.Unchanged(), nil
 		}
@@ -161,6 +181,36 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	)
 	code["info"] = tr(lang, "settings.codeHelp")
 
+	pasteModeVal := normalizeImagePasteMode(cur.ImagePasteMode)
+	pasteMode := control("segmented", settingImagePasteMode, "settings.imagePasteMode", pasteModeVal)
+	pasteMode["options"] = []node{
+		option("obsidian", "settings.imagePasteObsidian"),
+		option("custom", "settings.imagePasteCustom"),
+	}
+	pasteMode["info"] = tr(lang, "settings.imagePasteModeHelp")
+	pasteSyntax := control("segmented", settingImageSyntax, "settings.imagePasteSyntax", normalizeImagePasteSyntax(cur.ImagePasteSyntax))
+	pasteSyntax["options"] = []node{
+		option("markdown", "settings.imageSyntaxMarkdown"),
+		option("wikilink", "settings.imageSyntaxWikilink"),
+	}
+	mediaControls := []node{
+		control("toggle", settingImagePaste, "settings.imagePaste", !cur.DisableImagePaste),
+		pasteMode,
+	}
+	if pasteModeVal == "custom" {
+		dirVal := cur.ImagePasteDir
+		if strings.TrimSpace(dirVal) == "" {
+			dirVal = defaultCustomImageDir
+		}
+		dirField := control("textField", settingImagePasteDir, "settings.imagePasteDir", dirVal)
+		dirField["info"] = tr(lang, "settings.imagePasteDirHelp")
+		mediaControls = append(mediaControls, dirField)
+	}
+	remoteToggle := control("toggle", settingRemoteImages, "settings.remoteImages", !cur.DisableRemoteImages)
+	remoteToggle["info"] = tr(lang, "settings.remoteImagesHelp")
+	mediaControls = append(mediaControls, pasteSyntax, remoteToggle)
+	media := section("settings.media", mediaControls...)
+
 	var nodes []any
 	if saveErr != nil {
 		nodes = append(nodes, node{"type": "banner", "tone": "error", "text": formatSettingsSaveError(lang, saveErr)})
@@ -168,5 +218,6 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	return append(nodes, opening,
 		node{"type": "row", "children": []node{writing, preview}},
 		node{"type": "row", "children": []node{split, code}},
+		media,
 	)
 }

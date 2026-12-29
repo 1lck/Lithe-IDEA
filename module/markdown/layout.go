@@ -230,6 +230,7 @@ func (w *previewWindow) switchViewMode(next viewMode) {
 		w.stopLiveEditing()
 	}
 	w.slash = nil
+	w.closeWritingPopovers()
 	w.mode = next
 	w.focusSource = true
 	path := modeMemoryKey(w.rootID, w.path)
@@ -258,6 +259,7 @@ func (w *previewWindow) sourceLabel() string {
 
 func (w *previewWindow) closeSource() {
 	w.slash = nil
+	w.closeWritingPopovers()
 	w.sourceArea = gfx.Rect{}
 	w.live = nil
 	w.previewDirty = false
@@ -294,8 +296,17 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 			return result
 		},
 		Pointer: func(e gfx.PointerEvent) gfx.EventResult {
+			pt := gfx.Point{X: e.X, Y: e.Y}
+			if e.Kind == gfx.PointerMove {
+				w.updateBlockGutterHover(pt)
+			}
 			if e.Kind == gfx.PointerDown {
 				w.slash = nil
+				w.formatTurnOpen = false
+				w.formatLinkOpen = false
+				if e.Button == gfx.PointerButtonPrimary && w.mode == modePreview && w.tryToggleTaskAtPoint(pt) {
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
 			}
 			result, _ := v.Pointer(e)
 			return result
@@ -335,34 +346,36 @@ var editorModes = [...]struct {
 
 func (w *previewWindow) declareModeSwitch(look windowLook, width float32) {
 	c := look.Colors
-	for _, entry := range editorModes {
-		label := tr(w.lang, "mode."+string(entry.mode))
-		selected := w.mode == entry.mode
-		ui.Part("mode-" + string(entry.mode))
-		button := ui.ButtonBase(label).Height(26).Shrink(0).Radius(5).Center().Tooltip(label).
-			Hover(ui.Look{}.Background(c.Hover)).Focus(ui.Look{}.Ring(2, c.Accent))
-		ink := c.Subtle
-		if selected {
-			button.Background(c.Selection)
-			ink = c.Text
-		}
-		if width >= 520 {
-			button.PadX(9)
-		} else {
-			button.Width(26)
-		}
-		button.Children(func() {
-			ui.Row().Items(ui.Center).Gap(5).Children(func() {
-				ui.Icon(entry.icon).Size(15, 15).Color(ink)
-				if width >= 520 {
-					ui.Text(label).Color(ink).FontSize(12).Weight(gfx.WeightMedium)
-				}
+	ui.Row().Height(28).Pad(2).Gap(1).Shrink(0).Radius(7).Background(c.Panel).Border(1, c.Line).Items(ui.Center).Children(func() {
+		for _, entry := range editorModes {
+			label := tr(w.lang, "mode."+string(entry.mode))
+			selected := w.mode == entry.mode
+			ui.Part("mode-" + string(entry.mode))
+			button := ui.ButtonBase(label).Height(22).Shrink(0).Radius(5).Center().Tooltip(label).
+				Hover(ui.Look{}.Background(c.Hover)).Focus(ui.Look{}.Ring(2, c.Accent))
+			ink := c.Subtle
+			if selected {
+				button.Background(c.Editor).Border(1, c.Line)
+				ink = c.Text
+			}
+			if width >= 520 {
+				button.PadX(8)
+			} else {
+				button.Width(24)
+			}
+			button.Children(func() {
+				ui.Row().Items(ui.Center).Gap(5).Children(func() {
+					ui.Icon(entry.icon).Size(14, 14).Color(ink)
+					if width >= 520 {
+						ui.Text(label).Color(ink).FontSize(12).Weight(gfx.WeightMedium)
+					}
+				})
 			})
-		})
-		if button.Clicked() {
-			w.switchViewMode(entry.mode)
+			if button.Clicked() {
+				w.switchViewMode(entry.mode)
+			}
 		}
-	}
+	})
 }
 
 func (w *previewWindow) declareSourcePane(look windowLook) {
@@ -375,27 +388,38 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 			})
 			ui.Divider().Height(1)
 		}
-		ui.Part("markdown-source")
-		hit := ui.ID()
-		ui.Part("markdown-source")
-		box := ui.Control(w.sourceLabel(), &w.sourceInput).Fill().Draw(func(dc *ui.DrawContext) {
-			w.sourceArea = dc.Rect
-			v.BindWithoutMinimap(hit, w.sourceInput.Parts())
-			v.SetFont(editorview.Font{Face: w.around.mono})
-			if w.mode == modePreview {
-				w.prepareLiveEditing(v)
-			}
-			v.Paint(dc.Canvas, dc.Rect, look.editorLook())
-			if l := w.live; l != nil {
-				if first, last, ok := v.VisibleLineRange(); ok && (first < l.first || last > l.last) {
-					dc.Canvas.RequestFrame()
+		ui.Stack().Fill().Clip().Children(func() {
+			ui.Part("markdown-source")
+			hit := ui.ID()
+			ui.Part("markdown-source")
+			box := ui.Control(w.sourceLabel(), &w.sourceInput).Fill().Draw(func(dc *ui.DrawContext) {
+				oldArea := w.sourceArea
+				w.sourceArea = dc.Rect
+				v.BindWithoutMinimap(hit, w.sourceInput.Parts())
+				v.SetFont(editorview.Font{Face: w.around.mono})
+				if w.mode == modePreview {
+					w.prepareLiveEditing(v)
+					v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
+					if len(w.videos) > 0 && oldArea != w.sourceArea {
+						dc.Canvas.RequestFrame()
+					}
+				} else {
+					v.Paint(dc.Canvas, dc.Rect, look.editorLook())
 				}
+				if l := w.live; l != nil {
+					if first, last, ok := v.VisibleLineRange(); ok && (first < l.first || last > l.last) {
+						dc.Canvas.RequestFrame()
+					}
+				}
+			})
+			if w.focusSource {
+				box.RequestFocus()
+				w.focusSource = false
+			}
+			if w.mode == modePreview {
+				w.declareLiveVideoPlayers(look)
 			}
 		})
-		if w.focusSource {
-			box.RequestFocus()
-			w.focusSource = false
-		}
 	})
 }
 
@@ -403,8 +427,18 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	switch w.mode {
 	case modePreview:
 		layout := resolveLayout(w.m.settings.get(), float64(bounds.Width), float64(previewPadding), 0, "")
-		ui.Column().Fill().PadX(float32(layout.OffsetX)).PadY(10).Children(func() {
-			w.declareSourcePane(look)
+		padLeft := float32(layout.OffsetX)
+		padRight := float32(layout.OffsetX)
+		if bounds.Width >= 420 && padLeft < blockGutterReserve {
+			padLeft = blockGutterReserve
+		}
+		ui.Column().Fill().Clip().Children(func() {
+			if w.frontMatter != nil {
+				w.declareFrontMatterCard(look, float32(layout.MaxWidth))
+			}
+			ui.Column().Fill().PadSides(12, padRight, 12, padLeft).Children(func() {
+				w.declareSourcePane(look)
+			})
 		})
 		return
 	case modeSource:

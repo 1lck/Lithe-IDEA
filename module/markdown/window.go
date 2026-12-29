@@ -5,11 +5,11 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/markdownhtml"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
@@ -18,9 +18,10 @@ import (
 	"github.com/vivaui/viva/remote"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/desktop"
+	"github.com/vivaui/viva/ui/video"
 )
 
-const previewPadding float32 = 14
+const previewPadding float32 = 20
 
 type opening struct {
 	language i18n.Language
@@ -60,15 +61,16 @@ type headingItem struct {
 }
 
 type previewWindow struct {
-	m      *module
-	ref    lithe.WorkspaceContext
-	rootID string
-	lang   i18n.Language
-	shown  *remote.Window
-	region func() gfx.Rect
-	page   *ui.Page
-	wakes  *app.Invalidator
-	around surroundings
+	m        *module
+	ref      lithe.WorkspaceContext
+	rootID   string
+	rootPath string
+	lang     i18n.Language
+	shown    *remote.Window
+	region   func() gfx.Rect
+	page     *ui.Page
+	wakes    *app.Invalidator
+	around   surroundings
 
 	// Current document snapshot state.
 	docID       string
@@ -99,6 +101,11 @@ type previewWindow struct {
 	fmLines       int
 	fmExpanded    bool
 	fmUserToggled bool
+	fmEditKey     string
+	fmEditVal     ui.Field
+	fmAdding      bool
+	fmNewKey      ui.Field
+	fmNewVal      ui.Field
 	alerts        []alertBlock
 	alertGroups   []alertGroup
 	sourceMarkers []sourceLineMarker
@@ -111,8 +118,12 @@ type previewWindow struct {
 	contentW      float32
 	input         ui.Handlers
 	images        map[string]*gfx.Bitmap
+	imageWidths   map[string]int
 	imageBytes    int
 	loadingImages int
+	videos        []videoBlock
+	videoPlayers  map[string]*videoPlayerSlot
+	videoRev      int
 
 	mode             viewMode
 	splitH, splitV   splitPaneTrack
@@ -123,6 +134,17 @@ type previewWindow struct {
 	previewDirty     bool
 	lastSourceScroll float32
 
+	// Notion-style block gutter, enhanced bubble bar, outline and stats.
+	gutter         blockGutterState
+	formatTurnOpen bool
+	formatLinkOpen bool
+	formatLinkURL  ui.Field
+	formatLinkSpan formatRange
+	outlinePinned  bool
+	outlineList    ui.ListState
+	widthMenuOpen  bool
+	stats          docStats
+
 	contents       ui.ListState
 	contentsOpen   bool
 	loading        bool
@@ -132,8 +154,12 @@ type previewWindow struct {
 	saveError      string
 
 	// Optional hooks for deterministic unit and headless tests.
-	fetchSnapshot func(lithe.WorkspaceContext, string) (*documentSnapshot, error)
-	postUI        func(func())
+	fetchSnapshot    func(lithe.WorkspaceContext, string) (*documentSnapshot, error)
+	postUI           func(func())
+	clipboardImage   func() ([]byte, error)
+	fetchRemoteImage func(string) ([]byte, string, error)
+	openVideo        func(videoBlock) (*video.Player, error)
+	nowFunc          func() time.Time
 }
 
 func (w *previewWindow) fileByte(local int) int { return w.fmOffset + local }
@@ -299,12 +325,17 @@ func (w *previewWindow) clearDocument() {
 	w.doc = markdown.Document{}
 	w.view = components.MarkdownView{}
 	w.resetImages()
+	w.closeVideoPlayers()
+	w.videos = nil
+	w.imageWidths = nil
 	w.sourceMarkers = nil
 	w.code.resetForRevision()
 	w.frontMatter = nil
 	w.fmOffset = 0
 	w.fmLines = 0
 	w.fmUserToggled = false
+	w.fmEditKey = ""
+	w.fmAdding = false
 	w.alerts = nil
 	w.alertGroups = nil
 	w.closeSource()
@@ -313,6 +344,10 @@ func (w *previewWindow) clearDocument() {
 	w.scroll = 0
 	w.height = 0
 	w.contentsOpen = false
+	w.outlinePinned = false
+	w.widthMenuOpen = false
+	w.closeWritingPopovers()
+	w.stats = docStats{}
 	w.loadError = ""
 }
 
@@ -330,6 +365,9 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	opened := !w.loaded || w.docID != snap.DocumentID
 	if opened || w.path != snap.Path {
 		w.resetImages()
+		w.closeVideoPlayers()
+		w.videos = nil
+		w.imageWidths = nil
 	}
 	w.path = snap.Path
 	if opened {
@@ -372,11 +410,19 @@ func (w *previewWindow) setSource(text string) {
 
 func (w *previewWindow) rebuildDocument() {
 	w.applyFrontMatterAndAlerts()
+	w.collectImageWidths(w.source)
+	w.videos = scanVideoBlocks(w.source, w.fmLines)
+	w.videoRev = -1
 	w.lineStarts = computeLineStarts(w.source)
 	w.parsed.Parse(w.source)
-	markdownhtml.Apply(&w.doc, &w.parsed, w.source)
+	processed := preprocessRichMarkdown(w.source)
+	var richParsed markdown.Document
+	richParsed.Parse(processed)
+	applyStudioHTML(&w.doc, &richParsed, processed)
+	bindVideoDocBlocks(&w.doc, w.videos)
 	w.applyAlertBlocks()
 	w.indexCodeBlocks()
+	procStarts := computeLineStarts(processed)
 	w.headings = w.headings[:0]
 	for i := range w.doc.Blocks {
 		b := &w.doc.Blocks[i]
@@ -389,7 +435,7 @@ func (w *previewWindow) rebuildDocument() {
 				title.WriteString(sp.Text)
 			}
 		}
-		line := w.fileLine(lineOfOffset(w.lineStarts, b.Start)) + 1
+		line := w.fileLine(lineOfOffset(procStarts, b.Start)) + 1
 		w.headings = append(w.headings, headingItem{
 			level: b.Level,
 			text:  title.String(),
@@ -467,8 +513,21 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 			})
 			return
 		}
-		w.declareBody(look, region)
+		ui.Row().Fill().Clip().Children(func() {
+			ui.Column().Fill().Clip().Children(func() {
+				w.declareBody(look, region)
+			})
+			if w.outlinePinned && region.Width >= 560 && w.mode != modeSource {
+				w.declareOutlineSidebar(look)
+			}
+		})
+		if region.Height >= 260 && region.Width >= 320 {
+			w.declareStatusStrip(look, region.Width)
+		}
 		w.declareWritingTools(look)
+		if !w.outlinePinned && region.Width >= 600 && w.mode != modeSource {
+			w.declareMiniTOC(look, region)
+		}
 	})
 }
 
@@ -519,18 +578,19 @@ func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction 
 }
 
 func (w *previewWindow) declareToolbar(look windowLook, width float32) {
-	ui.Row().FillWidth().Height(34).Shrink(0).Background(look.Colors.Panel).PadX(4).Gap(2).Items(ui.Center).Children(func() {
-		if width >= 380 && w.path != "" {
-			ui.Text(filepath.Base(w.path)).FontSize(12.5).Weight(gfx.WeightMedium).Color(look.Colors.Text).Ellipsis().Shrink(1)
+	c := look.Colors
+	ui.Row().FillWidth().Height(38).Shrink(0).Background(c.Editor).PadX(10).Gap(4).Items(ui.Center).Children(func() {
+		if width >= 400 && w.path != "" {
+			dir := filepath.ToSlash(filepath.Dir(w.path))
+			base := filepath.Base(w.path)
+			ui.Row().Items(ui.Center).Gap(4).Shrink(1).Children(func() {
+				if dir != "" && dir != "." && width >= 560 {
+					ui.Text(dir + " /").FontSize(12).Color(c.Subtle).Ellipsis().Shrink(1)
+				}
+				ui.Text(base).FontSize(12.5).Weight(gfx.WeightMedium).Color(c.Text).Ellipsis().Shrink(1)
+			})
 		}
 		ui.Spacer()
-		headings := len(w.headings)
-		if w.previewDirty && w.live != nil {
-			headings = w.live.headings
-		}
-		if headings > 0 && width >= 180 {
-			w.declareContentsButton(look)
-		}
 		if w.loaded {
 			if width >= 240 {
 				w.declareSourceLinesButton(look)
@@ -538,8 +598,18 @@ func (w *previewWindow) declareToolbar(look windowLook, width float32) {
 			}
 			w.declareModeSwitch(look, width)
 		}
+		headings := len(w.headings)
+		if w.previewDirty && w.live != nil {
+			headings = w.live.headings
+		}
+		if headings > 0 && width >= 180 {
+			w.declareContentsButton(look)
+		}
 		if width >= 210 && w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, w.editFailed, look).Clicked() {
 			w.resetImages()
+			w.closeVideoPlayers()
+			w.videos = nil
+			w.imageWidths = nil
 			w.refreshAsync()
 		}
 		if w.codeButton("settings", tr(w.lang, "settings.open"), icons.Settings, false, false, look).Clicked() {
@@ -572,18 +642,35 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 		topLevel = min(topLevel, h.level)
 	}
 	ui.Popover(btn, &w.contentsOpen, ui.PopoverSpec{Align: ui.End, Width: 260, ConsumeOutsidePress: true, Title: label}, func() {
-		height := min(float32(len(w.headings))*24, 360)
-		ui.List(&w.contents, len(w.headings), func(row ui.ListRow) {
-			h := w.headings[row.Index]
-			indent := 8 + float32(h.level-topLevel)*12
-			row.Element.FillWidth().Height(24).PadSides(0, 8, 0, indent).Items(ui.Center).
-				Radius(4).Hover(ui.Look{}.Background(look.Colors.Hover)).Children(func() {
-				ui.Text(h.text).FontSize(12.5).Color(look.Colors.Text).Ellipsis().Shrink(1)
-			})
-			if row.Element.Clicked() {
-				jump = row.Index
+		height := min(float32(len(w.headings))*26, 360)
+		ui.Column().FillWidth().Gap(2).Children(func() {
+			if w.mode != modeSource {
+				pinLabel := tr(w.lang, "outline.pin")
+				if w.outlinePinned {
+					pinLabel = tr(w.lang, "outline.unpin")
+				}
+				ui.Row().FillWidth().Height(28).PadSides(0, 6, 0, 10).Items(ui.Center).Children(func() {
+					ui.Text(tr(w.lang, "outline.title")).FontSize(11).Weight(gfx.WeightMedium).Color(look.Colors.Subtle).Grow(1).Shrink(1)
+					if w.codeButton("contents-pin", pinLabel, icons.Pin, w.outlinePinned, false, look).Clicked() {
+						w.outlinePinned = !w.outlinePinned
+						w.contentsOpen = false
+						w.wakes.Invalidate()
+					}
+				})
+				ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
 			}
-		}).Scrollbars().Label(label).FillWidth().Height(height)
+			ui.List(&w.contents, len(w.headings), func(row ui.ListRow) {
+				h := w.headings[row.Index]
+				indent := 8 + float32(h.level-topLevel)*12
+				row.Element.FillWidth().Height(26).PadSides(0, 8, 0, indent).Items(ui.Center).
+					Radius(4).Hover(ui.Look{}.Background(look.Colors.Hover)).Children(func() {
+					ui.Text(h.text).FontSize(12.5).Color(look.Colors.Text).Ellipsis().Shrink(1)
+				})
+				if row.Element.Clicked() {
+					jump = row.Index
+				}
+			}).Scrollbars().Label(label).FillWidth().Height(height)
+		})
 		if row, ok := w.contents.Submitted(); ok {
 			jump = row
 		}
@@ -598,9 +685,12 @@ func (w *previewWindow) declarePreviewCanvas(look windowLook) {
 	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, "")
 	ui.Column().Fill().Clip().Children(func() {
 		w.declareFrontMatterCard(look, float32(layout.MaxWidth))
-		ui.Part("markdown-canvas")
-		ui.Control(tr(w.lang, "preview.title"), &w.input).Fill().Draw(func(dc *ui.DrawContext) {
-			w.paintPreview(dc, look)
+		ui.Stack().Fill().Clip().Children(func() {
+			ui.Part("markdown-canvas")
+			ui.Control(tr(w.lang, "preview.title"), &w.input).Fill().Draw(func(dc *ui.DrawContext) {
+				w.paintPreview(dc, look)
+			})
+			w.declarePreviewVideoPlayers(look)
 		})
 		w.declareCodeOverlays(look)
 	})
@@ -632,7 +722,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 		}
 		style := components.MarkdownStyle{
 			Size:       look.Theme.Metrics.FontSizeM,
-			LineHeight: 20,
+			LineHeight: 23,
 			CodeBlock:  w.codeStyleFor,
 			Image:      w.previewImage,
 		}
@@ -647,7 +737,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 		}
 	}
 	w.scroll = w.clampScroll(w.scroll)
-	if len(w.code.blocks) > 0 && (relaid || oldArea != w.area || oldScroll != w.scroll) {
+	if (len(w.code.blocks) > 0 || len(w.videos) > 0) && (relaid || oldArea != w.area || oldScroll != w.scroll) {
 		w.wakes.Invalidate()
 	}
 	originY := dc.Rect.Y + previewPadding - w.scroll
