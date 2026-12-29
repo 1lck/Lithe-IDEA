@@ -1002,7 +1002,7 @@ type remoteWorkspace struct {
 func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWorkspace, binding *RemoteWorkspace, session *remoteAttachment, err error) {
 	scope, _ := ctx.Value(remoteWorkspaceKey{}).(RemoteWorkspaceConnection)
 	binding = scope.workspace
-	if binding == nil || isSessionAddressedCommand(command) || payloadOnlyCommands[command] || isLanguageSessionCommand(command) || isDebugCommandWithoutWorkspace(command) {
+	if binding == nil || isSessionAddressedCommand(command) || payloadOnlyCommands[command] || isDebugCommandWithoutWorkspace(command) {
 		return nil, nil, nil, nil
 	}
 	session = binding.session.Load()
@@ -1027,34 +1027,18 @@ func isDebugCommandWithoutWorkspace(command string) bool {
 	}
 }
 
-// lspSessionLifecycleCommands are the runtime lsp.* commands that tear down or drain an
-// existing Core-owned session addressed by its sessionId. They stay usable after a remote
-// workspace binding detaches, so a lost connection cannot strand a running server. Active
-// session operations (document sync, requests, build/VCS/toolchain calls) still require the
-// binding and fail with CodeConnectionClosed after it detaches.
-var lspSessionLifecycleCommands = map[string]bool{
-	"lsp.stopServer":        true,
-	"lsp.destroyServer":     true,
-	"lsp.waitEvents":        true,
-	"lsp.pollEvents":        true,
-	"lsp.cancelOperation":   true,
-	"lsp.hostResponse":      true,
-	"lsp.applyEditResponse": true,
-}
-
+// Remote commands explicitly target their host. The language server registry
+// already owns each session's host and path mapping. The current attachment
+// belongs on lsp.startServer, never on an existing session's messages.
 func isSessionAddressedCommand(command string) bool {
-	return strings.HasPrefix(command, "remote.") || lspSessionLifecycleCommands[command]
-}
-
-// The registry already owns the host and path mapping of each language
-// session. Sending the window's current binding would reject these calls on
-// disconnect and could redirect pending work to a replacement session.
-func isLanguageSessionCommand(command string) bool {
+	if strings.HasPrefix(command, "remote.") {
+		return true
+	}
 	switch command {
 	case "lsp.applyEditResponse", "lsp.buildRequest", "lsp.cancelOperation",
 		"lsp.closeDocument", "lsp.destroyServer", "lsp.functionRequest",
 		"lsp.hostNotify", "lsp.hostResponse", "lsp.pluginServerNotify",
-		"lsp.pluginServerRequest", "lsp.request", "lsp.saveDocument",
+		"lsp.pluginServerRequest", "lsp.pollEvents", "lsp.request", "lsp.saveDocument",
 		"lsp.setDetailedDiagnostics", "lsp.stopServer", "lsp.syncDocument",
 		"lsp.toolchainRequest", "lsp.updateWorkspaceConfiguration",
 		"lsp.vcsRequest", "lsp.waitEvents":

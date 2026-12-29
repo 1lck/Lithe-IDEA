@@ -98,7 +98,10 @@ func TestDebugRunInTerminalFollowsSharedFixture(t *testing.T) {
 		}
 	}
 
-	replied, err := client.DebugRunInTerminalResponse(ctx, DebugRunInTerminalResponse{
+	// The reply still reaches the pending request when the window loses
+	// its workspace attachment before the terminal returns its PID.
+	detached := WithRemoteWorkspace(ctx, NewRemoteWorkspace("/cache/remote/repo", "/srv/repo", nil))
+	replied, err := client.DebugRunInTerminalResponse(detached, DebugRunInTerminalResponse{
 		SessionID:      sessionID,
 		RequestID:      reqEvent.RequestID,
 		Success:        true,

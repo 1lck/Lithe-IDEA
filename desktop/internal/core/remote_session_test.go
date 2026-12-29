@@ -318,8 +318,10 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	if payloadOnlyCommands["debug.runInTerminalResponse"] {
 		t.Fatal("debug.runInTerminalResponse mutates session state and must not be payload-only")
 	}
-	if wire, _, _, err := remoteWorkspaceRequest(ctx, "debug.runInTerminalResponse"); wire == nil || err != nil {
-		t.Fatalf("debug.runInTerminalResponse = %+v, %v, want the binding", wire, err)
+	// The pending reverse request belongs to the debug session, even if
+	// the workspace connection has changed since the adapter sent it.
+	if wire, owner, session, err := remoteWorkspaceRequest(ctx, "debug.runInTerminalResponse"); wire != nil || owner != nil || session != nil || err != nil {
+		t.Fatalf("debug.runInTerminalResponse = %+v, %v, %v, %v, want session-only routing", wire, owner, session, err)
 	}
 	if payloadOnlyCommands["workspace.refreshIndexing"] {
 		t.Fatal("workspace.refreshIndexing mutates local workspace indexing state and must not be payload-only")
@@ -472,51 +474,56 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 }
 
-// Session-ID-addressed lsp.* lifecycle commands never carry remoteWorkspace and remain usable
-// after a remote workspace binding detaches so teardown can still stop/destroy Core sessions.
-// Active session operations still require the remote workspace binding.
+// A session already points to its original server. Changing the window's
+// attachment must not redirect requests or acknowledgements to a new host.
 func TestSessionAddressedLSPCommandsSendNoRemoteWorkspace(t *testing.T) {
 	binding := NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil)
-	ctx := WithRemoteWorkspace(context.Background(), binding)
-
-	lifecycle := []string{
+	ctx := WithRemoteWorkspace(testContext(t), binding)
+	messages := []string{
 		"lsp.stopServer", "lsp.destroyServer", "lsp.waitEvents", "lsp.pollEvents",
 		"lsp.cancelOperation", "lsp.hostResponse", "lsp.applyEditResponse",
+		"lsp.setDetailedDiagnostics", "lsp.hostNotify", "lsp.functionRequest",
+		"lsp.pluginServerRequest", "lsp.pluginServerNotify", "lsp.updateWorkspaceConfiguration",
+		"lsp.syncDocument", "lsp.saveDocument", "lsp.closeDocument", "lsp.request",
+		"lsp.buildRequest", "lsp.toolchainRequest", "lsp.vcsRequest",
 	}
-	active := []string{
-		"lsp.startServer", "lsp.setDetailedDiagnostics", "lsp.hostNotify",
-		"lsp.functionRequest", "lsp.pluginServerRequest", "lsp.pluginServerNotify",
-		"lsp.updateWorkspaceConfiguration", "lsp.syncDocument", "lsp.saveDocument",
-		"lsp.closeDocument", "lsp.request", "lsp.buildRequest", "lsp.toolchainRequest",
-		"lsp.vcsRequest",
-	}
-
-	// Detached binding: teardown commands stay usable; active operations fail fast.
-	for _, command := range lifecycle {
-		if wire, owner, session, err := remoteWorkspaceRequest(ctx, command); wire != nil || owner != nil || session != nil || err != nil {
-			t.Fatalf("%s (detached) = %+v, %v, %v, %v, want nil binding and nil error", command, wire, owner, session, err)
+	check := func(ctx context.Context, phase string, connected bool) {
+		t.Helper()
+		for _, command := range messages {
+			if payloadOnlyCommands[command] {
+				t.Fatalf("%s depends on the server session, not just its payload", command)
+			}
+			if wire, owner, session, err := remoteWorkspaceRequest(ctx, command); wire != nil || owner != nil || session != nil || err != nil {
+				t.Fatalf("%s (%s) = %+v, %v, %v, %v, want session-only routing", command, phase, wire, owner, session, err)
+			}
+		}
+		for _, command := range []string{"lsp.startServer", "debug.createSession", "debug.adapters.executablePlan", "debug.adapters.startArguments"} {
+			wire, owner, session, err := remoteWorkspaceRequest(ctx, command)
+			if connected {
+				if wire == nil || wire.SessionID != "session-7" || owner != binding || session == nil || session.id != "session-7" || err != nil {
+					t.Fatalf("%s (%s) = %+v, %v, %v, %v, want current binding", command, phase, wire, owner, session, err)
+				}
+				continue
+			}
+			var coreErr *Error
+			if wire != nil || owner != nil || session != nil || !errors.As(err, &coreErr) || coreErr.Code != CodeConnectionClosed {
+				t.Fatalf("%s (%s) = %+v, %v, %v, %v, want connection_closed", command, phase, wire, owner, session, err)
+			}
 		}
 	}
-	for _, command := range active {
-		wire, owner, session, err := remoteWorkspaceRequest(ctx, command)
-		var coreErr *Error
-		if wire != nil || owner != nil || session != nil || !errors.As(err, &coreErr) || coreErr.Code != CodeConnectionClosed {
-			t.Fatalf("%s (detached) = %+v, %v, %v, %v, want connection_closed", command, wire, owner, session, err)
-		}
-	}
-
-	// Attached binding: teardown commands send no binding; active operations carry it.
+	check(ctx, "detached", false)
 	binding.Attach("session-7")
-	for _, command := range lifecycle {
-		if wire, owner, session, err := remoteWorkspaceRequest(ctx, command); wire != nil || owner != nil || session != nil || err != nil {
-			t.Fatalf("%s (attached) = %+v, %v, %v, %v, want nil binding and nil error", command, wire, owner, session, err)
-		}
-	}
-	for _, command := range active {
-		wire, owner, session, err := remoteWorkspaceRequest(ctx, command)
-		if wire == nil || owner != binding || session == nil || session.id != "session-7" || err != nil {
-			t.Fatalf("%s (attached) = %+v, %v, %v, %v, want remote workspace binding", command, wire, owner, session, err)
-		}
+	captured := binding.CaptureConnection().Context(ctx)
+	check(captured, "connected", true)
+	binding.Attach("session-7")
+	check(captured, "replaced", false)
+	check(ctx, "resumed", true)
+	// Exercise the real dispatcher. The unknown server must be rejected by
+	// the session registry, without touching or disconnecting the new host.
+	err := NewClient().SetDetailedDiagnostics(captured, "missing-language-session", true)
+	var coreErr *Error
+	if !errors.As(err, &coreErr) || coreErr.Code != CodeInvalidRequest || binding.SessionID() != "session-7" {
+		t.Fatalf("unknown server = %v, current session %q", err, binding.SessionID())
 	}
 }
 
