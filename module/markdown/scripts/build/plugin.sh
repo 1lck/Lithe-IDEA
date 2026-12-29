@@ -5,12 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 mode=${1:-package}
 case "$mode" in
-    test)
-        exec bash scripts/go.sh test -count=1 ./...
-        ;;
-    check)
-        bash scripts/go.sh vet ./...
-        exec bash scripts/go.sh test -count=1 ./...
+    test|check)
+        if [[ $mode == check ]]; then
+            bash scripts/go.sh vet -tags dev,vivahead ./...
+        fi
+        exec bash scripts/go.sh test -tags dev,vivahead -count=1 -timeout=60s ./...
         ;;
     package) ;;
     *) echo "usage: plugin.sh [package|test|check]" >&2; exit 2 ;;
