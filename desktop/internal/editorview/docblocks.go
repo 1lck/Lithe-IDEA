@@ -61,6 +61,11 @@ type DocBlockCallbacks struct {
 	RequestParse  func(docGen uint64, revision int, blockID uint64, startLine, endLine int, contentHash uint64, shellKind, dialect string)
 	OnLinkClick   func(dest string, blockID uint64)
 	HighlightCode func(language, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun
+	Image         func(destination string) (gfx.Bitmap, bool)
+	// SourceOffset enables editable projections. Map a rendered byte offset to
+	// a byte offset relative to the first source line of the block. A selection
+	// ending at a formatting boundary prefers the preceding text (upstream).
+	SourceOffset func(doc *markdown.Document, visible int, upstream bool) int
 }
 
 const (
@@ -719,7 +724,7 @@ func (v *View) JumpToDocAnchorFrom(originBlockID uint64, anchorID string) bool {
 				target := float32(ab.displayStartRow) * lineH
 				if entry.view != nil {
 					if y, ok := entry.view.BlockAnchorTop(a.BlockIndex); ok {
-						target += docBlockPadY + y
+						target += v.docPaddingY() + y
 					}
 				}
 				v.scroll = target
@@ -929,6 +934,13 @@ func (v *View) stepRowAcrossDocBlocks(row, dir int) int {
 			return row
 		}
 		ab := v.docs.active[dr.block]
+		if v.docs.cb.SourceOffset != nil {
+			v.expandDocBlockByIndex(ab.blockIdx)
+			if dir > 0 {
+				return v.lineRow(ab.startLine)
+			}
+			return v.lineRowEnd(ab.endLine) - 1
+		}
 		if dir > 0 {
 			row = ab.displayStartRow + ab.rows
 		} else {
@@ -1384,8 +1396,22 @@ func measureDocIR(doc *markdown.Document) (blocks, spans, textBytes int) {
 	return blocks, spans, textBytes
 }
 
+func (v *View) docInsetX() float32 {
+	if v.docs.cb.SourceOffset != nil {
+		return 0
+	}
+	return docContentInsetX
+}
+
+func (v *View) docPaddingY() float32 {
+	if v.docs.cb.SourceOffset != nil {
+		return 0
+	}
+	return docBlockPadY
+}
+
 func (v *View) docContentWidth() float32 {
-	w := v.textRight - v.textLeft - docContentInsetX - docContentPadR
+	w := v.textRight - v.textLeft - v.docInsetX() - docContentPadR
 	return max(float32(math.Floor(float64(w))), 40)
 }
 
@@ -1404,6 +1430,7 @@ func (v *View) docMarkdownStyle() components.MarkdownStyle {
 		LineHeight: v.lineH,
 		MonoFace:   v.font.Face,
 		Highlight:  v.docs.cb.HighlightCode,
+		Image:      v.docs.cb.Image,
 	}
 }
 
@@ -1451,6 +1478,29 @@ func (v *View) requestVisibleDocBlockParses() {
 	}
 }
 
+// Keep a single source selection even when the pointer, navigation, undo or
+// composition moves it between projected blocks. Reuse their measured layouts
+// on exit and restore the scroll anchor once for the entire range.
+func (v *View) syncEditableDocBlocks() {
+	start, end := v.Selection()
+	first, last := v.text.LineOf(start), v.text.LineOf(end)
+	changed := false
+	for i := range v.docs.blocks {
+		e := &v.docs.blocks[i]
+		outside := e.endLine < first || e.startLine > last
+		show := !e.invalidated && !v.HasExtraCarets() && (outside || v.readOnly && start == end)
+		if e.wantRendered != show {
+			e.wantRendered = show
+			e.deferredEpoch = 0
+			changed = true
+		}
+	}
+	if changed {
+		v.docs.budgetEpoch++
+		v.rebuildActiveDocBlocksWithAnchor()
+	}
+}
+
 // prepareDocBlocks runs during Paint before painting rows. It coordinates
 // wrap/font/width changes, typing-frame layout skipping, bounded 500 µs layout
 // slices, 2 ms slow-block circuit breaking, budget admission, and atomic
@@ -1460,6 +1510,9 @@ func (v *View) requestVisibleDocBlockParses() {
 func (v *View) prepareDocBlocks(canvas *gfx.Canvas, cols int, wasPainted bool, wasLineH, wasAreaY, wasTextLeft, wasScrollX float32) {
 	d := &v.docs
 	v.ensureActiveDocBlocks()
+	if d.cb.SourceOffset != nil {
+		v.syncEditableDocBlocks()
+	}
 
 	contentWidth := v.docContentWidth()
 	fontKey := v.currentDocFontKey()
@@ -1702,7 +1755,7 @@ func (v *View) layoutDocBlockEntry(canvas *gfx.Canvas, entry *docBlockEntry, sty
 	entry.lastUsed = d.lruClock
 
 	entry.measuredHeight = height
-	entry.measuredRows = max(1, int(math.Ceil(float64(height+2*docBlockPadY)/float64(max(v.lineH, 1)))))
+	entry.measuredRows = max(1, int(math.Ceil(float64(height+2*v.docPaddingY())/float64(max(v.lineH, 1)))))
 	entry.measuredWidth = contentWidth
 	entry.measuredFontKey = fontKey
 	entry.deferredEpoch = 0
@@ -1750,8 +1803,11 @@ func (v *View) captureDocScrollAnchor(oldLineH, oldAreaY, oldTextLeft, oldScroll
 	blockTop := float32(ab.displayStartRow) * lineH
 	blockH := max(float32(ab.rows)*lineH, 1)
 
-	if entry.view != nil && entry.view.TextLen() > 0 {
-		blockTextX := oldTextLeft + docContentInsetX - oldScrollX
+	// An editable block may be entering the viewport during this scroll.
+	// Its last painted caret still uses the previous frame's coordinates.
+	// Anchor the new scroll position to its fraction of the block instead.
+	if v.docs.cb.SourceOffset == nil && entry.view != nil && entry.view.TextLen() > 0 {
+		blockTextX := oldTextLeft + v.docInsetX() - oldScrollX
 		if off, ok := entry.view.OffsetAt(gfx.Point{X: blockTextX, Y: oldAreaY}); ok {
 			if rect, ok := entry.view.CaretAt(off); ok {
 				anchor.renderedOffset = off
@@ -1760,7 +1816,6 @@ func (v *View) captureDocScrollAnchor(oldLineH, oldAreaY, oldTextLeft, oldScroll
 			}
 		}
 	}
-	// Fallback to proportional offset only when TextLen() == 0 (or view was unmounted).
 	anchor.useProportional = true
 	anchor.proportion = min(max((v.scroll-blockTop)/blockH, 0), 1)
 	return anchor
@@ -1799,7 +1854,7 @@ func (v *View) restoreDocScrollAnchor(anchor docScrollAnchor) {
 				blockH := float32(ab.rows) * v.lineH
 				if !anchor.useProportional && entry.view != nil && entry.view.TextLen() > 0 {
 					if localY, ok := v.docCaretLocalY(entry.view, anchor.renderedOffset); ok {
-						v.scroll = blockTop + docBlockPadY + localY + anchor.pixelOff*scale
+						v.scroll = blockTop + v.docPaddingY() + localY + anchor.pixelOff*scale
 						return
 					}
 				}
@@ -1942,7 +1997,7 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 	// Left accent vertical bar (2px wide, subtle muted color).
 	barTop := max(top+docAccentPadY, textArea.Y)
 	barBottom := min(top+blockH-docAccentPadY, textArea.Y+textArea.Height)
-	if barBottom > barTop {
+	if v.docs.cb.SourceOffset == nil && barBottom > barTop {
 		accent := look.Subtle
 		if accent.Alpha == 0 {
 			accent = look.Foreground
@@ -1960,12 +2015,15 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 	}
 
 	mdLook := v.docMarkdownLook(look)
-	paintX := v.textLeft + docContentInsetX - v.scrollX
-	paintY := top + docBlockPadY
+	if v.docs.cb.SourceOffset != nil {
+		mdLook.CodeFill = mdLook.CodeFill.Over(look.Background)
+	}
+	paintX := v.textLeft + v.docInsetX() - v.scrollX
+	paintY := top + v.docPaddingY()
 
 	var linksScope gfx.Scope
 	baseIdx := *linkBase
-	if !v.docs.linkScope.IsZero() && entry.view.LinkCount() > 0 {
+	if v.docs.cb.SourceOffset == nil && !v.docs.linkScope.IsZero() && entry.view.LinkCount() > 0 {
 		linksScope = v.docs.linkScope
 	}
 	entry.view.Paint(canvas, components.MarkdownPaint{
@@ -2113,7 +2171,7 @@ func (v *View) docGutterPointer(event gfx.PointerEvent) bool {
 // single primary click focuses without expanding; secondary click leaves
 // unhandled for context menu without moving the caret into hidden lines.
 func (v *View) docBodyPointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
-	if !v.hasActiveDocBlocks() || event.Kind != gfx.PointerDown || event.Target != v.cfg.HitID {
+	if v.docs.cb.SourceOffset != nil || !v.hasActiveDocBlocks() || event.Kind != gfx.PointerDown || event.Target != v.cfg.HitID {
 		return gfx.EventResult{}, false
 	}
 	if event.X < v.textLeft-textPad || event.X >= v.textRight || event.Y < v.area.Y || event.Y >= v.area.Y+v.area.Height {

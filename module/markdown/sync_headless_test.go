@@ -25,6 +25,7 @@ func TestReverseScrollAndWrappedSourceLines(t *testing.T) {
 	store, err := loadSettingsStore(t.TempDir())
 	check(err)
 	store.data.ShowSourceLineNumbers = true
+	store.data.DefaultViewMode = string(modeSplit)
 	store.data.CodeLineNumbersByDefault = true
 	w := &previewWindow{m: &module{settings: store}, wakes: new(app.Invalidator), lang: i18n.English}
 	w.initHandlers()

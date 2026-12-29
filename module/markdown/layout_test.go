@@ -5,6 +5,28 @@ import (
 	"testing"
 )
 
+func TestThreeMarkdownModes(t *testing.T) {
+	if len(editorModes) != 3 || editorModes[0].mode != modeSource || editorModes[1].mode != modePreview || editorModes[2].mode != modeSplit {
+		t.Fatal("expected plain text, editable preview and split")
+	}
+	for _, tc := range []struct {
+		stored string
+		want   viewMode
+	}{
+		{"", modePreview}, {"live", modePreview}, {"preview", modePreview},
+		{"source", modeSource}, {"split", modeSplit},
+	} {
+		s := moduleSettings{DefaultViewMode: tc.stored}
+		if got := resolveLayout(s, 0, 0, 0, ""); got.EffectiveMode != tc.want {
+			t.Errorf("default %q became %q", tc.stored, got.EffectiveMode)
+		}
+		s = moduleSettings{RememberFileMode: true, FileModes: []fileModeEntry{{Path: "a.md", Mode: tc.stored}}}
+		if got := resolveLayout(s, 0, 0, 0, "a.md"); !got.FromFileMemory || got.EffectiveMode != tc.want {
+			t.Errorf("remembered %q became %q", tc.stored, got.EffectiveMode)
+		}
+	}
+}
+
 func TestLayoutContentWidthAndNarrowAdaptation(t *testing.T) {
 	s := moduleSettings{ContentWidthPreset: "standard"}
 	wide := resolveLayout(s, 1200, 14, 0, "")

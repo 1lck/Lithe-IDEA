@@ -2,10 +2,10 @@
   "id": "plugin-registered-settings-pages",
   "area": "插件",
   "group": "插件管理",
-  "capability": "插件动态贡献语言或构建设置页、分组控件、按钮和视图区域，并共享设置与工具链草稿。",
+  "capability": "插件动态贡献语言或构建设置页、可换行的并排分组、按钮和独立视图区域，并共享设置与工具链草稿。",
   "owner": "Plugin Platform",
-  "verification": "用合成声明贡献单个和多个插件设置页，核对搜索、分组、按钮确认和视图区域；选择区域内工具后取消或应用，确认与工具链页使用同一草稿，停用后撤回页面。",
-  "notes": "可编辑控件需有可写真实来源；区域中的工具选择复用当前作用域和设置窗口草稿，插件不能绕过宿主保存流程。",
+  "verification": "用合成声明贡献单个和多个插件设置页，核对搜索、分组、按钮确认和视图区域。缩窄独立视图页，检查分组换行、开关对齐、点击事件和宿主保存栏的显示条件。选择区域内工具后取消或应用，确认与工具链页使用同一草稿，停用后撤回页面。",
+  "notes": "绑定宿主设置的控件需有可写真实来源。区域中的工具选择复用当前作用域和设置窗口草稿，插件不能绕过宿主保存流程。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,6 +13,8 @@
       "desktop/internal/settingswindow/settings_surfaces.go",
       "desktop/internal/settingswindow/plugin_settings_view.go",
       "desktop/internal/settingswindow/plugin_region_view.go",
+      "desktop/internal/pluginview/render.go",
+      "desktop/internal/settingswindow/plugin_region_view_test.go",
       "desktop/internal/pluginservice/settings.go",
       "desktop/internal/settingswindow/settings_surfaces_test.go"
     ]
@@ -24,6 +26,8 @@
       "desktop/internal/settingswindow/settings_surfaces.go",
       "desktop/internal/settingswindow/plugin_settings_view.go",
       "desktop/internal/settingswindow/plugin_region_view.go",
+      "desktop/internal/pluginview/render.go",
+      "desktop/internal/settingswindow/plugin_region_view_test.go",
       "desktop/internal/pluginservice/settings.go",
       "desktop/internal/settingswindow/settings_surfaces_test.go"
     ]
@@ -35,6 +39,8 @@
       "desktop/internal/settingswindow/settings_surfaces.go",
       "desktop/internal/settingswindow/plugin_settings_view.go",
       "desktop/internal/settingswindow/plugin_region_view.go",
+      "desktop/internal/pluginview/render.go",
+      "desktop/internal/settingswindow/plugin_region_view_test.go",
       "desktop/internal/pluginservice/settings.go",
       "desktop/internal/settingswindow/settings_surfaces_test.go"
     ]

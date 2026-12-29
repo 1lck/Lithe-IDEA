@@ -21,6 +21,7 @@ func TestReaderExitDuringFrameRestoresPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.data.DefaultViewMode = string(modeSplit)
 	w := &previewWindow{m: &module{settings: store}, wakes: new(app.Invalidator), lang: i18n.English}
 	w.initHandlers()
 	body := "\t中文🙂\r\n\r\n" + strings.Repeat("x", 200)
@@ -71,6 +72,7 @@ func TestPinnedTabClearsPreviewAndCopyActionWhenSourceClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.data.DefaultViewMode = string(modeSplit)
 	var (
 		mu       sync.Mutex
 		nextSnap = &documentSnapshot{

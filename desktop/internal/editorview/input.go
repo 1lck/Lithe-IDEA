@@ -199,8 +199,7 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		default:
 			v.moveTo(v.nextRune(v.caret), extend)
 		}
-	// Up and down go by rows, so they step through a wrapped line row by row,
-	// and step cleanly across rendered doc blocks without expanding them.
+	// Up and down go by rows, entering editable blocks and skipping comments.
 	case gfx.KeyUp:
 		switch row := v.caretRow(); {
 		case edge:
@@ -643,6 +642,26 @@ func (v *View) offsetAtWithKind(x, y float32) (int, bool) {
 	dr := v.displayRowAt(row)
 	if dr.kind == displayDocBlock {
 		ab := v.docs.active[dr.block]
+		if locate := v.docs.cb.SourceOffset; locate != nil {
+			entry := &v.docs.blocks[ab.blockIdx]
+			start := v.text.LineStart(ab.startLine)
+			if entry.view == nil {
+				return start, false
+			}
+			visible, ok := entry.view.OffsetAt(gfx.Point{X: x, Y: y})
+			if !ok {
+				return start, false
+			}
+			local := locate(&entry.doc, visible, v.dragging && v.dragFrom < start)
+			off := start + min(max(local, 0), v.lineEnd(ab.endLine)-start)
+			for off > start && inside(v.text, off) {
+				off--
+			}
+			if off > start && off < v.text.Len() && v.text.ByteAt(off) == '\n' && v.text.ByteAt(off-1) == '\r' {
+				off--
+			}
+			return off, false
+		}
 		blockTop := v.area.Y + float32(ab.displayStartRow)*lineH - v.scroll
 		blockMid := blockTop + float32(ab.rows)*lineH*0.5
 		if y >= blockMid {

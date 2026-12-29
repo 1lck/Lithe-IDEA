@@ -40,6 +40,12 @@ TextMate 完整词法扫描 -> 后台提交单段注释字节给 Core editor.ren
 用正则在源码中匹配 /** ... */ -> 在 Paint() 中直接解析 HTML -> 忽略版本直接覆盖界面
 ```
 
+### 可编辑文档块的定位
+
+复用文档块显示可编辑内容时，调用方通过 `DocBlockCallbacks.SourceOffset` 把排版文字的字节位置映射到块内源码。普通注释继续使用阅读视图的操作。提供映射后，单击和方向键会进入源码，拖选覆盖的块也会显示原文。向后拖选到格式边界时，选区终点停在前一段文字末尾，避开结束标记。光标和选区离开后，编辑器复用缓存的排版结果。
+
+滚动时，新进入视口的块可能还保留上一帧的屏幕坐标。拿这个坐标恢复视口会把刚滚过的内容拉回来。可编辑块按块标识和块内的相对高度定位，重新折行时允许块内位置有少量偏移。普通注释仍按文字位置保持阅读行。
+
 ## 考虑过的备选方案
 
 1. **嵌入 WebView 渲染注释卡片**：可复用浏览器排版，但会引入独立渲染进程与数百 MB 内存开销、滚动同步撕裂以及跨平台原生句柄复杂性，违背“性能好、内存少、原生渲染”的产品底线。
@@ -63,6 +69,7 @@ TextMate 完整词法扫描 -> 后台提交单段注释字节给 Core editor.ren
 
 ## 验证
 
+- 可编辑文档块的点击、拖选和键盘导航用 `./scripts/desktop/desktop-go.sh test -tags dev -run '^TestDocBlockEditablePositionAndSelection$' ./internal/editorview` 验证。用 `BenchmarkDocBlockNavigate20` 对比进入和离开缓存块的整帧开销。
 - Rust Core：`cargo test --manifest-path rust/Cargo.toml -p lithe-editor -p lithe-core`、`cargo clippy --manifest-path rust/Cargo.toml -p lithe-editor -p lithe-core --all-targets -- -D warnings`
 - Viva：`go test ./markdown/... ./components/...` 与 `BenchmarkMarkdownViewClippedPaintSteady`
 - 桌面端：`scripts/desktop/desktop-go.sh test ./internal/core/... ./internal/editor/... ./internal/editorview/... ./internal/settingswindow/... ./internal/workbench/...`
@@ -74,6 +81,8 @@ TextMate 完整词法扫描 -> 后台提交单段注释字节给 Core editor.ren
 - `desktop/internal/core/doc_render.go`
 - `desktop/internal/editor/syntax/doc_comments.go`
 - `desktop/internal/editorview/docblocks.go`
+- `desktop/internal/editorview/input.go`
+- `desktop/internal/editorview/docblocks_test.go`
 - `desktop/internal/workbench/doc_markdown.go`
 - `desktop/internal/workbench/doc_comments.go`
 - `desktop/internal/workbench/pluginsemantics_hover.go`

@@ -91,19 +91,102 @@ func TestSettingsStoreRejectsCorruptJSON(t *testing.T) {
 	}
 }
 
+type settingNode struct {
+	ID, Type, Tone string
+	Value          any
+	Children       []settingNode
+}
+
+func decodeSettingsView(t *testing.T, result lithe.ViewResult) []settingNode {
+	t.Helper()
+	raw, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct{ View []settingNode }
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	return payload.View
+}
+
+func findSetting(nodes []settingNode, id string) *settingNode {
+	for i := range nodes {
+		if nodes[i].ID == id {
+			return &nodes[i]
+		}
+		if child := findSetting(nodes[i].Children, id); child != nil {
+			return child
+		}
+	}
+	return nil
+}
+
+func TestSettingsViewShowsWidthOnlyForCustomPreset(t *testing.T) {
+	store, err := loadSettingsStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &module{settings: store}
+	for _, step := range []struct{ node, choice, wantWidth string }{
+		{},
+		{settingContentWidth, "custom", "760"},
+		{settingCustomWidth, "932", "932"},
+		{settingContentWidth, "full", ""},
+		{settingContentWidth, "custom", "932"},
+	} {
+		event := &lithe.ViewEvent{Kind: lithe.ViewOpen, Language: "en"}
+		if step.node != "" {
+			event.Kind, event.Node, event.Value = lithe.ViewChange, step.node, step.choice
+		}
+		res, err := m.settingsView(event, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		field := findSetting(decodeSettingsView(t, res), settingCustomWidth)
+		if step.wantWidth == "" {
+			if field != nil {
+				t.Errorf("%+v: unexpected custom width field: %+v", step, field)
+			}
+		} else if field == nil || field.Value != step.wantWidth {
+			t.Errorf("%+v: width field = %+v", step, field)
+		}
+	}
+}
+
+func TestSettingsViewRejectsInvalidWidthAndRestoresLastValue(t *testing.T) {
+	for _, input := range []string{"359", "2401", "abc"} {
+		store := &settingsStore{data: moduleSettings{ContentWidthPreset: "custom", CustomContentWidth: 932}}
+		m := &module{settings: store}
+		res, err := m.settingsView(&lithe.ViewEvent{Kind: lithe.ViewChange, Node: settingCustomWidth, Value: input, Language: "en"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nodes := decodeSettingsView(t, res)
+		field := findSetting(nodes, settingCustomWidth+".1")
+		if field == nil || field.Value != "932" || nodes[0].Tone != "error" || store.get().CustomContentWidth != 932 {
+			t.Errorf("invalid width %q should show an error and restore the saved value, field = %+v", input, field)
+		}
+	}
+}
+
 func TestSettingsViewSurfacesSaveFailureAndRevertsNodeID(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		initial, choice any
 		saved           func(moduleSettings) bool
 	}{
+		{settingCodeWrap, true, false, func(s moduleSettings) bool { return s.DisableCodeWrapByDefault }},
 		{settingCodeLineNumbers, false, true, func(s moduleSettings) bool { return s.CodeLineNumbersByDefault }},
 		{settingFrontMatterOpen, false, true, func(s moduleSettings) bool { return s.FrontMatterExpanded }},
 		{settingContentWidth, "wide", "narrow", func(s moduleSettings) bool { return s.ContentWidthPreset == "narrow" }},
 		{settingCustomWidth, "760", "932", func(s moduleSettings) bool { return s.CustomContentWidth == 932 }},
 		{settingSplitPlacement, "right", "top", func(s moduleSettings) bool { return s.SplitPlacement == "top" }},
-		{settingDefaultMode, "split", "source", func(s moduleSettings) bool { return s.DefaultViewMode == "source" }},
+		{settingDefaultMode, "preview", "source", func(s moduleSettings) bool { return s.DefaultViewMode == "source" }},
 		{settingRememberMode, false, true, func(s moduleSettings) bool { return s.RememberFileMode }},
+		{settingSlashMenu, true, false, func(s moduleSettings) bool { return s.DisableSlashMenu }},
+		{settingToolbar, false, true, func(s moduleSettings) bool { return s.ShowFormattingToolbar }},
+		{settingFloatingBar, true, false, func(s moduleSettings) bool { return s.HideFloatingBar }},
 		{settingSyncScroll, true, false, func(s moduleSettings) bool { return s.DisableSyncScroll }},
 		{settingSourceLineNums, false, true, func(s moduleSettings) bool { return s.ShowSourceLineNumbers }},
 	} {
@@ -114,22 +197,10 @@ func TestSettingsViewSurfacesSaveFailureAndRevertsNodeID(t *testing.T) {
 				t.Fatal(err)
 			}
 			store := &settingsStore{path: filepath.Join(blocker, "settings.json")}
-			m := &module{settings: store}
-
-			decodeView := func(res lithe.ViewResult) []map[string]any {
-				t.Helper()
-				raw, err := json.Marshal(res)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var payload struct {
-					View []map[string]any `json:"view"`
-				}
-				if err := json.Unmarshal(raw, &payload); err != nil {
-					t.Fatalf("unmarshal %s: %v", raw, err)
-				}
-				return payload.View
+			if tc.name == settingCustomWidth {
+				store.data.ContentWidthPreset = "custom"
 			}
+			m := &module{settings: store}
 
 			res, err := m.settingsView(&lithe.ViewEvent{
 				Kind:     lithe.ViewChange,
@@ -143,21 +214,15 @@ func TestSettingsViewSurfacesSaveFailureAndRevertsNodeID(t *testing.T) {
 			if tc.saved(store.get()) {
 				t.Fatal("failed save must not mutate persisted settings")
 			}
-			nodes := decodeView(res)
+			nodes := decodeSettingsView(t, res)
 			if len(nodes) == 0 {
 				t.Fatal("expected rendered nodes")
 			}
-			if nodes[0]["type"] != "banner" || nodes[0]["tone"] != "error" {
+			if nodes[0].Type != "banner" || nodes[0].Tone != "error" {
 				t.Fatalf("first node = %#v, want error banner", nodes[0])
 			}
-			var reverted map[string]any
-			for _, node := range nodes {
-				if node["id"] == tc.name+".1" {
-					reverted = node
-					break
-				}
-			}
-			if reverted == nil || reverted["value"] != tc.initial {
+			reverted := findSetting(nodes, tc.name+".1")
+			if reverted == nil || reverted.Value != tc.initial {
 				t.Fatalf("reverted control = %#v, want id=%s.1 value=%v", reverted, tc.name, tc.initial)
 			}
 
@@ -175,8 +240,8 @@ func TestSettingsViewSurfacesSaveFailureAndRevertsNodeID(t *testing.T) {
 			if !tc.saved(store.get()) {
 				t.Fatal("retry with suffixed node ID did not persist setting")
 			}
-			nodes = decodeView(res)
-			if len(nodes) == 0 || nodes[0]["type"] == "banner" {
+			nodes = decodeSettingsView(t, res)
+			if len(nodes) == 0 || nodes[0].Type == "banner" {
 				t.Fatalf("unexpected error banner after successful save: %#v", nodes)
 			}
 		})

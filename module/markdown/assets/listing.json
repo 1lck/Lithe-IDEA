@@ -1,7 +1,7 @@
 {
-  "description": "Edit Markdown in its file tab with live preview, synchronized split panes and a full-screen code reader.",
+  "description": "Write Markdown in its file tab with live editing, slash commands, synchronized split panes and a full-screen code reader.",
   "localizedDescriptions": {
-    "zh-Hans": "在原文件标签中编辑 Markdown，支持实时预览、分栏同步滚动和全屏阅读代码块。"
+    "zh-Hans": "在原文件标签中用纯文本、实时预览或双栏对照编辑 Markdown，支持斜杠命令、同步滚动和全屏阅读代码块。"
   },
   "overview": "overview.md",
   "localizedOverviews": {

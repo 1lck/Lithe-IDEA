@@ -117,6 +117,10 @@ type previewWindow struct {
 	mode             viewMode
 	splitH, splitV   splitPaneTrack
 	sourceView       *editorview.View
+	sourceArea       gfx.Rect
+	slash            *slashMenu
+	live             *liveEditor
+	previewDirty     bool
 	lastSourceScroll float32
 
 	contents       ui.ListState
@@ -336,24 +340,30 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.fmUserToggled = false
 		w.docID = snap.DocumentID
 		w.applyOpenViewMode()
-		w.focusSource = w.mode != modePreview
+		w.focusSource = true
 	}
 	w.version = snap.Version
 	w.readOnly = snap.ReadOnly
 	w.loadError = ""
+	changed := opened || !w.matchesDraft(snap.Text)
 	if v := w.sourceView; v != nil {
+		if changed || w.readOnly {
+			w.slash = nil
+		}
 		v.SetReadOnly(w.readOnly)
 		v.SetLabel(w.sourceLabel())
-		if w.rawSource != snap.Text {
+		if changed {
+			w.stopLiveEditing()
 			v.ShowContent(sourceContent(snap.Text))
 		}
 	}
-	if opened || w.rawSource != snap.Text {
+	if changed {
 		w.setSource(snap.Text)
 	}
 }
 
 func (w *previewWindow) setSource(text string) {
+	w.previewDirty = false
 	w.docSeq++
 	w.rawSource = text
 	w.code.resetForRevision()
@@ -399,13 +409,13 @@ func (w *previewWindow) jumpHeading(idx int) {
 		return
 	}
 	h := w.headings[idx]
-	if y, ok := w.view.YAtSource(w.source, h.start); ok {
-		w.scroll = w.clampScroll(y)
+	if w.mode == modeSplit {
+		if y, ok := w.view.YAtSource(w.source, h.start); ok {
+			w.scroll = w.clampScroll(y)
+		}
 	}
-	if w.mode != modePreview {
-		w.ensureSourceEditor().GoToLine(h.line)
-		w.focusSource = true
-	}
+	w.ensureSourceEditor().GoToLine(h.line)
+	w.focusSource = true
 	w.wakes.Invalidate()
 }
 
@@ -458,10 +468,14 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 			return
 		}
 		w.declareBody(look, region)
+		w.declareWritingTools(look)
 	})
 }
 
 func (w *previewWindow) declareNoticeBanners(look windowLook) {
+	if w.mode == modePreview && w.liveTooLarge() {
+		w.declareBanner("live-large", tr(w.lang, "live.large"), "", nil, look)
+	}
 	if w.editFailed {
 		w.declareBanner("edit-error", tr(w.lang, "edit.failed"), tr(w.lang, "edit.recover"), w.recoverDraft, look)
 	}
@@ -510,7 +524,11 @@ func (w *previewWindow) declareToolbar(look windowLook, width float32) {
 			ui.Text(filepath.Base(w.path)).FontSize(12.5).Weight(gfx.WeightMedium).Color(look.Colors.Text).Ellipsis().Shrink(1)
 		}
 		ui.Spacer()
-		if len(w.headings) > 0 && width >= 180 {
+		headings := len(w.headings)
+		if w.previewDirty && w.live != nil {
+			headings = w.live.headings
+		}
+		if headings > 0 && width >= 180 {
 			w.declareContentsButton(look)
 		}
 		if w.loaded {
@@ -518,7 +536,7 @@ func (w *previewWindow) declareToolbar(look windowLook, width float32) {
 				w.declareSourceLinesButton(look)
 				w.declareSyncScrollButton(look)
 			}
-			w.declareModeSwitch(look)
+			w.declareModeSwitch(look, width)
 		}
 		if width >= 210 && w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, w.editFailed, look).Clicked() {
 			w.resetImages()
@@ -540,10 +558,12 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 	label := tr(w.lang, "preview.contents")
 	btn := w.codeButton("contents", label, icons.ListTree, w.contentsOpen, false, look)
 	if btn.Clicked() {
+		w.syncPreview()
 		w.contentsOpen = !w.contentsOpen
 		w.wakes.Invalidate()
 	}
-	if !w.contentsOpen {
+	if !w.contentsOpen || len(w.headings) == 0 {
+		w.contentsOpen = false
 		return
 	}
 	jump := -1

@@ -28,6 +28,8 @@ type Host struct {
 	Info func(text string)
 	// Settings is the settings page of a region; nil in a tool window.
 	Settings SettingsHost
+	// SettingsSection draws a group of form controls in the host's settings style.
+	SettingsSection func(title, info string, body func())
 }
 
 // SettingsHost is the settings page a region is drawn on. Its rows, tools, drafts and
@@ -165,6 +167,7 @@ type renderer struct {
 	// window, so it takes the height the other nodes leave; a tree in a row or a section
 	// sits in the scrolling body and takes the height of its rows.
 	fillTree bool
+	form     bool // direct controls of a settings group share a trailing edge
 }
 
 // treeRows is the most rows a tree in the scrolling body shows before it scrolls itself.
@@ -237,6 +240,11 @@ func (r *renderer) node(n *Node, key NodeKey) {
 	}
 	switch n.Type {
 	case "row":
+		if r.form || (r.host.SettingsSection != nil && formSections(n.Children)) {
+			key.Apply()
+			r.formColumns(n.Children)
+			return
+		}
 		if r.host.Settings != nil && len(n.Children) == 2 {
 			field, action := n.Children[0], n.Children[1]
 			if _, fill := field.characters(); fill && field.Type == "textField" && !field.enabled() && field.Setting == "" && field.Label != "" && action.Type == "button" {
@@ -249,6 +257,14 @@ func (r *renderer) node(n *Node, key NodeKey) {
 		ui.Flow().FillWidth().Items(ui.Center).Gap(8).LineGap(6).Children(func() { r.nodes(n.Children) })
 	case "section":
 		key.Apply()
+		if r.host.SettingsSection != nil && formSection(n) {
+			r.host.SettingsSection(n.Title, n.Info, func() {
+				group := *r
+				group.form = true
+				group.nodes(n.Children)
+			})
+			return
+		}
 		ui.Column().FillWidth().Gap(6).Children(func() {
 			if n.Title != "" {
 				ui.Row().FillWidth().MinHeight(28).Items(ui.Center).Gap(8).Children(func() {
@@ -355,15 +371,87 @@ func (r *renderer) label(n *Node) {
 	}
 }
 
+func formSections(nodes []Node) bool {
+	for i := range nodes {
+		if !formSection(&nodes[i]) {
+			return false
+		}
+	}
+	return len(nodes) > 1
+}
+
+// A named group can stack its controls or pair them in a single row. Mixed
+// content (including canvases and embedded host rows) keeps the full width.
+func formSection(n *Node) bool {
+	if n.Type != "section" || n.Title == "" {
+		return false
+	}
+	controls := n.Children
+	if len(controls) == 1 && controls[0].Type == "row" {
+		controls = controls[0].Children
+	}
+	for i := range controls {
+		child := &controls[i]
+		if child.Label == "" || child.Setting != "" {
+			return false
+		}
+		switch child.Type {
+		case "toggle", "select", "segmented", "textField":
+		default:
+			return false
+		}
+	}
+	return len(controls) > 0
+}
+
+// SettingsGroupWidth leaves room for a label and a choice inside a settings card.
+const SettingsGroupWidth = 286
+
+// Flow wraps at the available region width, including in the narrower plugin
+// detail pane. Inline controls wrap at their intrinsic size, sections share
+// the available width equally.
+func (r *renderer) formColumns(nodes []Node) {
+	gap := float32(14)
+	if r.form {
+		gap = 32
+	}
+	ui.Flow().FillWidth().Items(ui.Start).Gap(gap).LineGap(12).Children(func() {
+		for i := range nodes {
+			n := &nodes[i]
+			key := NodeKey{id: n.ID, index: i}
+			key.Apply()
+			column := ui.Column().Grow(1).Shrink(1).MinWidth(0)
+			if !r.form {
+				column = column.Basis(SettingsGroupWidth)
+			}
+			column.Children(func() { r.node(n, key) })
+		}
+	})
+}
+
+func (r *renderer) controlRow() ui.Box {
+	if r.form {
+		return ui.Flow().FillWidth().Items(ui.Center).Gap(8).LineGap(0)
+	}
+	return ui.Row().Items(ui.Center).Gap(8).MinWidth(0)
+}
+
 // caption declares a control's label and ⓘ on its leading side; nothing for no label.
 func (r *renderer) caption(label, info string) {
 	if label == "" && info == "" {
 		return
 	}
 	ui.Part("caption")
-	ui.Row().Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
+	caption := ui.Row().Shrink(1).MinWidth(0).Items(ui.Center).Gap(6)
+	if r.form {
+		caption = caption.Grow(1).MinHeight(36)
+	}
+	caption.Children(func() {
 		if label != "" {
-			ui.Text(label).FontSize(12).Weight(gfx.WeightSemibold).Color(r.host.Palette.Text).Shrink(1).MinWidth(0).Ellipsis()
+			text := ui.Text(label).FontSize(12).Color(r.host.Palette.Text).Shrink(1).MinWidth(0).Ellipsis()
+			if !r.form {
+				text.Weight(gfx.WeightSemibold)
+			}
 		}
 		r.info(info)
 	})
@@ -420,8 +508,8 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 		return
 	}
 	key.Apply()
-	row := ui.Row().Items(ui.Center).Gap(8).MinWidth(0)
-	if fillWidth || count == 0 {
+	row := r.controlRow()
+	if !r.form && (fillWidth || count == 0) {
 		row = row.Grow(1).Basis(0)
 	}
 	row.Children(func() {
@@ -494,7 +582,7 @@ func (r *renderer) choice(n *Node, key NodeKey) {
 		label = binding.Title
 	}
 	key.Apply()
-	ui.Row().Items(ui.Center).Gap(8).MinWidth(0).Children(func() {
+	r.controlRow().Children(func() {
 		r.caption(n.Label, n.Info)
 		if bound {
 			if choose(n, label, binding.Selected, binding.Options, binding.OptionLabel, !enabled) {
@@ -566,7 +654,7 @@ func (r *renderer) toggle(n *Node, key NodeKey) {
 		label = binding.Title
 	}
 	key.Apply()
-	ui.Row().Items(ui.Center).Gap(8).MinWidth(0).Children(func() {
+	r.controlRow().Children(func() {
 		r.caption(n.Label, n.Info)
 		on := binding.On
 		if !bound {

@@ -95,10 +95,11 @@ func normalizeViewMode(raw string) viewMode {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "source":
 		return modeSource
-	case "preview":
-		return modePreview
-	default:
+	case "split":
 		return modeSplit
+	default:
+		// The original preview preference and live editing share one view.
+		return modePreview
 	}
 }
 
@@ -224,8 +225,13 @@ func (w *previewWindow) switchViewMode(next viewMode) {
 	if w.mode == next {
 		return
 	}
+	if w.mode == modePreview {
+		w.syncPreview()
+		w.stopLiveEditing()
+	}
+	w.slash = nil
 	w.mode = next
-	w.focusSource = next != modePreview
+	w.focusSource = true
 	path := modeMemoryKey(w.rootID, w.path)
 	if w.m.settings.get().RememberFileMode && path != "" {
 		if err := w.m.settings.update(func(s *moduleSettings) {
@@ -251,6 +257,10 @@ func (w *previewWindow) sourceLabel() string {
 }
 
 func (w *previewWindow) closeSource() {
+	w.slash = nil
+	w.sourceArea = gfx.Rect{}
+	w.live = nil
+	w.previewDirty = false
 	if w.sourceView != nil {
 		w.sourceView.Close()
 		w.sourceView = nil
@@ -272,16 +282,26 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 	w.sourceView = v
 	w.sourceInput = ui.Handlers{
 		Role: gfx.RoleTerminal,
-		Text: v.TextInput,
+		Text: w.writingInput(v),
 		Key: func(e gfx.KeyEvent) gfx.EventResult {
+			if w.writingKey(e) {
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 			result, _ := v.Key(e)
+			if w.slash != nil && !e.Release && !v.IsComposing() && e.Key == gfx.KeyBackspace {
+				w.updateSlash(false)
+			}
 			return result
 		},
 		Pointer: func(e gfx.PointerEvent) gfx.EventResult {
+			if e.Kind == gfx.PointerDown {
+				w.slash = nil
+			}
 			result, _ := v.Pointer(e)
 			return result
 		},
 		Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
+			w.slash = nil
 			_, before := v.ScrollOffset()
 			result, _ := v.Scroll(e)
 			if _, after := v.ScrollOffset(); before != after {
@@ -294,25 +314,52 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 }
 
 func (w *previewWindow) sourceShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if w.sourceView == nil || w.mode == modePreview || w.code.fullscreen.open {
+	if w.sourceView == nil || w.code.fullscreen.open {
 		return gfx.EventResult{}
+	}
+	if w.writingShortcut(event) {
+		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	result, _ := w.sourceView.Shortcut(event)
 	return result
 }
 
-func (w *previewWindow) declareModeSwitch(look windowLook) {
-	modes := [...]struct {
-		mode  viewMode
-		icon  gfx.Icon
-		label string
-	}{
-		{modeSource, icons.Pencil, tr(w.lang, "mode.source")},
-		{modeSplit, icons.Columns2, tr(w.lang, "mode.split")},
-		{modePreview, icons.FileText, tr(w.lang, "mode.preview")},
-	}
-	for _, entry := range modes {
-		if w.codeButton("mode-"+string(entry.mode), entry.label, entry.icon, w.mode == entry.mode, false, look).Clicked() {
+var editorModes = [...]struct {
+	mode viewMode
+	icon gfx.Icon
+}{
+	{modeSource, icons.FileCode},
+	{modePreview, icons.Pencil},
+	{modeSplit, icons.Columns2},
+}
+
+func (w *previewWindow) declareModeSwitch(look windowLook, width float32) {
+	c := look.Colors
+	for _, entry := range editorModes {
+		label := tr(w.lang, "mode."+string(entry.mode))
+		selected := w.mode == entry.mode
+		ui.Part("mode-" + string(entry.mode))
+		button := ui.ButtonBase(label).Height(26).Shrink(0).Radius(5).Center().Tooltip(label).
+			Hover(ui.Look{}.Background(c.Hover)).Focus(ui.Look{}.Ring(2, c.Accent))
+		ink := c.Subtle
+		if selected {
+			button.Background(c.Selection)
+			ink = c.Text
+		}
+		if width >= 520 {
+			button.PadX(9)
+		} else {
+			button.Width(26)
+		}
+		button.Children(func() {
+			ui.Row().Items(ui.Center).Gap(5).Children(func() {
+				ui.Icon(entry.icon).Size(15, 15).Color(ink)
+				if width >= 520 {
+					ui.Text(label).Color(ink).FontSize(12).Weight(gfx.WeightMedium)
+				}
+			})
+		})
+		if button.Clicked() {
 			w.switchViewMode(entry.mode)
 		}
 	}
@@ -321,13 +368,29 @@ func (w *previewWindow) declareModeSwitch(look windowLook) {
 func (w *previewWindow) declareSourcePane(look windowLook) {
 	v := w.ensureSourceEditor()
 	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
+		if w.m.settings.get().ShowFormattingToolbar && !v.ReadOnly() {
+			ui.Part("markdown-toolbar")
+			ui.Row().FillWidth().Height(34).Shrink(0).PadX(4).Gap(2).Items(ui.Center).Clip().Children(func() {
+				w.declareFormatButtons(look, w.formatRange())
+			})
+			ui.Divider().Height(1)
+		}
 		ui.Part("markdown-source")
 		hit := ui.ID()
 		ui.Part("markdown-source")
 		box := ui.Control(w.sourceLabel(), &w.sourceInput).Fill().Draw(func(dc *ui.DrawContext) {
+			w.sourceArea = dc.Rect
 			v.BindWithoutMinimap(hit, w.sourceInput.Parts())
 			v.SetFont(editorview.Font{Face: w.around.mono})
+			if w.mode == modePreview {
+				w.prepareLiveEditing(v)
+			}
 			v.Paint(dc.Canvas, dc.Rect, look.editorLook())
+			if l := w.live; l != nil {
+				if first, last, ok := v.VisibleLineRange(); ok && (first < l.first || last > l.last) {
+					dc.Canvas.RequestFrame()
+				}
+			}
 		})
 		if w.focusSource {
 			box.RequestFocus()
@@ -338,11 +401,14 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 
 func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	switch w.mode {
+	case modePreview:
+		layout := resolveLayout(w.m.settings.get(), float64(bounds.Width), float64(previewPadding), 0, "")
+		ui.Column().Fill().PadX(float32(layout.OffsetX)).PadY(10).Children(func() {
+			w.declareSourcePane(look)
+		})
+		return
 	case modeSource:
 		w.declareSourcePane(look)
-		return
-	case modePreview:
-		w.declarePreviewCanvas(look)
 		return
 	}
 

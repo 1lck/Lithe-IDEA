@@ -242,10 +242,16 @@ func (w *window) pickPluginPackage() {
 // pluginColumns declares a tab's list beside its detail, with the divider between them.
 // Both tabs share the divider, so the list keeps its width when the user switches tabs.
 func (w *window) pluginColumns(language i18n.Language, list, detail func()) {
-	w.syncMarketSplit()
+	minDetail := float32(marketMinDetail)
+	if w.pluginTab == pluginTabInstalled && w.installed.tab == installedSettings && w.region != nil && w.region.hasGroups {
+		// Leave one settings group and the detail's side padding on screen even
+		// when the user saved a wide plugin list on a larger display.
+		minDetail = pluginview.SettingsGroupWidth + 2*22
+	}
+	w.syncMarketSplit(minDetail)
 	ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		ui.Column().Width(w.marketApplied).FillHeight().Shrink(0).Children(list)
-		ui.Splitter(&w.marketSplit).Mins(marketMinWidth, marketMinDetail).Maxs(marketMaxWidth, 0).Label(i18n.Shared(language, "settings.resizePlugins"))
+		ui.Splitter(&w.marketSplit).Mins(marketMinWidth, minDetail).Maxs(marketMaxWidth, 0).Label(i18n.Shared(language, "settings.resizePlugins"))
 		ui.Column().Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(detail)
 	})
 }
@@ -255,7 +261,7 @@ func (w *window) pluginColumns(language i18n.Language, list, detail func()) {
 // preferred width, and is saved once the divider is let go. The width the list gets is the
 // preference inside the room the window has, so a narrow window does not forget what the
 // user chose.
-func (w *window) syncMarketSplit() {
+func (w *window) syncMarketSplit(minDetail float32) {
 	if pos := w.marketSplit.Pos; pos != w.marketApplied {
 		w.marketPreferred = min(max(pos, marketMinWidth), marketMaxWidth)
 		w.marketMoved = true
@@ -266,7 +272,7 @@ func (w *window) syncMarketSplit() {
 			w.ctrl.opts.MarketplaceResized(w.marketPreferred)
 		}
 	}
-	hi := min(marketMaxWidth, w.extent-marketSplitterWidth-marketMinDetail)
+	hi := min(marketMaxWidth, w.extent-marketSplitterWidth-minDetail)
 	w.marketApplied = min(max(w.marketPreferred, min(marketMinWidth, hi)), hi)
 	if !w.marketMoved || !w.marketSplit.Dragging() {
 		w.marketSplit.Pos = w.marketApplied

@@ -68,7 +68,7 @@ export const scenarios = {
   ],
   encoding: cases('LargeDocumentEncoding', ['read', 'firstFrame', 'write'], ['gbk', 'utf-16le', 'utf-8-bom'], ['64MiB']),
   modules: [
-    'BenchmarkDocBlockPaint', 'BenchmarkDocBlockScroll',
+    'BenchmarkDocBlockPaint', 'BenchmarkDocBlockScroll', 'BenchmarkDocBlockNavigate20',
     'BenchmarkTableScroll', 'BenchmarkTableKeyDown',
     ...cases('CoreToggleLineComment', ['100KiB', '1MiB', '8MiB']),
     ...cases('OutputEncodingBridge', ['ascii', 'utf8'], ['4096', '32768'], ['text', 'bytes']),
