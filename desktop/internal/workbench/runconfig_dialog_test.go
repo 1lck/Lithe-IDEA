@@ -569,3 +569,117 @@ func TestBatchRunIsEditedButNotRunOffWindows(t *testing.T) {
 		t.Fatalf("notice %q, want %q; runs %d", got, want, len(p.build.runs))
 	}
 }
+
+// Typing into environment variable fields, standard text fields or a multiline script text area
+// after Apply marks the form dirty, enables Apply and saves the new values on OK.
+func TestRunConfigDialogTextFieldEditsAfterApplyMarkDirtyAndSave(t *testing.T) {
+	h, p, root := emptyProcessRunHarness(t)
+	if err := h.driver.Resize(1280, 900); err != nil {
+		t.Fatal(err)
+	}
+	d := &p.runConfigs.dialog
+	f := newRunConfigDraft(t, h, p, runProviderShell)
+	fillScriptText(t, h, p, f, "test3", "echo hi\n")
+	h.settle()
+	lang := h.app.language()
+
+	h.clickNamed(i18n.Shared(lang, "desktop.runConfig.variableAdd"))
+	h.settle()
+	h.typeInto(i18n.Shared(lang, "desktop.runConfig.variableName"), func() {}, "DIR")
+	h.typeInto(i18n.Shared(lang, "desktop.runConfig.variableValue"), func() {}, "/test")
+	awaitStateWithin(t, h, 10*time.Second, "the form refresh after adding environment variable", func() bool { return !f.refreshing })
+	h.settle()
+
+	applyLabel := i18n.Shared(lang, "desktop.runConfig.apply")
+	if applyHit, ok := h.findPageHit(applyLabel); !ok || applyHit.Disabled {
+		t.Fatalf("Apply before first save = found %v, disabled %v; want enabled", ok, applyHit.Disabled)
+	}
+	applyDialog(t, h, p, runConfigDialogApply)
+	if !d.open || d.dirty() || f.dirty {
+		t.Fatalf("after Apply: open=%v dialogDirty=%v formDirty=%v", d.open, d.dirty(), f.dirty)
+	}
+	if applyHit, ok := h.findPageHit(applyLabel); !ok || !applyHit.Disabled {
+		t.Fatalf("Apply immediately after save = found %v, disabled %v; want disabled", ok, applyHit.Disabled)
+	}
+
+	h.clickNamed(i18n.Shared(lang, "desktop.runConfig.variableValue"))
+	if err := h.driver.Type("2"); err != nil {
+		t.Fatal(err)
+	}
+	awaitStateWithin(t, h, 10*time.Second, "the form refresh after editing variable value", func() bool { return !f.refreshing })
+	h.settle()
+
+	if !f.dirty || !d.dirty() {
+		t.Fatalf("after editing variable value post-Apply: formDirty=%v dialogDirty=%v, want true", f.dirty, d.dirty())
+	}
+	if applyHit, ok := h.findPageHit(applyLabel); !ok || applyHit.Disabled {
+		t.Fatalf("Apply after editing variable value = found %v, disabled %v; want enabled", ok, applyHit.Disabled)
+	}
+
+	applyDialog(t, h, p, runConfigDialogOK)
+	if d.open {
+		t.Fatalf("dialog stayed open after OK: failure=%q formFailure=%q errors=%v", d.failure, f.failure, f.errors)
+	}
+	saved, err := os.ReadFile(filepath.Join(root, ".lithe", "run", "local.yaml"))
+	if err != nil || !strings.Contains(string(saved), "/test2") {
+		t.Fatalf("local.yaml = %s, %v; want /test2", saved, err)
+	}
+	if cfg := p.titleConfiguration(); cfg == nil || cfg.Env["DIR"] != "/test2" {
+		t.Fatalf("saved configuration Env = %+v, want DIR=/test2", cfg)
+	}
+
+	// Reopening the saved configuration and typing into a standard TextField or multiline TextArea
+	// also marks the form dirty.
+	savedID := p.runConfigs.selected
+	h.app.post(func(a *App) { a.openRunConfigDialog(p, savedID) })
+	awaitStateWithin(t, h, 10*time.Second, "the reopened form", func() bool {
+		draft := d.drafts[savedID]
+		return draft != nil && draft.form != nil && draft.form.ready()
+	})
+	f = d.drafts[savedID].form
+	h.settle()
+
+	dirLabel, _ := runConfigFieldLabel(lang, "workingDirectory")
+	h.clickNamed(dirLabel)
+	if err := h.driver.Type("sub"); err != nil {
+		t.Fatal(err)
+	}
+	awaitStateWithin(t, h, 10*time.Second, "the form refresh after editing working directory", func() bool { return !f.refreshing })
+	h.settle()
+	if !f.dirty || !d.dirty() {
+		t.Fatalf("after typing workingDirectory: formDirty=%v dialogDirty=%v, want true", f.dirty, d.dirty())
+	}
+
+	h.app.post(func(*App) { f.dirty = false })
+	h.settle()
+	textLabel, _ := runConfigFieldLabel(lang, "text")
+	h.clickNamed(textLabel)
+	if err := h.driver.Type("echo 2\n"); err != nil {
+		t.Fatal(err)
+	}
+	awaitStateWithin(t, h, 10*time.Second, "the form refresh after editing script text", func() bool { return !f.refreshing })
+	h.settle()
+	if !f.dirty || !d.dirty() {
+		t.Fatalf("after typing multiline script text: formDirty=%v dialogDirty=%v, want true", f.dirty, d.dirty())
+	}
+}
+
+// Typing into a folder's Name field renames the folder and marks the dialog rearranged.
+func TestRunConfigDialogFolderRenameByTypingUpdatesFolderAndMarksDirty(t *testing.T) {
+	h, p, _ := emptyProcessRunHarness(t)
+	d := &p.runConfigs.dialog
+	f := newRunConfigDraft(t, h, p, runProviderShell)
+	fillScriptText(t, h, p, f, "Greet", "echo hi\n")
+	applyDialog(t, h, p, runConfigDialogApply)
+
+	h.app.post(func(a *App) { a.addRunConfigFolder(p) })
+	h.settle()
+	d.rearranged = false
+	lang := h.app.language()
+	nameLabel, _ := runConfigFieldLabel(lang, "name")
+	h.typeInto(nameLabel, func() { d.folderName = "" }, "Backend")
+
+	if d.node.folder != "Backend" || !d.rearranged || !d.dirty() {
+		t.Fatalf("folder=%q rearranged=%v dirty=%v; want folder=Backend, rearranged=true, dirty=true", d.node.folder, d.rearranged, d.dirty())
+	}
+}

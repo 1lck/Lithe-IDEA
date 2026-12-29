@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/vivaui/viva/ui"
 )
 
 // pluginServerPreparation owns one start, including an optional runtime repair.
@@ -25,9 +27,13 @@ type pluginServerPreparation struct {
 	cancel               context.CancelFunc
 	progress             atomic.Pointer[pluginruntime.Progress]
 	cancelled            atomic.Bool
+	notifiedDownload     atomic.Bool
 	pluginID             string
 	revision             uint64
 	retryWithoutProvider bool
+	// noticeToast and noticeTab are read and written only on the UI thread.
+	noticeToast ui.ToastID
+	noticeTab   *App
 }
 
 func (p *pluginServerPreparation) stop() {
@@ -49,11 +55,11 @@ const (
 type failedPluginServer struct {
 	pluginID   string
 	languageID string
+	providerID string
+	channel    string
 	version    string
 	project    *project
 	message    string
-	logs       []lspLogLine
-	logsAdded  uint64
 	// untrusted is set when Core planned no server because the project is in safe mode and the
 	// server may run the project's code (#2208). It is no failure: the status bar says safe
 	// mode, and trusting the project starts the server (applyProjectTrust).
@@ -95,12 +101,12 @@ type pluginServer struct {
 	// features are the features the server offers, from Core's featuresChanged event
 	// (documentSymbols, semanticTokens and so on). Only the window thread reads or writes it.
 	features map[string]bool
-	// state is the last state Core reported (starting, ready, failed, stopped), logs the
-	// newest log lines of the session and logsAdded how many lines it has added in all, which
-	// clearing the lines shown does not reset; only the window thread reads or writes them.
-	state     string
-	logs      []lspLogLine
-	logsAdded uint64
+	// state is the last state Core reported (starting, ready, failed, stopped); only the window
+	// thread reads or writes it.
+	state string
+	// preparingProject is the UI's view of Core's request gates. The
+	// transport can be ready for editing while project queries still wait.
+	preparingProject bool
 	// sharedState is state again for other windows: the settings window's plugin page asks
 	// whether the plugin is running from its own thread, so it reads this copy, which the
 	// window thread writes whenever it writes state.
@@ -141,7 +147,7 @@ func (s *pluginServer) forwardBuild(event core.BackendEvent) {
 	if event.Type == "stateChanged" && event.State == "ready" {
 		s.buildReady = true
 	}
-	if event.Type == "exit" {
+	if event.Type == "stateChanged" && (event.State == "stopped" || event.State == "failed") {
 		s.buildEnded = true
 	}
 	clients := make([]*buildprovider.Client, 0, len(s.buildClients))
@@ -188,10 +194,135 @@ func (s *pluginServer) endBuild() {
 // A language nothing serves is the ordinary case for most files, so a missing
 // provider is not an error and nothing is logged for it.
 func (a *App) startPluginServer(languageID string) {
-	a.requestPluginServer(languageID, false)
+	a.requestPluginServer(languageID, false, false)
 }
 
-func (a *App) requestPluginServer(languageID string, providersChanged bool) {
+// startPluginServerExplicit starts or restarts the language server for languageID
+// in response to an explicit user, trust, or plugin lifecycle action.
+func (a *App) startPluginServerExplicit(languageID string) {
+	a.requestPluginServer(languageID, false, true)
+}
+
+func cloneLSPActivationState(state *core.LSPActivationState) *core.LSPActivationState {
+	if state == nil {
+		return nil
+	}
+	copy := *state
+	return &copy
+}
+
+func (a *App) lspActivationNowMs() uint64 {
+	a.pluginServerMu.Lock()
+	clock := a.lspActivationClock
+	if clock == nil {
+		if a.pluginActivationEpoch.IsZero() {
+			a.pluginActivationEpoch = time.Now()
+		}
+		epoch := a.pluginActivationEpoch
+		a.pluginServerMu.Unlock()
+		elapsed := time.Since(epoch)
+		if elapsed < 0 {
+			return 0
+		}
+		return uint64(elapsed / time.Millisecond)
+	}
+	a.pluginServerMu.Unlock()
+	return clock()
+}
+
+// evaluateLSPActivation asks Core whether an automatic or explicit server transition
+// is allowed. Callers must not hold a.pluginServerMu.
+func (a *App) evaluateLSPActivation(prev *core.LSPActivationState, event core.LSPActivationEvent) (core.LSPActivationResult, bool) {
+	if a.kernel == nil {
+		return core.LSPActivationResult{Decision: core.LSPActivationAllow}, true
+	}
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
+	defer cancel()
+	result, err := a.kernel.EvaluateLSPActivation(ctx, prev, event, a.lspActivationNowMs())
+	if err != nil {
+		a.backgroundFailed("lsp_activation_policy", err)
+		return core.LSPActivationResult{}, false
+	}
+	return result, true
+}
+
+func (a *App) setLSPActivationStateLocked(languageID string, state *core.LSPActivationState) {
+	if state == nil {
+		delete(a.pluginServerActivation, languageID)
+		return
+	}
+	if a.pluginServerActivation == nil {
+		a.pluginServerActivation = make(map[string]*core.LSPActivationState)
+	}
+	a.pluginServerActivation[languageID] = cloneLSPActivationState(state)
+}
+
+func (a *App) recordLSPActivationFailure(p *project, languageID string) {
+	if a.project != p || languageID == "" {
+		return
+	}
+	a.pluginServerMu.Lock()
+	prev := cloneLSPActivationState(a.pluginServerActivation[languageID])
+	a.pluginServerMu.Unlock()
+	result, ok := a.evaluateLSPActivation(prev, core.LSPActivationStartFailed)
+	if !ok {
+		return
+	}
+	a.pluginServerMu.Lock()
+	if a.project == p {
+		a.setLSPActivationStateLocked(languageID, result.State)
+	}
+	a.pluginServerMu.Unlock()
+}
+
+func (a *App) recordPluginServerReady(server *pluginServer) {
+	if server == nil || server.session == nil {
+		return
+	}
+	pluginID := server.session.PluginID
+	p := server.project
+	a.pluginServerMu.Lock()
+	if a.pluginServers[pluginID] != server {
+		a.pluginServerMu.Unlock()
+		return
+	}
+	seen := make(map[string]bool)
+	var languages []string
+	for lang, owner := range a.pluginServerLanguages {
+		if owner == pluginID && !seen[lang] {
+			seen[lang] = true
+			languages = append(languages, lang)
+		}
+	}
+	if server.session.LanguageID != "" && !seen[server.session.LanguageID] {
+		languages = append(languages, server.session.LanguageID)
+	}
+	slices.Sort(languages)
+	prevs := make([]*core.LSPActivationState, len(languages))
+	for i, lang := range languages {
+		prevs[i] = cloneLSPActivationState(a.pluginServerActivation[lang])
+	}
+	a.pluginServerMu.Unlock()
+	for i, lang := range languages {
+		result, ok := a.evaluateLSPActivation(prevs[i], core.LSPActivationReady)
+		if !ok {
+			continue
+		}
+		a.pluginServerMu.Lock()
+		if a.project == p && a.pluginServers[pluginID] == server {
+			a.setLSPActivationStateLocked(lang, result.State)
+		}
+		a.pluginServerMu.Unlock()
+	}
+}
+
+func (a *App) languageServerStarting(languageID string) bool {
+	a.pluginServerMu.Lock()
+	defer a.pluginServerMu.Unlock()
+	return a.pluginServerStarting[languageID]
+}
+
+func (a *App) requestPluginServer(languageID string, providersChanged, explicit bool) {
 	if a.plugins == nil || languageID == "" {
 		return
 	}
@@ -219,11 +350,42 @@ func (a *App) requestPluginServer(languageID string, providersChanged bool) {
 		a.pluginServerMu.Unlock()
 		return
 	}
+	p := a.project
+	prev := cloneLSPActivationState(a.pluginServerActivation[languageID])
+	a.pluginServerMu.Unlock()
+	event := core.LSPActivationAutomaticStart
+	if explicit {
+		event = core.LSPActivationExplicitStart
+	}
+	result, ok := a.evaluateLSPActivation(prev, event)
+	if !ok {
+		return
+	}
+	a.pluginServerMu.Lock()
+	if a.project != p {
+		a.pluginServerMu.Unlock()
+		return
+	}
+	if provider, ok := a.pluginServerLanguages[languageID]; ok && a.pluginServers[provider] != nil {
+		a.pluginServerMu.Unlock()
+		return
+	}
+	if a.pluginServerStarting[languageID] {
+		if preparation := a.pluginServerPreparations[languageID]; providersChanged && preparation != nil {
+			preparation.retryWithoutProvider = true
+		}
+		a.pluginServerMu.Unlock()
+		return
+	}
+	a.setLSPActivationStateLocked(languageID, result.State)
+	if result.Decision != core.LSPActivationAllow {
+		a.pluginServerMu.Unlock()
+		return
+	}
 	a.pluginServerStarting[languageID] = true
 	if a.pluginServerPreparations == nil {
 		a.pluginServerPreparations = make(map[string]*pluginServerPreparation)
 	}
-	p := a.project
 	parent := context.Background()
 	if p != nil && p.ctx != nil {
 		parent = p.ctx
@@ -233,8 +395,7 @@ func (a *App) requestPluginServer(languageID string, providersChanged bool) {
 	a.pluginServerPreparations[languageID] = preparation
 	a.pluginServerMu.Unlock()
 	request.RuntimeProgress = func(progress pluginruntime.Progress) {
-		preparation.progress.Store(&progress)
-		a.invalidator.Invalidate()
+		a.reportRuntimePreparationProgress(preparation, languageID, progress)
 	}
 	// This task must return even after a project change to dispose a late session.
 	// The preparation's context is nevertheless canceled with its project/window.
@@ -252,8 +413,8 @@ func (a *App) requestPluginServer(languageID string, providersChanged bool) {
 			return func(a *App) { a.finishPluginServerPreparation(preparation, languageID, "", "", nil, err) }
 		}
 		var failedPluginID, failedVersion string
-		if entry, ok, _ := a.plugins.LanguageServerProvider(ctx, entries, languageID); ok {
-			failedPluginID, failedVersion = entry.Installed.ID, entry.Installed.Version
+		request.ProviderSelected = func(id, version string) {
+			failedPluginID, failedVersion = id, version
 			a.pluginServerMu.Lock()
 			preparation.pluginID = failedPluginID
 			if a.pluginServerSuppressed[failedPluginID] || a.pluginServerChanges[failedPluginID] > preparation.revision {
@@ -268,7 +429,92 @@ func (a *App) requestPluginServer(languageID string, providersChanged bool) {
 	})
 }
 
+func (a *App) reportRuntimePreparationProgress(preparation *pluginServerPreparation, languageID string, progress pluginruntime.Progress) {
+	if preparation == nil {
+		return
+	}
+	copy := progress
+	preparation.progress.Store(&copy)
+	a.invalidator.Invalidate()
+	if (progress.Phase == "downloading" || progress.Phase == "repairing") && preparation.notifiedDownload.CompareAndSwap(false, true) {
+		a.post(func(a *App) {
+			a.notifyRuntimePreparationStarted(preparation, languageID)
+		})
+	}
+}
+
+func (a *App) notifyRuntimePreparationStarted(preparation *pluginServerPreparation, languageID string) {
+	if preparation == nil || a.project != preparation.project || preparation.cancelled.Load() {
+		return
+	}
+	a.pluginServerMu.Lock()
+	current := a.pluginServerPreparations[languageID] == preparation
+	a.pluginServerMu.Unlock()
+	if !current {
+		return
+	}
+	language := a.language()
+	title := i18n.Shared(language, "desktop.lsp.runtimePreparingTitle")
+	detail := i18n.SharedFormat(language, "desktop.lsp.runtimePreparingDetail", map[string]string{
+		"language": languageID,
+	})
+	actionLabel := i18n.Shared(language, "desktop.lsp.runtimePreparingAction")
+	owner := a
+	target := owner.shownTab()
+	target.notifyActions(
+		title,
+		detail,
+		ui.ToastInfo,
+		actionLabel,
+		func(app *App) {
+			if owner.project != preparation.project || preparation.cancelled.Load() {
+				return
+			}
+			owner.pluginServerMu.Lock()
+			active := owner.pluginServerPreparations[languageID] == preparation
+			owner.pluginServerMu.Unlock()
+			if !active {
+				return
+			}
+			if owner.sessions != nil {
+				if !slices.Contains(owner.sessions.list, owner) {
+					return
+				}
+				if owner != app {
+					owner.sessions.activate(owner)
+				}
+			}
+			owner.openLSPStatusMenu(surfaceNotification)
+		},
+		"",
+		nil,
+	)
+	if len(target.notifications.list) > 0 {
+		preparation.noticeTab = target
+		preparation.noticeToast = target.notifications.list[0].toast
+	}
+}
+
+func (a *App) dismissRuntimePreparationNotice(preparation *pluginServerPreparation) {
+	if preparation == nil || preparation.noticeToast == 0 || preparation.noticeTab == nil {
+		return
+	}
+	target := preparation.noticeTab
+	toastID := preparation.noticeToast
+	target.overlay.toaster.Close(toastID)
+	for index := range target.notifications.list {
+		if target.notifications.list[index].toast == toastID {
+			target.notifications.list[index].act = nil
+			target.notifications.list[index].actLabel = ""
+			break
+		}
+	}
+	preparation.noticeToast = 0
+	preparation.noticeTab = nil
+}
+
 func (a *App) finishPluginServerPreparation(preparation *pluginServerPreparation, languageID, pluginID, version string, session *pluginservice.LanguageSession, err error) {
+	a.dismissRuntimePreparationNotice(preparation)
 	a.pluginServerMu.Lock()
 	current := a.pluginServerPreparations[languageID] == preparation
 	owner := pluginID
@@ -288,6 +534,9 @@ func (a *App) finishPluginServerPreparation(preparation *pluginServerPreparation
 			a.pluginServerMu.Lock()
 			delete(a.pluginServerStarting, languageID)
 			a.pluginServerMu.Unlock()
+			a.resumeStartingCompletion(preparation.project, languageID)
+			a.resumeStartingHover(preparation.project, languageID)
+			a.resumeStartingNavigation(preparation.project, languageID)
 		}
 		return
 	}
@@ -300,6 +549,19 @@ func (a *App) finishPluginServerPreparation(preparation *pluginServerPreparation
 	a.finishPluginServerStart(preparation.project, languageID, pluginID, version, session, err)
 	if retryWithoutProvider && session == nil && err == nil && a.project == preparation.project {
 		a.startPluginServer(languageID)
+	}
+	if session == nil {
+		a.resumeStartingCompletion(preparation.project, languageID)
+		if preparation.project != nil && a.project == preparation.project && !a.languageServerStarting(languageID) {
+			a.resumeStartingHover(preparation.project, languageID)
+			a.resumeStartingNavigation(preparation.project, languageID)
+			for _, d := range preparation.project.docs.list {
+				if !d.virtual && d.languageID == languageID {
+					a.requestSemanticTokens(preparation.project, d)
+				}
+			}
+			a.invalidator.Invalidate()
+		}
 	}
 }
 
@@ -315,13 +577,14 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 			return
 		}
 		if errors.Is(err, context.Canceled) {
-			a.recordPluginServerFailure(p, languageID, failedPluginID, failedVersion, errors.New(i18n.Shared(a.language(), "desktop.lsp.preparationCancelled")), nil, 0)
+			a.recordPluginServerFailure(p, languageID, failedPluginID, failedVersion, errors.New(i18n.Shared(a.language(), "desktop.lsp.preparationCancelled")))
+			a.recordLSPActivationFailure(p, languageID)
 			return
 		}
 		if core.IsLaunchUntrustedWorkspace(err) {
 			if p.trust.allowed() {
 				// The project was trusted while Core planned this start: plan it again.
-				a.startPluginServer(languageID)
+				a.startPluginServerExplicit(languageID)
 				return
 			}
 			a.backgroundFailed("plugin_server_safe_mode", err)
@@ -329,7 +592,8 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 			return
 		}
 		a.operationFailed("plugin_server_start", err)
-		a.recordPluginServerFailure(p, languageID, failedPluginID, failedVersion, err, nil, 0)
+		a.recordPluginServerFailure(p, languageID, failedPluginID, failedVersion, err)
+		a.recordLSPActivationFailure(p, languageID)
 		a.notifyPluginServerFailure(p, languageID, err)
 		return
 	}
@@ -337,6 +601,7 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 		a.pluginServerMu.Lock()
 		delete(a.pluginServerFailed, languageID)
 		delete(a.pluginServerNotifiedErrors, languageID)
+		delete(a.pluginServerActivation, languageID)
 		a.pluginServerMu.Unlock()
 		return
 	}
@@ -381,8 +646,26 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 	// A restarted server has to republish everything: keeping the previous
 	// process's diagnostics would show problems the new one may already have fixed.
 	a.clearPluginDiagnostics(session.PluginID)
+	// A manual completion waiting for discovery predates the session being replaced.
+	waiting := a.semantics.startingCompletion
+	hover := a.semantics.startingHover
+	navigation := a.semantics.startingNavigation
 	a.releasePluginDocuments(session.PluginID)
+	a.semantics.startingHover = hover
+	a.semantics.startingNavigation = navigation
+	if waiting != nil {
+		a.semantics.startingCompletion = waiting
+		a.semantics.project = waiting.project
+		a.semantics.documentID = waiting.documentID
+	} else if navigation != nil {
+		a.semantics.project = navigation.project
+		a.semantics.documentID = navigation.documentID
+	} else if hover != nil {
+		a.semantics.project = hover.project
+		a.semantics.documentID = hover.documentID
+	}
 	a.openDocumentsForPlugin(p, server, languageID)
+	a.syncLSPWorkspaceWatch(p)
 	a.servePluginServer(server, ctx)
 }
 
@@ -396,7 +679,7 @@ func (a *App) servePluginServer(server *pluginServer, ctx context.Context) {
 		defer server.endBuild()
 		observe := func(event core.BackendEvent) {
 			server.forwardBuild(event)
-			if event.Type == "stateChanged" || event.Type == "log" {
+			if event.Type == "stateChanged" || event.Type == pluginServerReadinessChanged {
 				a.post(func(a *App) { a.recordServerEvent(server, event) })
 			}
 			switch event.Type {
@@ -404,6 +687,7 @@ func (a *App) servePluginServer(server *pluginServer, ctx context.Context) {
 				if event.State == "ready" {
 					a.post(func(a *App) {
 						if a.isCurrentPluginServer(server.session.PluginID, server) {
+							a.recordPluginServerReady(server)
 							a.resumeDeferredSemantics()
 							a.resumeEverywhereSymbols(server.project)
 							if p := a.project; p != nil && p == server.project {
@@ -489,11 +773,26 @@ func (a *App) pluginServerExited(pluginID string, server *pluginServer, serveErr
 	a.pluginServerMu.Unlock()
 	a.clearPluginDiagnostics(pluginID)
 	a.releasePluginDocuments(pluginID)
+	a.syncLSPWorkspaceWatch(a.project)
 	if serveErr != nil {
 		a.operationFailed("plugin_server", serveErr)
 		if a.project == server.project && !suppressed {
+			var providerID, channel, version string
+			if server.session != nil {
+				providerID = server.session.Session.ProviderID
+				if providerID == "" && server.session.WorkspaceID != "" {
+					providerID = pluginservice.LanguageServerProviderIDForWorkspace(pluginID, server.session.WorkspaceID)
+				}
+				channel = server.session.Session.Channel
+				version = server.session.Version
+			}
+			if providerID == "" {
+				providerID = a.languageServerProviderID(server.project, pluginID)
+			}
+			slices.Sort(languages)
 			for i, languageID := range languages {
-				a.recordPluginServerFailure(server.project, languageID, pluginID, server.session.Version, serveErr, server.logs, server.logsAdded)
+				a.recordPluginServerSessionFailure(server.project, languageID, pluginID, providerID, channel, version, serveErr)
+				a.recordLSPActivationFailure(server.project, languageID)
 				if i == 0 {
 					a.notifyPluginServerFailure(server.project, languageID, serveErr)
 				}
@@ -527,11 +826,14 @@ func (a *App) detachPluginServer(pluginID string) *pluginservice.LanguageSession
 		a.pluginServerChanges = make(map[string]uint64)
 	}
 	a.pluginServerChanges[pluginID] = a.pluginServerRevision
+	var stoppedPreparations []*pluginServerPreparation
 	for languageID, preparation := range a.pluginServerPreparations {
 		if preparation.pluginID == pluginID {
 			preparation.stop()
+			stoppedPreparations = append(stoppedPreparations, preparation)
 			delete(a.pluginServerPreparations, languageID)
 			delete(a.pluginServerStarting, languageID)
+			delete(a.pluginServerActivation, languageID)
 		}
 	}
 	if server, ok := a.pluginServers[pluginID]; ok {
@@ -539,15 +841,25 @@ func (a *App) detachPluginServer(pluginID string) *pluginservice.LanguageSession
 		for languageID, provider := range a.pluginServerLanguages {
 			if provider == pluginID {
 				delete(a.pluginServerLanguages, languageID)
+				delete(a.pluginServerActivation, languageID)
 			}
 		}
 		server.cancel()
 		session = server.session
 	}
+	for languageID, failed := range a.pluginServerFailed {
+		if failed != nil && failed.pluginID == pluginID {
+			delete(a.pluginServerActivation, languageID)
+		}
+	}
 	a.clearFailedPluginServerLocked(pluginID, "")
 	a.pluginServerMu.Unlock()
+	for _, preparation := range stoppedPreparations {
+		a.dismissRuntimePreparationNotice(preparation)
+	}
 	a.clearPluginDiagnostics(pluginID)
 	a.releasePluginDocuments(pluginID)
+	a.syncLSPWorkspaceWatch(a.project)
 	return session
 }
 
@@ -590,6 +902,7 @@ func (a *App) closePluginBackends() {
 // stopAllPluginServers stops every language server the window started. It runs when
 // the project closes and when the client quits.
 func (a *App) stopAllPluginServers() {
+	a.stopLSPLog()
 	a.closePluginBackends()
 	a.stopLanguageServers()
 }
@@ -598,8 +911,10 @@ func (a *App) stopAllPluginServers() {
 // backends alive across a remote reconnection.
 func (a *App) stopLanguageServers() {
 	a.pluginServerMu.Lock()
+	stoppedPreparations := make([]*pluginServerPreparation, 0, len(a.pluginServerPreparations))
 	for _, preparation := range a.pluginServerPreparations {
 		preparation.stop()
+		stoppedPreparations = append(stoppedPreparations, preparation)
 	}
 	a.pluginServerPreparations = nil
 	for id := range a.pluginServerRestarting {
@@ -609,20 +924,22 @@ func (a *App) stopLanguageServers() {
 	a.pluginSettingsRestart.Clear()
 	a.pluginServerFailed = nil
 	a.pluginServerNotifiedErrors = nil
-	if len(a.pluginServers) == 0 {
-		a.releaseAllPluginDocuments()
-		a.pluginServers = nil
-		a.pluginServerLanguages = nil
-		a.pluginServerStarting = nil
-		a.pluginServerMu.Unlock()
-		return
-	}
+	a.pluginServerActivation = nil
 	servers := a.pluginServers
-	a.releaseAllPluginDocuments()
 	a.pluginServers = nil
 	a.pluginServerLanguages = nil
 	a.pluginServerStarting = nil
 	a.pluginServerMu.Unlock()
+	// Release document synchronization state after dropping pluginServerMu because pre-commit
+	// release hooks re-enter documentSyncServer.
+	a.releaseAllPluginDocuments()
+	a.detachLSPWorkspaceWatch(a.project)
+	for _, preparation := range stoppedPreparations {
+		a.dismissRuntimePreparationNotice(preparation)
+	}
+	if len(servers) == 0 {
+		return
+	}
 	for pluginID, server := range servers {
 		server.cancel()
 		a.clearPluginDiagnostics(pluginID)
@@ -688,21 +1005,26 @@ func (a *App) clearFailedPluginServerLocked(pluginID, languageID string) {
 	}
 }
 
-func (a *App) recordPluginServerFailure(p *project, languageID, pluginID, version string, err error, logs []lspLogLine, logsAdded uint64) {
+func (a *App) languageServerProviderID(p *project, pluginID string) string {
+	if pluginID == "" {
+		return ""
+	}
+	workspaceID := ""
+	if p != nil && p.root != "" && a.plugins != nil && a.plugins.Contexts != nil {
+		workspaceID = a.plugins.Contexts.RootID(pluginID, p.root)
+	}
+	return pluginservice.LanguageServerProviderIDForWorkspace(pluginID, workspaceID)
+}
+
+func (a *App) recordPluginServerFailure(p *project, languageID, pluginID, version string, err error) {
+	a.recordPluginServerSessionFailure(p, languageID, pluginID, a.languageServerProviderID(p, pluginID), "", version, err)
+}
+
+func (a *App) recordPluginServerSessionFailure(p *project, languageID, pluginID, providerID, channel, version string, err error) {
 	if a.project != p || err == nil || languageID == "" {
 		return
 	}
 	reason := strings.TrimSpace(err.Error())
-	copiedLogs := append([]lspLogLine(nil), logs...)
-	if reason != "" {
-		errLine := lspLogLine{level: "ERROR", text: cutLogLine("[ERROR] " + reason), tag: len("[ERROR]")}
-		if len(copiedLogs) >= lspLogLines {
-			copy(copiedLogs, copiedLogs[len(copiedLogs)-lspLogLines+1:])
-			copiedLogs = copiedLogs[:lspLogLines-1]
-		}
-		copiedLogs = append(copiedLogs, errLine)
-		logsAdded++
-	}
 	a.pluginServerMu.Lock()
 	if a.pluginServerFailed == nil {
 		a.pluginServerFailed = make(map[string]*failedPluginServer)
@@ -710,11 +1032,11 @@ func (a *App) recordPluginServerFailure(p *project, languageID, pluginID, versio
 	a.pluginServerFailed[languageID] = &failedPluginServer{
 		pluginID:   pluginID,
 		languageID: languageID,
+		providerID: providerID,
+		channel:    channel,
 		version:    version,
 		project:    p,
 		message:    reason,
-		logs:       copiedLogs,
-		logsAdded:  logsAdded,
 	}
 	a.pluginServerMu.Unlock()
 	a.invalidator.Invalidate()
@@ -735,11 +1057,10 @@ func (a *App) recordPluginServerSafeMode(p *project, languageID, pluginID, versi
 	a.pluginServerFailed[languageID] = &failedPluginServer{
 		pluginID:   pluginID,
 		languageID: languageID,
+		providerID: a.languageServerProviderID(p, pluginID),
 		version:    version,
 		project:    p,
 		message:    message,
-		logs:       []lspLogLine{{level: "INFO", text: cutLogLine("[INFO] " + message), tag: len("[INFO]")}},
-		logsAdded:  1,
 		untrusted:  true,
 	}
 	a.pluginServerMu.Unlock()
@@ -784,7 +1105,7 @@ func (a *App) retryFailedLSPServer(languageID string) {
 	delete(a.pluginServerNotifiedErrors, languageID)
 	a.pluginServerMu.Unlock()
 	a.invalidator.Invalidate()
-	a.startPluginServer(languageID)
+	a.startPluginServerExplicit(languageID)
 }
 
 // retryFailedPluginServers re-triggers startup for any failed or unstarted
@@ -822,6 +1143,6 @@ func (a *App) retryFailedPluginServers() {
 	a.pluginServerMu.Unlock()
 	a.invalidator.Invalidate()
 	for _, lang := range languages {
-		a.startPluginServer(lang)
+		a.startPluginServerExplicit(lang)
 	}
 }

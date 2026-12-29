@@ -11,7 +11,7 @@ Viva 桌面端原本能检查、下载和安装签名更新，但发行构建从
 - 点开后先显示这次更新了什么，再由用户选择“下载并安装 / 跳过此版本 / 稍后”。
 - 检查到新版本后不在后台自动下载。
 
-两个渠道共用一份设置，不再保留单独的 Dev 应用。旧版本读到不认识的配置时照常运行，但不会把它从文件里删掉，并提示一次。正式版的更新源、旁边的日志和增量补丁由 Desktop Release 发布。AutoBuild 的更新源要等 Viva 支持预发布版本号才能发布，见 [AutoBuild 更新源](../../proposed/feature/2026-11-16-desktop-autobuild-update-feed.md)。
+两个渠道共用一份设置，不再保留单独的 Dev 应用。旧版本读到不认识的配置时照常运行，但不会把它从文件里删掉，并提示一次。正式版的更新源、旁边的日志和增量补丁由 Desktop Release 发布。AutoBuild 工作流为每次打包指定预发布版本并签名发布[独立的更新源](2026-11-16-desktop-autobuild-update-feed.md)。
 
 ## 问题
 
@@ -42,11 +42,15 @@ Viva 桌面端原本能检查、下载和安装签名更新，但发行构建从
 
 跨渠道一律不用增量补丁：补丁只对同一渠道上一版的精确字节有效。
 
-### 2. 更新源可配置，默认指向官方仓库
+### 2. 更新源与统一“下载源”（GitHub / CNB 镜像自动竞速与回退）
 
-- 默认地址写在 `desktop/internal/buildinfo/update.go`，任何构建都有默认源：`https://github.com/1lck/Lithe-IDEA/releases/download/desktop-update-feed/stable.json` 和同目录的 `autobuild.json`。
-- 设置页每个渠道一行更新源，默认显示为官方仓库，可改成自定义 HTTPS 地址，也可以恢复默认。只有改过的渠道才写入 `updateSources`。
-- **自定义源只换下载地址，不换信任对象**：仍用内置公钥验签。镜像必须原样提供官方签名的文件；需要自己密钥的 fork 必须自己编译。
+- 默认地址写在 `desktop/internal/buildinfo/update.go`，任何构建都有官方默认源（`https://github.com/1lck/Lithe-IDEA/releases/download/desktop-update-feed/stable.json` 和 `autobuild.json`）以及同签名私钥签出的 CNB 镜像源（`https://cnb.cool/lithe-idea/Lithe-IDEA/-/releases/download/desktop-update-feed/stable.json` 和 `autobuild.json`）。
+- 设置页新增全局**下载源**偏好（`settings.downloadSource`：`""` 自动 / `"github"` / `"cnb"`），由桌面端应用更新与社区插件市场共用：
+  - **自动**：应用更新同时并发探测 GitHub 与 CNB 签名更新源（短窗口内若另一侧提供更高版本则取新版，否则取更快到达的有效源），失败侧记入 `app.background.operation_failed`（`update_source_fallback`）；主下载失败时再自动切到另一侧同版本源续落（`update_download_fallback`）。设置界面按规范显示为 `自动（<实际生效源>）`。
+  - **GitHub / CNB 镜像**：手动锁定首选源；应用更新直连所选源，插件市场索引与插件包优先走所选源并在 CNB 缺失历史老版本时自动回退 GitHub（仍按 Core 校验的权威 `IndexURL` 和 SHA-256 核对，不破坏既有信任批准与自动更新记录）。
+- 设置页每个渠道保留一行独立发布源覆盖，默认显示当前生效下载源的官方地址，可改成自定义 HTTPS 地址，也可以恢复默认。只有改过的渠道才写入 `updateSources`。
+- **镜像不改信任模型**：无论桌面更新还是插件商店，CNB 只作传输加速镜像。桌面端仍用内置 Ed25519 公钥验签（两个发布工作流各自在签名步骤中使用 `VIVA_UPDATE_KEY` 生成两份签名清单，不把 `VIVA_UPDATE_KEY` 与 `CNB_TOKEN` 混入同一步骤）；插件商店仍保留规范 GitHub `IndexURL` 作信任标识并用 Core 校验的 SHA-256 核对包字节。
+- **镜像滚动清理策略**：`scripts/ci/common/sync-cnb-release.mjs` 与 `Lithe-store` 的 `scripts/mirror-cnb.mjs` 在上传新产物与更新清单后再做滚动清理（桌面正式版默认保留最新 8 个 `desktop-v*` 版本并保护增量补丁基线版本，AutoBuild 仅保留最新 1 份，插件按仓库最新 3 版及其增量补丁镜像），防止发版或清理瞬间造成客户端 404，并将 CNB 对象存储长期控制在免费额度（100 GiB）的约 10% 以内。
 - 公钥是逗号分隔的多把：一把对应 CI 里签名的私钥，一把对应离线保存的备用私钥。任何一把内置公钥验签通过都会被接受，没有吊销机制；要让客户端不再信任某把钥，只能发布一个不再内置它的版本（见第 7 节）。
 
 ### 3. 先看日志，再决定
@@ -57,7 +61,7 @@ Viva 桌面端原本能检查、下载和安装签名更新，但发行构建从
 2. 绿箭头、通知按钮和设置页“查看更新内容”都打开**更新对话框**（`desktop/internal/workbench/update_dialog.go`）：
    - 标题是版本号，副标题是当前版本、渠道和下载大小（有增量补丁时同时显示增量和完整大小）。
    - 正文是 Markdown 更新日志，限高可滚动；底部有“在 GitHub 查看完整说明”。
-   - 按钮是“跳过此版本 / 稍后 / 下载并安装”。deb/rpm 管理的安装（`ErrManagedExternally`）和不可写的安装目录（`ErrNotWritable`）把主按钮换成“打开下载页面”，并说明原因。
+   - 按钮是“跳过此版本 / 稍后 / 下载并安装”。软件包管理器管理的安装（`ErrManagedExternally`，包括 0.8.38 及以前的 deb/rpm）和不可写的安装目录（`ErrNotWritable`）把主按钮换成“打开下载页面”，并说明原因。
 3. **三个选择：**
    - **跳过此版本**：按渠道记入 `updateSkipped`。这个版本不再出现绿箭头和通知，更新的版本照常提示；用户主动“检查更新”时仍显示它。
    - **稍后**：关闭对话框，绿箭头保留。
@@ -94,9 +98,9 @@ Lithe 只换日志的位置（`desktop/internal/workbench/update_notes.go`）：
 
 ### 6. 发布正式版更新源（#1913）
 
-- 用 `viva update-keygen` 生成 Ed25519 密钥。私钥是 Actions secret `VIVA_UPDATE_KEY`，只交给 Desktop Release 的 `update-feed` 任务，打包任务拿不到；公钥放在仓库变量 `LITHE_UPDATE_PUBLIC_KEYS`，打包时写进程序。私钥不进仓库。
+- 用 `viva update-keygen` 生成 Ed25519 密钥。私钥是 Actions secret `VIVA_UPDATE_KEY`，在 Desktop Release 的 `update-feed` 和 AutoBuild 的 `publish` 中只传给签名步骤，打包任务拿不到；公钥放在仓库变量 `LITHE_UPDATE_PUBLIC_KEYS`，打包时写进程序。私钥不进仓库。
 - `scripts/ci/desktop-release/publish-update-feed.sh` 在发布页已有安装包之后运行：
-  - 固定 tag `desktop-update-feed` 下放 `stable.json`、`.sig` 和 `stable.notes.md`。不用 `releases/latest`，因为 `desktop-v*` 都以 prerelease 发布。
+  - 固定 tag `desktop-update-feed` 下放 `stable.json`、`.sig` 和 `stable.notes.md`。`releases/latest` 指向最新稳定版的下载页，不能作为分渠道的固定清单地址。
   - 并发组 `desktop-update-feed-stable` 保证两个发布不会同时写更新源；更新源已经提供更新的版本时不动它。
   - 没有私钥时跳过，不让发布失败。
 - **增量补丁照 Motty 的 `tools/mirror-release.sh`**：
@@ -197,11 +201,11 @@ Sparkle 等更新器常这样做，用户点“重启”就能立刻更新。
     - 私钥丢失：靠离线备用钥继续签名；没有备用钥，用户只能手动重装。
     - 私钥泄露：还没升级的客户端会接受伪造的更新源，需要撤换公钥、发布新版本并发布公告（决策第 7 节）。
   - `store` 的合并逻辑比整份写回复杂，嵌套对象和类型变化的边界由 `desktop/internal/store/keep_test.go` 覆盖。
-  - AutoBuild 用户在 AutoBuild 更新源发布之前仍要手动下载；客户端已按渠道检查，但当前 AutoBuild 包沿用 `viva.toml` 的版本号。
+  - 从早期使用纯数字版本的 AutoBuild 切换到带时间后缀的版本，可能需要手动安装一次。
 
 ## 验证
 
-- `cd desktop && ../scripts/desktop/desktop-go.sh test ./internal/store/... ./internal/workbench/... ./internal/logstore/... ./internal/plugintrust/... ./internal/buildinfo/...`：渠道比较、跳过、对话框、快照恢复、NSIS 复用 zip 补丁、断开的补丁下载不改下完整包、缓存只留一个版本、未知配置保留与 `Unread` 日志。
+- `cd desktop && ../scripts/desktop/desktop-go.sh test -tags dev ./internal/store/... ./internal/workbench/... ./internal/logstore/... ./internal/plugintrust/... ./internal/buildinfo/...`：渠道比较、跳过、对话框、快照恢复、NSIS 复用 zip 补丁、断开的补丁下载不改下完整包、缓存只留一个版本、未知配置保留与 `Unread` 日志。
 - Viva fork 的 `go test ./update/...`：断开后续传、服务器不支持范围时从头下载、无数据超时、复用已校验的文件。
 - `node --test scripts/ci/desktop-release/publish-update-feed.test.mjs`：没有私钥跳过、补丁基线校验、更新源已提供更新版本时不动它、日志首行版本。
 - `node --test scripts/desktop/package-desktop.test.mjs`：`--stable` / `--autobuild` 写入渠道、构建时间、commit 和公钥，打包后删除生成文件。

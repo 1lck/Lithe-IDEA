@@ -38,8 +38,6 @@ var (
 	ErrPackageSymlink = errors.New("plugin package path is a symbolic link")
 	// ErrNotExecutable reports a file that fails native executable validation.
 	ErrNotExecutable = errors.New("plugin program is not executable")
-	// ErrCapabilityNotDeclared reports a capability set this client cannot serve.
-	ErrCapabilityNotDeclared = errors.New("plugin capability is not implemented by this client")
 )
 
 // ManifestValidator is the part of the Core client this package needs. It is
@@ -83,19 +81,20 @@ type Capabilities map[string][]int
 //   - backend and pluginFunctions: a backend starts on demand (onWorkspaceOpen,
 //     a launch answer, or a call from another plugin) and is answered the host
 //     services workspace/getFolders, listContexts and getContext (with
-//     didChangeContexts), subscriptions/dispose, the languageServer methods, the
-//     cross-plugin functions relay, credentials/get|set|delete, documents/list
+//     didChangeContexts), subscriptions/dispose, tools/resolve, the languageServer
+//     methods, the cross-plugin functions relay, credentials/get|set|delete, documents/list
 //     and getSnapshot, editor/getActive, getSelections, open, reveal, insertText,
 //     replaceSelections and applyEdits, editor/registerActions and
 //     registerProviders (definition, hover, completion, codeLens, semanticTokens
 //     and documentLink), window/showInformation|showWarning|showError,
 //     browser/openExternal (http and https only), terminal/create|show|close|
 //     reopen|dispose|onExit, documents/registerContentProvider, run/start|stop|
-//     didExit and debug/start. Window-bound methods are registered only when the
+//     didExit, debug/start and workspace/readDirectory|stat|readFile|watch|
+//     findFiles|findText (bounded disk reads, search and event projection through
+//     Core, with Viva native watches). Window-bound methods are registered only when the
 //     window attaches (Service.AttachWorkbench); getCapabilities lists only what
-//     is registered. Workspace file and search services and preview/openHTML are
-//     not registered, so a plugin that needs one is refused when it asks for
-//     that permission.
+//     is registered. preview/openHTML is not registered, so a plugin that needs
+//     it is refused when it asks for that permission.
 //   - buildSystems and buildProviders: the Build window detects instances,
 //     loads provider models, resolves the ordered executable candidates Core
 //     returns, runs command and provider tasks, prepares application targets
@@ -104,12 +103,25 @@ type Capabilities map[string][]int
 //     the program of a run that names the plugin's own adapter (debug.adapter)
 //     and starts that adapter on it. Run on Current File asks the
 //     providers of version 1 for the file's entrypoints and saves the first as a
-//     run configuration. Run sessions a backend starts are owned by the host.
+//     run configuration. For build systems declaring configuration.source =
+//     "provider", the Settings window reads and confirms edits through
+//     lithe/build/configuration and lithe/build/editConfiguration with private
+//     staging and conflict-checked publication. Run sessions a backend starts
+//     are owned by the host.
+//   - buildModelInputs: enabled build systems declaring modelSharing expose
+//     Core-filtered public model facts and declared shared options to
+//     consumers declaring modelInputs; source changes advance the workspace
+//     activation revision, revoke affected consumer loads and preparations,
+//     and discard stale replies after RPC and decode while keeping launched
+//     applications under native ownership.
 //   - runConfigurationTypes: the Run/Debug Configurations dialog lists the
 //     kinds a build system declares after the built-in ones, edits them with the
 //     form Core describes in the plugin's translation, saves them and runs them
-//     with the command Core plans for the detected instance. A declared kind has
-//     no debugger.
+//     with the command Core plans for the detected instance. buildSystems[].run[]
+//     may also target a declared kind via configurationType and values so
+//     discovered model targets materialize generated configurations under the
+//     same group, icon, editor form and launch plan. A declared kind has no
+//     debugger.
 //   - beforeLaunchTasks: the Add New Task menu of every configuration's Before
 //     launch list offers the tasks a build system declares, edits each with the
 //     form Core describes in the plugin's translation, and runs the step with
@@ -121,7 +133,9 @@ type Capabilities map[string][]int
 //     page.
 //   - toolchainProviders: the shared plugin backend discovers global and project
 //     installations and requirements on demand. Core validates each answer with
-//     native filesystem facts before the toolchain resolver can use it.
+//     native filesystem facts before the toolchain resolver can use it. Version 1
+//     moves permissionDenied (-32082) and authorityUnsupported (-32083) off the
+//     relayed function error codes.
 //   - commandInstallers: plugin management reports the commands a
 //     systemCommand launch names but the machine lacks, and installs them with
 //     the plugin's tool after the user confirms the command line, the network
@@ -140,6 +154,12 @@ type Capabilities map[string][]int
 //     TCP endpoint they listen on (tcpAnnounced) and adapters inside the
 //     plugin's language server over loopback TCP, launch and attach (a remote host after the user
 //     confirms it), argument and environment bindings, features and defaults.
+//   - pluginExtensions: a plugin that extends a point of another plugin runs
+//     only while an enabled plugin offers it; the Installed tab and a notice
+//     name the plugin it depends on, and it resumes once that plugin is back.
+//     The backends at both sides talk over channels, which Core carries; the
+//     host starts the other backend when Core asks and does not stop one with
+//     an open channel for being idle.
 //   - outputLinkMatchers: Build, Run and Test console lines become links at the
 //     ranges Core finds; a matcher with resolve asks the backend on click.
 //   - ui: text, web (window.lithe bridge) and plugin view tool windows docked
@@ -148,36 +168,52 @@ type Capabilities map[string][]int
 //   - vcsProviders: each provider's roots get a version control tool window
 //     with status, check-in, rollback, Diff and whatever else the provider
 //     negotiated; its session starts when the window first needs it.
+//   - keymapImportProviders: shortcut import providers start on demand for an
+//     explicit folder import after Core's recognition probes match; declared
+//     inputs are exposed through scoped, revocable host snapshots.
+//   - executionProviders: Run on Current File expands a language's run template
+//     (plugins.declarative.runPlan) and the Tests window discovers and runs
+//     workspace and file scopes (plugins.declarative.discoverTests,
+//     plugins.declarative.testPlan) through bare commands or resolved toolchains
+//     in local workspaces only (testCase scope is bridged in Core but not yet
+//     exposed in the Tests window).
 //
 // Not presented yet (the plugin installs, the part has no surface):
 //
 //   - a plugin's foldingRange provider, which is not routed (language-server
 //     foldingRange is served).
+//
 //   - tool discovery for system commands reads PATH and the plugin's installed
 //     command directories only; a plan that depends on a project toolchain or a
 //     user override must use a tool launch.
-//   - build provider model inputs, native configuration, inline test reports
-//     and runtime debug; build system instance options and task preparations.
-//   - ui commands that belong to no tool window.
-//   - VCS provider annotation, file history, file operations, metadata
-//     watching, authentication, history entry diffs, status in the project tree
-//     and the editor gutter, and lithe/vcs/execution console output.
 //
-// buildModelInputs, executionProviders, keymapImportProviders and packageTrust
-// are not declared: nothing here serves them, so plugins requiring them are
+//   - build provider inline test reports
+//     and runtime debug; build system instance options and task preparations.
+//
+//   - ui commands with no window whose only placement is toolbar.
+//
+//   - VCS provider authentication prompts and history entry diffs.
+//
+// packageTrust
+// is not declared: nothing here serves it, so plugins requiring it are
 // not offered for installation.
 func Declared() Capabilities {
 	baseline := []string{
 		"backend",
 		"beforeLaunchTasks",
+		"buildModelInputs",
 		"buildProviders",
 		"buildSystems",
 		"commandInstallers",
 		"debugAdapters",
+		"executionProviders",
+		"keymapImportProviders",
 		"languageServers",
 		"languages",
 		"managedRuntimes",
+		"nativeUI",
 		"outputLinkMatchers",
+		"pluginExtensions",
 		"pluginFunctions",
 		"projectGenerators",
 		"runConfigurationTypes",
@@ -213,6 +249,9 @@ func Declared() Capabilities {
 	// starts only the servers that declare false, and the status bar says why the
 	// others wait for trust (#2208).
 	declared["languageServers"] = []int{0, 1}
+	// Version 1 moves toolchain provider permissionDenied (-32082) and
+	// authorityUnsupported (-32083) off the relayed function error codes (#2260).
+	declared["toolchainProviders"] = []int{0, 1}
 	return declared
 }
 

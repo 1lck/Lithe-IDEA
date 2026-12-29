@@ -356,3 +356,37 @@ func TestRepaintWithAFontAllocatesNothing(t *testing.T) {
 		t.Fatalf("a repaint allocates %v times, want none", allocs)
 	}
 }
+
+func TestFontWeightIsKeptAndFallsBackToRegular(t *testing.T) {
+	v := newTestView(t, "weight\n")
+	for _, weight := range []float32{-0.4, 0.075, 0.74, gfx.WeightMedium, gfx.WeightSemibold, gfx.WeightBold} {
+		v.SetFont(Font{Size: 14, Weight: weight})
+		if got := v.Font().Weight; got != weight {
+			t.Fatalf("font weight = %v, want %v", got, weight)
+		}
+	}
+	for _, weight := range []float32{-1, float32(math.NaN()), gfx.WeightBold + 1} {
+		v.SetFont(Font{Weight: weight})
+		if got := v.Font().Weight; got != gfx.WeightRegular {
+			t.Fatalf("font weight %v = %v, want regular", weight, got)
+		}
+	}
+	canvas := new(gfx.Canvas)
+	v.SetFont(Font{Size: 16, Weight: gfx.WeightBold})
+	paintAgain(v, canvas, gfx.Rect{Width: 600, Height: 200})
+	lines, numbers := lineLabels(canvas, v), numberLabels(canvas, v)
+	if len(lines) == 0 || lines[0].Value != "weight" || len(numbers) == 0 {
+		t.Fatal("missing editor text or line numbers")
+	}
+	for _, text := range []gfx.Text{lines[0], numbers[0]} {
+		runs := canvas.TextRuns(text)
+		if text.Style.Weight != gfx.WeightBold || len(runs) == 0 {
+			t.Fatalf("expected bold text with runs: %+v", text)
+		}
+		for _, run := range runs {
+			if run.Weight != gfx.WeightBold {
+				t.Fatalf("editor drew %q with run weight %v, want bold", text.Value, run.Weight)
+			}
+		}
+	}
+}

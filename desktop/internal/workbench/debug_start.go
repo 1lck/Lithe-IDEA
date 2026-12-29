@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -113,28 +114,64 @@ func debugTransportServed(declaration pluginservice.DebugAdapterDeclaration) boo
 	return false
 }
 
+// errDebugAttachPort reports a port field that does not parse as an integer.
+var errDebugAttachPort = errors.New("debug attach port is not an integer")
+
+// errDebugLoopbackRequired reports an automatic attach endpoint Core could not prove local.
+var errDebugLoopbackRequired = errors.New("debug attach requires a loopback endpoint")
+
 // startDebug starts the selected adapter: it launches the open file when the
 // adapter serves launch, and otherwise attaches to the host and port the user
 // typed. The Core session owns DAP state; the host owns the process or stream.
 func (a *App) startDebug(p *project) {
-	if p == nil || p.debug.activeSession() != nil || len(p.debug.adapters) == 0 {
+	if p == nil || p.debug.activeSession() != nil || len(p.debug.adapters) == 0 || p.debug.preparing || p.debug.remote != nil {
 		return
 	}
 	adapter := p.debug.adapters[p.debug.selectedAdapter]
-	p.debug.remote = nil
 	start := debugStart{adapter: adapter, request: "launch"}
+	remote := false
 	if !adapter.Declaration.Serves("launch") {
-		target, err := a.attachTargetFromFields()
+		endpoint, err := a.attachTargetFromFields(p)
 		if err != nil {
-			p.debug.failure = a.text.Debug.AttachInvalid
+			// log-exempt: 用户取消：项目关闭后取消调试端点校验。
+			if p.ctx != nil && p.ctx.Err() != nil && errors.Is(err, context.Canceled) {
+				return
+			}
+			var coreErr *core.Error
+			if errors.Is(err, errDebugAttachPort) || (errors.As(err, &coreErr) && coreErr.Code == core.CodeInvalidRequest) {
+				a.operationRejected("debug_attach", "invalid_endpoint")
+				p.debug.failure = a.text.Debug.AttachInvalid
+				a.invalidator.Invalidate()
+				return
+			}
+			a.operationFailed("debug_validate_endpoint", err)
+			p.debug.failure = a.debugFailureText(err)
+			a.invalidator.Invalidate()
 			return
 		}
-		start.request, start.target = "attach", target
+		start.request = "attach"
+		start.target = &core.DebugTargetFacts{Kind: "connection", Host: endpoint.Host, Port: endpoint.Port}
+		remote = endpoint.Remote
 	}
 	if doc := p.selectedDocument(p.docs.group); doc != nil {
 		start.targetPath = doc.path
 	}
-	start.rerun = func() { a.saveAndBeginDebug(p, start) }
+	start.rerun = func() { a.requestDebugStart(p, start, remote) }
+	a.requestDebugStart(p, start, remote)
+}
+
+// requestDebugStart asks for user confirmation before saving documents or preparing a session
+// when Core classified an attach endpoint as remote.
+func (a *App) requestDebugStart(p *project, start debugStart, remote bool) {
+	if remote && !start.confirmed && start.target != nil {
+		p.debug.failure = ""
+		p.debug.remote = &debugRemotePrompt{
+			start:    start,
+			endpoint: net.JoinHostPort(start.target.Host, strconv.Itoa(start.target.Port)),
+		}
+		a.invalidator.Invalidate()
+		return
+	}
 	a.saveAndBeginDebug(p, start)
 }
 
@@ -163,7 +200,7 @@ func (a *App) saveAndBeginDebug(p *project, start debugStart) {
 // window shows and the children it started, and starts the shown one again the way it was
 // first started. A provider's program is prepared again, so the rerun debugs a fresh build.
 func (a *App) rerunDebug(p *project) {
-	if p == nil || p.debug.rerun == nil || p.debug.preparing {
+	if p == nil || p.debug.rerun == nil || p.debug.preparing || p.debug.remote != nil {
 		return
 	}
 	a.performed("debug.rerun", surfaceButton)
@@ -190,21 +227,57 @@ func (a *App) projectHasPendingWrites(p *project) bool {
 	return false
 }
 
-// attachTargetFromFields reads the attach form. The host is only checked for
-// being present here; Core validates the endpoint and classifies it as remote.
-func (a *App) attachTargetFromFields() (*core.DebugTargetFacts, error) {
+// attachTargetFromFields reads and validates the attach form through Core so
+// malformed hosts, out-of-range ports, and remote endpoints are detected before
+// saving dirty documents or preparing a session.
+func (a *App) attachTargetFromFields(p *project) (core.DebugAdapterEndpoint, error) {
 	host := strings.TrimSpace(a.debugAttach.host.Text())
 	if host == "" {
 		host = debugLoopback
 	}
 	port, err := strconv.Atoi(strings.TrimSpace(a.debugAttach.port.Text()))
 	if err != nil {
-		return nil, err
+		return core.DebugAdapterEndpoint{}, errDebugAttachPort
 	}
-	return &core.DebugTargetFacts{Kind: "connection", Host: host, Port: port}, nil
+	parent := p.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(a.operationContext(parent), kernelCallTimeout)
+	defer cancel()
+	return a.kernel.ValidateDebugAdapterEndpoint(ctx, host, port)
 }
 
-// confirmRemoteDebug attaches to the endpoint the user accepted.
+// validateLoopbackDebugEndpoint verifies through Core that an automatic run or
+// service attach targets a valid loopback endpoint before skipping user confirmation.
+func (a *App) validateLoopbackDebugEndpoint(parent context.Context, operation, host string, port int) (core.DebugAdapterEndpoint, error) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, kernelCallTimeout)
+	defer cancel()
+	endpoint, err := a.kernel.ValidateDebugAdapterEndpoint(ctx, host, port)
+	if err != nil {
+		// log-exempt: 用户取消：调用方已取消调试端点校验。
+		if parent.Err() != nil && errors.Is(err, context.Canceled) {
+			return core.DebugAdapterEndpoint{}, err
+		}
+		var coreErr *core.Error
+		if errors.As(err, &coreErr) && coreErr.Code == core.CodeInvalidRequest {
+			a.operationRejectedIn(parent, operation, "invalid_endpoint")
+			return core.DebugAdapterEndpoint{}, err
+		}
+		a.operationFailedIn(parent, operation, err)
+		return core.DebugAdapterEndpoint{}, err
+	}
+	if endpoint.Remote {
+		a.operationRejectedIn(parent, operation, "remote_endpoint")
+		return core.DebugAdapterEndpoint{}, fmt.Errorf("%w: %s", errDebugLoopbackRequired, net.JoinHostPort(endpoint.Host, strconv.Itoa(endpoint.Port)))
+	}
+	return endpoint, nil
+}
+
+// confirmRemoteDebug saves dirty documents and attaches to the endpoint the user accepted.
 func (a *App) confirmRemoteDebug(p *project) {
 	if p == nil || p.debug.remote == nil || p.debug.activeSession() != nil {
 		return
@@ -212,7 +285,7 @@ func (a *App) confirmRemoteDebug(p *project) {
 	start := p.debug.remote.start
 	p.debug.remote = nil
 	start.confirmed = true
-	a.beginDebug(p, start)
+	a.saveAndBeginDebug(p, start)
 }
 
 // attachDebugForRun starts a debug session on the adapter a run's configuration
@@ -250,10 +323,15 @@ func (a *App) attachDebugForRun(ctx context.Context, request pluginservice.RunDe
 					if configurationType != request.ConfigurationType {
 						continue
 					}
+					endpoint, err := a.validateLoopbackDebugEndpoint(ctx, "debug_run_attach", request.Host, request.Port)
+					if err != nil {
+						result <- outcome{err: err}
+						return
+					}
 					a.performed("debug.start", surfacePlugin)
 					a.beginDebug(p, debugStart{
 						adapter: adapter, request: "attach", confirmed: true,
-						target:     &core.DebugTargetFacts{Kind: "connection", Host: request.Host, Port: request.Port},
+						target:     &core.DebugTargetFacts{Kind: "connection", Host: endpoint.Host, Port: endpoint.Port},
 						stopRun:    request.StopRun,
 						connection: request.Connection,
 					})
@@ -419,6 +497,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 	if p == nil || (start.parent == nil && p.debug.activeSession() != nil) {
 		return
 	}
+	a.ensureDebugCanonicalRoot(p)
 	adapter := start.adapter
 	a.pluginServerMu.Lock()
 	suppressed := a.pluginServerSuppressed[adapter.PluginID]
@@ -450,8 +529,9 @@ func (a *App) beginDebug(p *project, start debugStart) {
 	targetUnavailable := i18n.Shared(a.language(), "desktop.debug.targetUnavailable")
 	hosted := adapter.Declaration.Transport == "tcpLanguageServer"
 	announced := adapter.Declaration.Transport == "tcpAnnounced"
-	// Background work reads this copy, never a.text, which the window thread owns.
+	// Background work reads these copies, never a.text or a.kernel, which the window thread owns.
 	messages := a.text.Debug
+	kernel := a.kernel
 	// A child shares its parent's generation, so the parent's replies stay current.
 	if start.parent == nil {
 		p.debug.generation++
@@ -482,7 +562,12 @@ func (a *App) beginDebug(p *project, start debugStart) {
 	for path, lines := range p.debug.breakpoints {
 		breakpoints[path] = append([]debugBreakpoint(nil), lines...)
 	}
-	ctx, cancel := context.WithCancel(attachedWorkspaceContext(p.ctx, start.connection))
+	shared := announced && start.parent != nil
+	owner := p.ctx
+	if shared {
+		owner = start.parent.ctx
+	}
+	ctx, cancel := context.WithCancel(attachedWorkspaceContext(owner, start.connection))
 	id := fmt.Sprintf("desktop-debug-%d", debugSessionSequence.Add(1))
 	session := &debugSession{
 		id:             id,
@@ -502,14 +587,16 @@ func (a *App) beginDebug(p *project, start debugStart) {
 		// The debug session ID is the start's operation ID, so its result sits with the
 		// session's own debug records.
 		adapterStart: core.StartPluginAttempt(adapter.PluginID, core.OperationDebugAdapterStart, id),
+		output:       a.newDebugOutputDecoders(),
 	}
+	session.view.console = newDebugConsole(id)
 	// A session started while the breakpoints are muted starts muted.
 	session.muted.Store(p.debug.muted)
 	parentSessionID := ""
 	if start.parent != nil {
 		parentSessionID = start.parent.id
 	}
-	stateRoot := pluginpkg.VersionStateRoot(pluginRoot, adapter.PluginID, adapter.Version)
+	stateRoot := filepath.Join(pluginpkg.StateRoot(pluginRoot, adapter.PluginID), "debug")
 	// Only a stdio adapter is written through its standard input; the other
 	// transports are written through their TCP stream.
 	var stdinReader *os.File
@@ -537,7 +624,6 @@ func (a *App) beginDebug(p *project, start debugStart) {
 	p.debug.status = a.text.Debug.Starting
 	p.debug.frames = nil
 	p.debug.pausedThread = nil
-	p.debug.output = nil
 	// Instruction addresses are valid for one run of one process: the set is not replayed.
 	p.debug.instructionBreakpoints = nil
 	p.debug.hideFiltered = hideFiltered
@@ -560,38 +646,50 @@ func (a *App) beginDebug(p *project, start debugStart) {
 		if err := ctx.Err(); err != nil {
 			return nil
 		}
-		if err := os.MkdirAll(stateRoot, 0o700); err != nil {
-			a.recordDebugStart(ctx, session, core.StageResolve, err)
-			return func(a *App) { a.finishDebugError(p, session, err) }
-		}
-		stateDirectory, err := os.MkdirTemp(stateRoot, "desktop-debug-")
-		if err != nil {
-			a.recordDebugStart(ctx, session, core.StageResolve, err)
-			return func(a *App) { a.finishDebugError(p, session, err) }
-		}
-		// Assigned only by startup; cleanup reads it after startupDone closes.
-		session.stateDirectory = stateDirectory
-		preparationTimeout := debugOperationTimeout
-		if start.connection != nil && !hosted {
-			preparationTimeout = pluginPrepareTimeout
-		}
-		preparationContext, cancelPreparation := context.WithTimeout(ctx, preparationTimeout)
-		prepared, err := a.prepareDebugLaunch(preparationContext, start, session, p, targetPath, generation, targetUnavailable)
-		if err != nil {
-			// Only the adapter's own launch is the plugin's start; a debuggee that cannot be
-			// found or a remote endpoint waiting for the user is not. The preparation's
-			// context says whether its deadline stopped it, so it is read before release.
-			var unresolved *debugAdapterUnresolved
-			if errors.As(err, &unresolved) || errors.Is(preparationContext.Err(), context.DeadlineExceeded) {
-				a.recordDebugStart(preparationContext, session, core.StageResolve, err)
+		var prepared preparedDebugLaunch
+		if shared {
+			// Core decoded this reverse request. Its opaque arguments belong to
+			// the running adapter, not to a new plugin backend launch plan.
+			session.announced = start.parent.announced
+			if session.announced == nil {
+				return func(a *App) { a.finishDebugError(p, session, errors.New(messages.InvalidEndpoint)) }
+			}
+			prepared = session.announced.declaration
+			prepared.Configuration = core.DebugLaunchConfiguration{Name: adapter.Declaration.DisplayName, Request: start.request, Arguments: start.configuration}
+		} else {
+			if err := os.MkdirAll(stateRoot, 0o700); err != nil {
+				a.recordDebugStart(ctx, session, core.StageResolve, err)
+				return func(a *App) { a.finishDebugError(p, session, err) }
+			}
+			stateDirectory, err := os.MkdirTemp(stateRoot, "desktop-debug-")
+			if err != nil {
+				a.recordDebugStart(ctx, session, core.StageResolve, err)
+				return func(a *App) { a.finishDebugError(p, session, err) }
+			}
+			// Assigned only by startup; cleanup reads it after startupDone closes.
+			session.stateDirectory = stateDirectory
+			preparationTimeout := debugOperationTimeout
+			if start.connection != nil && !hosted {
+				preparationTimeout = pluginPrepareTimeout
+			}
+			preparationContext, cancelPreparation := context.WithTimeout(ctx, preparationTimeout)
+			prepared, err = a.prepareDebugLaunch(preparationContext, kernel, start, session, p, targetPath, generation, targetUnavailable)
+			if err != nil {
+				// Only the adapter's own launch is the plugin's start; a debuggee that cannot be
+				// found or a remote endpoint waiting for the user is not. The preparation's
+				// context says whether its deadline stopped it, so it is read before release.
+				var unresolved *debugAdapterUnresolved
+				if errors.As(err, &unresolved) || errors.Is(preparationContext.Err(), context.DeadlineExceeded) {
+					a.recordDebugStart(preparationContext, session, core.StageResolve, err)
+				}
+			}
+			cancelPreparation()
+			if err != nil {
+				return func(a *App) { a.finishDebugError(p, session, err) }
 			}
 		}
-		cancelPreparation()
-		if err != nil {
-			return func(a *App) { a.finishDebugError(p, session, err) }
-		}
 		prepared.Configuration.SteppingFilters = stepping
-		policy, err := a.kernel.DebugTransportPolicy(ctx)
+		policy, err := kernel.DebugTransportPolicy(ctx)
 		if err != nil {
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
@@ -632,7 +730,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			SessionID:                     session.id,
 			AdapterID:                     session.adapterID,
 			RootPath:                      p.root,
-			SupportsRunInTerminalRequest:  prepared.RemoteAdapter && !hosted && !announced,
+			SupportsRunInTerminalRequest:  p.remote == nil || (prepared.RemoteAdapter && !hosted && !announced),
 			SupportsStartDebuggingRequest: true,
 			ParentSessionID:               parentSessionID,
 			DisabledCapabilities:          prepared.DisabledCapabilities,
@@ -643,7 +741,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		session.created = true
-		if session.parent != nil {
+		if session.parent != nil && !shared {
 			a.post(func(a *App) { a.answerChildStart(p, session, true, "") })
 		}
 		window := time.Duration(policy.InitializationMilliseconds) * time.Millisecond
@@ -651,13 +749,10 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			// The session clock starts before discovery here, so it also covers
 			// the language-server start the discovery limit was raised for.
 			window += pluginServerStartTimeout
-		} else if announced {
+		} else if announced && !shared {
 			// Likewise it covers the wait for the adapter to print its endpoint,
 			// which Core's default discovery limit bounds.
 			window += time.Duration(policy.Limits.DiscoveryMilliseconds) * time.Millisecond
-		}
-		if override := a.debugInitializeWindow; override > 0 {
-			window = override
 		}
 		a.watchDebugInitialize(p, session, window)
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
@@ -706,13 +801,24 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			}
 			a.postDebugUpdate(p, session, update)
 		}
-		update, err = a.kernel.LaunchDebug(ctx, session.id, fmt.Sprintf("%s-launch", session.id), prepared.Configuration)
+		operationID := session.nextOperationID("launch")
+		if !session.registerOp(operationID, debugOpScopeSession) {
+			return nil
+		}
+		if session.stopped.Load() || !session.beginOpDispatch(operationID) {
+			session.finishOp(operationID)
+			return nil
+		}
+		update, err = a.kernel.LaunchDebug(ctx, session.id, operationID, prepared.Configuration)
 		if err != nil {
+			session.finishOp(operationID)
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
+			session.finishOp(operationID)
 			return a.debugWriteFailed(p, session, err)
 		}
+		a.trackDebugLaunchOp(p, session, operationID, update)
 		a.postDebugUpdate(p, session, update)
 		return nil
 	})
@@ -722,7 +828,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 // Core owns the length of the window (the transport policy's initialization
 // deadline); the host only runs the clock.
 func (a *App) watchDebugInitialize(p *project, session *debugSession, window time.Duration) {
-	timer := time.AfterFunc(window, func() {
+	timeout := func() {
 		// The window is the start's deadline: an adapter start that has no result by now
 		// timed out. A start that already ended keeps its result.
 		a.recordDebugStart(session.ctx, session, core.StageTimeout, context.DeadlineExceeded)
@@ -737,7 +843,19 @@ func (a *App) watchDebugInitialize(p *project, session *debugSession, window tim
 				a.finishDebugError(p, session, errors.New(a.text.Debug.TimedOut))
 			}
 		})
-	})
+	}
+	if a.debugInitializeTrigger != nil {
+		trigger := a.debugInitializeTrigger
+		go func() {
+			select {
+			case <-trigger:
+				timeout()
+			case <-session.ctx.Done():
+			}
+		}()
+		return
+	}
+	timer := time.AfterFunc(window, timeout)
 	// The timer must not outlive the session: Stop and shutdown cancel its context.
 	context.AfterFunc(session.ctx, func() { timer.Stop() })
 }
@@ -747,7 +865,7 @@ func (a *App) watchDebugInitialize(p *project, session *debugSession, window tim
 func (a *App) stdioDebugOutput(p *project, session *debugSession) func(buildprocess.Stream, string) {
 	return func(stream buildprocess.Stream, text string) {
 		if stream == buildprocess.Stderr {
-			a.post(func(a *App) { a.appendDebugOutput(p, session, text) })
+			a.deliverDebugProcessOutput(p, session, stream, text)
 			return
 		}
 		a.receiveDebug(p, session, []byte(text))
@@ -783,6 +901,14 @@ func (a *App) startAdapterProcess(ctx context.Context, p *project, session *debu
 		_ = stdin.Close()
 	}
 	if err != nil {
+		if prepared.UsesConfiguredExecutable {
+			var pathError *os.PathError
+			var execError *exec.Error
+			if (errors.As(err, &pathError) && pathError.Path == spec.Executable) ||
+				(errors.As(err, &execError) && execError.Name == spec.Executable) {
+				return &debugAdapterExecutableError{cause: err}
+			}
+		}
 		return err
 	}
 	session.process.Store(process)
@@ -872,7 +998,6 @@ func (a *App) openHostedTransport(p *project, session *debugSession, adapter deb
 	if !session.setTransport(transport) {
 		return context.Canceled
 	}
-	session.hosted = transport
 	// Core's default discovery budget is a cold-start allowance; the language
 	// server's own start budget is the one this host already owns, so it raises
 	// only the discovery limit (an override the contract allows).

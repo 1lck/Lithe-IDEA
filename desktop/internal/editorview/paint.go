@@ -30,6 +30,7 @@ const (
 // selection, the colored text, the caret, the minimap and the scrollbars. It also declares the
 // view's hits, so the view takes the pointer and the keyboard where it was painted.
 func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
+	v.wheelCanvas = canvas
 	v.clock = canvas.Now()
 	v.whitespaceColor = look.Subtle
 	font := v.font
@@ -46,6 +47,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	// lays a wrapped text out again for the new width of a cell). Before the first paint nothing
 	// has been measured, so nothing moves.
 	wasCellW, wasLineH := v.cellW, v.lineH
+	wasPainted, wasAreaY, wasTextLeft, wasScrollX := v.painted, v.area.Y, v.textLeft, v.scrollX
 	if wasCellW > 0 && wasCellW != cellW {
 		v.scrollX = v.scrollX / wasCellW * cellW
 	}
@@ -56,15 +58,20 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	v.applyLook(look)
 	lines := v.text.LineCount()
 	digits := v.gutterDigits(lines)
-	// The gutter is the numbers with their padding, then the icon column, then the fold arrows.
+	// The gutter is the numbers with their padding, then the optional blame annotation column,
+	// then the icon column, then doc block toggles, then the fold arrows.
 	numbersEnd := float32(digits)*cellW + 2*gutterPad
 	if v.presentation.HideLineNumbers && !v.decor.labelled {
 		numbersEnd = 2 * gutterPad
 	}
-	gutter := numbersEnd + v.lineIconColumn() + v.foldColumn()
-	v.iconX = area.X + numbersEnd + lineIconInset
+	blameW := v.blameGutterColumn()
+	gutter := numbersEnd + blameW + v.lineIconColumn() + v.docGutterColumn() + v.foldColumn()
+	v.blame.left = area.X + numbersEnd
+	v.blame.right = v.blame.left + blameW
+	v.iconX = v.blame.right + lineIconInset
 	v.numbersRight = area.X + numbersEnd
-	v.fold.x = area.X + numbersEnd + v.lineIconColumn()
+	v.docs.gutterX = v.blame.right + v.lineIconColumn()
+	v.fold.x = v.docs.gutterX + v.docGutterColumn()
 	v.fold.boxes = v.fold.boxes[:0]
 	v.area = area
 	v.textLeft = area.X + gutter + textPad
@@ -76,18 +83,28 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		// A cell is kept free at the right edge for the caret after a full row.
 		cols = max(int((v.textRight-v.textLeft-cellW)/cellW), 1)
 	}
-	v.setWrapCols(cols, wasLineH)
+	if len(v.docs.blocks) == 0 {
+		v.setWrapCols(cols, wasLineH)
+	} else {
+		v.prepareDocBlocks(canvas, cols, wasPainted, wasLineH, wasAreaY, wasTextLeft, wasScrollX)
+	}
 	v.revealHiddenCaret()
+	if v.reveal || v.decor.center != 0 {
+		v.wheel = wheelMotion{}
+	}
 	if v.reveal {
 		v.revealCaret()
 		v.reveal = false
 	}
 	v.applyCenter()
+	v.advanceWheel(canvas)
+	v.clampScroll()
+	v.settleRows(canvas)
 	v.clampScroll()
 
 	canvas.Fill(area, look.Background)
 	cursor := gfx.PointerCursorText
-	if v.hoverFold {
+	if v.hoverFold || v.hovered != nil || v.blame.hoverBlock >= 0 || v.gutter.hoverIcon {
 		cursor = gfx.PointerCursorHand
 	}
 	canvas.HitWithOptions(v.cfg.HitID, area, v.cfg.Label, gfx.HitOptions{Role: gfx.RoleTerminal, Cursor: cursor})
@@ -95,18 +112,27 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	rows := v.rowCount()
 	firstRow := min(int(v.scroll/v.lineH), rows-1)
 	lastRow := min(int((v.scroll+area.Height)/v.lineH), rows-1)
-	firstLine, firstSub := v.rowLine(firstRow)
-	lastLine, _ := v.rowLine(lastRow)
-	// The highlighter keeps the tokens of one range, so it is the lines the minimap shows too.
-	prepareFirst, prepareLast := max(firstLine-prepareMargin, 0), min(lastLine+prepareMargin, lines-1)
-	if _, mapFirst, mapLast, ok := v.minimapRange(); ok {
-		mapFirstLine, _ := v.rowLine(mapFirst)
-		mapLastLine, _ := v.rowLine(mapLast)
-		prepareFirst, prepareLast = min(prepareFirst, mapFirstLine), max(prepareLast, mapLastLine)
+	firstDR := v.displayRowAt(firstRow)
+	lastDR := v.displayRowAt(lastRow)
+	firstLine, firstSub := firstDR.line, firstDR.sub
+	lastLine := lastDR.line
+	if lastDR.kind == displayDocBlock {
+		lastLine = v.docs.active[lastDR.block].endLine
 	}
-	v.hl.Prepare(prepareFirst, prepareLast)
+	v.highlightRanges = v.highlightLineRanges(v.highlightRanges[:0], firstRow, lastRow)
+	visibleRanges := len(v.highlightRanges)
+	prepareFirst, prepareLast := max(firstRow-prepareMargin, 0), min(lastRow+prepareMargin, rows-1)
+	if _, mapFirst, mapLast, ok := v.minimapRange(); ok {
+		prepareFirst, prepareLast = min(prepareFirst, mapFirst), max(prepareLast, mapLast)
+	}
+	v.highlightRanges = v.highlightLineRanges(v.highlightRanges, prepareFirst, prepareLast)
+	v.hl.PrepareRanges(v.highlightRanges[:visibleRanges], v.highlightRanges[visibleRanges:])
 
 	selStart, selEnd := v.Selection()
+	var symbolRanges []Range
+	if v.symbolRevision == v.revision && v.symbolSelection == (Range{Start: selStart, End: selEnd}) {
+		symbolRanges = v.symbolRanges
+	}
 	caretLine := v.text.LineOf(v.caret)
 	textArea := gfx.Rect{X: area.X + gutter, Y: area.Y, Width: v.textRight - area.X - gutter, Height: area.Height}
 	bottom := area.Y + area.Height
@@ -115,12 +141,64 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	canvas.Clip(textArea)
 	annotation := 0
 	top := area.Y + float32(firstRow-firstSub)*v.lineH - v.scroll
+	activeIdx := len(v.docs.active)
+	if len(v.docs.paintedLinks) > 0 {
+		v.docs.paintedLinks = v.docs.paintedLinks[:0]
+	}
+	if len(v.docs.active) > 0 {
+		if firstDR.kind == displayDocBlock {
+			activeIdx = firstDR.block
+			top = area.Y + float32(v.docs.active[activeIdx].displayStartRow)*v.lineH - v.scroll
+		} else {
+			activeIdx = sort.Search(len(v.docs.active), func(i int) bool { return v.docs.active[i].endLine >= firstLine })
+		}
+	}
+	linkBase := docLinkPartBase
 	composeRow, composeAt, composeCells := v.compositionRoom()
-	for line := firstLine; line <= lastLine; line++ {
+	bracketPair := v.caretBracketPair(selStart, selEnd)
+	guideUnit := 0
+	var guideScopes []indentScopeGuide
+	activeGuideScope := -1
+	var fallbackGuide fallbackIndentGuide
+	if v.presentation.IndentGuides {
+		guideUnit, _ = v.IndentSettings()
+		if v.indentGuideRevision == v.revision {
+			guideScopes = v.indentGuideScopes
+		}
+		if len(guideScopes) > 0 {
+			activeGuideScope = activeIndentScope(guideScopes, v.caret)
+		}
+		if activeGuideScope < 0 {
+			fallbackGuide = v.fallbackActiveGuide(caretLine, guideUnit)
+		}
+	}
+	var guideGap indentGuideGap
+	guideInk := look.Foreground
+	guideInk.Alpha *= 0.16
+	for line := firstLine; line <= lastLine; {
+		if activeIdx < len(v.docs.active) && line >= v.docs.active[activeIdx].startLine {
+			ab := v.docs.active[activeIdx]
+			blockH := float32(ab.rows) * v.lineH
+			if top+v.lineH > area.Y {
+				v.numbers = append(v.numbers, gutterNumber{line: ab.startLine, y: top})
+			}
+			v.paintDocBlock(canvas, textArea, look, ab, top, blockH, v.docBlockSelected(ab, selStart, selEnd), &linkBase)
+			top += blockH
+			line = ab.endLine + 1
+			activeIdx++
+			continue
+		}
+		if v.fold.hides(line) {
+			// A folded line has no rows and no number, and is not looked up in the text: a fold
+			// of a thousand lines in view would otherwise cost a thousand lookups a frame.
+			line++
+			continue
+		}
 		l := v.ref(line)
 		wraps := v.rowsOf(l)
 		if len(wraps) == 0 {
 			// A folded line: no rows, no number.
+			line++
 			continue
 		}
 		if top+v.lineH > area.Y {
@@ -133,9 +211,36 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		if len(v.extra) > 0 {
 			v.extraCells = v.extraSelectionCells(l, v.extraCells)
 		}
-		v.tokens = v.hl.Line(v.tokens[:0], line)
+		v.tokens = v.hl.LineForTheme(v.tokens[:0], line, v.theme)
+		v.decor.colorLine = nil
+		if len(v.decor.colors) > 0 {
+			v.decor.colorLine, v.decor.colorBase = v.lineColors(l.start, l.start+l.size), l.start
+		}
 		lineHints := v.lineInlayHints(line)
-		for k, row := range wraps {
+		guideCells, guideScope, activeGuideDepth := 0, -1, 0
+		if guideUnit > 0 {
+			if len(guideScopes) > 0 {
+				guideScope = indentScopeAtLine(guideScopes, line)
+			}
+			if guideScope < 0 {
+				// Brace ranges cover their own block rows. Other rows still use indentation.
+				guideCells = v.indentGuideCells(l, &guideGap)
+			} else if outer := guideScopes[guideScope].outerColumn; outer > guideUnit {
+				// Retain surrounding indentation to the left of the structural guides.
+				guideCells = min(v.indentGuideCells(l, &guideGap), outer-1)
+			}
+			if line >= fallbackGuide.first && line <= fallbackGuide.last {
+				activeGuideDepth = fallbackGuide.depth
+			}
+		}
+		// rowLine already located the first visible row. Walking its preceding rows
+		// makes repainting a deeply scrolled long line depend on its entire prefix.
+		first := 0
+		if line == firstLine && firstDR.kind == displayTextRow {
+			first = firstSub
+		}
+		for k := first; k < len(wraps); k++ {
+			row := wraps[k]
 			y := top + float32(k)*v.lineH
 			if y+v.lineH <= area.Y {
 				continue
@@ -152,7 +257,21 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 			if !v.wrapping() {
 				from, to = v.visibleCells()
 			}
+			if guideScope >= 0 {
+				v.paintScopeGuides(canvas, guideScopes, guideScope, activeGuideScope, guideUnit, activeGuideDepth, from, to, shift, y, guideInk)
+			}
+			if guideCells >= guideUnit && guideUnit > 0 {
+				v.paintIndentGuides(canvas, guideCells, guideUnit, activeGuideDepth, from, to, shift, y, guideInk)
+			}
 			v.paintInline(canvas, line, from, to, shift, y)
+			end := l.size
+			if k+1 < len(wraps) {
+				end = wraps[k+1].at
+			}
+			p := v.part(l, row, end, from, to)
+			if !v.preedit.Composing && (len(symbolRanges) > 0 || bracketPair[0] < bracketPair[1]) {
+				v.paintContextHighlights(canvas, l, p, end, from, to, shift, y, look, symbolRanges, bracketPair)
+			}
 			lo, hi := selFrom, selTo
 			if v.wrapping() {
 				lo, hi = max(lo, row.cells), min(hi, to)
@@ -173,11 +292,6 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 					}
 				}
 			}
-			end := l.size
-			if k+1 < len(wraps) {
-				end = wraps[k+1].at
-			}
-			p := v.part(l, row, end, from, to)
 			v.paintSearchMatches(canvas, l, p, from, to, shift, y, look.Selection)
 			if len(lineHints) > 0 {
 				if line == caretLine && k == composeRow && composeCells > 0 {
@@ -202,20 +316,23 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 			}
 		}
 		top += float32(len(wraps)) * v.lineH
+		line++
 	}
 	if v.focused && !v.preedit.Composing && (v.vimBlock() || v.presentation.DisableCursorBlink || v.blinkOn(canvas)) {
 		if len(v.extra) > 0 {
 			v.paintExtraCarets(canvas, look)
 		}
-		x, y := v.caretPoint()
-		if v.vimBlock() {
-			// The Vim modes draw the caret as a block over its character, solid, and let the
-			// text show through it.
-			block := look.Caret
-			block.Alpha *= 0.6
-			canvas.Fill(gfx.Rect{X: float32(math.Round(float64(x))), Y: y, Width: v.cellW, Height: v.lineH}, block)
-		} else {
-			v.paintConfiguredCaret(canvas, x, y, look.Caret)
+		if v.activeDocBlockAtLine(caretLine) < 0 {
+			x, y := v.caretPoint()
+			if v.vimBlock() {
+				// The Vim modes draw the caret as a block over its character, solid, and let the
+				// text show through it.
+				block := look.Caret
+				block.Alpha *= 0.6
+				canvas.Fill(gfx.Rect{X: float32(math.Round(float64(x))), Y: y, Width: v.cellW, Height: v.lineH}, block)
+			} else {
+				v.paintConfiguredCaret(canvas, x, y, look.Caret)
+			}
 		}
 	}
 	canvas.Unclip()
@@ -227,9 +344,11 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	// measured at the font's own advance, not the grid's, and drift off it.
 	canvas.Clip(gfx.Rect{X: area.X, Y: area.Y, Width: gutter, Height: area.Height})
 	v.paintGutterDecorations(canvas, area, look, firstLine, lastLine)
+	v.paintBlameGutter(canvas, area, look, caretLine)
 	v.paintLineIcons(canvas, area, look, firstLine, lastLine)
+	v.paintDocGutterIcons(canvas, area, look, firstLine, lastLine)
 	v.paintFoldArrows(canvas, area, look, firstLine, lastLine)
-	style := gfx.TextStyle{Size: font.Size, Color: look.Subtle, Mono: true, MonoFace: font.Face}
+	style := gfx.TextStyle{Size: font.Size, Weight: font.Weight, Color: look.Subtle, Mono: true, MonoFace: font.Face}
 	right := area.X + numbersEnd - gutterPad
 	// A line with a breakpoint shows the breakpoint in place of its number. The numbers go down
 	// the lines, so the breakpoints are walked once from the first in view.
@@ -238,7 +357,11 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	if len(points) > 0 && len(v.numbers) > 0 {
 		point = v.gutter.breakpointFrom(v.numbers[0].line)
 	}
-	for _, number := range v.numbers {
+	var sparse []string
+	if !v.presentation.HideLineNumbers && !v.decor.labelled {
+		sparse = v.numberText.sparseLabels(v.numbers)
+	}
+	for i, number := range v.numbers {
 		for point < len(points) && points[point].Line < number.line {
 			point++
 		}
@@ -249,7 +372,12 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		if v.presentation.HideLineNumbers && !v.decor.labelled {
 			continue
 		}
-		label := v.lineLabel(number.line)
+		var label string
+		if sparse != nil {
+			label = sparse[i]
+		} else {
+			label = v.lineLabel(number.line)
+		}
 		n := len(label)
 		if n == 0 {
 			continue
@@ -258,14 +386,16 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		if number.line == caretLine {
 			style.Color = look.Foreground
 		}
-		run := [1]gfx.TextRun{{Bytes: int32(n), Cells: int32(n), Color: style.Color}}
+		run := [1]gfx.TextRun{{Bytes: int32(n), Cells: int32(n), Color: style.Color, Weight: style.Weight}}
 		rect := gfx.Rect{X: right - float32(n)*cellW, Y: number.y + (v.lineH-cellH)/2, Width: float32(n)*cellW + 1, Height: cellH}
 		canvas.LabelRuns(label, rect, style, cellW, run[:])
 	}
 	canvas.Unclip()
+	v.paintSticky(canvas, look, firstRow, lastRow)
 	v.paintMinimap(canvas, look, selStart, selEnd)
 	v.paintScrollbars(canvas, look)
 	v.paintToggle(canvas, look)
+	v.docs.editedThisFrame = false
 }
 
 // joinedLines is how many copied lines the view keeps for a text, joinedBytes the longest line
@@ -312,7 +442,8 @@ const (
 	numberSpan = 3 * numberStep
 )
 
-// lineNumbers is the text of the line numbers in a window of lines, one after the other.
+// lineNumbers keeps a continuous window of gutter labels and, when needed, the visible
+// labels on either side of gaps too large for that window.
 type lineNumbers struct {
 	// from is the first line of the window, counted from 0.
 	from int
@@ -321,6 +452,66 @@ type lineNumbers struct {
 	text string
 	ends []int32
 	buf  []byte
+	// sparse holds labels by ascending line for viewports one window cannot cover: the lines
+	// in view now and recently, so scrolling back and forth formats nothing. spare is the
+	// buffer the next frame merges into, labels the current frame's label for each row and
+	// frame counts the frames that used sparse.
+	sparse []cachedLineNumber
+	spare  []cachedLineNumber
+	labels []string
+	frame  uint32
+}
+
+type cachedLineNumber struct {
+	line  int
+	label string
+	// frame is the last frame that showed line.
+	frame uint32
+}
+
+// sparseLabels supplies immutable labels, one per row, only when one aligned window cannot
+// hold the visible lines. A label is matched by line rather than by row, so lines that move
+// to other rows keep their strings. Lines out of view are kept while they fit in three times
+// the rows, then those not shown in this or the previous frame are dropped, which bounds the
+// cache by the viewport.
+func (n *lineNumbers) sparseLabels(rows []gutterNumber) []string {
+	if len(rows) == 0 || rows[len(rows)-1].line < rows[0].line-rows[0].line%numberStep+numberSpan {
+		// The continuous window covers this viewport.
+		n.sparse, n.spare, n.labels = nil, nil, nil
+		return nil
+	}
+	n.frame++
+	old, merged, labels := n.sparse, n.spare[:0], n.labels[:0]
+	j := 0
+	for _, row := range rows {
+		for j < len(old) && old[j].line < row.line {
+			merged = append(merged, old[j])
+			j++
+		}
+		entry := cachedLineNumber{line: row.line, frame: n.frame}
+		if j < len(old) && old[j].line == row.line {
+			entry.label = old[j].label
+			j++
+		} else {
+			entry.label = strconv.Itoa(row.line + 1)
+		}
+		merged = append(merged, entry)
+		labels = append(labels, entry.label)
+	}
+	merged = append(merged, old[j:]...)
+	if len(merged) > 3*len(rows) {
+		kept := merged[:0]
+		for _, entry := range merged {
+			if n.frame-entry.frame <= 1 {
+				kept = append(kept, entry)
+			}
+		}
+		clear(merged[len(kept):])
+		merged = kept
+	}
+	clear(old)
+	n.sparse, n.spare, n.labels = merged, old[:0], labels
+	return labels
 }
 
 // number is the number of line, counted from 0, as the gutter shows it: part of the window's
@@ -358,13 +549,18 @@ type gutterNumber struct {
 	y    float32
 }
 
-// applyLook rebuilds the syntax theme when the light or dark look or the plain text color
-// changed.
+// applyLook follows the immutable publication even if the mode and plain
+// text did not change. The native bootstrap is used until discovery finishes.
 func (v *View) applyLook(look Look) {
-	if v.theme != nil && v.themeDark == look.Dark && v.themeFG == look.Foreground {
+	if v.theme != nil && v.publishedTheme == look.Syntax && v.themeDark == look.Dark && v.themeFG == look.Foreground {
 		return
 	}
 	v.themeDark, v.themeFG = look.Dark, look.Foreground
+	v.publishedTheme = look.Syntax
+	if look.Syntax != nil {
+		v.theme = look.Syntax
+		return
+	}
 	v.theme = syntax.BuildTheme(syntax.ThemeOptions{Dark: look.Dark, Scheme: syntax.SchemeLithe, Foreground: hexColor(look.Foreground)}, syntax.DefaultPalette())
 }
 
@@ -428,7 +624,7 @@ func (v *View) paintRow(canvas *gfx.Canvas, text string, base int, row wrapRow, 
 	limit := v.labelCells()
 	v.runs = v.runs[:0]
 	defaultStyle := v.theme.Default()
-	textStyle := gfx.TextStyle{Size: v.font.Size, Color: uiColor(defaultStyle.Foreground), Mono: true, MonoFace: v.font.Face}
+	textStyle := gfx.TextStyle{Size: v.font.Size, Weight: v.font.Weight, Color: uiColor(defaultStyle.Foreground), Mono: true, MonoFace: v.font.Face}
 	ligatures := v.font.Ligatures
 	// token is the last token that starts at or before the row.
 	token := max(sort.Search(len(v.tokens), func(i int) bool { return int(v.tokens[i].Start) > row.at })-1, 0)
@@ -439,6 +635,17 @@ func (v *View) paintRow(canvas *gfx.Canvas, text string, base int, row wrapRow, 
 	// labelEnd the column after its last character; labelAt and labelTo are the bytes of the
 	// line it shows.
 	label, labelEnd, labelAt, labelTo := -1, 0, base, base
+	// colors are the provider colors of the line, and colorAt the first that ends after the row's
+	// start; their offsets are the text's, base of the line's.
+	colors, colorBase := v.decor.colorLine, v.decor.colorBase
+	colorAt := 0
+	if len(colors) > 0 {
+		colorAt = sort.Search(len(colors), func(i int) bool { return int(colors[i].end)-colorBase > row.at })
+	}
+	// look is how the characters up to lookEnd draw: lookEnd is the next byte where a token or a
+	// provider color starts or ends, so the style is resolved once per span, not per character.
+	var look runLook
+	lookEnd := -1
 	for i := row.at; i < stop; {
 		at := i
 		r, size := utf8.DecodeRuneInString(text[i-base:])
@@ -468,19 +675,10 @@ func (v *View) paintRow(canvas *gfx.Canvas, text string, base int, row wrapRow, 
 			v.paintLabel(canvas, text[labelAt-base:labelTo-base], label, labelEnd, shift, y, textStyle)
 			label, labelAt, labelTo, run = cells, at, at, -1
 		}
-		for token+1 < len(v.tokens) && int(v.tokens[token+1].Start) <= at {
-			token++
+		if at >= lookEnd {
+			look, lookEnd, token, colorAt = v.runLookAt(at, token, colors, colorAt, defaultStyle)
 		}
-		style := defaultStyle
-		if token < len(v.tokens) {
-			style = v.theme.Style(v.tokens[token].Name)
-		}
-		color := uiColor(style.Foreground)
-		weight := float32(0)
-		if style.Font&syntax.Bold != 0 {
-			weight = gfx.WeightBold
-		}
-		italic := style.Font&syntax.Italic != 0
+		color, weight, italic := look.color, look.weight, look.italic
 		ascii := r < 0x80
 		if ascii && runASCII && run >= 0 &&
 			v.runs[run].Color == color && v.runs[run].Weight == weight && v.runs[run].Italic == italic {
@@ -497,8 +695,7 @@ func (v *View) paintRow(canvas *gfx.Canvas, text string, base int, row wrapRow, 
 			}
 			v.runs = append(v.runs, gfx.TextRun{
 				Column: int32(cells - label), Bytes: int32(bytes), Cells: int32(width),
-				Color: color, Weight: weight, Italic: italic, Underline: style.Font&syntax.Underline != 0,
-				Strike: style.Font&syntax.Strikethrough != 0,
+				Color: color, Weight: weight, Italic: italic, Underline: look.underline, Strike: look.strike,
 			})
 			run, runASCII = len(v.runs)-1, ascii
 		}
@@ -510,6 +707,54 @@ func (v *View) paintRow(canvas *gfx.Canvas, text string, base int, row wrapRow, 
 		}
 	}
 	v.paintLabel(canvas, text[labelAt-base:labelTo-base], label, labelEnd, shift, y, textStyle)
+}
+
+// runLook is how one span of a row draws: its token's style with a provider's color laid over.
+type runLook struct {
+	color                     gfx.Color
+	weight                    float32
+	italic, underline, strike bool
+}
+
+// runLookAt resolves the look of the character at byte at of the line and the byte where it next
+// changes. token and colorAt only move forward, as the row's characters do.
+func (v *View) runLookAt(at, token int, colors []colorDecorationSpan, colorAt int, defaultStyle syntax.Style) (runLook, int, int, int) {
+	for token+1 < len(v.tokens) && int(v.tokens[token+1].Start) <= at {
+		token++
+	}
+	style := defaultStyle
+	if token < len(v.tokens) {
+		style = v.theme.Style(v.tokens[token].Name)
+	}
+	end := math.MaxInt
+	if token+1 < len(v.tokens) {
+		end = int(v.tokens[token+1].Start)
+	}
+	look := runLook{
+		color: uiColor(style.Foreground), weight: v.font.Weight, italic: style.Font&syntax.Italic != 0,
+		underline: style.Font&syntax.Underline != 0, strike: style.Font&syntax.Strikethrough != 0,
+	}
+	if style.Font&syntax.Bold != 0 {
+		look.weight = max(look.weight, gfx.WeightBold)
+	}
+	base := v.decor.colorBase
+	for colorAt < len(colors) && int(colors[colorAt].end)-base <= at {
+		colorAt++
+	}
+	if colorAt < len(colors) {
+		span := colors[colorAt]
+		if start := int(span.start) - base; start <= at {
+			pair := v.decor.colorPalette[span.color]
+			look.color = pair.light
+			if v.themeDark {
+				look.color = pair.dark
+			}
+			end = min(end, int(span.end)-base)
+		} else {
+			end = min(end, start)
+		}
+	}
+	return look, end, token, colorAt
 }
 
 // replacementChar is what a byte that is not UTF-8 shows, as range over a string reads it.
@@ -728,26 +973,21 @@ func (v *View) paintHoveredLink(canvas *gfx.Canvas, line, from, to, shift int, y
 	if link == nil || line < link.StartLine || line > link.EndLine {
 		return
 	}
-	hasHints := len(v.lineInlayHints(line)) > 0
 	var l lineRef
-	if hasHints {
+	if line == link.StartLine || line == link.EndLine {
 		l = v.ref(line)
 	}
 	start, end := 0, linkOpenEnd
 	if line == link.StartLine {
 		start = link.StartColumn
-		if hasHints {
-			if bOff, ok := v.ByteOffset(line, link.StartColumn); ok {
-				start = v.cellsAt(l, bOff-l.start)
-			}
+		if bOff, ok := v.ByteOffset(line, link.StartColumn); ok {
+			start = v.cellsAt(l, bOff-l.start)
 		}
 	}
 	if line == link.EndLine {
 		end = link.EndColumn
-		if hasHints {
-			if bOff, ok := v.ByteOffset(line, link.EndColumn); ok {
-				end = v.cellsAt(l, bOff-l.start)
-			}
+		if bOff, ok := v.ByteOffset(line, link.EndColumn); ok {
+			end = v.cellsAt(l, bOff-l.start)
 		}
 	}
 	start, end = max(start, from), min(end, to)
@@ -760,4 +1000,33 @@ func (v *View) paintHoveredLink(canvas *gfx.Canvas, line, from, to, shift int, y
 		Width:  float32(end-start) * v.cellW,
 		Height: markerThickness,
 	}, gfx.RGB24(0x3B76D1))
+}
+
+// highlightLineRanges walks display rows, jumping over folded and rendered documentation
+// blocks. Hidden source lines never displace visible tokens from the bounded cache.
+func (v *View) highlightLineRanges(dst []syntax.LineRange, first, last int) []syntax.LineRange {
+	if first > last {
+		return dst
+	}
+	if len(v.fold.collapsed) == 0 && !v.hasActiveDocBlocks() {
+		from, _ := v.rowLine(first)
+		through, _ := v.rowLine(last)
+		return append(dst, syntax.LineRange{First: from, Last: through})
+	}
+	start := len(dst)
+	for row := first; row <= last; {
+		dr := v.displayRowAt(row)
+		if dr.kind == displayDocBlock {
+			block := v.docs.active[dr.block]
+			row = max(row+1, block.displayStartRow+block.rows)
+			continue
+		}
+		if n := len(dst); n > start && dr.line <= dst[n-1].Last+1 {
+			dst[n-1].Last = dr.line
+		} else {
+			dst = append(dst, syntax.LineRange{First: dr.line, Last: dr.line})
+		}
+		row = max(row+1, v.lineRowEnd(dr.line))
+	}
+	return dst
 }

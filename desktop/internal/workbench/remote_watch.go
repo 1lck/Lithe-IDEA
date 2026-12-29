@@ -83,6 +83,9 @@ type remoteWatch struct {
 	session    string
 	attachment *core.RemoteWorkspaceConnection
 	cancel     context.CancelFunc
+	// excludes are the folder names passed to the host watch; when non-empty, the host omits
+	// matching directories from change events by design.
+	excludes []string
 	// watching is set once the host watches the folder, and partial once the host ran out of
 	// watches, so some of its folders go unwatched; lostReported and excessReported once this
 	// run's lost changes and too many changes were logged. They are the window thread's.
@@ -123,9 +126,10 @@ func (a *App) startRemoteWatch(p *project) {
 		return
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
-	w := &remoteWatch{session: r.session, attachment: r.binding.CaptureConnection(), cancel: cancel}
+	excludes := slices.Clone(remoteWatchExcludeNames())
+	w := &remoteWatch{session: r.session, attachment: r.binding.CaptureConnection(), cancel: cancel, excludes: excludes}
 	r.watch = w
-	kernel, root, excludes := a.kernel, r.binding.RemoteRoot(), remoteWatchExcludeNames()
+	kernel, root := a.kernel, r.binding.RemoteRoot()
 	events := core.RemoteWatchEvents{
 		Started: func() { w.record(a, p, func(w *remoteWatch) { w.started = true }) },
 		Changed: func(changes []core.RemoteWatchChange, overflow bool) {
@@ -214,6 +218,9 @@ func (a *App) drainRemoteWatch(p *project, w *remoteWatch) {
 		// A change before the start, or one the host or the window dropped, is found by reading
 		// everything shown again.
 		a.resyncRemoteWorkspace(p)
+		if overflow || excess {
+			a.observeWorkspaceStructureChanges(p, nil, true)
+		}
 		return
 	}
 	a.applyRemoteChanges(p, paths)
@@ -240,6 +247,8 @@ func (a *App) resyncRemoteWorkspace(p *project) {
 	}
 	a.recheckRemoteDocuments(p)
 	a.remoteSearchChanged(p, nil, true)
+	// A lost change of the working tree may have changed the Git status too.
+	a.observeWorktreeChange(p)
 }
 
 // applyRemoteChanges hands the search index and the tree the changed host paths below p's folder
@@ -257,6 +266,8 @@ func (a *App) applyRemoteChanges(p *project, hostPaths []string) {
 	}
 	a.remoteSearchChanged(p, names, false)
 	a.markRemoteDocuments(p, names)
+	a.refreshIndexingForChangedFiles(p, names)
+	a.observeWorkspaceStructureChanges(p, names, false)
 	t := &p.tree
 	if t.root == nil {
 		return

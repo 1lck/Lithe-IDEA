@@ -3,6 +3,7 @@
 package workbench
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,13 +13,71 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
+
+// TestVisualCommitDirectoryView captures both Commit layouts and their toolbar menu.
+func TestVisualCommitDirectoryView(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []string{"zh-Hans", "en"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				h, _, shot := ellipsisVisual(t, gitKernel{core.NewClient()}, theme, language, "commit")
+				root := filepath.Join(t.TempDir(), "Demo")
+				gitRun(t, t.TempDir(), "init", "-b", "main", root)
+				writeTreeFiles(t, root, "src/app/main.go", "tests/main.go", "README.md")
+				gitRun(t, root, "add", ".")
+				h.openCommit(root)
+				h.pageHit("tests/main.go")
+				shot("flat")
+				h.clickNamed(h.shared("git.viewOptions"))
+				h.pageHit(h.shared("git.groupByDirectory"))
+				shot("menu")
+				h.clickNamed(h.shared("git.groupByDirectory"))
+				h.await("grouped files", func() bool {
+					_, ok := h.findPageHit("src/app/main.go")
+					f := &h.app.project.commit.files
+					return f.data != nil && f.data.grouped && f.cancel == nil && ok
+				})
+				shot("directories")
+			})
+		}
+	}
+}
+
+// TestVisualCommitDiscoveryTruncatedBanner captures the Commit panel warning banner when
+// workspace.repositories stops at its directory or depth budget.
+func TestVisualCommitDiscoveryTruncatedBanner(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []string{"zh-Hans", "en"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+				kernel.override = func(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
+					res, err := kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
+					res.Truncated = true
+					return res, err
+				}
+				h, _, shot := ellipsisVisual(t, kernel, theme, language, "commit-truncated")
+				parent := filepath.Join(t.TempDir(), "Workspace")
+				initNestedTestRepo(t, parent, "parent.txt", "initial parent")
+				initNestedTestRepo(t, filepath.Join(parent, "sub"), "sub.txt", "initial sub")
+				h.openCommit(parent)
+				h.await("nested discovery truncated banner", func() bool {
+					p := h.app.project
+					return p != nil && p.nested.truncated && p.nested.grouped
+				})
+				h.settle()
+				shot("banner")
+			})
+		}
+	}
+}
 
 // TestVisualGradleFileIcons captures Gradle scripts in the Project tree in both themes.
 func TestVisualGradleFileIcons(t *testing.T) {
@@ -79,6 +138,8 @@ func TestVisualCompletionPopup(t *testing.T) {
 		{"completion", "dark", "en-US", 350, 0},
 		{"completion-center", "light", "en-US", 900, 10},
 		{"completion-signature", "dark", "zh-Hans", 900, 19},
+		{"completion-lightbulb", "light", "en-US", 900, 10},
+		{"completion-lightbulb", "dark", "zh-Hans", 900, 10},
 	} {
 		name := scene.name + "-" + scene.theme + "-" + scene.language
 		t.Run(name, func(t *testing.T) {
@@ -99,6 +160,16 @@ func TestVisualCompletionPopup(t *testing.T) {
 				return session.Driver(), session.Close, nil
 			})
 			f := openSemanticFixture(t, h, kernel)
+			if scene.name == "completion-lightbulb" {
+				f.server.features = map[string]bool{featureCodeActions: true}
+				f.h.app.storeRawPluginDiagnostics(f.server.session.PluginID, f.d.path, []core.PluginDiagnostic{{
+					Range: core.PluginDiagnosticRange{
+						Start: core.PluginDiagnosticPosition{Line: scene.caretLine, UTF16Column: 0},
+						End:   core.PluginDiagnosticPosition{Line: scene.caretLine, UTF16Column: 4},
+					},
+					Message: "syntax error",
+				}})
+			}
 			if scene.caretLine == 0 {
 				f.openFunctionCompletions(t)
 				if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
@@ -116,6 +187,51 @@ func TestVisualCompletionPopup(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Exercise the provider menu without the historical project archive, including
+// locales the archive-based workbench capture does not cover.
+func TestVisualTerminalSettingsMenu(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range []string{"en-US", "zh-CN"} {
+		for _, theme := range []string{"light", "dark"} {
+			name := "m15-terminal-shell-menu-" + theme + "-" + language
+			t.Run(name, func(t *testing.T) {
+				opts, _ := terminalMenuOptions(t, theme)
+				opts.Languages = []string{language}
+				var session *headless.Session
+				h := newHarnessWithDriver(t, opts, func(config app.Config) (*app.Driver, func(), error) {
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				h.open(t.TempDir())
+				h.app.reduceChrome(core.SetChromeOpen(itemTerminal, true))
+				h.settleUntil("shell menu button", func() bool { return h.showsControl(h.app.text.Terminal.ShellMenu) })
+				showVisualShellMenu(h)
+				if err := session.Screenshot(filepath.Join(out, name+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func showVisualShellMenu(h *harness) {
+	h.app.listShells = func() []localshell.Choice {
+		return []localshell.Choice{{Name: "zsh", Path: "/bin/zsh", Default: true}, {Name: "bash", Path: "/bin/bash"}}
+	}
+	h.clickNamed(h.app.text.Terminal.ShellMenu)
+	h.settleUntil("terminal settings menu", func() bool { return h.shows(h.app.text.Terminal.Settings) && h.shows("bash") })
 }
 
 // TestVisualWorkbench uses the archive's repository in a private temporary checkout.
@@ -182,7 +298,12 @@ func TestVisualWorkbench(t *testing.T) {
 						t.Fatal(err)
 					}
 					var session *headless.Session
-					h := newHarnessWithDriver(t, Options{Kernel: gitKernel{core.NewClient()}, Store: prefs, Languages: []string{"zh-Hans"}, Version: "0.1.0"}, func(config app.Config) (*app.Driver, func(), error) {
+					opts := Options{Kernel: gitKernel{core.NewClient()}, Store: prefs, Languages: []string{"zh-Hans"}, Version: "0.1.0"}
+					if scene.id == "m15-terminal-shell-menu" {
+						fixture, _ := terminalMenuOptions(t, theme)
+						opts.PluginRoot, opts.PluginKernel, opts.Store = fixture.PluginRoot, fixture.PluginKernel, fixture.Store
+					}
+					h := newHarnessWithDriver(t, opts, func(config app.Config) (*app.Driver, func(), error) {
 						config.Width, config.Height = 1440, 871
 						if scene.docs < 0 {
 							config.Width, config.Height = 800, 682
@@ -281,10 +402,7 @@ func TestVisualWorkbench(t *testing.T) {
 							h.rightClickAt(h.topHit(term.hit))
 						}
 						if scene.id == "m15-terminal-shell-menu" {
-							h.app.listShells = func() []localshell.Choice {
-								return []localshell.Choice{{Name: "zsh", Path: "/bin/zsh", Default: true}, {Name: "bash", Path: "/bin/bash"}}
-							}
-							h.clickNamed(h.app.text.Terminal.ShellMenu)
+							showVisualShellMenu(h)
 						}
 					case "02-new-empty-project":
 						h.openNewProjectSheet()
@@ -348,7 +466,7 @@ func TestVisualWorkbench(t *testing.T) {
 					case "71-workbench-gear-menu":
 						visible = h.app.text.Title.Preferences
 					case "73-project-switcher":
-						visible = h.app.text.Title.OpenProjects
+						visible = h.app.text.Title.CurrentWorkspace
 					case "68-run-config-picker":
 						visible = h.shared("native.editConfiguration")
 					case "m07-git-tool-actions":
@@ -404,6 +522,59 @@ func TestVisualWorkbenchGradientStaysBehindPanels(t *testing.T) {
 	got := picture.RGBAAt(150, 280)
 	if got.R != 25 || got.G != 26 || got.B != 28 {
 		t.Fatalf("project gradient covered the opaque tool panel: %v, want #191a1c", got)
+	}
+}
+
+// The workbench splits sit in the gaps between rounded panels and draw no divider of
+// their own: Viva's Splitter paints its theme border in the strip and thickens it on
+// hover and press, which framed the editor and panels. The strip must stay the plain
+// chrome ground across its whole width.
+func TestVisualWorkbenchSplittersShowNoDividerLine(t *testing.T) {
+	var session *headless.Session
+	prefs := store.At(t.TempDir())
+	if err := prefs.Save(settingsFile, map[string]string{"theme": "dark"}); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{"en-US"}}, func(config app.Config) (*app.Driver, func(), error) {
+		config.Width, config.Height = 1200, 900
+		var err error
+		session, err = headless.Open(config, nil, headless.Options{Scale: 1})
+		if err != nil {
+			return nil, nil, err
+		}
+		return session.Driver(), session.Close, nil
+	})
+	h.openTree(t, t.TempDir())
+	h.app.post(func(a *App) { a.openToolWindow(itemGit) })
+	h.settle()
+	plan := h.app.layout.frame
+	if !plan.left() || !plan.bottom() {
+		t.Fatalf("the project and Git panels did not open: %+v", plan)
+	}
+	picture, err := session.Image()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rect := h.app.layout.mainRect
+	// Stay below the project gradient (300 points deep), inside the top row.
+	verticalY := int(rect.Y + 330)
+	if verticalY <= 300 || float32(verticalY) >= rect.Y+plan.topH-20 {
+		t.Fatalf("sample y %d is outside the top row %v..%v", verticalY, rect.Y, rect.Y+plan.topH)
+	}
+	verticalX := int(rect.X + plan.leftW)
+	want := picture.RGBAAt(verticalX, verticalY)
+	for i := range shellSplitter {
+		if got := picture.RGBAAt(verticalX+i, verticalY); got != want {
+			t.Fatalf("left splitter column %d is %v, want the gap ground %v", i, got, want)
+		}
+	}
+	horizontalX := int(rect.X + plan.leftW + shellSplitter + plan.editorW*3/4)
+	horizontalY := int(rect.Y + plan.topH)
+	want = picture.RGBAAt(horizontalX, horizontalY)
+	for i := range shellSplitter {
+		if got := picture.RGBAAt(horizontalX, horizontalY+i); got != want {
+			t.Fatalf("bottom splitter row %d is %v, want the gap ground %v", i, got, want)
+		}
 	}
 }
 
@@ -563,6 +734,51 @@ func TestVisualDebugAnnouncedAdapterExitedFirst(t *testing.T) {
 	}
 }
 
+// TestVisualDebugConfiguredAdapterUnavailable captures the failure shown when the
+// user starts a synthetic debugger with a path from another operating system.
+func TestVisualDebugConfiguredAdapterUnavailable(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, theme := range []string{"dark", "light"} {
+		for _, language := range []string{"zh-Hans", "en-US"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				var session *headless.Session
+				options := debugConfiguredAdapterOptions(t, theme, language)
+				h := newHarnessWithDriver(t, options, func(config app.Config) (*app.Driver, func(), error) {
+					config.Width, config.Height = 1200, 760
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				p := openHostedPanel(t, h, t.TempDir())
+				setDebugAdapterPath(t, h, p, debugAdapterPathForAnotherOS())
+				h.clickNamed(h.app.text.Debug.Start)
+				awaitStateWithin(t, h, 5*time.Second, "the configured executable error", func() bool {
+					return p.debug.activeSession() == nil && p.debug.failure != ""
+				})
+				if want := i18n.Shared(h.app.language(), "desktop.debug.adapterExecutableUnavailable"); p.debug.failure != want {
+					t.Fatalf("failure = %q; want %q", p.debug.failure, want)
+				}
+				if err := h.driver.Move(800, 150); err != nil {
+					t.Fatal(err)
+				}
+				h.settle()
+				if err := session.Screenshot(filepath.Join(out, "debug-configured-adapter-"+theme+"-"+language+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
 // TestVisualRowMenuPastTheName captures the context menu of a project tree row and of a Git
 // reference row, each opened by a right-click on the empty part of the row past its name: the
 // name labels its row, so the whole row carries the menu. It needs only LITHE_VISUAL_OUTPUT_DIR.
@@ -631,6 +847,149 @@ func TestVisualRowMenuPastTheName(t *testing.T) {
 				}
 				if err := session.Screenshot(filepath.Join(out, "gitlog-ref-menu-past-name-"+theme+"-"+language+".png")); err != nil {
 					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func TestVisualModifierSymbolHover(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, scene := range []struct {
+		theme, language string
+	}{
+		{"light", "en-US"},
+		{"dark", "zh-Hans"},
+	} {
+		t.Run(scene.theme+"-"+scene.language, func(t *testing.T) {
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, map[string]string{"theme": scene.theme}); err != nil {
+				t.Fatal(err)
+			}
+			kernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
+			var session *headless.Session
+			h := newHarnessWithDriver(t, Options{Kernel: kernel, Store: prefs, Languages: []string{scene.language}}, func(config app.Config) (*app.Driver, func(), error) {
+				config.Width, config.Height = 900, 600
+				var err error
+				session, err = headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					return nil, nil, err
+				}
+				return session.Driver(), session.Close, nil
+			})
+			f := openSemanticFixture(t, h, kernel)
+			f.h.app.semantics.hoverDelay = 60 * time.Second
+			source := "package org.example;\n\npublic class Main {\n\tpublic static void main(String[] args) {\n\t\tSystem.out.println(\"Hello\");\n\t}\n}\n"
+			if err := os.WriteFile(f.d.path, []byte(source), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if !f.d.view.Reload(editorview.Prepare([]byte(source))) {
+				t.Fatal("failed to reload document content")
+			}
+			f.h.settle()
+			x, y, _ := editorPointAt(t, f.h, f.d.view, 2, 14) // "Main"
+			f.d.view.GoToNavigation(0, 0, false)
+			f.h.settle()
+			modKey := linkModifierTestKey()
+			if err := f.h.driver.KeyDown(modKey, ""); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = f.h.driver.KeyUp(modKey, "") }()
+			if err := f.h.driver.Move(x, y); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Screenshot(filepath.Join(out, "modifier-symbol-hover-"+scene.theme+"-"+scene.language+".png")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestVisualDebugToolbarShortcutTooltip captures the debug toolbar with the pointer resting on
+// Step Into so the tooltip shows the action name followed by its active shortcut.
+func TestVisualDebugToolbarShortcutTooltip(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, theme := range []string{"dark", "light"} {
+		for _, language := range []string{"zh-Hans", "en-US"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				var session *headless.Session
+				options := debugPluginOptions(t, "dev.lithe.test.debug-toolbar-tip", debugFixtureManifest, true, &testKernel{Client: core.NewClient()}, theme)
+				options.Languages = []string{language}
+				h := newHarnessWithDriver(t, options, func(config app.Config) (*app.Driver, func(), error) {
+					config.Width, config.Height = 1200, 760
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				root := t.TempDir()
+				if err := os.WriteFile(filepath.Join(root, "debug.marker"), []byte("debug\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				p := openHostedPanel(t, h, root)
+				defer releaseLaunchedDebug(h, p)
+				h.clickNamed(h.app.text.Debug.Start)
+				awaitStateWithin(t, h, 20*time.Second, "the paused debug session", func() bool {
+					if p.debug.failure != "" {
+						t.Fatalf("debug start failed: %s", p.debug.failure)
+					}
+					return p.debug.state == "paused" && len(p.debug.frames) > 0
+				})
+				h.settle()
+				stepInto := h.pageHit(h.app.text.Debug.StepInto)
+				at := center(stepInto.Bounds)
+				if err := h.driver.Move(at.X, at.Y); err != nil {
+					t.Fatal(err)
+				}
+				h.settle()
+				keys := h.app.settings.Keymap.Label(h.app.text, shortcuts.StepInto)
+				want := i18n.SharedFormat(h.app.language(), "desktop.tools.withShortcut", map[string]string{
+					"name": h.app.text.Debug.StepInto,
+					"keys": keys,
+				})
+				if tips := h.tooltips(); len(tips) != 1 || tips[0].Value != want {
+					t.Fatalf("tips = %+v, want %q", tips, want)
+				}
+				if err := session.Screenshot(filepath.Join(out, "debug-toolbar-shortcut-tooltip-"+theme+"-"+language+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func TestVisualVimToggleFirstFrame(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []string{"en-US", "zh-Hans"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				h, _, shot := ellipsisVisual(t, &testKernel{Client: core.NewClient()}, theme, language, "vim")
+				root := filepath.Join(t.TempDir(), "Demo")
+				writeTreeFiles(t, root, "main.txt")
+				h.open(root)
+				openVimDoc(t, h, h.app.project, root, "main.txt")
+				for _, scene := range []string{"on", "off"} {
+					if !runCommand(h.app, "editor.vimMode") {
+						t.Fatal("editor.vimMode command not runnable")
+					}
+					// Screenshot pumps the pending wake once before reading the frame.
+					shot(scene)
+					if h.shows(h.app.editorMessages().VimNormal) != (scene == "on") {
+						t.Errorf("unexpected Vim status in first frame after switching %s", scene)
+					}
 				}
 			})
 		}

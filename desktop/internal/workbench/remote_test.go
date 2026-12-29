@@ -16,7 +16,10 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteconn"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // redraw repaints the window after a test changed its state directly, as SetText does without
@@ -44,9 +47,9 @@ func (h *harness) pressTest() {
 }
 
 // remoteProbeKernel reports a fixed probe outcome instead of starting OpenSSH; everything else
-// is the real Core.
+// is testKernel.
 type remoteProbeKernel struct {
-	*core.Client
+	*testKernel
 	result core.RemoteProbeResult
 }
 
@@ -360,7 +363,7 @@ func TestRemoteCancelGoesBackToTheSavedConnection(t *testing.T) {
 // how to find out.
 func TestRemoteOverviewShowsTheTestedHost(t *testing.T) {
 	const gib = uint64(1) << 30
-	kernel := &remoteProbeKernel{Client: core.NewClient(), result: core.RemoteProbeResult{
+	kernel := &remoteProbeKernel{testKernel: &testKernel{Client: core.NewClient()}, result: core.RemoteProbeResult{
 		Status: core.RemoteProbeConnected,
 		Host: &core.RemoteProbedHost{
 			System: "Linux", Machine: "x86_64", HomeDirectory: "/home/dev",
@@ -405,6 +408,62 @@ func TestRemoteOverviewShowsTheTestedHost(t *testing.T) {
 	h.settle()
 	if h.shows("build-01") || !h.showsWrapped(i18n.Shared(lang, "desktop.remote.untested")) {
 		t.Fatal("a connection never tested shows another one's host")
+	}
+}
+
+// A successful probe can have no optional host details. Its empty tag list must
+// not leave a name for the next text or for a later repaint.
+func TestRemoteProbeWithoutDetailsKeepsFollowingTextAnonymous(t *testing.T) {
+	a := &App{theme: ui.LightTheme()}
+	outcome := &remoteProbeOutcome{result: core.RemoteProbeResult{
+		Status: core.RemoteProbeConnected, Host: &core.RemoteProbedHost{},
+	}}
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+		ui.Column().Fill().Children(func() {
+			a.remoteOutcomeBox(a.language(), outcome)
+			ui.Text("After the probe")
+			ui.Text("End")
+		})
+	}})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 800, Height: 600}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	if err := driver.Resize(900, 600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Jump hosts and the target are anonymous route labels. Redrawing that route must
+// not leave a host's key on a chevron or on the following text.
+func TestRemoteJumpRouteRepaintsWithMultipleHosts(t *testing.T) {
+	a := &App{theme: ui.LightTheme()}
+	a.remote.form.proxyJump.SetText("first.example,second.example")
+	a.remote.form.host.SetText("target.example")
+	a.remote.form.user.SetText("dev")
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+		ui.Column().Fill().Children(func() {
+			a.remoteHops(a.language(), false)
+			ui.Text("After the route")
+		})
+	}})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 800, Height: 600}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	if err := driver.Resize(900, 600); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"first.example", "second.example", "dev@target.example", "After the route"} {
+		found := false
+		for _, label := range driver.Snapshot().Labels {
+			found = found || label.Value == want
+		}
+		if !found {
+			t.Errorf("the route did not show %q", want)
+		}
 	}
 }
 
@@ -485,8 +544,8 @@ exec /bin/sh -c "$last"
 
 // Testing a connection asks OpenSSH's password question in the SSH authentication dialog over
 // the window, and shows what the host reported once it is answered; cancelling the question
-// shows the server's refusal with OpenSSH's output. Neither the password, the host nor the user
-// is logged.
+// shows the server's refusal with OpenSSH's output. A connection that is not saved offers to
+// remember nothing. Neither the password, the host nor the user is logged.
 func TestRemoteTestAsksInTheWindowAndReportsTheHost(t *testing.T) {
 	standInSSH(t)
 	h, logger := remoteHarness(t)
@@ -504,6 +563,9 @@ func TestRemoteTestAsksInTheWindowAndReportsTheHost(t *testing.T) {
 	}
 	if h.shows(i18n.Shared(lang, "desktop.gitAuth.title")) {
 		t.Fatal("the remote question is titled as Git's")
+	}
+	if h.shows(i18n.Shared(lang, "desktop.remoteAuth.rememberPassword")) {
+		t.Fatal("a connection that is not saved offers to remember its password")
 	}
 	if got := h.focusedName(); got != i18n.Shared(lang, "desktop.gitAuth.answer") {
 		t.Fatalf("focused %q, want the answer field", got)

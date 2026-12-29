@@ -100,6 +100,8 @@ func TestEditorContextMenuCopiesReferenceAtSecondaryPress(t *testing.T) {
 		t.Fatal("editor has not painted")
 	}
 	h.rightClickAt(bounds)
+	h.clickNamed(h.shared("desktop.contextMenu.copyPasteSpecial"))
+	h.clickNamed(h.shared("native.copyPathReference"))
 	h.clickNamed(h.shared("native.copySourceLocation"))
 	h.await("right-click location copied", func() bool {
 		return h.driver.Clipboard() == path+"#L"+strconv.Itoa(line+1)
@@ -154,7 +156,7 @@ func TestEditorContextMenuForgetsPressAfterItCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.settle()
-	if h.shows(h.shared("native.copySourceLocation")) {
+	if h.shows(h.shared("desktop.contextMenu.copyPasteSpecial")) {
 		t.Fatal("Escape left the editor menu open")
 	}
 	d.view.SetSelection(0, 0)
@@ -164,6 +166,8 @@ func TestEditorContextMenuForgetsPressAfterItCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.settle()
+	h.clickNamed(h.shared("desktop.contextMenu.copyPasteSpecial"))
+	h.clickNamed(h.shared("native.copyPathReference"))
 	h.clickNamed(h.shared("native.copySourceLocation"))
 	h.await("caret line copied", func() bool {
 		return h.driver.Clipboard() == path+"#L1"

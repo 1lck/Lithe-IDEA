@@ -31,6 +31,18 @@ func (s span) hi() int { return max(s.anchor, s.caret) }
 // HasExtraCarets reports whether more than one caret is in the view.
 func (v *View) HasExtraCarets() bool { return len(v.extra) > 0 }
 
+// CaretLines are the zero-based lines of every caret and selection anchor, ascending and without
+// repeats: the lines a fold the view did not ask for must leave shown.
+func (v *View) CaretLines() []int {
+	lines := make([]int, 0, 2+2*len(v.extra))
+	lines = append(lines, v.text.LineOf(v.anchor), v.text.LineOf(v.caret))
+	for _, s := range v.extra {
+		lines = append(lines, v.text.LineOf(s.anchor), v.text.LineOf(s.caret))
+	}
+	slices.Sort(lines)
+	return slices.Compact(lines)
+}
+
 // ClearExtraCarets goes back to the primary caret alone.
 func (v *View) ClearExtraCarets() {
 	if len(v.extra) > 0 {
@@ -93,7 +105,10 @@ func (v *View) eachCaret(op func() bool) bool {
 	if !v.multiEdit {
 		// The undo step the edits make restores every selection as it was before them.
 		v.multiEdit, v.multiUndo, v.multiBefore = true, false, v.snapshot()
-		defer func() { v.multiEdit = false }()
+		defer func() {
+			v.multiEdit = false
+			v.multiBefore = snapshot{}
+		}()
 	}
 	goal := v.goal
 	acted := false
@@ -216,14 +231,19 @@ func (v *View) columnSelect(fromX, fromY, toX, toY float32) {
 	}
 	var all []span
 	for row := fromRow; ; row += step {
-		line, sub := v.rowLine(row)
-		start := v.text.LineStart(line)
-		a := start + v.columnOnRow(line, sub, fromCells)
-		c := start + v.columnOnRow(line, sub, toCells)
-		all = append(all, span{a, c})
+		dr := v.displayRowAt(row)
+		if dr.kind != displayDocBlock {
+			start := v.text.LineStart(dr.line)
+			a := start + v.columnOnRow(dr.line, dr.sub, fromCells)
+			c := start + v.columnOnRow(dr.line, dr.sub, toCells)
+			all = append(all, span{a, c})
+		}
 		if row == toRow {
 			break
 		}
+	}
+	if len(all) == 0 {
+		return
 	}
 	primary := len(all) - 1
 	slices.SortStableFunc(all, func(a, b span) int { return a.lo() - b.lo() })

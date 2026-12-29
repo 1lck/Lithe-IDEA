@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Packages the Viva desktop client for the host OS:
 #
-# Usage: scripts/desktop/package-desktop.sh [--arch arm64|amd64] [--format LIST] [--out DIR] [--no-sign|--ad-hoc-sign] [--stable|--autobuild]
+# Usage: scripts/desktop/package-desktop.sh [--arch arm64|amd64] [--format LIST] [--out DIR] [--no-sign|--ad-hoc-sign] [--stable|--autobuild|--sandbox-version X.Y.Z]
+# --sandbox-version packages a local preview of that exact version, with a private manifest and build
+# inputs, and records the program in sandbox.json; scripts/desktop/sandbox.mjs starts it.
 #
 # --stable packages the stable release, which shows the plain version and updates from the stable
 # channel; without it the client shows the version as a preview. Only the Desktop Release passes it
@@ -28,6 +30,13 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 
+# Until the module is released on every target, only the explicit Dev build may
+# disable the built-in implementation. Never ship a client with neither one.
+if [[ "${LITHE_DESKTOP_NO_BUILTIN_AI:-0}" != 0 ]]; then
+    echo 'LITHE_DESKTOP_NO_BUILTIN_AI is development-only; use make build-removable-ai.' >&2
+    exit 2
+fi
+
 GOOS="$(go env GOOS)"
 GOHOSTOS="$(go env GOHOSTOS)"
 if [[ "$GOOS" != "$GOHOSTOS" ]]; then
@@ -40,6 +49,8 @@ OUT_DIR=""
 SIGN_ARGS=()
 STABLE=0
 CHANNEL=""
+SANDBOX_VERSION=""
+SKIP_FILE_ASSOCIATIONS_CHECK="${LITHE_SKIP_FILE_ASSOCIATIONS_CHECK:-0}"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --arch)
@@ -68,10 +79,19 @@ while [[ $# -gt 0 ]]; do
             ;;
         --no-sign) SIGN_ARGS=(--no-sign); shift ;;
         --ad-hoc-sign) SIGN_ARGS=(--sign-identity -); shift ;;
+        --sandbox-version)
+            if [[ ! "${2:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+                echo 'Sandbox version must be MAJOR.MINOR.PATCH, e.g. make sandbox version=0.8.33' >&2
+                exit 2
+            fi
+            SANDBOX_VERSION="$2"
+            shift 2
+            ;;
         --stable) STABLE=1; shift ;;
         --autobuild) CHANNEL=autobuild; shift ;;
+        --skip-file-associations-check) SKIP_FILE_ASSOCIATIONS_CHECK=1; shift ;;
         *)
-            printf '%s\n' "Usage: $0 [--arch arm64|amd64] [--format LIST] [--out DIR] [--no-sign|--ad-hoc-sign] [--stable|--autobuild]" >&2
+            printf '%s\n' "Usage: $0 [--arch arm64|amd64] [--format LIST] [--out DIR] [--no-sign|--ad-hoc-sign] [--stable|--autobuild|--sandbox-version X.Y.Z] [--skip-file-associations-check]" >&2
             exit 2
             ;;
     esac
@@ -83,6 +103,27 @@ if [[ "$STABLE" == 1 ]]; then
         exit 2
     fi
     CHANNEL=stable
+fi
+
+if [[ -n "$SANDBOX_VERSION" ]]; then
+    if [[ -n "$CHANNEL" || -n "$OUT_DIR" || ${#SIGN_ARGS[@]} -ne 0 || -n "$FORMATS" ]]; then
+        echo 'Sandbox packaging chooses its own output, format and signing and cannot use a release channel.' >&2
+        exit 2
+    fi
+    OUT_DIR="$ROOT_DIR/.artifacts/desktop/sandbox/$SANDBOX_VERSION/$GOOS-$ARCH"
+    case "$GOOS" in
+        darwin) FORMATS=app; SIGN_ARGS=(--sign-identity -) ;;
+        windows) FORMATS=zip ;;
+        linux) FORMATS=tar.gz ;;
+        *) echo "Unsupported sandbox host: $GOOS" >&2; exit 2 ;;
+    esac
+    unset LITHE_UPDATE_PUBLIC_KEYS
+    SKIP_FILE_ASSOCIATIONS_CHECK=0
+fi
+
+if [[ -n "$CHANNEL" && -z "${LITHE_OFFICIAL_PLUGIN_ROOT:-}${LITHE_OFFICIAL_PLUGINS:-}" ]]; then
+    echo "Missing signed plugin inputs for $CHANNEL; refusing to ship a plain client." >&2
+    exit 2
 fi
 
 BUILD_TIME="${LITHE_BUILD_TIME:-$(date -u '+%Y-%m-%dT%H:%M:%SZ')}"
@@ -118,6 +159,14 @@ if [[ -z "$FORMATS" ]]; then
 fi
 
 MANIFEST="$ROOT_DIR/desktop/viva.toml"
+# Refuse stale native declarations before signing. The same Core projection feeds
+# Settings; runtime registration never rewrites the signed bundle or installer.
+# Cross-architecture CI lanes may pass --skip-file-associations-check (or
+# LITHE_SKIP_FILE_ASSOCIATIONS_CHECK=1) so they do not compile a second host-arch
+# release Core when native-arch lanes of the same run already verify viva.toml.
+if [[ "$SKIP_FILE_ASSOCIATIONS_CHECK" != 1 ]]; then
+    LITHE_DESKTOP_CORE_PROFILE=release "$ROOT_DIR/scripts/desktop/generate-file-associations.sh" --check
+fi
 VERSION="$(awk '
     /^\[app\][[:space:]]*$/ { in_app = 1; next }
     /^\[/ { in_app = 0 }
@@ -138,6 +187,18 @@ if [[ -z "$OUT_DIR" ]]; then
 fi
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd -P)"
+
+VERSION_ARGS=()
+if [[ -n "$SANDBOX_VERSION" ]]; then
+    VERSION="$SANDBOX_VERSION"
+    VERSION_ARGS=(--app-version "$VERSION")
+elif [[ "$CHANNEL" == autobuild ]]; then
+    case "${LITHE_AUTOBUILD_VERSION:-}" in
+        "$VERSION"-autobuild.*) VERSION="$LITHE_AUTOBUILD_VERSION" ;;
+        *) echo 'AutoBuild needs a full prerelease version matching desktop/viva.toml.' >&2; exit 2 ;;
+    esac
+    VERSION_ARGS=(--app-version "$VERSION")
+fi
 
 # The viva tool comes from the fork desktop/go.mod pins (scripts/desktop/build-viva-tool.sh).
 VIVA_BIN="$("$ROOT_DIR/scripts/desktop/build-viva-tool.sh")"
@@ -173,29 +234,97 @@ fi
 # The remote workspace server is embedded under the lithe_bundled_remote_server build tag: the
 # manifest of build-remote-server.sh, and each build it lists as <target>.bin. The client checks
 # every build against that manifest before Core uploads it to a host (#2231, S17), so both must be
-# part of the signed executable. A stage that CI passes must come from a clean checkout of the
-# pinned core; a local one is built here from the core this package links.
+# part of the signed executable. A stage that CI passes must come from a clean checkout of the core
+# this package links, so the server and the client it is embedded in carry one Core revision; a
+# local one is built here from that same core, so nothing is required of it.
+SERVER_REVISION_ARGS=()
 if [[ -n "${LITHE_REMOTE_SERVER_STAGE:-}" ]]; then
     SERVER_STAGE="$(cd "$LITHE_REMOTE_SERVER_STAGE" && pwd -P)"
-    SERVER_PINNED=(--require-pinned)
+    # The stage the helper comes from records the revision this package links, which follows the
+    # latest Core main unless the run pins one (build-desktop-core.sh). Requiring the pin here would
+    # reject the server builds of a run that followed it.
+    SERVER_CORE_REVISION="$(sed -n 's/^core-revision=\([0-9a-f]\{40\}\)$/\1/p' "$HELPER_STAGE/identity.txt" 2>/dev/null || true)"
+    if [[ -n "$SERVER_CORE_REVISION" ]]; then
+        SERVER_REVISION_ARGS=(--require-revision "$SERVER_CORE_REVISION")
+    else
+        # A stage with no identity to read, such as one an interrupted run left, must prove the pin.
+        SERVER_REVISION_ARGS=(--require-pinned)
+    fi
 else
     SERVER_STAGE="$("$ROOT_DIR/scripts/desktop/build-remote-server.sh")"
-    SERVER_PINNED=()
 fi
 node "$ROOT_DIR/scripts/desktop/verify/verify-remote-server-artifacts.mjs" --stage "$SERVER_STAGE" \
-    "${SERVER_PINNED[@]+"${SERVER_PINNED[@]}"}"
+    "${SERVER_REVISION_ARGS[@]+"${SERVER_REVISION_ARGS[@]}"}"
 
-EMBED_FILE="$ROOT_DIR/desktop/internal/idehelp/lithe-mcp.bin"
-PACKAGE_INFO_FILE="$ROOT_DIR/desktop/internal/buildinfo/package_info.go"
-SERVER_EMBED_DIR="$ROOT_DIR/desktop/internal/remoteserver"
+DESKTOP="$ROOT_DIR/desktop"
+if [[ -n "$SANDBOX_VERSION" ]]; then
+    # Viva reads the manifest from its Go module. Stage both together so the signed app has a
+    # separate identity, claims no files or lithe:// links, and never shares generated inputs.
+    DESKTOP="$(mktemp -d "$OUT_DIR/source.XXXXXXXX")"
+    trap 'rm -rf -- "$DESKTOP"' EXIT
+    cp -R "$ROOT_DIR/desktop/"{go.mod,go.sum,*.go,entitlements.macos.plist,assets,cmd,internal} "$DESKTOP/"
+    awk -v version="$VERSION" '
+        /^\[app\]$/ { app = 1 }
+        /^\[\[app.file_types\]\]$/ { types = 1; app = 0 }
+        /^\[[a-z]+\]$/ { types = 0 }
+        types || (app && /^url_schemes =/) { next }
+        app && /^id =/ { print "id = \"app.lithe.viva.sandbox\""; id = 1; next }
+        app && /^version =/ { print "version = \"" version "\""; next }
+        { print }
+        END { if (!id) exit 1 }
+    ' "$MANIFEST" > "$DESKTOP/viva.toml"
+fi
+EMBED_FILE="$DESKTOP/internal/idehelp/lithe-mcp.bin"
+PACKAGE_INFO_FILE="$DESKTOP/internal/buildinfo/package_info.go"
+SERVER_EMBED_DIR="$DESKTOP/internal/remoteserver"
+PLUGIN_INPUTS="$DESKTOP/internal/pluginservice/bundled"
+PLUGIN_TAG=""
+PLUGIN_STAGE=""
 # Every generated file is removed when packaging ends, also after a failed copy; *.bin of the server
 # directory is only ever generated here, so a build an interrupted run left is never embedded.
 remove_generated() {
+    if [[ -n "$PLUGIN_STAGE" ]]; then
+        rm -rf -- "$PLUGIN_STAGE"
+    fi
+    if [[ -n "$PLUGIN_TAG" ]]; then
+        rm -rf -- "$PLUGIN_INPUTS"
+    fi
     rm -f -- "$EMBED_FILE" "$PACKAGE_INFO_FILE" "$SERVER_EMBED_DIR/remote-server-manifest.json" \
         "$SERVER_EMBED_DIR"/*.bin
 }
-trap remove_generated EXIT
+trap 'remove_generated; if [[ -n "$SANDBOX_VERSION" ]]; then rm -rf -- "$DESKTOP"; fi' EXIT
 remove_generated
+# Only the packager reads the module catalog and signed build inputs.
+CATALOG="${LITHE_OFFICIAL_PLUGINS:-$ROOT_DIR/module/official-plugins.json}"
+# A source checkout contains the catalog, not signed distribution artifacts.
+if [[ -n "${LITHE_OFFICIAL_PLUGINS:-}${LITHE_OFFICIAL_PLUGIN_ROOT:-}" ]]; then
+    # Resolve caller-relative inputs before desktop-go.sh switches to desktop/.
+    if [[ -n "${LITHE_OFFICIAL_PLUGIN_ROOT:-}" ]]; then
+        LITHE_OFFICIAL_PLUGIN_ROOT="$(cd "$LITHE_OFFICIAL_PLUGIN_ROOT" && pwd -P)"
+        export LITHE_OFFICIAL_PLUGIN_ROOT
+    fi
+    if [[ -e "$PLUGIN_INPUTS" || -L "$PLUGIN_INPUTS" ]]; then
+        echo "Refusing to replace existing distribution inputs: $PLUGIN_INPUTS" >&2
+        exit 1
+    fi
+    CATALOG="$(cd "$(dirname "$CATALOG")" && pwd -P)/$(basename "$CATALOG")"
+    PLUGIN_STAGE="$(mktemp -d "$OUT_DIR/.plugin-stage.XXXXXXXX")"
+    # Listing icons come from the module sources even when the catalog and packages do not.
+    GOARCH="$(go env GOHOSTARCH)" LITHE_CORE_TARGET="" LITHE_DESKTOP_CORE_PROFILE=release \
+        LITHE_OFFICIAL_PLUGIN_ICON_ROOT="$ROOT_DIR/module" \
+        "$ROOT_DIR/scripts/desktop/desktop-go.sh" run ./cmd/bundle-plugins "$CATALOG" "$GOOS-$ARCH" "$PLUGIN_STAGE/bundled"
+    # The program embeds the pins and the archives (internal/pluginservice/bundled_embed.go), so
+    # every format and every update carries them. An update-only release has pins and no archive.
+    PLUGIN_INDEX="$(cat "$PLUGIN_STAGE/bundled/index.json")"
+    if [[ -n "$CHANNEL" && ( -z "$PLUGIN_INDEX" || "$PLUGIN_INDEX" == '[]' ) ]]; then
+        echo "No reviewed plugin inputs for $GOOS-$ARCH on $CHANNEL." >&2
+        exit 1
+    fi
+    if [[ "$PLUGIN_INDEX" != '[]' ]]; then
+        PLUGIN_TAG=,lithe_bundled_plugins
+        mv "$PLUGIN_STAGE/bundled" "$PLUGIN_INPUTS"
+    fi
+fi
 mkdir -p "$(dirname "$EMBED_FILE")" "$SERVER_EMBED_DIR"
 cp -- "$HELPER_SOURCE" "$EMBED_FILE"
 # The builds are copied from bytes checked once more against the manifest, so a stage that changed
@@ -227,6 +356,7 @@ fs.writeFileSync(path.join(embed, "remote-server-manifest.json"), manifest);
 {
     printf '%s\n' '// Code generated by scripts/desktop/package-desktop.sh. DO NOT EDIT.' ''
     printf '%s\n' '//go:build lithe_package_info' '' 'package buildinfo' '' 'func init() {'
+    printf '\tPackageVersion = "%s"\n' "$VERSION"
     printf '\tChannel = "%s"\n' "$CHANNEL"
     printf '\tBuildTime = "%s"\n' "$BUILD_TIME"
     printf '\tCommit = "%s"\n' "$BUILD_COMMIT"
@@ -237,7 +367,7 @@ fs.writeFileSync(path.join(embed, "remote-server-manifest.json"), manifest);
 # The macOS client's fonts (desktop/internal/bundledfont/fonts, tracked in Git) are compiled into the
 # executable under the lithe_bundled_fonts build tag, so the app bundle gets no font files and the
 # client never reads its own installation for them. Other platforms ignore the tag.
-BUILD_TAGS="lithe_bundled_helper,lithe_bundled_fonts,lithe_bundled_remote_server,lithe_package_info"
+BUILD_TAGS="lithe_bundled_helper,lithe_bundled_fonts,lithe_bundled_remote_server,lithe_package_info$PLUGIN_TAG"
 # --stable, which only the Desktop Release passes for the commit of its desktop-v<version> tag, adds
 # the lithe_stable build tag: the client then shows the plain version. Any other package, the daily
 # AutoBuild or a local one, shows the version as a preview.
@@ -251,7 +381,37 @@ fi
 GOARCH="$ARCH" LITHE_DESKTOP_CORE_PROFILE=release \
     "$ROOT_DIR/scripts/desktop/desktop-go.sh" --exec "$VIVA_BIN" package \
     --target "$GOOS" --arch "$ARCH" --format "$FORMATS" -o "$VIVA_OUT" \
+    -C "$DESKTOP" \
+    "${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}" \
     --cgo \
     -tags "$BUILD_TAGS" \
     "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
 printf '%s\n' "$OUT_DIR"
+
+if [[ -n "$SANDBOX_VERSION" ]]; then
+    remove_generated
+    rm -rf -- "$DESKTOP"
+    trap - EXIT
+    stem="lithe-$VERSION-$GOOS-$ARCH"
+    case "$GOOS" in
+        darwin)
+            codesign --verify --deep --strict "$VIVA_OUT"
+            program="$VIVA_OUT/Contents/MacOS/lithe"
+            ;;
+        windows)
+            unzip -oq "$OUT_DIR/$stem.zip" -d "$OUT_DIR/app"
+            program="$OUT_DIR/app/lithe.exe"
+            ;;
+        linux)
+            tar -xzf "$OUT_DIR/$stem.tar.gz" -C "$OUT_DIR"
+            program="$OUT_DIR/$stem/lithe"
+            ;;
+    esac
+
+    # scripts/desktop/sandbox.mjs starts the program with its own user data and network.
+    if [[ "$GOOS" == windows ]]; then
+        program="$(cygpath -m "$program")"
+    fi
+    node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: process.argv[2], program: process.argv[3] }, null, 2) + "\n")' \
+        "$OUT_DIR/sandbox.json" "$VERSION" "$program"
+fi

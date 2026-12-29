@@ -1,6 +1,7 @@
 package editorview
 
 import (
+	"math"
 	"sort"
 
 	"github.com/vivaui/viva/gfx"
@@ -44,11 +45,20 @@ type inlineSpan struct {
 // and a line to scroll to the middle of the view.
 type decorState struct {
 	highlights []LineHighlight
+	focus      LineHighlight
 	// maxEnd[i] is the largest line any of highlights[:i+1] reaches, so the first highlight that
 	// can touch a line is found by search.
 	maxEnd []int
 	// inline is the inline highlights in cells, sorted by line.
 	inline []inlineSpan
+	// colors are the provider foreground overrides, prepared off-thread, sorted and disjoint by
+	// absolute byte offset; colorPalette holds the light and dark colors they index. colorLine
+	// is the colors of the line being painted, and colorBase that line's first byte, valid only
+	// within Paint.
+	colors       []colorDecorationSpan
+	colorPalette []colorPair
+	colorLine    []colorDecorationSpan
+	colorBase    int
 	// labelled says labels replace the line numbers, and labelCells is the widest of them.
 	labelled   bool
 	labels     []string
@@ -81,6 +91,15 @@ func (v *View) SetLineHighlights(highlights []LineHighlight) {
 		reach = max(reach, h.EndLine)
 		d.maxEnd = append(d.maxEnd, reach)
 	}
+}
+
+// SetFocusedLineHighlight sets one transient band over the indexed line highlights.
+// A zero value clears the band. Moving it never rebuilds the highlight index.
+func (v *View) SetFocusedLineHighlight(h LineHighlight) {
+	if h.StartLine < 0 || h.EndLine < h.StartLine || h.Boundary {
+		h = LineHighlight{}
+	}
+	v.decor.focus = h
 }
 
 // SetInlineHighlights replaces the inline highlights. Each is laid out on the cells of its line
@@ -178,9 +197,19 @@ func (v *View) gutterDigits(lines int) int {
 func (v *View) ScrollOffset() (x, y float32) { return v.scrollX, v.scroll }
 
 // SetScrollOffset scrolls the text to x and y, in pixels. Once the view was painted the offsets
-// are kept in range at once; before, the first paint keeps them in range.
+// are kept in range at once; before, the first paint keeps them in range. Calling it cancels any
+// pending caret reveal or line centering so restored scroll offsets survive the first paint.
 func (v *View) SetScrollOffset(x, y float32) {
+	if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) || x < 0 {
+		x = 0
+	}
+	if math.IsNaN(float64(y)) || math.IsInf(float64(y), 0) || y < 0 {
+		y = 0
+	}
+	v.wheel = wheelMotion{}
 	v.scrollX, v.scroll = x, y
+	v.reveal = false
+	v.decor.center = 0
 	if v.painted {
 		v.clampScroll()
 	}
@@ -188,6 +217,10 @@ func (v *View) SetScrollOffset(x, y float32) {
 
 // LineHeight is the height of a row in the last paint, in pixels; 0 before the first paint.
 func (v *View) LineHeight() float32 { return v.lineH }
+
+// TextLeft is the window x where the text column begins in the last paint, after the gutter;
+// 0 before the first paint.
+func (v *View) TextLeft() float32 { return v.textLeft }
 
 // LineTop is the window y of the top of line's first row, at the last paint's place and the
 // current scroll. A line at or past the line count is the bottom of the last line.
@@ -240,7 +273,9 @@ func (v *View) applyCenter() {
 // gutter and the text, from the area's left edge to right.
 func (v *View) paintHighlights(canvas *gfx.Canvas, right float32, firstLine, lastLine int) {
 	d := &v.decor
-	if len(d.highlights) == 0 {
+	focus := d.focus
+	showFocus := focus.Color.Alpha != 0 && focus.StartLine <= lastLine && focus.EndLine >= firstLine
+	if len(d.highlights) == 0 && !showFocus {
 		return
 	}
 	area := v.area
@@ -263,14 +298,21 @@ func (v *View) paintHighlights(canvas *gfx.Canvas, right float32, firstLine, las
 			canvas.Fill(gfx.Rect{X: area.X, Y: y, Width: width, Height: 1}, h.Color)
 			continue
 		}
-		if h.StartLine >= lines {
-			continue
-		}
-		top := v.LineTop(h.StartLine)
-		bottom := area.Y + float32(v.lineRowEnd(min(h.EndLine, lines-1)))*v.lineH - v.scroll
-		canvas.Fill(gfx.Rect{X: area.X, Y: top, Width: width, Height: bottom - top}, h.Color)
+		v.paintLineBand(canvas, width, lines, h)
+	}
+	if showFocus {
+		v.paintLineBand(canvas, width, lines, focus)
 	}
 	canvas.Unclip()
+}
+
+func (v *View) paintLineBand(canvas *gfx.Canvas, width float32, lines int, h LineHighlight) {
+	if h.StartLine >= lines {
+		return
+	}
+	top := v.LineTop(h.StartLine)
+	bottom := v.area.Y + float32(v.lineRowEnd(min(h.EndLine, lines-1)))*v.lineH - v.scroll
+	canvas.Fill(gfx.Rect{X: v.area.X, Y: top, Width: width, Height: bottom - top}, h.Color)
 }
 
 // BindWithoutMinimap is Bind for a view that never shows the minimap, as a side of a diff: the
@@ -287,13 +329,12 @@ func (v *View) BindWithoutMinimap(hit gfx.ID, parts gfx.Scope) {
 // wheel and the keys still scroll it.
 func (v *View) HideVerticalBar() { v.decor.noVerticalBar = true }
 
-// ShowContent replaces the text of a read-only view the host builds itself, as a side of a diff
-// it lays out again when the user unfolds lines: unlike Reload it keeps no undo step, since the
-// user never edited the text. The scroll stays; the caret stays at its byte offset, kept in range.
+// ShowContent replaces the text of a host-built view, such as a diff side or preview: unlike
+// Reload it clears undo/redo history and does not report an edit to OnEdit, since the user did
+// not edit the text. The scroll stays; the caret stays at its byte offset, kept in range.
 func (v *View) ShowContent(content Content) {
 	if v.preedit.Composing {
 		return
 	}
-	v.replaceFromDisk(content)
-	v.undo, v.redo = nil, nil
+	v.replaceContent(content, false)
 }

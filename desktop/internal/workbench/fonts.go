@@ -7,6 +7,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -28,6 +29,10 @@ type scopeFont struct {
 // appFonts holds the font of each scope.
 type appFonts struct {
 	editor, terminal, output scopeFont
+	// terminalResolved says terminal is worked out. It is worked out when the first terminal
+	// asks for it, not at the start: without a family chosen it depends on the fonts
+	// installed, and listing those takes a few hundred milliseconds.
+	terminalResolved bool
 }
 
 // resolveScopeFont is the font scope is drawn with in fonts. An empty family is the
@@ -35,9 +40,9 @@ type appFonts struct {
 func resolveScopeFont(fonts []fontprefs.Font, scope fontprefs.Scope) scopeFont {
 	resolved := fontprefs.For(fonts, scope)
 	if resolved.Family == "" && scope == fontprefs.Terminal {
-		resolved.Family = preferredTerminalFamily()
+		resolved.Family = automaticTerminalFamily()
 	}
-	if resolved.Family == "" && (scope == fontprefs.Terminal || scope == fontprefs.Editor) {
+	if resolved.Family == "" && scope == fontprefs.Editor {
 		// The code font is the bundled monospace face when the user chose none; the terminal
 		// takes it too when no Nerd Font is there.
 		resolved.Family = bundled().Mono
@@ -71,6 +76,13 @@ var preferredTerminalFamily = sync.OnceValue(func() string {
 	return firstAvailableFamily(terminalNerdFonts, app.MonospaceFamilies(), bundled().Terminal)
 })
 
+func automaticTerminalFamily() string {
+	if family := preferredTerminalFamily(); family != "" {
+		return family
+	}
+	return bundled().Mono
+}
+
 // firstAvailableFamily is the first of preferred that is installed or bundled, or "".
 func firstAvailableFamily(preferred, installed []string, bundled string) string {
 	available := map[string]bool{}
@@ -91,13 +103,23 @@ func firstAvailableFamily(preferred, installed []string, bundled string) string 
 // applyFonts works out the font of each scope from the settings. The editors and the
 // terminals take theirs at their next paint (see editorFont and terminalFont), and the
 // output lists read a.fonts.output as they are declared.
+//
+// The terminal's font waits for the first terminal (see terminalFont). When the user chose no
+// family for it, the installed fonts it depends on are listed meanwhile, away from the window
+// thread, so the window's first frame does not wait for the list and the first terminal
+// seldom does.
 func (a *App) applyFonts() {
 	fonts := a.settings.Fonts
 	a.fonts = appFonts{
-		editor:   resolveScopeFont(fonts, fontprefs.Editor),
-		terminal: resolveScopeFont(fonts, fontprefs.Terminal),
-		output:   resolveScopeFont(fonts, fontprefs.Output),
+		editor: resolveScopeFont(fonts, fontprefs.Editor),
+		output: resolveScopeFont(fonts, fontprefs.Output),
 	}
+	if fontprefs.For(fonts, fontprefs.Terminal).Family == "" {
+		go preferredTerminalFamily()
+	}
+	// The family the user chose, not the bundled one that stands in for none.
+	chosen := fontprefs.For(fonts, fontprefs.Editor)
+	a.shared.editorFont.Store(&pluginview.ProcessFont{Family: chosen.Family, Size: chosen.Size})
 }
 
 // setFonts stores the fonts the settings window chose and applies them at once. The
@@ -113,6 +135,21 @@ func (a *App) setFonts(fonts []fontprefs.Font) {
 	a.settings.Fonts = fonts
 	a.saveSettings()
 	a.applyFonts()
+	a.pluginWindows.Invalidate()
+}
+
+// setInterfaceWeight stores the interface font's weight and applies it at once. The weight
+// is the DirectWrite value the platform's interface font engine takes; platforms that do not
+// implement choosing interface weights keep their own, which the settings page states.
+func (a *App) setInterfaceWeight(weight fontprefs.Weight) {
+	weight = fontprefs.ClampWeight(weight)
+	if weight == a.settings.InterfaceWeight {
+		return
+	}
+	a.settings.InterfaceWeight = weight
+	a.saveSettings()
+	applyInterfaceFont(weight)
+	a.invalidator.Invalidate()
 }
 
 // outputFont is the font of the run output and the Git console. An App that never read
@@ -128,13 +165,16 @@ func (a *App) outputFont() scopeFont {
 // nothing changed.
 func (a *App) editorFont() editorview.Font {
 	f := a.fonts.editor
-	return editorview.Font{Face: f.face, Size: f.Size, LineSpacing: f.LineSpacing, Ligatures: f.Ligatures}
+	return editorview.Font{Face: f.face, Size: f.Size, Weight: f.Weight.Value(), LineSpacing: f.LineSpacing, Ligatures: f.Ligatures}
 }
 
 // terminalFont is what a terminal view is handed before each paint, like editorFont.
 func (a *App) terminalFont() termview.Font {
+	if !a.fonts.terminalResolved {
+		a.fonts.terminal, a.fonts.terminalResolved = resolveScopeFont(a.settings.Fonts, fontprefs.Terminal), true
+	}
 	f := a.fonts.terminal
-	return termview.Font{Face: f.face, Size: f.Size, LineSpacing: f.LineSpacing, Ligatures: f.Ligatures}
+	return termview.Font{Face: f.face, Size: f.Size, Weight: f.Weight.Value(), LineSpacing: f.LineSpacing, Ligatures: f.Ligatures}
 }
 
 // lineHeight is the height of one line of text drawn in f: its character cell's height
@@ -146,5 +186,5 @@ func (f scopeFont) lineHeight(canvas *gfx.Canvas) float32 {
 
 // textStyle is the style of plain text in f, for measuring it.
 func (f scopeFont) textStyle() gfx.TextStyle {
-	return gfx.TextStyle{Size: f.Size, Mono: true, MonoFace: f.face}
+	return gfx.TextStyle{Size: f.Size, Weight: f.Weight.Value(), Mono: true, MonoFace: f.face}
 }

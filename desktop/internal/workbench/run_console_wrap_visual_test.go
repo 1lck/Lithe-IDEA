@@ -74,6 +74,22 @@ func TestVisualRunConsoleWrap(t *testing.T) {
 				t.Fatal("a click on the wrap switch did not turn it on")
 			}
 			capture("run-console-wrapped")
+			for _, sample := range []runSample{
+				{cpuPercent: cpuPercent(12), memoryBytes: 64 << 20},
+				{cpuPercent: cpuPercent(42), memoryBytes: 76 << 20},
+				{cpuPercent: cpuPercent(34), memoryBytes: 84 << 20},
+				{cpuPercent: cpuPercent(58), memoryBytes: 108 << 20},
+				{cpuPercent: cpuPercent(25), memoryBytes: 96 << 20},
+			} {
+				run.addSample(sample)
+			}
+			h.app.invalidator.Invalidate()
+			capture("run-performance-expanded")
+			h.clickNamed(i18n.Shared(h.app.language(), "native.collapseSection"))
+			if !h.app.settings.RunPerformanceCollapsed {
+				t.Fatal("the graph did not collapse")
+			}
+			capture("run-performance-collapsed")
 		})
 	}
 }

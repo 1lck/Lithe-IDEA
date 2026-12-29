@@ -69,7 +69,7 @@ func TestBuildExecutableUsesActualGlobalPluginSettingWithoutFallback(t *testing.
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			result, err := h.app.resolveBuildExecutable(ctx, p, buildInstance{BuildInstance: core.BuildInstance{Root: ".", BuildSystemID: "fixture"}, PluginID: "dev.lithe.fixture.build-tool-path", Manifest: manifest}, h.app.text.Build)
+			result, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, buildInstance{BuildInstance: core.BuildInstance{Root: ".", BuildSystemID: "fixture"}, PluginID: "dev.lithe.fixture.build-tool-path", Manifest: manifest}, h.app.text.Build, nil)
 			if mode != "configured" {
 				if err == nil {
 					t.Fatalf("invalid explicit program fell back to %q", result.Executable)
@@ -150,7 +150,7 @@ func TestBuildProviderUsesCapturedSettingsAndCoreWorkspaceURI(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(p.root, ".lithe", "plugin-settings.json"), []byte(`{"dev.lithe.fixture.build-provider":{"providerHeapMB":1536}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = h.app.buildProvider(ctx, p, buildInstance{BuildInstance: core.BuildInstance{BuildSystemID: "gradle", Root: "."}, PluginID: "dev.lithe.fixture.build-provider", Version: "0.1.0", PackageDirectory: t.TempDir(), Manifest: encoded})
+	_, err = h.app.buildProvider(ctx, h.app.kernel, p, buildInstance{BuildInstance: core.BuildInstance{BuildSystemID: "gradle", Root: "."}, PluginID: "dev.lithe.fixture.build-provider", Version: "0.1.0", PackageDirectory: t.TempDir(), Manifest: encoded})
 	if !errors.Is(err, errProviderPreferencesCaptured) {
 		t.Fatalf("plan boundary: %v", err)
 	}

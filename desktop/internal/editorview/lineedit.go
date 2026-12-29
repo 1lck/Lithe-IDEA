@@ -32,7 +32,10 @@ func (v *View) LineEditInput() (LineEditInput, bool) {
 	start, end := v.Selection()
 	first, last := v.text.LineOf(start), v.text.LineOf(end)
 	first, last = max(first-1, 0), min(last+1, v.text.LineCount()-1)
-	from, to := v.text.LineStart(first), v.text.LineEnd(last)
+	// Include the neighbor's entire separator. Without it an empty neighbor
+	// looks like EOF and a CRLF neighbor ends in a bare CR. LineStart past
+	// the last line is Len, including when the file has no final newline.
+	from, to := v.text.LineStart(first), v.text.LineStart(last+1)
 	if to-from > lineEditLimit {
 		return LineEditInput{}, false
 	}
@@ -45,6 +48,19 @@ func (v *View) LineEditInput() (LineEditInput, bool) {
 		revision:        v.revision,
 		backward:        v.anchor > v.caret,
 	}, true
+}
+
+// StartByte is the offset of this window in the immutable source snapshot.
+func (in LineEditInput) StartByte() int { return in.base }
+
+// SelectLineRange moves to an existing target without creating an undo record.
+func (v *View) SelectLineRange(in LineEditInput, start, length int) bool {
+	if v.readOnly || v.preedit.Composing || v.revision != in.revision {
+		return false
+	}
+	from, ok := utf16ToByte(in.Source, start)
+	to, valid := utf16ToByte(in.Source, start+length)
+	return ok && valid && from <= to && v.SetSelection(in.base+from, in.base+to)
 }
 
 // ApplyLineEdit puts Core's answer into the document as one undoable edit and selects what

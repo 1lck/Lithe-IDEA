@@ -39,6 +39,8 @@ const (
 	worktreeDialogNone worktreeDialog = iota
 	worktreeDialogCreate
 	worktreeDialogRemove
+	worktreeDialogBatchRemove
+	worktreeDialogBatchResult
 	// worktreeDialogReview shows why Git refused to remove a checkout with changes and offers
 	// the forced removal.
 	worktreeDialogReview
@@ -80,6 +82,7 @@ type worktreeChanges struct {
 	busy    bool
 	err     error
 	changes []core.GitChange
+	read    gitStatusRead
 }
 
 // worktreeHistory is the commits reachable from the HEAD of the worktree at path, read a page
@@ -174,10 +177,14 @@ type worktreeState struct {
 	dialog  worktreeDialog
 	// target is the worktree a removal dialog asks about; refusal is what Git said when it
 	// refused to remove it without force.
-	target  core.GitWorktree
-	refusal string
-	busy    bool
-	create  worktreeCreation
+	target     core.GitWorktree
+	removeRoot string
+	batch      *worktreeRemovalBatch
+	refusal    string
+	busy       bool
+	// writeGen invalidates an old removal review after another worktree write.
+	writeGen uint64
+	create   worktreeCreation
 }
 
 // find returns the worktree registered at path.
@@ -208,6 +215,7 @@ type worktreeView struct {
 	search       ui.Field
 	commitSearch ui.Field
 	list         ui.ListState
+	choice       worktreeChoice
 	commits      ui.ListState
 	tab          worktreeTab
 	// shown is the commits the History tab lists, the search applied, and graphed says they
@@ -223,6 +231,8 @@ type worktreeView struct {
 	hashFonts uint32
 	// commit is the splitter between the Changes tab's list and its commit area.
 	commit commitView
+	// commitFocus requests focus on the linked worktree commit message field after preparing files.
+	commitFocus bool
 }
 
 // reset empties the fields and the lists for a project that was just opened.
@@ -230,9 +240,11 @@ func (v *worktreeView) reset() {
 	v.search.SetText("")
 	v.commitSearch.SetText("")
 	v.list = ui.ListState{}
+	v.choice = worktreeChoice{}
 	v.commits = ui.ListState{}
 	v.tab = worktreeTabOverview
 	v.shown, v.graphed = nil, false
+	v.commitFocus = false
 }
 
 // worktreeName is how a prompt or a notice names a worktree: its branch, or the folder of its
@@ -430,16 +442,21 @@ func (a *App) selectWorktree(p *project, path string) {
 	w.selected = path
 	a.worktreeView.commitSearch.SetText("")
 	a.worktreeView.commits = ui.ListState{}
+	a.worktreeView.commitFocus = false
 	a.dropWorktreeHistory(p)
 }
 
 // loadWorktreeChanges reads the local changes of the worktree at path for its Changes tab.
 func (a *App) loadWorktreeChanges(p *project, path string) {
+	a.loadWorktreeChangesWithStatus(p, path, nil)
+}
+
+func (a *App) loadWorktreeChangesWithStatus(p *project, path string, done gitStatusCompletion) {
 	w := &p.worktrees
 	if w.changes == nil {
 		w.changes = map[string]*worktreeChanges{}
 	}
-	entry := &worktreeChanges{loading: true}
+	entry := &worktreeChanges{loading: true, read: p.newGitStatusRead(path)}
 	if old := w.changes[path]; old != nil && old.err == nil {
 		entry.changes = old.changes
 	}
@@ -448,7 +465,18 @@ func (a *App) loadWorktreeChanges(p *project, path string) {
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		status, err := kernel.GitStatus(ctx, path)
 		return func(a *App) {
-			if p.worktrees.changes[path] != entry {
+			accepted := p.worktrees.changes[path] == entry
+			var observed *core.GitStatus
+			if accepted && err == nil {
+				observed = &status
+			}
+			defer a.finishGitStatusRead(p, &entry.read, observed, func() *gitStatusRead {
+				if newest := p.worktrees.changes[path]; newest != nil {
+					return &newest.read
+				}
+				return nil
+			}, done)
+			if !accepted {
 				return
 			}
 			entry.loading, entry.err, entry.changes = false, err, status.Changes
@@ -571,21 +599,47 @@ func (p *project) canCommitWorktree(path string, cs *commitState) bool {
 		cs.idle() && countStaged(entry.changes) > 0 && cs.message() != ""
 }
 
+// ownCheckoutRoot reports that root names the project's checkout. The worktree list names it by
+// its canonical path, which a symbolic link in the project's path makes different from the
+// repository root the status carries.
+func (p *project) ownCheckoutRoot(root string) bool {
+	if root == p.git.repositoryRoot(p.root) {
+		return true
+	}
+	if own, ok := p.nested.own(); ok && filepath.FromSlash(own.Path) == root {
+		return true
+	}
+	for _, w := range p.worktrees.list {
+		if w.IsCurrent && w.Path == root {
+			return true
+		}
+	}
+	return false
+}
+
 // checkoutWritten reads again what a write in the checkout at root changed: the project's
 // status, and the changes of the worktree at root when its Changes tab read them.
 func (a *App) checkoutWritten(p *project, root string) {
-	a.reloadGit(p)
-	if root == p.git.repositoryRoot(p.root) {
-		// The list names the project's checkout by its canonical path, which a symbolic link
-		// in the project's path makes another.
+	a.checkoutWrittenWithStatus(p, root, nil)
+}
+
+func (a *App) checkoutWrittenWithStatus(p *project, root string, done gitStatusCompletion) {
+	worktreeRoot := root
+	if p.ownCheckoutRoot(root) {
 		for _, w := range p.worktrees.list {
 			if w.IsCurrent {
-				root = w.Path
+				worktreeRoot = w.Path
 			}
 		}
 	}
-	if p.worktrees.changes[root] != nil {
-		a.loadWorktreeChanges(p, root)
+	// The Changes view already reads an open linked checkout separately.
+	var worktreeDone gitStatusCompletion
+	if root == worktreeRoot && root != p.git.repositoryRoot(p.root) && p.worktrees.changes[worktreeRoot] != nil {
+		done, worktreeDone = nil, done
+	}
+	a.reloadGitWithStatus(p, done)
+	if p.worktrees.changes[worktreeRoot] != nil {
+		a.loadWorktreeChangesWithStatus(p, worktreeRoot, worktreeDone)
 	}
 }
 
@@ -629,7 +683,7 @@ func (a *App) readWorktreeHistory(p *project, cursor string) {
 		if err == nil {
 			commits := graphCommits(append(known, page.Commits...))
 			graph, graphErr = kernel.GitGraph(ctx, core.GraphRequest{
-				Commits: commits, RemoteNames: remotes, RepositoryCommits: commits,
+				Commits: commits, RemoteNames: remotes,
 				Expanded: expanded, CurrentBranch: current,
 			})
 		}
@@ -689,7 +743,11 @@ func (a *App) closeWorktreeCursor(p *project, path, cursor string) {
 func (a *App) runWorktreeWrite(p *project, operation string, removing bool,
 	write func(ctx context.Context, kernel Kernel, root string) error, refused func(a *App, err error) bool, done func(a *App)) {
 	w := &p.worktrees
+	if w.busy {
+		return
+	}
 	w.busy = true
+	w.writeGen++
 	kernel, root := a.kernel, p.git.repositoryRoot(p.root)
 	a.background(p, branchOperationTimeout, func(ctx context.Context) func(*App) {
 		err := write(ctx, kernel, root)
@@ -726,6 +784,9 @@ func (a *App) runWorktreeWrite(p *project, operation string, removing bool,
 
 // toggleWorktreeLock locks w, or unlocks it when it is locked.
 func (a *App) toggleWorktreeLock(p *project, w core.GitWorktree) {
+	if p.worktrees.busy {
+		return
+	}
 	if w.IsLocked {
 		a.performed("git.worktree.unlock", surfaceButton)
 		a.runWorktreeWrite(p, "git_worktree_unlock", false, func(ctx context.Context, kernel Kernel, root string) error {
@@ -741,34 +802,130 @@ func (a *App) toggleWorktreeLock(p *project, w core.GitWorktree) {
 
 // beginRemoveWorktree asks whether to remove w.
 func (a *App) beginRemoveWorktree(p *project, w core.GitWorktree) {
+	if p.worktrees.busy {
+		return
+	}
 	a.performed("git.worktree.remove", surfaceButton)
 	p.worktrees.dialog, p.worktrees.target, p.worktrees.refusal = worktreeDialogRemove, w, ""
+	p.worktrees.removeRoot = p.git.repositoryRoot(p.root)
+}
+
+var errWorktreeRemovalChanged = errors.New("reviewed worktree changed")
+
+// checkWorktreeRemoval compares the reviewed checkout with Core's current listing.
+// The workbench's list can remain stale while another tool window is active.
+func checkWorktreeRemoval(ctx context.Context, kernel Kernel, root string, reviewed core.GitWorktree) error {
+	list, err := kernel.GitWorktrees(ctx, root)
+	if err != nil {
+		return err
+	}
+	for _, current := range list {
+		if current.Path == reviewed.Path && current.Actions.Remove.Allowed &&
+			current.Head == reviewed.Head && current.Branch == reviewed.Branch {
+			return nil
+		}
+	}
+	return errWorktreeRemovalChanged
 }
 
 // removeWorktree removes the dialog's worktree; force removes it with its local changes. Git's
 // refusal of a checkout with changes opens the review that offers the forced removal.
 func (a *App) removeWorktree(p *project, force bool) {
-	target := p.worktrees.target
+	w := &p.worktrees
+	if w.busy {
+		return
+	}
+	target, root := w.target, w.removeRoot
+	w.dialog = worktreeDialogNone
 	operation := "git_worktree_remove"
 	if force {
 		operation = "git_worktree_remove_force"
 	}
+	if root != p.git.repositoryRoot(p.root) {
+		a.rejectWorktreeRemoval(operation)
+		return
+	}
 	a.runWorktreeWrite(p, operation, true, func(ctx context.Context, kernel Kernel, root string) error {
+		if force {
+			if err := checkWorktreeRemoval(ctx, kernel, root, target); err != nil {
+				return err
+			}
+		}
 		return kernel.GitRemoveWorktree(ctx, root, target.Path, force)
 	}, func(a *App, err error) bool {
+		if errors.Is(err, errWorktreeRemovalChanged) {
+			a.rejectWorktreeRemoval(operation)
+			a.loadWorktrees(p)
+			return true
+		}
 		var e *core.Error
 		if force || !errors.As(err, &e) || e.Code != core.CodeGitWorktreeHasChanges {
 			return false
 		}
-		p.worktrees.dialog, p.worktrees.refusal = worktreeDialogReview, e.Message
+		if a.canPresentGitResult(p) && a.chrome.isOpen(catalogIndex[itemGit]) && a.layout.gitTab == gitTabWorktrees {
+			w.dialog, w.refusal = worktreeDialogReview, e.Message
+		} else {
+			a.operationFailed(operation, err)
+			a.notifyWorktreeRemovalReview(p, root, target, e.Message)
+		}
 		return true
 	}, func(a *App) {
 		a.notifySuccess(a.text.Worktrees.Removed(worktreeName(target)))
 	})
 }
 
+// notifyWorktreeRemovalReview leaves the current work in place and restores only the reviewed checkout.
+func (a *App) notifyWorktreeRemovalReview(p *project, root string, target core.GitWorktree, reason string) {
+	lang, owner, generation := a.language(), p.ctx, p.worktrees.writeGen
+	a.notifyOperationAction(a.text.Worktrees.Failed(reason), target.Path,
+		i18n.Shared(lang, "desktop.worktree.openRemovalReview"), func(a *App) {
+			p := a.project
+			if p == nil || p.ctx != owner || !a.canPresentGitResult(p) || p.worktrees.busy {
+				return
+			}
+			a.performed("git.worktree.openRemovalReview", surfaceNotification)
+			a.reopenWorktreeRemovalReview(p, root, target, generation, reason)
+		})
+}
+
+// reopenWorktreeRemovalReview checks the original checkout before restoring the dialog.
+func (a *App) reopenWorktreeRemovalReview(p *project, root string, target core.GitWorktree, generation uint64, reason string) {
+	const operation = "git_worktree_remove_review"
+	w := &p.worktrees
+	if w.writeGen != generation || root != p.git.repositoryRoot(p.root) {
+		a.rejectWorktreeRemoval(operation)
+		return
+	}
+	w.busy = true
+	kernel := a.kernel
+	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		err := checkWorktreeRemoval(ctx, kernel, root, target)
+		return func(a *App) {
+			w.busy = false
+			switch {
+			case root != p.git.repositoryRoot(p.root) || errors.Is(err, errWorktreeRemovalChanged):
+				a.rejectWorktreeRemoval(operation)
+				a.loadWorktrees(p)
+			case err != nil:
+				a.operationFailed(operation, err)
+				a.notifyError(worktreeFailureText(&a.text.Worktrees, true, err))
+			case a.canPresentGitResult(p):
+				w.dialog, w.target, w.removeRoot, w.refusal = worktreeDialogReview, target, root, reason
+			}
+		}
+	})
+}
+
+func (a *App) rejectWorktreeRemoval(operation string) {
+	a.operationRejected(operation, "worktree_changed")
+	a.notifyError(i18n.Shared(a.language(), "desktop.worktree.removeSelectionChanged"))
+}
+
 // pruneWorktrees removes the registrations whose checkouts are gone.
 func (a *App) pruneWorktrees(p *project) {
+	if p.worktrees.busy {
+		return
+	}
 	a.runWorktreeWrite(p, "git_worktree_prune", false, func(ctx context.Context, kernel Kernel, root string) error {
 		return kernel.GitPruneWorktrees(ctx, root)
 	}, nil, func(a *App) { a.notifySuccess(a.text.Worktrees.Pruned) })
@@ -776,6 +933,9 @@ func (a *App) pruneWorktrees(p *project) {
 
 // repairWorktrees repairs the links between the repository and its worktrees.
 func (a *App) repairWorktrees(p *project) {
+	if p.worktrees.busy {
+		return
+	}
 	a.performed("git.worktree.repair", surfaceButton)
 	a.runWorktreeWrite(p, "git_worktree_repair", false, func(ctx context.Context, kernel Kernel, root string) error {
 		return kernel.GitRepairWorktrees(ctx, root)
@@ -838,6 +998,9 @@ func (a *App) openWorktree(path string) {
 // beginCreateWorktree opens the dialog that creates a worktree and reads the references it
 // can start from. In a remote workspace the dialog chooses a folder on the host.
 func (a *App) beginCreateWorktree(p *project) {
+	if p.worktrees.busy {
+		return
+	}
 	a.performed("git.worktree.create", surfaceButton)
 	w := &p.worktrees
 	cr := &w.create
@@ -983,5 +1146,6 @@ func (a *App) submitCreateWorktree(p *project) {
 func (a *App) cancelWorktreeDialog() {
 	if p := a.project; p != nil && !p.worktrees.busy {
 		p.worktrees.dialog = worktreeDialogNone
+		p.worktrees.batch = nil
 	}
 }

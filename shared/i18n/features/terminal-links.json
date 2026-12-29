@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.terminal.linkMissing",
+      "description": "Terminal notification when a clicked file link does not exist",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.terminal.linkNotFile",
+      "description": "Terminal notification when a clicked file link points to a directory or non-regular entry",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.terminal.linkMissing": "The linked file could not be found.",
+      "desktop.terminal.linkNotFile": "The linked path is not a file."
+    },
+    "zh-CN": {
+      "desktop.terminal.linkMissing": "找不到链接指向的文件。",
+      "desktop.terminal.linkNotFile": "链接指向的路径不是文件。"
+    }
+  }
+}

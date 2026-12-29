@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.settings.terminal.ctrlVPaste",
+      "description": "Terminal settings page, behavior: Ctrl+V pastes by default on Windows and Linux",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.settings.terminal.ctrlVPasteHelp",
+      "description": "Terminal settings page, behavior: what the Ctrl+V switch does",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.settings.terminal.ctrlVPaste": "Paste with Ctrl+V",
+      "desktop.settings.terminal.ctrlVPasteHelp": "On Windows and Linux, Ctrl+V pastes into the terminal. Turn this off to send Ctrl+V to the program, for example for blockwise selection in Vim; Ctrl+Shift+V and Shift+Insert still paste. Open terminals change at once."
+    },
+    "zh-CN": {
+      "desktop.settings.terminal.ctrlVPaste": "使用 Ctrl+V 粘贴",
+      "desktop.settings.terminal.ctrlVPasteHelp": "在 Windows 和 Linux 上，Ctrl+V 粘贴到终端。关闭后 Ctrl+V 会发送给程序，例如用于 Vim 的块选择；Ctrl+Shift+V 和 Shift+Insert 仍可粘贴。已打开的终端立即生效。"
+    }
+  }
+}

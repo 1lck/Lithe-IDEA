@@ -3,17 +3,19 @@
 package localshell
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
-	"github.com/vivaui/viva/gfx"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // Run the test binary inside ConPTY as a raw VT reader, like a Node TTY.
@@ -52,14 +54,10 @@ func TestConPTYWin32ControlCharactersReachRawReader(t *testing.T) {
 	command := windows.ComposeCommandLine([]string{executable, "-test.run=^TestConPTYRawReader$"})
 	shell.Write([]byte(command + "\r"))
 	untilWindows(t, shell, wakes, "RAW-READER-READY")
-	for _, record := range []gfx.Win32Key{
-		{VirtualKey: 13, ScanCode: 28, Unicode: 13},
-		{VirtualKey: 'D', ScanCode: 32, Unicode: 4, ControlState: 8},
-	} {
-		for _, release := range []bool{false, true} {
-			if !shell.Write(term.EncodeWin32Key(gfx.KeyEvent{Win32: record, Release: release})) {
-				t.Fatal("Write refused")
-			}
+	// Fixed Win32 input packets: Enter and Ctrl+D, each down and up.
+	for _, packet := range []string{"\x1b[13;28;13;1;0;1_", "\x1b[13;28;13;0;0;1_", "\x1b[68;32;4;1;8;1_", "\x1b[68;32;4;0;8;1_"} {
+		if !shell.Write([]byte(packet)) {
+			t.Fatal("Write refused")
 		}
 	}
 	untilWindows(t, shell, wakes, "RAW-READER-BYTES:0d04")
@@ -129,6 +127,45 @@ func TestConPTYExitEndsTheShellWithItsStatus(t *testing.T) {
 	}
 }
 
+// A terminal's shell is in the process ledger while it runs with its owning Lithe process recorded
+// (so a live window's shell is not treated as a leftover by another window, while a crashed window's
+// shell can be offered for ending at start-up); it leaves the ledger when it ends.
+func TestConPTYShellIsRecordedWhileItRuns(t *testing.T) {
+	preferences := t.TempDir()
+	t.Cleanup(func() { processledger.Activate("") })
+	ledger := processledger.Activate(preferences)
+	shell, _ := startWindows(t, Config{})
+	data, err := os.ReadFile(filepath.Join(preferences, processledger.LedgerFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded []processledger.Record
+	if err := json.Unmarshal(data, &recorded); err != nil || len(recorded) != 1 ||
+		recorded[0].Kind != processledger.KindTerminal ||
+		!strings.EqualFold(filepath.Base(recorded[0].Command), "cmd.exe") ||
+		recorded[0].OwnerPID != os.Getpid() || recorded[0].OwnerStarted == "" || recorded[0].OwnerCommand == "" {
+		t.Fatalf("recorded = %s, %v; want the shell owned by this process", data, err)
+	}
+	if leftovers, err := ledger.Leftovers(); err != nil || len(leftovers) != 0 {
+		t.Fatalf("leftovers while owner is live = %+v, %v; want none", leftovers, err)
+	}
+	shell.Write([]byte("exit 0\r\n"))
+	select {
+	case <-shell.Done():
+	case <-time.After(15 * time.Second):
+		t.Fatal("the shell did not end")
+	}
+	// An ended process is never a leftover, so the file itself shows that the record was removed.
+	data, err = os.ReadFile(filepath.Join(preferences, processledger.LedgerFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded = nil
+	if err := json.Unmarshal(data, &recorded); err != nil || len(recorded) != 0 {
+		t.Fatalf("the ended shell is still recorded: %s, %v", data, err)
+	}
+}
+
 func TestConPTYCloseEndsARunningProgram(t *testing.T) {
 	shell, wakes := startWindows(t, Config{})
 	shell.Write([]byte("ping -n 60 127.0.0.1\r\n"))
@@ -174,6 +211,33 @@ func TestConPTYCtrlCChild(t *testing.T) {
 	shell.Write([]byte("echo ctrlc-%OS%\r\n"))
 	untilWindows(t, shell, wakes, "ctrlc-Windows_NT")
 	fmt.Println("CTRL-C-CHILD-OK")
+}
+
+// A variable the user sets after the IDE started, as an installer does when it adds its
+// folder to Path, reaches the next local shell the way it reaches a terminal opened from
+// the desktop.
+func TestConPTYShellSeesUserVariablesSetAfterTheIDEStarted(t *testing.T) {
+	key, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("LITHE_TEST_RELOAD_%d", os.Getpid())
+	value := fmt.Sprintf("reloaded-%d", os.Getpid())
+	if err := key.SetStringValue(name, value); err != nil {
+		key.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = key.DeleteValue(name)
+		key.Close()
+	})
+	if _, inherited := os.LookupEnv(name); inherited {
+		t.Fatal("the test process already has the variable")
+	}
+	shell, wakes := startWindows(t, Config{})
+	// The echoed command line holds the name, never the value.
+	shell.Write([]byte("echo [%" + name + "%]\r\n"))
+	untilWindows(t, shell, wakes, "["+value+"]")
 }
 
 func TestConPTYStartsInTheRequestedDirectory(t *testing.T) {

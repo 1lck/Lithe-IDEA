@@ -32,11 +32,11 @@ const (
 
 // dragStripeRects returns the window's left and right stripe bounds. Their vertical
 // extent excludes the title and status bars, which cannot receive tool button drops.
-func dragStripeRects(viewport gfx.Rect) [2]gfx.Rect {
-	height := max(viewport.Height-titleBarHeight-statusBarHeight, 0)
+func (m chromeMetrics) dragStripeRects(viewport gfx.Rect) [2]gfx.Rect {
+	height := max(viewport.Height-m.titleHeight-statusBarHeight, 0)
 	return [2]gfx.Rect{
-		{X: viewport.X, Y: viewport.Y + titleBarHeight, Width: stripeWidth, Height: height},
-		{X: viewport.X + viewport.Width - stripeWidth, Y: viewport.Y + titleBarHeight, Width: stripeWidth, Height: height},
+		{X: viewport.X, Y: viewport.Y + m.titleHeight, Width: m.stripeWidth, Height: height},
+		{X: viewport.X + viewport.Width - m.stripeWidth, Y: viewport.Y + m.titleHeight, Width: m.stripeWidth, Height: height},
 	}
 }
 
@@ -134,17 +134,17 @@ func dragStripeZoneAt(point gfx.Point, stripe gfx.Rect, side stripeSide, top, sp
 
 // snappedToolGhostRect keeps the ghost centered in its stripe and preserves the press
 // offset vertically, clamping it between the title and status bars.
-func snappedToolGhostRect(point, grab gfx.Point, stripe, viewport gfx.Rect) gfx.Rect {
-	top := viewport.Y + titleBarHeight
-	lastTop := viewport.Y + viewport.Height - statusBarHeight - dragSnappedGhostSize
+func (m chromeMetrics) snappedToolGhostRect(point, grab gfx.Point, stripe, viewport gfx.Rect) gfx.Rect {
+	top := viewport.Y + m.titleHeight
+	lastTop := viewport.Y + viewport.Height - statusBarHeight - m.stripeButton
 	if lastTop < top {
 		lastTop = top
 	}
 	return gfx.Rect{
-		X:      stripe.X + (stripe.Width-dragSnappedGhostSize)/2,
+		X:      stripe.X + (stripe.Width-m.stripeButton)/2,
 		Y:      min(max(point.Y-grab.Y, top), lastTop),
-		Width:  dragSnappedGhostSize,
-		Height: dragSnappedGhostSize,
+		Width:  m.stripeButton,
+		Height: m.stripeButton,
 	}
 }
 
@@ -316,14 +316,15 @@ func dockAnchorOrder(source zone) [dockAnchorCount]dockAnchorID {
 
 // dragDockAnchors builds the open or remembered pane rectangles used by detached drags.
 func (a *App) dragDockAnchors(viewport gfx.Size) [dockAnchorCount]dragDockAnchor {
+	m := a.chromeMetrics()
 	main := a.layout.mainRect
 	plan := a.layout.frame
 	if main.Width <= 0 || main.Height <= 0 {
 		main = gfx.Rect{
-			X:      stripeWidth,
-			Y:      titleBarHeight,
-			Width:  max(viewport.Width-2*stripeWidth, 0),
-			Height: max(viewport.Height-titleBarHeight-statusBarHeight, 0),
+			X:      m.stripeWidth,
+			Y:      m.titleHeight,
+			Width:  max(viewport.Width-2*m.stripeWidth, 0),
+			Height: max(viewport.Height-m.titleHeight-statusBarHeight, 0),
 		}
 		plan.width, plan.height, plan.topH = main.Width, main.Height, main.Height
 	}
@@ -347,8 +348,8 @@ func (a *App) dragDockAnchors(viewport gfx.Size) [dockAnchorCount]dragDockAnchor
 	leftWidth = min(max(leftWidth, 0), workspaceWidth)
 	leftArea := gfx.Rect{X: main.X, Y: main.Y, Width: leftWidth, Height: topHeight}
 	leftHit := leftArea
-	leftHit.X -= stripeWidth
-	leftHit.Width += stripeWidth
+	leftHit.X -= m.stripeWidth
+	leftHit.Width += m.stripeWidth
 	leftAnchor := dragDockAnchor{
 		area: leftArea, hitArea: leftHit,
 		first: zoneLeftTop, second: zoneLeftBottom,
@@ -372,7 +373,7 @@ func (a *App) dragDockAnchors(viewport gfx.Size) [dockAnchorCount]dragDockAnchor
 		Width: rightWidth, Height: topHeight,
 	}
 	rightHit := rightArea
-	rightHit.Width += stripeWidth
+	rightHit.Width += m.stripeWidth
 	rightAnchor := dragDockAnchor{
 		area: rightArea, hitArea: rightHit,
 		first: zoneRightTop, second: zoneRightBottom,

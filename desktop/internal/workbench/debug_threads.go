@@ -19,18 +19,23 @@ func (a *App) inspectDebugThreads(p *project, session *debugSession) {
 	if p == nil || session == nil {
 		return
 	}
-	p.debug.threadSequence++
-	operationID := fmt.Sprintf("%s-threads-%d", session.id, p.debug.threadSequence)
+	a.cancelDebugOperations(p, session, debugOpScopeThreads)
+	operationID := session.nextOperationID("threads")
+	if !session.registerOp(operationID, debugOpScopeThreads) {
+		return
+	}
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		session.operationMu.Lock()
 		defer session.operationMu.Unlock()
-		if session.stopped.Load() {
+		if session.stopped.Load() || !session.beginOpDispatch(operationID) {
+			session.finishOp(operationID)
 			return nil
 		}
 		update, err := a.kernel.InspectDebug(ctx, core.DebugInspectRequest{
 			SessionID: session.id, OperationID: operationID, Kind: "threads",
 		})
 		if err != nil {
+			session.finishOp(operationID)
 			return func(a *App) {
 				if a.project == p && p.debug.hasSession(session) {
 					defer p.debug.bindSession(session)()
@@ -39,7 +44,13 @@ func (a *App) inspectDebugThreads(p *project, session *debugSession) {
 			}
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
+			session.finishOp(operationID)
 			return func(a *App) { a.finishDebugError(p, session, err) }
+		}
+		if updateFinishesDebugOperation(update, operationID) {
+			session.finishOp(operationID)
+		} else {
+			session.markOpSent(operationID, func() func() { return a.startDebugOperationTimer(p, session, operationID) })
 		}
 		a.postDebugUpdate(p, session, update)
 		return nil
@@ -89,7 +100,10 @@ func (a *App) selectDebugThread(p *project, threadID int64) {
 	}
 	d.selectedThread = threadID
 	d.pausedThread = &threadID
+	d.revealSeq++
+	a.cancelDebugOperations(p, d.activeSession(), debugOpScopeFrame, debugOpScopeStack)
 	d.vars.reset()
+	d.exceptionLoading = false
 	d.frames = nil
 	d.memory.reset()
 	d.watch.valuesCleared()
@@ -127,20 +141,34 @@ func (a *App) executeDebugThread(p *project, threadID int64) {
 	if !enabled {
 		return
 	}
+	if command == "continue" && threadID == d.selectedThread {
+		d.revealSeq++
+	}
 	session := d.activeSession()
-	operationID := fmt.Sprintf("%s-%s-thread-%d", session.id, command, threadID)
+	operationID := session.nextOperationID(fmt.Sprintf("%s-thread-%d", command, threadID))
+	if !session.registerOp(operationID, debugOpScopeSession) {
+		return
+	}
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		session.operationMu.Lock()
 		defer session.operationMu.Unlock()
-		if session.stopped.Load() {
+		if session.stopped.Load() || !session.beginOpDispatch(operationID) {
+			session.finishOp(operationID)
 			return nil
 		}
 		update, err := a.kernel.ExecuteDebugThread(ctx, session.id, operationID, command, threadID)
 		if err != nil {
+			session.finishOp(operationID)
 			return func(a *App) { a.notify(err.Error()) }
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
+			session.finishOp(operationID)
 			return func(a *App) { a.finishDebugError(p, session, err) }
+		}
+		if updateFinishesDebugOperation(update, operationID) {
+			session.finishOp(operationID)
+		} else {
+			session.markOpSent(operationID, func() func() { return a.startDebugOperationTimer(p, session, operationID) })
 		}
 		a.postDebugUpdate(p, session, update)
 		return nil
@@ -159,7 +187,9 @@ func (a *App) debugThreadResumed(p *project, threadID int64) {
 	if threadID != d.selectedThread {
 		return
 	}
+	a.cancelDebugOperations(p, d.activeSession(), debugOpScopeFrame, debugOpScopeStack)
 	d.vars.reset()
+	d.exceptionLoading = false
 	d.disassembly.reset()
 	d.memory.reset()
 	d.frames = nil
@@ -169,7 +199,7 @@ func (a *App) debugThreadResumed(p *project, threadID int64) {
 
 // debugThreadPicker is the thread selector above the call stack. It shows a single thread
 // too, as IntelliJ IDEA does, so the stack always says whose it is.
-func (a *App) debugThreadPicker(c ui.C, p *project) {
+func (a *App) debugThreadPicker(p *project) {
 	d := &p.debug
 	if len(d.threads) == 0 {
 		return
@@ -184,8 +214,10 @@ func (a *App) debugThreadPicker(c ui.C, p *project) {
 		}
 	}
 	// The picker fills its row; the thread's own items are at the end of each frame's menu.
-	ui.Row(c.Key("debugThreads")).FillWidth().Height(panelHeaderHeight).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
-		ui.Select(c.Key("debugThread"), &selected, indexes, func(index int) string {
+	ui.Key("debugThreads")
+	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
+		ui.Key("debugThread")
+		ui.Select(&selected, indexes, func(index int) string {
 			name := d.threads[index].Name
 			if name == "" {
 				name = t.ThreadFallback(int(d.threads[index].ID))
@@ -196,8 +228,11 @@ func (a *App) debugThreadPicker(c ui.C, p *project) {
 			return name
 		}).Label(t.Threads).FillWidth().Height(24)
 		if selected != threadIndexOf(d.threads, d.selectedThread) {
-			id := d.threads[selected].ID
-			c.After(func() { a.selectDebugThread(p, id) })
+			// Keyboard confirmation arrives on a normal repaint frame where ui.After is dropped.
+			a.selectDebugThread(p, d.threads[selected].ID)
+			if canvas := ui.Canvas(); canvas != nil {
+				canvas.RequestFrame()
+			}
 		}
 	})
 }

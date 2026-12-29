@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
@@ -172,11 +173,11 @@ func showTreeOptionsProject(t *testing.T, h *harness, root string) *project {
 
 func storedProfileTokens(t *testing.T, h *harness, p *project) ([]string, bool) {
 	t.Helper()
-	docs, err := h.app.readBuildOptionDocuments(context.Background(), p.root)
+	docs, err := buildprefs.Read(context.Background(), h.app.buildPrefsStore(), p.root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	storage, err := core.NewClient().ResolveStoredBuildOptions(context.Background(), docs.team, docs.local)
+	storage, err := core.NewClient().ResolveStoredBuildOptions(context.Background(), docs.Team, docs.Local)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +230,7 @@ func TestBuildTreePresentsAndTogglesModelOptionChoices(t *testing.T) {
 		t.Helper()
 		h.settleUntil("tree layout before toggling "+choice, func() bool {
 			trees := &p.build.instances[0].trees
-			return !trees.wholeOut && !trees.filteredOut
+			return !trees.wholeOut && !trees.filtered.pending
 		})
 		h.settle()
 		label := i18n.SharedFormat(language, "desktop.build.toggleOptionChoice", map[string]string{
@@ -315,6 +316,96 @@ func TestBuildTreePresentsAndTogglesModelOptionChoices(t *testing.T) {
 	})
 }
 
+// Observed choices keep the last model available while several edits are saved.
+func TestObservedTreeChoicesWaitForRefresh(t *testing.T) {
+	h, p := openTreeOptionsProject(t, &testKernel{Client: core.NewClient()})
+	instance := &p.build.instances[0]
+	instance.Model.OptionSelection = &core.BuildModelOptionSelection{
+		Fingerprint: instance.OptionFingerprint, ActiveChoices: map[string][]string{"profiles": {"dev"}},
+	}
+	generation := p.build.generation
+	for _, step := range []struct {
+		choice string
+		want   []string
+	}{{"prod", []string{"prod"}}, {"dev", []string{"-dev", "prod"}}} {
+		h.app.toggleBuildTreeOptionChoice(p, 0, "profiles", step.choice)
+		h.settleUntil("save "+step.choice, func() bool { return !p.build.optionSaving })
+		if tokens, _ := storedProfileTokens(t, h, p); !slices.Equal(tokens, step.want) {
+			t.Fatalf("after toggling %s stored %v, want %v", step.choice, tokens, step.want)
+		}
+		if p.build.generation != generation || p.build.loading || !p.build.instances[0].modelLoaded {
+			t.Fatal("saving a choice discarded the loaded model")
+		}
+		if len(p.build.instances[0].Options["profiles"]) != 0 {
+			t.Fatal("the loaded model would execute tasks with pending options")
+		}
+	}
+	h.app.reloadBuildSystems(p)
+	h.awaitBuildDetection(p)
+	if got := string(p.build.instances[0].Options["profiles"]); got != `["-dev","prod"]` {
+		t.Fatalf("reloaded options = %s", got)
+	}
+}
+
+func TestSavedBuildMarkerKeepsPendingOptionsAndSiblingInstances(t *testing.T) {
+	h, p := openTreeOptionsProject(t, &testKernel{Client: core.NewClient()})
+	p.build.instances[0].pendingOptions = &core.BuildInstanceOptionState{
+		Options: map[string]json.RawMessage{"profiles": json.RawMessage(`["prod"]`)},
+	}
+	p.build.instances = append(p.build.instances, buildInstance{BuildInstance: core.BuildInstance{ID: "sibling", Root: "other"}})
+	version := p.build.instances[0].modelVersion
+	h.app.reloadBuildForSavedFile(p, filepath.Join(p.root, "fixture.toml"))
+	h.settleUntil("reload saved marker", func() bool { return p.build.instances[0].modelVersion > version })
+	if len(p.build.instances) != 2 || p.build.instances[1].ID != "sibling" ||
+		p.build.instances[0].pendingOptions == nil || len(p.build.instances[0].Options["profiles"]) != 0 {
+		t.Fatal("saving a marker discarded another instance or applied a pending selection")
+	}
+	version = p.build.instances[0].modelVersion
+	h.app.reloadBuildModel(p, 0)
+	h.settleUntil("refresh with saved choices", func() bool { return p.build.instances[0].modelVersion > version })
+	if p.build.instances[0].pendingOptions != nil || string(p.build.instances[0].Options["profiles"]) != `["prod"]` || p.build.instances[1].ID != "sibling" {
+		t.Fatal("targeted reload did not apply the saved choices to just the refreshed instance")
+	}
+}
+
+// Stop at the provider plan boundary to inspect the refresh and option inputs.
+type captureModelRefresh struct {
+	*testKernel
+	planned chan core.BuildPlanRequest
+}
+
+func (k *captureModelRefresh) PlanBuildModel(_ context.Context, _ json.RawMessage, _ string, request core.BuildPlanRequest) (core.BuildPlan, error) {
+	k.planned <- request
+	return core.BuildPlan{}, context.Canceled
+}
+
+func TestPendingOptionsReachTheProviderAsAnExplicitRefresh(t *testing.T) {
+	kernel := &captureModelRefresh{testKernel: &testKernel{Client: core.NewClient()}, planned: make(chan core.BuildPlanRequest, 1)}
+	h, p := openTreeOptionsProject(t, kernel)
+	installBuildTool(t)
+	instance := &p.build.instances[0]
+	instance.ModelSource = "provider"
+	oldProject := instance.Model.Projects[0].ID
+	instance.pendingOptions = &core.BuildInstanceOptionState{
+		Options: map[string]json.RawMessage{"profiles": json.RawMessage(`["prod"]`)},
+	}
+	h.app.reloadBuildModel(p, 0)
+	h.settleUntil("provider model request", func() bool { return !instance.modelLoading })
+	select {
+	case request := <-kernel.planned:
+		if !request.Refresh || string(request.Options["profiles"]) != `["prod"]` {
+			t.Fatalf("provider model plan has refresh=%v, options=%s", request.Refresh, request.Options)
+		}
+	default:
+		t.Fatalf("provider model was not requested: %s", instance.modelError)
+	}
+	// The provider did not return a replacement. A palette action with the old
+	// project's ID must not launch its task using the new options.
+	if op, err := h.app.runBuildTask(p, oldProject, "", "compile", nil); op != nil || err == nil {
+		t.Fatalf("task from the old project started after unsuccessful refresh: %v", err)
+	}
+}
+
 // Both the Build options dialog and the Run Configuration options editor resolve model choices and
 // default-active markers through Core and encode exclusions when saving changes.
 func TestBuildAndRunOptionEditorsResolveAndSaveModelChoices(t *testing.T) {
@@ -372,7 +463,10 @@ func TestBuildAndRunOptionEditorsResolveAndSaveModelChoices(t *testing.T) {
 		if config == nil {
 			t.Fatal("the saved run configuration was not read back")
 		}
-		state, _ := providerRunEditorState(*config)
+		state, ok, err := providerRunEditorState(*config)
+		if !ok || err != nil {
+			t.Fatalf("providerRunEditorState ok=%v err=%v", ok, err)
+		}
 		var tokens []string
 		if err := json.Unmarshal(state.options["profiles"], &tokens); err != nil || !slices.Equal(tokens, want) {
 			t.Fatalf("run configuration profile override = %q (err %v), want %q", tokens, err, want)
@@ -470,7 +564,7 @@ func TestBuildToolbarTogglesABooleanOption(t *testing.T) {
 	}
 	instance := p.selectedBuildInstance()
 	awaitStateWithin(t, h, 10*time.Second, "the toggle's icon", func() bool {
-		_, ok := h.app.pluginIcons.Lookup(instance.PluginID, pluginicons.Declaration{Path: "icons/offline.svg"})
+		_, ok := h.app.pluginIcons.Lookup(instance.PluginID, pluginicons.Declaration{Path: "icons/offline.svg", Mode: pluginicons.ModeTemplate})
 		return ok
 	})
 	h.settle()
@@ -485,12 +579,12 @@ func TestBuildToolbarTogglesABooleanOption(t *testing.T) {
 		if !h.shows(toggle(on)) && h.hitLabeled(toggle(on)).Width == 0 {
 			t.Fatalf("the toggle is not shown as %v", on)
 		}
-		docs, err := h.app.readBuildOptionDocuments(context.Background(), p.root)
+		docs, err := buildprefs.Read(context.Background(), h.app.buildPrefsStore(), p.root)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if stored := strings.Contains(strings.Join(strings.Fields(string(docs.local)), ""), `"offline":true`); stored != on {
-			t.Fatalf("local options %s, want offline stored as %v", docs.local, on)
+		if stored := strings.Contains(strings.Join(strings.Fields(string(docs.Local)), ""), `"offline":true`); stored != on {
+			t.Fatalf("local options %s, want offline stored as %v", docs.Local, on)
 		}
 	}
 }
@@ -532,11 +626,11 @@ func TestPathOptionShowsTheToolValueUntilOverridden(t *testing.T) {
 		return settingsField()
 	}
 	storedSettings := func() string {
-		docs, err := h.app.readBuildOptionDocuments(context.Background(), p.root)
+		docs, err := buildprefs.Read(context.Background(), h.app.buildPrefsStore(), p.root)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.Join(strings.Fields(string(docs.local)), "")
+		return strings.Join(strings.Fields(string(docs.Local)), "")
 	}
 	save := func(what string) {
 		h.clickShared("ui.save")

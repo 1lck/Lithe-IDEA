@@ -3,12 +3,15 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -63,14 +66,40 @@ func maybeRunBuildProbeHelper() bool {
 	return true
 }
 
+// unixProbeTool is the helper of maybeRunBuildProbeHelper as a script.
+const unixProbeTool = `#!/bin/sh
+IFS= read -r mode < "$0.probe" || exit 3
+if [ "$1" = "--require-env" ]; then
+	key=${2%%=*}
+	want=${2#*=}
+	eval "got=\${$key}"
+	if [ "$got" != "$want" ]; then
+		echo "missing env $key=$want (got $got)" >&2
+		exit 4
+	fi
+fi
+case "$mode" in
+ok:*) echo "${mode#ok:}" ;;
+fail:*) echo "${mode#fail:}" >&2; exit 2 ;;
+hang:*) echo started > "${mode#hang:}"; exec sleep 30 ;;
+*) echo "unknown probe mode $mode" >&2; exit 3 ;;
+esac
+`
+
+// writeProbeTool installs a build tool whose version probe behaves as mode says. Unix tools are
+// scripts, because these tests shorten the probe's timeout: macOS validates the whole test binary
+// again on the first launch after any hard link to it is removed, as an earlier test's cleanup
+// does, and that takes seconds for hundreds of megabytes. Windows has no such script an
+// executable lookup accepts under the .exe name, and starts the test binary itself.
 func writeProbeTool(t *testing.T, dir, name, mode string) string {
 	t.Helper()
-	exeName := name
+	dest := filepath.Join(dir, name)
 	if runtime.GOOS == "windows" {
-		exeName += ".exe"
+		dest += ".exe"
+		copyTestBinary(t, dest)
+	} else if err := os.WriteFile(dest, []byte(unixProbeTool), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	dest := filepath.Join(dir, exeName)
-	copyTestBinary(t, dest)
 	if err := os.WriteFile(probeSidecarPath(dest), []byte(mode+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +202,7 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 		}}
 		h := newHarness(t, kernel)
 		h.open(t.TempDir())
-		exec, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -248,7 +277,7 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 				return core.ToolchainSelection{}, fmt.Errorf("unexpected tool %q", tool)
 			}
 		}
-		exec, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -262,7 +291,8 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 
 	t.Run("hanging projectFile falls back to command", func(t *testing.T) {
 		workspace := t.TempDir()
-		writeProbeTool(t, workspace, "wrapperw", "hang:"+filepath.Join(workspace, "hung"))
+		hung := filepath.Join(workspace, "hung")
+		writeProbeTool(t, workspace, "wrapperw", "hang:"+hung)
 		bin := t.TempDir()
 		good := writeProbeTool(t, bin, "tool-good", "ok:Version 2.0.0")
 		t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
@@ -284,12 +314,15 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 		}}
 		h := newHarness(t, kernel)
 		h.open(workspace)
-		exec, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if filepath.Clean(exec.Executable) != filepath.Clean(good) {
 			t.Fatalf("executable = %q, want %q", exec.Executable, good)
+		}
+		if _, err := os.Stat(hung); err != nil {
+			t.Fatalf("the hanging wrapper was never started: %v", err)
 		}
 	})
 }
@@ -319,7 +352,7 @@ func TestResolveBuildExecutableDoesNotFallBackAfterTerminalCandidateFailure(t *t
 		}}
 		h := newHarness(t, kernel)
 		h.open(t.TempDir())
-		if _, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build); err == nil {
+		if _, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil); err == nil {
 			t.Fatal("explicit setting fell back to command after probe failure")
 		}
 	})
@@ -346,12 +379,368 @@ func TestResolveBuildExecutableDoesNotFallBackAfterTerminalCandidateFailure(t *t
 		h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
 			return core.ToolchainSelection{Executable: pinned, Layer: "pinned", Version: "1.0.0"}, nil
 		}
-		_, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, i18n.BuildMessages{
+		_, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, i18n.BuildMessages{
 			ExecutableMissing: "missing",
 			VersionTooOld:     func(want, got string) string { return "too old: " + got + " < " + want },
-		})
+		}, nil)
 		if err == nil || !strings.Contains(err.Error(), "too old") {
 			t.Fatalf("err = %v, want too-old error without fallback", err)
 		}
+	})
+}
+
+func TestProbeBuildToolPoolCoalescesIdenticalInFlightProbes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		release := make(chan struct{})
+		var starts atomic.Int32
+		pool := &buildToolProbePool{
+			start: func(ctx context.Context, executable string, arguments []string, workingDir string, environment map[string]string) (string, error) {
+				starts.Add(1)
+				select {
+				case <-release:
+					return executable + "|" + strings.Join(arguments, ",") + "|" + workingDir + "|" + environment["JAVA_HOME"], nil
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+			},
+		}
+		const roots = 15
+		outs := make([]string, roots)
+		errs := make([]error, roots)
+		for i := range roots {
+			go func() {
+				outs[i], errs[i] = pool.run(ctx, "mvn", []string{"--version"}, "/ws", map[string]string{"JAVA_HOME": "/jdk25"})
+			}()
+		}
+		synctest.Wait()
+		if n := starts.Load(); n != 1 {
+			t.Errorf("%d identical concurrent probes started %d times, want 1", roots, n)
+		}
+		close(release)
+		synctest.Wait()
+		const want = "mvn|--version|/ws|/jdk25"
+		for i := range roots {
+			if errs[i] != nil || outs[i] != want {
+				t.Fatalf("probe %d got (%q, %v), want (%q, nil)", i, outs[i], errs[i], want)
+			}
+		}
+		// Completed entries are never cached.
+		if _, err := pool.run(ctx, "mvn", []string{"--version"}, "/ws", map[string]string{"JAVA_HOME": "/jdk25"}); err != nil {
+			t.Fatalf("fresh probe failed: %v", err)
+		}
+		if n := starts.Load(); n != 2 {
+			t.Fatalf("after completion got %d starts, want 2", n)
+		}
+	})
+}
+
+func TestProbeBuildToolPoolSeparatesDistinctDimensionsAndRespectsCaseMode(t *testing.T) {
+	t.Run("separates distinct args, working directory, and environment", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				start: func(ctx context.Context, _ string, _ []string, _ string, _ map[string]string) (string, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return "ok", nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			}
+			go func() {
+				_, _ = pool.run(ctx, "tool", []string{"--version"}, "/ws/a", map[string]string{"JAVA_HOME": "/jdk21"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "tool", []string{"-version"}, "/ws/a", map[string]string{"JAVA_HOME": "/jdk21"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "tool", []string{"--version"}, "/ws/b", map[string]string{"JAVA_HOME": "/jdk21"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "tool", []string{"--version"}, "/ws/a", map[string]string{"JAVA_HOME": "/jdk25"})
+			}()
+			synctest.Wait()
+			if n := starts.Load(); n != 4 {
+				t.Errorf("started %d distinct probes, want 4", n)
+			}
+			close(release)
+			synctest.Wait()
+		})
+	})
+
+	t.Run("case-insensitive folds executable, workingDir, and env keys", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				caseInsensitive: true,
+				start: func(ctx context.Context, _ string, _ []string, _ string, _ map[string]string) (string, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return "ok", nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			}
+			go func() {
+				_, _ = pool.run(ctx, `C:\Tools\Maven\bin\mvn.cmd`, []string{"--version"}, `C:\Work\Repo`, map[string]string{"JAVA_HOME": `C:\JDK`})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, `c:\tools\maven\bin\MVN.CMD`, []string{"--version"}, `c:\work\repo`, map[string]string{"java_home": `C:\JDK`})
+			}()
+			synctest.Wait()
+			if n := starts.Load(); n != 1 {
+				t.Errorf("case-insensitive probes started %d times, want 1", n)
+			}
+			close(release)
+			synctest.Wait()
+		})
+	})
+
+	t.Run("case-insensitive env duplicate keys match last sorted key wins", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				caseInsensitive: true,
+				start: func(ctx context.Context, _ string, _ []string, _ string, _ map[string]string) (string, error) {
+					id := fmt.Sprintf("run-%d", starts.Add(1))
+					select {
+					case <-release:
+						return id, nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			}
+			var outDup, outLast, outFirst string
+			var errDup, errLast, errFirst error
+			// Sorted order: "PATH" < "Path", so mergeEnvironmentEntries resolves Path="C:\B".
+			go func() {
+				outDup, errDup = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"PATH": `C:\A`, "Path": `C:\B`})
+			}()
+			go func() {
+				outLast, errLast = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"Path": `C:\B`})
+			}()
+			synctest.Wait()
+			if n := starts.Load(); n != 1 {
+				t.Errorf("duplicate-key and last-sorted-key probes started %d times, want 1", n)
+			}
+			go func() {
+				outFirst, errFirst = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"PATH": `C:\A`})
+			}()
+			synctest.Wait()
+			if n := starts.Load(); n != 2 {
+				t.Errorf("adding first-sorted-key probe yielded %d total starts, want 2", n)
+			}
+			close(release)
+			synctest.Wait()
+			if errDup != nil || errLast != nil || errFirst != nil {
+				t.Fatalf("unexpected errors: dup=%v last=%v first=%v", errDup, errLast, errFirst)
+			}
+			if outDup != outLast || outDup == outFirst {
+				t.Fatalf("coalescing mismatch: dup=%q last=%q first=%q", outDup, outLast, outFirst)
+			}
+		})
+	})
+
+	t.Run("case-sensitive keeps differing case separate", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				caseInsensitive: false,
+				start: func(ctx context.Context, _ string, _ []string, _ string, _ map[string]string) (string, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return "ok", nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			}
+			go func() {
+				_, _ = pool.run(ctx, "/opt/Tool", []string{"--version"}, "/ws/a", map[string]string{"JAVA_HOME": "/jdk"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "/opt/tool", []string{"--version"}, "/ws/a", map[string]string{"JAVA_HOME": "/jdk"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "/opt/Tool", []string{"--version"}, "/ws/A", map[string]string{"JAVA_HOME": "/jdk"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "/opt/Tool", []string{"--version"}, "/ws/a", map[string]string{"java_home": "/jdk"})
+			}()
+			synctest.Wait()
+			if n := starts.Load(); n != 4 {
+				t.Errorf("case-sensitive probes started %d times, want 4", n)
+			}
+			close(release)
+			synctest.Wait()
+		})
+	})
+}
+
+func TestProbeBuildToolPoolBudgetCancellationAndPanicRecovery(t *testing.T) {
+	t.Run("bounds concurrency and cancels queued waiters cleanly", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				start: func(ctx context.Context, exe string, _ []string, _ string, _ map[string]string) (string, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return exe, nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			}
+			cmds := []string{"a", "b", "c", "d", "e"}
+			outs := make([]string, len(cmds))
+			errs := make([]error, len(cmds))
+			for i, cmd := range cmds {
+				go func() { outs[i], errs[i] = pool.run(ctx, cmd, nil, "", nil) }()
+			}
+			synctest.Wait()
+			if n := starts.Load(); n != maxConcurrentBuildToolProbes {
+				t.Errorf("started %d concurrent probes, budget %d", n, maxConcurrentBuildToolProbes)
+			}
+			queuedCtx, stopQueued := context.WithCancel(ctx)
+			defer stopQueued()
+			var queuedErr error
+			go func() { _, queuedErr = pool.run(queuedCtx, "canceled", nil, "", nil) }()
+			synctest.Wait()
+			stopQueued()
+			synctest.Wait()
+			close(release)
+			synctest.Wait()
+			if !errors.Is(queuedErr, context.Canceled) || int(starts.Load()) != len(cmds) {
+				t.Errorf("queued cancel: err=%v total starts=%d want %d", queuedErr, starts.Load(), len(cmds))
+			}
+			for i, cmd := range cmds {
+				if errs[i] != nil || outs[i] != cmd {
+					t.Errorf("cmd %q: got (%q, %v)", cmd, outs[i], errs[i])
+				}
+			}
+		})
+	})
+
+	t.Run("owner cancel re-elects surviving waiter and timeout propagates", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			var starts atomic.Int32
+			timeoutErr := errors.New("version check timed out")
+			pool := &buildToolProbePool{
+				start: func(ctx context.Context, _ string, args []string, _ string, _ map[string]string) (string, error) {
+					n := starts.Add(1)
+					if args[0] == "timeout" {
+						return "", timeoutErr
+					}
+					if n == 1 {
+						<-ctx.Done()
+						return "", ctx.Err()
+					}
+					return "retried", nil
+				},
+			}
+			ownerCtx, stopOwner := context.WithCancel(ctx)
+			defer stopOwner()
+			waiterCtx, stopWaiter := context.WithCancel(ctx)
+			defer stopWaiter()
+			var ownerErr, waiterErr, survivorErr error
+			var survivorOut string
+			go func() { _, ownerErr = pool.run(ownerCtx, "tool", []string{"v"}, "", nil) }()
+			synctest.Wait()
+			go func() { _, waiterErr = pool.run(waiterCtx, "tool", []string{"v"}, "", nil) }()
+			go func() { survivorOut, survivorErr = pool.run(ctx, "tool", []string{"v"}, "", nil) }()
+			synctest.Wait()
+			stopWaiter()
+			synctest.Wait()
+			if !errors.Is(waiterErr, context.Canceled) || ownerErr != nil || starts.Load() != 1 {
+				t.Errorf("waiter cancel: waiter=%v owner=%v starts=%d", waiterErr, ownerErr, starts.Load())
+			}
+			stopOwner()
+			synctest.Wait()
+			if !errors.Is(ownerErr, context.Canceled) || survivorErr != nil || survivorOut != "retried" || starts.Load() != 2 {
+				t.Errorf("owner cancel: owner=%v survivor=(%q,%v) starts=%d", ownerErr, survivorOut, survivorErr, starts.Load())
+			}
+			if _, err := pool.run(ctx, "tool", []string{"timeout"}, "", nil); !errors.Is(err, timeoutErr) {
+				t.Errorf("timeout propagation: got %v, want %v", err, timeoutErr)
+			}
+		})
+	})
+
+	t.Run("panic releases slot and clones args/env", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			started := make(chan struct{})
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				start: func(_ context.Context, _ string, args []string, _ string, env map[string]string) (string, error) {
+					if starts.Add(1) == 1 {
+						close(started)
+						<-release
+						panic("boom")
+					}
+					return args[0] + ":" + env["K"], nil
+				},
+			}
+			args := []string{"--version"}
+			env := map[string]string{"K": "v1"}
+			var panicked bool
+			var waiterOut string
+			var waiterErr error
+			go func() {
+				defer func() {
+					if recover() != nil {
+						panicked = true
+					}
+				}()
+				_, _ = pool.run(ctx, "tool", args, "", env)
+			}()
+			<-started
+			args[0] = "--mutated"
+			env["K"] = "mutated"
+			go func() {
+				waiterOut, waiterErr = pool.run(ctx, "tool", []string{"--version"}, "", map[string]string{"K": "v1"})
+			}()
+			synctest.Wait()
+			if starts.Load() != 1 {
+				t.Fatalf("waiter did not coalesce with cloned key: starts=%d", starts.Load())
+			}
+			close(release)
+			synctest.Wait()
+			if !panicked || waiterErr != nil || waiterOut != "--version:v1" || starts.Load() != 2 {
+				t.Fatalf("panic recovery: panicked=%v waiter=(%q,%v) starts=%d", panicked, waiterOut, waiterErr, starts.Load())
+			}
+			for i, slot := range pool.active {
+				if slot != nil {
+					t.Fatalf("slot %d still occupied after panic", i)
+				}
+			}
+		})
 	})
 }

@@ -20,10 +20,11 @@ func (s appSearchPreferences) Save(ctx context.Context, baseline searchprefs.Sna
 		s.app.post(func(a *App) {
 			a.searchPreferences = result.Effective
 			if p := a.project; p != nil {
-				a.refreshProjectSearch(p)
 				if a.everywhereView.open {
 					p.everywhere.query = ""
+					p.everywhere.fullResync = true
 				}
+				a.refreshProjectSearch(p)
 			}
 		})
 	}
@@ -50,7 +51,8 @@ func (a *App) loadSearchPreferences() {
 func captureSearchText(p *project) map[string]rope.Rope {
 	var snapshots map[string]rope.Rope
 	for _, doc := range p.docs.list {
-		if doc.virtual || doc.scratch || !doc.dirty() {
+		// A large document is over the search budget on disk, and so is its unsaved text.
+		if doc.virtual || doc.scratch || doc.large || !doc.dirty() {
 			continue
 		}
 		path, inside := projectRelative(p.root, doc.path)

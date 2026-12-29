@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"net"
 	"os"
+	ossignal "os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
@@ -54,8 +57,27 @@ func TestRunHelperProcess(t *testing.T) {
 		fmt.Println("hello from the run")
 		fmt.Fprintln(os.Stderr, "warning line")
 		os.Exit(3)
+	case "ok":
+		os.Exit(0)
 	case "sleep":
 		time.Sleep(time.Minute)
+		os.Exit(0)
+	case "print-and-sleep":
+		fmt.Println("started-with-output")
+		fmt.Fprintln(os.Stderr, "started-stderr-output")
+		if ready := os.Getenv("LITHE_RUN_READY_FILE"); ready != "" {
+			if err := os.WriteFile(ready, []byte("ready"), 0o600); err != nil {
+				os.Exit(2)
+			}
+		}
+		waitCtx, stopWait := ossignal.NotifyContext(context.Background(), os.Interrupt)
+		timer := time.NewTimer(time.Minute)
+		select {
+		case <-waitCtx.Done():
+		case <-timer.C:
+		}
+		timer.Stop()
+		stopWait()
 		os.Exit(0)
 	case "files":
 		// Prints each file named in LITHE_RUN_FILES as hex, one line per file.
@@ -219,6 +241,24 @@ func exitedEvent(events []RunEvent) *RunEvent {
 	return nil
 }
 
+func TestRunStartPreservesSeparateRunAndDebugParameters(t *testing.T) {
+	h := newRunHarness(t)
+	params := h.params(t, "print", map[string]any{
+		"rerun": map[string]any{
+			"function":      "script.launch",
+			"data":          map[string]any{"mode": "normal"},
+			"alternateData": map[string]any{"mode": "debug"},
+		},
+	})
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", params)
+	startedRunID(t, result, refusal)
+	events := h.await(t, "the run to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+	r := events[0].Rerun
+	if r == nil || r.Debug || string(r.Data) != `{"mode":"normal"}` || string(r.AlternateData) != `{"mode":"debug"}` {
+		t.Fatalf("launch choices = %+v", r)
+	}
+}
+
 func TestRunStartReportsOutputAndTheExitCode(t *testing.T) {
 	h := newRunHarness(t)
 	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "print", map[string]any{"outputEncoding": "cp936"}))
@@ -314,7 +354,7 @@ func TestRunStopEndsTheRunAndOnlyForItsOwner(t *testing.T) {
 		t.Fatalf("stopping an ended run: %+v", refusal)
 	}
 	// Exactly one of runID and sessionID is named.
-	if _, refusal := respond(t, h.service, runFixturePlugin, "run/stop", `{}`); refusal == nil || refusal.Code != "plugin.host.invalidParams" {
+	if _, refusal := respond(t, h.service, runFixturePlugin, "run/stop", `{}`); refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("an empty stop = %+v, want invalidParams", refusal)
 	}
 }
@@ -371,7 +411,7 @@ func TestRunStartRefusals(t *testing.T) {
 	// Core's own code and field travel in details.
 	bad := h.params(t, "print", map[string]any{"label": "bad\nlabel"})
 	_, refusal = respond(t, h.service, runFixturePlugin, "run/start", bad)
-	if refusal == nil || refusal.Code != "plugin.host.invalidParams" {
+	if refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("a label with a line break = %+v", refusal)
 	}
 	var details struct{ Code, Field string }
@@ -385,6 +425,9 @@ func TestRunStartRefusals(t *testing.T) {
 	_, refusal = respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "print", nil))
 	if refusal == nil || refusal.Code != "plugin.host.toolUnresolved" {
 		t.Fatalf("an unresolved tool = %+v", refusal)
+	}
+	if got := string(refusal.Details); got != `{"reason":"notFound","tool":"interpreter"}` {
+		t.Fatalf("details of an unresolved tool = %s", got)
 	}
 	if active := h.service.Runs.Active(); len(active) != 0 {
 		t.Fatalf("a refused start left runs behind: %v", active)
@@ -569,5 +612,545 @@ func TestWaitForPortGivesUpWhenTheProcessEnds(t *testing.T) {
 	cancel()
 	if err := WaitForDebugPort(ctx, port, make(chan struct{}), time.Minute); err == nil {
 		t.Fatal("a cancelled wait succeeded")
+	}
+}
+
+type recordedSpanLog struct {
+	mu      sync.Mutex
+	events  []core.LogEvent
+	emitted chan struct{}
+}
+
+func newRecordedSpanLog() *recordedSpanLog {
+	return &recordedSpanLog{emitted: make(chan struct{}, 16)}
+}
+
+func (l *recordedSpanLog) Emit(level core.LogLevel, event, op string, fields map[string]any) {
+	l.mu.Lock()
+	l.events = append(l.events, core.LogEvent{
+		Ts:     time.Now().UTC().Format(time.RFC3339Nano),
+		Level:  level,
+		Event:  event,
+		Op:     op,
+		Fields: fields,
+	})
+	l.mu.Unlock()
+	select {
+	case l.emitted <- struct{}{}:
+	default:
+	}
+}
+
+func (l *recordedSpanLog) snapshot() []core.LogEvent {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]core.LogEvent(nil), l.events...)
+}
+
+func (l *recordedSpanLog) awaitTerminal(t *testing.T) []core.LogEvent {
+	t.Helper()
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+	for {
+		events := l.snapshot()
+		for _, event := range events {
+			if event.Event == core.EventRunProcessExecution+".finished" || event.Event == core.EventRunProcessExecution+".failed" {
+				return events
+			}
+		}
+		select {
+		case <-l.emitted:
+		case <-timer.C:
+			t.Fatalf("timed out waiting for terminal %s span event; got %+v", core.EventRunProcessExecution, l.snapshot())
+		}
+	}
+}
+
+func validateSpanCatalogEvents(t *testing.T, events []core.LogEvent) {
+	t.Helper()
+	encoded, err := core.NewClient().EncodeLogBatch(context.Background(), core.LogBatch{
+		ValidateCatalog: true,
+		Events:          events,
+	})
+	if err != nil {
+		t.Fatalf("EncodeLogBatch: %v", err)
+	}
+	if len(encoded.Results) != len(events) {
+		t.Fatalf("encoded %d results, want %d", len(encoded.Results), len(events))
+	}
+	for index, result := range encoded.Results {
+		if result.Error != nil {
+			t.Fatalf("catalog rejected event %d (%s): %+v", index, events[index].Event, result.Error)
+		}
+	}
+}
+
+func TestRunStartLogsExecutionSpanForNonZeroExit(t *testing.T) {
+	h := newRunHarness(t)
+	logs := newRecordedSpanLog()
+	h.service.Runs.Logs = logs
+
+	ctx := core.WithOrigin(callerContext(runFixturePlugin), core.Origin{Operation: "op-plugin-nonzero"})
+	result, refusal := h.service.HostServices.Respond(ctx, pluginhost.MethodPrefix+"run/start", json.RawMessage(h.params(t, "print", nil)))
+	startedRunID(t, result, refusal)
+	h.await(t, "non-zero run to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+	events := logs.awaitTerminal(t)
+	validateSpanCatalogEvents(t, events)
+	if len(events) != 2 {
+		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
+	}
+	started, failed := events[0], events[1]
+	if started.Event != core.EventRunProcessExecution+".started" || started.Level != core.LevelDebug || started.Op != "op-plugin-nonzero" {
+		t.Fatalf("started = %+v", started)
+	}
+	if started.Fields["executable"] != core.LogPathField(os.Args[0]) {
+		t.Fatalf("started executable = %v, want %q", started.Fields["executable"], core.LogPathField(os.Args[0]))
+	}
+	if failed.Event != core.EventRunProcessExecution+".failed" || failed.Level != core.LevelError || failed.Op != "op-plugin-nonzero" {
+		t.Fatalf("failed = %+v", failed)
+	}
+	if failed.Fields["outcome"] != core.RunOutcomeNonZeroExit || failed.Fields["exit_code"] != 3 {
+		t.Fatalf("failed outcome/exit_code = %+v", failed.Fields)
+	}
+	if failed.Fields["error"] == "" || failed.Fields["error_code"] != "unknown" || failed.Fields["error_domain"] != "go" {
+		t.Fatalf("failed error fields = %+v", failed.Fields)
+	}
+}
+
+func TestRunStartLogsExecutionSpanForCleanExit(t *testing.T) {
+	h := newRunHarness(t)
+	logs := newRecordedSpanLog()
+	h.service.Runs.Logs = logs
+
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "ok", nil))
+	startedRunID(t, result, refusal)
+	h.await(t, "clean run to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+	events := logs.awaitTerminal(t)
+	validateSpanCatalogEvents(t, events)
+	if len(events) != 2 {
+		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
+	}
+	if events[0].Event != core.EventRunProcessExecution+".started" || events[0].Level != core.LevelDebug {
+		t.Fatalf("started = %+v", events[0])
+	}
+	finished := events[1]
+	if finished.Event != core.EventRunProcessExecution+".finished" || finished.Level != core.LevelInfo {
+		t.Fatalf("finished = %+v", finished)
+	}
+	if finished.Fields["outcome"] != core.RunOutcomeExited || finished.Fields["exit_code"] != 0 {
+		t.Fatalf("finished fields = %+v", finished.Fields)
+	}
+}
+
+func TestRunStopLogsCancelledExecutionSpanWithoutFailure(t *testing.T) {
+	h := newRunHarness(t)
+	logs := newRecordedSpanLog()
+	h.service.Runs.Logs = logs
+
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "sleep", nil))
+	id := startedRunID(t, result, refusal)
+	if _, refusal := respond(t, h.service, runFixturePlugin, "run/stop", `{"runID":"`+id+`"}`); refusal != nil {
+		t.Fatalf("run/stop: %+v", refusal)
+	}
+	h.await(t, "cancelled run to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+	events := logs.awaitTerminal(t)
+	validateSpanCatalogEvents(t, events)
+	if len(events) != 2 {
+		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
+	}
+	finished := events[1]
+	if finished.Event != core.EventRunProcessExecution+".finished" || finished.Level != core.LevelInfo {
+		t.Fatalf("finished = %+v", finished)
+	}
+	if finished.Fields["outcome"] != core.RunOutcomeCancelled {
+		t.Fatalf("finished outcome = %+v, want %q", finished.Fields, core.RunOutcomeCancelled)
+	}
+	if _, hasExitCode := finished.Fields["exit_code"]; hasExitCode {
+		t.Fatalf("cancelled span unexpectedly recorded exit_code: %+v", finished.Fields)
+	}
+	for _, event := range events {
+		if event.Event == core.EventRunProcessExecution+".failed" {
+			t.Fatalf("cancelled run recorded unexpected failure event: %+v", event)
+		}
+	}
+}
+
+func TestRunStartLogsStartFailedExecutionSpan(t *testing.T) {
+	h := newRunHarness(t)
+	logs := newRecordedSpanLog()
+	h.service.Runs.Logs = logs
+	missing := filepath.Join(t.TempDir(), "missing-binary")
+	h.service.Runs.Tools = func(_ context.Context, _, _, _ string) (RunExecutable, error) {
+		return RunExecutable{Path: missing}, nil
+	}
+
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "ok", nil))
+	if refusal == nil {
+		t.Fatalf("expected run/start refusal for missing executable, got %s", result)
+	}
+
+	events := logs.awaitTerminal(t)
+	validateSpanCatalogEvents(t, events)
+	if len(events) != 2 {
+		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
+	}
+	failed := events[1]
+	if failed.Event != core.EventRunProcessExecution+".failed" || failed.Level != core.LevelError {
+		t.Fatalf("failed = %+v", failed)
+	}
+	if failed.Fields["executable"] != core.LogPathField(missing) {
+		t.Fatalf("executable = %v, want %q", failed.Fields["executable"], core.LogPathField(missing))
+	}
+	if failed.Fields["outcome"] != core.RunOutcomeStartFailed {
+		t.Fatalf("outcome = %+v, want %q", failed.Fields, core.RunOutcomeStartFailed)
+	}
+	if _, hasExitCode := failed.Fields["exit_code"]; hasExitCode {
+		t.Fatalf("start failure unexpectedly recorded exit_code: %+v", failed.Fields)
+	}
+}
+
+func TestRunDebugNegativeExitCodeRecordsFailedOutcomeWithoutNegativeExitCode(t *testing.T) {
+	h := newRunHarness(t)
+	logs := newRecordedSpanLog()
+	h.service.Runs.Logs = logs
+	ended := make(chan *int, 1)
+	h.service.Runs.LaunchDebug = func(_ context.Context, _ RunDebugLaunchRequest) (RunDebugSession, error) {
+		neg := -1
+		ended <- &neg
+		return RunDebugSession{ID: "debug-session-neg", Ended: ended}, nil
+	}
+	params := h.params(t, "ok", map[string]any{
+		"debug": map[string]any{"configurationType": "script", "target": map[string]any{"kind": "launch"}},
+	})
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", params)
+	startedRunID(t, result, refusal)
+	h.await(t, "debug run with negative exit code to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+	events := logs.awaitTerminal(t)
+	validateSpanCatalogEvents(t, events)
+	if len(events) != 2 {
+		t.Fatalf("got %d log events, want 2: %+v", len(events), events)
+	}
+	failed := events[1]
+	if failed.Event != core.EventRunProcessExecution+".failed" || failed.Level != core.LevelError {
+		t.Fatalf("failed = %+v", failed)
+	}
+	if failed.Fields["outcome"] != core.RunOutcomeFailed {
+		t.Fatalf("outcome = %+v, want %q", failed.Fields, core.RunOutcomeFailed)
+	}
+	if _, hasExitCode := failed.Fields["exit_code"]; hasExitCode {
+		t.Fatalf("negative exit code unexpectedly recorded exit_code: %+v", failed.Fields)
+	}
+}
+
+func readRunLedgerRecords(t *testing.T, path string) []processledger.Record {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("read ledger %s: %v", path, err)
+	}
+	var records []processledger.Record
+	if len(strings.TrimSpace(string(data))) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(data, &records); err != nil {
+		t.Fatalf("decode ledger %s: %v", path, err)
+	}
+	return records
+}
+
+func TestRunExitRemovesOnlyItsExactLedgerRecord(t *testing.T) {
+	h := newRunHarness(t)
+	result, refusal := respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "sleep", nil))
+	id := startedRunID(t, result, refusal)
+
+	ledgerPath := filepath.Join(h.service.preferences.Dir(), processledger.LedgerFile)
+	records := readRunLedgerRecords(t, ledgerPath)
+	if len(records) != 1 || records[0].PID <= 0 || records[0].Kind != processledger.KindRun {
+		t.Fatalf("recorded entries after start = %+v", records)
+	}
+
+	other := processledger.Record{
+		PID:          records[0].PID,
+		Started:      "other-start-time",
+		Command:      records[0].Command,
+		Kind:         processledger.KindRun,
+		OwnerPID:     records[0].OwnerPID,
+		OwnerStarted: "other-owner-start",
+		OwnerCommand: records[0].OwnerCommand,
+	}
+	encoded, err := json.Marshal(append(records, other))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ledgerPath, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, refusal := respond(t, h.service, runFixturePlugin, "run/stop", `{"runID":"`+id+`"}`); refusal != nil {
+		t.Fatalf("run/stop: %+v", refusal)
+	}
+	h.await(t, "the stopped run to exit", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+	remaining := readRunLedgerRecords(t, ledgerPath)
+	if len(remaining) != 1 || remaining[0] != other {
+		t.Fatalf("remaining ledger records = %+v; want only %+v", remaining, other)
+	}
+}
+
+func TestRunStartDuringShutdownStopsProcessAndClearsLedgerRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mode      string
+		waitReady bool
+	}{
+		{name: "silent", mode: "sleep"},
+		{name: "with output", mode: "print-and-sleep", waitReady: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newRunHarness(t)
+			ledgerPath := filepath.Join(h.service.preferences.Dir(), processledger.LedgerFile)
+			readyPath := ""
+			env := map[string]string{"PATH": os.Getenv("PATH")}
+			if tc.waitReady {
+				readyPath = filepath.Join(t.TempDir(), "ready")
+				env["LITHE_RUN_READY_FILE"] = readyPath
+			}
+			// Hold admission only after the initial shutdown check. Taking
+			// the mutex before dispatch would block that check forever.
+			resolving, proceed := make(chan struct{}), make(chan struct{})
+			deadline := time.NewTimer(9 * time.Second)
+			defer deadline.Stop()
+			h.service.Runs.Tools = func(_ context.Context, _, _, tool string) (RunExecutable, error) {
+				if tool != "interpreter" {
+					return RunExecutable{}, fmt.Errorf("no tool %s", tool)
+				}
+				close(resolving)
+				select {
+				case <-proceed:
+				case <-time.After(9 * time.Second):
+					return RunExecutable{}, context.DeadlineExceeded
+				}
+				return RunExecutable{Path: os.Args[0], Environment: env}, nil
+			}
+
+			type startReply struct {
+				result  json.RawMessage
+				refusal *pluginhost.Failure
+			}
+			replyCh := make(chan startReply, 1)
+			params := h.params(t, tc.mode, nil)
+
+			go func() {
+				result, refusal := h.service.HostServices.Respond(callerContext(runFixturePlugin), pluginhost.MethodPrefix+"run/start", json.RawMessage(params))
+				replyCh <- startReply{result: result, refusal: refusal}
+			}()
+
+			select {
+			case <-resolving:
+			case early := <-replyCh:
+				t.Fatalf("start refused before tool lookup: %+v", early.refusal)
+			case <-deadline.C:
+				t.Fatal("run/start did not reach tool lookup")
+			}
+			h.service.Runs.mu.Lock()
+			locked := true
+			defer func() {
+				if locked {
+					h.service.Runs.mu.Unlock()
+				}
+			}()
+
+			close(proceed)
+			ticker := time.NewTicker(10 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				_, ledgerErr := os.Stat(ledgerPath)
+				ready := ledgerErr == nil
+				if ready && readyPath != "" {
+					_, readyErr := os.Stat(readyPath)
+					ready = readyErr == nil
+				}
+				if ready {
+					break
+				}
+				select {
+				case reply := <-replyCh:
+					t.Fatalf("run/start returned unexpectedly before reaching lock: (%s, %+v)", reply.result, reply.refusal)
+				case <-ticker.C:
+				case <-deadline.C:
+					t.Fatalf("timed out waiting for run/start readiness in %s", ledgerPath)
+				}
+			}
+
+			h.service.Runs.closed = true
+			h.service.Runs.mu.Unlock()
+			locked = false
+
+			var reply startReply
+			select {
+			case reply = <-replyCh:
+			case <-deadline.C:
+				t.Fatal("timed out waiting for run/start during shutdown")
+			}
+			if reply.refusal == nil || reply.refusal.Code != "plugin.host.unavailable" {
+				t.Fatalf("run/start reply = (%s, %+v), want plugin.host.unavailable", reply.result, reply.refusal)
+			}
+			if active := h.service.Runs.Active(); len(active) != 0 {
+				t.Fatalf("active runs after shutdown start = %v", active)
+			}
+			if remaining := readRunLedgerRecords(t, ledgerPath); len(remaining) != 0 {
+				t.Fatalf("ledger still contains stopped shutdown run: %+v", remaining)
+			}
+			h.mu.Lock()
+			events := append([]RunEvent(nil), h.events...)
+			h.mu.Unlock()
+			if len(events) != 0 {
+				t.Fatalf("events emitted for shutdown-rejected run = %+v, want none", events)
+			}
+		})
+	}
+}
+
+func TestRunReportsLedgerTrackAndCleanupFailures(t *testing.T) {
+	t.Run("track failure", func(t *testing.T) {
+		h := newRunHarness(t)
+		ledgerPath := filepath.Join(h.service.preferences.Dir(), processledger.LedgerFile)
+		if err := os.Mkdir(ledgerPath, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var (
+			mu       sync.Mutex
+			reported []string
+		)
+		h.service.LedgerFailed = func(ctx context.Context, err error) {
+			mu.Lock()
+			reported = append(reported, core.OriginOf(ctx).Operation+":"+err.Error())
+			mu.Unlock()
+		}
+
+		ctx := core.WithOrigin(callerContext(runFixturePlugin), core.Origin{Operation: "op-track-fail"})
+		// Keep the child alive while run/start records it in the ledger; a short-lived command
+		// can exit before process identity lookup and legitimately skip ledger persistence.
+		result, refusal := h.service.HostServices.Respond(ctx, pluginhost.MethodPrefix+"run/start", json.RawMessage(h.params(t, "sleep", nil)))
+		id := startedRunID(t, result, refusal)
+		if _, refusal := respond(t, h.service, runFixturePlugin, "run/stop", `{"runID":"`+id+`"}`); refusal != nil {
+			t.Fatalf("run/stop: %+v", refusal)
+		}
+		h.await(t, "run to exit after ledger track failure", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+		mu.Lock()
+		got := append([]string(nil), reported...)
+		mu.Unlock()
+		if len(got) != 1 || !strings.HasPrefix(got[0], "op-track-fail:") {
+			t.Fatalf("reported ledger failures = %v, want 1 op-track-fail entry", got)
+		}
+	})
+
+	t.Run("cleanup failure", func(t *testing.T) {
+		h := newRunHarness(t)
+		ledgerPath := filepath.Join(h.service.preferences.Dir(), processledger.LedgerFile)
+		var (
+			mu       sync.Mutex
+			reported []string
+		)
+		h.service.LedgerFailed = func(ctx context.Context, err error) {
+			mu.Lock()
+			reported = append(reported, core.OriginOf(ctx).Operation+":"+err.Error())
+			mu.Unlock()
+		}
+
+		ctx := core.WithOrigin(callerContext(runFixturePlugin), core.Origin{Operation: "op-untrack-fail"})
+		result, refusal := h.service.HostServices.Respond(ctx, pluginhost.MethodPrefix+"run/start", json.RawMessage(h.params(t, "sleep", nil)))
+		id := startedRunID(t, result, refusal)
+
+		if err := os.Remove(ledgerPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(ledgerPath, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ledgerPath, "blocker"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, refusal := respond(t, h.service, runFixturePlugin, "run/stop", `{"runID":"`+id+`"}`); refusal != nil {
+			t.Fatalf("run/stop: %+v", refusal)
+		}
+		h.await(t, "run to exit after ledger cleanup failure", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+		mu.Lock()
+		got := append([]string(nil), reported...)
+		mu.Unlock()
+		if len(got) != 1 || !strings.HasPrefix(got[0], "op-untrack-fail:") {
+			t.Fatalf("reported ledger failures = %v, want 1 op-untrack-fail entry", got)
+		}
+	})
+
+	t.Run("temporary directory cleanup failure", func(t *testing.T) {
+		h := newRunHarness(t)
+		var (
+			mu          sync.Mutex
+			reported    []string
+			removedDirs []string
+		)
+		injected := errors.New("remove failed")
+		h.service.RunCleanupFailed = func(ctx context.Context, err error) {
+			mu.Lock()
+			reported = append(reported, core.OriginOf(ctx).Operation+":"+err.Error())
+			mu.Unlock()
+		}
+		h.service.Runs.removeTemporary = func(dir string) error {
+			mu.Lock()
+			removedDirs = append(removedDirs, dir)
+			mu.Unlock()
+			_ = os.RemoveAll(dir)
+			return injected
+		}
+
+		ctx := core.WithOrigin(callerContext(runFixturePlugin), core.Origin{Operation: "op-tmp-cleanup-fail"})
+		params := h.params(t, "files", map[string]any{
+			"temporaryFiles": []map[string]string{{"name": "config", "contents": "x"}},
+		})
+		result, refusal := h.service.HostServices.Respond(ctx, pluginhost.MethodPrefix+"run/start", json.RawMessage(params))
+		startedRunID(t, result, refusal)
+		h.await(t, "run to exit after temporary cleanup failure", func(events []RunEvent) bool { return exitedEvent(events) != nil })
+
+		mu.Lock()
+		got := append([]string(nil), reported...)
+		dirs := append([]string(nil), removedDirs...)
+		mu.Unlock()
+		if len(dirs) != 1 || dirs[0] == "" {
+			t.Fatalf("removed temporary dirs = %v, want 1 non-empty directory", dirs)
+		}
+		if len(got) != 1 || got[0] != "op-tmp-cleanup-fail:"+injected.Error() {
+			t.Fatalf("reported cleanup failures = %v, want [op-tmp-cleanup-fail:%s]", got, injected)
+		}
+	})
+}
+
+func TestOpenPreservesStartupLeftoversError(t *testing.T) {
+	preferences := store.At(t.TempDir())
+	if err := os.MkdirAll(preferences.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(preferences.Dir(), processledger.LedgerFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	service, err := Open(&fakeKernel{}, preferences, t.TempDir())
+	if err != nil {
+		t.Fatalf("Open failed when ledger was unreadable: %v", err)
+	}
+	if leftovers := service.StartupLeftovers(); len(leftovers) != 0 {
+		t.Fatalf("StartupLeftovers = %+v, want empty on error", leftovers)
+	}
+	if service.StartupLeftoversError() == nil {
+		t.Fatal("StartupLeftoversError = nil, want directory read error")
 	}
 }

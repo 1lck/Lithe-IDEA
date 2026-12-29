@@ -11,11 +11,12 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 // openDiffTab opens the Diff tab of path, a change of the project's repository, and waits for
 // what it reads.
-func openDiffTab(t *testing.T, h *harness, p *project, path string) *diffTab {
+func openDiffTab(t testing.TB, h *harness, p *project, path string) *diffTab {
 	t.Helper()
 	d := h.app.openDiff(p, changeOf(t, p, path), surfaceButton)
 	if d == nil {
@@ -307,6 +308,9 @@ func TestDiffTabSidesScrollInStep(t *testing.T) {
 	if d.before == nil || d.after == nil || d.differences() != 1 {
 		t.Fatalf("split diff has editors %v and %v and %d differences", d.before, d.after, d.differences())
 	}
+	if diffCount := i18n.SharedFormat(h.app.language(), "git.diff.differences", map[string]string{"count": "1"}); !h.shows(diffCount) {
+		t.Fatalf("split diff with 1 difference does not show %q", diffCount)
+	}
 	lineH := d.after.view.LineHeight()
 	if lineH <= 0 {
 		t.Fatal("the after editor was not painted")
@@ -395,6 +399,113 @@ func TestDiffTabFindsIgnoresWhitespaceAndEditsTheWorkingCopy(t *testing.T) {
 	}
 }
 
+// Issue #2793 in the Diff tab: with a query in the find bar, typing in the editable working
+// copy's side used to search again and select the first match, so the caret jumped away and the
+// next keystroke overwrote the match. An edit refreshes the marks and the count only; Next then
+// lands on the first match after the caret, not on the first match of the side.
+func TestDiffTabFindKeepsTheSelectionWhileTheSideIsEdited(t *testing.T) {
+	dir := newTestRepository(t)
+	commitLongFile(t, dir, numberedLines(20), func(lines []string) []string {
+		lines[2], lines[10], lines[15] = "    line 3", "line eleven", "line sixteen eleven"
+		return lines
+	})
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	h.app.openFile(p, filepath.Join(dir, "long.txt"))
+	h.settle()
+	d := openDiffTab(t, h, p, "long.txt")
+	h.app.setDiffMode(p, d, true, false)
+	h.app.setDiffWhitespace(p, d, true)
+	h.await("the diff without whitespace", func() bool { return !d.loading })
+	h.settle()
+	if d.after == nil || d.after.view.ReadOnly() {
+		t.Fatal("the working copy's side is read only")
+	}
+	after := d.after.view
+
+	d.find.open = true
+	d.find.field.SetText("eleven")
+	h.app.refreshDiffFind(p, d)
+	h.await("the matches of eleven", func() bool { return !d.find.pending && len(d.find.matches) == 2 })
+	match := d.find.matches[0]
+	// A new query still selects its match.
+	if start, end := after.Selection(); match.view != after || start != match.start || end != match.end {
+		t.Fatalf("query selection = %d..%d in %p, want %d..%d in %p", start, end, after, match.start, match.end, match.view)
+	}
+
+	h.click(center(h.hit(d.after.hit)))
+	h.settleChain()
+	if got := h.driver.Snapshot().Focused; got != d.after.hit {
+		t.Fatalf("focused control = %v, want the working copy's side %v", got, d.after.hit)
+	}
+	// The caret goes between the two matches, so the first match after it is the second one.
+	caret := strings.Index(after.TextSnapshot().String(), "line 12\n")
+	if caret < 0 {
+		t.Fatal("the side does not show line 12")
+	}
+	after.SetSelection(caret, caret)
+	if err := h.driver.Type("x"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	caret += len("x")
+	h.await("the matches after typing", func() bool {
+		return !d.find.pending && d.find.diffFindCurrent(d.find.field.Text(), d.diffFindViews())
+	})
+	if got := after.TextSnapshot().String(); !strings.Contains(got, "\nxline 12\n") {
+		t.Fatalf("the side did not get the typed text: %q", got)
+	}
+	if start, end := after.Selection(); start != caret || end != caret {
+		t.Fatalf("typing moved the side's selection to %d..%d, want caret %d", start, end, caret)
+	}
+	if len(d.find.matches) != 2 {
+		t.Fatalf("matches after typing = %d, want 2", len(d.find.matches))
+	}
+
+	h.app.stepDiffFind(d, 1)
+	match = d.find.matches[1]
+	if start, end := after.Selection(); start != match.start || end != match.end {
+		t.Fatalf("next after typing = %d..%d, want the match after the caret %d..%d", start, end, match.start, match.end)
+	}
+	h.app.stepDiffFind(d, -1)
+	match = d.find.matches[0]
+	if start, end := after.Selection(); start != match.start || end != match.end {
+		t.Fatalf("previous after next = %d..%d, want the first match %d..%d", start, end, match.start, match.end)
+	}
+
+	// Past the side's last match, Next wraps across both sides to the before side's first match
+	// and Previous goes to the nearest match before the caret, not to the side's own first.
+	d.find.field.SetText("line 2")
+	h.app.refreshDiffFind(p, d)
+	h.await("the matches of line 2", func() bool { return !d.find.pending && len(d.find.matches) == 3 })
+	if d.find.matches[0].view == after || d.find.matches[2].view != after {
+		t.Fatal("line 2 does not match on both sides")
+	}
+	typeAtEnd := func() {
+		t.Helper()
+		end := len(after.TextSnapshot().String())
+		after.SetSelection(end, end)
+		if err := h.driver.Type("x"); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+		h.await("the matches after typing at the end", func() bool {
+			return !d.find.pending && d.find.diffFindCurrent(d.find.field.Text(), d.diffFindViews())
+		})
+	}
+	for _, step := range []struct {
+		by   int
+		want int
+	}{{1, 0}, {-1, 2}} {
+		typeAtEnd()
+		h.app.stepDiffFind(d, step.by)
+		match = d.find.matches[step.want]
+		if start, end := match.view.Selection(); start != match.start || end != match.end || d.find.current != step.want {
+			t.Fatalf("step %d after typing at the end = match %d (%d..%d), want match %d %d..%d", step.by, d.find.current, start, end, step.want, match.start, match.end)
+		}
+	}
+}
+
 func TestDiffSettingsMenuUsesExistingWhitespaceAndCloseActions(t *testing.T) {
 	root := newTestRepository(t)
 	h := newHarness(t, gitKernel{core.NewClient()})
@@ -415,4 +526,498 @@ func TestDiffSettingsMenuUsesExistingWhitespaceAndCloseActions(t *testing.T) {
 	if len(p.diffs.list) != 0 {
 		t.Fatal("Close diff kept the tab alive")
 	}
+}
+
+func TestDiffTabUntrackedFileDoesNotEditOrAutosaveOnOpenAndReload(t *testing.T) {
+	dir := newTestRepository(t)
+	cases := []struct {
+		name string
+		body string
+	}{
+		{name: "untracked_lf.txt", body: "alpha\nbeta\n"},
+		{name: "untracked_crlf.txt", body: "alpha\r\nbeta\r\n"},
+	}
+	for _, tc := range cases {
+		if err := os.WriteFile(filepath.Join(dir, tc.name), []byte(tc.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h := newHarness(t, gitKernel{core.NewClient()})
+	p := h.openCommit(dir)
+
+	for _, tc := range cases {
+		fullPath := filepath.Join(dir, tc.name)
+		tab := openDiffTab(t, h, p, tc.name)
+		h.await("tabless document for "+tc.name, func() bool { return p.docs.byPath(fullPath) != nil })
+		h.settle()
+
+		doc := p.docs.byPath(fullPath)
+		if doc == nil || !doc.tabless {
+			t.Fatalf("%s: expected tabless document, got %+v", tc.name, doc)
+		}
+		for round := range 3 {
+			if doc.dirty() {
+				t.Fatalf("%s round %d: document became dirty with %q", tc.name, round, doc.view.TextSnapshot().String())
+			}
+			if doc.autoSaveTimer != nil {
+				t.Fatalf("%s round %d: autosave was scheduled without user edits", tc.name, round)
+			}
+			if got := doc.view.TextSnapshot().String(); got != tc.body {
+				t.Fatalf("%s round %d: document text = %q, want %q", tc.name, round, got, tc.body)
+			}
+			diskBytes, err := os.ReadFile(fullPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(diskBytes) != tc.body {
+				t.Fatalf("%s round %d: file on disk changed to %q, want %q", tc.name, round, string(diskBytes), tc.body)
+			}
+			h.app.reloadDiffsOfPath(p, fullPath)
+			h.await("reloaded diff for "+tc.name, func() bool { return !tab.loading })
+			h.settle()
+		}
+
+		h.app.closeDiffTab(p, tab.id)
+		h.settle()
+		if p.docs.byPath(fullPath) != nil {
+			t.Fatalf("%s: closing an unedited diff tab left its tabless document open", tc.name)
+		}
+	}
+}
+
+func TestDiffTabFindShortcutOpensAndClosesSearchBar(t *testing.T) {
+	dir := newTestRepository(t)
+	commitLongFile(t, dir, numberedLines(20), func(lines []string) []string {
+		lines[10] = "line eleven needle"
+		return lines
+	})
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	// Keep a regular document open alongside the Diff tab so the window shortcut must
+	// target the active Diff tab rather than the background document.
+	h.app.openFile(p, filepath.Join(dir, "long.txt"))
+	h.settle()
+	doc := p.docs.byPath(filepath.Join(dir, "long.txt"))
+	if doc == nil {
+		t.Fatal("expected long.txt document to be open")
+	}
+
+	tab := openDiffTab(t, h, p, "long.txt")
+	if tab.find.open {
+		t.Fatal("diff find bar should start closed")
+	}
+
+	// Primary+F must open the active Diff tab's find bar even when focus is not inside a diff editor.
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F handled=%v err=%v", handled, err)
+	}
+	h.settle()
+	if !tab.find.open {
+		t.Fatal("Primary+F did not open the Diff tab find bar")
+	}
+	if doc.find.open {
+		t.Fatal("Primary+F opened the background document find bar instead of the active Diff tab")
+	}
+
+	// Escape in the Diff find field closes the find bar.
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if tab.find.open {
+		t.Fatal("Escape did not close the Diff tab find bar")
+	}
+}
+
+func focusDiffSideForTest(t *testing.T, h *harness, e *diffEditor) {
+	t.Helper()
+	if e == nil {
+		t.Fatal("nil diff editor")
+	}
+	bounds := h.hit(e.hit)
+	h.click(center(bounds))
+	h.settle()
+	if got := h.driver.Snapshot().Focused; got != e.hit {
+		var gotLabel string
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.ID == got {
+				gotLabel = hit.Label
+			}
+		}
+		t.Fatalf("focused control = %v (%q) after clicking %v (bounds=%+v), want diff editor hit %v (%q)", got, gotLabel, center(bounds), bounds, e.hit, e.label)
+	}
+}
+
+func TestDiffTabEditorShortcutsCopyAndSelectAll(t *testing.T) {
+	dir := newTestRepository(t)
+	commitLongFile(t, dir, numberedLines(20), func(lines []string) []string {
+		lines[2] = "    line 3"
+		lines[10] = "line eleven needle"
+		return lines
+	})
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+	docPath := filepath.Join(dir, "long.txt")
+	h.app.openFile(p, docPath)
+	h.settle()
+	doc := p.docs.byPath(docPath)
+	if doc == nil {
+		t.Fatal("expected long.txt document to be open")
+	}
+
+	d := openDiffTab(t, h, p, "long.txt")
+	h.app.setDiffMode(p, d, true, true)
+	h.app.invalidator.Invalidate()
+	h.settle()
+	// Ignore whitespace so the right side has no block plan and mirrors edits to doc.
+	h.app.setDiffWhitespace(p, d, true)
+	h.await("whitespace-ignored writable diff", func() bool { return !d.loading })
+	h.settle()
+	if d.before == nil || d.after == nil || !d.before.view.ReadOnly() || d.after.view.ReadOnly() {
+		t.Fatalf("unexpected diff editor read-only state: before=%v after=%v", d.before, d.after)
+	}
+
+	// Copy selected text from the right (after) diff editor.
+	focusDiffSideForTest(t, h, d.after)
+	afterText := d.after.view.TextSnapshot().String()
+	needleStart := strings.Index(afterText, "needle")
+	if needleStart < 0 {
+		t.Fatalf("missing needle in after text %q", afterText)
+	}
+	d.after.view.SetSelection(needleStart, needleStart+len("needle"))
+	h.driver.SetClipboard("")
+	handled, err := h.driver.ShortcutChord(primaryModifier(), 'c')
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !handled {
+		t.Fatal("Primary+C on right diff editor was not handled")
+	}
+	if got := h.driver.Clipboard(); got != "needle" {
+		t.Fatalf("right diff editor copied %q, want %q", got, "needle")
+	}
+
+	// Copy selected text from the left (before) diff editor.
+	focusDiffSideForTest(t, h, d.before)
+	beforeText := d.before.view.TextSnapshot().String()
+	elevenStart := strings.Index(beforeText, "line 11")
+	if elevenStart < 0 {
+		t.Fatalf("missing line 11 in before text %q", beforeText)
+	}
+	d.before.view.SetSelection(elevenStart, elevenStart+len("line 11"))
+	h.driver.SetClipboard("")
+	handled, err = h.driver.ShortcutChord(primaryModifier(), 'c')
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !handled {
+		t.Fatal("Primary+C on left diff editor was not handled")
+	}
+	if got := h.driver.Clipboard(); got != "line 11" {
+		t.Fatalf("left diff editor copied %q, want %q", got, "line 11")
+	}
+
+	// Primary+A selects all text in the focused left diff editor.
+	handled, err = h.driver.ShortcutChord(primaryModifier(), 'a')
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !handled {
+		t.Fatal("Primary+A on left diff editor was not handled")
+	}
+	if got := d.before.view.SelectedText(); got != beforeText {
+		t.Fatalf("Primary+A selected %d bytes, want %d", len(got), len(beforeText))
+	}
+
+	// Primary+V on read-only left diff editor must not alter its text.
+	h.driver.SetClipboard("INSERTED")
+	if _, err := h.driver.ShortcutChord(primaryModifier(), 'v'); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if got := d.before.view.TextSnapshot().String(); got != beforeText {
+		t.Fatalf("Primary+V modified read-only before editor: %q", got)
+	}
+
+	// Primary+Z on writable right diff editor undoes via the underlying document.
+	focusDiffSideForTest(t, h, d.after)
+	d.after.view.SetSelection(needleStart, needleStart)
+	if err := h.driver.Type("X"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !strings.Contains(doc.view.TextSnapshot().String(), "Xneedle") {
+		t.Fatalf("typing in writable after editor did not mirror to document: %q", doc.view.TextSnapshot().String())
+	}
+	handled, err = h.driver.ShortcutChord(primaryModifier(), 'z')
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !handled {
+		t.Fatal("Primary+Z on writable after editor was not handled")
+	}
+	if got := doc.view.TextSnapshot().String(); got != afterText {
+		t.Fatalf("Primary+Z did not undo mirrored edit on document: got %q, want %q", got, afterText)
+	}
+	if got := d.after.view.TextSnapshot().String(); got != afterText {
+		t.Fatalf("Primary+Z did not sync after editor with document: got %q, want %q", got, afterText)
+	}
+}
+
+func TestDiffTabFindPopulatesSelectedText(t *testing.T) {
+	dir := newTestRepository(t)
+	longLine := strings.Repeat("x", searchSelectionMaxBytes+16)
+	lines := numberedLines(20)
+	lines[18] = longLine
+	commitLongFile(t, dir, lines, func(next []string) []string {
+		next[10] = "line eleven afterToken"
+		return next
+	})
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+
+	d := openDiffTab(t, h, p, "long.txt")
+	h.app.setDiffMode(p, d, true, true)
+	h.app.invalidator.Invalidate()
+	h.settle()
+
+	// Right side selection populates Cmd/Ctrl+F and selects the query so typing replaces it.
+	focusDiffSideForTest(t, h, d.after)
+	afterText := d.after.view.TextSnapshot().String()
+	tokenStart := strings.Index(afterText, "afterToken")
+	if tokenStart < 0 {
+		t.Fatalf("missing afterToken in %q", afterText)
+	}
+	d.after.view.SetSelection(tokenStart, tokenStart+len("afterToken"))
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F handled=%v err=%v", handled, err)
+	}
+	h.settleChain()
+	h.await("afterToken matches", func() bool { return !d.find.pending && len(d.find.matches) == 1 })
+	if !d.find.open || d.find.field.Text() != "afterToken" {
+		t.Fatalf("after selection find open=%v query=%q, want %q", d.find.open, d.find.field.Text(), "afterToken")
+	}
+	if err := h.driver.Type("line 11"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	h.await("replaced query matches", func() bool { return !d.find.pending && d.find.field.Text() == "line 11" && len(d.find.matches) == 1 })
+
+	// Left side selection populates Primary+F even when the find bar is already open.
+	focusDiffSideForTest(t, h, d.before)
+	beforeText := d.before.view.TextSnapshot().String()
+	leftStart := strings.Index(beforeText, "line 10")
+	if leftStart < 0 {
+		t.Fatalf("missing line 10 in %q", beforeText)
+	}
+	d.before.view.SetSelection(leftStart, leftStart+len("line 10"))
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F on left editor handled=%v err=%v", handled, err)
+	}
+	h.settleChain()
+	h.await("left selection matches", func() bool { return !d.find.pending && d.find.field.Text() == "line 10" && len(d.find.matches) == 2 })
+
+	// Reopening Primary+F when the selection is merely the current case-insensitive match keeps the query.
+	d.find.field.SetText("LINE 10")
+	h.app.refreshDiffFind(p, d)
+	h.await("case-insensitive match selected", func() bool { return !d.find.pending && len(d.find.matches) == 2 })
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F on current match handled=%v err=%v", handled, err)
+	}
+	h.settleChain()
+	if got := d.find.field.Text(); got != "LINE 10" {
+		t.Fatalf("reopening on current match overwrote query with %q, want %q", got, "LINE 10")
+	}
+
+	// Multi-line and over-limit selections keep the previous query.
+	d.before.view.SetSelection(0, len("line 1\nline 2"))
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F on multi-line handled=%v err=%v", handled, err)
+	}
+	h.settleChain()
+	if got := d.find.field.Text(); got != "LINE 10" {
+		t.Fatalf("multi-line selection overwrote query with %q, want %q", got, "LINE 10")
+	}
+	longStart := strings.Index(beforeText, longLine)
+	if longStart < 0 {
+		t.Fatalf("missing longLine in before text")
+	}
+	d.before.view.SetSelection(longStart, longStart+len(longLine))
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F on over-limit selection handled=%v err=%v", handled, err)
+	}
+	h.settleChain()
+	if got := d.find.field.Text(); got != "LINE 10" {
+		t.Fatalf("over-limit selection overwrote query with %q, want %q", got, "LINE 10")
+	}
+
+	// With a selection left on the left side, focusing the right side with an empty selection
+	// must NOT pull the left side's stale selection.
+	lineTwoStart := strings.Index(beforeText, "line 2")
+	d.before.view.SetSelection(lineTwoStart, lineTwoStart+len("line 2"))
+	focusDiffSideForTest(t, h, d.after)
+	d.after.view.SetSelection(0, 0)
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F on empty right selection handled=%v err=%v", handled, err)
+	}
+	h.settleChain()
+	if got := d.find.field.Text(); got != "LINE 10" {
+		t.Fatalf("empty right selection pulled stale left selection %q, want %q", got, "LINE 10")
+	}
+
+	// Clicking the toolbar Find button after selecting in the left editor still uses lastFocused's selection.
+	d.closeDiffFind()
+	h.settle()
+	focusDiffSideForTest(t, h, d.before)
+	d.before.view.SetSelection(lineTwoStart, lineTwoStart+len("line 2"))
+	h.clickShared("desktop.diffFind.open")
+	h.settleChain()
+	h.await("toolbar open matches", func() bool { return !d.find.pending && len(d.find.matches) == 4 })
+	if got := d.find.field.Text(); got != "line 2" {
+		t.Fatalf("toolbar Find button query=%q, want %q", got, "line 2")
+	}
+
+	// Reopening when lastFocused moved to the right side with an empty selection and focus has
+	// left the editor (e.g. inside the find field) must NOT fall back to the stale left selection.
+	focusDiffSideForTest(t, h, d.after)
+	d.after.view.SetSelection(0, 0)
+	d.find.field.SetText("keepQuery")
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F handled=%v err=%v", handled, err)
+	}
+	h.settleChain()
+	if _, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if got := d.find.field.Text(); got != "keepQuery" {
+		t.Fatalf("find-field reopen with empty lastFocused pulled stale left selection %q, want %q", got, "keepQuery")
+	}
+
+	// Local History diff tabs have no diffFindBar and must not open hidden find state on Primary+F.
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	d.commit = localHistoryDiffKey
+	focusDiffSideForTest(t, h, d.after)
+	if result, handled := h.app.diffShortcut(gfx.KeyEvent{Target: d.after.hit, Text: "f", Modifiers: primaryModifier()}); handled || result.Handled || d.find.open {
+		t.Fatalf("local history diff should ignore diffFindChord: handled=%v result=%+v find.open=%v", handled, result, d.find.open)
+	}
+}
+
+func TestDiffTabFindTypingInFindBar(t *testing.T) {
+	dir := newTestRepository(t)
+	commitLongFile(t, dir, numberedLines(20), func(lines []string) []string {
+		lines[10] = "line eleven needle"
+		return lines
+	})
+	gitRun(t, dir, "add", "long.txt")
+	gitRun(t, dir, "commit", "-m", "needle commit")
+	commitHash := strings.TrimSpace(gitRun(t, dir, "rev-parse", "HEAD"))
+	// Also make a working-tree change on top.
+	lines := numberedLines(20)
+	lines[10] = "line eleven needle worktree"
+	if err := os.WriteFile(filepath.Join(dir, "long.txt"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openCommit(dir)
+
+	// 1. Working tree diff (unified, folded) opened via toolbar Find button with no selection;
+	// type character-by-character and step matches with Enter.
+	d := openDiffTab(t, h, p, "long.txt")
+	h.clickShared("desktop.diffFind.open")
+	h.settle()
+	if !d.find.open {
+		t.Fatal("toolbar Find did not open diff find bar")
+	}
+	for _, ch := range []string{"n", "ee", "dle"} {
+		if err := h.driver.Type(ch); err != nil {
+			t.Fatalf("typing %q after toolbar open: %v", ch, err)
+		}
+		h.settleChain()
+	}
+	h.await("matches after typing needle (unified)", func() bool {
+		return !d.find.pending && d.find.field.Text() == "needle" && len(d.find.matches) > 0
+	})
+	if !h.shows(fmt.Sprintf("1/%d", len(d.find.matches))) {
+		t.Fatalf("expected match count 1/%d in UI, matches=%d", len(d.find.matches), len(d.find.matches))
+	}
+	if len(d.find.matches) > 1 {
+		if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+			t.Fatalf("Enter for next match: %v", err)
+		}
+		h.settle()
+		if !h.shows(fmt.Sprintf("2/%d", len(d.find.matches))) {
+			t.Fatalf("expected 2/%d after Enter, count not shown", len(d.find.matches))
+		}
+	}
+
+	// 2. Close, switch to split mode, open via Primary+F with no selection, click field, type.
+	d.closeDiffFind()
+	h.settle()
+	h.app.setDiffMode(p, d, true, false)
+	h.settle()
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F handled=%v err=%v", handled, err)
+	}
+	h.settle()
+	if err := h.driver.Type("worktree"); err != nil {
+		t.Fatalf("typing after Primary+F: %v", err)
+	}
+	h.settleChain()
+	h.await("matches after typing worktree (split)", func() bool {
+		return !d.find.pending && d.find.field.Text() == "worktree" && len(d.find.matches) == 1
+	})
+
+	// 3. Commit diff: open via openCommitDiff, open find via Primary+F, type.
+	cd := h.app.openCommitDiff(p, dir, commitHash, core.GitCommitFile{Path: "long.txt", Status: "M"})
+	if cd == nil {
+		t.Fatal("openCommitDiff returned nil")
+	}
+	h.await("commit diff loaded", func() bool { return !cd.loading })
+	h.settle()
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F in commit diff handled=%v err=%v", handled, err)
+	}
+	h.settle()
+	if err := h.driver.Type("needle"); err != nil {
+		t.Fatalf("typing in commit diff find: %v", err)
+	}
+	h.settleChain()
+	h.await("matches in commit diff", func() bool {
+		return !cd.find.pending && cd.find.field.Text() == "needle" && len(cd.find.matches) > 0
+	})
+
+	// 4. Branch/ref comparison diff: open via openComparisonDiff, click field, type.
+	cmp := h.app.openComparisonDiff(p, dir, &diffComparison{
+		base: core.GitReference{FullName: "HEAD~1", ShortName: "HEAD~1"},
+	}, []core.GitComparisonFile{{Path: "long.txt", Status: "M"}})
+	if cmp == nil {
+		t.Fatal("openComparisonDiff returned nil")
+	}
+	h.await("comparison diff loaded", func() bool { return !cmp.loading })
+	h.settle()
+	h.clickShared("desktop.diffFind.open")
+	h.settle()
+	fieldHit, ok := h.findPageHit(h.shared("desktop.diffFind.field"))
+	if !ok {
+		t.Fatal("could not find diffFind field hit")
+	}
+	h.click(center(fieldHit.Bounds))
+	h.settle()
+	if err := h.driver.Type("worktree"); err != nil {
+		t.Fatalf("typing after clicking diffFind field: %v", err)
+	}
+	h.settleChain()
+	h.await("matches in comparison diff", func() bool {
+		return !cmp.find.pending && cmp.find.field.Text() == "worktree" && len(cmp.find.matches) == 1
+	})
 }

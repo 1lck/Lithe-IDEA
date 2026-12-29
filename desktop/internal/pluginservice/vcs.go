@@ -4,11 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"path/filepath"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
 // VcsPlugin is one enabled plugin's VCS provider declaration. Core validates
@@ -31,44 +28,31 @@ type VcsProviderDeclaration struct {
 // VcsPlugins reads the newest enabled version of every plugin that declares
 // VCS providers. A broken manifest is reported without hiding the others.
 func (s *Service) VcsPlugins(ctx context.Context, entries []pluginmanager.Entry) ([]VcsPlugin, error) {
+	snapshot, readErr := s.ReadInstalled(ctx, entries)
+	contributions, err := snapshot.VcsPlugins()
+	return contributions, errors.Join(readErr, err)
+}
+
+// VcsPlugins lists the VCS providers Core's catalog read from each manifest.
+func (snapshot InstalledSnapshot) VcsPlugins() ([]VcsPlugin, error) {
 	var plugins []VcsPlugin
-	var failures []error
-	selected, selectionErr := s.selectInstalled(ctx, entries, false)
-	if selectionErr != nil {
-		failures = append(failures, selectionErr)
-	}
-	for _, entry := range selected {
-		manifest, err := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
+	for index, installed := range snapshot.manifests {
+		declared := snapshot.contributions(index).VcsProviders
+		if len(declared) == 0 {
 			continue
 		}
-		var decoded struct {
-			VcsProviders []struct {
-				ID          string `json:"id"`
-				DisplayName string `json:"displayName"`
-			} `json:"vcsProviders"`
+		providers := make([]VcsProviderDeclaration, len(declared))
+		for position, provider := range declared {
+			providers[position] = VcsProviderDeclaration(provider)
 		}
-		if err := json.Unmarshal(manifest, &decoded); err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w: %w", entry.Installed.ID, ErrPackageRead, err))
-			continue
-		}
-		var providers []VcsProviderDeclaration
-		for _, provider := range decoded.VcsProviders {
-			if provider.ID != "" {
-				providers = append(providers, VcsProviderDeclaration{ID: provider.ID, DisplayName: provider.DisplayName})
-			}
-		}
-		if len(providers) == 0 {
-			continue
-		}
+		entry := installed.entry
 		plugins = append(plugins, VcsPlugin{
 			PluginID:  entry.Installed.ID,
 			Version:   entry.Installed.Version,
 			Directory: entry.Installed.Path,
-			Manifest:  manifest,
+			Manifest:  installed.manifest,
 			Providers: providers,
 		})
 	}
-	return plugins, errors.Join(failures...)
+	return plugins, snapshot.catalogErr
 }

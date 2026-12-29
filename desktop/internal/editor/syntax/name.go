@@ -11,6 +11,11 @@ import (
 // collector to scan. The zero Name is "", the token with no role.
 type Name uint32
 
+// The high bit distinguishes a semantic overlay from an equally named
+// lexical token. It is set only in a themed viewport buffer and never
+// stored in the shared name table or the document's lexical caches.
+const semanticName Name = 1 << 31
+
 // names is every Name made so far. Names are never removed: there are few distinct token names
 // and they are shared by every document. It is set by its declaration rather than by an init
 // function, so that package variables that intern names, such as semanticNames, are
@@ -49,6 +54,7 @@ func Intern(token string) Name {
 
 // String is the token name.
 func (n Name) String() string {
+	n &^= semanticName
 	list := *names.list.Load()
 	if int(n) < len(list) {
 		return list[n]

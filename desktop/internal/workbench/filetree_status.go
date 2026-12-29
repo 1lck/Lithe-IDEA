@@ -20,7 +20,11 @@ type treeStatus map[string]string
 // that is not inside a repository, or one where the repository root cannot be reached from
 // the project root, leaves the tree uncolored.
 func newTreeStatus(projectRoot string, status core.GitStatus) treeStatus {
-	prefix, ok := treeStatusPrefix(projectRoot, status.RepositoryRoot)
+	return newTreeStatusWithAliases(projectRoot, gitPathAliases{}, status)
+}
+
+func newTreeStatusWithAliases(projectRoot string, aliases gitPathAliases, status core.GitStatus) treeStatus {
+	prefix, ok := treeStatusPrefixWithAliases(projectRoot, aliases, status.RepositoryRoot)
 	if !ok {
 		return nil
 	}
@@ -33,17 +37,65 @@ func newTreeStatus(projectRoot string, status core.GitStatus) treeStatus {
 		}
 		index[rel] = letter
 		// Folders summarize what changed below them. An inner folder keeps the state of
-		// its own change, because the loop stops at the nearest one first.
-		for dir := path.Dir(rel); dir != "." && dir != "/"; dir = path.Dir(dir) {
-			if _, seen := index[dir]; !seen {
-				index[dir] = letter
+		// its own change, because the loop stops at the nearest one first; ignored paths do
+		// not mark their parents.
+		if vcsTreeStatusPropagates(letter) {
+			for dir := path.Dir(rel); dir != "." && dir != "/"; dir = path.Dir(dir) {
+				if _, seen := index[dir]; !seen {
+					index[dir] = letter
+				}
 			}
+		}
+	}
+	// Ignored paths are direct rows only: an ignored file does not mark its parent folder
+	// as ignored, and an ignored directory keeps Git's trailing slash in the response.
+	for _, ignored := range status.IgnoredPaths {
+		rel, inProject := strings.CutPrefix(ignored, prefix)
+		rel = strings.TrimSuffix(rel, "/")
+		if !inProject || rel == "" {
+			continue
+		}
+		if _, seen := index[rel]; !seen {
+			index[rel] = "I"
 		}
 	}
 	if len(index) == 0 {
 		return nil
 	}
 	return index
+}
+
+func treeStatusPrefixWithAliases(projectRoot string, aliases gitPathAliases, repositoryRoot string) (string, bool) {
+	if prefix, ok := treeStatusPrefix(projectRoot, repositoryRoot); ok {
+		return prefix, true
+	}
+	if repositoryRoot == "" || !filepath.IsAbs(repositoryRoot) {
+		return "", false
+	}
+	canonicalProject := ""
+	if aliases.projectRoot == projectRoot {
+		canonicalProject = aliases.canonicalProject
+	}
+	if canonicalProject != "" && canonicalProject != projectRoot {
+		if prefix, ok := treeStatusPrefix(canonicalProject, repositoryRoot); ok {
+			return prefix, true
+		}
+	}
+	canonicalRepo := ""
+	if aliases.repoRoot == repositoryRoot {
+		canonicalRepo = aliases.canonicalRepo
+	}
+	if canonicalRepo != "" && canonicalRepo != repositoryRoot {
+		if prefix, ok := treeStatusPrefix(projectRoot, canonicalRepo); ok {
+			return prefix, true
+		}
+		if canonicalProject != "" && canonicalProject != projectRoot {
+			if prefix, ok := treeStatusPrefix(canonicalProject, canonicalRepo); ok {
+				return prefix, true
+			}
+		}
+	}
+	return "", false
 }
 
 // treeStatusPrefix is the prefix that rebases a repository-relative change path onto the
@@ -74,6 +126,9 @@ func treeStatusLetter(change core.GitChange) string {
 	if change.Untracked || change.Status == "??" {
 		return "?"
 	}
+	if change.Status == "!!" {
+		return "I"
+	}
 	letters := strings.TrimSpace(change.Status)
 	if letters == "" {
 		return ""
@@ -93,11 +148,52 @@ func treeStatusLetter(change core.GitChange) string {
 	return ""
 }
 
-// treeTextColor is the color of a tree row's name: the Git state of the path when the
-// repository reports one, the ordinary tree text otherwise.
-func (a *App) treeTextColor(p *project, n *treeNode) gfx.Color {
-	if letter, ok := p.git.tree[n.path]; ok {
-		return a.colors.treeStatusColor(letter)
+// treeTextColor is the color of a tree row's name and whether it comes from a Git or loaded
+// plugin VCS state rather than the ordinary tree text.
+func (a *App) treeTextColor(p *project, n *treeNode) (gfx.Color, bool) {
+	if letter, ok := p.treeNodeVcsStatus(n); ok {
+		return a.colors.treeStatusColor(letter), true
 	}
-	return treelist.Text(a.colors.Dark)
+	return treelist.Text(a.colors.Dark), false
+}
+
+// treeDisplayTextColor resolves the rendered row text color after applying directory metadata
+// rules: a Git or plugin VCS exclusion uses the ignored yellow, a manual exclusion keeps the
+// ordinary tree text like IDEA's excluded icon, whereas Color+TintText only applies when no VCS
+// status wins.
+func (a *App) treeDisplayTextColor(p *project, n *treeNode, entry core.ResolvedDirectoryEntry, hasMeta bool) gfx.Color {
+	textColor, hasVcs := a.treeTextColor(p, n)
+	if hasMeta {
+		if entry.Excluded {
+			if entry.Source == "vcs" || p.treeVcsExcluded(n.path) {
+				return a.colors.GitIgnored
+			}
+			return textColor
+		}
+		if !hasVcs && entry.Color != "" && (n.dir || entry.TintText) {
+			if tinted, ok := readableTreeTint(entry.Color, a.colors.Dark); ok {
+				return tinted
+			}
+		}
+	}
+	return textColor
+}
+
+// treeVcsExcluded reports whether rel is excluded by Git or a plugin VCS provider rather than
+// by a user or plugin directory mark. A manual mark on the path or its nearest excluded
+// ancestor wins over an outer Git exclusion, matching Core's layer order.
+func (p *project) treeVcsExcluded(rel string) bool {
+	if p == nil || rel == "" {
+		return false
+	}
+	cleaned := path.Clean(rel)
+	if entry, ok := p.indexing.presentation[cleaned]; ok && entry.Excluded && entry.Source == "vcs" {
+		return true
+	}
+	for dir := cleaned; dir != "." && dir != "/" && dir != ""; dir = path.Dir(dir) {
+		if reason, ok := p.indexing.status.ExcludedDirectories[dir]; ok {
+			return reason == "git"
+		}
+	}
+	return false
 }

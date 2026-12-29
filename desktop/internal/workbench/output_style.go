@@ -127,7 +127,18 @@ type outputBuffer struct {
 	start, sequence    int
 	maxLines, maxBytes int
 	revision           uint64
+	// widest tells how wide the widest finished line is, for horizontal scrolling, without
+	// measuring the lines again when one is added or dropped: a console at its limit drops a
+	// line with every line it gains. It holds, oldest first, each finished line that is wider
+	// than every line after it, so its first entry is the widest line and, once that line is
+	// dropped, the next entry is the widest of what remains. openCells is the width of the
+	// line still being written.
+	widest    []outputLineWidth
+	openCells int
 }
+
+// outputLineWidth is the display cell width of the finished line with one sequence number.
+type outputLineWidth struct{ sequence, cells int }
 
 func newOutputBuffer(maxLines, maxBytes int) outputBuffer {
 	return outputBuffer{maxLines: maxLines, maxBytes: maxBytes}
@@ -139,10 +150,22 @@ func (b *outputBuffer) apply(chunk outputChunk) {
 	for _, line := range chunk.lines {
 		b.lines = append(b.lines, line)
 		b.bytes += len(line.text) + 1
+		// A line no wider than the new one is never the widest again: the new one outlasts it.
+		cells := outputLineCells(line.text)
+		for len(b.widest) > 0 && b.widest[len(b.widest)-1].cells <= cells {
+			b.widest = b.widest[:len(b.widest)-1]
+		}
+		b.widest = append(b.widest, outputLineWidth{sequence: b.sequence, cells: cells})
 		b.sequence++
+	}
+	if chunk.open.text != b.open.text {
+		b.openCells = outputLineCells(chunk.open.text)
 	}
 	b.open = chunk.open
 	for len(b.lines) > 0 && (len(b.lines) > b.maxLines || b.bytes > b.maxBytes) {
+		if b.widest[0].sequence == b.start {
+			b.widest = b.widest[1:]
+		}
 		b.bytes -= len(b.lines[0].text) + 1
 		b.lines[0] = styledLine{}
 		b.lines = b.lines[1:]
@@ -162,7 +185,41 @@ func (b *outputBuffer) seal() {
 // it; the sequence keeps counting.
 func (b *outputBuffer) clear() {
 	b.lines, b.bytes, b.start = nil, 0, b.sequence
+	b.widest = nil
 	b.revision++
+}
+
+// widestCells returns the display cell width of the widest line currently in the buffer.
+func (b *outputBuffer) widestCells() int {
+	if len(b.widest) == 0 {
+		return b.openCells
+	}
+	return max(b.widest[0].cells, b.openCells)
+}
+
+// outputLineCells approximates the fixed-pitch cell width of one output line, accounting for
+// tabs and wide CJK/fullwidth runes so horizontal scrolling covers the full line.
+func outputLineCells(s string) int {
+	cells := 0
+	for _, r := range s {
+		switch {
+		case r == '\t':
+			cells += 4 - cells%4
+		case r >= 0x1100 && (r <= 0x115f || r == 0x2329 || r == 0x232a ||
+			(r >= 0x2e80 && r <= 0xa4cf && r != 0x303f) ||
+			(r >= 0xac00 && r <= 0xd7a3) ||
+			(r >= 0xf900 && r <= 0xfaff) ||
+			(r >= 0xfe10 && r <= 0xfe19) ||
+			(r >= 0xfe30 && r <= 0xfe6f) ||
+			(r >= 0xff00 && r <= 0xff60) ||
+			(r >= 0xffe0 && r <= 0xffe6) ||
+			r >= 0x1f300):
+			cells += 2
+		default:
+			cells++
+		}
+	}
+	return cells
 }
 
 // count is the number of rows the console shows: the finished lines and an open line with text.

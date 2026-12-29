@@ -20,14 +20,35 @@ case "$1" in
         case "$2" in
             GOOS) printf '%s\\n' "\${GOOS:-$FIXTURE_GOOS}" ;;
             GOHOSTOS) printf '%s\\n' "$FIXTURE_GOOS" ;;
+            GOHOSTARCH) printf '%s\\n' "$FIXTURE_GOARCH" ;;
             GOARCH) printf '%s\\n' "\${GOARCH:-$FIXTURE_GOARCH}" ;;
             GOEXE) if [[ "$FIXTURE_GOOS" == windows ]]; then printf '.exe\\n'; else printf '\\n'; fi ;;
             *) printf 'unexpected go env %s\\n' "$2" >&2; exit 1 ;;
         esac
         ;;
     mod) ;;
+    run)
+        if [[ "$2" == ./cmd/bundle-plugins ]]; then
+            [[ "$GOARCH" == "$FIXTURE_GOARCH" && -f "$3" ]]
+            if [[ -d "$FIXTURE_ROOT/signed inputs" ]]; then
+                [[ "$LITHE_OFFICIAL_PLUGIN_ROOT" -ef "$FIXTURE_ROOT/signed inputs" ]]
+            fi
+            [[ "$LITHE_OFFICIAL_PLUGIN_ICON_ROOT" == */module ]]
+            mkdir -p "$5"
+            if [[ -n "\${FIXTURE_EMPTY_INDEX:-}" ]]; then
+                printf '[]' > "$5/index.json"
+            else
+                printf '%s' "$4" > "$5/index.json"
+                printf archive > "$5/0.zip"
+            fi
+            [[ -s "$3" ]] || exit 1
+        else
+            [[ "$2" == ./cmd/file-associations-manifest && "$3" == --check ]]
+        fi
+        ;;
     list)
         case "$4" in
+            *.Replace.Path*) printf '%s\\n' "\${FIXTURE_REPLACEMENT-github.com/Lithe-IDEA/viva}" ;;
             *.Dir*) printf '%s\\n' "$FIXTURE_ROOT/viva-src" ;;
             *) printf 'v0.0.0-fixture\\n' ;;
         esac
@@ -36,8 +57,12 @@ case "$1" in
         printf '%s\\n' '#!/usr/bin/env bash' 'set -euo pipefail' \\
             '[[ " $* " == *" --cgo "* ]] || { echo "packaging must retain the native core bridge" >&2; exit 1; }' \\
             'printf "%s\\n" "$@" > "$FIXTURE_ROOT/viva-args.txt"' \\
+            'for arg in "$@"; do if [[ "\${previous:-}" == -C ]]; then cd "$arg"; fi; previous=$arg; done' \\
+            'signed="$(sed -n "s/^entitlements = \\"\\(.*\\)\\"$/\\1/p" viva.toml)"' \\
+            '[[ -z "$signed" || -f "$signed" ]] || { echo "entitlements $signed is not a file" >&2; exit 1; }' \\
             'cp internal/idehelp/lithe-mcp.bin "$FIXTURE_ROOT/embedded-helper.txt"' \\
             'cp internal/buildinfo/package_info.go "$FIXTURE_ROOT/package-info.go"' \\
+            'if [[ "$*" == *lithe_bundled_plugins* ]]; then cp internal/pluginservice/bundled/index.json "$FIXTURE_ROOT/plugin-target"; cp internal/pluginservice/bundled/0.zip "$FIXTURE_ROOT/embedded-plugin"; fi' \\
             'rm -rf "$FIXTURE_ROOT/embedded-remote-server"' \\
             'cp -R internal/remoteserver "$FIXTURE_ROOT/embedded-remote-server"' > "$3"
         chmod +x "$3"
@@ -71,6 +96,9 @@ mkdir -p "$stage/include" "$stage/lib" "$stage/bin"
 : > "$stage/native-static-libs.txt"
 printf 'lithe-mcp for %s\\n' "$target" > "$stage/bin/$helper"
 chmod +x "$stage/bin/$helper"
+if [[ -n "\${FIXTURE_CORE_REVISION:-}" ]]; then
+    printf 'core-revision=%s\\n' "\$FIXTURE_CORE_REVISION" > "$stage/identity.txt"
+fi
 printf '%s\\n' "$stage"
 `;
 
@@ -116,6 +144,7 @@ async function withFixture(host, body) {
     await mkdir(path.join(root, 'scripts/desktop'), { recursive: true });
     await mkdir(path.join(root, 'scripts/ci/common'), { recursive: true });
     await copyFile(path.join(scripts, '../ci/common/desktop-packages.mjs'), path.join(root, 'scripts/ci/common/desktop-packages.mjs'));
+    await mkdir(path.join(root, 'desktop/internal/pluginservice'), { recursive: true });
     await mkdir(path.join(root, 'desktop/internal/buildinfo'), { recursive: true });
     // The tracked sources of the package the server builds are embedded into, which packaging keeps.
     await mkdir(path.join(root, 'desktop/internal/remoteserver'), { recursive: true });
@@ -123,7 +152,10 @@ async function withFixture(host, body) {
     await mkdir(path.join(root, 'scripts/desktop/verify'), { recursive: true });
     await mkdir(path.join(root, 'viva-src'));
     await mkdir(bin);
-    for (const name of ['package-desktop.sh', 'build-viva-tool.sh', 'desktop-go.sh']) {
+    await writeFile(path.join(root, 'channel.json'), JSON.stringify({ schemaVersion: 1, plugins: [{
+      id: 'dev.lithe.test.channel', version: '1.0.0', defaultBundled: true, localArchive: 'fixture.zip',
+    }] }));
+    for (const name of ['package-desktop.sh', 'build-viva-tool.sh', 'desktop-go.sh', 'generate-file-associations.sh']) {
       await copyFile(path.join(scripts, name), path.join(root, 'scripts/desktop', name));
     }
     await copyFile(path.join(desktop, 'Makefile'), path.join(root, 'desktop/Makefile'));
@@ -144,9 +176,13 @@ async function withFixture(host, body) {
       FIXTURE_GOOS: host.goos,
       FIXTURE_GOARCH: host.goarch,
       FIXTURE_RUST_HOST: host.rustHost,
+      // What the staged Core records, and what writeServerStage's manifest names as coreRevision.
+      FIXTURE_CORE_REVISION: '0123456789abcdef0123456789abcdef01234567',
     };
     for (const name of ['GOOS', 'GOARCH', 'LITHE_CORE_TARGET', 'LITHE_CORE_RUST_DIR', 'LITHE_DESKTOP_CORE_PROFILE',
+      'LITHE_CORE_REVISION', 'LITHE_CORE_PIN', 'LITHE_CORE_BRANCH', 'LITHE_DESKTOP_NO_BUILTIN_AI',
       'CGO_CFLAGS', 'CGO_LDFLAGS', 'MACOSX_DEPLOYMENT_TARGET', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL',
+      'LITHE_OFFICIAL_PLUGINS', 'LITHE_OFFICIAL_PLUGIN_ROOT', 'LITHE_PLUGIN_PUBLISHER_KEYS',
       'LITHE_BUILD_TIME', 'LITHE_BUILD_COMMIT', 'LITHE_UPDATE_PUBLIC_KEYS', 'LITHE_REMOTE_SERVER_STAGE']) {
       delete env[name];
     }
@@ -188,9 +224,63 @@ test('Windows packaging stages and embeds the GNU core when rustc defaults to MS
   });
 });
 
+test('packaging selects the distribution target and cleans inputs on success and failure', async () => {
+  await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, failed }) => {
+    const dir = path.join(root, 'module');
+    const catalog = path.join(dir, 'official-plugins.json');
+    const generated = path.join(root, 'desktop/internal/pluginservice/bundled');
+    await mkdir(dir, { recursive: true });
+    await writeFile(catalog, '{"schemaVersion":1,"plugins":[]}');
+    const args = ['scripts/desktop/package-desktop.sh', '--arch', 'amd64', '--format', 'app,zip', '--no-sign'];
+    // A clean source checkout has a catalog but no signed release inputs.
+    await run('bash', args);
+    await assert.rejects(readFile(path.join(root, 'plugin-target')), { code: 'ENOENT' });
+    await mkdir(path.join(root, 'signed inputs'));
+    await run('bash', args, { LITHE_OFFICIAL_PLUGIN_ROOT: 'signed inputs' });
+    assert.equal(await readFile(path.join(root, 'plugin-target'), 'utf8'), 'darwin-amd64');
+    await assert.rejects(readdir(generated), { code: 'ENOENT' });
+    const out = path.join(root, 'dist/desktop/darwin-amd64');
+    const invalid = path.join(root, 'invalid.json');
+    await writeFile(invalid, '');
+    await failed('bash', args, { LITHE_OFFICIAL_PLUGINS: invalid, LITHE_OFFICIAL_PLUGIN_ROOT: 'signed inputs' });
+    assert.deepEqual((await readdir(out)).filter(name => name.startsWith('.plugin-stage.')), []);
+    await assert.rejects(readdir(generated), { code: 'ENOENT' });
+  });
+});
+
+// The updaters and the Linux install script replace the program alone, so files beside it are lost.
+for (const host of [
+  { goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' },
+  { goos: 'windows', goarch: 'amd64', rustHost: 'x86_64-pc-windows-msvc' },
+  { goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' },
+]) {
+  test(`${host.goos} packages carry the plugin archives inside the program`, { timeout: 90000 }, async () => {
+    await withFixture(host, async ({ root, run }) => {
+      const catalog = path.join(root, 'distribution.json');
+      await writeFile(catalog, '{}');
+      await run('bash', ['scripts/desktop/package-desktop.sh', '--no-sign'], { LITHE_OFFICIAL_PLUGINS: catalog });
+      assert.equal(await readFile(path.join(root, 'embedded-plugin'), 'utf8'), 'archive');
+      assert.doesNotMatch(await readFile(path.join(root, 'viva-args.txt'), 'utf8'), /--file/);
+      const out = await readdir(path.join(root, `dist/desktop/${host.goos}-${host.goarch}`));
+      assert.equal(out.includes('lithe-plugins'), false);
+      await assert.rejects(readdir(path.join(root, 'desktop/internal/pluginservice/bundled')), { code: 'ENOENT' });
+    });
+  });
+}
+
 test('an amd64 macOS package on an arm64 host embeds the amd64 helper', async () => {
   await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, coreBuilds }) => {
     await run('bash', ['scripts/desktop/package-desktop.sh', '--arch', 'amd64', '--no-sign']);
+    // The catalog checker executes on the host; the packaged helper still comes
+    // from the target stage, independently of that first host-tool build.
+    assert.deepEqual(new Set(await coreBuilds()), new Set(['aarch64-apple-darwin --release', 'x86_64-apple-darwin --release']));
+    assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for x86_64-apple-darwin\n');
+  });
+});
+
+test('skipping the file associations check avoids a second host-arch release Core build when cross-packaging', async () => {
+  await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, coreBuilds }) => {
+    await run('bash', ['scripts/desktop/package-desktop.sh', '--arch', 'amd64', '--no-sign', '--skip-file-associations-check']);
     assert.deepEqual(new Set(await coreBuilds()), new Set(['x86_64-apple-darwin --release']));
     assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for x86_64-apple-darwin\n');
   });
@@ -213,22 +303,45 @@ test('macOS ad hoc packaging uses Viva signing rather than skipping the resource
   });
 });
 
+test('release tooling refuses a missing or unrelated Viva replacement', { timeout: 30000 }, async () => {
+  await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ failed }) => {
+    for (const replacement of ['', 'example.invalid/another-viva']) {
+      assert.match(await failed('bash', ['scripts/desktop/build-viva-tool.sh'], { FIXTURE_REPLACEMENT: replacement }), /Lithe Viva fork/);
+    }
+  });
+});
+
+test('distribution cannot inherit split development flags or ship without its plugins', async () => {
+  await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ root, refused }) => {
+    const script = 'scripts/desktop/package-desktop.sh';
+    assert.match(await refused('bash', [script, '--stable'], { LITHE_DESKTOP_NO_BUILTIN_AI: '1' }), /development-only/);
+    for (const channel of ['--stable', '--autobuild']) {
+      assert.match(await refused('bash', [script, channel]), /plugin inputs/);
+    }
+    await assert.rejects(readFile(path.join(root, 'core-builds.txt')), { code: 'ENOENT' });
+  });
+});
+
+const channelInputs = { LITHE_OFFICIAL_PLUGINS: 'channel.json', LITHE_OFFICIAL_PLUGIN_ROOT: '.' };
 const fixtureKey = 'MCowBQYDK2VwAyEAfixturefixturefixturefixturefixt=';
 
 test('an AutoBuild package records its channel, time, commit and feed keys, then removes the file', { timeout: 90000 }, async () => {
   await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ root, run }) => {
     await run('bash', ['scripts/desktop/package-desktop.sh', '--autobuild', '--no-sign'], {
+      ...channelInputs, LITHE_AUTOBUILD_VERSION: '0.0.1-autobuild.20261116100000',
       LITHE_BUILD_TIME: '2026-11-16T10:00:00Z',
       LITHE_BUILD_COMMIT: '0123456789abcdef0123456789abcdef01234567',
       LITHE_UPDATE_PUBLIC_KEYS: ` ${fixtureKey},\n${fixtureKey} `,
     });
     const info = await readFile(path.join(root, 'package-info.go'), 'utf8');
     assert.match(info, /^\/\/ Code generated .* DO NOT EDIT\.\n\n\/\/go:build lithe_package_info\n\npackage buildinfo\n/);
+    const args = (await readFile(path.join(root, 'viva-args.txt'), 'utf8')).trim().split('\n');
+    assert.equal(args[args.indexOf('--app-version') + 1], '0.0.1-autobuild.20261116100000');
+    assert.ok(info.includes('PackageVersion = "0.0.1-autobuild.20261116100000"'));
     assert.match(info, /\tChannel = "autobuild"\n/);
     assert.match(info, /\tBuildTime = "2026-11-16T10:00:00Z"\n/);
     assert.match(info, /\tCommit = "0123456789abcdef0123456789abcdef01234567"\n/);
     assert.ok(info.includes(`\tUpdatePublicKeys = "${fixtureKey},${fixtureKey}"\n`), info);
-    const args = (await readFile(path.join(root, 'viva-args.txt'), 'utf8')).trim().split('\n');
     const tags = args[args.indexOf('-tags') + 1].split(',');
     assert.ok(tags.includes('lithe_package_info'), tags.join(','));
     assert.equal(tags.includes('lithe_stable'), false);
@@ -237,8 +350,14 @@ test('an AutoBuild package records its channel, time, commit and feed keys, then
 });
 
 test('a stable package updates from the stable channel; a local one has no channel', { timeout: 90000 }, async () => {
-  await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ root, run }) => {
-    await run('bash', ['scripts/desktop/package-desktop.sh', '--stable', '--no-sign'], { LITHE_UPDATE_PUBLIC_KEYS: fixtureKey });
+  await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ root, run, failed }) => {
+    await mkdir(path.join(root, 'module'), { recursive: true });
+    await copyFile(path.join(root, 'channel.json'), path.join(root, 'module/official-plugins.json'));
+    const inputs = { LITHE_OFFICIAL_PLUGIN_ROOT: '.', LITHE_UPDATE_PUBLIC_KEYS: fixtureKey };
+    const args = ['scripts/desktop/package-desktop.sh', '--stable', '--no-sign'];
+    assert.match(await failed('bash', args, { ...inputs, FIXTURE_EMPTY_INDEX: '1' }), /No reviewed plugin inputs/);
+    await assert.rejects(readFile(path.join(root, 'viva-args.txt')), { code: 'ENOENT' });
+    await run('bash', args, inputs);
     assert.match(await readFile(path.join(root, 'package-info.go'), 'utf8'), /\tChannel = "stable"\n/);
     const tags = (await readFile(path.join(root, 'viva-args.txt'), 'utf8')).trim().split('\n');
     assert.ok(tags[tags.indexOf('-tags') + 1].split(',').includes('lithe_stable'));
@@ -257,6 +376,32 @@ test('packaging refuses two channels and build information a Go string would nee
     assert.match(await refused('bash', ['scripts/desktop/package-desktop.sh'], { LITHE_UPDATE_PUBLIC_KEYS: 'key"+os.Exit(1)+"' }), /LITHE_UPDATE_PUBLIC_KEYS/);
     assert.match(await refused('bash', ['scripts/desktop/package-desktop.sh'], { LITHE_BUILD_COMMIT: 'main' }), /LITHE_BUILD_COMMIT/);
     assert.match(await refused('bash', ['scripts/desktop/package-desktop.sh'], { LITHE_BUILD_TIME: 'yesterday' }), /LITHE_BUILD_TIME/);
+  });
+});
+
+test('sandbox packaging refuses a version that is not MAJOR.MINOR.PATCH and options it chooses itself', { timeout: 30000 }, async () => {
+  await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ refused }) => {
+    for (const version of ['', '0.8', '0.8.33-beta', 'v0.8.33']) {
+      assert.match(await refused('bash', ['scripts/desktop/package-desktop.sh', '--sandbox-version', version]), /MAJOR\.MINOR\.PATCH/);
+    }
+    for (const option of [['--stable'], ['--autobuild'], ['--no-sign'], ['--format', 'zip'], ['--out', 'elsewhere']]) {
+      assert.match(await refused('bash', ['scripts/desktop/package-desktop.sh', '--sandbox-version', '0.8.33', ...option]), /Sandbox packaging chooses its own/);
+    }
+  });
+});
+
+test('a sandbox package stages every file its manifest names and leaves no generated input', { timeout: 60000 }, async () => {
+  await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run }) => {
+    for (const dir of ['assets', 'cmd']) await mkdir(path.join(root, 'desktop', dir));
+    for (const name of ['go.mod', 'go.sum', 'main.go', 'entitlements.macos.plist']) await writeFile(path.join(root, 'desktop', name), '');
+    await writeFile(path.join(root, 'desktop/viva.toml'),
+      '[app]\nid = "app.lithe.fixture"\nversion = "0.0.1"\n\n[mac]\nentitlements = "entitlements.macos.plist"\n');
+    await writeFile(path.join(root, 'fake-bin/codesign'), '#!/usr/bin/env bash\n', { mode: 0o755 });
+    await run('bash', ['scripts/desktop/package-desktop.sh', '--sandbox-version', '0.8.33']);
+    const out = path.join(root, '.artifacts/desktop/sandbox/0.8.33/darwin-arm64');
+    assert.equal(JSON.parse(await readFile(path.join(out, 'sandbox.json'), 'utf8')).version, '0.8.33');
+    assert.deepEqual((await readdir(out)).filter(name => name.startsWith('source.')), []);
+    assert.deepEqual(await generatedFiles(root), []);
   });
 });
 
@@ -296,15 +441,29 @@ test('a local package builds the remote server and embeds every build of its man
   });
 });
 
-test('a release package embeds the stage CI built, checked against the pinned core', { timeout: 90000 }, async () => {
+test('a release package embeds the stage CI built, checked against the core it links', { timeout: 90000 }, async () => {
   await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run }) => {
     const stage = path.join(root, 'remote-stage/downloaded by CI');
     await writeServerStage(stage, 'CI');
-    await run('bash', ['scripts/desktop/package-desktop.sh', '--stable', '--no-sign'], { LITHE_REMOTE_SERVER_STAGE: stage });
+    await run('bash', ['scripts/desktop/package-desktop.sh', '--stable', '--no-sign'], { ...channelInputs, LITHE_REMOTE_SERVER_STAGE: stage });
     await assert.rejects(readFile(path.join(root, 'remote-server-builds.txt')), { code: 'ENOENT' });
-    assert.deepEqual(await verifyRuns(root), [['--stage', stage, '--require-pinned']]);
+    // The revision the staged Core records, which is the commit the run resolved and built the
+    // server from, not necessarily the pin of build-desktop-core.sh.
+    assert.deepEqual(await verifyRuns(root), [['--stage', stage, '--require-revision', '0123456789abcdef0123456789abcdef01234567']]);
     await assertEmbedsStage(root, stage);
     assert.deepEqual(await generatedFiles(root), []);
+  });
+});
+
+test('a stage with no core identity is checked against the pin', { timeout: 90000 }, async () => {
+  await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ root, run }) => {
+    const stage = path.join(root, 'remote-stage/downloaded by CI');
+    await writeServerStage(stage, 'CI');
+    await run('bash', ['scripts/desktop/package-desktop.sh', '--stable', '--no-sign'], {
+      ...channelInputs, LITHE_REMOTE_SERVER_STAGE: stage,
+      FIXTURE_CORE_REVISION: '',
+    });
+    assert.deepEqual(await verifyRuns(root), [['--stage', stage, '--require-pinned']]);
   });
 });
 
@@ -332,10 +491,10 @@ test('make core stages the GNU core on Windows', async () => {
   });
 });
 
-test('Windows tool setup preserves the NSIS version switch in Git Bash', { timeout: 20000 }, async () => {
+test('Windows tool setup skips optional NSIS and preserves its version switch in Git Bash', { timeout: 20000 }, async () => {
   const action = await readFile(path.join(scripts, '../../.github/actions/setup-desktop-windows-build-tools/action.yml'), 'utf8');
   const body = action.split('      run: |\n')[1].split('\n').map(line => line.slice(8)).join('\n');
-  for (const location of ['path', 'x86', 'x64']) {
+  for (const location of ['disabled', 'path', 'x86', 'x64']) {
     const root = await mkdtemp(path.join(os.tmpdir(), 'lithe nsis-check-'));
     try {
       const bin = path.join(root, 'bin');
@@ -348,26 +507,33 @@ test('Windows tool setup preserves the NSIS version switch in Git Bash', { timeo
       // Model the MSYS boundary: the native compiler must receive /VERSION as an option,
       // not a translated Git-installation path. The real native check runs in Windows.
       const commands = {
-        gcc: 'exit 0',
+        gcc: 'printf "fixture gcc\\n"',
         choco: 'echo "unexpected install" >&2; exit 1',
         cygpath: 'printf "%s\\n" "$2"',
       };
       for (const [name, content] of Object.entries(commands)) {
         await writeFile(path.join(bin, name), `#!/usr/bin/env bash\n${content}\n`, { mode: 0o755 });
       }
-      await writeFile(nsis, '#!/usr/bin/env bash\nset -eu\n[[ "${MSYS2_ARG_CONV_EXCL:-}" == /VERSION && "$#" == 1 && "$1" == /VERSION ]] || { echo "NSIS version switch was not protected from path conversion" >&2; exit 1; }\nprintf "v3.11\\n"\n', { mode: 0o755 });
+      if (location !== 'disabled') {
+        await writeFile(nsis, '#!/usr/bin/env bash\nset -eu\n[[ "${MSYS2_ARG_CONV_EXCL:-}" == /VERSION && "$#" == 1 && "$1" == /VERSION ]] || { echo "NSIS version switch was not protected from path conversion" >&2; exit 1; }\nprintf "v3.11\\n"\n', { mode: 0o755 });
+      }
       // Force the fallback layouts even if the machine has another NSIS installation.
       const commandLookup = location === 'path' ? '' : 'command() { if [[ "$1" == -v && "$2" == makensis ]]; then return 1; fi; builtin command "$@"; }\n';
       const script = commandLookup + body.replaceAll('/c/Program Files (x86)/NSIS', x86).replaceAll('/c/Program Files/NSIS', x64);
       const result = await runProcess({
         command: 'bash', args: ['-e', '-o', 'pipefail', '-c', script], cwd: root,
-        env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, GITHUB_PATH: path.join(root, 'github-path'), MSYS2_ARG_CONV_EXCL: '' },
+        env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, GITHUB_PATH: path.join(root, 'github-path'), MSYS2_ARG_CONV_EXCL: '', SETUP_NSIS: location === 'disabled' ? 'false' : 'true' },
         timeoutMs: 4000, maxCapturedBytes: 65536,
       });
       assert.equal(result.timedOut, false);
       assert.equal(result.terminationConfirmed, true);
       assert.equal(result.code, 0, `${location}: ${result.stderr}`);
-      assert.match(result.stdout, /v3\.11/);
+      assert.match(result.stdout, /fixture gcc/);
+      if (location === 'disabled') {
+        assert.doesNotMatch(result.stdout, /v3\.11/);
+      } else {
+        assert.match(result.stdout, /v3\.11/);
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }

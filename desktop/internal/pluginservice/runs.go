@@ -21,13 +21,15 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/sysinfo"
 )
 
 const (
-	methodRunStart   = pluginhost.MethodPrefix + "run/start"
-	methodRunStop    = pluginhost.MethodPrefix + "run/stop"
-	notifyRunDidExit = pluginhost.MethodPrefix + "run/didExit"
+	methodRunStart               = pluginhost.MethodPrefix + "run/start"
+	methodRunStop                = pluginhost.MethodPrefix + "run/stop"
+	methodRunEnsureConfiguration = pluginhost.MethodPrefix + "run/ensureConfiguration"
+	notifyRunDidExit             = pluginhost.MethodPrefix + "run/didExit"
 
 	// RunDebugConnectTimeout bounds waiting for a debuggee to open the port its
 	// run listens on. A runtime that never listens must not hold the run forever.
@@ -55,6 +57,8 @@ const (
 // RunEvent is one change of a run the host presents. The observer receives it on
 // a background goroutine and must hand it to its own thread.
 type RunEvent struct {
+	// TestRunID associates a started process with its live Tests invocation.
+	TestRunID string
 	Type      RunEventType
 	RunID     string
 	PluginID  string
@@ -169,7 +173,8 @@ func (d *debugRunProcess) Kill() { d.stop() }
 // Runs owns the processes plugin backends start through run/start. The host owns
 // the process, its output and its end; the backend only decides what to start.
 type Runs struct {
-	service *Service
+	testRunners map[string]testRunnerOwner // guarded by mu
+	service     *Service
 	// Tools resolves {kind: "tool"} executables. A run that needs one fails with
 	// plugin.host.toolUnresolved while it is nil.
 	Tools RunToolResolver
@@ -181,8 +186,17 @@ type Runs struct {
 	// sessionID form of run/stop. Without a starter the method is unavailable.
 	StartDebugSession DebugSessionStarter
 	StopDebugSession  DebugSessionStopper
+	// EnsureConfiguration serves lithe/host/run/ensureConfiguration (API-29):
+	// reuses or creates a local configuration of the calling plugin's own
+	// runConfigurationTypes and optionally selects or starts it.
+	EnsureConfiguration RunConfigurationEnsurer
 	// debugSessions maps a session a backend started to the plugin that owns it.
 	debugSessions map[string]string
+	// Logs receives run.process.execution span events for started runs.
+	Logs core.LogEmitter
+
+	// removeTemporary overrides temporary-directory deletion in package tests.
+	removeTemporary func(string) error
 
 	mu       sync.Mutex
 	observer func(RunEvent)
@@ -193,8 +207,11 @@ type Runs struct {
 }
 
 type hostRun struct {
+	unbindTest func() bool
+	testParent context.Context
 	// pid is the root process of a started run, recorded in the ledger while it lives.
 	pid        int
+	untrack    func() error
 	id         string
 	pluginID   string
 	backend    string
@@ -202,9 +219,11 @@ type hostRun struct {
 	connection *core.RemoteWorkspaceConnection
 	start      core.RunStart
 	process    runProcess
+	opCtx      context.Context
 	cancel     context.CancelFunc
 	detach     func()
 	cleanup    func()
+	span       *core.LogSpan
 	debug      atomic.Pointer[string]
 	stopped    atomic.Bool
 	done       chan struct{}
@@ -349,7 +368,7 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 		return nil, failure(pluginhost.CodeHostFailure, err.Error())
 	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	run := &hostRun{
+	run := &hostRun{opCtx: context.WithoutCancel(ctx),
 		id:        fmt.Sprintf("run-%d", r.sequence.Add(1)),
 		pluginID:  caller.PluginID,
 		backend:   caller.SessionID,
@@ -369,6 +388,13 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	accepted := false
 	defer func() {
 		if !accepted {
+			if run.span != nil {
+				if ctx.Err() != nil || runCtx.Err() != nil || run.process != nil {
+					run.span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
+				} else {
+					run.span.Fail(errors.New("run process could not start"), map[string]any{"outcome": core.RunOutcomeStartFailed})
+				}
+			}
 			run.release()
 		}
 	}()
@@ -401,7 +427,11 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	run.process = process
 	if owned, ok := process.(interface{ Pid() int }); ok && owned.Pid() > 0 {
 		run.pid = owned.Pid()
-		r.recordRunIssue(ctx, r.service.ledger.Add(run.pid))
+		untrack, trackErr := r.service.ledger.Track(processledger.KindRun, run.pid)
+		if trackErr != nil {
+			r.service.recordLedgerFailed(run.opCtx, trackErr)
+		}
+		run.untrack = untrack
 	}
 	r.mu.Lock()
 	switch {
@@ -419,19 +449,25 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 		if code, signal := exitStatus(err); err != nil && code == nil && signal == 0 && !errors.Is(err, context.Canceled) {
 			r.recordRunIssue(ctx, err)
 		}
-		r.recordRunIssue(ctx, r.service.ledger.Remove(run.pid))
+		r.untrackRun(run)
 		return nil, refusal
 	}
 	r.runs[run.id] = run
 	r.wait.Add(1)
 	r.mu.Unlock()
 	start := run.start
-	event := RunEvent{Type: RunStarted, RunID: run.id, PluginID: run.pluginID, Label: start.Label, Workspace: workspace.Path, PID: run.pid, OutputEncoding: start.OutputEncoding, Remote: remote != nil && start.Placement != core.ProcessPlacementUI}
+	if run.testParent != nil {
+		run.unbindTest = context.AfterFunc(run.testParent, func() { r.stopRun(run, false) })
+	}
+	event := RunEvent{Type: RunStarted, TestRunID: start.TestRunID, RunID: run.id, PluginID: run.pluginID, Label: start.Label, Workspace: workspace.Path, PID: run.pid, OutputEncoding: start.OutputEncoding, Remote: remote != nil && start.Placement != core.ProcessPlacementUI}
 	if start.Debug != nil && start.Debug.Target.Kind == "connection" && start.Debug.Target.Port > 0 {
 		event.DebugPort = start.Debug.Target.Port
 	}
 	if start.Rerun != nil {
-		event.Rerun = &RunRerun{PluginID: run.pluginID, Function: start.Rerun.Function, Data: start.Rerun.Data, Workspace: workspace.Path}
+		event.Rerun = &RunRerun{
+			PluginID: run.pluginID, Function: start.Rerun.Function, Workspace: workspace.Path,
+			Data: start.Rerun.Data, AlternateData: start.Rerun.AlternateData, Debug: start.Debug != nil,
+		}
 	}
 	r.emit(event)
 	accepted = true
@@ -464,7 +500,7 @@ func (r *Runs) startLocal(ctx, runCtx context.Context, run *hostRun, remote *rem
 		if err != nil {
 			return nil, false, failure(pluginhost.CodeHostFailure, "the run's temporary directory cannot be created")
 		}
-		run.cleanup = func() { r.recordRunIssue(ctx, os.RemoveAll(temporary)) }
+		run.cleanup = func() { r.cleanupTemporary(run.opCtx, temporary) }
 	}
 	start, err := r.service.kernel.DecodeRunStart(decodeCtx, manifest, run.workspace.Path, temporary, params)
 	if err != nil {
@@ -472,6 +508,9 @@ func (r *Runs) startLocal(ctx, runCtx context.Context, run *hostRun, remote *rem
 			return nil, false, remote.startFailure(ctx, err)
 		}
 		return nil, false, runStartFailure(err)
+	}
+	if refusal := r.bindRunTest(run, start); refusal != nil {
+		return nil, false, refusal
 	}
 	run.start = start
 	executionRoot := run.workspace.Path
@@ -507,6 +546,7 @@ func (r *Runs) startLocal(ctx, runCtx context.Context, run *hostRun, remote *rem
 			return nil, false, failure(pluginhost.CodeHostFailure, "a temporary file cannot be written")
 		}
 	}
+	r.beginProcessSpan(run, executable.Path)
 	environment := runEnvironment(executable.Environment, start.Environment)
 	// An app started from Finder has launchd's PATH. Give the local run the
 	// user's shell PATH unless the plugin or the tool chose one.
@@ -565,7 +605,7 @@ func (r *Runs) resolveExecutable(ctx context.Context, entry pluginmanager.Entry,
 	case "packaged":
 		path, err := pluginhost.ResolveExecutable(entry.Installed.Path, start.Executable.Value)
 		if err != nil {
-			return RunExecutable{}, failure("plugin.host.invalidParams", err.Error())
+			return RunExecutable{}, failure(CodeInvalidParams, err.Error())
 		}
 		return RunExecutable{Path: path}, nil
 	case "toolchain":
@@ -577,14 +617,14 @@ func (r *Runs) resolveExecutable(ctx context.Context, entry pluginmanager.Entry,
 
 func (r *Runs) resolveTool(ctx context.Context, workspaceRoot, directory, tool string) (RunExecutable, *pluginhost.Failure) {
 	if r.Tools == nil {
-		return RunExecutable{}, failure("plugin.host.toolUnresolved", "This host resolves no tools.")
+		return RunExecutable{}, toolUnresolved(tool, errNoToolResolver)
 	}
 	resolved, err := r.Tools(ctx, workspaceRoot, directory, tool)
 	if err != nil {
-		return RunExecutable{}, failure("plugin.host.toolUnresolved", err.Error())
+		return RunExecutable{}, toolUnresolved(tool, err)
 	}
 	if resolved.Path == "" {
-		return RunExecutable{}, failure("plugin.host.toolUnresolved", "The tool resolves to no executable.")
+		return RunExecutable{}, toolUnresolved(tool, nil)
 	}
 	return resolved, nil
 }
@@ -598,6 +638,22 @@ func runEnvironment(defaults, overrides map[string]string) map[string]string {
 		environment[key] = value
 	}
 	return environment
+}
+
+func (r *Runs) bindRunTest(run *hostRun, start core.RunStart) *pluginhost.Failure {
+	if start.TestRunID == "" {
+		return nil
+	}
+	caller := pluginhost.Caller{PluginID: run.pluginID, SessionID: run.backend}
+	run.testParent = r.testRunnerContext(start.TestRunID, caller, run.workspace.ContextRef)
+	if run.testParent == nil {
+		return failure(CodePreconditionFailed, "This session has no matching test invocation in the workspace.")
+	}
+	return nil
+}
+
+func (r *Runs) beginProcessSpan(run *hostRun, executable string) {
+	run.span = core.StartLogSpan(run.opCtx, r.Logs, core.EventRunProcessExecution, core.LevelInfo, core.LevelError, map[string]any{"executable": core.LogPathField(executable)})
 }
 
 func (run *hostRun) release() {
@@ -622,9 +678,31 @@ func runStartFailure(err error) *pluginhost.Failure {
 	var rejection *core.MarketplaceRejection
 	if errors.As(err, &rejection) {
 		details, _ := json.Marshal(map[string]string{"code": rejection.Code, "field": rejection.Field})
-		return &pluginhost.Failure{Code: "plugin.host.invalidParams", Message: rejection.Message, Details: details}
+		return &pluginhost.Failure{Code: CodeInvalidParams, Message: rejection.Message, Details: details}
 	}
 	return failure(pluginhost.CodeHostFailure, err.Error())
+}
+
+func (r *Runs) untrackRun(run *hostRun) {
+	if run.untrack == nil {
+		return
+	}
+	if err := run.untrack(); err != nil {
+		r.service.recordLedgerFailed(run.opCtx, err)
+	}
+}
+
+func (r *Runs) cleanupTemporary(opCtx context.Context, temporary string) {
+	if temporary == "" {
+		return
+	}
+	removeAll := r.removeTemporary
+	if removeAll == nil {
+		removeAll = os.RemoveAll
+	}
+	if err := removeAll(temporary); err != nil {
+		r.service.recordRunCleanupFailed(opCtx, err)
+	}
 }
 
 // supervise waits for the process, reports its end and tells the backend that
@@ -632,7 +710,10 @@ func runStartFailure(err error) *pluginhost.Failure {
 func (r *Runs) supervise(run *hostRun) {
 	defer r.wait.Done()
 	err := run.process.Wait()
-	r.recordRunIssue(context.Background(), r.service.ledger.Remove(run.pid))
+	if run.unbindTest != nil {
+		run.unbindTest()
+	}
+	r.untrackRun(run)
 	run.release()
 	code, signal := exitStatus(err)
 	disconnected := run.connection != nil && code == nil && signal == 0 && err != nil && (remoteRunDisconnected(err) || !run.connection.IsCurrent())
@@ -659,6 +740,18 @@ func (r *Runs) supervise(run *hostRun) {
 			signalLabel = syscall.Signal(signal).String()
 		}
 	}
+	stopped := run.stopped.Load()
+	switch {
+	case stopped || errors.Is(err, context.Canceled):
+		run.span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
+	case code != nil && *code == 0:
+		run.span.Finish(map[string]any{"outcome": core.RunOutcomeExited, "exit_code": 0})
+	case code != nil && *code > 0:
+		run.span.Fail(runProcessError(err, *code, signalLabel), map[string]any{"outcome": core.RunOutcomeNonZeroExit, "exit_code": *code})
+	default:
+		run.span.Fail(runProcessError(err, 0, signalLabel), map[string]any{"outcome": core.RunOutcomeFailed})
+	}
+
 	r.emit(RunEvent{Type: RunExited, RunID: run.id, PluginID: run.pluginID, ExitCode: code, Signal: signalLabel, Disconnected: disconnected})
 	r.notifyExit(run, code, signal)
 }
@@ -681,7 +774,7 @@ func (r *Runs) notifyExit(run *hostRun, code *int, signal int) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	session.notify(ctx, methodRunStart, notifyRunDidExit, params)
+	_, _ = r.service.Host.NotifySession(ctx, session, methodRunStart, notifyRunDidExit, params)
 }
 
 // exitStatus separates a normal exit code from a terminating signal. A process
@@ -693,7 +786,10 @@ func exitStatus(err error) (*int, int) {
 	}
 	var debugEnd *debugRunExit
 	if errors.As(err, &debugEnd) {
-		return debugEnd.code, 0
+		if debugEnd.code != nil && *debugEnd.code >= 0 {
+			return debugEnd.code, 0
+		}
+		return nil, 0
 	}
 	var remoteEnd *buildprocess.RemoteExit
 	if errors.As(err, &remoteEnd) {
@@ -714,6 +810,19 @@ func exitStatus(err error) (*int, int) {
 		}
 	}
 	return nil, 0
+}
+
+func runProcessError(err error, code int, signal string) error {
+	if err != nil {
+		return err
+	}
+	if signal != "" {
+		return errors.New("run process terminated by signal " + signal)
+	}
+	if code != 0 {
+		return fmt.Errorf("run process exited with code %d", code)
+	}
+	return errors.New("run process failed")
 }
 
 // attachDebugger waits for the debuggee's port, then asks the host to attach the
@@ -899,6 +1008,96 @@ func (r *Runs) handleStop(ctx context.Context, params json.RawMessage) (json.Raw
 	return nil, nil
 }
 
+// RunEnsureRequest carries a validated `lithe/host/run/ensureConfiguration`
+// call from pluginservice to the workbench.
+type RunEnsureRequest struct {
+	PluginID      string
+	Manifest      json.RawMessage
+	WorkspaceRoot string
+	BuildSystemID string
+	Type          string
+	Name          string
+	Cwd           string
+	Values        map[string]json.RawMessage
+	MatchFields   []string
+	Select        bool
+	Start         string
+}
+
+// RunEnsureResult is the answer of `lithe/host/run/ensureConfiguration`.
+type RunEnsureResult struct {
+	ConfigurationID string `json:"configurationID"`
+	Created         bool   `json:"created"`
+}
+
+// RunConfigurationEnsurer creates or reuses a local configuration of a plugin's
+// own declared runConfigurationTypes. Refusals use *HostError so their stable
+// contract code and details cross the RPC boundary intact.
+type RunConfigurationEnsurer func(ctx context.Context, request RunEnsureRequest) (RunEnsureResult, error)
+
+type runEnsureConfigurationParams struct {
+	Context       ContextRef                 `json:"context"`
+	BuildSystemID string                     `json:"buildSystemID"`
+	Type          string                     `json:"type"`
+	Name          string                     `json:"name"`
+	Cwd           string                     `json:"cwd"`
+	Values        map[string]json.RawMessage `json:"values"`
+	MatchFields   []string                   `json:"matchFields"`
+	Select        bool                       `json:"select"`
+	Start         string                     `json:"start"`
+}
+
+// handleEnsureConfiguration answers lithe/host/run/ensureConfiguration (API-29).
+func (r *Runs) handleEnsureConfiguration(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+	caller, ok := pluginhost.CallerFrom(ctx)
+	if !ok {
+		return nil, failure(pluginhost.CodeHostFailure, "the request has no calling plugin")
+	}
+	var request runEnsureConfigurationParams
+	if err := json.Unmarshal(params, &request); err != nil {
+		return nil, invalidParams(err)
+	}
+	workspace, err := r.service.Contexts.Lookup(request.Context)
+	if err != nil {
+		return nil, contextFailure(err)
+	}
+	if r.EnsureConfiguration == nil {
+		return nil, failure(CodeUnavailable, "Run configuration management is unavailable.")
+	}
+	_, manifest, err := r.service.installedPlugin(ctx, caller.PluginID)
+	if err != nil {
+		return nil, failure(pluginhost.CodeHostFailure, err.Error())
+	}
+	start := request.Start
+	if start == "" {
+		start = "none"
+	}
+	result, err := r.EnsureConfiguration(ctx, RunEnsureRequest{
+		PluginID:      caller.PluginID,
+		Manifest:      manifest,
+		WorkspaceRoot: workspace.Path,
+		BuildSystemID: request.BuildSystemID,
+		Type:          request.Type,
+		Name:          request.Name,
+		Cwd:           request.Cwd,
+		Values:        request.Values,
+		MatchFields:   request.MatchFields,
+		Select:        request.Select,
+		Start:         start,
+	})
+	if err != nil {
+		var hostErr *HostError
+		if errors.As(err, &hostErr) {
+			return nil, &pluginhost.Failure{Code: hostErr.Code, Message: hostErr.Message, Details: detailsOf(hostErr.Details)}
+		}
+		if errors.Is(err, context.Canceled) {
+			return nil, failure("plugin.host.cancelled", "The request was cancelled.")
+		}
+		return nil, failure(pluginhost.CodeHostFailure, err.Error())
+	}
+	return marshalResult(result)
+}
+
 // Rerun asks the plugin to start the run again: the host calls the function the
 // original start named, with the data it carried and the workspace's current
 // context, and the backend answers with a new run/start.
@@ -917,10 +1116,14 @@ func (r *Runs) Rerun(ctx context.Context, run RunRerun) error {
 
 // RunRerun names the function and data a rerun calls, as the start carried them.
 type RunRerun struct {
-	PluginID  string
-	Function  string
-	Data      json.RawMessage
-	Workspace string
+	PluginID string
+	Function string
+	Data     json.RawMessage
+	// AlternateData, when present, calls the same function for the other
+	// mode. Debug describes Data, not AlternateData.
+	AlternateData json.RawMessage
+	Debug         bool
+	Workspace     string
 }
 
 // installedPlugin finds an enabled plugin's directory entry and its manifest.
@@ -929,7 +1132,7 @@ func (s *Service) installedPlugin(ctx context.Context, pluginID string) (pluginm
 	if err != nil {
 		return pluginmanager.Entry{}, nil, err
 	}
-	selected, _ := s.selectInstalled(ctx, entries, false)
+	selected, selectionErr := s.selectInstalled(ctx, entries, false)
 	for _, entry := range selected {
 		if entry.Installed.ID != pluginID {
 			continue
@@ -940,5 +1143,19 @@ func (s *Service) installedPlugin(ctx context.Context, pluginID string) (pluginm
 		}
 		return entry, manifest, nil
 	}
-	return pluginmanager.Entry{}, nil, fmt.Errorf("%w: %s", ErrBackendUnavailable, pluginID)
+	return pluginmanager.Entry{}, nil, errors.Join(fmt.Errorf("%w: %s", ErrBackendUnavailable, pluginID), selectionErr)
+}
+
+func writeRunTemporaryFiles(files []core.RunStartFile) error {
+	for _, file := range files {
+		data, err := file.Bytes()
+		if err == nil {
+			err = os.WriteFile(file.Path, data, 0o600)
+		}
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

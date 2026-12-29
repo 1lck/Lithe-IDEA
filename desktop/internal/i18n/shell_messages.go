@@ -3,6 +3,7 @@ package i18n
 // toolMessages reads tools labels from the shared catalog.
 func toolMessages(language Language) ToolMessages {
 	return ToolMessages{
+		Output:        Shared(language, "desktop.pluginHost.output"),
 		Project:       Shared(language, "workbench.project"),
 		Commit:        Shared(language, "workbench.commit"),
 		Structure:     Shared(language, "desktop.tools.structure"),
@@ -12,9 +13,10 @@ func toolMessages(language Language) ToolMessages {
 		Problems:      Shared(language, "native.problems"),
 		References:    Shared(language, "desktop.semantics.references"),
 		Run:           Shared(language, "workbench.run"),
+		Services:      Shared(language, "native.services"),
 		Build:         Shared(language, "workbench.build"),
+		Agents:        Shared(language, "desktop.agents.title"),
 		Tests:         Shared(language, "native.tests"),
-		Security:      Shared(language, "native.security"),
 		Debug:         Shared(language, "native.debug"),
 		Notifications: Shared(language, "notifications.title"),
 		Background:    Shared(language, "desktop.tools.background"),

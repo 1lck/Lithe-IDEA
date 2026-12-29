@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.marketplace.linkedPluginMissing",
+      "description": "Detail pane of the plugin Marketplace when a lithe://plugins/ link names a plugin the community store does not list; {plugin} is the plugin ID from the link.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "plugin": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.marketplace.linkedPluginMissing": "{plugin} isn't in the marketplace."
+    },
+    "zh-CN": {
+      "desktop.marketplace.linkedPluginMissing": "插件市场里没有 {plugin}。"
+    }
+  }
+}

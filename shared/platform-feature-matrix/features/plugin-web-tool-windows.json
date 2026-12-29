@@ -2,22 +2,20 @@
   "id": "plugin-web-tool-windows",
   "area": "插件",
   "group": "插件界面",
-  "capability": "插件可以在宿主管理的工具窗口里显示自己包内的 HTML 页面（ui 2、ui.web 权限）：只读取已安装包内的文件，CSP 禁止联网、内联脚本和 eval，网页存储不持久；页面通过 window.lithe 桥接只能操作本插件的构建系统和当前工作区，启动构建工具前由宿主确认，输出进入 Build Output，页面只可取消本次实际启动的运行；任务与测试在确认后最终启动前拒绝已有运行，保留宿主或其他页面的运行及 Build Output，包含等待确认期间新启动的运行；选择必须唯一命中模型，目标以经过校验的完整 tags 集合区分同名同目录的 binary/example，最终执行参数从模型重建，拒绝歧义和伪造标签；模型保留 Core 的声明运行项和任务类别；异步激活、检测和依赖请求复核工作区并受本地期限约束；直接关闭原生项目窗口时，在会话首次异步退出前同步销毁隐藏页面并撤销进程许可，即使设置窗口继续持有项目模型，待处理和后续桥接请求也被拒绝，不能重新激活执行模块；插件禁用、更新或卸载时同进程所有项目窗口（含隐藏页）都被销毁，新项目窗口继承阻断状态，包变更后的旧管理器重新启用不能在重启前重建页面；页面申请摄像头或麦克风时默认没有权限，由宿主逐次弹窗确认（写明这是插件并附插件 ID，只认本插件主框架，页面不在窗口里直接拒绝，视图离开窗口即结束采集）；桥接版本 2（lithe.version）增加 dialog.openFile 与 dialog.saveFile：由宿主弹出文件对话框并写明发起的插件，同一页面同时只开一个，页面只拿到用户选中的绝对路径（取消为 null），读写交给插件后端，页面关闭后不再返回选择结果",
+  "capability": "在插件工具窗口显示包内网页，调用所属后端、保存页面状态并打开文件对话框。",
+  "owner": "Plugin Platform",
+  "verification": "使用合成网页窗口核对包内资源、主题、后端函数与进度、取消、状态恢复和文件对话框；隐藏、切换项目或停用插件后确认页面调用结束，禁止越界资源及外网脚本。",
+  "notes": "未提供网页构建桥接和摄像头或麦克风授权流程；内容策略通过文档注入，偏离插件源的导航在提交后纠回，未要求网页引擎使用临时存储。Linux 需本机网页引擎可加载，缺失时显示不可用；当前 Linux 包依赖未显式列入该引擎。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/pluginweb/page.go",
       "desktop/internal/pluginweb/page_test.go",
-      "desktop/internal/core/plugin_web.go",
-      "desktop/internal/pluginservice/pages.go",
-      "desktop/internal/pluginservice/pages_test.go",
-      "desktop/internal/pluginservice/toolwindows.go",
       "desktop/internal/workbench/pluginpages.go",
-      "desktop/internal/workbench/plugintools.go",
-      "desktop/internal/workbench/plugintools_test.go",
-      "desktop/internal/pluginhost/pluginhost.go",
-      ".agents/notes/implemented/architecture/2026-10-18-plugin-web-content-in-host-windows.md"
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/pluginservice/pages.go",
+      "desktop/go.mod"
     ]
   },
   "windows": {
@@ -26,19 +24,25 @@
     "evidence": [
       "desktop/internal/pluginweb/page.go",
       "desktop/internal/pluginweb/page_test.go",
-      "desktop/internal/core/plugin_web.go",
-      "desktop/internal/pluginservice/pages.go",
-      "desktop/internal/pluginservice/pages_test.go",
-      "desktop/internal/pluginservice/toolwindows.go",
       "desktop/internal/workbench/pluginpages.go",
-      "desktop/internal/workbench/plugintools.go",
-      "desktop/internal/workbench/plugintools_test.go",
-      "desktop/internal/pluginhost/pluginhost.go",
-      ".agents/notes/implemented/architecture/2026-10-18-plugin-web-content-in-host-windows.md"
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/pluginservice/pages.go",
+      "desktop/go.mod"
     ]
   },
-  "owner": "Plugin Platform",
-  "verification": "自动回归（Viva）：scripts/desktop/desktop-go.sh test -race -count=1 ./internal/pluginweb ./internal/pluginservice -run 'TestPage'，以及 ./internal/workbench -run TestPluginToolWindows：用共享 web-panel 夹具和真实 Core 验证入口文档注入 CSP 与桥接脚本、包内符号链接/目录链接/../ 与保留的 .lithe-host/ 路径被拒绝、文件大小上限、ui.getState/setState 按窗口与工作区隔离存储在插件状态目录、functions.list/invoke 的结果与只属于本调用的进度、页面取消与关闭页面都取消调用且不再投递、调用 ID 不可复用、对话框一次一个且取消返回 null、workspace.openFile 拒绝工作区外路径、build.* 在未提供构建系统时为 plugin.web.unknownMethod、离开插件源的导航被送回入口、主题变化发送 ui.themeChanged；工作台里文本窗口显示原文，网页窗口在 Web 引擎就绪前显示“正在打开…”、打不开时说明原因，隐藏窗口即关闭页面；停用插件后窗口离开工具栏，期间保存的布局仍保留其位置，重新启用回到原处。产品界面验收仍 pending：macOS 与 Windows 开发版（make -C desktop run）用“从磁盘安装插件”安装 web-panel 夹具（plugin.json 旁放 ui/index.html），打开右侧 Web Panel，确认页面显示、根元素带 data-theme 与 --lithe-* 变量、切换浅色/深色后收到 ui.themeChanged；页面内联脚本与 fetch 外网被 CSP 拦截；lithe.request('ui.setState', {state:{a:1}}) 后隐藏再显示窗口，ui.getState 仍返回该值；dialog.openFile 的标题写明插件名；之后运行 scripts/desktop/verify/verify-runtime-bundle-immutability.sh 确认包与应用 bundle 不变。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginweb/page.go",
+      "desktop/internal/pluginweb/page_test.go",
+      "desktop/internal/workbench/pluginpages.go",
+      "desktop/internal/workbench/window_sessions.go",
+      "desktop/internal/pluginservice/pages.go",
+      "desktop/go.mod",
+      "desktop/viva.toml"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -91,6 +95,5 @@
       "implementationStatus": "partial",
       "verificationStatus": "pending"
     }
-  },
-  "notes": "Viva 客户端 2026-11-11 接入：页面规则（资源、文档注入、桥接请求校验、回复与事件封装）在 Rust Core plugins.web.*，桌面端只做 Web 视图、包文件读取、状态存储、对话框与调用。尚缺：build.* 方法（本宿主不向页面提供构建系统）、摄像头/麦克风授权、插件声明的窗口图标（暂用通用工具窗口图标）；Viva 的 Web 视图无法设置响应头（CSP 以 meta 注入）、无法在导航前拦截（提交后送回入口）、数据存储是持久的，均待上游补齐。"
+  }
 }

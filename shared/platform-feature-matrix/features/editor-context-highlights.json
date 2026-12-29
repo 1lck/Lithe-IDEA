@@ -1,0 +1,42 @@
+{
+  "id": "editor-context-highlights",
+  "area": "编辑器",
+  "group": "文本编辑",
+  "capability": "光标靠近括号时高亮配对端，并高亮当前文件中所选符号的引用",
+  "owner": "Editor",
+  "verification": "在嵌套括号旁移动光标并检查配对高亮；用合成语言服务返回符号引用，检查选区、编辑、切换文件和服务重启后高亮更新；无服务时选择完整标识符检查整词高亮。",
+  "notes": "符号引用优先使用语言服务；无文档高亮能力时仅对完整标识符选区进行整词匹配。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/color_decorations.go",
+      "desktop/internal/workbench/symbol_highlights.go",
+      "desktop/internal/editorview/context_highlights.go",
+      "desktop/internal/workbench/context_highlights_visual_test.go",
+      "desktop/internal/workbench/symbol_highlights_lifecycle_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/color_decorations.go",
+      "desktop/internal/workbench/symbol_highlights.go",
+      "desktop/internal/editorview/context_highlights.go",
+      "desktop/internal/workbench/context_highlights_visual_test.go",
+      "desktop/internal/workbench/symbol_highlights_lifecycle_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/color_decorations.go",
+      "desktop/internal/workbench/symbol_highlights.go",
+      "desktop/internal/editorview/context_highlights.go",
+      "desktop/internal/workbench/context_highlights_visual_test.go",
+      "desktop/internal/workbench/symbol_highlights_lifecycle_test.go"
+    ]
+  }
+}

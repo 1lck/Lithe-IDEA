@@ -19,6 +19,11 @@ func TestIDEAPIToolExposureIsTheServedList(t *testing.T) {
 			t.Fatalf("exposure[%d] = %+v", i, tool)
 		}
 	}
+	for _, name := range []string{"lithe_sessions_search", "lithe_sessions_read"} {
+		if slices.Contains(ideAPIServedTools, name) {
+			t.Fatalf("desktop advertised session tool %s", name)
+		}
+	}
 	// Build configure is dispatched since the Build window applies configuration changes.
 	if !slices.Contains(ideAPIServedTools, "lithe_run_start") || !slices.Contains(ideAPIServedTools, "lithe_build_configure") {
 		t.Fatal("a tool the client dispatches is not advertised")
@@ -30,7 +35,7 @@ func TestIDEBuildInspectListsInstancesAndTheirIdentities(t *testing.T) {
 	p.build.instances = []buildInstance{
 		{
 			BuildInstance: core.BuildInstance{ID: "gradle", DisplayName: "Gradle", BuildSystemID: "gradle", Root: "."},
-			PluginID:      "dev.lithe.java",
+			PluginID:      "dev.lithe.test.builder",
 			System: pluginservice.BuildSystemDeclaration{Tasks: []pluginservice.BuildTaskDeclaration{
 				{ID: "build", DisplayName: "Build"},
 				{ID: "test", DisplayName: "Test", RequiresUserArguments: true},
@@ -52,7 +57,7 @@ func TestIDEBuildInspectListsInstancesAndTheirIdentities(t *testing.T) {
 
 	inspect := ideAPIBuildInspect(p).(map[string]any)
 	instances := inspect["instances"].([]map[string]any)
-	if len(instances) != 2 || instances[0]["instanceID"] != "gradle" || !instances[0]["selected"].(bool) {
+	if len(instances) != 2 || instances[0]["instanceID"] != "gradle" || instances[0]["pluginID"] != "dev.lithe.test.builder" || !instances[0]["selected"].(bool) {
 		t.Fatalf("instances = %#v", instances)
 	}
 	declared := instances[0]["declaredTasks"].([]map[string]any)

@@ -25,7 +25,7 @@ func titleMessages(language Language) TitleMessages {
 		NewProjectItem:     Shared(language, "titleProject.newProject"),
 		OpenItem:           Shared(language, "titleProject.open"),
 		CloneItem:          Shared(language, "titleProject.cloneRepository"),
-		OpenProjects:       Shared(language, "titleProject.openProjects"),
+		CurrentWorkspace:   Shared(language, "desktop.title.currentWorkspace"),
 		NoRecentProjects:   Shared(language, "desktop.title.noRecentProjects"),
 	}
 }

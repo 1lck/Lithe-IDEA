@@ -285,3 +285,90 @@ func TestRepaintWithInlineHighlightsAllocatesNothing(t *testing.T) {
 		t.Fatalf("a repaint allocates %v times, want none", allocs)
 	}
 }
+
+// ShowContent replaces the view's displayed content without recording undo or reporting an edit
+// back to OnEdit, so syncing a second view does not feed the diff back into its source document.
+func TestShowContentDoesNotReportEditOrMirrorBack(t *testing.T) {
+	file := "one\ntwo\n"
+	doc := New(Config{HitID: gfx.Item(1), Label: "doc", Content: Prepare([]byte(file))})
+	t.Cleanup(doc.Close)
+
+	var edits []Edit
+	side := New(Config{
+		HitID:   gfx.Item(2),
+		Label:   "side",
+		Content: Prepare([]byte(strings.TrimSuffix(file, "\n"))),
+		OnEdit: func(edit Edit) {
+			edits = append(edits, edit)
+			doc.ApplyEdit(edit, true)
+		},
+	})
+	t.Cleanup(side.Close)
+
+	for round := 1; round <= 4; round++ {
+		side.ShowContent(doc.CopyContent())
+		if len(edits) != 0 {
+			t.Fatalf("round %d: ShowContent reported %+v, want none", round, edits)
+		}
+		if got := doc.contents(); got != file {
+			t.Fatalf("round %d: document = %q, want %q", round, got, file)
+		}
+		if doc.dirty {
+			t.Fatalf("round %d: document became dirty", round)
+		}
+		if got := side.contents(); got != file {
+			t.Fatalf("round %d: side = %q, want %q", round, got, file)
+		}
+	}
+	if len(side.undo) != 0 || len(side.redo) != 0 {
+		t.Fatalf("ShowContent recorded undo/redo: %d/%d", len(side.undo), len(side.redo))
+	}
+}
+
+func TestSetScrollOffsetPreservesScrollOverPendingRevealOnFirstPaint(t *testing.T) {
+	v := gutterView(t, 300)
+	v.GoToNavigation(5, 0, false)
+	targetY := float32(1200)
+	v.SetScrollOffset(0, targetY)
+
+	canvas := new(gfx.Canvas)
+	v.Paint(canvas, gfx.Rect{Width: 600, Height: 300}, Look{})
+	_, gotY := v.ScrollOffset()
+	if gotY != targetY {
+		t.Fatalf("scrollY after first paint = %v, want %v (pending reveal overwrote restored scroll)", gotY, targetY)
+	}
+
+	v.SetScrollOffset(-25, -40)
+	if x, y := v.ScrollOffset(); x != 0 || y != 0 {
+		t.Fatalf("negative SetScrollOffset = (%v, %v), want (0, 0)", x, y)
+	}
+}
+
+func TestFocusedLineHighlightMovesAndClearsIndependently(t *testing.T) {
+	v := gutterView(t, 200)
+	base, focus := gfx.RGBA(0, 200, 0, 0.2), gfx.RGBA(0, 200, 0, 0.4)
+	v.SetLineHighlights([]LineHighlight{{StartLine: 2, EndLine: 8, Color: base}})
+	canvas := new(gfx.Canvas)
+	paint := func(h LineHighlight) []gfx.Rect {
+		t.Helper()
+		v.SetFocusedLineHighlight(h)
+		canvas.Reset()
+		v.Paint(canvas, gfx.Rect{Width: 600, Height: 400}, Look{})
+		if got := fills(canvas, base); len(got) != 1 || got[0].Height != 7*v.lineH {
+			t.Fatalf("static band changed after moving focus: %+v", got)
+		}
+		return fills(canvas, focus)
+	}
+	for _, start := range []int{2, 6} {
+		got := paint(LineHighlight{StartLine: start, EndLine: start + 1, Color: focus})
+		if len(got) != 1 || got[0].Y != float32(start)*v.lineH || got[0].Height != 2*v.lineH {
+			t.Fatalf("focus on line %d = %+v", start, got)
+		}
+	}
+	if got := paint(LineHighlight{StartLine: 150, EndLine: 160, Color: focus}); len(got) != 0 {
+		t.Fatalf("offscreen focus = %+v", got)
+	}
+	if got := paint(LineHighlight{}); len(got) != 0 {
+		t.Fatalf("cleared focus = %+v", got)
+	}
+}

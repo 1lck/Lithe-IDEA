@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -37,6 +38,7 @@ const (
 
 type everywhereView struct {
 	query       ui.Field
+	queryEditor *text.Editor
 	open, focus bool
 	scope       int
 	list        ui.ListState
@@ -55,26 +57,57 @@ type everywhereView struct {
 	split   ui.SplitterState
 	source  sourcePreview
 	// filterOpen shows the tab's filter; hiddenKinds are the kinds the All tab leaves
-	// out, and the three switches are the Text tab's options.
+	// out, hiddenPluginProviders are plugin search providers unchecked on All, and
+	// the three switches are the Text tab's options.
 	filterOpen                   bool
 	hiddenKinds                  map[string]bool
+	hiddenPluginProviders        map[string]bool
+	pluginProviderKey            string
+	pluginOverflowOpen           bool
 	matchCase, wholeWords, regex bool
 	// gesture is Core's double-Shift state (keymap.modifierGestureStep), opaque here.
 	gesture                                          json.RawMessage
 	includeIgnored, includeGenerated, followSymlinks bool
+	actionCache                                      actionMatchCache
+}
+
+type actionMatchCache struct {
+	valid      bool
+	query      string
+	candidates []core.ActionSearchCandidate
+	indices    []int
+	failed     bool
 }
 
 // everywhereOptions is what besides the query and the tab decides a search.
 type everywhereOptions struct {
 	includeIgnored, includeGenerated, followSymlinks bool
 	kinds                                            string
+	pluginProviderKey                                string
+	hiddenPlugins                                    string
 	matchCase, wholeWords, regex                     bool
 }
 
-// effectiveScope is the tab the query is for: a query that starts with "/" lists
-// commands whatever tab is selected.
-func (v *everywhereView) effectiveScope() int {
-	if strings.HasPrefix(v.query.Text(), "/") {
+// effectiveEverywhereScope returns the active Search Everywhere tab. On the All tab, a
+// query starting with "/" opens Actions when it is "/" or matches at least one command
+// without a second "/", so path queries like "/api/user/list" still search files and text.
+func (a *App) effectiveEverywhereScope() int {
+	v := &a.everywhereView
+	if v.scope != 0 {
+		return v.scope
+	}
+	query := v.query.Text()
+	if !strings.HasPrefix(query, "/") {
+		return v.scope
+	}
+	rest := query[1:]
+	if rest == "" {
+		return everywhereScopeActions
+	}
+	if strings.Contains(rest, "/") {
+		return v.scope
+	}
+	if len(a.matchCommands(a.commands(), rest)) > 0 {
 		return everywhereScopeActions
 	}
 	return v.scope
@@ -97,6 +130,8 @@ func (v *everywhereView) resultKinds(scope int) []string {
 		return []string{"symbol"}
 	case 5:
 		return []string{"content"}
+	case everywhereScopePlugin:
+		return nil
 	}
 	kinds := make([]string, 0, len(everywhereKinds))
 	for _, kind := range everywhereKinds {
@@ -126,6 +161,11 @@ func (v *everywhereView) filtered() bool {
 	}
 	for _, kind := range everywhereKinds {
 		if v.hiddenKinds[kind] {
+			return true
+		}
+	}
+	for _, hidden := range v.hiddenPluginProviders {
+		if hidden {
 			return true
 		}
 	}
@@ -162,14 +202,33 @@ func (a *App) openEverywhere(p *project) {
 		a.focusEverywhere(p)
 		return
 	}
+	a.openEverywhereWithQuery(p, selectedSingleLineQuery(p))
+}
+
+// openEverywhereWithQuery opens Search Everywhere with query prefilled, selected, and focused.
+func (a *App) openEverywhereWithQuery(p *project, query string) {
+	if p == nil {
+		return
+	}
 	a.everywhereView.open = true
 	a.everywhereView.scope = 0
+	a.everywhereView.pluginProviderKey = ""
+	a.everywhereView.pluginOverflowOpen = false
+	a.everywhereView.actionCache = actionMatchCache{}
 	if p.everywhereActionsOnly() {
 		a.everywhereView.scope = everywhereScopeActions
 	}
-	a.everywhereView.query.SetText("")
+	if a.everywhereView.queryEditor == nil {
+		a.everywhereView.queryEditor = text.NewEditor("")
+		a.everywhereView.query.Bind(a.everywhereView.queryEditor)
+	}
+	a.everywhereView.query.SetText(query)
+	a.everywhereView.queryEditor.SetSelection(text.Range{Start: 0, End: a.everywhereView.queryEditor.RuneCount()})
 	p.everywhere.selected = 0
 	a.focusEverywhere(p)
+	if !p.everywhereActionsOnly() {
+		a.prepareEverywhereSearchWarm(p)
+	}
 }
 
 // Apply focus after the opening pointer event has finished assigning focus to
@@ -188,6 +247,9 @@ func (a *App) closeEverywhere(p *project) {
 	}
 	s := &p.everywhere
 	a.cancelEverywhereSymbols(p)
+	a.cancelEverywherePlugins(p)
+	p.everywherePlugins.generation++
+	p.everywherePlugins.query, p.everywherePlugins.items, p.everywherePlugins.rowItems = "", nil, nil
 	st := &p.everywhereSymbols
 	st.discoveryRevision++
 	st.generation++
@@ -198,21 +260,22 @@ func (a *App) closeEverywhere(p *project) {
 	st.discoveryStarted, st.discovering = false, false
 	s.generation++
 	s.query, s.loading, s.matches, s.cursor = "", false, nil, nil
+	st.lspKinds, st.ranked = nil, nil
 	if s.cancel != nil {
 		s.cancel()
 	}
 	s.watchAttached = false
-	if !p.search.watchAttached && !p.tree.recursiveWatch && p.search.watch != nil {
-		p.search.watch.close()
-		p.search.watch = nil
-		p.search.watchReady, p.search.watchAvailable = false, false
-	}
+	a.releaseSharedWatchIfUnused(p)
 	s.watchReady, s.watchAvailable, s.fullResync = false, false, true
 	s.pending = nil
+	p.search.warmFailedEverywhereInv = nil
 	a.everywhereView.open, a.everywhereView.focus = false, false
+	a.cancelSearchWarmIfUnused(p)
 	a.everywhereView.filterOpen = false
+	a.everywhereView.pluginOverflowOpen = false
 	a.everywhereView.source.close()
 	a.everywhereView.query.SetText("")
+	a.everywhereView.actionCache = actionMatchCache{}
 }
 
 func (a *App) updateEverywhere(p *project, query string, scope int) {
@@ -221,6 +284,11 @@ func (a *App) updateEverywhere(p *project, query string, scope int) {
 		scope = everywhereScopeActions
 	}
 	options := v.options(scope)
+	if scope == everywhereScopePlugin {
+		options.pluginProviderKey = v.pluginProviderKey
+	} else if scope == 0 {
+		options.hiddenPlugins = a.everywhereHiddenPluginsKey(p)
+	}
 	if s.query == query && s.scope == scope && s.options == options {
 		return
 	}
@@ -232,9 +300,13 @@ func (a *App) updateEverywhere(p *project, query string, scope int) {
 		s.cancel()
 	}
 	a.startEverywhereSymbols(p, query, scope)
+	a.startEverywherePlugins(p, query, scope, v.pluginProviderKey)
 	kinds := v.resultKinds(scope)
 	if strings.TrimSpace(query) == "" || scope == everywhereScopeActions || len(kinds) == 0 {
 		s.loading = false
+		if a.everywhereView.open && !p.everywhereActionsOnly() {
+			a.maybeWarmSearchIndex(p)
+		}
 		return
 	}
 	openPaths := make([]string, 0, len(p.docs.list))
@@ -333,6 +405,7 @@ func (a *App) runEverywhere(p *project, next bool) {
 		return
 	}
 	request, generation := s.request, s.generation
+	waitInv := p.search.warmInvalidated
 	snapshots := captureSearchText(p)
 	if next {
 		if s.cursor == nil {
@@ -377,6 +450,13 @@ func (a *App) runEverywhere(p *project, next bool) {
 		defer done()
 		var err error
 		if !next {
+			var warmFailed bool
+			warmFailed, err = waitWarmInvalidation(operation, waitInv, true)
+			if warmFailed {
+				full = true
+			}
+		}
+		if err == nil && !next {
 			err = synchronizeSearchIndex(operation, kernel, p.root, full, paths)
 		}
 		var page core.EverywhereSearchPage
@@ -384,6 +464,10 @@ func (a *App) runEverywhere(p *project, next bool) {
 			page, err = kernel.SearchEverywherePage(operation, request)
 		}
 		return func(a *App) {
+			if err == nil && !next && generation == s.generation && waitInv != nil && p.search.warmFailedEverywhereInv == waitInv {
+				p.search.warmFailedEverywhereInv = nil
+				s.fullResync = false
+			}
 			if generation == s.generation && err == nil {
 				s.request = request
 				s.request.Cursor = nil
@@ -408,9 +492,13 @@ func (a *App) finishEverywhere(p *project, generation uint64, next bool, page co
 		}
 		return
 	}
-	// Symbols from the language servers are rebuilt with the Core list on every answer.
+	// Symbols from the language servers and plugin search providers are rebuilt with the Core list on every answer.
 	a.everywhereStripSymbols(p)
-	defer a.everywhereSymbolsMerge(p)
+	a.everywhereStripPluginMatches(p)
+	defer func() {
+		a.everywhereSymbolsMerge(p)
+		a.everywherePluginsMerge(p)
+	}()
 	s.loading = false
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
@@ -456,6 +544,7 @@ func (a *App) finishEverywhere(p *project, generation uint64, next bool, page co
 		s.matches = page.Matches
 	}
 	s.cursor = page.NextCursor
+	a.maybeWarmSearchIndex(p)
 }
 
 // sortEverywherePage orders one page by Core's matching degree, highest first. Equal

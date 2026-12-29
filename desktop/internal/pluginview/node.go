@@ -18,6 +18,26 @@ import (
 	"errors"
 )
 
+// AgentRelay is a proposal only. The host owns the grant, the optional document
+// binding, both fresh sessions and all turn limits.
+type AgentRelay struct {
+	Scope      string `json:"scope,omitempty"`
+	Run        string `json:"run"`
+	Step       int    `json:"step"`
+	DocumentID string `json:"documentID"`
+	Version    int    `json:"version"`
+	Text       string `json:"text"`
+}
+
+// AgentDraft carries editable text, a view-local thread and optionally the
+// opaque recipient of a user selection on the native pair.
+// It never specifies an existing session, launch options or attachments.
+type AgentDraft struct {
+	Thread    string `json:"thread"`
+	Recipient string `json:"recipient,omitempty"`
+	Text      string `json:"text"`
+}
+
 // Node is one view node of any type; Type selects which fields apply. Core checked
 // the node against plugin-ui.schema.json and the README rules, so fields that belong
 // to other types are absent.
@@ -31,22 +51,29 @@ type Node struct {
 	Tone     string `json:"tone,omitempty"`
 	Style    string `json:"style,omitempty"`
 	// Width is a label's reserved character count, or a text field's "fill" or count.
-	Width json.RawMessage `json:"width,omitempty"`
-	Label string          `json:"label,omitempty"`
+	Width     json.RawMessage `json:"width,omitempty"`
+	Label     string          `json:"label,omitempty"`
+	PeerLabel string          `json:"peerLabel,omitempty"`
 	// Value is a control's own value: a string, or a boolean for a toggle.
-	Value       json.RawMessage `json:"value,omitempty"`
-	Setting     string          `json:"setting,omitempty"`
-	Placeholder string          `json:"placeholder,omitempty"`
-	Mono        bool            `json:"mono,omitempty"`
-	Enabled     *bool           `json:"enabled,omitempty"`
-	Options     []Option        `json:"options,omitempty"`
-	Icon        string          `json:"icon,omitempty"`
-	Action      string          `json:"action,omitempty"`
+	Value        json.RawMessage `json:"value,omitempty"`
+	Setting      string          `json:"setting,omitempty"`
+	Placeholder  string          `json:"placeholder,omitempty"`
+	Mono         bool            `json:"mono,omitempty"`
+	Enabled      *bool           `json:"enabled,omitempty"`
+	Options      []Option        `json:"options,omitempty"`
+	Icon         string          `json:"icon,omitempty"`
+	Action       string          `json:"action,omitempty"`
+	AgentDraft   *AgentDraft     `json:"agentDraft,omitempty"`
+	AgentRelay   *AgentRelay     `json:"agentRelay,omitempty"`
+	AgentPreview string          `json:"agentPreview,omitempty"`
 	// Items are a keyValue's pairs or a tree's top-level items.
 	Items   []Item     `json:"items,omitempty"`
 	Columns []Column   `json:"columns,omitempty"`
 	Rows    [][]string `json:"rows,omitempty"`
 	Tool    string     `json:"tool,omitempty"`
+	// Choose makes a tool row in a settings region also the tool's picker.
+	Choose bool   `json:"choose,omitempty"`
+	Cursor string `json:"cursor,omitempty"`
 	// Height, ViewBox, Pan, Zoom, On and Nodes describe a canvas.
 	Height  float64     `json:"height,omitempty"`
 	ViewBox [4]float64  `json:"viewBox,omitempty"`
@@ -65,14 +92,16 @@ type Option struct {
 // Item is a keyValue pair (Label, Value, Tone) or a tree item (ID, Label, Icon,
 // Detail, Expanded, Children).
 type Item struct {
-	ID       string `json:"id,omitempty"`
-	Label    string `json:"label"`
-	Value    string `json:"value,omitempty"`
-	Tone     string `json:"tone,omitempty"`
-	Icon     string `json:"icon,omitempty"`
-	Detail   string `json:"detail,omitempty"`
-	Expanded bool   `json:"expanded,omitempty"`
-	Children []Item `json:"children,omitempty"`
+	ID          string `json:"id,omitempty"`
+	Label       string `json:"label"`
+	Value       string `json:"value,omitempty"`
+	Tone        string `json:"tone,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Detail      string `json:"detail,omitempty"`
+	Expanded    bool   `json:"expanded,omitempty"`
+	HasChildren bool   `json:"hasChildren,omitempty"`
+	ContentURI  string `json:"contentURI,omitempty"`
+	Children    []Item `json:"children,omitempty"`
 }
 
 // Column is one column of a table.
@@ -124,6 +153,9 @@ type Shape struct {
 
 	// geometry is the parsed path, made on first draw and kept with the decoded view.
 	geometry *pathGeometry
+	// fullText joins colored runs only when first needed by an overflow tooltip.
+	// Shapes belong to an immutable decoded view, so later paints reuse it.
+	fullText string
 }
 
 // Run is one differently colored part of a text node.

@@ -133,11 +133,34 @@ func (w diffWords) of(ranges map[int][][2]int, number *int) [][2]int {
 
 // diffPane is what one editor of a Diff tab shows: its text and the marks, labels and notes
 // the editor draws over it.
+// diffLineSource records the 1-based line numbers in the old and new versions of the file
+// that a pane row stands for. Zero means the row has no line on that side (for instance a fold
+// placeholder, a hunk header, or the opposite side's insertion or deletion).
+type diffLineSource struct {
+	oldLine int
+	newLine int
+}
+
+func diffLineSourceOf(line core.GitDiffLine) diffLineSource {
+	var src diffLineSource
+	if line.OldLine != nil {
+		src.oldLine = *line.OldLine
+	}
+	if line.NewLine != nil {
+		src.newLine = *line.NewLine
+	}
+	return src
+}
+
 type diffPane struct {
+	// A mirrored working document uses the editor's own text and line numbers.
+	documentLines int
 	// text is the lines of the pane joined with a line break; no break ends the last line.
 	text []byte
 	// labels is the gutter label of each line. A pane has at least one line, as an editor does.
 	labels []string
+	// sources is the 1-based old/new line numbers for each row of the pane, aligned with labels.
+	sources []diffLineSource
 	// marks are the tinted ranges and the rules, in the order of the lines.
 	marks []diffMark
 	// notes are the texts shown at the end of a line, in the order of the lines.
@@ -147,8 +170,15 @@ type diffPane struct {
 	words []diffWord
 }
 
+func (p diffPane) sourceAt(line int) diffLineSource {
+	if line < 0 || line >= len(p.sources) {
+		return diffLineSource{}
+	}
+	return p.sources[line]
+}
+
 // lineCount is how many lines the pane has, which is at least one.
-func (p *diffPane) lineCount() int { return len(p.labels) }
+func (p *diffPane) lineCount() int { return max(len(p.labels), p.documentLines) }
 
 // diffLayout is a file's diff laid out for the editors of a Diff tab.
 type diffLayout struct {
@@ -298,11 +328,12 @@ func diffUnifiedLabel(oldNumber, newNumber *int, width int) string {
 
 // diffPaneBuilder collects the lines, marks and notes of one pane.
 type diffPaneBuilder struct {
-	text   bytes.Buffer
-	labels []string
-	marks  []diffMark
-	notes  []editorview.LineAnnotation
-	words  []diffWord
+	text    bytes.Buffer
+	labels  []string
+	sources []diffLineSource
+	marks   []diffMark
+	notes   []editorview.LineAnnotation
+	words   []diffWord
 }
 
 // reserve makes room for about size bytes of text and lines lines.
@@ -311,13 +342,14 @@ func (b *diffPaneBuilder) reserve(size, lines int) {
 	b.labels = make([]string, 0, lines)
 }
 
-// line adds a line with its gutter label and returns its index in the pane.
-func (b *diffPaneBuilder) line(text, label string) int {
+// line adds a line with its gutter label and source line numbers, returning its index in the pane.
+func (b *diffPaneBuilder) line(text, label string, src diffLineSource) int {
 	if len(b.labels) > 0 {
 		b.text.WriteByte('\n')
 	}
 	b.text.WriteString(text)
 	b.labels = append(b.labels, label)
+	b.sources = append(b.sources, src)
 	return len(b.labels) - 1
 }
 
@@ -340,7 +372,7 @@ func (b *diffPaneBuilder) mark(span diffSpan, kind diffKind) {
 // returns its index: the line a fold or a hunk separator takes in the pane. Its note has the
 // icon of unfolding and a rule after it, as IDEA draws a fold.
 func (b *diffPaneBuilder) placeholder(text string) int {
-	line := b.line("", "")
+	line := b.line("", "", diffLineSource{})
 	b.notes = append(b.notes, editorview.LineAnnotation{Line: line, Text: text, Icon: icons.UnfoldVertical, Rule: true, Hints: diffFoldHints})
 	b.mark(diffSpan{line, line + 1}, diffFolded)
 	return line
@@ -354,9 +386,9 @@ var diffFoldHints = []gfx.Icon{icons.ChevronUp, icons.UnfoldVertical, icons.Chev
 // editor always has; the rules of its boundary marks stay, at the top of that line.
 func (b *diffPaneBuilder) done() diffPane {
 	if len(b.labels) == 0 {
-		return diffPane{labels: []string{""}, marks: b.marks, notes: b.notes}
+		return diffPane{labels: []string{""}, sources: []diffLineSource{{}}, marks: b.marks, notes: b.notes}
 	}
-	return diffPane{text: b.text.Bytes(), labels: b.labels, marks: b.marks, notes: b.notes, words: b.words}
+	return diffPane{text: b.text.Bytes(), labels: b.labels, sources: b.sources, marks: b.marks, notes: b.notes, words: b.words}
 }
 
 // diffLayoutBuilder collects a layout: the panes, and the fragments and folds that go with
@@ -377,12 +409,13 @@ func (b *diffLayoutBuilder) emitted() bool { return b.before.count()+b.after.cou
 
 // context writes an unchanged line.
 func (b *diffLayoutBuilder) context(line core.GitDiffLine) {
+	src := diffLineSourceOf(line)
 	if b.split {
-		b.before.line(line.Content, diffNumberLabel(line.OldLine))
-		b.after.line(line.Content, diffNumberLabel(line.NewLine))
+		b.before.line(line.Content, diffNumberLabel(line.OldLine), src)
+		b.after.line(line.Content, diffNumberLabel(line.NewLine), src)
 		return
 	}
-	b.after.line(line.Content, diffUnifiedLabel(line.OldLine, line.NewLine, b.width))
+	b.after.line(line.Content, diffUnifiedLabel(line.OldLine, line.NewLine, b.width), src)
 }
 
 // placeholder writes a line that stands for no line of the file with the note, on both panes
@@ -440,11 +473,12 @@ func (b *diffLayoutBuilder) change(run []core.GitDiffLine, block *core.DiffBlock
 	// Only a line paired with one of the other side has word ranges, so the change they are in
 	// has lines on both sides and is a modification.
 	for _, line := range run {
+		src := diffLineSourceOf(line)
 		if line.LineType == "removed" {
-			at := b.before.line(line.Content, diffNumberLabel(line.OldLine))
+			at := b.before.line(line.Content, diffNumberLabel(line.OldLine), src)
 			b.before.word(at, b.words.of(b.words.left, line.OldLine), diffModified)
 		} else {
-			at := b.after.line(line.Content, diffNumberLabel(line.NewLine))
+			at := b.after.line(line.Content, diffNumberLabel(line.NewLine), src)
 			b.after.word(at, b.words.of(b.words.right, line.NewLine), diffModified)
 		}
 	}
@@ -470,7 +504,7 @@ func (b *diffLayoutBuilder) changeUnified(run []core.GitDiffLine, block *core.Di
 		} else {
 			added = true
 		}
-		at := b.after.line(line.Content, diffUnifiedLabel(line.OldLine, line.NewLine, b.width))
+		at := b.after.line(line.Content, diffUnifiedLabel(line.OldLine, line.NewLine, b.width), diffLineSourceOf(line))
 		b.after.word(at, words, kind)
 		if kind != markKind {
 			if at > markStart {
@@ -482,6 +516,52 @@ func (b *diffLayoutBuilder) changeUnified(run []core.GitDiffLine, block *core.Di
 	b.after.mark(diffSpan{markStart, b.after.count()}, markKind)
 	span := diffSpan{start, b.after.count()}
 	b.fragments = append(b.fragments, diffFragment{before: span, after: span, kind: diffChangeKind(removed, added), block: block, number: number})
+}
+
+// forDocument lays out the right side in working file coordinates. The editable
+// editor shows all lines, without fold placeholders or unified removal rows.
+// Keep the original pane and source map for jumps from the before side.
+func (l *diffLayout) forDocument(lines int) *diffLayout {
+	right := diffPane{documentLines: lines, marks: make([]diffMark, 0, len(l.fragments))}
+	fragments := make([]diffFragment, len(l.fragments))
+	for i, f := range l.fragments {
+		f.after = l.documentSpan(f.after)
+		fragments[i] = f
+		right.marks = append(right.marks, diffMark{span: f.after, kind: f.kind, boundary: f.after.empty()})
+	}
+	for _, word := range l.after.words {
+		if n := l.after.sourceAt(word.line).newLine; n > 0 {
+			word.line = n - 1
+			right.words = append(right.words, word)
+		}
+	}
+	return &diffLayout{split: l.split, before: l.before, after: right, fragments: fragments}
+}
+
+// documentSpan skips the removed lines of a unified change. A pure deletion
+// has no lines to tint. At EOF the rule goes after the last remaining line;
+// only the caret is clamped to the line itself.
+func (l *diffLayout) documentSpan(rows diffSpan) diffSpan {
+	for !rows.empty() && l.after.sourceAt(rows.start).newLine == 0 {
+		rows.start++
+	}
+	for !rows.empty() && l.after.sourceAt(rows.end-1).newLine == 0 {
+		rows.end--
+	}
+	if rows.empty() {
+		for i := rows.start; i < len(l.after.sources); i++ {
+			if n := l.after.sources[i].newLine; n > 0 {
+				return diffSpan{n - 1, n - 1}
+			}
+		}
+		for i := rows.start - 1; i >= 0; i-- {
+			if n := l.after.sources[i].newLine; n > 0 {
+				return diffSpan{n, n}
+			}
+		}
+		return diffSpan{}
+	}
+	return diffSpan{l.after.sourceAt(rows.start).newLine - 1, l.after.sourceAt(rows.end - 1).newLine}
 }
 
 // mapLine is the place in the other pane that matches place y of one pane, in lines with a
@@ -514,6 +594,12 @@ func (l *diffLayout) mapLine(y float64, fromBefore bool) float64 {
 	}
 	source, target := spans(l.fragments[k])
 	if y < float64(source.start) {
+		// Only the before side may have folds opposite an editable document.
+		// Interpolate between changes so both ends of the context stay aligned.
+		if l.after.documentLines > 0 && source.start > prevSource {
+			ratio := float64(target.start-prevTarget) / float64(source.start-prevSource)
+			return float64(prevTarget) + (y-float64(prevSource))*ratio
+		}
 		return y - float64(prevSource) + float64(prevTarget)
 	}
 	ratio := float64(target.end-target.start) / float64(source.end-source.start)
@@ -534,4 +620,77 @@ func (l *diffLayout) foldAt(line int, before bool) (diffFold, bool) {
 		return l.folds[k], true
 	}
 	return diffFold{}, false
+}
+
+func (l *diffLayout) pane(before bool) diffPane {
+	if before && l.split {
+		return l.before
+	}
+	return l.after
+}
+
+// workingPosition maps a zero-based pane line and column to a zero-based line and column in
+// the working (after) file. It returns false when the pane row does not correspond to a line
+// in that version of the file (for instance a removed row, hunk header, or fold placeholder).
+func (l *diffLayout) workingPosition(before bool, paneLine, col int) (line, column int, ok bool) {
+	if l == nil {
+		return 0, 0, false
+	}
+	src := l.pane(before).sourceAt(paneLine)
+	if src.newLine <= 0 {
+		return 0, 0, false
+	}
+	return src.newLine - 1, max(0, col), true
+}
+
+// sourceLocationForJump maps a zero-based pane line and column to the best zero-based target
+// line and column in the working file. Matching context and added rows keep their exact line
+// and column; removed rows and fold placeholders map to the nearest corresponding working line
+// at column 0.
+func (l *diffLayout) sourceLocationForJump(before bool, paneLine, col int) (line, column int) {
+	if line, column, ok := l.workingPosition(before, paneLine, col); ok {
+		return line, column
+	}
+	if l == nil || len(l.after.sources) == 0 {
+		return 0, 0
+	}
+	anchor := paneLine
+	if before && l.split {
+		anchor = int(l.mapLine(float64(paneLine), true) + 0.5)
+	}
+	anchor = max(0, min(len(l.after.sources)-1, anchor))
+	for i := anchor; i < len(l.after.sources); i++ {
+		if src := l.after.sourceAt(i); src.newLine > 0 {
+			return src.newLine - 1, 0
+		}
+	}
+	for i := anchor - 1; i >= 0; i-- {
+		if src := l.after.sourceAt(i); src.newLine > 0 {
+			return src.newLine - 1, 0
+		}
+	}
+	return 0, 0
+}
+
+// beforeLocationForJump maps a zero-based pane line and column on the left (before) pane to
+// the best zero-based line and column in the left source file.
+func (l *diffLayout) beforeLocationForJump(paneLine, col int) (line, column int) {
+	if l == nil || len(l.before.sources) == 0 {
+		return 0, 0
+	}
+	if src := l.pane(true).sourceAt(paneLine); src.oldLine > 0 {
+		return src.oldLine - 1, max(0, col)
+	}
+	anchor := max(0, min(len(l.before.sources)-1, paneLine))
+	for i := anchor; i < len(l.before.sources); i++ {
+		if src := l.before.sourceAt(i); src.oldLine > 0 {
+			return src.oldLine - 1, 0
+		}
+	}
+	for i := anchor - 1; i >= 0; i-- {
+		if src := l.before.sourceAt(i); src.oldLine > 0 {
+			return src.oldLine - 1, 0
+		}
+	}
+	return 0, 0
 }

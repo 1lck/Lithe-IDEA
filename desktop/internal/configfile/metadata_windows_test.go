@@ -1,6 +1,7 @@
 package configfile
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,7 +49,26 @@ func setWindowsConfigDACL(t *testing.T, path, accessRule string) {
 	}
 }
 
+func TestMinifilterSnapshotPreservesWindowsSecurity(t *testing.T) {
+	root := t.TempDir()
+	const name = "remote/connections.json"
+	path := filepath.Join(root, name)
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setWindowsConfigDACL(t, path, "A;;FA")
+	assertWindowsSnapshotReplacement(t, root, path, name, CaptureWithMinifilterFallback)
+}
+
 func assertWindowsConfigReplacement(t *testing.T, root, path string) {
+	t.Helper()
+	assertWindowsSnapshotReplacement(t, root, path, "settings.json", Capture)
+}
+
+func assertWindowsSnapshotReplacement(t *testing.T, root, path, name string, captureFile func(context.Context, string, string, int64) (Snapshot, error)) {
 	t.Helper()
 	security := func() string {
 		t.Helper()
@@ -59,7 +79,7 @@ func assertWindowsConfigReplacement(t *testing.T, root, path string) {
 		return value.String()
 	}
 	before := security()
-	snapshot, err := Capture(t.Context(), root, "settings.json", 4096)
+	snapshot, err := captureFile(t.Context(), root, name, 4096)
 	if err != nil {
 		t.Fatal(err)
 	}

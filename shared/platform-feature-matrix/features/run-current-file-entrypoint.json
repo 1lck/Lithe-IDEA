@@ -2,20 +2,27 @@
   "id": "run-current-file-entrypoint",
   "area": "运行与调试",
   "group": "运行配置",
-  "capability": "标题栏选择“当前文件”后可运行或调试当前源码。构建提供者找到支持所选操作的入口时，保存并选中运行配置，同一入口复用已保存的配置。声明公共调试类型的入口可用已安装的调试适配器启动。没有匹配的入口时，继续提供编辑器行号栏的 Run 或 Debug 动作。调试查找失败时，也会尝试当前文件的 Debug 动作。",
+  "capability": "标题栏选择当前文件后，按提供者声明的入口或编辑器动作运行与调试源码。",
   "owner": "Run",
-  "notes": "Viva 共享实现。构建入口由提供者回答，Core 规划请求并校验答案。运行和调试读取同一个配置的参数、环境变量和工作目录。编辑器动作按源码位置选择。",
-  "verification": "用合成构建提供者验证当前文件运行时保存并复用配置。用声明公共调试类型的入口验证首次点击调试会保存配置、携带入口类名并连接对应适配器。用编辑器动作提供者验证没有适用构建入口和调试查找失败时的回退。修改缓冲区里的入口后点击调试，确认构建提供者读取保存后的文件。",
+  "verification": "验证嵌套构建根先内后外、同深度保持检测顺序、前一候选失败继续查询，运行和调试分别选择首个匹配已加载项目的入口。用合成提供者声明当前文件的运行及调试入口，检查首次生成保存配置、复用已改名本机/团队层配置而不重复写盘、Core 选择优先级（选中项、已编辑优先于生成、跳过禁用/不可用、Windows 路径规则）、配置刷新等待、过期结果拒绝、选择错误不重复建项与跨插件调试适配器匹配；移除入口后检查回退到合成编辑器动作，无可用动作时给出原因；并检查工具链不可用错误（*toolchain.UnavailableError）在启动失败及运行当前文件时按中英文词条本地化提示。从当前文件接受一次启动后切到另一个文件，检查临时目标保持可重跑，主动选择其他配置后不再覆盖。",
+  "notes": "Rust Core 通过 build.runEntrypointCandidates 排列构建实例，build.decodeRunEntrypoints 按运行或调试能力和模型项目路径选出入口。优先使用构建提供者入口，其次使用当前文件的编辑器动作；宿主不自行识别具体语言的入口。已接入 Rust Core 纯载荷命令 runConfig.selectContextConfiguration（加入 payloadOnlyCommands，Part of #2651）：发现入口后先通过 Core 匹配当前有效的运行配置（本机、团队层与生成层），复用时不再写盘或覆盖自定义名称，跳过禁用/不可用项，并在构建检测、模型加载与配置刷新期间统一使用独立 pendingCurrentFile（避免误启动标题栏选中的其他配置，并在模型加载失败或切回安全模式时排空清理）以及在文档或配置刷新变化后拒绝过期选择结果；仅在无匹配时创建新本机配置。工作区相对路径边界按路径段判定（不再用 .. 前缀误拒工作区根目录下如 ..notes.sc 的合法文件名，并显式拒绝 ..、../ 及绝对路径）。launchFailureText 已本地化 *toolchain.UnavailableError（覆盖 definitionUnavailable、notFound、versionUnsatisfied、projectCodeRequiresAction、conflict 及通用不可用回退），且当前文件入口发现与回退路径均改为经 launchFailureText 呈现错误提示。三平台验证状态保持 pending（当前仅在 macOS arm64 完成无头自动化验证）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/title_run_entrypoints.go",
       "desktop/internal/core/build_entrypoints.go",
+      "desktop/internal/core/run_context_selection.go",
+      "desktop/internal/core/run_context_selection_test.go",
       "desktop/internal/pluginservice/builds.go",
-      "desktop/internal/workbench/title_run_entrypoints_test.go",
       "desktop/internal/workbench/editor_actions.go",
-      "desktop/internal/workbench/build_connection_debug_test.go"
+      "desktop/internal/workbench/title_run_entrypoints_test.go",
+      "desktop/internal/workbench/build_connection_debug.go",
+      "desktop/internal/workbench/command_installers.go",
+      "desktop/internal/workbench/command_installers_test.go",
+      "desktop/internal/workbench/title_temporary.go",
+      "desktop/internal/workbench/title_temporary_test.go",
+      "desktop/internal/workbench/title_launch_test.go"
     ]
   },
   "windows": {
@@ -24,10 +31,36 @@
     "evidence": [
       "desktop/internal/workbench/title_run_entrypoints.go",
       "desktop/internal/core/build_entrypoints.go",
+      "desktop/internal/core/run_context_selection.go",
+      "desktop/internal/core/run_context_selection_test.go",
       "desktop/internal/pluginservice/builds.go",
-      "desktop/internal/workbench/title_run_entrypoints_test.go",
       "desktop/internal/workbench/editor_actions.go",
-      "desktop/internal/workbench/build_connection_debug_test.go"
+      "desktop/internal/workbench/title_run_entrypoints_test.go",
+      "desktop/internal/workbench/build_connection_debug.go",
+      "desktop/internal/workbench/command_installers.go",
+      "desktop/internal/workbench/command_installers_test.go",
+      "desktop/internal/workbench/title_temporary.go",
+      "desktop/internal/workbench/title_temporary_test.go",
+      "desktop/internal/workbench/title_launch_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/title_run_entrypoints.go",
+      "desktop/internal/core/build_entrypoints.go",
+      "desktop/internal/core/run_context_selection.go",
+      "desktop/internal/core/run_context_selection_test.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/workbench/editor_actions.go",
+      "desktop/internal/workbench/title_run_entrypoints_test.go",
+      "desktop/internal/workbench/build_connection_debug.go",
+      "desktop/internal/workbench/command_installers.go",
+      "desktop/internal/workbench/command_installers_test.go",
+      "desktop/internal/workbench/title_temporary.go",
+      "desktop/internal/workbench/title_temporary_test.go",
+      "desktop/internal/workbench/title_launch_test.go"
     ]
   }
 }

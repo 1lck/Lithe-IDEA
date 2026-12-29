@@ -50,7 +50,7 @@ func TestTokenCachePutReportsChanges(t *testing.T) {
 
 func TestTokenCacheEvictsLeastRecentlyUsedUnpinned(t *testing.T) {
 	c := newTokenCache(16)
-	c.pin(0, 3)
+	c.pins = []LineRange{{0, 3}}
 	for line := range 16 {
 		c.put(line, []uint32{0, uint32(line)})
 	}
@@ -71,7 +71,7 @@ func TestTokenCacheEvictsLeastRecentlyUsedUnpinned(t *testing.T) {
 	checkCache(t, &c)
 
 	// Pinned lines stay even when they are more than the capacity.
-	c.pin(0, 100)
+	c.pins = []LineRange{{0, 100}}
 	for line := range 40 {
 		c.put(line, []uint32{0, 1})
 	}
@@ -152,7 +152,7 @@ func TestTokenCacheAgainstModel(t *testing.T) {
 			model = moved
 		case op < 19:
 			first := rng.IntN(100)
-			c.pin(first, first+rng.IntN(20))
+			c.pins = append(c.pins[:0], LineRange{first, first + rng.IntN(20)})
 		default:
 			c.clear()
 			clear(model)
@@ -176,7 +176,7 @@ func TestCheckpointsEdit(t *testing.T) {
 	var c checkpoints
 	c.reset()
 	for _, line := range []int{32, 64, 96} {
-		c.insert(len(c.lines)-1, line, nil, false)
+		c.insert(len(c.lines)-1, line, lexState{}, false)
 	}
 	c.clean(0)
 	if !slices.Equal(c.lines, []int32{0, 32, 64, 96}) || c.firstDirty != 4 {
@@ -198,7 +198,7 @@ func TestCheckpointsEdit(t *testing.T) {
 		t.Fatalf("after edit: lines %v, dirty %v, first dirty %d", c.lines, c.dirty, c.firstDirty)
 	}
 	// Splitting the dirty segment keeps the first dirty one in order.
-	c.insert(1, 50, nil, true)
+	c.insert(1, 50, lexState{}, true)
 	c.clean(1)
 	if !slices.Equal(c.lines, []int32{0, 32, 50, 86}) || c.firstDirty != 2 {
 		t.Fatalf("after split: lines %v, first dirty %d", c.lines, c.firstDirty)

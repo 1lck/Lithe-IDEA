@@ -46,9 +46,6 @@ func TestDesktopStartupMakesInstalledPluginSettingsReachable(t *testing.T) {
 	options := DesktopOptions(core.NewClient(), store.At(preferences), "test")
 	options.PluginRoot = plugins
 	options.Languages = []string{"en"}
-	// This integration isolates plugin startup. AI provider discovery has its own
-	// test with written configuration files and is not triggered here.
-	options.AIKernel = nil
 	h := newHarnessWithOptions(t, options)
 	if h.app.plugins == nil {
 		t.Fatal("production startup omitted the plugin Core consumer")
@@ -108,7 +105,6 @@ func TestPluginSettingsLoadLogsSkippedAndRefusedTranslations(t *testing.T) {
 	options := DesktopOptions(core.NewClient(), store.At(preferences), "test")
 	options.PluginRoot = plugins
 	options.Languages = []string{"en"}
-	options.AIKernel = nil
 	h := newHarnessWithOptions(t, options)
 	log := &treeRecordingLog{}
 	h.app.logSink = log

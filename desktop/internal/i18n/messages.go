@@ -69,7 +69,6 @@ type WelcomeMessages struct {
 	MenuPin    string
 	MenuUnpin  string
 	MenuRemove string
-	Pinned     string
 	// Missing marks a recent project whose folder no longer exists.
 	Missing string
 	// DropFolderOnly says that a dropped item was not a folder, so nothing opened.
@@ -113,12 +112,13 @@ type TitleMessages struct {
 	NewProjectItem   string
 	OpenItem         string
 	CloneItem        string
-	OpenProjects     string
+	CurrentWorkspace string
 	NoRecentProjects string
 }
 
 // ToolMessages name the tool windows on the stripes.
 type ToolMessages struct {
+	Output        string
 	Project       string
 	Commit        string
 	Structure     string
@@ -128,9 +128,10 @@ type ToolMessages struct {
 	Problems      string
 	References    string
 	Run           string
+	Services      string
 	Build         string
+	Agents        string
 	Tests         string
-	Security      string
 	Debug         string
 	Notifications string
 	Background    string
@@ -569,10 +570,13 @@ type SettingsMessages struct {
 	// The sidebar's groups and the pages under them.
 	AppearanceBehavior string
 	General            string
+	Theme              string
 	Network            string
 	Editor             string
+	FileTypeMappings   string
 	Fonts              string
 	Keymap             string
+	DirectoryMarks     string
 	ProcessTermination string
 	Plugins            string
 	VersionControl     string
@@ -745,16 +749,17 @@ type LogMessages struct {
 	RedactedNote   string
 	SourceLine     func(line int) string
 	NoOperation    string
-	// Operation heads the call chain, for example "Op c0ffee · 4 records · 12 ms".
+	// Operation heads the call chain, for example "Op c0ffee · Records: 4 · 12 ms".
 	Operation func(op string, count int, duration string) string
 
 	// The status bar.
 	Tailing          string
 	PausedScrolledUp string
 	// VisibleCount is the row count; the numbers come grouped, for example "1,204".
-	VisibleCount  func(visible, total, line string) string
-	Dropped       func(count int) string
-	WriteFailures func(count int) string
+	VisibleCount   func(visible, total, line string) string
+	PartialResults string
+	Dropped        func(count int) string
+	WriteFailures  func(count int) string
 	// Rejected counts the events the kernel refused and names the latest one; event and code
 	// are diagnostic identifiers and stay untranslated.
 	Rejected func(count int, event string, code int) string
@@ -821,6 +826,34 @@ type LogFilterMessages struct {
 	RegexTooLong      string
 	UnterminatedQuote string
 	UnterminatedRegex string
+}
+
+// Reason maps a Core filter parse error code to a localized explanation, falling back
+// to message for codes the catalog does not name.
+func (m LogFilterMessages) Reason(code, message string) string {
+	switch code {
+	case "emptyValue":
+		return m.EmptyValue
+	case "expressionTooLong":
+		return m.ExpressionTooLong
+	case "invalidEscape":
+		return m.InvalidEscape
+	case "invalidLevel":
+		return m.InvalidLevel
+	case "invalidOperator":
+		return m.InvalidOperator
+	case "invalidQuote":
+		return m.InvalidQuote
+	case "invalidRegex":
+		return m.InvalidRegex
+	case "regexTooLong":
+		return m.RegexTooLong
+	case "unterminatedQuote":
+		return m.UnterminatedQuote
+	case "unterminatedRegex":
+		return m.UnterminatedRegex
+	}
+	return message
 }
 
 // ErrorMessages wrap failures the client reports in its notice banner.

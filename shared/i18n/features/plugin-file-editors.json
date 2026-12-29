@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.customEditor.openWith",
+      "description": "Hint of the button on a file's tab strip that chooses what shows the file. {editor} is what shows it now: a plugin's editor or the text editor.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "editor": "string"
+      }
+    },
+    {
+      "id": "desktop.customEditor.text",
+      "description": "The IDE's own text editor, in the menu that chooses what shows a file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.customEditor.always",
+      "description": "Menu entry that makes the editor in use the default for files like this one. {pattern} is a file name pattern such as *.md, {editor} the editor.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "pattern": "string",
+        "editor": "string"
+      }
+    },
+    {
+      "id": "desktop.customEditor.tooLarge",
+      "description": "Why a plugin's editor cannot be chosen in the menu: the file opens as a large document, which only the text editor shows.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.customEditor.remote",
+      "description": "Why a plugin's editor cannot be chosen in the menu: the project is on another computer.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.customEditor.refused",
+      "description": "Error shown when a plugin's editor could not open a file, which the text editor shows instead. {reason} is a sentence.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "editor": "string",
+        "file": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.fileMenu.host",
+      "description": "Submenu with the IDE's own entries, at the end of a file's context menu that a plugin replaced.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.fileMenu.failed",
+      "description": "Error shown when a plugin's entry in a file's context menu failed. {title} is the entry, {reason} the plugin's own message.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.plugins.capabilityCustomEditor",
+      "description": "Kind of what a plugin provides: an editor for some files. Keep it to a few words.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.plugins.capabilityFileMenuItem",
+      "description": "Kind of what a plugin provides: an entry in the context menu of files. Keep it to a few words.",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.customEditor.openWith": "Open with: {editor}",
+      "desktop.customEditor.text": "Text Editor",
+      "desktop.customEditor.always": "Always open {pattern} with {editor}",
+      "desktop.customEditor.tooLarge": "This file is too large.",
+      "desktop.customEditor.remote": "Not available in remote workspaces yet.",
+      "desktop.customEditor.refused": "“{editor}” couldn’t open {file}, so it’s in the text editor. {reason}",
+      "desktop.fileMenu.host": "More from Lithe",
+      "desktop.fileMenu.failed": "“{title}” failed: {reason}",
+      "desktop.plugins.capabilityCustomEditor": "Custom editor",
+      "desktop.plugins.capabilityFileMenuItem": "File menu item"
+    },
+    "zh-CN": {
+      "desktop.customEditor.openWith": "打开方式：{editor}",
+      "desktop.customEditor.text": "文本编辑器",
+      "desktop.customEditor.always": "始终用“{editor}”打开 {pattern}",
+      "desktop.customEditor.tooLarge": "文件太大。",
+      "desktop.customEditor.remote": "远程工作区暂不支持。",
+      "desktop.customEditor.refused": "“{editor}”无法打开 {file}，已改用文本编辑器。{reason}",
+      "desktop.fileMenu.host": "Lithe 菜单",
+      "desktop.fileMenu.failed": "“{title}”失败：{reason}",
+      "desktop.plugins.capabilityCustomEditor": "自定义编辑器",
+      "desktop.plugins.capabilityFileMenuItem": "文件菜单项"
+    }
+  }
+}

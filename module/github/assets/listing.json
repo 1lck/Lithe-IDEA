@@ -1,0 +1,18 @@
+{
+  "description": "Review pull requests, follow issues and check CI on github.com without leaving the editor.",
+  "localizedDescriptions": {
+    "zh-Hans": "不离开编辑器就能评审拉取请求、跟进议题、查看 CI 检查结果。"
+  },
+  "overview": "overview.md",
+  "localizedOverviews": {
+    "zh-Hans": "overview.zh-Hans.md"
+  },
+  "tags": [
+    "github",
+    "pull-request",
+    "code-review",
+    "issues"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/1lck/Lithe-IDEA/tree/main/module/github"
+}

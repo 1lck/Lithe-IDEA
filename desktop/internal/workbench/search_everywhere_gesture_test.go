@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 )
 
 // shiftClock makes the harness's clock advance only when tapShift says so, so the gap
@@ -103,5 +104,59 @@ func TestShiftTapsTooFarApartOrJoinedToAKeyDoNotOpenSearchEverywhere(t *testing.
 	h.settle()
 	if h.app.everywhereView.open {
 		t.Fatal("a Shift tap and Shift+Left opened Search Everywhere")
+	}
+}
+
+func TestDoubleShiftPrefillsAndSelectsSingleLineEditorSelection(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	if err := os.WriteFile(path, []byte("firstWord secondLine\nthirdLine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	h.app.openFile(h.app.project, path)
+	h.settle()
+	d := h.app.project.selectedDocument(h.app.project.docs.group)
+	if d == nil {
+		t.Fatal("expected active document")
+	}
+	clock := h.shiftClock()
+
+	// Single-line selection prefills and selects the query so typing replaces it.
+	d.view.SetSelection(0, len("firstWord"))
+	h.tapShift(clock, time.Second)
+	h.tapShift(clock, 100*time.Millisecond)
+	if !h.app.everywhereView.open {
+		t.Fatal("double Shift did not open Search Everywhere")
+	}
+	if got := h.app.everywhereView.query.Text(); got != "firstWord" {
+		t.Fatalf("everywhere query = %q, want %q", got, "firstWord")
+	}
+	if got, want := h.app.everywhereView.queryEditor.Selection(), (text.Range{Start: 0, End: len("firstWord")}); got != want {
+		t.Fatalf("everywhere query selection = %+v, want %+v", got, want)
+	}
+	h.app.closeEverywhere(h.app.project)
+	h.settle()
+
+	// Multi-line selection does not prefill.
+	d.view.SetSelection(0, len("firstWord secondLine\nthirdLine"))
+	h.tapShift(clock, time.Second)
+	h.tapShift(clock, 100*time.Millisecond)
+	if !h.app.everywhereView.open {
+		t.Fatal("double Shift did not open Search Everywhere with multi-line selection")
+	}
+	if got := h.app.everywhereView.query.Text(); got != "" {
+		t.Fatalf("everywhere query for multi-line selection = %q, want empty", got)
+	}
+	h.app.closeEverywhere(h.app.project)
+	h.settle()
+
+	// Empty selection does not prefill.
+	d.view.SetSelection(0, 0)
+	h.tapShift(clock, time.Second)
+	h.tapShift(clock, 100*time.Millisecond)
+	if got := h.app.everywhereView.query.Text(); got != "" {
+		t.Fatalf("everywhere query for empty selection = %q, want empty", got)
 	}
 }

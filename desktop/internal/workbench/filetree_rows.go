@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/ui"
@@ -14,6 +15,31 @@ import (
 // which folders are open, focus, scrolling and painting, and asks Core once per change of the
 // tree's shape, never per paint.
 
+// invalidateRows coalesces changes until the next layout. Once two different rows
+// or a global change (nil) are pending, no later listing can narrow the request.
+func (t *fileTree) invalidateRows(n *treeNode) {
+	if t.rowsDirty && t.dirtyRow != n {
+		n = nil
+	}
+	t.rowsDirty, t.dirtyRow = true, n
+}
+
+// layoutRange returns the previous visible interval to replace. Only a visible row
+// can supply the indent and chain head required by Core's within contract.
+func (t *fileTree) layoutRange() (root *treeNode, start, end int, within *core.ProjectTreeWithin) {
+	n := t.dirtyRow
+	start = t.rowIndex(n)
+	if t.rowsStale || start <= 0 || !n.dir || n.head == nil || t.byPath[n.path] != n || t.byPath[n.head.path] != n.head ||
+		t.expandingAll || t.refreshing || t.reveal != "" {
+		return t.root, 0, len(t.rows), nil
+	}
+	end = start + 1
+	for end < len(t.rows) && t.rows[end].level > n.level {
+		end++
+	}
+	return n.head, start, end, &core.ProjectTreeWithin{Level: n.level}
+}
+
 // refreshTreeRows has Core lay out the rows of the tree after its shape changed, keep the
 // selection on a row that shows, and scroll the row named by top, the path of the row at the
 // top of the view before the change, back to the top; nil leaves the scroll as it is. It
@@ -24,35 +50,67 @@ func (a *App) refreshTreeRows(p *project, top *string) bool {
 	if t.root == nil {
 		return false
 	}
-	t.rowsDirty = false
-	var order []*treeNode
-	var nodes []core.ProjectTreeNode
+	root, start, end, within := t.layoutRange()
+	t.rowsDirty, t.dirtyRow = false, nil
+	size := max(end-start, len(root.children)+1)
+	if within == nil {
+		size = max(size, len(t.byPath))
+	}
+	order := make([]*treeNode, 0, size)
+	nodes := make([]core.ProjectTreeNode, 0, size)
 	var walk func(*treeNode)
 	walk = func(n *treeNode) {
 		order = append(order, n)
-		nodes = append(nodes, core.ProjectTreeNode{Path: n.path, Depth: n.depth, Open: n.dir && n.expanded})
+		nodes = append(nodes, core.ProjectTreeNode{Path: n.path, Depth: n.depth, Open: n.dir && n.expanded, Folder: n.dir, Listed: n.listed, Alone: p.keepsOwnRow(n)})
 		for _, child := range n.children {
 			walk(child)
 		}
 	}
-	walk(t.root)
+	walk(root)
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
-	result, err := a.kernel.ProjectTreeRows(ctx, core.ProjectTreeQuery{Nodes: nodes, Selection: t.selection(), Top: top})
+	result, err := a.kernel.ProjectTreeRows(ctx, core.ProjectTreeQuery{Within: within, Nodes: nodes, Selection: t.selection(), Top: top, Compact: a.compactFolders()})
 	if err != nil {
+		t.rowsStale = true
 		a.operationFailed("project_tree_rows", err)
+		if within != nil {
+			return a.refreshTreeRows(p, top)
+		}
 		a.notifyError(a.text.Errors.Core(err.Error()))
 		return false
 	}
-	t.rows = t.rows[:0]
-	for _, i := range result.Rows {
-		t.rows = append(t.rows, order[i])
+	t.rowsStale = false
+	for _, n := range t.rows[start:end] {
+		if n.head != nil {
+			t.chainExtras -= n.depth - n.head.depth
+		}
+		n.head = nil
 	}
+	list, closed := t.adoptHeads(order, result)
+	rows := make([]*treeNode, len(result.Rows))
+	for i, at := range result.Rows {
+		n := order[at]
+		n.packageLabel = p.packageRowLabel(n)
+		t.chainExtras += n.depth - n.head.depth
+		rows[i] = n
+	}
+	t.spliceRows(start, end, rows)
 	t.adopt(result.Selection, result.Targets)
 	if result.TopRow != nil {
-		t.view.ScrollTo(*result.TopRow, ui.ListStart)
+		t.view.ScrollTo(start+*result.TopRow, ui.ListStart)
+	} else if within != nil && top != nil {
+		// A top outside the projection keeps its identity, not its old index.
+		if at := t.rowIndex(t.find(*top)); at >= 0 {
+			t.view.ScrollTo(at, ui.ListStart)
+		}
 	}
-	t.measureDirty = true
+	a.refreshRowPresentation(p, rows)
+	if closed {
+		a.pruneTreeWatches(p)
+	}
+	if len(list) > 0 {
+		a.listTree(p, list...)
+	}
 	return result.SelectionMoved
 }
 
@@ -74,13 +132,11 @@ func (a *App) reduceTreeSelection(p *project, action core.RowAction) bool {
 	if t.rowsDirty {
 		a.refreshTreeRows(p, nil)
 	}
-	rows := make([]string, len(t.rows))
-	for i, n := range t.rows {
-		rows[i] = n.path
-	}
+	selection := t.selection()
+	rows := t.rowsRead(action, selection)
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
-	result, err := a.kernel.ReduceRowSelection(ctx, rows, t.selection(), action)
+	result, err := a.kernel.ReduceRowSelection(ctx, rows, selection, action)
 	if err != nil {
 		a.operationFailed("project_tree_selection", err)
 		a.notifyError(a.text.Errors.Core(err.Error()))
@@ -91,6 +147,39 @@ func (a *App) reduceTreeSelection(p *project, action core.RowAction) bool {
 	}
 	t.adopt(result.Selection, result.Targets)
 	return true
+}
+
+// rowsRead is the paths of the rows Core reads to apply action to selection, top to bottom: the
+// rows the action looks up that the tree shows, and for a Shift click every row between them.
+// A click then costs what it touches, not what the tree holds.
+func (t *fileTree) rowsRead(action core.RowAction, selection core.RowSelection) []string {
+	paths, between := action.Reads(selection)
+	low, high := len(t.rows), -1
+	shown := make([]int, 0, len(paths))
+	for _, path := range paths {
+		at := t.rowIndex(t.find(path))
+		if at < 0 || slices.Contains(shown, at) {
+			continue
+		}
+		shown = append(shown, at)
+		low, high = min(low, at), max(high, at)
+	}
+	if high < 0 {
+		return nil
+	}
+	if !between {
+		slices.Sort(shown)
+		rows := make([]string, len(shown))
+		for i, at := range shown {
+			rows[i] = t.rows[at].path
+		}
+		return rows
+	}
+	rows := make([]string, 0, high-low+1)
+	for _, n := range t.rows[low : high+1] {
+		rows = append(rows, n.path)
+	}
+	return rows
 }
 
 // selection is the tree's selection as Core takes it.

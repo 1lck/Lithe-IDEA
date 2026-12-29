@@ -10,9 +10,12 @@ import (
 // Git ignores them, and whether folders Git ignores are left out on their own.
 // Folders are workspace-relative with "/" separators.
 type IndexingPolicy struct {
-	ManualExcludedDirectories []string `json:"manualExcludedDirectories"`
-	IncludedDirectories       []string `json:"includedDirectories"`
-	GitIgnoreEnabled          bool     `json:"gitIgnoreEnabled"`
+	ManualExcludedDirectories []string        `json:"manualExcludedDirectories"`
+	IncludedDirectories       []string        `json:"includedDirectories"`
+	GitIgnoreEnabled          bool            `json:"gitIgnoreEnabled"`
+	DirectoryGlobs            json.RawMessage `json:"directoryGlobs,omitempty"`
+	GlobOverrides             json.RawMessage `json:"globOverrides,omitempty"`
+	GlobCaseInsensitive       bool            `json:"globCaseInsensitive,omitempty"`
 }
 
 // IndexingStatus is the policy Core holds for a root: its release token, the reasons of
@@ -22,25 +25,6 @@ type IndexingStatus struct {
 	Revision            uint64            `json:"revision"`
 	ExcludedDirectories map[string]string `json:"excludedDirectories"`
 	GitIgnoreFailed     bool              `json:"gitIgnoreFailed"`
-}
-
-// IndexingPolicyOf derives the policy of a root from its persisted directory rules (the
-// state workspace.reduceDirectoryAction returns): the folders whose role is "excluded"
-// and the include exceptions.
-func IndexingPolicyOf(rules json.RawMessage, gitIgnore bool) IndexingPolicy {
-	var state struct {
-		Marks               map[string]string `json:"marks"`
-		IncludedDirectories []string          `json:"includedDirectories"`
-	}
-	_ = json.Unmarshal(rules, &state)
-	policy := IndexingPolicy{ManualExcludedDirectories: []string{}, IncludedDirectories: []string{}, GitIgnoreEnabled: gitIgnore}
-	for path, role := range state.Marks {
-		if role == "excluded" {
-			policy.ManualExcludedDirectories = append(policy.ManualExcludedDirectories, path)
-		}
-	}
-	policy.IncludedDirectories = append(policy.IncludedDirectories, state.IncludedDirectories...)
-	return policy
 }
 
 // ConfigureIndexing installs policy for root under owner, the identity of one project
@@ -54,6 +38,20 @@ func (c *Client) ConfigureIndexing(ctx context.Context, root, owner string, poli
 	}{root, owner, policy, refresh}
 	var status IndexingStatus
 	err := c.Execute(ctx, "workspace.configureIndexing", payload, &status)
+	return status, err
+}
+
+// RefreshIndexing invalidates cached external Git ignore decisions and search
+// caches for a live owner/revision lease without changing preferences,
+// replacing release tokens, or reviving a closed lease.
+func (c *Client) RefreshIndexing(ctx context.Context, root, owner string, revision uint64) (IndexingStatus, error) {
+	payload := struct {
+		Root     string `json:"root"`
+		OwnerID  string `json:"ownerId"`
+		Revision uint64 `json:"revision"`
+	}{root, owner, revision}
+	var status IndexingStatus
+	err := c.Execute(ctx, "workspace.refreshIndexing", payload, &status)
 	return status, err
 }
 

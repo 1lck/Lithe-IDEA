@@ -32,12 +32,19 @@ func (p *project) remoteWatchMisses(generated bool) bool {
 // resync, for a watch that started or lost changes, builds it again. The queries shown run again.
 func (a *App) remoteSearchChanged(p *project, names []string, resync bool) {
 	available := p.remoteWatching()
-	if s := &p.search; s.watch != nil && s.watchReady {
+	if resync || !available {
+		a.invalidateSearchWarm(p)
+	}
+	if s := &p.search; s.watch != nil && s.watchReady && !s.want.openFiles {
 		s.watchAvailable = available
 		if resync {
 			s.pending, s.fullResync = nil, true
 		} else {
+			wasFull := s.fullResync
 			a.queueSearchChanges(&s.pending, &s.fullResync, names)
+			if s.fullResync && !wasFull {
+				a.invalidateSearchWarm(p)
+			}
 		}
 		a.projectSearchOutdated(p)
 		a.runProjectSearch(p)
@@ -47,10 +54,17 @@ func (a *App) remoteSearchChanged(p *project, names []string, resync bool) {
 		if resync {
 			s.pending, s.fullResync = nil, true
 		} else {
+			wasFull := s.fullResync
 			a.queueSearchChanges(&s.pending, &s.fullResync, names)
+			if s.fullResync && !wasFull {
+				a.invalidateSearchWarm(p)
+			}
 		}
 		a.everywhereOutdated(p)
 		a.runEverywhere(p, false)
+	}
+	if resync || !available {
+		a.maybeWarmSearchIndex(p)
 	}
 }
 
@@ -59,6 +73,7 @@ func (a *App) remoteSearchChanged(p *project, names []string, resync bool) {
 // resyncs. The results shown stay; a session lost would fail the query run now, and the next
 // session's watch runs it again.
 func (a *App) remoteSearchUnwatched(p *project) {
+	a.invalidateSearchWarm(p)
 	p.search.watchAvailable, p.search.pending, p.search.fullResync = false, nil, true
 	p.everywhere.watchAvailable, p.everywhere.pending, p.everywhere.fullResync = false, nil, true
 }

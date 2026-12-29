@@ -3,9 +3,7 @@
 ## Run local Windows verification in the VM
 
 Use the local Windows VM under [debug-windows-on-parallels](../../debug-windows-on-parallels/SKILL.md).
-The former standalone cloud server is retired. Existing GitHub Actions Windows
-checks remain in CI; historical cloud measurements are not a current execution
-route or evidence for this revision.
+GitHub Actions Windows checks remain part of CI.
 
 Record guest and output architectures, emulation, source revision and toolchain.
 Run as the interactive user with the correct Go, GNU Rust target, MinGW-w64 GCC,
@@ -21,7 +19,7 @@ From the guest checkout:
 ```
 
 The harness resolves Git for Windows Bash and invokes
-`scripts/desktop/desktop-go.sh` with serialized Go execution, explicit test and
+`scripts/desktop/desktop-go.sh` with `-tags=dev`, serialized execution, explicit test and
 suite deadlines and per-test reporting. Inspect HTML/JUnit results under
 `.artifacts/test-stability/`; zero matches or an unfinished test are failures.
 The wrapper selects the pinned Core and its fixtures. Do not bypass it with an
@@ -56,15 +54,27 @@ Core/plugin tests back into the desktop host.
   retaining the enclosing suite deadline and in-test deadlines. Never increase
   a budget to conceal a hang or retry a failed assertion as cache recovery.
 
-## Keep retired test scopes out of current instructions
+## Supported scope and entry self-test
 
-The retained PowerShell harness still has legacy `Frontend`, `WindowsRust`,
-`SharedRust*` and `All` branches referencing deleted `windows/tauri/` or host
-`rust/` directories. Their old Bun/Rust budgets and cloud reports do not verify
-the current Viva client. Executor cleanup is tracked in
-[#1940](https://github.com/1lck/Lithe-IDEA/issues/1940). Do not select these branches, infer a passing lane from
-missing files, or change an old timeout solely to make a new run pass. Use
-`DesktopGo` and the actual external Core test entry points.
+The PowerShell harness accepts only `DesktopGo`; unsupported scopes or missing
+`desktop/go.mod` / `scripts/desktop/desktop-go.sh` fail fast before tool
+discovery, checks or reports run. Run Rust checks in the external Core checkout.
+
+To test the entry's routing without compiling Core, run:
+
+```powershell
+node --test --test-timeout=60000 --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs
+```
+
+This integration test requires Node.js and PowerShell (`powershell.exe` on
+Windows, `pwsh` elsewhere; `LITHE_TEST_POWERSHELL` can select an installed
+executable). It runs the real entry and Node timing/report/cleanup code with
+synthetic Go events and substituted Git-tool discovery. It covers retired
+options, missing sources, argument preservation, gate and conversion failures,
+zero matches, failed tests, and timed-out process trees. The existing
+`test-git-bash-path.ps1` separately checks Git-tool discovery. Running these
+fixtures on Linux does not establish Windows PowerShell 5 or native Windows
+process-cleanup coverage.
 
 At the end of the session, clean up task-owned processes and restore the VM's
 initial lifecycle as required by the VM Skill. An x64 run emulated on ARM64 must

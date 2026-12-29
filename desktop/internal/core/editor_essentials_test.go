@@ -35,8 +35,20 @@ func TestEditorEssentialsResolveDefaultsAndKeepIndependentSchemes(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !prefs.LineNumbers || !prefs.CursorBlink || prefs.CursorStyle != "line" || prefs.AutoSaveDelayMilliseconds != 1500 {
+	if !prefs.LineNumbers || !prefs.CursorBlink || prefs.CursorStyle != "line" || prefs.AutoSaveDelayMilliseconds != 1500 ||
+		prefs.RenderDocComments || !prefs.RenderDocCommentsInReadOnly {
 		t.Fatalf("preferences: %+v", prefs)
+	}
+	renderAll, renderRO := true, false
+	explicit, err := c.ResolveEditorPreferences(ctx, EditorStoredPreferences{
+		RenderDocComments:           &renderAll,
+		RenderDocCommentsInReadOnly: &renderRO,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !explicit.RenderDocComments || explicit.RenderDocCommentsInReadOnly {
+		t.Fatalf("explicit doc comment preferences: %+v", explicit)
 	}
 	state, err := c.ReduceKeymapSchemes(ctx, KeymapSchemeRequest{Current: map[string][]string{"search.files": {"meta+f"}}})
 	if err != nil {
@@ -46,7 +58,7 @@ func TestEditorEssentialsResolveDefaultsAndKeepIndependentSchemes(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cloned.State.Active != "mine" || len(cloned.State.Schemes) != 2 || cloned.Bindings["search.files"][0] != "meta+f" {
+	if cloned.State.Active != "mine" || len(cloned.State.Schemes) != 4 || cloned.Bindings["search.files"][0] != "meta+f" {
 		t.Fatalf("scheme: %+v", cloned)
 	}
 	recent, err := c.ReduceEditorRecent(ctx, EditorRecentRequest{Event: &EditorRecentEvent{Kind: "edited", Path: "src/a.go", Name: "a.go", Line: 2}})

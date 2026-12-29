@@ -3,6 +3,8 @@ package editorview
 import (
 	"sort"
 	"unicode/utf8"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 )
 
 // A line longer than longLine, such as the one line of a minified file, is never read whole to
@@ -63,7 +65,7 @@ type part struct {
 
 // ref returns line as the view reads it.
 func (v *View) ref(line int) lineRef {
-	start, end := v.text.LineStart(line), v.text.LineEnd(line)
+	start, end := v.lineSpans.of(v.text, line)
 	l := lineRef{line: line, start: start, size: end - start}
 	if l.size > longLine {
 		l.long = true
@@ -283,4 +285,40 @@ func (v *View) keepStops(first, oldLast, newLast, col int) {
 			delete(v.stops, line)
 		}
 	}
+}
+
+// spanCache keeps where lines of a text begin and end. Finding a line walks down the rope and
+// reads the leaf the line is in from its start, and a frame asks for the lines it shows, the
+// minimap for the hundreds it shows, which from one frame to the next are nearly all the same
+// lines of the same text.
+//
+// It holds the lines of one text: another text, which every edit makes, empties it. A line has
+// one place in it, by its number, so a view that shows spanCacheLines consecutive lines or
+// fewer finds them all.
+type spanCache struct {
+	text  rope.Rope
+	lines [spanCacheLines]lineSpan
+}
+
+// lineSpan is a line's span; line is the line's number and one, so that the zero value is no
+// line.
+type lineSpan struct{ line, start, end int }
+
+const spanCacheLines = 1024
+
+// of is LineSpan(line) of text.
+func (c *spanCache) of(text rope.Rope, line int) (start, end int) {
+	if !c.text.Same(text) {
+		clear(c.lines[:])
+		c.text = text
+	}
+	if line < 0 {
+		return text.LineSpan(line)
+	}
+	s := &c.lines[line%spanCacheLines]
+	if s.line != line+1 {
+		start, end = text.LineSpan(line)
+		*s = lineSpan{line: line + 1, start: start, end: end}
+	}
+	return s.start, s.end
 }

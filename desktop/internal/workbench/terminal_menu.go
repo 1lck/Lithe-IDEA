@@ -1,59 +1,88 @@
 package workbench
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
 )
 
 // terminalMenu declares the context menu of terminal t's control: copy the selection, paste
-// the clipboard, select everything, clear, start a new shell once the old one ended, and close
-// the tab, as the old client's terminal offered.
-func (a *App) terminalMenu(c ui.C, name string, box ui.Box, t *terminal) {
+// the clipboard, select everything; find in the output and clear it; start a new shell once the
+// old one ended, and close the tab. Copy, Paste and Find show the terminal's own chords.
+func (a *App) terminalMenu(box ui.Box, t *terminal) {
 	p := a.project
 	if p == nil {
 		return
 	}
 	lang := a.language()
-	ui.ContextMenu(c.Key("menu"+name), box, func(menu *ui.MenuItems) {
-		menu.WidthRange(180, 260)
-		if menu.Item(i18n.Shared(lang, "menu.copy")).Disabled(!t.view.HasSelection()).Clicked() {
+	ui.ContextMenu(box, func(menu *ui.MenuItems) {
+		menu.WidthRange(200, 280)
+		keys := termview.ChordModifiers()
+		ended := t.view.Ended()
+		if menu.Item(i18n.Shared(lang, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(keys, "c").Disabled(!t.view.HasSelection()).Clicked() {
 			text := t.view.SelectionText()
-			c.After(func() {
+			ui.After(func() {
 				a.performed("terminal.copy", surfaceContextMenu)
 				_ = app.SetClipboardText(text)
 			})
 		}
-		if menu.Item(i18n.Shared(lang, "menu.paste")).Clicked() {
-			c.After(func() {
+		if menu.Item(i18n.Shared(lang, "menu.paste")).Icon(a.actionIcon(actionicons.Paste)).Keys(keys, "v").Disabled(ended).Clicked() {
+			ui.After(func() {
 				a.performed("terminal.paste", surfaceContextMenu)
 				t.view.PasteClipboard()
 				a.focusTerminal(t.id)
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "menu.selectAll")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("terminal.selectAll", surfaceContextMenu)
 				t.view.SelectAll()
 			})
 		}
 		menu.Separator()
+		if menu.Item(i18n.Shared(lang, "menu.find")).Icon(a.actionIcon(actionicons.Search)).Keys(primaryModifier(), "f").Clicked() {
+			ui.After(func() { a.openTerminalFind(t, surfaceContextMenu) })
+		}
 		if menu.Item(i18n.Shared(lang, "ui.clear")).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("terminal.clear", surfaceContextMenu)
 				t.view.Clear()
 			})
 		}
-		if t.view.Ended() && menu.Item(i18n.Shared(lang, "native.restart")).Clicked() {
-			c.After(func() {
+		menu.Separator()
+		primary := primaryModifier()
+		size := a.terminalFontSize()
+		if menu.Item(i18n.Shared(lang, "desktop.terminal.zoomIn")).Keys(primary, "=").Disabled(size >= fontprefs.MaxSize).Clicked() {
+			ui.After(func() {
+				a.performed("terminal.zoomIn", surfaceContextMenu)
+				a.zoomTerminal(1, false)
+			})
+		}
+		if menu.Item(i18n.Shared(lang, "desktop.terminal.zoomOut")).Keys(primary, "-").Disabled(size <= fontprefs.MinSize).Clicked() {
+			ui.After(func() {
+				a.performed("terminal.zoomOut", surfaceContextMenu)
+				a.zoomTerminal(-1, false)
+			})
+		}
+		if menu.Item(i18n.Shared(lang, "desktop.terminal.zoomReset")).Keys(primary, "0").Disabled(size == fontprefs.DefaultSize).Clicked() {
+			ui.After(func() {
+				a.performed("terminal.zoomReset", surfaceContextMenu)
+				a.zoomTerminal(0, true)
+			})
+		}
+		menu.Separator()
+		if ended && menu.Item(i18n.Shared(lang, "native.restart")).Clicked() {
+			ui.After(func() {
 				a.performed("terminal.restart", surfaceContextMenu)
 				t.view.Restart()
 			})
 		}
-		menu.Separator()
-		if menu.Item(i18n.Shared(lang, "terminal.contextClose")).Clicked() {
+		if menu.Item(i18n.Shared(lang, "terminal.contextClose")).Icon(a.actionIcon(actionicons.Close)).Clicked() {
 			id := t.id
-			c.After(func() {
+			ui.After(func() {
 				a.performed("terminal.close", surfaceContextMenu)
 				a.requestCloseTerminal(p, id)
 			})

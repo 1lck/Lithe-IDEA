@@ -5,7 +5,7 @@ description: 创建、迁移、更新或审查 Lithe 的 .agents/notes 决策笔
 
 # Agent Notes
 
-本 Skill 负责维护 `.agents/notes/`。这里是 Lithe 架构决策、工程取舍、
+先读 [develop-lithe](../develop-lithe/SKILL.md)。本 Skill 负责维护 `.agents/notes/`。这里是 Lithe 架构决策、工程取舍、
 被否方案和历史约束的记录位置。
 
 ## 基本原则
@@ -93,44 +93,18 @@ Agent Notes 不是只写给 AI 的提示词，也不是源码的镜像。团队�
 
 专业术语本身不是问题，**没有解释、没有行动指引、只有术语堆叠**才是问题。
 
-已落地决策使用：
-
-```markdown
-# Agent 笔记：标题
-
-状态：已实现
-
-## 先说结论
-
-用普通开发者能理解的话说明最终决定和直接影响。
-
-## 问题
-
-## 决策
-
-## 考虑过的备选方案
-
-## 后果
-
-## 验证
-
-## 适用范围
-```
-
-提案使用 `状态：提议中`，并把 `## 决策` 换成 `## 提案`，把 `## 后果`
-换成 `## 验收标准` 和 `## 风险`。
-
-被否方案使用 `状态：已否决：一句话原因`，保留提案视角，并包含
-`## 否决理由`。
-
-模板在本 Skill 的 `templates/` 目录中。写完后运行：
+按生命周期选用[已实现](templates/implemented.md)、[提案](templates/proposed.md)或[已否决](templates/rejected.md)模板。填写实际路径和依据，去掉模板中的提示语。写完运行下列检查。
 
 ```bash
 ./scripts/agent-notes/verify-agent-notes.sh
 ```
 
-该脚本同时校验 Note 格式、路径、链接、验证命令和目录骨架；新增生命周期
-或分类必须同步更新 `.agents/notes/manifest.json`、本 Skill 和校验脚本。
+校验器检查目录、格式、适用范围和相对链接。它只核对验证段落中以 `scripts/` 或
+`.agents/` 起头的命令路径，无法证明参数仍有效、正则选到了目标测试或命令实际成功。
+
+- 区分当前可重跑的验证与当时的实验记录。修正过期路径和测试名，注明已迁出或删除的测试归属，不把旧成绩当作本次验证。
+- 对照当前调用方、构建标签、测试名称和执行结果。桌面端运行方式见 [write-stable-tests](../write-stable-tests/SKILL.md) 和[本地上手](../../../docs/development/desktop-getting-started.md)。
+- 新增生命周期或分类时同步更新 `.agents/notes/manifest.json`、本 Skill 和校验脚本。
 
 ## 检索流程
 
@@ -151,28 +125,17 @@ Agent Notes 不是只写给 AI 的提示词，也不是源码的镜像。团队�
 
 ## 看板与发布
 
-看板不是第二份文档，而是由当前 `.agents/notes/` 生成的只读视图。需要本地
-查看时运行：
+[工程看板](../../notes/implemented/process/2026-11-28-engineering-board-prs-issues-and-release-snapshots.md)展示决策笔记和 GitHub 快照。评审或合入前，按[贡献流程](../../../CONTRIBUTING.md)查询当前 PR，不能把快照作为批准或 CI 已通过的证据。
 
-```bash
-node scripts/agent-notes/build-agent-notes-board.mjs --init .artifacts/agent-notes-board.html "Lithe 工程决策看板"
-```
-
-需要生成包含完整 Note 正文的静态页面时运行：
-
-```bash
-node scripts/agent-notes/build-agent-notes-board.mjs \
-  --bundle .agents/notes .artifacts/agent-notes-board/index.html "Lithe 工程决策看板"
-```
-
-`.github/workflows/deploy-agent-notes-board.yml` 会在 `main` 分支提交时
-先校验 Note，再重新生成 Pages artifact；不要提交生成的 `index.html`。
+- 检查笔记展示用 `node scripts/agent-notes/build-agent-notes-board.mjs --offline`。输出在 `.artifacts/agent-notes-board/site`，仅使用本地缓存。没有缓存时 PR 或 Issue 可能为空。
+- 需要本地服务时运行 `node scripts/agent-notes/serve-agent-notes-board.mjs --open`。用完关闭本次启动的服务。
+- 发布和增量刷新以 [Pages 工作流](../../../.github/workflows/deploy-agent-notes-board.yml) 为准。保留变更检测，工作流改名时同步检查 `BOARD_CONFIG.pagesWorkflow`。不要将凭据写入页面，不提交生成物或缓存，不手动修改或合并 `engineering-board-cache` 数据分支。
 
 ## 代码入口绑定
 
 只在架构承重墙或高风险入口加一行反向引用，不给普通函数加引用：
 
-```swift
+```go
 // Note: 仓库所有权与共享边界见 .agents/notes/implemented/architecture/2026-11-08-viva-repository-ownership-and-sharing-boundaries.md
 ```
 
@@ -181,12 +144,12 @@ node scripts/agent-notes/build-agent-notes-board.mjs \
 
 ## 迁移规则
 
-- `docs/architecture/` 中的架构决策迁入 `.agents/notes/` 后，删除原副本并
-  修复引用。
+- `docs/` 中的架构决策迁入 `.agents/notes/` 后，删除原副本并修复引用。
 - 使用教程、发布说明、视觉 QA、正式 schema 和共享契约不迁入 Note。
 - 长文档可以拆分；已经落地的事实进入 `implemented/`，未完成方案进入
   `proposed/`，被否但容易复犯的方案进入 `rejected/`。
 - 如果一篇旧文档混合了当前事实和未完成计划，先拆生命周期，再删除旧文档。
+- 归档被替代的已实现决策时保留原状态和文件名，按[归档规则](../../notes/archived/AGENTS.md)写入归档日期和替代依据。搜索整个仓库并更新引用，包括代码注释和其他归档笔记。当前指引链接到替代决策，历史链接仍可追溯。
 
 ## 收尾
 

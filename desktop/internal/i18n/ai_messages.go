@@ -36,6 +36,9 @@ type AICommitMessages struct {
 	Failed func(reason string) string
 	// HTTPStatus reports a provider answer that was not a success; the body is never shown.
 	HTTPStatus func(status int) string
+	// Unavailable reports why the AI management provider picked for generation cannot be used:
+	// missing, protocol, model or key (see ai.UnavailableError).
+	Unavailable func(reason string) string
 }
 
 func aiMessages(language Language) AIMessages {
@@ -80,6 +83,21 @@ func aiMessages(language Language) AIMessages {
 			HTTPStatus: func(status int) string {
 				return SharedFormat(language, "desktop.aiCommit.httpStatus", map[string]string{"status": strconv.Itoa(status)})
 			},
+			Unavailable: func(reason string) string { return AIProviderUnavailable(language, reason) },
 		},
 	}
+}
+
+// AIProviderUnavailable explains why the AI management provider chosen for generation cannot be
+// used: "protocol", "model" or "key"; any other reason means it is missing or turned off.
+func AIProviderUnavailable(language Language, reason string) string {
+	switch reason {
+	case "protocol":
+		return Shared(language, "desktop.aiGeneration.globalUnavailable.protocol")
+	case "model":
+		return Shared(language, "desktop.aiGeneration.globalUnavailable.model")
+	case "key":
+		return Shared(language, "desktop.aiGeneration.globalUnavailable.key")
+	}
+	return Shared(language, "desktop.aiGeneration.globalUnavailable.missing")
 }

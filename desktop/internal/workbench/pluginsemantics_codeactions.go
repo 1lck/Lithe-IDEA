@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
@@ -40,6 +41,8 @@ type workspaceApplyEditKernel interface {
 
 // codeActionsState holds the open Code Actions popup and its virtualized list state.
 type codeActionsState struct {
+	checking   *semanticPending
+	server     *pluginServer
 	open       bool
 	resolving  bool
 	actions    []core.PluginSemanticCodeAction
@@ -208,17 +211,7 @@ func (a *App) startPluginCodeActions(p *project, d *document, only []string, sur
 	if a.plugins == nil || p == nil || d == nil || a.project != p || d.caretView().IsComposing() || d.view.ReadOnly() {
 		return
 	}
-	var target core.PluginDocumentRange
-	if sLine, sCol, eLine, eCol, ok := d.caretView().SelectionUTF16(); ok {
-		target = core.PluginDocumentRange{
-			Start: core.PluginDocumentPosition{Line: sLine, UTF16Column: sCol},
-			End:   core.PluginDocumentPosition{Line: eLine, UTF16Column: eCol},
-		}
-	} else {
-		line, col := d.caretView().CaretUTF16()
-		pos := core.PluginDocumentPosition{Line: line, UTF16Column: col}
-		target = core.PluginDocumentRange{Start: pos, End: pos}
-	}
+	target := editorCodeActionRange(d)
 	anchor, _ := d.caretView().CaretRect()
 	a.startPluginCodeActionsAtRange(p, d, target, anchor, only, surface)
 }
@@ -283,7 +276,8 @@ func (a *App) startPluginCodeActionsAtRange(p *project, d *document, target core
 	}
 	a.background(pending.project, semanticStartTimeout, func(ctx context.Context) func(*App) {
 		operation, err := a.plugins.RequestLanguageSession(ctx, pending.server.session, request)
-		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctx.Err()) }
+		ctxErr := ctx.Err()
+		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctxErr) }
 	})
 }
 
@@ -298,6 +292,64 @@ func (a *App) applySemanticCodeActions(pending *semanticPending, event core.Back
 		a.notifyError(i18n.Shared(a.language(), "desktop.semantics.operationFailed"))
 		return
 	}
+	// Some servers encode file creation as a text edit against a missing
+	// target. Our edit executor can only update existing files. Check closed
+	// targets off the window thread, without reading file contents.
+	opens := make(map[string]bool, len(p.docs.list))
+	for _, doc := range p.docs.list {
+		opens[doc.path] = !doc.view.ReadOnly() && !doc.caretView().IsComposing()
+	}
+	for _, action := range actions {
+		if action.Edit == nil {
+			continue
+		}
+		for path := range action.Edit.Changes {
+			if opens[path] {
+				continue
+			}
+			a.semantics.codeActions = codeActionsState{checking: pending}
+			a.background(p, semanticApplyTimeout, func(ctx context.Context) func(*App) {
+				available := actions[:0]
+				for _, candidate := range actions {
+					if candidate.Edit != nil && !codeActionTargetsAvailable(ctx, candidate.Edit, opens) {
+						continue
+					}
+					available = append(available, candidate)
+				}
+				return func(a *App) {
+					if a.semantics.codeActions.checking == pending {
+						a.presentCodeActions(pending, available)
+					}
+				}
+			})
+			return
+		}
+	}
+	a.presentCodeActions(pending, actions)
+}
+
+func codeActionTargetsAvailable(ctx context.Context, edit *core.PluginSemanticWorkspaceEdit, available map[string]bool) bool {
+	for path := range edit.Changes {
+		if ctx.Err() != nil {
+			return false
+		}
+		if _, checked := available[path]; !checked {
+			info, err := os.Stat(path)
+			available[path] = err == nil && info.Mode().IsRegular()
+		}
+		if !available[path] {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *App) presentCodeActions(pending *semanticPending, actions []core.PluginSemanticCodeAction) {
+	p, d := a.currentSemanticDocument(pending.documentID)
+	if p != pending.project || d == nil || d.view.Revision() != pending.revision || d.caretView().IsComposing() || d.view.ReadOnly() || !a.isCurrentPluginServer(pending.server.session.PluginID, pending.server) {
+		a.closeSemanticCodeActions()
+		return
+	}
 	if len(actions) == 0 {
 		a.closeSemanticCodeActions()
 		a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.noCodeActions"))
@@ -309,6 +361,7 @@ func (a *App) applySemanticCodeActions(pending *semanticPending, event core.Back
 	}
 	state := &a.semantics.codeActions
 	*state = codeActionsState{
+		server:     pending.server,
 		open:       true,
 		actions:    actions,
 		selected:   0,
@@ -381,16 +434,27 @@ func (a *App) choosePluginCodeAction(index int) {
 	}
 	action := state.actions[index]
 	revision := state.revision
-	server, ok := a.semanticServer(d)
-	if !ok || !server.isReady() {
-		a.closeSemanticCodeActions()
-		a.notify(i18n.Shared(a.language(), "desktop.semantics.noServer"))
+	server := state.server
+	if a.invokePluginCodeAction(p, d, server, revision, action, surfaceButton) {
+		state.resolving = true
 		return
 	}
+	a.closeSemanticCodeActions()
+}
+
+func (a *App) invokePluginCodeAction(p *project, d *document, expectedServer *pluginServer, revision int, action core.PluginSemanticCodeAction, surface actionSurface) bool {
+	if p == nil || p != a.project || d == nil || p.docs.find(d.id) != d || d.view.Revision() != revision || d.caretView().IsComposing() || d.view.ReadOnly() {
+		return false
+	}
+	server, ok := a.semanticServer(d)
+	if !ok || !server.isReady() || server != expectedServer {
+		a.notify(i18n.Shared(a.language(), "desktop.semantics.noServer"))
+		return false
+	}
 	if action.Edit == nil && action.Command == nil && len(action.Raw) > 0 && server.features[featureCodeActionResolve] {
-		state.resolving = true
 		a.cancelSemanticKind(pluginSemanticResolveCodeAction)
 		pending := a.newSemanticPending(pluginSemanticResolveCodeAction, p, d, server, 0, 0, false, false)
+		pending.actionSurface = surface
 		a.semantics.pending = append(a.semantics.pending, pending)
 		request := core.PluginSemanticRequest{
 			Operation:  string(pluginSemanticResolveCodeAction),
@@ -399,12 +463,13 @@ func (a *App) choosePluginCodeAction(index int) {
 		}
 		a.background(p, semanticStartTimeout, func(ctx context.Context) func(*App) {
 			operation, err := a.plugins.RequestLanguageSession(ctx, server.session, request)
-			return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctx.Err()) }
+			ctxErr := ctx.Err()
+			return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctxErr) }
 		})
-		return
+		return true
 	}
-	a.closeSemanticCodeActions()
-	a.executeResolvedCodeAction(p, d, server, revision, action)
+	a.executeResolvedCodeAction(p, d, server, revision, action, surface)
+	return false
 }
 
 func (a *App) applySemanticResolveCodeAction(pending *semanticPending, event core.BackendEvent) {
@@ -421,14 +486,26 @@ func (a *App) applySemanticResolveCodeAction(pending *semanticPending, event cor
 		a.notifyError(i18n.Shared(a.language(), "desktop.semantics.codeActionFailed"))
 		return
 	}
-	a.executeResolvedCodeAction(p, d, pending.server, pending.revision, *resolved)
+	surface := pending.actionSurface
+	if surface == "" {
+		surface = surfaceButton
+	}
+	a.executeResolvedCodeAction(p, d, pending.server, pending.revision, *resolved, surface)
 }
 
-func (a *App) executeResolvedCodeAction(p *project, d *document, server *pluginServer, revision int, action core.PluginSemanticCodeAction) {
+func (a *App) executeResolvedCodeAction(p *project, d *document, server *pluginServer, revision int, action core.PluginSemanticCodeAction, surface actionSurface) {
 	if p != a.project || d == nil || d.view.Revision() != revision || d.caretView().IsComposing() || d.view.ReadOnly() {
 		return
 	}
-	a.performed("editor.codeAction.apply", surfaceButton)
+	if (action.Command != nil && !server.features[featureExecuteCommand]) || (action.Command == nil && action.Edit == nil) {
+		a.operationRejected("plugin_code_action", "unsupported_action")
+		a.notifyError(i18n.Shared(a.language(), "desktop.semantics.codeActionFailed"))
+		return
+	}
+	if surface == "" {
+		surface = surfaceButton
+	}
+	a.performed("editor.codeAction.apply", surface)
 	runCommand := func() {
 		if action.Command == nil || action.Command.Command == "" {
 			return
@@ -450,7 +527,8 @@ func (a *App) executeResolvedCodeAction(p *project, d *document, server *pluginS
 		}
 		a.background(p, semanticStartTimeout, func(ctx context.Context) func(*App) {
 			operation, reqErr := a.plugins.RequestLanguageSession(ctx, server.session, request)
-			return func(a *App) { a.semanticRequestStarted(pending, operation, reqErr, ctx.Err()) }
+			ctxErr := ctx.Err()
+			return func(a *App) { a.semanticRequestStarted(pending, operation, reqErr, ctxErr) }
 		})
 	}
 	if action.Edit != nil && len(action.Edit.Changes) > 0 {
@@ -739,7 +817,7 @@ func (a *App) codeActionGroupLabel(group string) string {
 	}
 }
 
-func (a *App) codeActionsPopup(c ui.C) {
+func (a *App) codeActionsPopup() {
 	state := &a.semantics.codeActions
 	p, d := a.currentSemanticDocument(state.documentID)
 	if d == nil || p != a.project || d.view.Revision() != state.revision || len(state.actions) == 0 {
@@ -755,7 +833,7 @@ func (a *App) codeActionsPopup(c ui.C) {
 			return
 		}
 	}
-	bounds := c.Bounds()
+	bounds := ui.PageBounds()
 	rows := min(len(state.actions), visibleSemanticRows)
 	listHeight := float32(rows) * codeActionRowHeight
 	totalHeight := listHeight + 2*semanticPopupPad
@@ -775,13 +853,14 @@ func (a *App) codeActionsPopup(c ui.C) {
 		state.list.Select(state.selected)
 	}
 	chosen := -1
-	a.semanticPopup(c, x, y, codeActionPopupWidth, totalHeight, title, semanticPopupPad, func() {
-		ui.List(c.Part("code-actions-list"), &state.list, len(state.actions), func(row ui.ListRow) {
+	a.semanticPopup(x, y, codeActionPopupWidth, totalHeight, title, semanticPopupPad, func() {
+		ui.Part("code-actions-list")
+		ui.List(&state.list, len(state.actions), func(row ui.ListRow) {
 			action := state.actions[row.Index]
 			selected := row.Index == state.selected
 			el := row.Element.FillWidth().Height(codeActionRowHeight).PadX(8).Gap(8).Items(ui.Center).
 				Radius(a.theme.Metrics.RadiusItem()).
-				HitWith(ui.ID(row.C), action.Title, gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+				HitWith(ui.ID(), action.Title, gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
 				Hover(ui.Look{}.Background(a.colors.Hover)).
 				Pressed(ui.Look{}.Background(a.colors.Active))
 			if selected {
@@ -792,13 +871,13 @@ func (a *App) codeActionsPopup(c ui.C) {
 				iconColor = gfx.RGB24(0xD99B26)
 			}
 			el.Children(func() {
-				ui.Icon(row.C, icons.Sparkles).Size(13, 13).Color(iconColor).Shrink(0)
-				ui.Text(row.C, action.Title).FontSize(12).Color(a.colors.Text).Grow(1).Shrink(1).Ellipsis()
+				ui.Icon(icons.Sparkles).Size(13, 13).Color(iconColor).Shrink(0)
+				ui.Text(action.Title).FontSize(12).Color(a.colors.Text).Grow(1).Shrink(1).Ellipsis()
 				if action.IsPreferred {
-					ui.Text(row.C, i18n.Shared(a.language(), "desktop.semantics.codeActionPreferred")).
+					ui.Text(i18n.Shared(a.language(), "desktop.semantics.codeActionPreferred")).
 						FontSize(10.5).Color(a.theme.Primary).Shrink(0)
 				}
-				ui.Text(row.C, a.codeActionGroupLabel(action.Group)).
+				ui.Text(a.codeActionGroupLabel(action.Group)).
 					FontSize(10.5).Color(a.colors.Subtle).Shrink(0)
 			})
 			if el.Clicked() {
@@ -808,13 +887,13 @@ func (a *App) codeActionsPopup(c ui.C) {
 	})
 	if chosen >= 0 {
 		state.selected = chosen
-		c.After(func() { a.choosePluginCodeAction(chosen) })
+		ui.After(func() { a.choosePluginCodeAction(chosen) })
 	}
 }
 
 // codeActionLightbulb renders a non-focus-stealing clickable lightbulb indicator on the
 // active line's left gutter margin without shifting textLeft horizontally.
-func (a *App) codeActionLightbulb(c ui.C, p *project, d *document) {
+func (a *App) codeActionLightbulb(p *project, d *document) {
 	if p == nil || d == nil || d.virtual || d.view.ReadOnly() || d.caretView().IsComposing() {
 		return
 	}
@@ -849,32 +928,22 @@ func (a *App) codeActionLightbulb(c ui.C, p *project, d *document) {
 	label := i18n.Shared(a.language(), "desktop.semantics.codeActions")
 	bx := d.lastArea.X + 2
 	by := caretRect.Y + (caretRect.Height-16)/2
-	ui.Stack(c.Part("lightbulb-layer")).Fill().Children(func() {
-		kc := c.Part("code-action-bulb")
-		btn := ui.Row(kc).Absolute().Left(bx).Top(by).Size(16, 16).Center().
+	ui.Part("lightbulb-layer")
+	ui.Stack().Fill().Children(func() {
+		ui.Part("code-action-bulb")
+		btn := ui.Row().Absolute().Left(bx).Top(by).Size(16, 16).Center().
 			Radius(4).
-			HitWith(ui.ID(kc), label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
 			Hover(ui.Look{}.Background(a.colors.Hover)).
 			Pressed(ui.Look{}.Background(a.colors.Active)).
 			Tooltip(label)
 		btn.Children(func() {
-			ui.Icon(kc, icons.Sparkles).Size(12, 12).Color(bulbColor)
+			ui.Icon(icons.Sparkles).Size(12, 12).Color(bulbColor)
 		})
 		if btn.Clicked() {
 			anchor := gfx.Rect{X: max(caretRect.X, d.lastArea.X+28), Y: caretRect.Y, Width: 16, Height: caretRect.Height}
-			c.After(func() {
-				var target core.PluginDocumentRange
-				if sLine, sCol, eLine, eCol, selOK := d.caretView().SelectionUTF16(); selOK {
-					target = core.PluginDocumentRange{
-						Start: core.PluginDocumentPosition{Line: sLine, UTF16Column: sCol},
-						End:   core.PluginDocumentPosition{Line: eLine, UTF16Column: eCol},
-					}
-				} else {
-					l, col := d.caretView().CaretUTF16()
-					pos := core.PluginDocumentPosition{Line: l, UTF16Column: col}
-					target = core.PluginDocumentRange{Start: pos, End: pos}
-				}
-				a.startPluginCodeActionsAtRange(p, d, target, anchor, nil, surfaceButton)
+			ui.After(func() {
+				a.startPluginCodeActionsAtRange(p, d, editorCodeActionRange(d), anchor, nil, surfaceButton)
 			})
 		}
 	})

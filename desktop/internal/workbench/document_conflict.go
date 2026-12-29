@@ -17,13 +17,11 @@ import (
 // notice is declared where the group shows the file (see documentConflict).
 type conflictBanner struct{}
 
-// The sizes of the notice: the rules above and below, the padding, the gap between the message
-// and its actions, and the height of a line of text.
+// The sizes of the notice: the padding, the gap between the message and its actions, the icon,
+// and the most rows the message takes.
 const (
-	conflictRules   = 2
 	conflictPadY    = 10
 	conflictGap     = 8
-	conflictLine    = 18
 	conflictPadX    = 12
 	conflictIcon    = 16
 	conflictMaxRows = 3
@@ -38,8 +36,8 @@ func (a *App) conflictMessage(d *document) string {
 }
 
 // documentConflict declares the notice for d: a warning icon, the message and the two ways
-// out, keeping the editor's text or loading the disk's.
-func (a *App) documentConflict(c ui.C, d *document) {
+// out: keep the editor's text, or load the disk's version / discard a deleted document.
+func (a *App) documentConflict(d *document) {
 	busy := d.saving || d.checking || d.checkPending || d.resolvingConflict || d.view.IsComposing()
 	background, border, foreground := gfx.RGB24(0xFFF6E9), gfx.RGB24(0xF4CD9A), gfx.RGB24(0x000000)
 	if a.colors.Dark {
@@ -49,24 +47,53 @@ func (a *App) documentConflict(c ui.C, d *document) {
 	if d.conflictMissing {
 		keepLabel = i18n.Shared(a.language(), "native.allowRecreatingFile")
 	}
-	ui.Column(c).FillWidth().Shrink(0).Background(background).Children(func() {
-		ui.Row(c.Part("top")).FillWidth().Height(1).Shrink(0).Background(border)
-		ui.Row(c).FillWidth().Gap(conflictGap).PadX(conflictPadX).PadY(conflictPadY).Items(ui.Start).Children(func() {
-			ui.Icon(c, icons.BannerWarning).Size(conflictIcon, conflictIcon).Shrink(0).Color(gfx.RGB24(0xFFFFFF))
-			ui.Column(c.Part("body")).Grow(1).Shrink(1).Gap(conflictGap).Children(func() {
-				ui.Paragraph(c, a.conflictMessage(d), conflictMaxRows).FontSize(13).Color(foreground)
-				ui.Row(c.Part("actions")).Gap(16).Children(func() {
-					if ui.Button(c.Key("keep"), keepLabel).Link().Disabled(busy).Clicked() {
-						c.After(func() { a.keepDocumentEditor(a.project, d) })
+	ui.Column().FillWidth().Shrink(0).Background(background).Children(func() {
+		ui.Part("top")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)
+		ui.Row().FillWidth().Gap(conflictGap).PadX(conflictPadX).PadY(conflictPadY).Items(ui.Start).Children(func() {
+			ui.Icon(icons.BannerWarning).Size(conflictIcon, conflictIcon).Shrink(0).Color(gfx.RGB24(0xFFFFFF))
+			ui.Part("body")
+			ui.Column().Grow(1).Shrink(1).Gap(conflictGap).Children(func() {
+				ui.Paragraph(a.conflictMessage(d), conflictMaxRows).FontSize(13).Color(foreground)
+				ui.Part("actions")
+				ui.Row().Gap(16).Children(func() {
+					ui.Key("keep")
+					if ui.Button(keepLabel).Link().Disabled(busy).Clicked() {
+						ui.After(func() { a.keepDocumentEditor(a.project, d) })
 					}
-					if ui.Button(c.Key("load"), i18n.Shared(a.language(), "native.loadDiskVersion")).Link().Disabled(busy || d.conflictMissing).Clicked() {
-						c.After(func() { a.loadDocumentDisk(a.project, d) })
+					ui.Key("load")
+					if d.conflictMissing {
+						ui.Key("discard")
+						if ui.Button(i18n.Shared(a.language(), "desktop.document.discardAndClose")).Link().Disabled(busy).Clicked() {
+							ui.After(func() {
+								a.performed("document.discardDeleted", surfaceButton)
+								a.discardDeletedDocument(a.project, d)
+							})
+						}
+					} else if ui.Button(i18n.Shared(a.language(), "native.loadDiskVersion")).Link().Disabled(busy).Clicked() {
+						ui.After(func() { a.loadDocumentDisk(a.project, d) })
 					}
 				})
 			})
 		})
-		ui.Row(c.Part("bottom")).FillWidth().Height(1).Shrink(0).Background(border)
+		ui.Part("bottom")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)
 	})
+}
+
+// discardDeletedDocument closes the preserved editor only after the user explicitly
+// discards it. Neither the missing path nor a replacement that appeared is written.
+func (a *App) discardDeletedDocument(p *project, d *document) {
+	if p == nil || a.project != p || p.docs.find(d.id) != d || !d.conflicted || !d.conflictMissing || d.saving || d.checking || d.checkPending || d.resolvingConflict || d.view.IsComposing() {
+		return
+	}
+	a.recordLocalHistory(p, d.path, "unsavedDiscard", historyTexts{bufferText: d.view.TextSnapshot()}, historyByUser)
+	a.removeDocument(p, d)
+	if p.docs.find(d.id) == nil {
+		// removeDocument normally preserves unsaved text for recovery; explicit discard
+		// must remove that checkpoint after the tab has actually closed.
+		a.flushCheckpoint(p, d, true)
+	}
 }
 
 func (a *App) conflictDecision(p *project, d *document, event core.DocumentEventType) (core.DocumentDecision, error) {
@@ -152,13 +179,14 @@ func (a *App) loadDocumentDisk(p *project, d *document) {
 			}
 			buffer := d.view.TextSnapshot()
 			if d.view.ResolveWithDisk(content) {
-				a.recordLocalHistory(p, d.path, "unsavedDiscard", historyTexts{bufferText: buffer})
-				a.recordLocalHistory(p, d.path, "externalChange", historyTexts{after: diskText})
+				a.recordLocalHistory(p, d.path, "unsavedDiscard", historyTexts{bufferText: buffer}, historyByUser)
+				a.recordLocalHistory(p, d.path, "externalChange", historyTexts{after: diskText}, historyByExternalProgram)
 				if d.needsCodec() {
 					d.diskBytes = observed
 				}
 				d.recreateMissing = false
 				d.savedRevision = d.view.Revision()
+				a.resetDocumentDocComments(d)
 				a.clearDocumentConflict(d)
 			}
 		}

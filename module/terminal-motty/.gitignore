@@ -1,0 +1,4 @@
+/dist/
+/.zig-cache/
+/.artifacts/
+__pycache__/

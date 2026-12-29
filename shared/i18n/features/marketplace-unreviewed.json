@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.marketplace.unreviewed",
+      "description": "Badge on a plugin the store listed automatically and nobody reviewed, in the Marketplace list, its detail and the Installed tab. Keep it to one or two words.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.unreviewedListing",
+      "description": "Warning in the Marketplace detail of an unreviewed plugin. lithe-idea is a GitHub topic and stays as is.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.unreviewedInstall",
+      "description": "Warning above the download and approval steps when the plugin is unreviewed.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.unreviewedInstalled",
+      "description": "Warning in the Installed tab's detail of a plugin that was installed from the unreviewed list.",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.marketplace.unreviewed": "Unreviewed",
+      "desktop.marketplace.unreviewedListing": "This plugin was listed automatically because its GitHub repository has the lithe-idea topic. Nobody has reviewed its code or the programs it runs. Lithe only checks that the download matches what the store recorded.",
+      "desktop.marketplace.unreviewedInstall": "Nobody has reviewed this plugin. Install it only if you trust its author. Lithe won’t update it automatically.",
+      "desktop.marketplace.unreviewedInstalled": "This plugin was installed from the unreviewed list. Lithe won’t update it automatically. Report problems with it in its own repository."
+    },
+    "zh-CN": {
+      "desktop.marketplace.unreviewed": "未审核",
+      "desktop.marketplace.unreviewedListing": "这个插件的 GitHub 仓库带有 lithe-idea 主题，因此被自动收录。没有人审核过它的代码和它运行的程序，Lithe 只校验下载内容与市场登记的一致。",
+      "desktop.marketplace.unreviewedInstall": "没有人审核过这个插件，请只在信任其作者时安装。Lithe 不会自动更新它。",
+      "desktop.marketplace.unreviewedInstalled": "这个插件安装自未审核列表，Lithe 不会自动更新它。插件问题请到它自己的仓库反馈。"
+    }
+  }
+}

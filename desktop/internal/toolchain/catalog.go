@@ -31,7 +31,7 @@ type catalogSource struct {
 // (trustedWorkspaces / projectCodeAllowed) live in <GlobalRoot>/toolchains/global.json
 // inside the platform user preference directory (Application Support / LocalAppData).
 // They are never written to the app bundle, plugin package directories or workspace
-// .lithe/, do not affect code signing or Sparkle delta updates, and are never copied
+// .lithe/, do not affect code signing or update patches, and are never copied
 // across worktrees. Reads do not create the root or file; source bytes and native
 // identity remain private to this adapter.
 func captureCatalog(ctx context.Context, kernel Kernel, root, workspaceRoot, platform string) (*catalogSource, error) {
@@ -257,7 +257,7 @@ func (e *LocationChangeError) Unwrap() error { return e.Err }
 // from the catalog in the preference directory (toolchains/global.json), with the bytes they
 // were read from, so changes are saved against the same source. The catalog lives in the
 // platform user preference directory, never in the app bundle, an installation directory or a
-// workspace, so it affects neither code signing nor Sparkle delta updates.
+// workspace, so it affects neither code signing nor update patches.
 type TrustedLocations struct {
 	// Locations are the trusted folders in the catalog's order, as Core normalized them.
 	Locations []string

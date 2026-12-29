@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.aiWindow.providers.search",
+      "description": "Providers page: placeholder and accessible name of the field that narrows the providers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.noMatch",
+      "description": "Providers page: title of the empty state when the search matches no provider",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.noMatchText",
+      "description": "Providers page: sentence under the empty title when the search matches nothing; {query} is the text searched",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "query": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.providers.maskAccounts",
+      "description": "Providers page: label of the switch that shows each account with only its first and last characters",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.maskAccountsHelp",
+      "description": "Providers page: help of the account mask switch; says keys are never shown",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.pick.active",
+      "description": "Providers page: tooltip of the dimmed box of the provider the agent uses now, which cannot be removed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.pick.builtIn",
+      "description": "Providers page: tooltip of the dimmed box of a provider built into the CLI, which cannot be removed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.pick.unsupported",
+      "description": "Providers page: tooltip of the dimmed box of a provider of an agent whose plugin does not declare removing providers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.batch.removeTitle",
+      "description": "Providers page: title of the question before several providers are removed; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.providers.batch.removeTitleOne",
+      "description": "Providers page: title of the question before one ticked provider is removed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.batch.removeLine",
+      "description": "Providers page: one line of the removal question: an agent and the providers removed from it; {agent} is the agent's name, {providers} the provider names",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "providers": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.providers.batch.removeNote",
+      "description": "Providers page: sentence closing the removal question; says the providers go one after the other and a failure stops the rest",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.batch.removed",
+      "description": "Providers page: toast after several providers were removed; {count} is the number",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.providers.batch.removedOne",
+      "description": "Providers page: toast after one ticked provider was removed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.providers.offCount",
+      "description": "Providers page: the fold of an agent's disabled providers; {count} is how many",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.aiWindow.providers.search": "Search providers, addresses, models or agents",
+      "desktop.aiWindow.providers.noMatch": "No providers match",
+      "desktop.aiWindow.providers.noMatchText": "Nothing matches “{query}”. Try another name, address, model or agent.",
+      "desktop.aiWindow.providers.maskAccounts": "Hide accounts",
+      "desktop.aiWindow.providers.maskAccountsHelp": "Shows only the first and last characters of each account, so a screenshot does not give it away. Keys are never shown, whether this is on or off.",
+      "desktop.aiWindow.providers.pick.active": "In use. Switch the agent to another provider before removing it.",
+      "desktop.aiWindow.providers.pick.builtIn": "Built into the CLI; it cannot be removed.",
+      "desktop.aiWindow.providers.pick.unsupported": "The plugin of this agent does not declare removing providers.",
+      "desktop.aiWindow.providers.batch.removeTitle": "Remove {count} providers?",
+      "desktop.aiWindow.providers.batch.removeTitleOne": "Remove 1 provider?",
+      "desktop.aiWindow.providers.batch.removeLine": "{agent}: {providers}",
+      "desktop.aiWindow.providers.batch.removeNote": "They are removed from the configuration files of these agents one after the other. If one fails, the rest are left as they are.",
+      "desktop.aiWindow.providers.batch.removed": "Removed {count} providers",
+      "desktop.aiWindow.providers.batch.removedOne": "Removed 1 provider",
+      "desktop.aiWindow.providers.offCount": "{count} disabled"
+    },
+    "zh-CN": {
+      "desktop.aiWindow.providers.search": "搜索供应商、地址、模型或 Agent",
+      "desktop.aiWindow.providers.noMatch": "没有匹配的供应商",
+      "desktop.aiWindow.providers.noMatchText": "没有匹配“{query}”的内容，换个名称、地址、模型或 Agent 试试。",
+      "desktop.aiWindow.providers.maskAccounts": "隐藏账号",
+      "desktop.aiWindow.providers.maskAccountsHelp": "只显示每个账号的头尾几个字符，截图时不会泄露账号。无论是否开启，密钥都不会显示。",
+      "desktop.aiWindow.providers.pick.active": "使用中。先让 Agent 改用其他供应商，才能移除它。",
+      "desktop.aiWindow.providers.pick.builtIn": "CLI 内置，不能移除。",
+      "desktop.aiWindow.providers.pick.unsupported": "这个 Agent 的插件没有声明移除供应商。",
+      "desktop.aiWindow.providers.batch.removeTitle": "移除 {count} 个供应商？",
+      "desktop.aiWindow.providers.batch.removeTitleOne": "移除 1 个供应商？",
+      "desktop.aiWindow.providers.batch.removeLine": "{agent}：{providers}",
+      "desktop.aiWindow.providers.batch.removeNote": "将逐个从这些 Agent 的配置文件中移除；其中一个失败时，其余的保持不变。",
+      "desktop.aiWindow.providers.batch.removed": "已移除 {count} 个供应商",
+      "desktop.aiWindow.providers.batch.removedOne": "已移除 1 个供应商",
+      "desktop.aiWindow.providers.offCount": "{count} 个已停用"
+    }
+  }
+}

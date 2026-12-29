@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.vcs.fileOps.added",
+      "description": "Plugin VCS window notice after adding unversioned files via fileOperation(add)",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "provider": "string"
+      }
+    },
+    {
+      "id": "desktop.vcs.fileOps.deleted",
+      "description": "Plugin VCS window notice after deleting tracked files via fileOperation(delete)",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "provider": "string"
+      }
+    },
+    {
+      "id": "desktop.vcs.fileOps.dirtyDocument",
+      "description": "Error notice when deleting tracked or unversioned files from the plugin VCS window while an open document under them has unsaved edits",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.vcs.fileOps.trashWarning",
+      "description": "Confirmation modal description when deleting unversioned files from the plugin VCS window into the system Trash",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.vcs.fileOps.statusTruncated",
+      "description": "Error notice when refusing a tracked file operation because the provider reported a truncated working copy status",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.vcs.fileOps.added": "Added to {provider}.",
+      "desktop.vcs.fileOps.deleted": "Deleted via {provider}.",
+      "desktop.vcs.fileOps.dirtyDocument": "Save or discard unsaved changes before deleting these files.",
+      "desktop.vcs.fileOps.trashWarning": "These unversioned files will be moved to Trash.",
+      "desktop.vcs.fileOps.statusTruncated": "The working copy status is incomplete. Refresh and try again."
+    },
+    "zh-CN": {
+      "desktop.vcs.fileOps.added": "已添加到 {provider}。",
+      "desktop.vcs.fileOps.deleted": "已通过 {provider} 删除。",
+      "desktop.vcs.fileOps.dirtyDocument": "请先保存或放弃未保存的更改，再删除这些文件。",
+      "desktop.vcs.fileOps.trashWarning": "这些未版本控制的文件将被移到废纸篓。",
+      "desktop.vcs.fileOps.statusTruncated": "工作副本状态不完整，请刷新后再试。"
+    }
+  }
+}

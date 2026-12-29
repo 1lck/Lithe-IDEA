@@ -15,29 +15,26 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 )
 
-// integrated is a shell and the terminal reading its output, paired the way the
-// terminal view pairs them. What the shell reported is read from its output as
+// integrated is a shell and its raw output. What the shell reported is read from its output as
 // it came: the OSC 133 markers that carry this start's token, ended with BEL as
 // the scripts end them.
 type integrated struct {
-	t      *testing.T
-	shell  *Shell
-	wakes  chan struct{}
-	screen *term.Terminal
-	token  string
-	output string
+	t         *testing.T
+	shell     *Shell
+	wakes     chan struct{}
+	marksSeen *promptMarks
+	reporting bool
+	token     string
+	output    string
 }
 
 func startIntegrated(t *testing.T, config Config, token string) *integrated {
 	t.Helper()
 	config.Cols, config.Rows = 120, 24
 	shell, wakes := start(t, config)
-	s := &integrated{t: t, shell: shell, wakes: wakes, screen: term.New(120, 24, 0), token: token}
-	s.screen.SetPromptToken(token)
+	s := &integrated{t: t, shell: shell, wakes: wakes, marksSeen: newPromptMarks(token), token: token}
 	return s
 }
 
@@ -69,18 +66,31 @@ func (s *integrated) lastExit() int {
 // await feeds the shell's output to the terminal until done holds. The
 // terminal's state changes only with output, and every output wakes the wait.
 func (s *integrated) await(what string, done func() bool) {
+	s.awaitWithin(what, 10*time.Second, done)
+}
+
+// awaitWithin uses the caller's bounded deadline for the first cold shell
+// startup under full-CI load, without changing the interactive command budget.
+func (s *integrated) awaitWithin(what string, timeout time.Duration, done func() bool) {
 	s.t.Helper()
-	deadline := time.After(10 * time.Second)
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
 	for {
 		data := s.shell.Drain(nil)
 		s.output += string(data)
-		_, _ = s.screen.Write(data)
+		if s.marksSeen != nil {
+			s.marksSeen.feed(data, func(kind byte) {
+				if kind == 'C' {
+					s.reporting = true
+				}
+			})
+		}
 		if done() {
 			return
 		}
 		select {
 		case <-s.wakes:
-		case <-deadline:
+		case <-deadline.C:
 			s.t.Fatalf("waiting for %s (ready=%d starts=%d): %q", what, s.ready(), s.starts(), s.output)
 		}
 	}
@@ -147,8 +157,8 @@ func TestIntegrationStartsOnlyBashAndZshWithATokenTheScriptCanCarry(t *testing.T
 	if !strings.Contains(args[1], `exec "$1"`) || strings.Contains(args[1], "mktemp") {
 		t.Fatalf("sh does not become the shell in the directory it was given: %q", args[1])
 	}
-	if !strings.Contains(args[1], ";motty=Tok-en_2") || strings.Contains(args[1], "__MOTTY_SUFFIX__") {
-		t.Fatalf("the script does not carry the token: %q", args[1])
+	if strings.Contains(strings.Join(args, " "), "Tok-en_2") {
+		t.Fatal("the session token reached the process command line")
 	}
 }
 
@@ -188,10 +198,14 @@ func TestIntegratedShellReportsPromptsAndCommands(t *testing.T) {
 			emptyDirectory(t, runtimeDir)
 			// Every Bash and Zsh reports command starts: PS0 or preexec, or a
 			// DEBUG trap before Bash 4.4, announced once at start-up.
-			if s.starts() == 0 || !s.screen.CommandReporting() {
+			if s.starts() == 0 || !s.reporting {
 				t.Fatalf("the shell did not announce command-start reporting: %q", s.output)
 			}
 			busyWithin(t, s.shell, false)
+			s.run("env | grep -q 'pty-test-''token'; echo inherited=$?\r", 1, "inherited=")
+			if !strings.Contains(s.output, "inherited=1\r\n") {
+				t.Fatal("child environment contains prompt token")
+			}
 
 			s.run("false\r", 1, "")
 			if s.lastExit() != 1 {
@@ -252,7 +266,7 @@ func TestClosingAnIntegratedShellHangsUpTheShellAndItsJobs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := startHangupShell(t, name, nil)
 			s.run("sleep 300 & echo job=$!\r", 1, "\r\njob=")
-			job := jobOf(t, s)
+			job := jobOf(t, s.output)
 			closeAndAwaitEnd(t, s.shell)
 			awaitProcessEnd(t, job)
 		})
@@ -279,10 +293,170 @@ func TestClosingAnIntegratedShellRightAfterACommandHangsUpItsJobs(t *testing.T) 
 			s := startHangupShell(t, test.shell, test.env)
 			s.shell.Write([]byte("sleep 300 & echo job=$!\r"))
 			s.await("the job's pid", func() bool { return jobPattern.MatchString(s.output) })
-			job := jobOf(t, s)
+			job := jobOf(t, s.output)
 			closeAndAwaitEnd(t, s.shell)
 			awaitProcessEnd(t, job)
 		})
+	}
+}
+
+// A shell job is its process group: every command in a pipeline ends, not only
+// the process Bash names as the job leader.
+func TestClosingAnIntegratedBashHangsUpTheWholeJob(t *testing.T) {
+	s := startHangupShell(t, "bash", nil)
+	s.run("sleep 300 | sleep 301 & echo pgid=$(jobs -p)\r", 1, "\r\npgid=")
+	match := regexp.MustCompile(`\r\npgid=(\d+)\r\n`).FindStringSubmatch(s.output)
+	if match == nil {
+		t.Fatalf("no job process group in %q", s.output)
+	}
+	pgid, _ := strconv.Atoi(match[1])
+	t.Cleanup(func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
+
+	closeAndAwaitEnd(t, s.shell)
+	deadline := time.Now().Add(5 * time.Second)
+	for !errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the shell's job process group %d outlived the closed terminal by 5s", pgid)
+		}
+		// test-stability: allow(go-real-sleep) reason: the end of a process group has no event to wait on.
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// Bash's hangup forwarding also continues stopped jobs so they can act on the
+// hangup instead of remaining stopped forever.
+func TestClosingAnIntegratedBashHangsUpAStoppedJob(t *testing.T) {
+	s := startHangupShell(t, "bash", nil)
+	// Let the child stop itself after startup, then wait for Bash to report it as stopped.
+	s.run("sh -c 'kill -STOP $$; exec sleep 300' & echo job=$!\r", 1, "\r\njob=")
+	job := jobOf(t, s.output)
+	s.run("wait %1; echo stopped=$(jobs -sp %1)\r", 1, "stopped="+strconv.Itoa(job)+"\r\n")
+
+	closeAndAwaitEnd(t, s.shell)
+	awaitProcessEnd(t, job)
+}
+
+// The close is a shell key binding, not command text appended to the input the
+// user left unfinished; even the continuation of a multiline command cannot
+// keep the terminal open or execute as part of the close.
+func TestClosingAnIntegratedBashWithUnfinishedInputHangsUpItsJobs(t *testing.T) {
+	s := startHangupShell(t, "bash", nil)
+	s.run("PS2='more> '; sleep 300 & echo job=$!\r", 1, "\r\njob=")
+	job := jobOf(t, s.output)
+	marker := filepath.Join(t.TempDir(), "was-run")
+	// Echoed bytes alone do not show that Bash has read the first line and
+	// entered its continuation prompt. Send the unfinished part only after
+	// that prompt, excluding the earlier echo of the PS2 assignment.
+	before := len(s.output)
+	if !s.shell.Write([]byte("touch " + strconv.Quote(marker) + " \\\n")) {
+		t.Fatal("shell refused the first line")
+	}
+	s.await("the continuation prompt", func() bool { return strings.Contains(s.output[before:], "more> ") })
+	before = len(s.output)
+	if !s.shell.Write([]byte("continued-input")) {
+		t.Fatal("shell refused the continuation")
+	}
+	s.await("the unfinished input", func() bool { return strings.Contains(s.output[before:], "continued-input") })
+
+	closeAndAwaitEnd(t, s.shell)
+	awaitProcessEnd(t, job)
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the unfinished multiline command ran during close: %v", err)
+	}
+}
+
+// The controlled close is bound in the insert and command keymaps a vi-editing
+// Bash can be in when the terminal closes.
+func TestClosingAnIntegratedViBashHangsUpItsJobs(t *testing.T) {
+	inputrc := filepath.Join(t.TempDir(), "inputrc")
+	if err := os.WriteFile(inputrc, []byte("set editing-mode vi\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := startHangupShell(t, "bash", []string{"INPUTRC=" + inputrc})
+	s.run("sleep 300 & echo job=$!\r", 1, "\r\njob=")
+	job := jobOf(t, s.output)
+	// Escape moves vi editing to command mode. Both modes must carry the close binding.
+	s.shell.Write([]byte{0x1b})
+	closeAndAwaitEnd(t, s.shell)
+	awaitProcessEnd(t, job)
+}
+
+// Closing is terminal shutdown, not a failed user command: even when the
+// command before it failed, the controlled exit itself succeeds.
+func TestClosingAnIntegratedBashAfterAFailedCommandExitsSuccessfully(t *testing.T) {
+	s := startHangupShell(t, "bash", nil)
+	s.run("false\r", 1, "")
+
+	closeAndAwaitEnd(t, s.shell)
+	if s.shell.ExitStatus() != 0 {
+		t.Fatalf("the closed shell's exit status = %d, want 0", s.shell.ExitStatus())
+	}
+}
+
+// Bash's hangup forwarding leaves disowned jobs alone; the terminal's
+// controlled close must keep that contract rather than killing the process group.
+func TestClosingAnIntegratedBashLeavesDisownedJobs(t *testing.T) {
+	s := startHangupShell(t, "bash", nil)
+	s.run("sleep 300 & job=$(jobs -p); echo job=$job; disown\r", 1, "\r\njob=")
+	job := jobOf(t, s.output)
+
+	closeAndAwaitEnd(t, s.shell)
+	assertJobSurvived(t, job)
+}
+
+// disown -h marks a job exempt from SIGHUP without removing it from jobs -p.
+// Close must end an ordinary job in the same shell and leave this one running.
+func TestClosingAnIntegratedBashLeavesHangupExemptJobs(t *testing.T) {
+	for _, test := range []struct {
+		name, shell, setup string
+		dropInterrupt      bool
+	}{
+		{name: "default HUP", shell: "bash"},
+		{name: "ignored HUP in the shell", shell: "bash", setup: "trap '' HUP && "},
+		{name: "lost input interrupt", shell: "bash", setup: "trap '' HUP && ", dropInterrupt: true},
+		{name: "system Bash", shell: "/bin/bash"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := startHangupShell(t, test.shell, nil)
+			s.run("sleep 300 & echo job=$(jobs -p %1)\r", 1, "\r\njob=")
+			ordinary := jobOf(t, s.output)
+			before := len(s.output)
+			s.run("sleep 300 & echo job=$(jobs -p %2)\r", 1, "")
+			exempt := jobOf(t, s.output[before:])
+
+			// Apply the optional trap after the jobs start so they do not
+			// inherit an ignored SIGHUP.
+			s.run("disown -h %2 && "+test.setup+"echo marked=$(jobs -p %2)\r",
+				1, "marked="+strconv.Itoa(exempt)+"\r\n")
+
+			if test.dropInterrupt {
+				// Drop the first interrupt at the PTY boundary. The close
+				// must recover even when Bash ignores an external hangup.
+				interrupt := s.shell.b.interruptInput
+				first := true
+				s.shell.b.interruptInput = func() {
+					if first {
+						first = false
+						return
+					}
+					interrupt()
+				}
+			}
+			closeAndAwaitEnd(t, s.shell)
+			awaitProcessEnd(t, ordinary)
+			assertJobSurvived(t, exempt)
+		})
+	}
+}
+
+// Unlike signal 0 alone, ps distinguishes a running job from an unreaped zombie.
+func assertJobSurvived(t *testing.T, pid int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	status, err := jobState(ctx, pid)
+	if err != nil || status == "" || strings.HasPrefix(status, "Z") {
+		t.Fatalf("the job %d did not survive the closed terminal: state=%q, err=%v", pid, status, err)
 	}
 }
 
@@ -320,14 +494,23 @@ func startHangupShell(t *testing.T, name string, env []string) *integrated {
 var jobPattern = regexp.MustCompile(`\r\njob=(\d+)\r\n`)
 
 // jobOf is the pid the shell printed as job=<pid>; the job is killed when the test ends.
-func jobOf(t *testing.T, s *integrated) int {
+func jobOf(t *testing.T, output string) int {
 	t.Helper()
-	match := jobPattern.FindStringSubmatch(s.output)
+	match := jobPattern.FindStringSubmatch(output)
 	if match == nil {
-		t.Fatalf("no job pid in %q", s.output)
+		t.Fatalf("no job pid in %q", output)
 	}
 	job, _ := strconv.Atoi(match[1])
-	t.Cleanup(func() { _ = syscall.Kill(job, syscall.SIGKILL) })
+	process, err := os.FindProcess(job)
+	if err != nil {
+		t.Fatalf("find job process %d: %v", job, err)
+	}
+	t.Cleanup(func() {
+		defer process.Release()
+		if process.Kill() == nil {
+			awaitProcessEnd(t, job)
+		}
+	})
 	return job
 }
 
@@ -343,17 +526,49 @@ func closeAndAwaitEnd(t *testing.T, shell *Shell) {
 	}
 }
 
-// awaitProcessEnd waits for the process pid, which is not this test's child, to end.
+// jobState reports the Unix process state, including Z after exit and before reaping.
+func jobState(ctx context.Context, pid int) (string, error) {
+	output, err := exec.CommandContext(ctx, "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	return strings.TrimSpace(string(output)), err
+}
+
+// The job belongs to the shell. Its next parent may reap it after the test finishes.
 func awaitProcessEnd(t *testing.T, pid int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the shell's job %d outlived the closed terminal by 5s", pid)
+	// jobOf also calls this during cleanup, when t.Context() is already cancelled.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	poll := time.NewTicker(50 * time.Millisecond)
+	defer poll.Stop()
+	var lastState string
+	for {
+		state, err := jobState(ctx, pid)
+		if (err == nil && strings.HasPrefix(state, "Z")) || errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			return
 		}
-		// test-stability: allow(go-real-sleep) reason: the end of a process that is not this test's child has no event to wait on.
-		time.Sleep(10 * time.Millisecond)
+		if err != nil {
+			if ctx.Err() != nil {
+				t.Fatalf("timed out after 5s waiting for the shell's job %d: last state=%q, ps: %v", pid, lastState, err)
+			}
+			t.Fatalf("checking the shell's job %d: %v", pid, err)
+		}
+		lastState = state
+		select {
+		case <-poll.C:
+		case <-ctx.Done():
+			t.Fatalf("the shell's job %d outlived the closed terminal by 5s: state=%q", pid, state)
+		}
 	}
+}
+
+func TestAwaitProcessEndBeforeParentReaps(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", "exit 0")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Only this test can reap the child. Wait after observing its exit.
+	t.Cleanup(func() { _ = cmd.Wait() })
+	awaitProcessEnd(t, cmd.Process.Pid)
 }
 
 // A shell closed while its startup files still run never reaches the point
@@ -383,6 +598,19 @@ func TestClosingAShellDuringItsStartupRemovesItsPrivateDirectory(t *testing.T) {
 			t.Cleanup(func() { _ = syscall.Kill(shell, syscall.SIGKILL) })
 			if files, err := os.ReadDir(runtimeDir); err != nil || len(files) != 1 {
 				t.Fatalf("the startup directory is not there while the startup runs: %v, %v", files, err)
+			}
+
+			if err := filepath.WalkDir(runtimeDir, func(path string, entry os.DirEntry, err error) error {
+				if err != nil || entry.IsDir() {
+					return err
+				}
+				data, err := os.ReadFile(path)
+				if strings.Contains(string(data), s.token) {
+					t.Errorf("prompt token written to startup file %s", entry.Name())
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
 			}
 
 			s.shell.Close()
@@ -416,7 +644,10 @@ func TestIntegratedBashDebugTrapReportsEachCommandLineOnce(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				return Config{Shell: "/bin/sh", Args: integrationArgsWith(program, true, "debug-trap-token", dir), Env: env}
+				// This fixture starts sh directly rather than through the FD 3 backend.
+				args := integrationArgsWith(program, true, "debug-trap-token", dir)
+				args[1] = strings.Replace(args[1], "IFS= read -r _motty_token <&3\nexec 3<&-", "_motty_token=debug-trap-token", 1)
+				return Config{Shell: "/bin/sh", Args: args, Env: env}
 			}, program, profile.text)
 		})
 	}
@@ -708,7 +939,7 @@ func TestShellsTheIntegrationDoesNotCoverStartAsThemselves(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := startIntegrated(t, config, "plain-token")
 			s.run("echo plain-$((6*7))\n", 0, "plain-42")
-			if s.ready() != 0 || s.starts() != 0 || s.screen.CommandReporting() {
+			if s.ready() != 0 || s.starts() != 0 || s.reporting {
 				t.Fatalf("a shell outside the integration reported: ready=%d starts=%d: %q", s.ready(), s.starts(), s.output)
 			}
 		})

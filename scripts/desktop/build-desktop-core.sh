@@ -8,12 +8,18 @@
 #   lib/liblithe_core.a      the static library that cgo links
 #   bin/lithe-mcp[.exe]      the IDE API stdio helper the desktop client embeds when packaged
 #   native-static-libs.txt   the system libraries and frameworks rustc says the archive needs
-#   identity.txt             core revision, dirty flag, rustc, target and profile of the build
+#   identity.txt             core revision, dirty flag, rustc, target, profile, debug info, and platform libc/target metadata of the build
 #
-# LITHE_CORE_RUST_DIR points the build at a local core checkout. LITHE_CORE_TARGET selects a Rust
-# target; Windows uses x86_64-pc-windows-gnu because cgo cannot link an MSVC .lib archive. The
-# staging directory is build state of this worktree and is never written into an app bundle.
+# LITHE_CORE_RUST_DIR points the build at a local core checkout. Otherwise the script follows the
+# latest commit on origin/${LITHE_CORE_BRANCH:-main} (falling back to the cached checkout or
+# PINNED_CORE_REVISION when offline). Set LITHE_CORE_PIN=1 to lock to PINNED_CORE_REVISION, or
+# LITHE_CORE_REVISION=<40-char sha> (or "pinned") to lock to a specific commit (e.g. in CI).
+# LITHE_CORE_TARGET selects a Rust target; Windows uses x86_64-pc-windows-gnu because cgo cannot
+# link an MSVC .lib archive. The staging directory is build state of this worktree and is never
+# written into an app bundle.
 #
+# LITHE_DESKTOP_NO_BUILTIN_AI=1 is for local Core #425 acceptance only. Use
+# make build-removable-ai LITHE_CORE_RUST_DIR=<checkout> for the bundled Dev binary.
 # --checkout-only prepares the same core checkout, builds nothing and prints the checkout instead.
 # scripts/desktop/build-remote-server.sh uses it, so the pin and the clone live only here.
 #
@@ -339,8 +345,213 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Lithe-core-rust main at 2e4be2c: #166 a connection accepts a Windows domain user (DOMAIN\name,
 # name@domain) and remote.mottyHosts marks a refused setting on its own field with the invalid
 # status; #165 ending a remote session releases the search indexes it built (#2231, #2277).
-# Core follow-up for #2231 R3–R5: remote plugin host services, execution, debugging and deployment.
-PINNED_CORE_REVISION="908a53057ed295d5be3ef3f8f2cd9470a405af16"
+# Lithe-core-rust main at 18feb4a: #167 remote.attachProcess takes back a process of a resumed or
+# kept host session (#2231).
+# Lithe-core-rust main at 3cb3c5b: #169 (eeebb58) a WSL connection reads what wsl.exe printed on
+# standard output, so a distribution that is not installed is unreachable and other failures keep
+# its message (#2231); #170 (1f05cfe) only fixes the Windows clippy CI step and a test; #171 moves
+# the Go plugin SDK to Go 1.27.4 like the desktop. The Rust sources are the same as #169's branch
+# commit edad041 that the desktop pinned before.
+# Lithe-core-rust main at 4430719: #172 a host's capabilities report its WSL interop state;
+# #173 plugins.marketplace.resolveSource reports the repository and branch an index follows and
+# pins its address to a commit past raw.githubusercontent.com's branch cache, and the GitHub
+# requests gain latestCommit and listReleases for that pin and the installed plugins' changelog.
+# Lithe-core-rust main at dcb3d77: #174 lets a settings region's tool row carry choose and
+# become the tool's picker, and the contract says a view call carries the window's workspace
+# context; #174 merged with that field under a new ui 1, and #175 makes choose an optional field
+# within ui 0 again. The sources are the same as the branch commit a50cea1 that the desktop
+# pinned before; only the protocol changelog differs.
+# Lithe-core-rust main at 4880022: #177 lets a tool definition set executableLinksOutsideHome, a
+# toolDefinitions 0 addition, so a virtual environment's program that links to its base
+# interpreter outside the home is accepted and started from its layout path; the directories on
+# the way must stay inside the home. #176 documents that a backend that decides how its language
+# server starts is asked again when a setting that applies immediately changes. The sources are
+# the same as #177's branch commit 33e6b60 that the desktop pinned before; only the protocol
+# changelog and the plugin docs differ.
+# Lithe-core-rust main at aadf63d: #184 makes Core the owner of the API-11 file changes. It checks
+# the params of the seven methods strictly before routing them (one spelling of a path, the
+# target in the same root and not inside the source, the fields of each kind), adds kind
+# "symlink" with linkTarget to workspace/create, and adds the kernel commands
+# workspace.createEntry, renameEntry, copyEntry and resolveEntry with the codes entry_not_found
+# and entry_exists, which the desktop calls for a plugin's create, rename, copy, trash and
+# saveAs (workbench/pluginfilechanges.go).
+# The plugin delta branch (#187) includes current Core main, including the
+# built-in file association catalog and plans (#186). It adds the pinned
+# companion index and verifies and reconstructs ZIPs for marketplace updates.
+# Lithe-core-rust main at 1310ee36 (PR #198): builds on c6cef0b (#187/#196), adds PR #197 hover Markdown
+# language preservation, and extends editor actions `actionIcons` with the four generic gutter
+# navigation icon tokens (`navigate-implemented`, `navigate-implementing`, `navigate-overridden`,
+# `navigate-overriding`).
+# Lithe-core-rust main at e8927412 (PR #200): closes the parent write handle on the SSH `-E` evidence
+# log before spawning `ssh.exe` so Win32-OpenSSH no longer fails with ERROR_SHARING_VIOLATION (32 /
+# Broken pipe), inherits owner-only DACL on PrivateDirectory, and keeps Evidence alive until
+# `end_transport` reaps the SSH process.
+# Lithe-core-rust main at 38c60be (#202): discovers local Docker
+# contexts, Podman and Windows WSL engines, prepares standard devcontainer configurations,
+# and preserves the selected context and distribution through build, connection and trust.
+# Lithe-core-rust main at c269c411 (#201): built-in rainbow bracket/variable colors,
+# indent guide preferences, and Unicode whole-identifier document highlights.
+# Lithe-core-rust main at 2b0a391c (#207): global executable settings for system-command debug adapters.
+# Lithe-core-rust main at 6a644acd (#209): polled MCP requests carry their remaining
+# enqueue budget so the workbench can enforce the deadline for each window action.
+# Lithe-core-rust main at ed924028 (#205): recent project pin order, tags, remote identities and filtering.
+# Lithe-core-rust main at d069224d (#210): extends workspace directory rules with built-in
+# test/generated roles, user-defined custom folder types, custom SVG icons, quick color
+# overrides, and workspace.resolveDirectoryPresentation.
+# Lithe-core-rust main at 63932f93 (#215, on top of #210): plugin directory types and marks
+# (workspace/setDirectoryTypes and workspace/setDirectoryMarks) as a layer between shared rules
+# and globs, with submission checks that match the resolver.
+# Lithe-core-rust main at f7b93972 (#214): bounded native HTML/Javadoc/Markdown doc rendering
+# commands (editor.renderDocComment, editor.renderHoverDoc) and the renderDocComments /
+# renderDocCommentsInReadOnly editor preferences (#2475).
+# Lithe-core-rust main at e4c2eb14 (#216): API-45 agents capability 0, native agent sessions
+# (agents.*) and local agent session records (agentSessions.*).
+# Lithe-core-rust main at 7fd652af (#217): per-model output speeds in usage and stats, paged
+# session reads (agentSessions.list's sessionID and readBytes, agentSessions.read's end), command
+# installers for agent CLIs (requirements' "agent" consumers), and the IDE connection's read-only
+# agent session tools (lithe_sessions_search and lithe_sessions_read).
+# Lithe-core-rust main at 690c2d70 (#219): agentSessions.list filters by directories (cwdUnder)
+# and orders by start, answers the whole list's total and per-directory groups (counts), and gives
+# each session its message and subagent counts, main model and last message range for the agent
+# history view.
+# Lithe-core-rust main at 12bf7302 (#220): native agent sessions report the settings the user may
+# change (configOptions: model, thought level, mode), changed through agents.setConfigOption and
+# passed to the plugin backend as lithe/host/agents/didSetConfigOption.
+# Lithe-core-rust main after #213 includes deferred empty-directory probes and partial expansion
+# diagnostics.
+# Lithe-core-rust main at 76ab4756 (#221, on top of #220): editor.fileTypeMappings.normalize and
+# .resolve for built-in and custom file type mappings.
+# Lithe-core-rust main at c56ace3f (#223): the agent library (agentLibrary.*), which keeps
+# instructions, skills, MCP servers and hooks once and writes them to each agent through the
+# configuration its plugin declares, and agentSessions.calls, which lists recorded calls one by
+# one, for the AI management window (#2512).
+# Lithe-core-rust main at b8811351 (#224, on top of #223): agents.prompt carries attachments,
+# the paths of the files, folders and images the user attached, at any size; Core passes an
+# image of a type the agent declares (native.imageTypes) as an image and anything else as a link
+# to the file, as ACP does.
+# Lithe-core-rust main at 353bdc09 (#212): graph hoverChain segments and history cursor
+# recovery tokens, which the Git log already consumes (#2505).
+# Lithe-core-rust PR #218 at 5565bf3f (feat/2485-build-ignore with Core main through #212 merged
+# in): build systems declare their own detection ignore rules (detection.ignoredPaths), applied
+# only to their own candidate directories, with workspace rules taking precedence.
+# Lithe-core-rust main at 52959698 (#227, on top of main 4a4cc791, which merged #218):
+# plugins.marketplace.validateIndex derives each entry's releaseTagPrefix from its download tags,
+# and listReleases takes a tagPrefix, keeps only that plugin's releases and gives each release the
+# version its tag ends with, so a repository that publishes several plugins shows each one only
+# its own changelog.
+# Lithe-core-rust #232 distinguishes observed build choices from explicit edits and
+# returns effective options and fingerprints after a workspace preference change.
+# Lithe-core-rust main at 58cc3fc7 (#233): keymap.workbenchActions exposes navigation/debug
+# defaults, IntelliJ action identities, session-gated debug controls, and shared fixture
+# rust/fixtures/keymap/workbench-actions-v1.json.
+# Lithe-core-rust main at add378d5 (#235): application.cli.planLaunch reports newWindow and
+# handOff, so a later start hands its window launch to the copy already running, and the log
+# catalog accepts the launch action surface.
+# Lithe-core-rust PR #238 at 9935a0ce (feat/chrome-hidden-by-default, on top of main 5eaca7f8):
+# workbench.chromeLayout.reduce takes hiddenByDefault on tool stripe items and keeps the buttons
+# the user put back on the stripe in the layout's shown list.
+# Core main after #239 (bounded replay with acknowledged draft recovery; late questions during
+# stopping no longer block the terminal report) and #241 (SearchHit readBytes/generation),
+# including #237/#240 and #2481's live directory exclusions.
+# Core main at 614c9e46 (#245): agentSessions.stats takes splitBy, groupBy hour, the
+# models/providers/failed/search filters and detail (median speed, mean first token) for the AI
+# window's usage overview.
+# Core main at dab78412 (#246, on top of #245): execute tool calls carry their command line
+# separately.
+# Core main at 5495f5e8 (#234): plugin backends can start native Tests sessions and read results.
+# Core main at 362cb813 (#260, on top of #251 and #259): #251's final daily usage overview,
+# #259's project-tree rules for compact folders, and #260's backups before the library rewrites an
+# agent's MCP, hooks and instruction files, with agentLibrary.read carrying each agent's backup and
+# agentProviders.restore putting back every file Lithe changed, with or without providers.
+# Core main at e8ffcf73 (#261, on top of #260): the library writes only its own block in an
+# agent's instruction file, every instruction set has its own on switch and the agents it applies
+# to, agentLibrary.save answers what each following agent's file got, agentLibrary.apply imports
+# the user's own text into the library, and agentProviders.restore answers whether the agent
+# stopped following the library.
+# Core main at 53649830 (#262 and #263, on top of #261): #263's plugin-injected model lists,
+# effort and speed choices and model switches are used by the AI window's Agents page; #262's
+# session resume, export, sub-agents and search snippets are not used by the desktop yet.
+# Core main at f3795c8b (#264-#268, #270-#277): #268's agents.cliVersions, the catalog's
+# checksLatestVersion and install are used by the AI window's Agents page for the newest CLI
+# version, "update all" and the installation area; the library's MCP server fields, skills,
+# hooks, categories, plans, server checks, usage insights and call locating are not used by the
+# desktop yet.
+# Core main at b6957ad6 (#279, on top of f3795c8b): the session cache writes each call again,
+# which #267 and #276 together broke for every scan; the AI window's Agents page uses #274's plans.
+# Core main at ff281f4f (#281, on top of b6957ad6): agentLibrary.serverProcesses no longer hides
+# what Core's own process started, so the AI window lists and ends the MCP servers of the agents
+# Lithe runs, whose Core runs in Lithe's process.
+# Core main at ca8ad216 (#286, on top of #283-#285): workspace.repositories prunes
+# .gitignore-ignored and manually excluded directories (merging active workspace.configureIndexing
+# policies while keeping workspace roots, containing repos, tracked submodules, and .worktrees).
+# Core main at e052306c (#287, on top of ca8ad216): lsp.implementationOrDeclaration decides whether
+# a go-to-implementation gesture presents its answer or opens the declaration.
+# Core main at 3b5f05bd (#290, #291): retryable backup restore with skipped IDs, and
+# session cache refresh when a source parser revision changes.
+# Core main at aa445e5 (#297): workbench.workspaceSession.normalize and .planRestore
+# for default automatic workspace session save and startup restore.
+# Core main at c44c9767 (#303, on top of #302): chunked editor find and individual
+# replacements, plus authorized cross-root system clipboard copies.
+# Core main at a42febd5 (#307): agents.updateQueue moves a queued input and steers one
+# into the running turn.
+# Core main at fc386e4a (#308): application.cli.planLaunch plans lithe://plugins/<id> links
+# and decodes file:// arguments.
+# Core main at 8e88c5a5 (#305) on top of #309/#310: local exclude plans and rollback rename protection.
+# Core main at fa5c22e (#311) on top of #314 (7d97c1c): git.rollbackTargets picks the changes
+# a Commit toolbar rollback asks about.
+# Core main at 84072fe (#312): forwards LSP initialize.locale across official plugin SDKs.
+# Core main at 5aa5b75a (#313): git.localExcludePlan respects later negations and ignoreCase;
+# git.watchContext returns ignoreCase when includeIgnoreCase is true.
+# Core main at 0dfed6ae (through #316 and #320): git.status reads the branch and tracking counts
+# with the status, git.operationState reads conflicts from the index (#2864), and
+# plugins.installed.contributions projects installed manifests' contribution catalog (#2363).
+# Core main at 7baf59fd (#322), including #321: git.status exposes unmerged paths as conflicts.
+# Core main at f477c21b (#327), including #323-#326: workspace.repositories bounds scans to
+# 4096 directories / depth 16 and batches directory git check-ignore (#2889, #324), git.status
+# silently refreshes stale index stat caches (#323), file-menu-context-v1 includes conflicted
+# (#326), Go plugin SDK supports litheBuild v0/v1 (#325), and git-host removes Windows process
+# snapshot, pipe polling, and launcher overhead (#2864, #327).
+# Agent history archive (#335), archive-aware search and user-initiated trash preflight (#336).
+# Packaged build providers can declare managed helper commands (Core #337).
+# Remote management (#341), commit checks and message sources (#342).
+# Exact remote identities, multiple URLs and staged TODO locations (#343).
+# Three-pane merge layout, conflict index versions, tracking overview and push remotes (#344).
+# Core main #346: inherited pipe handles no longer cause false Git cleanup timeouts on Windows (#3067).
+# Core PR #353 (branch, includes main #352): toolDownloads vendor/release labels and release-line grouping.
+# Core main #354: global AI provider library persistence (aiProviders.*) and four-protocol probes (ai.providerProbe.*).
+# Installed plugin runtime facts, build options and registry identities (#2924, Core PR #366).
+# Core main #372: built-in cross-platform IDEA and VS Code keymap presets (#3205).
+# Core main #374: workbench.preferences.resolve supplies Git Log, terminal and Agent settings (#2885).
+# Core main #375: native plugin views, install approvals and maxPending.
+# Core #376: native view calls end on completion, cancellation or disposal.
+# Core #378 (branch, pending merge): appearance rules and theme contributions (#3238).
+# Alma/Motty built-in themes (alma-light/motty-dark) and resolved picker preview colors.
+# Git ignored and conflicted color tokens, plus git.status includeIgnored for single ignored files (#3280).
+# Integration pin: Core #392 (terminal providers) with Viva #147 (ABI 1.1 build 2).
+# Do not release until both have merged and the pins have been refreshed and retested.
+# Core main #394: git.lineHistory traces uncommitted edits through the line they replaced (#3390).
+# Core main #395: changes.primaryRow names the traced line inside a block.
+# Core main #397: summaries[].interfaces names how a plugin draws its interface. The pin is main at #397.
+# Core main #399: a source's unreviewed companion list, merged by validateIndex.
+# Core main #400: agents.close idleMilliseconds and the agentIdleMinutes preference.
+# Core main #401: plugin extension points and the dependencies they imply.
+# Core main #402, #403: channels between plugins and the event that keeps their backends running.
+# Core main #404, #405: programs a backend starts end with it; tools/resolve and the trust of a workspace context.
+# Core main #406, #407: windows a plugin draws itself; where a native library runs and which modes a user can choose.
+# Core main #408, #410: what the next commit contains, for plugins; buttons beside the commit message.
+# Core main #412: the log event that names the plugin which crashed the previous session.
+# Core main #415: a plugin version that crashed the host repeatedly stays out of its process.
+# Core main #409: markdown.editPlan (#3338).
+# Core main #416: a window a plugin draws itself opens in editor tabs, one for each key.
+# Core main #418: plugin workspace actions, view badges, plugin-drawn tool window headers, and live settings watch.
+# Core main #419, #420: commandInstallers for required tool definitions; decouple lithe-git from lithe-ai via core-rules diff_budget.
+# Core main #421, #422: default terminal isolation, global native execution choices and views/notify.
+# Core main #423: bind branch updates to the reviewed Git commits.
+# Core main #428: retain the full upstream ref even before the first fetch.
+# Core main #433: diff.compareSelection filters selection diffs and plans minimal local-EOL restore edits.
+# Core #443 and #445: cancellable Git history and validated plugin run configurations.
+# Core #168 on top of main #329: exercise the matching remote workspace APIs in draft CI.
+PINNED_CORE_REVISION="31fb4d461b53665d635178ecdde97c0fb997e0ce"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
@@ -363,12 +574,34 @@ fi
 # cgo's external MinGW linker already supplies the Windows system import libraries.
 # winapi's supported switch avoids depending on libwinapi_* archives under a
 # Cargo registry/build-script directory that is not part of the staged Core.
+# When cross-compiling for x86_64-pc-windows-gnu from a non-Windows host (e.g. Linux CI),
+# default the MinGW-w64 cross toolchain so cc-rs and rustc link without extra host config.
 if [[ "$RUST_TARGET" == *-windows-gnu ]]; then
     export WINAPI_NO_BUNDLED_LIBRARIES=1
+    if [[ "$HOST_TARGET" != *-windows-* && "$RUST_TARGET" == "x86_64-pc-windows-gnu" ]]; then
+        export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="${CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER:-x86_64-w64-mingw32-gcc}"
+        export CC_x86_64_pc_windows_gnu="${CC_x86_64_pc_windows_gnu:-x86_64-w64-mingw32-gcc}"
+        export AR_x86_64_pc_windows_gnu="${AR_x86_64_pc_windows_gnu:-x86_64-w64-mingw32-ar}"
+    fi
 fi
 
 ARTIFACTS_DIR="$ROOT_DIR/.artifacts/desktop"
 STAGE_DIR="$ARTIFACTS_DIR/lithe-core/$RUST_TARGET/$PROFILE"
+CORE_FEATURE_ARGS=()
+case "${LITHE_DESKTOP_NO_BUILTIN_AI:-0}" in
+    0) ;;
+    1)
+        # An older Core silently accepts --no-default-features but still links AI.
+        if [[ -z "${LITHE_CORE_RUST_DIR:-}" ]] || ! grep -Eq '^[[:space:]]*builtin-ai[[:space:]]*=' \
+            "$LITHE_CORE_RUST_DIR/rust/crates/core/Cargo.toml"; then
+            echo 'Set LITHE_CORE_RUST_DIR to a local Core checkout with the builtin-ai feature (#425).' >&2
+            exit 2
+        fi
+        CORE_FEATURE_ARGS=(--no-default-features)
+        STAGE_DIR="$ARTIFACTS_DIR/lithe-core-no-default-features/$RUST_TARGET/$PROFILE"
+        ;;
+    *) echo 'LITHE_DESKTOP_NO_BUILTIN_AI must be 0 or 1.' >&2; exit 2 ;;
+esac
 CARGO_TARGET_DIR_BASH="$ARTIFACTS_DIR/lithe-core-rust/target"
 CARGO_TARGET_DIR_NATIVE="$(native_path "$CARGO_TARGET_DIR_BASH")"
 export CARGO_TARGET_DIR="$CARGO_TARGET_DIR_NATIVE"
@@ -382,6 +615,129 @@ fi
 # tokio_macros and futures_macro. Build scripts and proc macros are never shipped, so they are
 # left unstripped; the static library is still built with the profile as the core defines it.
 export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP="${CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP:-false}"
+# The development Core keeps line tables (file and line for backtraces and profilers), not full
+# debug info: with full info the debug liblithe_core.a is about 850 MB, every checkout keeps a copy
+# and every Go link of it on macOS ran dsymutil over it. desktop-go.sh sets this to true for
+# LITHE_DESKTOP_GO_DEBUG=1, when a debugger needs variables. The value is part of identity.txt so
+# switching it restages the library. Reasons and measurements:
+# .agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md
+export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}"
+
+HELPER_EXE=""
+if [[ "$RUST_TARGET" == *windows* ]]; then
+    HELPER_EXE=".exe"
+fi
+RUSTC_VERSION="$(rustc -V)"
+LINUX_GLIBC=""
+if [[ "$RUST_TARGET" == *-unknown-linux-gnu ]]; then
+    if [[ -n "${LITHE_CORE_LINUX_GLIBC:-}" ]]; then
+        LINUX_GLIBC="$LITHE_CORE_LINUX_GLIBC"
+    elif command -v getconf >/dev/null 2>&1; then
+        LINUX_GLIBC="$(getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc //p' || true)"
+    fi
+fi
+
+format_identity() {
+    local revision="$1" dirty="$2" source="$3"
+    printf 'core-revision=%s\n' "$revision"
+    printf 'core-worktree=%s\n' "$dirty"
+    printf 'core-source=%s\n' "$source"
+    if [[ ${#CORE_FEATURE_ARGS[@]} -ne 0 ]]; then
+        printf 'core-features=no-default-features\n'
+    fi
+    printf 'rustc=%s\n' "$RUSTC_VERSION"
+    printf 'target=%s\n' "$RUST_TARGET"
+    printf 'profile=%s\n' "$PROFILE"
+    if [[ "$PROFILE" == "debug" ]]; then
+        printf 'dev-debuginfo=%s\n' "$CARGO_PROFILE_DEV_DEBUG"
+    fi
+    if [[ -n "$LINUX_GLIBC" ]]; then
+        printf 'linux-glibc=%s\n' "$LINUX_GLIBC"
+    fi
+    if [[ "$RUST_TARGET" == *-windows-gnu ]]; then
+        printf 'winapi-import-libraries=mingw-system\n'
+    fi
+    if [[ "$RUST_TARGET" == *-apple-darwin ]]; then
+        printf 'macos-deployment-target=%s\n' "$MACOSX_DEPLOYMENT_TARGET"
+    fi
+}
+
+# Resolve which Lithe-core-rust commit to build when LITHE_CORE_RUST_DIR is unset:
+# 1. LITHE_CORE_REVISION=<40-hex-sha> (or "pinned" for PINNED_CORE_REVISION)
+# 2. LITHE_CORE_PIN=1|true|yes|on -> PINNED_CORE_REVISION
+# 3. Default -> latest refs/heads/${LITHE_CORE_BRANCH:-main} from origin (falling back to local
+#    cached HEAD or PINNED_CORE_REVISION when offline).
+resolve_target_core_revision() {
+    local source_dir="$1"
+    local branch="${LITHE_CORE_BRANCH:-main}"
+    local requested="${LITHE_CORE_REVISION:-}"
+    if [[ -n "$requested" ]]; then
+        if [[ "$requested" == "pinned" ]]; then
+            printf '%s\n' "$PINNED_CORE_REVISION"
+            return 0
+        fi
+        if [[ ! "$requested" =~ ^[0-9a-f]{40}$ ]]; then
+            printf '%s\n' "Invalid LITHE_CORE_REVISION (expected 40-char lowercase hex SHA or 'pinned'): $requested" >&2
+            exit 2
+        fi
+        printf '%s\n' "$requested"
+        return 0
+    fi
+    case "${LITHE_CORE_PIN:-}" in
+        1|true|TRUE|yes|YES|on|ON)
+            printf '%s\n' "$PINNED_CORE_REVISION"
+            return 0
+            ;;
+    esac
+    local remote_line=""
+    if [[ -d "$source_dir/.git" ]]; then
+        remote_line="$(git -C "$source_dir" ls-remote origin "refs/heads/$branch" 2>/dev/null || true)"
+    else
+        remote_line="$(git ls-remote "$PINNED_CORE_REPOSITORY" "refs/heads/$branch" 2>/dev/null || true)"
+    fi
+    local resolved=""
+    resolved="$(printf '%s\n' "$remote_line" | awk 'NR == 1 { print $1 }')"
+    if [[ "$resolved" =~ ^[0-9a-f]{40}$ ]]; then
+        printf '%s\n' "$resolved"
+        return 0
+    fi
+    if [[ -d "$source_dir/.git" ]]; then
+        local cached=""
+        cached="$(git -C "$source_dir" rev-parse --verify HEAD 2>/dev/null || true)"
+        if [[ "$cached" =~ ^[0-9a-f]{40}$ ]]; then
+            printf 'Warning: could not resolve latest Lithe-core-rust %s; using cached checkout %s.\n' "$branch" "$cached" >&2
+            printf '%s\n' "$cached"
+            return 0
+        fi
+    fi
+    printf 'Warning: could not resolve latest Lithe-core-rust %s; falling back to pinned %s.\n' "$branch" "$PINNED_CORE_REVISION" >&2
+    printf '%s\n' "$PINNED_CORE_REVISION"
+}
+
+TARGET_CORE_REVISION=""
+if [[ -z "${LITHE_CORE_RUST_DIR:-}" ]]; then
+    PINNED_SOURCE_DIR="$ARTIFACTS_DIR/lithe-core-rust/source"
+    TARGET_CORE_REVISION="$(resolve_target_core_revision "$PINNED_SOURCE_DIR")"
+fi
+
+# Fast-path for remote/pinned builds: when the staged archive, header, native-static-libs and
+# lithe-mcp helper already match this exact revision, rustc, target and profile, skip git fetch and
+# cargo. Local LITHE_CORE_RUST_DIR overrides and --checkout-only never take this path. If a
+# checkout already exists, require its rust/Cargo.toml to still be intact so a deleted worktree
+# manifest still fails closed.
+if [[ "$CHECKOUT_ONLY" == "no" && -z "${LITHE_CORE_RUST_DIR:-}" ]]; then
+    EXPECTED_IDENTITY="$(format_identity "$TARGET_CORE_REVISION" "clean" "pinned")"
+    if [[ ( ! -d "$PINNED_SOURCE_DIR/.git" || -f "$PINNED_SOURCE_DIR/rust/Cargo.toml" ) \
+        && -f "$STAGE_DIR/identity.txt" \
+        && "$(cat "$STAGE_DIR/identity.txt")" == "$EXPECTED_IDENTITY" \
+        && -s "$STAGE_DIR/lib/liblithe_core.a" \
+        && -s "$STAGE_DIR/include/lithe_core.h" \
+        && -s "$STAGE_DIR/native-static-libs.txt" \
+        && -x "$STAGE_DIR/bin/lithe-mcp$HELPER_EXE" ]]; then
+        printf '%s\n' "$STAGE_DIR"
+        exit 0
+    fi
+fi
 
 if [[ -n "${LITHE_CORE_RUST_DIR:-}" ]]; then
     CORE_DIR="$(cd "$LITHE_CORE_RUST_DIR" && pwd -P)"
@@ -393,14 +749,36 @@ else
         mkdir -p "$(dirname "$CORE_DIR")"
         git clone --filter=blob:none --no-checkout "$PINNED_CORE_REPOSITORY" "$CORE_DIR" >&2
     fi
-    if [[ "$(git -C "$CORE_DIR" rev-parse HEAD 2>/dev/null || true)" != "$PINNED_CORE_REVISION" ]]; then
-        git -C "$CORE_DIR" fetch --filter=blob:none origin "$PINNED_CORE_REVISION" >&2
-        git -C "$CORE_DIR" checkout --detach --force "$PINNED_CORE_REVISION" >&2
-    elif [[ ! -e "$CORE_DIR/.git/index" ]]; then
-        # A fresh --no-checkout clone can already point at the pin without
-        # having any worktree files. Do not force: untracked user files must
-        # prevent checkout rather than being overwritten.
-        git -C "$CORE_DIR" checkout --detach "$PINNED_CORE_REVISION" >&2
+    CURRENT_CORE_REVISION="$(git -C "$CORE_DIR" rev-parse HEAD 2>/dev/null || true)"
+    # A fresh --no-checkout clone has no index, so a status there would report every tracked file
+    # as deleted: only a checkout with an index can hold the developer's local work.
+    CORE_HAS_INDEX="no"
+    if [[ -e "$CORE_DIR/.git/index" ]]; then
+        CORE_HAS_INDEX="yes"
+    fi
+    if [[ "$CURRENT_CORE_REVISION" != "$TARGET_CORE_REVISION" ]]; then
+        # The checkout is a working copy of Core as well: a plain build now follows upstream main,
+        # so it switches commits whenever main advances, and a forced checkout would throw away
+        # uncommitted edits and the untracked files that block the switch. Never force it; stop
+        # instead and let the developer decide what to keep.
+        if [[ "$CORE_HAS_INDEX" == "yes" ]]; then
+            if [[ -n "$(git -C "$CORE_DIR" status --porcelain --untracked-files=normal 2>/dev/null || true)" ]]; then
+                printf 'The managed Lithe-core-rust checkout at %s has local changes.\n' "$CORE_DIR" >&2
+                printf 'Switching it from %s to %s would discard them, so this build stops instead.\n' \
+                    "$CURRENT_CORE_REVISION" "$TARGET_CORE_REVISION" >&2
+                printf 'Commit or stash them (git -C %s stash --include-untracked), or remove them, then run the build again.\n' \
+                    "$CORE_DIR" >&2
+                printf 'To build from a Core checkout of your own without touching this one, set LITHE_CORE_RUST_DIR to it.\n' >&2
+                exit 1
+            fi
+        fi
+        git -C "$CORE_DIR" fetch --filter=blob:none origin "$TARGET_CORE_REVISION" >&2
+    fi
+    if [[ "$CURRENT_CORE_REVISION" != "$TARGET_CORE_REVISION" || "$CORE_HAS_INDEX" == "no" ]]; then
+        # A fresh --no-checkout clone can already point at the target without having any worktree
+        # files. Do not force: untracked user files must prevent checkout rather than being
+        # overwritten.
+        git -C "$CORE_DIR" checkout --detach "$TARGET_CORE_REVISION" >&2
     fi
 fi
 
@@ -423,6 +801,8 @@ fi
 # rustc prints native libraries only when it links the archive. The file survives up-to-date
 # builds, so a missing one triggers a clean that makes rustc report it again.
 mkdir -p "$STAGE_DIR/include" "$STAGE_DIR/lib"
+# A failed restage must not leave a new archive under a previous fast-path identity.
+rm -f "$STAGE_DIR/identity.txt"
 NATIVE_LIBS_FILE="$STAGE_DIR/native-static-libs.txt"
 NATIVE_LIBS_FILE_NATIVE="$(native_path "$NATIVE_LIBS_FILE")"
 PROFILE_ARGS=()
@@ -435,7 +815,12 @@ if [[ "$RUST_TARGET" != "$HOST_TARGET" ]]; then
     PROFILE_ARGS+=(--target "$RUST_TARGET")
     LIBRARY_DIR="$CARGO_TARGET_DIR_BASH/$RUST_TARGET/$PROFILE"
 fi
-if [[ ! -s "$NATIVE_LIBS_FILE" ]]; then
+# Cargo publishes both feature sets at the same top-level archive path. On a
+# mode switch force just this crate to relink and report fresh native flags.
+FEATURE_FILE="$CARGO_TARGET_DIR_BASH/lithe-core-features-$RUST_TARGET-$PROFILE.txt"
+FEATURE_MODE="${CORE_FEATURE_ARGS[0]:-default}"
+if [[ ! -s "$NATIVE_LIBS_FILE" || "$(cat "$FEATURE_FILE" 2>/dev/null || true)" != "$FEATURE_MODE" ]]; then
+    rm -f "$FEATURE_FILE" "$NATIVE_LIBS_FILE"
     cargo clean --manifest-path "$MANIFEST_NATIVE" -p lithe-core \
         "${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}" >&2
 fi
@@ -456,12 +841,14 @@ if [[ "$(cat "$BUILT_FROM_FILE" 2>/dev/null || true)" != "$CORE_DIR" ]]; then
 fi
 cargo rustc --manifest-path "$MANIFEST_NATIVE" -p lithe-core --lib --crate-type staticlib \
     "${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}" \
+    "${CORE_FEATURE_ARGS[@]+"${CORE_FEATURE_ARGS[@]}"}" \
     -- --print "native-static-libs=$NATIVE_LIBS_FILE_NATIVE" >&2
 if [[ ! -s "$NATIVE_LIBS_FILE" ]]; then
     printf '%s\n' "rustc did not report the native libraries of liblithe_core.a." >&2
     exit 1
 fi
 
+printf '%s\n' "$FEATURE_MODE" > "$FEATURE_FILE"
 # Compare before install: BSD install -C can still stage a temporary copy
 # before comparing, so an unchanged archive can otherwise exhaust disk space.
 STAGED_LIBRARY="$STAGE_DIR/lib/liblithe_core.a"
@@ -470,13 +857,48 @@ if [[ -L "$STAGED_LIBRARY" ]] || ! cmp -s "$LIBRARY_DIR/liblithe_core.a" "$STAGE
 fi
 install -m 0644 "$CORE_DIR/rust/crates/core/include/lithe_core.h" "$STAGE_DIR/include/lithe_core.h"
 
+# On Windows GNU targets, copy any Cargo-supplied native import archives referenced by
+# native-static-libs.txt into $STAGE_DIR/lib/ so the staged directory is self-contained and can
+# be produced by Linux cross-compilation and linked on Windows without carrying target/.
+if [[ "$RUST_TARGET" == *-windows-gnu ]]; then
+    CARGO_BUILD_ROOT="$LIBRARY_DIR/build"
+    NATIVE_STATIC_LIBS="$(<"$NATIVE_LIBS_FILE")"
+    read -r -a NATIVE_ARGS <<< "$NATIVE_STATIC_LIBS"
+    FOUND_NAMES=()
+    FOUND_ARCHIVES=()
+    for output in "$CARGO_BUILD_ROOT"/*/output; do
+        [[ -f "$output" ]] || continue
+        while IFS= read -r line; do
+            line="${line%$'\r'}"
+            case "$line" in
+                cargo:rustc-link-search=native=*) native_dir="${line#cargo:rustc-link-search=native=}" ;;
+                cargo::rustc-link-search=native=*) native_dir="${line#cargo::rustc-link-search=native=}" ;;
+                *) continue ;;
+            esac
+            if command -v cygpath >/dev/null 2>&1; then
+                native_dir="$(cygpath -u "$native_dir")"
+            fi
+            for arg in "${NATIVE_ARGS[@]}"; do
+                case "$arg" in -l*) lib_name="${arg#-l}" ;; *) continue ;; esac
+                archive="$native_dir/lib$lib_name.a"
+                [[ -f "$archive" ]] || continue
+                for i in "${!FOUND_NAMES[@]}"; do
+                    if [[ "${FOUND_NAMES[$i]}" == "$lib_name" ]] && ! cmp -s "$archive" "${FOUND_ARCHIVES[$i]}"; then
+                        printf 'Conflicting Cargo import libraries for %s: %s and %s\n' "$lib_name" "$archive" "${FOUND_ARCHIVES[$i]}" >&2
+                        exit 1
+                    fi
+                done
+                FOUND_NAMES+=("$lib_name")
+                FOUND_ARCHIVES+=("$archive")
+                install -m 0644 "$archive" "$STAGE_DIR/lib/lib$lib_name.a"
+            done
+        done < "$output"
+    done
+fi
+
 # The IDE API helper is the lithe-ide-host crate's lithe-mcp binary from the same pinned
 # checkout. It is staged here so packaging can embed it; nothing at runtime reads this
 # directory, and the installed client runs only the copy it installs under application data.
-HELPER_EXE=""
-if [[ "$RUST_TARGET" == *windows* ]]; then
-    HELPER_EXE=".exe"
-fi
 mkdir -p "$STAGE_DIR/bin"
 cargo build --manifest-path "$MANIFEST_NATIVE" -p lithe-ide-host --bin lithe-mcp --features mcp \
     "${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}" >&2
@@ -486,18 +908,5 @@ if [[ ! -f "$HELPER" ]]; then
     exit 1
 fi
 install -m 0755 "$HELPER" "$STAGE_DIR/bin/lithe-mcp$HELPER_EXE"
-{
-    printf 'core-revision=%s\n' "$CORE_REVISION"
-    printf 'core-worktree=%s\n' "$CORE_DIRTY"
-    printf 'core-source=%s\n' "$CORE_SOURCE"
-    printf 'rustc=%s\n' "$(rustc -V)"
-    printf 'target=%s\n' "$RUST_TARGET"
-    printf 'profile=%s\n' "$PROFILE"
-    if [[ "$RUST_TARGET" == *-windows-gnu ]]; then
-        printf 'winapi-import-libraries=mingw-system\n'
-    fi
-    if [[ "$RUST_TARGET" == *-apple-darwin ]]; then
-        printf 'macos-deployment-target=%s\n' "$MACOSX_DEPLOYMENT_TARGET"
-    fi
-} > "$STAGE_DIR/identity.txt"
+format_identity "$CORE_REVISION" "$CORE_DIRTY" "$CORE_SOURCE" > "$STAGE_DIR/identity.txt"
 printf '%s\n' "$STAGE_DIR"

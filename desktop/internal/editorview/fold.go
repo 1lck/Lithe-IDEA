@@ -1,6 +1,7 @@
 package editorview
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/vivaui/viva/gfx"
@@ -36,14 +37,20 @@ type foldState struct {
 	ranges []FoldRange
 	// collapsed maps the start line of each collapsed range to its last line.
 	collapsed map[int]int
-	// hidden marks the hidden lines; nil while nothing is collapsed.
-	hidden []bool
+	// hidden are the runs of hidden lines in order, none touching another; nil while nothing is
+	// collapsed. They are kept as runs and not a mark a line: marking the lines of a document
+	// of millions for every fold opened, and every key typed while one is closed, is work in
+	// proportion to the document.
+	hidden []foldSpan
 	// expanded and folded are the gutter arrows the host gave.
 	expanded, folded gfx.Icon
 	// x is where the arrow column starts, and boxes the placeholder boxes of the last paint.
 	x     float32
 	boxes []foldBox
 }
+
+// foldSpan is a run of hidden lines, from first to last.
+type foldSpan struct{ first, last int }
 
 // foldBox is a placeholder box as painted, so a press on it can unfold its line.
 type foldBox struct {
@@ -180,6 +187,73 @@ func (v *View) FoldAll() {
 	v.keepCaretShown()
 }
 
+// CollapseFolds collapses several ranges at once, as a document's default folding does when it
+// opens, and reports whether any was collapsed. A range is collapsed only when the view holds a
+// range with the same first and last line; one that would hide a caret or a selection anchor is
+// left open, so the lines the user is looking at stay shown. The first row shown stays where it
+// is, and the layout is worked out once for all of them.
+func (v *View) CollapseFolds(folds []FoldRange) bool {
+	f := &v.fold
+	collapse := make([]FoldRange, 0, len(folds))
+	for _, r := range folds {
+		if held, ok := f.rangeAt(r.StartLine); !ok || held != r || v.foldHidesCaret(r) {
+			continue
+		}
+		if end, ok := f.collapsed[r.StartLine]; ok && end == r.EndLine {
+			continue
+		}
+		collapse = append(collapse, r)
+	}
+	if len(collapse) == 0 {
+		return false
+	}
+	anchor := v.captureDocScrollAnchor(v.lineH, v.area.Y, v.textLeft, v.scrollX)
+	if f.collapsed == nil {
+		f.collapsed = map[int]int{}
+	}
+	for _, r := range collapse {
+		v.exitDocBlockAtLine(r.StartLine)
+		f.collapsed[r.StartLine] = r.EndLine
+	}
+	v.refold()
+	// A first shown line the folds hid gives way to the first line of the range hiding it.
+	if anchor.valid && !anchor.isDoc {
+		if line := v.text.LineOf(anchor.sourceOffset); f.hides(line) {
+			anchor.sourceOffset, anchor.pixelOff = v.text.LineStart(f.outermostHiding(line)), 0
+		}
+	}
+	v.restoreDocScrollAnchor(anchor)
+	return true
+}
+
+// foldHidesCaret reports whether collapsing r would hide a caret or a selection anchor.
+func (v *View) foldHidesCaret(r FoldRange) bool {
+	hidden := func(offset int) bool {
+		line := v.text.LineOf(offset)
+		return r.StartLine < line && line <= r.EndLine
+	}
+	if hidden(v.caret) || hidden(v.anchor) {
+		return true
+	}
+	for _, s := range v.extra {
+		if hidden(s.caret) || hidden(s.anchor) {
+			return true
+		}
+	}
+	return false
+}
+
+// outermostHiding is the first line of the outermost collapsed range that hides line.
+func (f *foldState) outermostHiding(line int) int {
+	outer := line
+	for start, end := range f.collapsed {
+		if start < line && line <= end && start < outer {
+			outer = start
+		}
+	}
+	return outer
+}
+
 // UnfoldAll expands every range.
 func (v *View) UnfoldAll() {
 	if len(v.fold.collapsed) == 0 {
@@ -195,6 +269,7 @@ func (v *View) collapse(r FoldRange) {
 	if f.collapsed == nil {
 		f.collapsed = map[int]int{}
 	}
+	v.exitDocBlockAtLine(r.StartLine)
 	f.collapsed[r.StartLine] = r.EndLine
 	v.refold()
 	v.keepCaretShown()
@@ -207,12 +282,7 @@ func (v *View) keepCaretShown() {
 	if !v.fold.hides(line) {
 		return
 	}
-	outer := line
-	for start, end := range v.fold.collapsed {
-		if start < line && line <= end && start < outer {
-			outer = start
-		}
-	}
+	outer := v.fold.outermostHiding(line)
 	v.anchor, v.caret = v.text.LineEnd(outer), v.text.LineEnd(outer)
 	v.moved()
 }
@@ -228,35 +298,66 @@ func (f *foldState) rangeAt(line int) (FoldRange, bool) {
 
 // hides reports whether a collapsed range hides line.
 func (f *foldState) hides(line int) bool {
-	return line >= 0 && line < len(f.hidden) && f.hidden[line]
+	hidden := f.hidden
+	if len(hidden) == 0 {
+		return false
+	}
+	// The first run that ends at line or after it.
+	i := sort.Search(len(hidden), func(i int) bool { return hidden[i].last >= line })
+	return i < len(hidden) && hidden[i].first <= line
 }
 
-// refold marks the hidden lines again and lays the rows out for them.
-func (v *View) refold() {
-	f := &v.fold
+// hide works out the runs of hidden lines of a text of lines lines from the collapsed ranges.
+func (f *foldState) hide(lines int) {
 	if len(f.collapsed) == 0 {
 		f.collapsed, f.hidden = nil, nil
-	} else {
-		lines := v.text.LineCount()
-		f.hidden = make([]bool, lines)
-		for start, end := range f.collapsed {
-			for line := start + 1; line <= min(end, lines-1); line++ {
-				f.hidden[line] = true
-			}
-		}
-	}
-	clear(v.rowCache)
-	if !v.mapped() {
-		v.wraps, v.rowStart = v.wraps[:0], v.rowStart[:0]
 		return
 	}
-	if len(v.wraps) == v.text.LineCount() {
-		for line := range v.wraps {
-			v.countRows(line)
+	spans := make([]foldSpan, 0, len(f.collapsed))
+	for start, end := range f.collapsed {
+		if span := (foldSpan{start + 1, min(end, lines-1)}); span.first <= span.last {
+			spans = append(spans, span)
 		}
-		v.rowsDirty = true
+	}
+	slices.SortFunc(spans, func(a, b foldSpan) int { return a.first - b.first })
+	merged := spans[:0]
+	for _, span := range spans {
+		if n := len(merged); n > 0 && span.first <= merged[n-1].last+1 {
+			merged[n-1].last = max(merged[n-1].last, span.last)
+			continue
+		}
+		merged = append(merged, span)
+	}
+	f.hidden = merged
+}
+
+// refold works out the hidden lines again and has the rows counted again of the lines that
+// were hidden or are now: the rows of the other lines are what they were.
+func (v *View) refold() {
+	f := &v.fold
+	was := f.hidden
+	f.hide(v.text.LineCount())
+	clear(v.rowCache)
+	if v.wraps.len() == v.text.LineCount() {
+		for _, span := range was {
+			v.wraps.markStaleLines(span.first, span.last)
+		}
+		for _, span := range f.hidden {
+			v.wraps.markStaleLines(span.first, span.last)
+		}
+	}
+	if !v.mapped() {
+		// The index is kept though nothing reads it while a line is a row: the next fold closed
+		// then has only its own lines to count, where making the index again is work in
+		// proportion to the document. An edit drops it (spliceRows).
+		v.rebuildActiveDocBlocks()
+		return
+	}
+	if v.wraps.len() == v.text.LineCount() {
+		v.countSmall()
 	}
 	v.reflowInlayRows()
+	v.rebuildActiveDocBlocks()
 }
 
 // revealHiddenCaret unfolds every collapsed range that hides the caret's line. A move, a search
@@ -325,18 +426,7 @@ func (v *View) shiftFolds(first, oldLast, newLast int) {
 
 // refoldAfterEdit marks the hidden lines for the new text; the rows are laid out by the edit.
 func (v *View) refoldAfterEdit() {
-	f := &v.fold
-	if len(f.collapsed) == 0 {
-		f.collapsed, f.hidden = nil, nil
-		return
-	}
-	lines := v.text.LineCount()
-	f.hidden = make([]bool, lines)
-	for start, end := range f.collapsed {
-		for line := start + 1; line <= min(end, lines-1); line++ {
-			f.hidden[line] = true
-		}
-	}
+	v.fold.hide(v.text.LineCount())
 }
 
 // dropFolds forgets every range, for a text that changed as a whole.
@@ -374,7 +464,7 @@ func (v *View) paintFoldArrows(canvas *gfx.Canvas, area gfx.Rect, look Look, fir
 	i := sort.Search(len(f.ranges), func(k int) bool { return f.ranges[k].StartLine >= firstLine })
 	for ; i < len(f.ranges) && f.ranges[i].StartLine <= lastLine; i++ {
 		line := f.ranges[i].StartLine
-		if f.hides(line) {
+		if f.hides(line) || v.docBlockHidesLine(line) {
 			continue
 		}
 		icon, color := f.expanded, look.Subtle
@@ -404,8 +494,8 @@ func (v *View) paintFoldBox(canvas *gfx.Canvas, l lineRef, row wrapRow, y float3
 	box := look.Selection
 	box.Alpha *= 0.5
 	canvas.Rounded(rect, 3, box)
-	style := gfx.TextStyle{Size: v.font.Size, Color: look.Subtle, Mono: true, MonoFace: v.font.Face}
-	run := [1]gfx.TextRun{{Bytes: int32(len(foldPlaceholder)), Cells: 1, Color: look.Subtle}}
+	style := gfx.TextStyle{Size: v.font.Size, Weight: v.font.Weight, Color: look.Subtle, Mono: true, MonoFace: v.font.Face}
+	run := [1]gfx.TextRun{{Bytes: int32(len(foldPlaceholder)), Cells: 1, Color: look.Subtle, Weight: style.Weight}}
 	canvas.LabelRuns(foldPlaceholder, gfx.Rect{X: rect.X + v.cellW, Y: rect.Y, Width: v.cellW + 1, Height: v.cellH}, style, v.cellW, run[:])
 	v.fold.boxes = append(v.fold.boxes, foldBox{line: l.line, rect: rect})
 	return cells + 1
@@ -429,8 +519,11 @@ func (v *View) foldPointer(event gfx.PointerEvent) bool {
 	}
 	row := int((event.Y - v.area.Y + v.scroll) / max(v.lineH, 1))
 	row = min(max(row, 0), v.rowCount()-1)
-	line, _ := v.rowLine(row)
-	return v.ToggleFold(line)
+	dr := v.displayRowAt(row)
+	if dr.kind == displayDocBlock && dr.sub > 0 {
+		return false
+	}
+	return v.ToggleFold(dr.line)
 }
 
 // IndentFoldRanges works out folding ranges from indentation, for a text no language server or

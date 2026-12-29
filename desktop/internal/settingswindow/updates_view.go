@@ -22,9 +22,13 @@ type UpdateStatus struct {
 	Local      bool
 	// Installed is the channel the build was packaged for, and Channel the one it updates
 	// from, which the user may have switched to; Sources is the feed of each channel.
-	Installed string
-	Channel   string
-	Sources   []UpdateSource
+	// DownloadSource is the configured download source ("", "github", or "cnb"), and
+	// ResolvedDownloadSource is the built-in origin active in automatic mode.
+	Installed              string
+	Channel                string
+	Sources                []UpdateSource
+	DownloadSource         string
+	ResolvedDownloadSource string
 	// Waiting is the release AutoBuild waits to go past on its way back to stable: stable
 	// offers a version only once one is newer than it. Empty unless the user switched to
 	// stable from AutoBuild to wait.
@@ -77,6 +81,14 @@ func (s UpdateStatus) busy() bool {
 	return s.Downloading || s.Applying || s.Installing
 }
 
+// effectiveDownloadSource returns the built-in download origin active for default feeds.
+func (s UpdateStatus) effectiveDownloadSource() string {
+	if mode := buildinfo.KnownDownloadSource(s.DownloadSource); mode != buildinfo.DownloadSourceAuto {
+		return mode
+	}
+	return buildinfo.KnownDownloadSource(s.ResolvedDownloadSource)
+}
+
 // source is the feed channel reads, its default when the status lists none.
 func (s UpdateStatus) source(channel string) UpdateSource {
 	for _, source := range s.Sources {
@@ -84,7 +96,7 @@ func (s UpdateStatus) source(channel string) UpdateSource {
 			return source
 		}
 	}
-	return UpdateSource{Channel: channel, URL: buildinfo.DefaultFeedURL(channel)}
+	return UpdateSource{Channel: channel, URL: buildinfo.FeedURLForSource(channel, s.effectiveDownloadSource())}
 }
 
 // UpdateSource is the feed one channel reads: URL, which Custom says the user set instead of
@@ -120,6 +132,37 @@ func channelEntry(language i18n.Language, channel, installed string) string {
 		})
 	}
 	return ChannelName(language, channel)
+}
+
+// downloadSourceName names an explicit built-in download origin.
+func downloadSourceName(language i18n.Language, origin string) string {
+	if origin == buildinfo.DownloadSourceCNB {
+		return i18n.Shared(language, "desktop.settings.updates.downloadSourceCNB")
+	}
+	return i18n.Shared(language, "desktop.settings.updates.downloadSourceGitHub")
+}
+
+// downloadSourceEntry formats a download source option, showing the resolved origin when
+// automatic mode is active (or Detecting / Not detected yet before a check completes).
+func downloadSourceEntry(language i18n.Language, mode string, status UpdateStatus) string {
+	switch buildinfo.KnownDownloadSource(mode) {
+	case buildinfo.DownloadSourceGitHub, buildinfo.DownloadSourceCNB:
+		return downloadSourceName(language, mode)
+	default:
+		resolved := buildinfo.KnownDownloadSource(status.ResolvedDownloadSource)
+		var label string
+		switch {
+		case resolved != buildinfo.DownloadSourceAuto:
+			label = downloadSourceName(language, resolved)
+		case status.Checking:
+			label = i18n.Shared(language, "desktop.settings.updates.downloadSourceDetecting")
+		default:
+			label = i18n.Shared(language, "desktop.settings.updates.downloadSourceUnresolved")
+		}
+		return i18n.SharedFormat(language, "desktop.settings.updates.downloadSourceAuto", map[string]string{
+			"source": label,
+		})
+	}
 }
 
 // feedRepository is how a feed is named to the user: owner/repository for a feed on GitHub,
@@ -171,25 +214,26 @@ func (d *updatesDraft) loadSource(source UpdateSource) {
 // is downloaded the same place installs it and restarts, and while it downloads it cancels.
 // Between the switch and that row are the channel updates come from and its feed. The card is
 // on the About page, under the facts that already name the running version and build.
-func (w *window) updateCard(c ui.C) {
+func (w *window) updateCard() {
 	language := w.marketLanguage()
 	opts := &w.ctrl.opts
 	p := &w.pal
 	status := opts.UpdateStatus()
 	// The card needs no ⓘ: the row under it says what a check does until one has run.
-	w.card(c, i18n.Shared(language, "desktop.settings.updates.title"), "", func() {
+	w.card(i18n.Shared(language, "desktop.settings.updates.title"), "", func() {
 		if status.Local {
-			ui.Wrap(c, i18n.Shared(language, "desktop.settings.updates.local")).FontSize(12).Color(p.muted).PadY(5)
+			ui.Wrap(i18n.Shared(language, "desktop.settings.updates.local")).FontSize(12).Color(p.muted).PadY(5)
 			return
 		}
 		if !status.Configured {
-			ui.Wrap(c, i18n.Shared(language, "desktop.settings.updates.notConfigured")).FontSize(12).Color(p.muted).PadY(5)
+			ui.Wrap(i18n.Shared(language, "desktop.settings.updates.notConfigured")).FontSize(12).Color(p.muted).PadY(5)
 			return
 		}
 		autoLabel := i18n.Shared(language, "desktop.settings.updates.auto")
-		w.settingsRow(c, autoLabel, i18n.Shared(language, "desktop.settings.updates.autoHelp"), func() {
+		w.settingsRow(autoLabel, i18n.Shared(language, "desktop.settings.updates.autoHelp"), func() {
 			auto := w.sess.values.AutoCheckUpdates
-			if ui.Switch(c.Part("auto"), &auto, "").Label(autoLabel).Changed() {
+			ui.Part("auto")
+			if ui.Switch(&auto, "").Label(autoLabel).Changed() {
 				if w.sess.finished.Load() || w.sess.values.AutoCheckUpdates == auto {
 					return
 				}
@@ -199,29 +243,29 @@ func (w *window) updateCard(c ui.C) {
 				}
 			}
 		})
-		w.updateChannelRows(c, language, status)
-		ui.Row(c).FillWidth().Height(1).Shrink(0).Background(p.line).MarginSides(4, 0, 4, 0)
-		ui.Row(c).FillWidth().MinHeight(40).Items(ui.Center).Gap(12).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, i18n.Shared(language, "desktop.settings.updates.row")).FontSize(12).Color(p.text).Ellipsis()
-				ui.Wrap(c, UpdateLine(language, status, w.text.App.Version(opts.Version, opts.Stable))).FontSize(11).Color(p.muted)
+		w.updateChannelRows(language, status)
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(p.line).MarginSides(4, 0, 4, 0)
+		ui.Row().FillWidth().MinHeight(40).Items(ui.Center).Gap(12).Children(func() {
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(i18n.Shared(language, "desktop.settings.updates.row")).FontSize(12).Color(p.text).Ellipsis()
+				ui.Wrap(UpdateLine(language, status, w.text.App.Version(opts.Version, opts.Stable))).FontSize(11).Color(p.muted)
 			})
-			w.updateButtons(c, language, status)
+			w.updateButtons(language, status)
 		})
 		if status.Downloading && !status.Applying {
-			ui.Progress(c, status.Progress).FillWidth().MarginSides(2, 0, 4, 0)
+			ui.Progress(status.Progress).FillWidth().MarginSides(2, 0, 4, 0)
 		}
 		if status.Failure != "" {
-			ui.Wrap(c, i18n.SharedFormat(language, "desktop.settings.updates.failed", map[string]string{"reason": status.Failure})).
+			ui.Wrap(i18n.SharedFormat(language, "desktop.settings.updates.failed", map[string]string{"reason": status.Failure})).
 				FontSize(11).Color(p.danger).PadY(2)
 		}
 		if !status.LastChecked.IsZero() {
 			when := status.LastChecked.Local().Format("2006-01-02 15:04")
-			ui.Text(c, i18n.SharedFormat(language, "desktop.settings.updates.lastChecked", map[string]string{"time": when})).
+			ui.Text(i18n.SharedFormat(language, "desktop.settings.updates.lastChecked", map[string]string{"time": when})).
 				FontSize(11).Color(p.subtle).PadY(2)
 		}
 	})
-	w.updateChannelDialog(c, language, status)
+	w.updateChannelDialog(language, status)
 }
 
 // updateChannelRows are the channel updates come from and the feed it reads. Picking the other
@@ -229,23 +273,37 @@ func (w *window) updateCard(c ui.C) {
 // build in full; going back to the build's own channel does not. The feed's address is saved
 // only with Save, and Reset goes back to the channel's default. Neither changes while an
 // update downloads or installs.
-func (w *window) updateChannelRows(c ui.C, language i18n.Language, status UpdateStatus) {
+func (w *window) updateChannelRows(language i18n.Language, status UpdateStatus) {
 	opts := &w.ctrl.opts
 	p := &w.pal
 	d := &w.updates
 	busy := status.busy()
+	downloadSourceLabel := i18n.Shared(language, "desktop.settings.updates.downloadSource")
+	w.settingsRow(downloadSourceLabel, i18n.Shared(language, "desktop.settings.updates.downloadSourceHelp"), func() {
+		picked := buildinfo.KnownDownloadSource(status.DownloadSource)
+		name := func(mode string) string { return downloadSourceEntry(language, mode, status) }
+		ui.Part("download-source")
+		if ui.Select(&picked, buildinfo.DownloadSources, name).Width(selectWidth).Label(downloadSourceLabel).
+			Disabled(busy).Changed() && picked != buildinfo.KnownDownloadSource(status.DownloadSource) {
+			if opts.SetDownloadSource != nil {
+				opts.SetDownloadSource(picked)
+			}
+		}
+	})
 	channelLabel := i18n.Shared(language, "desktop.settings.updates.channel")
-	w.settingsRow(c, channelLabel, i18n.Shared(language, "desktop.settings.updates.channelHelp"), func() {
+	w.settingsRow(channelLabel, i18n.Shared(language, "desktop.settings.updates.channelHelp"), func() {
 		channel := status.Channel
 		name := func(channel string) string { return channelEntry(language, channel, status.Installed) }
-		if ui.Select(c.Part("channel"), &channel, buildinfo.Channels, name).Width(selectWidth).Label(channelLabel).
+		ui.Part("channel")
+		if ui.Select(&channel, buildinfo.Channels, name).Width(selectWidth).Label(channelLabel).
 			Disabled(busy).Changed() && channel != status.Channel {
 			w.pickUpdateChannel(channel, status)
 		}
 	})
 	if busy {
-		ui.Wrap(c, i18n.Shared(language, "desktop.settings.updates.channelBusy")).FontSize(11).Color(p.subtle).PadY(2)
+		ui.Wrap(i18n.Shared(language, "desktop.settings.updates.channelBusy")).FontSize(11).Color(p.subtle).PadY(2)
 	}
+	defaultFeed := buildinfo.FeedURLForSource(status.Channel, status.effectiveDownloadSource())
 	source := status.source(status.Channel)
 	d.loadSource(source)
 	sourceLabel := i18n.SharedFormat(language, "desktop.settings.updates.source", map[string]string{
@@ -253,15 +311,17 @@ func (w *window) updateChannelRows(c ui.C, language i18n.Language, status Update
 	})
 	text := strings.TrimSpace(d.source.Text())
 	valid := text == "" || ValidUpdateSource(text)
-	w.settingsRow(c, sourceLabel, i18n.Shared(language, "desktop.settings.updates.sourceHelp"), func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).Children(func() {
-			ui.TextField(c.Part("source"), &d.source, sourceLabel, buildinfo.DefaultFeedURL(status.Channel)).
+	w.settingsRow(sourceLabel, i18n.Shared(language, "desktop.settings.updates.sourceHelp"), func() {
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).Children(func() {
+			ui.Part("source")
+			ui.TextField(&d.source, sourceLabel, defaultFeed).
 				Grow(1).MinWidth(0).Disabled(busy)
-			if ui.Button(c.Part("source-save"), i18n.Shared(language, "desktop.settings.updates.sourceSave")).Outline().Small().
+			ui.Part("source-save")
+			if ui.Button(i18n.Shared(language, "desktop.settings.updates.sourceSave")).Outline().Small().
 				Disabled(busy || !valid || text == source.URL).Clicked() && opts.SetUpdateSource != nil {
 				saved := text
 				if saved == "" {
-					saved = buildinfo.DefaultFeedURL(status.Channel)
+					saved = defaultFeed
 					d.source.SetText(saved)
 				}
 				d.sourceShown = saved
@@ -271,18 +331,19 @@ func (w *window) updateChannelRows(c ui.C, language i18n.Language, status Update
 	})
 	switch {
 	case !valid:
-		ui.Wrap(c, i18n.Shared(language, "desktop.settings.updates.sourceInvalid")).FontSize(11).Color(p.danger).PadY(2)
+		ui.Wrap(i18n.Shared(language, "desktop.settings.updates.sourceInvalid")).FontSize(11).Color(p.danger).PadY(2)
 	case !source.Custom:
-		ui.Wrap(c, i18n.SharedFormat(language, "desktop.settings.updates.sourceDefault", map[string]string{
+		ui.Wrap(i18n.SharedFormat(language, "desktop.settings.updates.sourceDefault", map[string]string{
 			"repo": feedRepository(source.URL),
 		})).FontSize(11).Color(p.subtle).PadY(2)
 	default:
 		// Restore Default sits under the field, not beside it, so the address keeps the width.
-		ui.Row(c).Gap(6).Items(ui.Center).PadY(2).Children(func() {
-			ui.Wrap(c, i18n.Shared(language, "desktop.settings.updates.sourceCustom")).FontSize(11).Color(p.subtle).Shrink(1).MinWidth(0)
-			if ui.Button(c.Part("source-reset"), i18n.Shared(language, "desktop.settings.updates.sourceReset")).
+		ui.Row().Gap(6).Items(ui.Center).PadY(2).Children(func() {
+			ui.Wrap(i18n.Shared(language, "desktop.settings.updates.sourceCustom")).FontSize(11).Color(p.subtle).Shrink(1).MinWidth(0)
+			ui.Part("source-reset")
+			if ui.Button(i18n.Shared(language, "desktop.settings.updates.sourceReset")).
 				Link().XSmall().Disabled(busy).Clicked() && opts.SetUpdateSource != nil {
-				d.sourceShown = buildinfo.DefaultFeedURL(status.Channel)
+				d.sourceShown = defaultFeed
 				d.source.SetText(d.sourceShown)
 				opts.SetUpdateSource(status.Channel, "")
 			}
@@ -309,7 +370,7 @@ func (w *window) pickUpdateChannel(channel string, status UpdateStatus) {
 // first stable release past the build, which never goes back to an older version, or to take
 // stable's latest release at once. When Lithe kept the settings it had when it last left that
 // channel, it offers to bring them back with the new build.
-func (w *window) updateChannelDialog(c ui.C, language i18n.Language, status UpdateStatus) {
+func (w *window) updateChannelDialog(language i18n.Language, status UpdateStatus) {
 	d := &w.updates
 	if d.switching == "" {
 		return
@@ -332,30 +393,36 @@ func (w *window) updateChannelDialog(c ui.C, language i18n.Language, status Upda
 	var content func()
 	if restorable {
 		content = func() {
-			ui.Column(c).FillWidth().Gap(4).Children(func() {
+			ui.Column().FillWidth().Gap(4).Children(func() {
 				label := i18n.SharedFormat(language, "desktop.settings.updates.restore", map[string]string{
 					"channel": ChannelName(language, channel),
 				})
-				ui.Checkbox(c.Part("restore"), &d.restore, label)
-				ui.Wrap(c, i18n.Shared(language, "desktop.settings.updates.restoreHelp")).FontSize(11).Color(w.pal.muted).PadX(24)
+				ui.Part("restore")
+				ui.Checkbox(&d.restore, label).Disabled(busy)
+				ui.Wrap(i18n.Shared(language, "desktop.settings.updates.restoreHelp")).FontSize(11).Color(w.pal.muted).PadX(24)
 			})
 		}
 	}
-	closed := ui.ModalWith(c.Part("update-channel"), &open, title, ui.ModalSpec{Description: body, Width: 480}, content, func() {
-		if ui.Button(c.Part("cancel"), w.text.Settings.Cancel).Outline().Clicked() {
+	ui.Part("update-channel")
+	closed := ui.Modal(&open, title, ui.ModalSpec{Description: body, Width: 480}, content, func() {
+		ui.Part("cancel")
+		if ui.Button(w.text.Settings.Cancel).Outline().Clicked() {
 			choice = "cancel"
 		}
 		if !toStable {
-			if ui.Button(c.Part("confirm"), i18n.Shared(language, "desktop.settings.updates.toAutoBuild.confirm")).Disabled(busy).AutoFocus().Clicked() {
+			ui.Part("confirm")
+			if ui.Button(i18n.Shared(language, "desktop.settings.updates.toAutoBuild.confirm")).Primary().Disabled(busy).AutoFocus().Clicked() {
 				choice = "switch"
 			}
 			return
 		}
-		if ui.Button(c.Part("now"), i18n.Shared(language, "desktop.settings.updates.toStable.now")).Outline().Disabled(busy).Clicked() {
+		ui.Part("now")
+		if ui.Button(i18n.Shared(language, "desktop.settings.updates.toStable.now")).Outline().Disabled(busy).Clicked() {
 			choice = "now"
 		}
 		// Waiting never installs a version older than the build, so it is the one Enter takes.
-		if ui.Button(c.Part("wait"), i18n.Shared(language, "desktop.settings.updates.toStable.wait")).Disabled(busy).AutoFocus().Clicked() {
+		ui.Part("wait")
+		if ui.Button(i18n.Shared(language, "desktop.settings.updates.toStable.wait")).Primary().Disabled(busy).AutoFocus().Clicked() {
 			choice = "switch"
 		}
 	})
@@ -366,6 +433,9 @@ func (w *window) updateChannelDialog(c ui.C, language i18n.Language, status Upda
 	case "cancel":
 		d.switching = ""
 	case "switch", "now":
+		if busy {
+			return
+		}
 		d.switching = ""
 		if opts.SetUpdateChannel != nil {
 			opts.SetUpdateChannel(channel, choice == "now", restorable && d.restore)
@@ -377,16 +447,18 @@ func (w *window) updateChannelDialog(c ui.C, language i18n.Language, status Upda
 // version found offers. A version only available opens the update dialog, which shows what it
 // changed before anything is downloaded; a downloaded one installs and restarts; a download
 // under way cancels. Applying a patch cannot be stopped, so it shows no Cancel.
-func (w *window) updateButtons(c ui.C, language i18n.Language, status UpdateStatus) {
+func (w *window) updateButtons(language i18n.Language, status UpdateStatus) {
 	opts := &w.ctrl.opts
 	busy := status.Checking || status.Downloading || status.Installing
-	ui.Row(c).Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+	ui.Row().Shrink(0).Gap(8).Items(ui.Center).Children(func() {
 		if status.NotesURL != "" && opts.OpenURL != nil {
-			if ui.Button(c.Part("notes"), i18n.Shared(language, "desktop.settings.updates.notes")).Ghost().Clicked() {
+			ui.Part("notes")
+			if ui.Button(i18n.Shared(language, "desktop.settings.updates.notes")).Ghost().Clicked() {
 				opts.OpenURL(status.NotesURL)
 			}
 		}
-		if ui.Button(c.Part("check"), i18n.Shared(language, "desktop.settings.updates.check")).Outline().Disabled(busy).Clicked() &&
+		ui.Part("check")
+		if ui.Button(i18n.Shared(language, "desktop.settings.updates.check")).Outline().Disabled(busy).Clicked() &&
 			opts.CheckForUpdates != nil {
 			opts.CheckForUpdates()
 		}
@@ -394,16 +466,19 @@ func (w *window) updateButtons(c ui.C, language i18n.Language, status UpdateStat
 		case status.Applying:
 			// Nothing to offer: the rebuilt application installs as soon as it is done.
 		case status.Downloading:
-			if ui.Button(c.Part("cancel"), w.text.Settings.Cancel).Outline().Clicked() && opts.CancelUpdate != nil {
+			ui.Part("cancel")
+			if ui.Button(w.text.Settings.Cancel).Outline().Clicked() && opts.CancelUpdate != nil {
 				opts.CancelUpdate()
 			}
 		case status.Ready && status.Manual == "":
-			if ui.Button(c.Part("update"), i18n.Shared(language, "desktop.settings.updates.update")).Disabled(busy).Clicked() &&
+			ui.Part("update")
+			if ui.Button(i18n.Shared(language, "desktop.settings.updates.update")).Primary().Disabled(busy).Clicked() &&
 				opts.UpdateNow != nil {
 				opts.UpdateNow()
 			}
 		case status.Available != "" && opts.ShowUpdate != nil:
-			if ui.Button(c.Part("view"), i18n.Shared(language, "desktop.updates.viewChanges")).Disabled(busy).Clicked() {
+			ui.Part("view")
+			if ui.Button(i18n.Shared(language, "desktop.updates.viewChanges")).Primary().Disabled(busy).Clicked() {
 				opts.ShowUpdate()
 			}
 		}

@@ -12,6 +12,17 @@
 
 判断一次操作要不要留下轨迹，只问另一个问题：**维护者拿到诊断包时，能不能看出用户按了什么、Core 执行了哪些请求、启动了哪些外部命令、各自怎样结束。** 这三层由第七节的执行轨迹统一记录，业务代码不再逐处补写。
 
+## 一屏速查（90% 桌面 Go 业务改动看这里）
+
+| 场景 | 正确写法 | 常见踩坑 |
+| --- | --- | --- |
+| 用户主动操作入口 | 最外层调用一次 `a.performed(action, surface)`（窗口线程外用 `a.performedIn`） | `action` 用本地化标题或用户数据；在共用模型方法里重复调 `performed` |
+| 窗口线程 / 后台记录 | 窗口线程 `a.emit(...)`；后台 goroutine `a.emitIn(ctx, ...)`（经 `a.background` 或 `a.operationContext` 传递） | 裸 `go func()` 丢 op；在 goroutine 里读 `a.op` |
+| 失败三分法 | 用户操作失败 `operationFailed`（ERROR）；执行前拒绝 `operationRejected`（WARN）；后台降级/回退 `backgroundFailed`（WARN） | 后台降级错记成 ERROR；只弹 UI 提示不记日志；下层记完上层再记一次 |
+| 丢弃错误（`_ =` / 空 `if err != nil`） | 记事件，或仅限第二节 4 类封闭豁免写 `// log-exempt: <类别>：<原因>`（用户取消 / 预期的缺失 / 写入器自身失败 / 同因收尾失败） | `context.DeadlineExceeded` 当取消；写“忽略/暂时”凑理由 |
+| **目录测试硬红线** | 级别、事件 ID、字段键必须是**源码常量**；新增日志回调必须在每个生产构造接真实现（`nil` 仅限测试）；错误字段用 `core.LogErrorFields(err)` | 动态拼字段键、绕过写入器写 `log`/`slog`/`fmt.Print`/stderr |
+| 本地验证命令 | `cd desktop && ../scripts/desktop/desktop-go.sh test ./internal/core -run TestEveryLoggedEventIsAcceptedByTheKernel` | 只跑单包测试，漏跑目录测试 |
+
 ## 一、必须记录的情形
 
 下表中的情形必须记录一条目录事件。失败类情形在处理边界记录；处理边界是决定重试、降级、回退、放弃或告知用户的那一层，不是返回错误的最底层。
@@ -26,6 +37,7 @@
 | 显示给用户的错误和警告：通知、弹窗、行内错误、状态栏错误 | 按处理结果 ERROR 或 WARN | 与提示出自同一边界、同一 op。提示文案走 i18n，事件消息是目录里的英文事实，两者分开维护。只有界面提示、没有日志的警告和错误不得合入。 |
 | 失败后自动恢复，或重试后成功 | WARN | 记录尝试次数和最终结果；不逐次记录每一次重试。 |
 | 重试耗尽后放弃 | 用户受影响时 ERROR，否则 WARN | 一条终态，带尝试次数和最后一次错误。 |
+| 窗口掉帧 | ERROR | 由帧率计量汇总后限频记录 `perf.frames.skipped`；其他代码不为单次卡顿另记。 |
 | 清理、关闭、终止失败，留下了残留（文件、目录、仍在运行的进程、未释放的远端资源） | WARN | 记录阶段和稳定错误类别。超时后仍未退出的进程可能成为孤儿进程，必须记录。 |
 | 丢弃错误的写法（`_ =`、`_, _ =`、只有 `return`/`continue`/`break` 的 `if err != nil`、只检查不使用的错误） | 按上面各行判断 | 记录事件，或者属于第二节的例外并写豁免标记。 |
 | 上游组件报告的警告和错误（LSP `window/logMessage`、语言服务器 stderr、插件会话事件） | 按上游严重度映射 | 由 Core 映射为目录事实，宿主按 7.8 转发，不另建自由文本通道。 |
@@ -81,6 +93,14 @@ if errors.Is(err, app.ErrCanceled) {
 7. **控制频率。** 循环、逐按键、逐帧、逐连接路径不用 INFO 逐项记录；需要时用 DEBUG 或在发送侧有界汇总，并按目录声明 rate。高频 Core 方法列入 `is_hot`（7.3）。
 8. **在日志窗口里验证。** 触发一次真实场景，在日志窗口（⇧⌘L）中按通道和事件过滤能找到这条记录，字段齐全、没有敏感内容，同一 op 的调用链完整。错误通知带“查看日志”时，点击能打开这个 op 的记录。
 
+### 日志必须能定位到问题
+
+验收看记录能否解释失败，不能只确认“有日志输出”。同一操作的事件及关联轨迹必须能回答：哪个 API 或用户操作、由哪个组件执行、失败在哪个阶段、已知的真实原因是什么，以及最终是拒绝、失败、降级还是恢复。原因尚不确定时，如实保留已经观测到的阶段和底层稳定错误类别，不得猜测根因；已经拿到具体原因时，不得仅记录“操作失败”“内部错误”“未知异常”或无上下文的 `failed`。
+
+日志的具体性来自事件语义、受控字段及同一 op 的关联证据，不靠拼接大段异常或载荷。敏感信息按第八节使用 Core 的类型化字段和集中脱敏，保留允许记录的 API、阶段、错误类别、耗时和关联标识；不能因含有路径等敏感上下文就抹掉整个错误原因。源码、凭据、协议正文等禁止记录的内容仍不得落盘，不能以“已经脱敏”为由扩大记录范围。
+
+插件的 `lithe/log` 仍只使用契约允许的字段；定位信息通过既有操作、稳定码和宿主关联轨迹表达，不能擅自添加 `message`、`stage`、任意 `details` 等字段。确有公共诊断缺口时，按插件 API 扩展规则补齐。验证时既检查真实失败能被定位，也检查脱敏后的落盘记录仍有这些线索，同一错误没有被重复记录。
+
 反例与正例：
 
 | 反例 | 问题 | 正例 |
@@ -123,6 +143,7 @@ if errors.Is(err, app.ErrCanceled) {
 | 链接进 Core 的辅助 crate | 本 crate 的 `failure_log` 模块，sink 由 Core 的 `runtime::helper_failures::install()` 注入；规则见 Core README |
 | 被恢复的 panic：Viva 回调、Core 调进 Go 的回调（唤醒、请求的事件观察者） | `Store.RecordPanic` 记 `app.runtime.panic_interrupted`，边界写成 `viva:<位置>` 或 `core:<回调>`。它不加锁，可在任何线程、关闭途中调用：Viva 经工作台安装的 `app.SetFaultHandler`，Core 回调经 `WatchCoreEvents` 的 `recovered` |
 | 没有被恢复的致命崩溃、被强制退出的会话 | `CaptureCrashes` 让 Go runtime 把崩溃报告写进本会话的崩溃文件；下次启动记 `app.session.previous_interrupted` 或 `app.session.close_missing` |
+| 进程内的原生插件库造成的崩溃 | `crashorigin` 在崩溃时把插件 ID、版本、库、信号或异常码、库内偏移写进同一个崩溃文件；下次启动只记 `app.session.plugin_interrupted`，不再记上一行的事件，并弹通知点名插件。插件库必须经 `nativeplugin` 加载，它的 `Mapping` 钩子负责登记，绕过它的库崩溃时查不出归属 |
 
 规则：
 
@@ -135,7 +156,7 @@ if errors.Is(err, app.ErrCanceled) {
 ## 六、一个操作、一条终态、一个错误处理边界
 
 - 一个操作只有一条终态。不要在开始时记一条、结束时再记一条；需要耗时时在目录里给终态声明 `duration` 字段，宿主传磁盘键 `<name>_ms`，用单调时钟（`time.Since`）计算，不用墙钟差值。
-- 目录里的 span 事件（`app.shell.environment`、`editor.sync.freeze`、`run.process.execution`）在 Go 里还没有 span 辅助，桌面端不得手工拼 begin/finish 两条记录来模拟 span；采用方式由单独的 Issue 决定。
+- 需要同时记录开始与结果并统计耗时的 span 事件，统一使用 `desktop/internal/coreapi/log_span.go` 的 `core.StartLogSpan`（不引用 Core 的包用 `coreapi.StartLogSpan`）（写入 `DEBUG` 级别的 `.started`，通过互斥与单次终态保护以单调时钟 `time.Now()`/`time.Since` 生成 `duration_ms` 并发出 `Finish` / `Fail`；写入器打开前使用 `core.BufferedLogEmitter` 缓冲并在 `Attach` 时按 FIFO 回放）；桌面端不得绕过 `StartLogSpan` 手工拼 begin/finish 两条记录。`TestEveryLoggedEventIsAcceptedByTheKernel`（`desktop/internal/core/log_sites_test.go`）会自动展开目录中的 span 事件，检查每个宿主 span 事件的 `.started`/`.finished`/`.failed` 调用点与错误/耗时字段。登录环境读取使用 `app.shell.environment`，进程执行使用 `run.process.execution`。旧日志中的 `editor.sync.freeze` 只用于网页编辑器与原生文档之间的同步，Viva 原生编辑器不发出这组事件。
 - 有实际操作上下文时用同一个 op，持久化层用 `op` 关联跨模块证据。不得把 op 重新声明为普通字段，不得用用户内容作为操作编号。
 - 错误只在处理它的边界记录一次。下层把错误和稳定分类返回；上层决定恢复、降级或告知用户时记录。不得“记录后再返回”。
 - 一次失败引发的后续收尾失败，属于第二节第 4 类，不再单独记录。

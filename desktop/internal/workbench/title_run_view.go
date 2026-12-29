@@ -21,7 +21,7 @@ const (
 // titleRunConfigMenu declares the menu under the title bar's run configuration button: Current
 // File, the project's configurations while they are read or once they are, and the entry
 // that edits them. Choosing one is what Run and Debug start next.
-func (a *App) titleRunConfigMenu(c ui.C, anchor ui.Box) {
+func (a *App) titleRunConfigMenu(anchor ui.Box) {
 	p := a.project
 	if p == nil {
 		a.title.runConfigOpen = false
@@ -29,26 +29,55 @@ func (a *App) titleRunConfigMenu(c ui.C, anchor ui.Box) {
 	}
 	lang := a.language()
 	open := true
-	ui.Menu(c, anchor, &open, func(menu *ui.MenuItems) {
+	ui.Menu(anchor, &open, func(menu *ui.MenuItems) {
 		menu.WidthRange(runConfigMenuMin, runConfigMenuMax)
 		chosen := p.titleConfiguration()
-		if menu.Item(a.text.Title.CurrentFile).Icon(icons.FileCode).Chosen(chosen == nil).Clicked() {
-			c.After(func() { a.chooseTitleConfiguration(p, "") })
+		if menu.Item(a.text.Title.CurrentFile).Icon(icons.FileCode).Chosen(chosen == nil && p.runConfigs.temporary == nil).Clicked() {
+			ui.After(func() { a.chooseTitleConfiguration(p, "") })
 		}
-		menu.Separator()
-		menu.Label(i18n.Shared(lang, "native.runConfigurations"))
+		if doc := a.selectedEditorDocument(); doc != nil && p.remote == nil && !p.standalone {
+			for _, action := range []titleAction{titleActionRun, titleActionDebug} {
+				label, icon := i18n.SharedFormat(lang, "desktop.contextMenu.runFile", map[string]string{"name": doc.name}), icons.Play
+				if action == titleActionDebug {
+					label, icon = i18n.SharedFormat(lang, "desktop.contextMenu.debugFile", map[string]string{"name": doc.name}), icons.Bug
+				}
+				if menu.Item(label).Icon(icon).Clicked() {
+					ui.After(func() {
+						if a.project == p && a.selectedEditorDocument() == doc {
+							if action == titleActionDebug {
+								a.openToolWindow(itemDebug)
+							}
+							a.performCurrentFileAction(p, action)
+						}
+					})
+				}
+			}
+		}
 		s := &p.runConfigs
+		if len(s.recent) > 0 {
+			menu.Separator()
+			menu.Label(i18n.Shared(lang, "desktop.launch.temporary"))
+			for _, launch := range s.recent {
+				if menu.Item(launch.name).Icon(icons.Play).Chosen(launch == s.temporary).Clicked() {
+					ui.After(func() { a.chooseTemporaryLaunch(p, launch) })
+				}
+			}
+		}
+		if len(s.list) != 0 || len(s.recent) == 0 {
+			menu.Separator()
+			menu.Label(i18n.Shared(lang, "native.runConfigurations"))
+		}
 		for index := range s.list {
 			configuration := &s.list[index]
 			id := configuration.ID
-			item := menu.Item(configuration.Name).Icon(icons.Play).Chosen(chosen != nil && chosen.ID == id)
+			item := menu.Item(configuration.Name).Icon(a.configurationIcon(p, configuration)).Chosen(chosen != nil && chosen.ID == id)
 			// A configuration that cannot run here stays choosable, so it can be edited from the
 			// title bar, and says why Run will not start it.
 			if configuration.Unavailable() {
 				item.Icon(icons.CircleAlert).Description(a.runConfigMenuNote(*configuration))
 			}
 			if item.Clicked() {
-				c.After(func() { a.chooseTitleConfiguration(p, id) })
+				ui.After(func() { a.chooseTitleConfiguration(p, id) })
 			}
 		}
 		switch {
@@ -79,7 +108,7 @@ func (a *App) titleRunConfigMenu(c ui.C, anchor ui.Box) {
 				}
 				if item.Clicked() {
 					instanceID, instanceIndex, untrusted := instance.ID, i, instance.modelUntrusted
-					c.After(func() {
+					ui.After(func() {
 						if untrusted {
 							a.askToTrustProject(p, nil)
 							return
@@ -94,7 +123,7 @@ func (a *App) titleRunConfigMenu(c ui.C, anchor ui.Box) {
 				}
 			}
 			if len(s.list) == 0 {
-				if !hasModelIssue {
+				if !hasModelIssue && len(s.recent) == 0 {
 					menu.Item(i18n.Shared(lang, "desktop.title.noRunConfigurations")).Disabled(true)
 				}
 				if s.hidden > 0 {
@@ -111,18 +140,18 @@ func (a *App) titleRunConfigMenu(c ui.C, anchor ui.Box) {
 				item.Disabled(true)
 			} else if item.Clicked() {
 				file := filepath.Join(p.root, filepath.FromSlash(ignored))
-				c.After(func() { a.openFile(p, file) })
+				ui.After(func() { a.openFile(p, file) })
 			}
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(lang, "desktop.runConfig.newConfigurationEllipsis")).Icon(icons.Plus).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.performed("run.configuration.dialog", surfaceToolbar)
 				a.openRunConfigDialog(p, "")
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "native.editConfiguration")).Icon(icons.Pencil).Clicked() {
-			c.After(func() { a.editRunConfigurations(p) })
+			ui.After(func() { a.editRunConfigurations(p) })
 		}
 	})
 	if !open {

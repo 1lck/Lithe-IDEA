@@ -1,0 +1,17 @@
+{
+  "description": "Browse the dependencies of the open project and compare declared, locked and latest versions.",
+  "localizedDescriptions": {
+    "zh-Hans": "浏览当前项目的依赖，对比声明版本、锁定版本和最新版本。"
+  },
+  "overview": "overview.md",
+  "localizedOverviews": {
+    "zh-Hans": "overview.zh-Hans.md"
+  },
+  "tags": [
+    "dependencies",
+    "versions",
+    "updates"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/1lck/Lithe-IDEA/tree/main/module/dependencies"
+}

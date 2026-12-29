@@ -3,14 +3,16 @@ package workbench
 import (
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/ui"
 )
 
 // The buttons the Project tool window's header shows after its name: one brings the file the
-// editor shows into view in the tree, one reads the tree's folders from disk again, and two
-// open and close every folder. Locating and Expand All need listings the kernel reads away
+// editor shows into view in the tree, one reads the tree's folders from disk again, two
+// open and close every folder, and the last opens the view options, where compact folders are
+// turned on and off. Locating and Expand All need listings the kernel reads away
 // from the window thread, so they go on, a step at a time, as those listings arrive.
 
 // The header buttons of the Project tool window, in the order they are shown; treeActions.At
@@ -20,6 +22,7 @@ const (
 	treeActionRefresh
 	treeActionExpand
 	treeActionCollapse
+	treeActionOptions
 )
 
 // treeExpandAllLimit is the most folders one Expand All opens. Each folder it opens is one more
@@ -27,39 +30,71 @@ const (
 // nearest the root and says the rest stayed closed.
 const treeExpandAllLimit = 512
 
+// Allow one extra batch to find populated siblings after empty probes release slots.
+const treeExpandAllReadLimit = treeExpandAllLimit + treeListingBatch
+
+const (
+	treeExpansionLimitedEvent = "app.workspace.tree_expansion_limited"
+	treeExpansionLimitedLevel = core.LevelWarn
+	treeExpansionLimitField   = "limit"
+	treeExpansionReadsField   = "reads"
+)
+
+func treeExpansionLimitedFields(limit string, reads int) map[string]any {
+	return map[string]any{treeExpansionLimitField: limit, treeExpansionReadsField: reads}
+}
+
 // projectTreeActions declares the buttons of the Project tool window's header. They wait for
 // the root's listing, but refresh also asks again for a root that could not be listed.
-func (a *App) projectTreeActions(c ui.C, p *project) {
+func (a *App) projectTreeActions(p *project) {
 	t := &p.tree
 	language := a.language()
 	ready := t.root != nil && t.root.listed && t.failed == ""
-	ui.Row(c).Shrink(0).Items(ui.Center).Gap(2).Children(func() {
+	ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
 		_, located := activeTreePath(p)
-		if _, hit := a.toolIconButton(c.Part("locate"), i18n.Shared(language, "native.revealActiveFileInProjectTree"), icons.Locate, false, !ready || !located); hit {
-			c.After(func() {
+		ui.Part("locate")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "native.revealActiveFileInProjectTree"), icons.Locate, false, !ready || !located); hit {
+			ui.After(func() {
 				a.performed("workspace.tree.revealActiveFile", surfaceButton)
 				a.revealActiveFile(p)
 			})
 		}
 		refreshable := t.failed != "" || ready && !t.refreshing
-		if _, hit := a.toolIconButton(c.Part("refresh"), i18n.Shared(language, "ui.refresh"), icons.RefreshCw, false, !refreshable); hit {
-			c.After(func() {
+		ui.Part("refresh")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "ui.refresh"), icons.RefreshCw, false, !refreshable); hit {
+			ui.After(func() {
 				a.performed("workspace.tree.refresh", surfaceButton)
 				a.refreshProjectTree(p)
 			})
 		}
-		if _, hit := a.toolIconButton(c.Part("expand"), i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !ready || t.expandingAll); hit {
-			c.After(func() {
+		ui.Part("expand")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !ready || t.expandingAll); hit {
+			ui.After(func() {
 				a.performed("workspace.tree.expandAll", surfaceButton)
 				a.expandProjectTree(p)
 			})
 		}
-		if _, hit := a.toolIconButton(c.Part("collapse"), i18n.Shared(language, "files.collapseAll"), icons.ChevronsDownUp, false, !ready); hit {
-			c.After(func() {
+		ui.Part("collapse")
+		if _, hit := a.toolIconButton(i18n.Shared(language, "files.collapseAll"), icons.ChevronsDownUp, false, !ready); hit {
+			ui.After(func() {
 				a.performed("workspace.tree.collapseAll", surfaceButton)
 				a.collapseProjectTree(p)
 			})
 		}
+		ui.Part("options")
+		options, hit := a.toolIconButton(i18n.Shared(language, "desktop.files.viewOptions"), icons.Ellipsis, t.optionsOpen, false)
+		if hit {
+			t.optionsOpen = !t.optionsOpen
+		}
+		ui.Menu(options, &t.optionsOpen, func(menu *ui.MenuItems) {
+			compact := a.compactFolders()
+			if menu.Item(i18n.Shared(language, "desktop.files.compactFolders")).Checked(compact).Clicked() {
+				ui.After(func() {
+					a.performed("workspace.tree.compactFolders", surfaceMenu)
+					a.setCompactFolders(!compact)
+				})
+			}
+		})
 	})
 }
 
@@ -79,7 +114,7 @@ func activeTreePath(p *project) (string, bool) {
 func (a *App) continueTreeActions(p *project) {
 	t := &p.tree
 	if t.failed != "" {
-		t.reveal, t.revealAsked = "", nil
+		t.reveal, t.revealAsked, t.revealInEditor = "", nil, false
 		t.expandingAll, t.expandSeen = false, nil
 	}
 	a.stepTreeReveal(p)
@@ -96,7 +131,7 @@ func (a *App) revealActiveFile(p *project) {
 	if !ok {
 		return
 	}
-	p.tree.reveal, p.tree.revealAsked = rel, nil
+	p.tree.reveal, p.tree.revealAsked, p.tree.revealInEditor = rel, nil, false
 	a.stepTreeReveal(p)
 }
 
@@ -122,7 +157,8 @@ func (a *App) stepTreeReveal(p *project) {
 				a.giveUpTreeReveal(p, "folder_unavailable")
 				return
 			}
-			n.expanded, t.rowsDirty, t.revealAsked = true, true, n
+			n.expanded, t.revealAsked = true, n
+			t.invalidateRows(nil)
 			a.listTree(p, n.path)
 			return
 		}
@@ -161,20 +197,31 @@ func childTreePath(parent, name string) string {
 // giveUpTreeReveal ends locating a file the tree cannot show, for reason.
 func (a *App) giveUpTreeReveal(p *project, reason string) {
 	a.operationRejected("project_tree_reveal", reason)
-	p.tree.reveal, p.tree.revealAsked = "", nil
+	p.tree.reveal, p.tree.revealAsked, p.tree.revealInEditor = "", nil, false
 }
 
 // refreshProjectTree reads the folders the tree shows from disk again, for changes the watches
 // missed, keeping what is open and selected. A root that could not be listed is asked for
 // again.
 func (a *App) refreshProjectTree(p *project) {
+	if a.project == p {
+		a.refreshScratchTree()
+	}
 	t := &p.tree
+	for _, r := range t.views.roots {
+		if r.session != nil && r.expanded {
+			r.session.Refresh()
+		}
+	}
 	if t.failed != "" {
 		a.retryProjectTree(p)
 		return
 	}
 	t.refreshing = true
 	a.resyncTreeListings(p)
+	if !p.safeMode() {
+		a.loadNestedRepos(p)
+	}
 	// With nothing to read, the refresh is already over.
 	a.continueTreeActions(p)
 }
@@ -187,7 +234,8 @@ func (a *App) retryProjectTree(p *project) {
 		slot.close()
 		delete(t.watches, "")
 	}
-	t.failed, t.root.listed, t.root.expanded, t.rowsDirty = "", false, true, true
+	t.failed, t.root.listed, t.root.expanded = "", false, true
+	t.invalidateRows(nil)
 	a.listTree(p, "")
 }
 
@@ -196,6 +244,7 @@ func (a *App) retryProjectTree(p *project) {
 func (a *App) expandProjectTree(p *project) {
 	t := &p.tree
 	t.expandingAll, t.expandSeen = true, make(map[int]bool)
+	t.expandReadsLeft = treeExpandAllReadLimit
 	a.stepTreeExpandAll(p)
 }
 
@@ -219,12 +268,14 @@ func (a *App) stepTreeExpandAll(p *project) {
 			if t.expandSeen[n.id] {
 				continue
 			}
-			if len(t.expandSeen) >= treeExpandAllLimit {
+			if t.expandReadsLeft == 0 || len(t.expandSeen) >= treeExpandAllLimit {
 				limited = true
-				continue
+				break
 			}
+			t.expandReadsLeft--
 			t.expandSeen[n.id] = true
-			n.expanded, t.rowsDirty = true, true
+			n.expanded = true
+			t.invalidateRows(nil)
 			ask = append(ask, n.path)
 		}
 		if n.listed {
@@ -234,12 +285,19 @@ func (a *App) stepTreeExpandAll(p *project) {
 	if len(ask) != 0 {
 		a.listTree(p, ask...)
 	}
-	switch {
-	case limited:
-		t.expandingAll, t.expandSeen = false, nil
+	// Outstanding listings may discover empty folders and release expansion slots.
+	if t.reading || len(t.pending) != 0 {
+		return
+	}
+	t.expandingAll, t.expandSeen = false, nil
+	if limited {
+		reason := "folder_limit"
+		if t.expandReadsLeft == 0 {
+			reason = "read_limit"
+		}
+		a.emit(treeExpansionLimitedLevel, treeExpansionLimitedEvent,
+			treeExpansionLimitedFields(reason, treeExpandAllReadLimit-t.expandReadsLeft))
 		a.notify(i18n.Shared(a.language(), "desktop.project.expandAllIncomplete"))
-	case len(ask) == 0 && !t.reading && len(t.pending) == 0:
-		t.expandingAll, t.expandSeen = false, nil
 	}
 }
 
@@ -247,12 +305,17 @@ func (a *App) stepTreeExpandAll(p *project) {
 // file. A selected row the collapse hides gives the selection to the row it is now hidden
 // under; the focus stays on the button that asked for the collapse.
 func (a *App) collapseProjectTree(p *project) {
+	p.tree.views.collapseScratches()
 	t := &p.tree
+	for i := range t.views.roots {
+		t.views.roots[i].expanded = false
+		t.views.dirty = true
+	}
 	if t.root == nil {
 		return
 	}
 	t.expandingAll, t.expandSeen = false, nil
-	t.reveal, t.revealAsked = "", nil
+	t.reveal, t.revealAsked, t.revealInEditor = "", nil, false
 	var collapse func(*treeNode)
 	collapse = func(n *treeNode) {
 		for _, child := range n.children {
@@ -263,7 +326,7 @@ func (a *App) collapseProjectTree(p *project) {
 		}
 	}
 	collapse(t.root)
-	t.rowsDirty = true
+	t.invalidateRows(nil)
 	if a.refreshTreeRows(p, nil) {
 		t.show = t.selected
 	}

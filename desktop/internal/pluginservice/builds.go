@@ -1,14 +1,15 @@
 package pluginservice
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
+	"slices"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
 // BuildPlugin is one enabled plugin's build declaration. Core still validates
@@ -25,15 +26,33 @@ type BuildPlugin struct {
 // BuildSystemDeclaration is the presentation part of one validated build
 // system. The fields are generic; no host decision depends on an ID.
 type BuildSystemDeclaration struct {
-	ID          string
-	DisplayName string
+	Icon             core.ContributedIcon
+	Options          []core.ContributedBuildOption
+	Markers          []string
+	PackagedProvider bool
+	ID               string
+	DisplayName      string
 	// Provider is true when this system declares a plugin process. Each request still names
 	// its own source: a provider system may read its model or dependencies with a command, so
 	// the model's source (BuildInstance.ModelSource) and Dependencies.Source decide how a
 	// request runs, not this.
-	Provider bool
-	Tasks    []BuildTaskDeclaration
-	Runs     []BuildRunDeclaration
+	// Outermost is true when detection.nesting is "outermost", meaning nested
+	// markers inside an instance root belong to that enclosing build rather than
+	// forming separate instances.
+	Outermost bool
+	Provider  bool
+	// NativeConfiguration is true when a provider build system declares
+	// configuration.source == "provider". Core build.configurationPlan remains
+	// authoritative on execution.
+	NativeConfiguration bool
+	// ModelSharing is true when this build system opts into buildSystems[].modelSharing
+	// (even with an empty options list). Core build.resolveModelInputs filters what leaves it.
+	ModelSharing bool
+	// ModelInputs lists the exact optional producer slots declared by buildSystems[].modelInputs,
+	// sorted deterministically by PluginID then BuildSystemID.
+	ModelInputs []core.BuildModelInputSlot
+	Tasks       []BuildTaskDeclaration
+	Runs        []BuildRunDeclaration
 	// EntrypointRuns are the runs declared with entrypoints (buildProviders 1): the provider
 	// names the entrypoints a source file holds, and each starts in its project without a
 	// target. They never appear among Runs, which apply to targets.
@@ -60,6 +79,8 @@ type BuildDependenciesDeclaration struct {
 // BuildTestDeclaration is one build system's declared test entry.
 type BuildTestDeclaration struct {
 	Scopes []string
+	// Filters lists the narrower test selectors the declaration accepts, such as "suite" and "case".
+	Filters []string
 	// TargetTags are the tags a target must carry for a target-scope test run; none accept
 	// every target. Core refuses a target without them; the window only hides the entry.
 	TargetTags []string
@@ -110,7 +131,8 @@ func (r BuildRunDeclaration) ActionName(target string) string {
 
 // BuildRunDeclaration is one provider-owned application, service, or task run.
 type BuildRunDeclaration struct {
-	ID string
+	Editor *core.ProviderRunEditor
+	ID     string
 	// Name is the entry name the run declares, empty when it declares none: the contract then
 	// names each entry after its target (EntryName, ActionName).
 	Name      string
@@ -134,148 +156,231 @@ func (r BuildRunDeclaration) Debuggable() bool {
 // BuildPlugins reads the newest enabled version of every plugin that declares
 // build systems. A broken manifest is reported without hiding the others.
 func (s *Service) BuildPlugins(ctx context.Context, entries []pluginmanager.Entry) ([]BuildPlugin, error) {
-	var plugins []BuildPlugin
-	var failures []error
-	selected, selectionErr := s.selectInstalled(ctx, entries, false)
-	if selectionErr != nil {
-		failures = append(failures, selectionErr)
+	snapshot, readErr := s.ReadInstalled(ctx, entries)
+	contributions, err := snapshot.BuildPlugins()
+	return contributions, errors.Join(readErr, err)
+}
+
+// ProjectFileNames collects the file markers already validated and projected by
+// Core. Multiple systems can recognize one file. Opening its directory lets the
+// regular detection pass decide which systems actually provide a model.
+func (snapshot InstalledSnapshot) ProjectFileNames() map[string]bool {
+	var names map[string]bool
+	for _, plugin := range snapshot.catalog.Plugins {
+		for _, system := range plugin.BuildSystems {
+			for _, name := range system.Markers {
+				if names == nil {
+					names = make(map[string]bool)
+				}
+				names[name] = true
+			}
+		}
 	}
-	for _, entry := range selected {
-		manifest, err := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
+	return names
+}
+
+// BuildPlugins lists the plugins whose build systems Core's contribution catalog holds.
+func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
+	var plugins []BuildPlugin
+	errs := []error{snapshot.catalogErr}
+	for index, installed := range snapshot.manifests {
+		declared := snapshot.contributions(index).BuildSystems
+		if len(declared) == 0 {
+			continue
+		}
+		presentation, err := declaredBuildPresentation(installed.manifest)
 		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
+			errs = append(errs, fmt.Errorf("plugin %s: decode build configuration: %w", installed.entry.Installed.ID, err))
 		}
-		systems, err := parseBuildSystems(manifest)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
+		modelSharing, modelInputs := declaredModelInputs(installed.manifest)
+		systems := make(map[string]BuildSystemDeclaration, len(declared))
+		for _, system := range declared {
+			decl := buildSystemDeclaration(system)
+			decl.NativeConfiguration = system.Provider && presentation[system.ID].native
+			decl.Icon = presentation[system.ID].icon
+			decl.ModelSharing = modelSharing[system.ID]
+			decl.ModelInputs = slices.Clone(modelInputs[system.ID])
+			systems[system.ID] = decl
 		}
-		if len(systems) == 0 {
-			continue
-		}
+		entry := installed.entry
 		plugins = append(plugins, BuildPlugin{
 			PluginID:  entry.Installed.ID,
 			Version:   entry.Installed.Version,
 			Directory: entry.Installed.Path,
-			Manifest:  manifest,
+			Manifest:  installed.manifest,
 			Systems:   systems,
 		})
 	}
-	return plugins, errors.Join(failures...)
+	return plugins, errors.Join(errs...)
 }
 
-type rawBuildManifest struct {
-	BuildSystems []struct {
-		ID          string          `json:"id"`
-		DisplayName string          `json:"displayName"`
-		Provider    json.RawMessage `json:"provider"`
-		Tasks       []struct {
-			ID                    string   `json:"id"`
-			DisplayName           string   `json:"displayName"`
-			Description           string   `json:"description"`
-			Group                 string   `json:"group"`
-			Category              []string `json:"category"`
-			Scopes                []string `json:"scopes"`
-			TargetTags            []string `json:"targetTags"`
-			RequiresUserArguments bool     `json:"requiresUserArguments"`
-			FromModel             bool     `json:"fromModel"`
-			Source                string   `json:"source"`
-		} `json:"tasks"`
-		Run []struct {
-			ID          string `json:"id"`
-			Name        string `json:"name"`
-			Source      string `json:"source"`
-			Execution   string `json:"execution"`
-			Entrypoints bool   `json:"entrypoints"`
-			FromTargets *struct {
-				Tags []string `json:"tags"`
-			} `json:"fromTargets"`
-			Debug *struct {
-				Adapter           string `json:"adapter"`
-				ConfigurationType string `json:"configurationType"`
-			} `json:"debug"`
-		} `json:"run"`
-		Test *struct {
-			Scopes           []string  `json:"scopes"`
-			TargetTags       []string  `json:"targetTags"`
-			Source           string    `json:"source"`
-			Discovery        bool      `json:"discovery"`
-			DiscoveryCommand *struct{} `json:"discoveryCommand"`
-		} `json:"test"`
-		Dependencies *struct {
-			Scopes []string `json:"scopes"`
-			Source string   `json:"source"`
-		} `json:"dependencies"`
-	} `json:"buildSystems"`
-}
-
-func parseBuildSystems(manifest json.RawMessage) (map[string]BuildSystemDeclaration, error) {
-	var decoded rawBuildManifest
-	if err := json.Unmarshal(manifest, &decoded); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrPackageRead, err)
-	}
-	systems := make(map[string]BuildSystemDeclaration, len(decoded.BuildSystems))
-	for _, raw := range decoded.BuildSystems {
-		if raw.ID == "" {
+// LocalizeBuildPresentation updates only this detection's copy of the option
+// lists. Project the manifests Core actually translated in one batch, without
+// rereading packages, decoding plugin JSON here or mutating the inventory.
+func (s *Service) LocalizeBuildPresentation(ctx context.Context, plugins []BuildPlugin, texts core.BuildOptionTexts) error {
+	var request []core.InstalledPluginManifest
+	var targets []BuildPlugin
+	for _, report := range texts.Localizations {
+		if report.Applied == nil {
 			continue
 		}
-		system := BuildSystemDeclaration{
-			ID:          raw.ID,
-			DisplayName: raw.DisplayName,
-			Provider:    len(raw.Provider) != 0 && string(raw.Provider) != "null",
-		}
-		for _, task := range raw.Tasks {
-			if task.ID == "" {
-				continue
-			}
-			system.Tasks = append(system.Tasks, BuildTaskDeclaration{
-				ID:                    task.ID,
-				DisplayName:           task.DisplayName,
-				Description:           task.Description,
-				Group:                 task.Group,
-				Category:              append([]string(nil), task.Category...),
-				Scopes:                append([]string(nil), task.Scopes...),
-				TargetTags:            append([]string(nil), task.TargetTags...),
-				RequiresUserArguments: task.RequiresUserArguments,
-				FromModel:             task.FromModel,
-				Source:                task.Source,
-			})
-		}
-		for _, run := range raw.Run {
-			if run.ID == "" || run.Source != "provider" {
-				continue
-			}
-			declaration := BuildRunDeclaration{
-				ID:        run.ID,
-				Name:      run.Name,
-				Execution: run.Execution,
-			}
-			if run.Debug != nil {
-				declaration.DebugAdapter = run.Debug.Adapter
-				declaration.DebugConfigurationType = run.Debug.ConfigurationType
-			}
-			if run.Entrypoints {
-				declaration.Execution = "application"
-				system.EntrypointRuns = append(system.EntrypointRuns, declaration)
-			} else if run.FromTargets != nil {
-				declaration.Tags = append([]string(nil), run.FromTargets.Tags...)
-				system.Runs = append(system.Runs, declaration)
+		for i, plugin := range plugins {
+			if plugin.PluginID == report.PluginID {
+				request = append(request, core.InstalledPluginManifest{PluginID: plugin.PluginID, Manifest: texts.Manifests[i]})
+				targets = append(targets, plugin)
+				break
 			}
 		}
-		if raw.Test != nil {
-			system.Test = &BuildTestDeclaration{
-				Scopes:           append([]string(nil), raw.Test.Scopes...),
-				TargetTags:       append([]string(nil), raw.Test.TargetTags...),
-				Source:           raw.Test.Source,
-				Discovery:        raw.Test.Discovery || raw.Test.DiscoveryCommand != nil,
-				DiscoveryCommand: raw.Test.DiscoveryCommand != nil,
-			}
-		}
-		if deps := raw.Dependencies; deps != nil && len(deps.Scopes) > 0 {
-			system.Dependencies = &BuildDependenciesDeclaration{Scopes: append([]string(nil), deps.Scopes...), Source: deps.Source}
-		}
-		systems[raw.ID] = system
 	}
-	return systems, nil
+	if len(request) == 0 {
+		return nil
+	}
+	catalog, err := s.kernel.InstalledContributionsOf(ctx, request)
+	if err != nil {
+		return err
+	}
+	if len(catalog.Rejected) > 0 {
+		rejected := catalog.Rejected[0]
+		return rejected.Err(request[rejected.Index].PluginID)
+	}
+	for i, declared := range catalog.Plugins {
+		systems := targets[i].Systems
+		for _, localized := range declared.BuildSystems {
+			system, ok := systems[localized.ID]
+			if ok {
+				system.Options = localized.Options
+				system.Runs = buildRuns(localized.Runs)
+				system.EntrypointRuns = buildRuns(localized.EntrypointRuns)
+				systems[localized.ID] = system
+			}
+		}
+	}
+	return nil
+}
+
+// buildSystemDeclaration copies Core's catalog entry of one build system.
+func buildSystemDeclaration(system core.ContributedBuildSystem) BuildSystemDeclaration {
+	declaration := BuildSystemDeclaration{
+		Options: system.Options, Markers: system.Markers, PackagedProvider: system.PackagedProvider,
+		ID:             system.ID,
+		DisplayName:    system.DisplayName,
+		Outermost:      system.Outermost,
+		Provider:       system.Provider,
+		Runs:           buildRuns(system.Runs),
+		EntrypointRuns: buildRuns(system.EntrypointRuns),
+	}
+	for _, task := range system.Tasks {
+		declaration.Tasks = append(declaration.Tasks, BuildTaskDeclaration(task))
+	}
+	if test := system.Test; test != nil {
+		declaration.Test = &BuildTestDeclaration{
+			Scopes: test.Scopes, Filters: test.Filters, TargetTags: test.TargetTags, Source: test.Source,
+			Discovery: test.Discovery, DiscoveryCommand: test.DiscoveryCommand,
+		}
+	}
+	if dependencies := system.Dependencies; dependencies != nil {
+		declaration.Dependencies = &BuildDependenciesDeclaration{Scopes: dependencies.Scopes, Source: dependencies.Source}
+	}
+	return declaration
+}
+
+// buildRuns copies Core's catalog entries of a build system's provider runs.
+func buildRuns(runs []core.ContributedBuildRun) []BuildRunDeclaration {
+	var declarations []BuildRunDeclaration
+	for _, run := range runs {
+		declarations = append(declarations, BuildRunDeclaration(run))
+	}
+	return declarations
+}
+
+type buildPresentation struct {
+	native bool
+	icon   core.ContributedIcon
+}
+
+// This is presentation metadata from a Core-admitted declaration. Match it
+// only to systems present in the installed contributions for that package.
+func declaredBuildPresentation(manifest json.RawMessage) (map[string]buildPresentation, error) {
+	if len(manifest) == 0 {
+		return nil, nil
+	}
+	var decoded struct {
+		BuildSystems []struct {
+			ID            string               `json:"id"`
+			Icon          core.ContributedIcon `json:"icon"`
+			Configuration *struct {
+				Source string `json:"source"`
+			} `json:"configuration"`
+		} `json:"buildSystems"`
+	}
+	if err := json.Unmarshal(manifest, &decoded); err != nil {
+		return nil, err
+	}
+	var result map[string]buildPresentation
+	for _, system := range decoded.BuildSystems {
+		if system.ID == "" {
+			continue
+		}
+		native := system.Configuration != nil && system.Configuration.Source == "provider"
+		if !native && system.Icon.Path == "" && system.Icon.Host == "" {
+			continue
+		}
+		if result == nil {
+			result = make(map[string]buildPresentation)
+		}
+		result[system.ID] = buildPresentation{native: native, icon: system.Icon}
+	}
+	return result, nil
+}
+
+func declaredModelInputs(manifest json.RawMessage) (map[string]bool, map[string][]core.BuildModelInputSlot) {
+	if len(manifest) == 0 {
+		return nil, nil
+	}
+	var decoded struct {
+		BuildSystems []struct {
+			ID           string                     `json:"id"`
+			ModelSharing json.RawMessage            `json:"modelSharing"`
+			ModelInputs  []core.BuildModelInputSlot `json:"modelInputs"`
+		} `json:"buildSystems"`
+	}
+	if err := json.Unmarshal(manifest, &decoded); err != nil {
+		return nil, nil
+	}
+	var sharing map[string]bool
+	var inputs map[string][]core.BuildModelInputSlot
+	for _, system := range decoded.BuildSystems {
+		if system.ID == "" {
+			continue
+		}
+		if trimmed := bytes.TrimSpace(system.ModelSharing); len(trimmed) > 0 && string(trimmed) != "null" {
+			if sharing == nil {
+				sharing = make(map[string]bool)
+			}
+			sharing[system.ID] = true
+		}
+		if len(system.ModelInputs) > 0 {
+			if inputs == nil {
+				inputs = make(map[string][]core.BuildModelInputSlot)
+			}
+			slots := slices.Clone(system.ModelInputs)
+			slices.SortFunc(slots, func(a, b core.BuildModelInputSlot) int {
+				if a.PluginID < b.PluginID {
+					return -1
+				}
+				if a.PluginID > b.PluginID {
+					return 1
+				}
+				if a.BuildSystemID < b.BuildSystemID {
+					return -1
+				}
+				if a.BuildSystemID > b.BuildSystemID {
+					return 1
+				}
+				return 0
+			})
+			inputs[system.ID] = slots
+		}
+	}
+	return sharing, inputs
 }

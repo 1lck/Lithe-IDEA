@@ -127,3 +127,19 @@ func pluginFileFailure(err error) *pluginhost.Failure {
 	}
 	return hostFailureOf(err)
 }
+
+// routeWorkspaceFile selects the workspace by its live generation. Each
+// implementation still checks the caller, root, path and method parameters.
+func (s *Service) routeWorkspaceFile(params json.RawMessage) (bool, *pluginhost.Failure) {
+	var envelope struct {
+		Context ContextRef `json:"context"`
+	}
+	if err := json.Unmarshal(params, &envelope); err != nil {
+		return false, invalidParams(err)
+	}
+	workspace, err := s.Contexts.Lookup(envelope.Context)
+	if err != nil {
+		return false, contextFailure(err)
+	}
+	return workspace.authorityKind() == "remote", nil
+}

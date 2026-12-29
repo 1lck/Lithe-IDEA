@@ -1,0 +1,16 @@
+{
+  "description": "Session b is archived. Its hit follows a. Only an unchanged, exclusive file set may be moved after a second user preflight.",
+  "archive": {"agent": "dev.lithe.test.agents/sample", "sessionID": "b", "archived": true},
+  "search": [
+    {"request": {"text": "history"}, "sessionIDs": ["a", "b"]},
+    {"request": {"text": "history", "archived": "include"}, "sessionIDs": ["a", "b"]},
+    {"request": {"text": "history", "archived": "hide", "limit": 1}, "sessionIDs": ["a"]},
+    {"request": {"text": "history", "archived": "only", "limit": 1}, "sessionIDs": ["b"]},
+    {"request": {"text": "history", "sessionID": "b", "archived": "hide"}, "sessionIDs": []}
+  ],
+  "files": {
+    "request": {"agent": "dev.lithe.test.agents/sample", "sessionID": "c"},
+    "response": {"trashable": true, "files": [{"path": "/home/example/sessions/own.jsonl", "otherSessions": 0, "size": 64, "modifiedMs": 1700000000000, "generation": 123}]},
+    "withChild": {"trashable": false, "files": [{"path": "/home/example/sessions/family.jsonl", "otherSessions": 0, "size": 128, "modifiedMs": 1700000000000, "generation": 124}]}
+  }
+}

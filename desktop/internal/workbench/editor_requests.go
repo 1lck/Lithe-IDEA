@@ -59,12 +59,20 @@ func (a *App) submitEditorRequest(kind semanticKind, p *project, d *document, se
 	}
 	a.semantics.pending = append(a.semantics.pending, pending)
 	request.Operation, request.URI = string(kind), d.sync.uri
-	if kind == pluginSemanticCopyReference {
+	switch kind {
+	case pluginSemanticCopyReference, pluginSemanticDefaultFoldSymbols:
 		request.Operation = pluginSemanticDocumentSymbols
+	case pluginSemanticRefactorMenu, pluginSemanticPreCommitCodeActions:
+		request.Operation = string(pluginSemanticCodeActions)
+	case pluginSemanticPreCommitFormat:
+		request.Operation = pluginSemanticFormatting
+	case pluginSemanticPreCommitResolveAction:
+		request.Operation = string(pluginSemanticResolveCodeAction)
 	}
 	a.background(p, semanticStartTimeout, func(ctx context.Context) func(*App) {
 		operation, err := a.plugins.RequestLanguageSession(ctx, server.session, request)
-		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctx.Err()) }
+		ctxErr := ctx.Err()
+		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctxErr) }
 	})
 	return pending
 }
@@ -82,12 +90,16 @@ func (a *App) applyEditorEvent(pending *semanticPending, event core.BackendEvent
 		a.applyOutline(pending, event, failed)
 	case pluginSemanticCopyReference:
 		a.applyReferenceSymbols(pending, event, failed)
+	case pluginSemanticDefaultFoldSymbols:
+		a.applyDefaultFoldSymbols(pending, event, failed)
 	case pluginSemanticTokens:
 		a.applySemanticTokens(pending, event, failed)
 	case pluginSemanticFoldingRanges:
 		a.applyFoldRanges(pending, event, failed)
 	case pluginSemanticDocumentLinks:
 		a.applyServerDocumentLinks(pending, event, failed)
+	case pluginSemanticDocumentHighlight:
+		a.applySymbolHighlights(pending, event, failed)
 	case pluginSemanticWorkspaceSymbols:
 		a.applyWorkspaceSymbols(pending, event, failed)
 	case pluginSemanticInlayHints:
@@ -98,12 +110,20 @@ func (a *App) applyEditorEvent(pending *semanticPending, event core.BackendEvent
 		if !failed {
 			a.applySemanticSignatureHelp(pending, event)
 		}
+	case pluginSemanticResolveCompletion:
+		a.applyResolvedCompletion(pending, event, failed)
 	case pluginSemanticCodeActions:
 		if failed {
 			a.closeSemanticCodeActions()
 			a.notifyError(i18n.Shared(a.language(), "desktop.semantics.codeActionFailed"))
 		} else {
 			a.applySemanticCodeActions(pending, event)
+		}
+	case pluginSemanticRefactorMenu:
+		a.applyRefactorMenuCodeActions(pending, event, failed)
+	case pluginSemanticPreCommitFormat, pluginSemanticPreCommitCodeActions, pluginSemanticPreCommitResolveAction:
+		if pending.onPreCommit != nil {
+			pending.onPreCommit(event, failed)
 		}
 	case pluginSemanticResolveCodeAction:
 		if failed {

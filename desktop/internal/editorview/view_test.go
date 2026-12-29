@@ -3,16 +3,23 @@ package editorview
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
-// newTestView is a view of text with no grammar, its caret at the start.
+// newTestView is a view of text with no grammar, its caret at the start. Its doc blocks are
+// timed by a clock that stands still, so laying them out never runs over the frame budget or
+// trips the slow-block breaker however slow the machine is; a test of those limits sets its
+// own clock.
 func newTestView(t *testing.T, text string) *View {
 	t.Helper()
 	v := New(Config{HitID: gfx.Item(1), Label: "test", Content: Prepare([]byte(text))})
+	still := time.Unix(1000, 0)
+	v.docs.nowFn = func() time.Time { return still }
 	t.Cleanup(v.Close)
 	return v
 }
@@ -250,6 +257,33 @@ func TestGoToNavigationUTF16AndWholeLine(t *testing.T) {
 	}
 }
 
+func TestGoToNavigationCRLFAndTrailingCR(t *testing.T) {
+	v := newTestView(t, "first\r\nA😀中Z\r\nlast\r")
+	for _, tc := range []struct {
+		line, column      int
+		whole             bool
+		start, end, utf16 int
+	}{
+		{0, 0, true, 0, 5, 5},
+		{0, 999, false, 5, 5, 5},
+		{1, 0, true, 7, 16, 5},
+		{1, 2, false, 8, 8, 1},
+		{1, 999, false, 16, 16, 5},
+		// A trailing lone CR at EOF is not followed by LF, so lineContentEnd keeps it.
+		{2, 0, true, 18, 23, 5},
+		{2, 999, false, 23, 23, 5},
+	} {
+		if !v.GoToNavigation(tc.line, tc.column, tc.whole) {
+			t.Fatal("navigation refused")
+		}
+		start, end := v.Selection()
+		_, col := v.CaretUTF16()
+		if start != tc.start || end != tc.end || col != tc.utf16 {
+			t.Errorf("%+v: selection = %d:%d, column = %d, want %d:%d, %d", tc, start, end, col, tc.start, tc.end, tc.utf16)
+		}
+	}
+}
+
 func TestCaretUTF16TracksEditsAndUndo(t *testing.T) {
 	v := newTestView(t, "A😀中Z")
 	v.GoToNavigation(0, 3, false)
@@ -339,5 +373,73 @@ func TestPositionAtCountsFromTheNearerKnownColumn(t *testing.T) {
 	// An offset on another line than the caret's is counted from its own line's start.
 	if gotLine, column := v.positionAt(v.text.LineStart(2) + 2); gotLine != 2 || column != 2 {
 		t.Fatalf("positionAt on the last line = %d:%d, want 2:2", gotLine, column)
+	}
+}
+
+func TestSetSyntaxReplacesHighlighter(t *testing.T) {
+	notifies := 0
+	v := New(Config{
+		HitID:   gfx.Item(1),
+		Label:   "test",
+		Content: Prepare([]byte("version = 1\n[package]\nname = \"demo\"\n")),
+		Notify:  func() { notifies++ },
+	})
+	t.Cleanup(v.Close)
+	if v.hl.Syntax() != nil {
+		t.Fatalf("initial syntax = %v, want nil", v.hl.Syntax())
+	}
+	tomlSyntax := syntax.NewRegistry().Syntax("toml")
+	if tomlSyntax == nil {
+		t.Fatal("missing bundled toml syntax")
+	}
+	beforeGen := v.hlGen.Load()
+	v.SetSyntax(tomlSyntax)
+	if v.hl.Syntax() != tomlSyntax || v.cfg.Syntax != tomlSyntax {
+		t.Fatalf("syntax after SetSyntax = %v, want toml", v.hl.Syntax())
+	}
+	if v.hlGen.Load() <= beforeGen || notifies == 0 {
+		t.Fatalf("expected hlGen bump and notify after SetSyntax")
+	}
+	tokens := v.hl.Line(nil, 2)
+	if len(tokens) == 0 {
+		t.Fatal("expected tokenized TOML line after SetSyntax")
+	}
+	v.SetSyntax(nil)
+	if v.hl.Syntax() != nil {
+		t.Fatalf("syntax after SetSyntax(nil) = %v, want nil", v.hl.Syntax())
+	}
+}
+
+func TestVimEscapeLeavesIdleNormalModeUnhandled(t *testing.T) {
+	v := newTestView(t, "alpha beta\n")
+	v.SetVimMode(true)
+	esc := gfx.KeyEvent{Key: gfx.KeyEscape, Target: v.cfg.HitID}
+
+	if _, handled := v.Key(esc); handled {
+		t.Fatal("Escape in idle Vim Normal mode must remain unhandled for higher layers")
+	}
+
+	// Pending operator consumes Escape and stays in Normal mode.
+	v.typeText("d")
+	if _, handled := v.Key(esc); !handled || v.vimBusy() {
+		t.Fatalf("Escape did not cancel pending Vim operator: handled=%v busy=%v", handled, v.vimBusy())
+	}
+
+	// Insert mode consumes Escape.
+	v.typeText("i")
+	if _, handled := v.Key(esc); !handled || v.vim.mode != vimNormal {
+		t.Fatalf("Escape did not exit Vim Insert mode: handled=%v mode=%v", handled, v.vim.mode)
+	}
+
+	// Visual mode consumes Escape.
+	v.typeText("v")
+	if _, handled := v.Key(esc); !handled || v.vim.mode != vimNormal {
+		t.Fatalf("Escape did not exit Vim Visual mode: handled=%v mode=%v", handled, v.vim.mode)
+	}
+
+	// Search prompt consumes Escape.
+	v.typeText("/")
+	if _, handled := v.Key(esc); !handled || v.vim.searching {
+		t.Fatalf("Escape did not cancel Vim search: handled=%v searching=%v", handled, v.vim.searching)
 	}
 }

@@ -1,0 +1,47 @@
+name: Lithe issue triage
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: lithe-issue-triage-${{ github.event_name == 'issues' && github.event.issue.number || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    if: github.event_name == 'issues' && github.event.issue.pull_request == null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Enforce issue form gate and sync labels
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/lithe-issue-triage/index.mjs
+
+  sweep:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Sweep issues bypassing the form gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/lithe-issue-triage/index.mjs

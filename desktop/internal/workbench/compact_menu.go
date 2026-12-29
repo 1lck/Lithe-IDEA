@@ -10,7 +10,7 @@ import (
 )
 
 // This file is the compact menu of the title bar on Windows and Linux (matrix ids
-// workbench-compact-menu-bar and windows-file-menu-settings). macOS keeps the system menu bar and
+// workbench-compact-menu-bar and workbench-settings-entry). macOS keeps the system menu bar and
 // shows nothing here. The menu opens from a button at the start of the bar and lists the commands of
 // the command catalog (commands.go) by group, each group as a submenu. Every item runs the same
 // command the Find Action list runs. The File menu leads with Settings. The bar's project and branch
@@ -36,15 +36,16 @@ func compactMenuGroups(t i18n.CommandMessages) []compactMenuGroup {
 
 // compactMenuButton declares the compact menu's button at the start of the title bar and the menu
 // while it is open. It is declared on Windows and Linux only.
-func (a *App) compactMenuButton(c ui.C) {
+func (a *App) compactMenuButton() {
+	m := a.chromeMetrics()
 	if runtime.GOOS == "darwin" {
 		return
 	}
-	k := c.Part("compact-menu")
+	ui.Part("compact-menu")
 	open := a.title.menuOpen
-	button := ui.Row(k).Height(chromeIconButton).Shrink(0).Items(ui.Center).PadX(chromeEdge).
+	button := ui.Row().Height(m.titleButton).Shrink(0).Items(ui.Center).PadX(m.edge).
 		Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(k), i18n.Shared(a.language(), "desktop.menu.open"), gfx.HitOptions{
+		HitWith(ui.ID(), i18n.Shared(a.language(), "desktop.menu.open"), gfx.HitOptions{
 			Role:       gfx.RoleButton,
 			Cursor:     gfx.PointerCursorHand,
 			Expandable: true,
@@ -56,22 +57,25 @@ func (a *App) compactMenuButton(c ui.C) {
 		button = a.chromeHover(button)
 	}
 	button.Children(func() {
-		ui.Icon(k, icons.Ellipsis).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Text)
+		ui.Icon(icons.Ellipsis).Size(chromeMarkSize, chromeMarkSize).Color(a.colors.Text)
 	})
 	if button.Clicked() {
-		c.After(func() { a.title.menuOpen = !a.title.menuOpen })
+		ui.After(func() {
+			a.closeRemoteHostMenu()
+			a.title.menuOpen = !a.title.menuOpen
+		})
 	}
 	if open {
-		a.compactMenu(c, button)
+		a.compactMenu(button)
 	}
 }
 
 // compactMenu declares the menu of the groups beside the button. Choosing an item runs its command
 // and closes the menu; a click outside closes it too.
-func (a *App) compactMenu(c ui.C, anchor ui.Box) {
+func (a *App) compactMenu(anchor ui.Box) {
 	open := true
 	commands := a.commands()
-	ui.Menu(c, anchor, &open, func(menu *ui.MenuItems) {
+	ui.Menu(anchor, &open, func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 320)
 		shown := 0
 		for _, group := range compactMenuGroups(a.text.Commands) {
@@ -92,7 +96,7 @@ func (a *App) compactMenu(c ui.C, anchor ui.Box) {
 					}
 					if item.Clicked() {
 						run := cmd
-						c.After(func() { a.runCommand(run, surfaceMenu) })
+						ui.After(func() { a.runCommand(run, surfaceMenu) })
 						a.title.menuOpen = false
 					}
 				}
@@ -100,7 +104,7 @@ func (a *App) compactMenu(c ui.C, anchor ui.Box) {
 		}
 	})
 	if !open {
-		c.After(func() { a.title.menuOpen = false })
+		ui.After(func() { a.title.menuOpen = false })
 	}
 }
 

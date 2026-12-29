@@ -20,8 +20,9 @@ func TestRankNamesSharedFixture(t *testing.T) {
 		Cases []struct {
 			ID      string `json:"id"`
 			Request struct {
-				Query      string          `json:"query"`
-				Candidates []RankCandidate `json:"candidates"`
+				Query            string          `json:"query"`
+				Candidates       []RankCandidate `json:"candidates"`
+				QualifiedSymbols bool            `json:"qualifiedSymbols"`
 			} `json:"request"`
 			Expected []struct {
 				Index int `json:"index"`
@@ -34,12 +35,24 @@ func TestRankNamesSharedFixture(t *testing.T) {
 	client := NewClient()
 	for _, c := range fixture.Cases {
 		switch c.ID {
-		case "camel-hump-initials-find-the-class-file", "exact-beats-prefix-beats-substring", "name-match-beats-path-only-match", "blank-query-matches-nothing":
+		case "camel-hump-initials-find-the-class-file",
+			"exact-beats-prefix-beats-substring",
+			"name-match-beats-path-only-match",
+			"dotted-filename-does-not-split-without-qualified-symbols",
+			"qualified-symbol-matches-container-and-member",
+			"dotted-qualified-symbol-matches-package-and-container",
+			"blank-query-matches-nothing":
 		default:
 			continue
 		}
 		t.Run(c.ID, func(t *testing.T) {
-			got, err := client.RankNames(testContext(t), c.Request.Query, c.Request.Candidates)
+			var got []int
+			var err error
+			if c.Request.QualifiedSymbols {
+				got, err = client.RankSymbolNames(testContext(t), c.Request.Query, c.Request.Candidates)
+			} else {
+				got, err = client.RankNames(testContext(t), c.Request.Query, c.Request.Candidates)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

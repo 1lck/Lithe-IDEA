@@ -2,6 +2,8 @@ package marketplace
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -70,6 +72,50 @@ func (s *ArchiveSession) Download(ctx context.Context, selection core.Marketplac
 	}
 	s.archive, s.digest, s.url = archive, selection.SHA256, selection.DownloadURL
 	return archive.retain(), nil
+}
+
+// DownloadMirrors tries candidate download URLs in order, retaining a verified archive across
+// mirror switches and reporting non-cancelled failures before falling back to the next URL.
+func (s *ArchiveSession) DownloadMirrors(ctx context.Context, selection core.MarketplaceAvailability, urls []string, progress func(ArchiveProgress), onFallback func(error)) (*DownloadedArchive, error) {
+	if len(urls) == 0 {
+		return s.Download(ctx, selection, progress)
+	}
+	s.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	if s.closed {
+		s.mu.Unlock()
+		return nil, context.Canceled
+	}
+	if selection.Status == "available" && s.archive != nil && s.digest == selection.SHA256 && slices.Contains(urls, s.url) {
+		retained := s.archive.retain()
+		s.mu.Unlock()
+		return retained, nil
+	}
+	s.mu.Unlock()
+
+	var errs []error
+	for i, target := range urls {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		candidate := selection
+		candidate.DownloadURL = target
+		archive, err := s.Download(ctx, candidate, progress)
+		if err == nil {
+			return archive, nil
+		}
+		errs = append(errs, err)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if i+1 < len(urls) && onFallback != nil {
+			onFallback(err)
+		}
+	}
+	return nil, errors.Join(errs...)
 }
 
 // Forget releases a failed preparation's retained file so a retry fetches new

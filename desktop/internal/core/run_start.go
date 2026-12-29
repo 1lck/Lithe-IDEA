@@ -54,12 +54,14 @@ type RunStartDebug struct {
 
 // RunStartRerun is the plugin function the host calls to restart a run.
 type RunStartRerun struct {
-	Function string          `json:"function"`
-	Data     json.RawMessage `json:"data"`
+	Function      string          `json:"function"`
+	Data          json.RawMessage `json:"data"`
+	AlternateData json.RawMessage `json:"alternateData,omitempty"`
 }
 
 // RunStart is the normalized `run/start` request Core decoded.
 type RunStart struct {
+	TestRunID        string             `json:"testRunID,omitempty"`
 	Label            string             `json:"label"`
 	Executable       RunStartExecutable `json:"executable"`
 	Arguments        []string           `json:"arguments"`

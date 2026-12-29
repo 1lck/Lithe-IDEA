@@ -3,6 +3,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/gfx"
 )
 
 // testsPanelManifest is a declarative build system whose only purpose is a
@@ -83,13 +85,7 @@ func testsHarnessWithManifest(t *testing.T, manifest string) *harness {
 	}
 	preferences := store.At(dir)
 	pluginRoot := t.TempDir()
-	installed := filepath.Join(pluginRoot, "dev.lithe.test.tests-panel", "1.0.0")
-	if err := os.MkdirAll(installed, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(manifest), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	installTestsPanelManifest(t, pluginRoot, manifest)
 	if err := pluginstate.New(preferences).SetEnabled("dev.lithe.test.tests-panel", true); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +96,21 @@ func testsHarnessWithManifest(t *testing.T, manifest string) *harness {
 		Store:        preferences,
 		Languages:    []string{"zh-Hans"},
 	})
+}
+
+func installTestsPanelPlugin(t *testing.T, pluginRoot string) {
+	t.Helper()
+	installTestsPanelManifest(t, pluginRoot, testsPanelManifest)
+}
+func installTestsPanelManifest(t *testing.T, pluginRoot, manifest string) {
+	t.Helper()
+	installed := filepath.Join(pluginRoot, "dev.lithe.test.tests-panel", "1.0.0")
+	if err := os.MkdirAll(installed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // installTestRunner links the running test binary into the fixture workspace.
@@ -195,21 +206,49 @@ func TestTestsPanelRunsFixtureAndOpensFailureLocation(t *testing.T) {
 		t.Fatal("the result tree does not show the suite, case and failure message")
 	}
 
-	// Clicking the failing case opens its decoded source location.
-	row := -1
-	for index, spec := range p.tests.rows {
-		if !spec.header && p.tests.results.Tests[spec.index].Case == "fails" {
-			row = index
-		}
-	}
+	// The run ended on its first failure, with the reason in the detail pane. A click only
+	// selects a case, and Enter opens its decoded source location, as a double click does,
+	// through the action left for after the frame.
+	row := testCaseRow(p, "fails")
 	if row < 0 {
 		t.Fatal("the failing case has no row")
 	}
-	h.clickNamed(p.tests.results.Tests[p.tests.rows[row].index].Case)
-	opened := filepath.Join(root, "tests", "fixture_test.go")
-	if p.docs.byPath(opened) == nil {
-		t.Fatalf("the failing case did not open %s", opened)
+	if p.tests.selectedRow != row || p.tests.pick.user {
+		t.Fatalf("selected row = %d (user %v), want the failing row %d the window selected itself", p.tests.selectedRow, p.tests.pick.user, row)
 	}
+	h.clickNamed("fails")
+	opened := filepath.Join(root, "tests", "fixture_test.go")
+	if !p.tests.pick.user || p.tests.selectedRow != row {
+		t.Fatalf("pick = %+v, selected row = %d, want the click to make the failing case the user's choice", p.tests.pick, p.tests.selectedRow)
+	}
+	if p.docs.byPath(opened) != nil {
+		t.Fatalf("a single click opened %s", opened)
+	}
+	h.key(gfx.KeyEnter)
+	h.settle()
+	if p.docs.byPath(opened) == nil {
+		t.Fatalf("Enter on the failing case did not open %s", opened)
+	}
+}
+
+// testCaseRow is the row of the case called name in the result list, or -1.
+func testCaseRow(p *project, name string) int {
+	for index, spec := range p.tests.rows {
+		if !spec.header() && p.tests.results.Tests[spec.index].Case == name {
+			return index
+		}
+	}
+	return -1
+}
+
+// doubleClickNamed double clicks the control named name.
+func (h *harness) doubleClickNamed(name string) {
+	h.t.Helper()
+	at := center(h.pageHit(name).Bounds)
+	if err := h.driver.DoubleClick(at.X, at.Y); err != nil {
+		h.t.Fatal(err)
+	}
+	h.settleChain()
 }
 
 func TestTestsPanelUsesExitCodeWhenNoReportIsDeclared(t *testing.T) {
@@ -313,7 +352,7 @@ func TestTestsPanelDropsStaleResultAndBoundsOutput(t *testing.T) {
 
 	// A result from generation 1 belongs to a replaced run and must not replace
 	// the current state.
-	h.app.finishTestRun(p, 1, testSelection{}, &core.BuildTestResults{Summary: core.BuildTestSummary{Total: 1, Passed: 1}}, core.BuildTestTermination{Kind: "exited"})
+	h.app.finishTestRun(p, 1, testSelection{}, core.BuildTestResults{Summary: core.BuildTestSummary{Total: 1, Passed: 1}}, core.BuildTestTermination{Kind: "exited"})
 	if p.tests.hasResults || !p.tests.running {
 		t.Fatalf("a stale result changed the run state: %+v", p.tests)
 	}
@@ -333,16 +372,233 @@ func TestTestsPanelDropsStaleResultAndBoundsOutput(t *testing.T) {
 	}
 }
 
-func TestFlattenTestRowsIsBounded(t *testing.T) {
+func TestStopTestsForProjectAdvancesGeneration(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(t.TempDir())
+	p := h.app.project
+
+	// Run 1 occupies generation 1.
+	p.tests.generation++
+	staleGen := p.tests.generation
+	if staleGen != 1 {
+		t.Fatalf("initial test generation = %d, want 1", staleGen)
+	}
+	p.tests.running = true
+
+	// Stopping for project close/invalidate must advance generation rather than reset to 0,
+	// so the next run never reuses generation 1 and late callbacks from run 1 are dropped.
+	h.app.stopTestsForProject(p)
+	if p.tests.generation <= staleGen {
+		t.Fatalf("after stopTestsForProject, generation = %d, want > %d", p.tests.generation, staleGen)
+	}
+
+	p.tests.generation++
+	nextGen := p.tests.generation
+	p.tests.running = true
+	p.tests.output = newOutputBuffer(testOutputMaxLines, testOutputBytes)
+	decoder := newOutputDecoder(h.app.kernel, h.app.outputEncodingPolicy())
+	h.app.streamTestOutput(p, staleGen, decoder, "stale-output\n")
+	h.settle()
+	h.app.finishTestRun(p, staleGen, testSelection{}, core.BuildTestResults{Summary: core.BuildTestSummary{Total: 1, Passed: 1}}, core.BuildTestTermination{Kind: "exited"})
+	if p.tests.hasResults || !p.tests.running || p.tests.generation != nextGen || len(p.tests.output.lines) != 0 {
+		t.Fatalf("stale generation %d mutated run at generation %d: hasResults=%v running=%v lines=%d", staleGen, nextGen, p.tests.hasResults, p.tests.running, len(p.tests.output.lines))
+	}
+}
+
+func TestGroupTestResultsIsBounded(t *testing.T) {
 	results := core.BuildTestResults{Tests: make([]core.BuildTestCase, testMaxRows+50)}
 	for index := range results.Tests {
 		results.Tests[index] = core.BuildTestCase{Suite: "Suite", Case: "case", Status: "passed"}
 	}
-	rows := flattenTestRows(results)
-	if len(rows) > testMaxRows {
-		t.Fatalf("rows = %d, want at most %d", len(rows), testMaxRows)
+	groups := groupTestResults(results)
+	if len(groups) != 1 || len(groups[0].cases) != testMaxRows || groups[0].suite != "Suite" {
+		t.Fatalf("groups = %d (first holds %d cases), want one suite of %d cases", len(groups), len(groups[0].cases), testMaxRows)
 	}
-	if len(rows) == 0 || !rows[0].header || rows[0].suite != "Suite" {
-		t.Fatalf("first row = %+v, want the suite header", rows[0])
+	state := testState{results: results, groups: groups}
+	state.rebuildRows()
+	if len(state.rows) != testMaxRows+1 || !state.rows[0].header() {
+		t.Fatalf("rows = %d, want the suite row and the %d cases, the suite row first", len(state.rows), testMaxRows)
+	}
+}
+
+func TestResolveTestCasePath(t *testing.T) {
+	root := t.TempDir()
+	rootFile := filepath.Join(root, "tests", "root_test.go")
+	if err := os.MkdirAll(filepath.Dir(rootFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rootFile, []byte("package tests\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	subFile := filepath.Join(root, "submod", "src", "sub_test.go")
+	if err := os.MkdirAll(filepath.Dir(subFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(subFile, []byte("package submod\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveTestCasePath(root, "submod", ""); got != "" {
+		t.Fatalf("empty testPath resolved to %q, want empty", got)
+	}
+	if got := resolveTestCasePath(root, "submod", "tests/root_test.go"); got != rootFile {
+		t.Fatalf("workspace-relative resolved to %q, want %q", got, rootFile)
+	}
+	if got := resolveTestCasePath(root, "submod", "src/sub_test.go"); got != subFile {
+		t.Fatalf("module-relative fallback resolved to %q, want %q", got, subFile)
+	}
+	abs := filepath.Join(root, "abs_test.go")
+	if got := resolveTestCasePath(root, "submod", abs); got != abs {
+		t.Fatalf("absolute path resolved to %q, want %q", got, abs)
+	}
+}
+
+func TestTestsPanelOpenPassingCaseOpensSearchEverywhere(t *testing.T) {
+	h := testsHarness(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "fixture.test"), []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	installTestRunner(t, root)
+	p := openTestsPanel(t, h, root)
+	defer h.app.post(func(a *App) { a.closeEverywhere(p) })
+
+	clickRun(t, h)
+	awaitTestRun(t, h, p)
+	if p.tests.failed != "" {
+		t.Fatalf("the run failed: %s", p.tests.failed)
+	}
+
+	// A click only selects the case; its detail says the report carried no message for it.
+	h.clickNamed("passes")
+	if h.app.everywhereView.open {
+		t.Fatal("a single click on a test case opened Search Everywhere")
+	}
+	if !h.shows(h.app.text.Tests.PassedNoMessage) {
+		t.Fatalf("the detail of the passed case does not show %q", h.app.text.Tests.PassedNoMessage)
+	}
+	h.doubleClickNamed("passes")
+	if !h.app.everywhereView.open {
+		t.Fatal("opening a test case without a file path did not open Search Everywhere")
+	}
+	if got := h.app.everywhereView.query.Text(); got != "passes" {
+		t.Fatalf("Search Everywhere query = %q, want %q", got, "passes")
+	}
+}
+
+// testPaneWide reports whether the detail pane stands beside the result list: its message starts
+// right of the case's name, where a stacked pane starts left of it. It reads the labels the
+// frame declared, so a layout change cannot pass by accident.
+func testPaneWide(t *testing.T, h *harness, name, message string) bool {
+	t.Helper()
+	caseName, detail := h.labelBounds(name), h.labelBounds(message)
+	if caseName == (gfx.Rect{}) || detail == (gfx.Rect{}) {
+		t.Fatalf("the window does not show %q and %q: %v, %v", name, message, caseName, detail)
+	}
+	return detail.X > caseName.X+caseName.Width
+}
+
+func TestTestsPanelLayoutFollowsTheWidth(t *testing.T) {
+	h := testsHarness(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "fixture.test"), []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	installTestRunner(t, root)
+	p := openTestsPanel(t, h, root)
+	clickRun(t, h)
+	awaitTestRun(t, h, p)
+
+	if err := h.driver.Resize(1600, 900); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if !testPaneWide(t, h, "fails", "expected 2, got 3") {
+		t.Fatal("the detail does not stand beside the result list in a wide window")
+	}
+	if p.panels.testSide.Ratio <= 0 {
+		t.Fatalf("side ratio = %v, want the divider's default set", p.panels.testSide.Ratio)
+	}
+
+	// The headless window can be narrower than a real one's minimum, which stands in for a Tests
+	// window docked in a narrow area.
+	if err := h.driver.Resize(testSideWidth-80, 900); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if testPaneWide(t, h, "fails", "expected 2, got 3") {
+		t.Fatal("the detail does not stack under the result list in a narrow window")
+	}
+	if p.panels.testStack.Ratio <= 0 {
+		t.Fatalf("stack ratio = %v, want the divider's default set", p.panels.testStack.Ratio)
+	}
+}
+
+func TestTestsPanelFiltersFoldsAndSorts(t *testing.T) {
+	h := testsHarness(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "fixture.test"), []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	installTestRunner(t, root)
+	p := openTestsPanel(t, h, root)
+	if err := h.driver.Resize(1600, 900); err != nil {
+		t.Fatal(err)
+	}
+	clickRun(t, h)
+	awaitTestRun(t, h, p)
+	text := h.app.text.Tests
+
+	// The passed filter hides the passing case and keeps the failure and its suite.
+	h.clickNamed(text.ShowPassed)
+	if !p.tests.hidePassed || h.shows("passes") || !h.shows("fails") {
+		t.Fatalf("hidePassed = %v, shows passes = %v, shows fails = %v, want only the failure listed", p.tests.hidePassed, h.shows("passes"), h.shows("fails"))
+	}
+	h.clickNamed(text.ShowPassed)
+	if p.tests.hidePassed || !h.shows("passes") {
+		t.Fatal("showing passed tests again did not list the passing case")
+	}
+
+	// Collapsing every suite leaves the suite row; the failure's detail stays on the right.
+	h.clickNamed(text.CollapseAll)
+	if h.shows("passes") || !h.shows("expected 2, got 3") || !h.shows("FixtureSuite") {
+		t.Fatalf("shows passes = %v, want the suite alone with the failure's detail kept", h.shows("passes"))
+	}
+	if p.tests.selectedRow != rowOf(&p.tests, "FixtureSuite") {
+		t.Fatalf("selected row = %d, want the suite row standing for the failing case", p.tests.selectedRow)
+	}
+	h.clickNamed(text.ExpandAll)
+	if !h.shows("passes") || !h.shows("fails") {
+		t.Fatal("expanding every suite did not list the cases again")
+	}
+
+	// Enter on the suite's row folds and unfolds it, as a double click does. The suite's name also
+	// names its fold button, so the keys reach the row from a case.
+	h.clickNamed("fails")
+	suite := rowOf(&p.tests, "FixtureSuite")
+	for i := 0; i < 4 && p.tests.selectedRow != suite; i++ {
+		h.key(gfx.KeyUp)
+	}
+	if p.tests.selectedRow != suite {
+		t.Fatalf("selected row = %d, want the suite row %d", p.tests.selectedRow, suite)
+	}
+	h.key(gfx.KeyEnter)
+	h.settle()
+	if h.shows("passes") {
+		t.Fatal("Enter on the open suite did not fold it")
+	}
+	h.key(gfx.KeyEnter)
+	h.settle()
+	if !h.shows("passes") {
+		t.Fatal("Enter on the folded suite did not unfold it")
+	}
+
+	// The sort menu orders the cases by name.
+	h.clickNamed(text.SortBy(text.SortDefault))
+	h.clickNamed(text.SortName)
+	if p.tests.order != testSortName {
+		t.Fatalf("order = %v, want the sort by name", p.tests.order)
+	}
+	if names := rowNames(&p.tests); !slices.Equal(names, []string{"FixtureSuite", "fails", "passes"}) {
+		t.Fatalf("rows = %q, want the cases by name", names)
 	}
 }

@@ -17,6 +17,9 @@ type LanguageConfigurationResult struct {
 
 // ApplyLanguageSettings rereads real sources for the exact running declaration.
 // Core expands values and updates its existing session; no process is started.
+// A server whose backend answered its own workspace configuration at launch
+// gets it from the backend again, with the new settings, instead of the
+// declaration's expansion, which would replace what the backend derived.
 // The caller owns admission, session generation and user-visible error handling.
 func (s *Service) ApplyLanguageSettings(ctx context.Context, session *LanguageSession) (LanguageConfigurationResult, error) {
 	if session == nil {
@@ -27,7 +30,12 @@ func (s *Service) ApplyLanguageSettings(ctx context.Context, session *LanguageSe
 	if err != nil {
 		return LanguageConfigurationResult{}, err
 	}
-	configuration, err := s.kernel.ExpandPluginWorkspaceConfiguration(ctx, session.manifest, session.LanguageID, settings.Settings, settings.ProjectSettings)
+	var configuration json.RawMessage
+	if session.launch != nil {
+		configuration, err = s.launchWorkspaceConfiguration(ctx, *session.launch, settings.Settings, settings.ProjectSettings)
+	} else {
+		configuration, err = s.kernel.ExpandPluginWorkspaceConfiguration(ctx, session.manifest, session.LanguageID, settings.Settings, settings.ProjectSettings)
+	}
 	if err != nil {
 		return LanguageConfigurationResult{}, err
 	}

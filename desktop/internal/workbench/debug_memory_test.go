@@ -111,14 +111,14 @@ func TestDebugMemoryReadsWithoutComputedAddresses(t *testing.T) {
 	// for the output that precedes it.
 	h.clickNamed(h.app.text.Debug.StepOver)
 	awaitStateWithin(t, h, 20*time.Second, "the statement step", func() bool {
-		return p.debug.state == "paused" && strings.Contains(strings.Join(p.debug.output, ""), "stepped statement") && p.debug.failure == ""
+		return p.debug.state == "paused" && strings.Contains(debugConsoleText(p), "stepped statement") && p.debug.failure == ""
 	})
 
 	// The disassembly view steps one instruction: the fixture refuses anything
 	// but the instruction granularity, so a success proves Core forwarded it.
 	h.app.executeDebugWithGranularity(p, "stepIn", "instruction")
 	awaitStateWithin(t, h, 20*time.Second, "the instruction step", func() bool {
-		return p.debug.state == "paused" && strings.Contains(strings.Join(p.debug.output, ""), "stepped instruction") && p.debug.failure == ""
+		return p.debug.state == "paused" && strings.Contains(debugConsoleText(p), "stepped instruction") && p.debug.failure == ""
 	})
 
 	// The memory tab is offered only with the capability and shows the bytes.

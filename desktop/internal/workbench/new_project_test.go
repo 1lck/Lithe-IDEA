@@ -35,9 +35,11 @@ func (h *harness) pageHit(name string) gfx.Hit {
 	return hit
 }
 
-// findPageHit is the topmost control named name that the pages declared. The window's own
-// caption buttons, which Viva draws on Linux and Windows over everything on a layer of their
-// own, are not page controls: the window's "Close" must not stand in for a dialog's.
+// findPageHit is the topmost control named name that the pages declared and the pointer can
+// reach. The window's own caption buttons, which Viva draws on Linux and Windows over everything
+// on a layer of their own, are not page controls: the window's "Close" must not stand in for a
+// dialog's. A control scrolled out of its area stays a keyboard tab stop and is declared offscreen
+// with no area the pointer can reach; it is skipped.
 func (h *harness) findPageHit(name string) (gfx.Hit, bool) {
 	hits := h.driver.Snapshot().Hits
 	caption, captioned := uint16(0), false
@@ -52,7 +54,7 @@ func (h *harness) findPageHit(name string) (gfx.Hit, bool) {
 		if captioned && hit.Layer == caption {
 			continue
 		}
-		if hit.Label == name && !hit.IsLabel && !hit.Backdrop && !hit.ID.IsZero() {
+		if hit.Label == name && !hit.IsLabel && !hit.Backdrop && !hit.ID.IsZero() && !hit.Offscreen {
 			return hit, true
 		}
 	}
@@ -168,6 +170,81 @@ func TestNewProjectOnlyDiscoversToolsRequestedByTheForm(t *testing.T) {
 	}
 }
 
+func TestNewProjectToolDiscoveryMatchesSecondarySharedPluginAlias(t *testing.T) {
+	client := core.NewClient()
+	preferences, pluginRoot := store.At(t.TempDir()), t.TempDir()
+	service, err := pluginservice.Open(client, preferences, pluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+	fixture, err := os.ReadFile("../toolchain/testdata/compiler.plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var baseManifest map[string]json.RawMessage
+	if err := json.Unmarshal(fixture, &baseManifest); err != nil {
+		t.Fatal(err)
+	}
+	var tools []json.RawMessage
+	if err := json.Unmarshal(baseManifest["toolDefinitions"], &tools); err != nil {
+		t.Fatal(err)
+	}
+	var template map[string]json.RawMessage
+	if err := json.Unmarshal(tools[0], &template); err != nil {
+		t.Fatal(err)
+	}
+	delete(template, "discovery")
+	delete(template, "homeLayouts")
+	template["id"], err = json.Marshal(generatorToolWanted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition, err := json.Marshal(template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedTools, err := json.Marshal([]json.RawMessage{definition})
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseManifest["toolDefinitions"] = sharedTools
+
+	for _, id := range []string{"dev.example.alpha", "dev.example.beta"} {
+		baseManifest["id"], err = json.Marshal(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(baseManifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(pluginRoot, id, "1.0.0")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := pluginstate.New(preferences).SetEnabled(id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	a := &App{kernel: generatorToolKernel{&testKernel{Client: client}}, store: preferences, plugins: service}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, name := range []string{generatorToolWanted, "dev.example.alpha:" + generatorToolWanted, "dev.example.beta:" + generatorToolWanted} {
+		lists, err := a.loadProjectTools(ctx, []string{name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if installations := lists[name].Installations; len(installations) != 1 || installations[0].Home != "fixture-home" {
+			t.Errorf("tool %s installations = %+v", name, installations)
+		}
+	}
+}
+
 func fixtureGeneratorPlugin(t *testing.T) pluginservice.GeneratorPlugin {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(generatorFixtures(), "project-generator.plugin.json"))
@@ -212,6 +289,59 @@ func (h *harness) offerGenerators(plugins ...pluginservice.GeneratorPlugin) {
 	}
 }
 
+// The localized link must stay inside the sidebar even for the long English
+// sentence, and remain reachable and activatable by keyboard.
+func TestNewProjectMarketplaceLinkFitsSidebar(t *testing.T) {
+	for _, language := range []string{"en-US", "zh-Hans"} {
+		t.Run(language, func(t *testing.T) {
+			h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{language})
+			log := &treeRecordingLog{}
+			h.app.logSink = log
+			t.Cleanup(func() { h.app.logSink = nil })
+			h.clickNamed(h.app.text.Welcome.NewProject)
+			label := i18n.Shared(h.app.language(), "native.getMoreLanguagesAndFrameworksFromPlugins")
+			hit := h.pageHit(label)
+			if hit.Bounds.Width <= 0 || hit.Bounds.Width > 240 {
+				t.Fatalf("marketplace link bounds = %+v, want within the 240px sidebar", hit.Bounds)
+			}
+			if hit.Role != gfx.RoleButton || !hit.Focusable || hit.SkipTab {
+				t.Fatalf("marketplace link hit = %+v, want focusable RoleButton in Tab order", hit)
+			}
+			if !h.showsWrapped(label) {
+				t.Fatalf("the complete %s marketplace label is not visible", language)
+			}
+			reached := false
+			for range 12 {
+				if err := h.driver.Key(gfx.KeyTab, 0); err != nil {
+					t.Fatal(err)
+				}
+				if h.driver.Snapshot().Focused == hit.ID {
+					reached = true
+					break
+				}
+			}
+			if !reached {
+				t.Fatalf("Tab did not reach marketplace link %q (focused=%q)", label, h.focusedName())
+			}
+			if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+				t.Fatal(err)
+			}
+			log.mu.Lock()
+			defer log.mu.Unlock()
+			opened := false
+			for _, event := range log.events {
+				if event.Event == "app.action.performed" && event.Fields["action"] == "settings.open" {
+					opened = true
+					break
+				}
+			}
+			if !opened {
+				t.Fatal("Enter on focused marketplace link did not invoke plugin settings")
+			}
+		})
+	}
+}
+
 func TestWelcomeCreatesEmptyProjectWithGitThroughCore(t *testing.T) {
 	parent := t.TempDir()
 	h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{"en-US"})
@@ -219,7 +349,7 @@ func TestWelcomeCreatesEmptyProjectWithGitThroughCore(t *testing.T) {
 	if !h.app.newProject.open || !h.shows("Empty Project") {
 		t.Fatal("the welcome action did not open New Project")
 	}
-	if !h.shows("Get more languages and frameworks from plugins…") {
+	if !h.showsWrapped("Get more languages and frameworks from plugins…") {
 		t.Fatal("the marketplace entry is missing its localized label")
 	}
 	h.app.newProject.parent = parent
@@ -1099,4 +1229,286 @@ func TestNewProjectSidebarKeysStayValidAcrossFiltering(t *testing.T) {
 			t.Fatalf("filtering changed %q identity", row.title)
 		}
 	}
+}
+
+func TestNewProjectTypingTriggersPrecheckWithoutExtraInvalidate(t *testing.T) {
+	parent := t.TempDir()
+	altParent := t.TempDir()
+	if err := os.Mkdir(filepath.Join(parent, "taken"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(altParent, "fresh-demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	h.openNewProjectSheet()
+	n := &h.app.newProject
+	n.parent = parent
+	h.app.invalidator.Invalidate()
+	h.settle()
+	h.awaitWithin(2*time.Second, "initial checkFx settled", func() bool {
+		return n.checked && n.check.key == parent+"\x00"+n.name && n.check.problem == "" && !h.pageHit("Create").Disabled
+	})
+
+	h.sendClick(center(h.pageHit("Name").Bounds))
+	if _, err := h.driver.ShortcutChord(ui.Primary, 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Type("taken"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitWithin(2*time.Second, "exists precheck after typing taken without extra Invalidate", func() bool {
+		return n.checked && n.check.key == parent+"\x00taken" && h.shows("already exists") && h.pageHit("Create").Disabled
+	})
+
+	if _, err := h.driver.ShortcutChord(ui.Primary, 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Type("fresh-demo"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitWithin(2*time.Second, "cleared precheck after typing fresh-demo without extra Invalidate", func() bool {
+		return n.checked && n.check.key == parent+"\x00fresh-demo" && n.check.problem == "" && !h.shows("already exists") && !h.pageHit("Create").Disabled
+	})
+
+	h.sendClick(center(h.pageHit("Location").Bounds))
+	if _, err := h.driver.ShortcutChord(ui.Primary, 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Type(altParent); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitWithin(2*time.Second, "exists precheck after typing altParent without extra Invalidate", func() bool {
+		return n.checked && n.check.key == altParent+"\x00fresh-demo" && h.shows("already exists") && h.pageHit("Create").Disabled
+	})
+}
+
+func TestNewProjectTypingSearchFiltersWithoutExtraInvalidate(t *testing.T) {
+	h := newGeneratorHarness(t, &testKernel{Client: core.NewClient()}, fixtureGeneratorPlugin(t))
+	h.openNewProjectSheet()
+	for _, name := range []string{"App", "Initializr", "Archetype", "Empty Project"} {
+		if !h.shows(name) {
+			t.Fatalf("%s is not listed", name)
+		}
+	}
+
+	if err := h.driver.Type("Initial"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitWithin(2*time.Second, "search results filtered after typing without extra Invalidate", func() bool {
+		return h.shows("Initializr") && !h.shows("Archetype") && !h.shows("Empty Project")
+	})
+
+	if _, err := h.driver.ShortcutChord(ui.Primary, 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitWithin(2*time.Second, "search results restored after clearing by keyboard without extra Invalidate", func() bool {
+		return h.shows("Empty Project") && h.shows("Archetype") && h.shows("Initializr")
+	})
+}
+
+func liveFormGeneratorPlugin(t *testing.T) pluginservice.GeneratorPlugin {
+	t.Helper()
+	manifest, err := json.Marshal(map[string]any{
+		"schemaVersion": 0, "id": "dev.lithe.test.live-form", "displayName": "LiveForm", "version": "1.0.0",
+		"pluginAPIVersion": 0, "requires": map[string]int{"projectGenerators": 0},
+		"vendor":      map[string]string{"id": "org.example", "displayName": "Example", "signatureRequirement": "publisherPackage"},
+		"permissions": []string{"project.generate"}, "activationEvents": []string{},
+		"projectGenerators": []map[string]any{{
+			"id": "live-form", "displayName": "LiveForm", "section": "generator",
+			"fields": []map[string]any{
+				{"id": "artifact", "type": "text", "title": "Artifact", "default": "demo", "pattern": "[a-z]+"},
+				{"id": "derived", "type": "text", "title": "Derived", "default": "${project.name|lower}"},
+			},
+			"steps": []map[string]any{{"kind": "command", "command": "scaffold-tool", "mayUseNetwork": false, "timeoutSeconds": 60}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pluginservice.GeneratorPlugin{PluginID: "dev.lithe.test.live-form", Version: "1.0.0", Path: t.TempDir(), Enabled: true, Manifest: manifest}
+}
+
+func TestNewProjectTypingGeneratorFormEvaluatesWithoutExtraInvalidate(t *testing.T) {
+	parent := t.TempDir()
+	h := newGeneratorHarness(t, &testKernel{Client: core.NewClient()}, liveFormGeneratorPlugin(t))
+	h.openNewProjectSheet()
+	h.chooseGenerator("LiveForm", "dev.lithe.test.live-form/live-form")
+	n := &h.app.newProject
+	n.parent = parent
+	h.awaitValidForm()
+
+	h.sendClick(center(h.pageHit("Artifact").Bounds))
+	if _, err := h.driver.ShortcutChord(ui.Primary, 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Type("BAD!"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitWithin(2*time.Second, "generator field problem shown after typing invalid value without extra Invalidate", func() bool {
+		return h.shows("The value has an invalid format.") && h.pageHit("Create").Disabled
+	})
+
+	if _, err := h.driver.ShortcutChord(ui.Primary, 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Type("good"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitWithin(2*time.Second, "generator form valid after typing valid value without extra Invalidate", func() bool {
+		form := n.form()
+		return form != nil && form.ready() && !h.shows("The value has an invalid format.") && !h.pageHit("Create").Disabled
+	})
+
+	h.sendClick(center(h.pageHit("Name").Bounds))
+	if _, err := h.driver.ShortcutChord(ui.Primary, 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Type("MyApp"); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitWithin(2*time.Second, "derived field follows typed project name without extra Invalidate", func() bool {
+		form := n.form()
+		return form != nil && form.ready() && form.byID["derived"].text == "myapp" && !h.pageHit("Create").Disabled
+	})
+}
+
+func TestNewProjectFormApplyDoesNotOverwriteUnmarkedFieldEdit(t *testing.T) {
+	entry := core.ProjectGeneratorEntry{
+		PluginID: "dev.lithe.test.live-form",
+		Generator: core.ProjectGeneratorDeclaration{
+			ID: "live-form",
+			Fields: []core.ProjectGeneratorField{
+				{ID: "artifact", Type: fieldText, Title: "Artifact"},
+				{ID: "derived", Type: fieldText, Title: "Derived"},
+			},
+		},
+	}
+	form := newGeneratorForm("dev.lithe.test.live-form/live-form", entry, pluginservice.GeneratorPlugin{})
+	form.apply(core.ProjectGeneratorForm{
+		Valid: true,
+		Fields: []core.ProjectFieldState{
+			{ID: "artifact", Visible: true, Value: "alpha"},
+			{ID: "derived", Visible: true, Value: "proj"},
+		},
+	})
+
+	// Simulate an edit synced into the bound string before form.input runs.
+	form.byID["artifact"].text = "custom"
+
+	form.apply(core.ProjectGeneratorForm{
+		Valid: true,
+		Fields: []core.ProjectFieldState{
+			{ID: "artifact", Visible: true, Value: "alpha"},
+			{ID: "derived", Visible: true, Value: "proj-v2"},
+		},
+	})
+
+	if got := form.byID["artifact"]; got.text != "custom" || !got.edited {
+		t.Fatalf("edited artifact field overwritten: text=%q edited=%v, want custom / true", got.text, got.edited)
+	}
+	if got := form.byID["derived"]; got.text != "proj-v2" || got.edited {
+		t.Fatalf("unedited derived field = text:%q edited:%v, want proj-v2 / false", got.text, got.edited)
+	}
+}
+
+type gatedGeneratorFormKernel struct {
+	*testKernel
+	slowGate *blockingGate
+	fastGate *blockingGate
+}
+
+func (k *gatedGeneratorFormKernel) ProjectGeneratorFormOf(ctx context.Context, manifest json.RawMessage, generatorID string, input core.ProjectGeneratorFormInput) (core.ProjectGeneratorForm, error) {
+	switch generatorID {
+	case "slow":
+		if err := k.slowGate.SignalAndWait(ctx); err != nil {
+			return core.ProjectGeneratorForm{}, err
+		}
+	case "fast":
+		if err := k.fastGate.SignalAndWait(ctx); err != nil {
+			return core.ProjectGeneratorForm{}, err
+		}
+	}
+	return k.testKernel.ProjectGeneratorFormOf(ctx, manifest, generatorID, input)
+}
+
+func TestNewProjectApplyFormDropsMismatchedGeneratorResult(t *testing.T) {
+	manifest, err := json.Marshal(map[string]any{
+		"schemaVersion": 0, "id": "dev.lithe.test.switch-race", "displayName": "SwitchRace", "version": "1.0.0",
+		"pluginAPIVersion": 0, "requires": map[string]int{"projectGenerators": 0},
+		"vendor":      map[string]string{"id": "org.example", "displayName": "Example", "signatureRequirement": "publisherPackage"},
+		"permissions": []string{"project.generate"}, "activationEvents": []string{},
+		"projectGenerators": []map[string]any{
+			{
+				"id": "slow", "displayName": "SlowGen", "section": "generator",
+				"fields": []map[string]any{{"id": "slowField", "type": "text", "title": "SlowField", "default": "slow-val"}},
+				"steps":  []map[string]any{{"kind": "command", "command": "scaffold-tool", "mayUseNetwork": false, "timeoutSeconds": 60}},
+			},
+			{
+				"id": "fast", "displayName": "FastGen", "section": "generator",
+				"fields": []map[string]any{{"id": "fastField", "type": "text", "title": "FastField", "default": "fast-val"}},
+				"steps":  []map[string]any{{"kind": "command", "command": "scaffold-tool", "mayUseNetwork": false, "timeoutSeconds": 60}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin := pluginservice.GeneratorPlugin{PluginID: "dev.lithe.test.switch-race", Version: "1.0.0", Path: t.TempDir(), Enabled: true, Manifest: manifest}
+	kernel := &gatedGeneratorFormKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		slowGate:   newBlockingGate(t),
+		fastGate:   newBlockingGate(t),
+	}
+	h := newGeneratorHarness(t, kernel, plugin)
+	h.openNewProjectSheet()
+	// Wait for the initial checkFx started on open before draining wakes and arming SlowGen.
+	h.awaitWithin(2*time.Second, "initial checkFx settled", func() bool {
+		return h.app.newProject.checked
+	})
+	h.settle()
+	for len(h.driver.Wakes()) > 0 {
+		<-h.driver.Wakes()
+	}
+
+	h.sendNamed("SlowGen")
+	kernel.slowGate.AwaitStarted(t, "slow generator formFx")
+	kernel.slowGate.Release()
+
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-h.driver.Wakes():
+	case <-timer.C:
+		t.Fatal("timed out waiting for slow formFx wake")
+	}
+
+	// Switch to FastGen before pumping SlowGen's completed formResult so
+	// applyNewProjectForm sees SlowGen's buffered result while FastGen is active.
+	fastKey := "dev.lithe.test.switch-race/fast"
+	h.app.newProject.choice = fastKey
+	h.app.invalidator.Invalidate()
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	kernel.fastGate.AwaitStarted(t, "fast generator formFx")
+
+	fastForm := h.app.newProject.forms[fastKey]
+	if fastForm == nil {
+		t.Fatal("missing FastGen form state")
+	}
+	if fastForm.form != nil || fastForm.formKey != "" || fastForm.ready() {
+		t.Fatalf("stale SlowGen result leaked onto FastGen: form=%+v formKey=%q", fastForm.form, fastForm.formKey)
+	}
+	if !h.pageHit("Create").Disabled {
+		t.Fatal("Create enabled while FastGen is still loading")
+	}
+
+	kernel.fastGate.Release()
+	h.awaitWithin(2*time.Second, "FastGen form ready", func() bool {
+		return fastForm.ready() && !h.pageHit("Create").Disabled
+	})
 }

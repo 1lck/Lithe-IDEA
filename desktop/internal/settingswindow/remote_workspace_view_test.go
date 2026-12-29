@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteconn"
+	"github.com/vivaui/viva/app"
 )
 
 // corePreferencesLoader keeps the remote workspace preferences in a test directory through the
@@ -162,6 +163,35 @@ func TestRemoteWorkspaceRefusedProgramKeepsTheDraft(t *testing.T) {
 	}
 }
 
+// A line break may replace a space in the notice or split a long path without a space.
+// Match consecutive visible lines against the complete message, including the path.
+func showsRemoteNotice(labels []app.Label, message string) bool {
+	for i := range labels {
+		rest := message
+		for _, line := range labels[i:] {
+			after, ok := strings.CutPrefix(rest, line.Value)
+			if !ok {
+				break
+			}
+			if after == "" {
+				return true
+			}
+			rest = strings.TrimPrefix(after, " ")
+		}
+	}
+	return false
+}
+
+func TestRemoteWorkspaceNoticeWrapsInsidePath(t *testing.T) {
+	labels := []app.Label{{Value: "Remote Workspace"}, {Value: "user data/remote/"}, {Value: "preferences.json cannot"}, {Value: "be read."}}
+	if !showsRemoteNotice(labels, "user data/remote/preferences.json cannot be read.") {
+		t.Fatal("a line break inserted a space in the path")
+	}
+	if showsRemoteNotice(labels, "userdata/remote/preferences.json cannot be read.") {
+		t.Fatal("a space inside a visible line was lost")
+	}
+}
+
 // A file Core cannot decode is reported with its path and nothing is offered to edit.
 func TestRemoteWorkspaceDamagedFileIsReported(t *testing.T) {
 	loader := newCorePreferencesLoader(t)
@@ -173,7 +203,7 @@ func TestRemoteWorkspaceDamagedFileIsReported(t *testing.T) {
 	}
 	_, d, r := remoteWorkspaceWindow(t, loader)
 	message := i18n.SharedFormat(i18n.English, "desktop.remoteSettings.damaged", map[string]string{"path": loader.file()})
-	if r.loaded || r.readFailed == nil || !d.wrapped(message) {
+	if r.loaded || r.readFailed == nil || !showsRemoteNotice(d.driver.Snapshot().Labels, message) {
 		t.Fatalf("loaded = %v, read failed = %v: the damaged file is not reported with its path", r.loaded, r.readFailed != nil)
 	}
 	if d.has(en("desktop.remoteSettings.sshProgram")) {
@@ -262,5 +292,30 @@ func TestRemoteWorkspaceClosingChoiceIsAppliedAndRestored(t *testing.T) {
 	d.pump()
 	if r.source.Saved.State.Preferences.ClosePrograms != nil || r.source.Saved.State.Closing.Programs != core.RemoteCloseAsk {
 		t.Fatal("Automatic was not restored")
+	}
+}
+
+// On Windows the native file dialog runs a modal message loop that can re-enter paint; running it
+// via c.After keeps frame layout intact and still drafts the chosen SSH executable.
+func TestRemoteProgramPickerRunsAfterPaint(t *testing.T) {
+	loader := newCorePreferencesLoader(t)
+	_, d, r := remoteWorkspaceWindow(t, loader)
+	chosen := filepath.Join(t.TempDir(), "ssh")
+	previous := openRemoteProgramFiles
+	t.Cleanup(func() { openRemoteProgramFiles = previous })
+	var called bool
+	openRemoteProgramFiles = func(app.OpenFileOptions) ([]string, error) {
+		called = true
+		// Simulate a Windows modal dialog re-entering the window procedure mid-call.
+		d.pump()
+		return []string{chosen}, nil
+	}
+	d.click(en("desktop.remoteSettings.chooseProgram"))
+	d.pump()
+	if !called {
+		t.Fatal("clicking Choose did not invoke the file picker")
+	}
+	if shown := r.shownProgram(); shown == nil || *shown != chosen {
+		t.Fatalf("shownProgram = %v, want %q", shown, chosen)
 	}
 }

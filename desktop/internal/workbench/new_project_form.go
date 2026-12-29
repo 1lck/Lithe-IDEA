@@ -103,11 +103,14 @@ func (f *formField) show(value any) {
 // generatorForm is the window's state for the selected generator: the widget
 // values, what discovery found for its tools, and Core's last evaluation.
 type generatorForm struct {
-	key    string
-	entry  core.ProjectGeneratorEntry
-	plugin pluginservice.GeneratorPlugin
-	fields []*formField
-	byID   map[string]*formField
+	options  generatorOptions
+	nextPage bool
+	picker   *projectOptionPicker
+	key      string
+	entry    core.ProjectGeneratorEntry
+	plugin   pluginservice.GeneratorPlugin
+	fields   []*formField
+	byID     map[string]*formField
 	// tools is the discovery result by tool ID, set once loaded.
 	tools       map[string]toolList
 	toolsLoaded bool
@@ -126,19 +129,7 @@ func newGeneratorForm(key string, entry core.ProjectGeneratorEntry, plugin plugi
 	g := &generatorForm{key: key, entry: entry, plugin: plugin, byID: map[string]*formField{}}
 	for _, decl := range entry.Generator.Fields {
 		f := &formField{decl: decl}
-		if decl.Type == fieldEnum {
-			f.titles = make(map[string]string, len(decl.Options))
-			for _, option := range decl.Options {
-				f.values = append(f.values, option.Value)
-				f.titles[option.Value] = option.Title
-			}
-		}
-		if decl.Type == fieldMultiSelect {
-			f.chosen = make(map[string]*bool, len(decl.Options))
-			for _, option := range decl.Options {
-				f.chosen[option.Value] = new(bool)
-			}
-		}
+		f.setOptions(decl.Options)
 		// Until Core answers, the widgets hold what they were made with, which is
 		// not an edit.
 		f.shown = f.canonical()
@@ -187,7 +178,9 @@ func (g *generatorForm) installation(tool, home string) (toolInstall, bool) {
 // differs from what Core last showed counts as an edit; the rest keep following
 // Core's derived defaults.
 func (g *generatorForm) input(name string) core.ProjectGeneratorFormInput {
+	g.resetOptionsIfServerChanged()
 	input := core.ProjectGeneratorFormInput{
+		Choices:     g.options.snapshot,
 		ProjectName: name,
 		Values:      map[string]any{},
 		Tools:       map[string][]core.ProjectToolInstallation{},
@@ -234,12 +227,16 @@ func (g *generatorForm) input(name string) core.ProjectGeneratorFormInput {
 // not edited, and every field keeps its visibility and problem.
 func (g *generatorForm) apply(form core.ProjectGeneratorForm) {
 	g.form = &form
+	g.setChoiceLists(form.ChoiceLists)
 	for _, state := range form.Fields {
 		f := g.byID[state.ID]
 		if f == nil {
 			continue
 		}
 		f.state = state
+		if current := f.canonical(); current != f.shown {
+			f.edited, f.shown = true, current
+		}
 		if f.edited {
 			continue
 		}
@@ -250,11 +247,14 @@ func (g *generatorForm) apply(form core.ProjectGeneratorForm) {
 // ready reports whether the form can be submitted: tools were discovered, Core
 // answered for the current input and found nothing wrong.
 func (g *generatorForm) ready() bool {
-	return g.toolsLoaded && g.form != nil && g.form.Valid && g.formKey == g.currentKey
+	return !g.options.loading && g.toolsLoaded && g.form != nil && g.form.Valid && g.formKey == g.currentKey
 }
 
 // requestKey names the form request, so an unchanged form is not asked again.
 func requestKey(generator string, input core.ProjectGeneratorFormInput) string {
+	// Catalogs can be hundreds of KiB and are immutable. The caller includes
+	// their revision in the key, keeping this per-frame path independent of size.
+	input.Choices = nil
 	data, err := json.Marshal(input)
 	if err != nil {
 		return generator

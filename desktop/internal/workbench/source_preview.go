@@ -139,6 +139,43 @@ func (a *App) documentPreviewView(d *document) *editorview.View {
 	return nil
 }
 
+// syncSourcePreviewDecorations copies already prepared colors when both views still share their
+// snapshot. Independently mirrored ropes receive the worker's separately prepared answer instead.
+func (a *App) syncSourcePreviewDecorations(d *document) {
+	if preview := a.documentPreviewView(d); preview != nil {
+		preview.CopyDocumentDecorationsFrom(d.view)
+	}
+}
+
+// syncSourcePreviewReadOnly mirrors document d's read-only state into any bound editable preview.
+func (a *App) syncSourcePreviewReadOnly(d *document) {
+	readOnly := d.view.ReadOnly()
+	for _, sp := range a.editablePreviews() {
+		if sp.doc == d && sp.view != nil {
+			sp.view.SetReadOnly(readOnly)
+		}
+	}
+}
+
+// clearSourcePreviewDecorations withdraws a document's overlays from its editable preview too.
+func (a *App) clearSourcePreviewDecorations(d *document) {
+	a.clearSourcePreviewColors(d)
+	a.clearSourcePreviewScopes(d)
+}
+
+func (a *App) clearSourcePreviewScopes(d *document) {
+	if preview := a.documentPreviewView(d); preview != nil {
+		preview.SetBracketMatches(nil)
+		preview.SetIndentGuideScopes(editorview.PreparedIndentGuideScopes{})
+	}
+}
+
+func (a *App) clearSourcePreviewColors(d *document) {
+	if preview := a.documentPreviewView(d); preview != nil {
+		preview.ClearColorDecorations()
+	}
+}
+
 // closePreviewsOfDocument closes every editable preview that edits document d, which is going
 // away; the next frame shows the file again from what is left.
 func (a *App) closePreviewsOfDocument(d *document) {
@@ -265,6 +302,7 @@ func (a *App) bindSourcePreview(p *project, sp *sourcePreview, d *document) {
 		view.GoToLine(sp.line)
 	}
 	sp.view, sp.doc, sp.project = view, d, p
+	a.syncSourcePreviewDecorations(d)
 	sp.applyTint()
 	sp.input = a.editablePreviewInput(p, d, view)
 	sp.draw = a.sourcePreviewDraw(sp)
@@ -284,9 +322,8 @@ func (a *App) previewEdited(p *project, sp *sourcePreview, view *editorview.View
 	}
 	if !a.editDocumentFrom(p, d, view, edit) {
 		// The preview and its document disagree on the text; the preview shows the document again.
-		p.diffs.mirroring++
 		view.ShowContent(d.view.CopyContent())
-		p.diffs.mirroring--
+		a.syncSourcePreviewDecorations(d)
 	}
 }
 
@@ -300,6 +337,7 @@ func (a *App) mirrorPreviewEdit(p *project, d *document, edit editorview.Edit) {
 		p.diffs.mirroring++
 		if !sp.view.ApplyEdit(edit, false) {
 			sp.view.ShowContent(d.view.CopyContent())
+			a.syncSourcePreviewDecorations(d)
 		}
 		p.diffs.mirroring--
 	}
@@ -323,10 +361,16 @@ func (a *App) editablePreviewInput(p *project, d *document, view *editorview.Vie
 				d.lens = view
 			}
 			defer a.pluginSemanticsCaretSync()
+			linkResult, handled := a.documentLinkPointer(event, p, d, view)
+			if handled {
+				return linkResult
+			}
 			if result, handled := a.pluginSemanticsPointer(event, p, d, view); handled {
+				result.Repaint = result.Repaint || linkResult.Repaint
 				return result
 			}
 			result, _ := view.Pointer(event)
+			result.Repaint = result.Repaint || linkResult.Repaint
 			return result
 		},
 		Scroll: func(event gfx.ScrollEvent) gfx.EventResult {
@@ -435,19 +479,25 @@ func (a *App) sourcePreviewDraw(sp *sourcePreview) func(*ui.DrawContext) {
 		v.SetFont(a.editorFont())
 		v.SetWrap(false)
 		v.SetMessages(a.editorMessages())
+		v.SetPresentation(a.editorPresentation())
 		v.Paint(dc.Canvas, dc.Rect, a.editorLook())
+		if sp.doc != nil {
+			a.syncViewportColorDecorations(sp.project, sp.doc)
+		}
 	}
 }
 
 // sourcePreviewPane declares the preview, or empty when nothing is shown yet.
-func (a *App) sourcePreviewPane(c ui.C, sp *sourcePreview, part, empty string) {
+func (a *App) sourcePreviewPane(sp *sourcePreview, part, empty string) {
 	switch {
 	case sp.failure != nil:
-		a.panelMessage(c, a.text.Errors.Core(sp.failure.Error()), a.theme.Danger)
+		a.panelMessage(a.text.Errors.Core(sp.failure.Error()), a.theme.Danger)
 	case sp.view == nil:
-		a.panelMessage(c, empty, a.colors.Subtle)
+		a.panelMessage(empty, a.colors.Subtle)
 	default:
-		sp.hit = ui.ID(c.Part(part))
-		ui.Control(c.Part(part), filepath.Base(sp.path), &sp.input).Grow(1).Basis(0).FillHeight().MinHeight(0).Draw(sp.draw)
+		ui.Part(part)
+		sp.hit = ui.ID()
+		ui.Part(part)
+		ui.Control(filepath.Base(sp.path), &sp.input).Grow(1).Basis(0).FillHeight().MinHeight(0).Draw(sp.draw)
 	}
 }

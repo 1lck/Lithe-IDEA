@@ -47,12 +47,24 @@ func TestEditorActionRegistrationRefreshesOpenDocuments(t *testing.T) {
 // Use the real decoder: the lightweight host test kernel deliberately omits it.
 type realActionDecoder struct{ *notifyKernel }
 
+func (k *realActionDecoder) PluginWorkflow(ctx context.Context, payload, result any) error {
+	return core.NewClient().PluginWorkflow(ctx, payload, result)
+}
+
 func (k *realActionDecoder) DecodeEditorActions(ctx context.Context, payload any) (json.RawMessage, error) {
 	return core.NewClient().DecodeEditorActions(ctx, payload)
 }
 
 func (k *realActionDecoder) DecodeEditorProviders(ctx context.Context, payload any) (json.RawMessage, error) {
 	return core.NewClient().DecodeEditorProviders(ctx, payload)
+}
+
+func (k *realActionDecoder) DecodePluginContent(ctx context.Context, result json.RawMessage) (string, error) {
+	return core.NewClient().DecodePluginContent(ctx, result)
+}
+
+func (k *realActionDecoder) PluginDocumentPaths(ctx context.Context, uris []string, platform string) ([]*string, error) {
+	return core.NewClient().PluginDocumentPaths(ctx, uris, platform)
 }
 
 // Assemble dependencies before opening the context. Function relay startup is not

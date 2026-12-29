@@ -69,6 +69,9 @@ const (
 	updateCheckInterval = time.Hour
 	// updateCheckTimeout bounds one read of the feed.
 	updateCheckTimeout = time.Minute
+	// updateRaceGrace waits briefly after the faster mirror replies so a strictly newer
+	// release on the other mirror is not missed right after publication.
+	updateRaceGrace = 800 * time.Millisecond
 )
 
 // The events a delta update logs, which Core's catalog declares (rust/logging/events/update.json).
@@ -84,9 +87,15 @@ const (
 	deltaStageInstall  = "install"
 )
 
-// updateCleanupOperation names, in app.background.operation_failed, the deletion of what
-// downloads for other versions left in the update cache.
-const updateCleanupOperation = "update_download_cleanup"
+const (
+	// updateCleanupOperation names, in app.background.operation_failed, the deletion of what
+	// downloads for other versions left in the update cache.
+	updateCleanupOperation = "update_download_cleanup"
+	// updateSourceFallbackOperation and updateDownloadFallbackOperation name mirror failovers
+	// in app.background.operation_failed.
+	updateSourceFallbackOperation   = "update_source_fallback"
+	updateDownloadFallbackOperation = "update_download_fallback"
+)
 
 // updateSource reads the feed and downloads a release or a patch to it: *appupdate.Client,
 // or a test's.
@@ -147,10 +156,23 @@ type updater struct {
 	// the channel the user switched to, empty while it is the installed one; sources are the
 	// feed addresses the user set, and skipped the version the user skipped, by channel. All
 	// three are saved with the settings.
-	installed string
-	chosen    string
-	sources   map[string]string
-	skipped   map[string]string
+	installed      string
+	chosen         string
+	sources        map[string]string
+	skipped        map[string]string
+	downloadSource string
+	resolvedSource string
+	// An active download/installation owns its feed until it finishes. A
+	// concurrently published preference still belongs to the next save.
+	pendingFeed *publishedUpdateFeed
+	// raceMirrors enables concurrent GitHub/CNB racing in automatic mode (production builds).
+	raceMirrors    bool
+	raceGrace      time.Duration
+	resolvedOrigin string
+	fallbackOrigin string
+	fallbackSource updateSource
+	fallbackFeed   *appupdate.Feed
+	fallbackAsset  appupdate.Asset
 	// returnNow says the user going back to stable from AutoBuild asked for stable's latest
 	// release at once, even if it is older than the running build, and restore that the
 	// settings kept when Lithe last left the chosen channel come back with it. Both are saved
@@ -184,13 +206,16 @@ type updater struct {
 
 // newUpdater is the updater of a new window, with the stored settings and last check.
 func newUpdater(stored settings) *updater {
+	downloadSource := buildinfo.KnownDownloadSource(stored.DownloadSource)
 	u := &updater{
 		auto: !stored.UpdatesManual, checkedAt: stored.UpdatesCheckedAt,
-		installed: buildinfo.InstalledChannel(),
-		sources:   knownChannels(stored.UpdateSources),
-		skipped:   knownChannels(stored.UpdateSkipped),
-		snapshots: map[string]string{},
-		first:     updateFirstCheck, every: updateCheckInterval,
+		installed:      buildinfo.InstalledChannel(),
+		sources:        knownChannels(stored.UpdateSources),
+		skipped:        knownChannels(stored.UpdateSkipped),
+		downloadSource: downloadSource,
+		resolvedSource: downloadSource,
+		snapshots:      map[string]string{},
+		first:          updateFirstCheck, every: updateCheckInterval,
 	}
 	if chosen := buildinfo.KnownChannel(stored.UpdateChannel); chosen != u.installed {
 		u.chosen = chosen
@@ -201,6 +226,8 @@ func newUpdater(stored settings) *updater {
 		u.restore = stored.UpdateRestore
 	}
 	u.status.LastChecked = stored.UpdatesCheckedAt
+	u.status.DownloadSource = downloadSource
+	u.status.ResolvedDownloadSource = downloadSource
 	return u
 }
 
@@ -216,6 +243,12 @@ func knownChannels(stored map[string]string) map[string]string {
 	return known
 }
 
+type publishedUpdateFeed struct {
+	channel, downloadSource string
+	returnNow, restore      bool
+	sources                 map[string]string
+}
+
 // store writes the update settings and the last check into the settings being saved, so
 // whichever tab saves, it saves the window's.
 func (u *updater) store(into *settings) {
@@ -225,14 +258,84 @@ func (u *updater) store(into *settings) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	into.UpdatesManual, into.UpdatesCheckedAt = !u.auto, u.checkedAt
-	into.UpdateChannel, into.UpdateReturnNow, into.UpdateRestore = u.chosen, u.returnNow, u.restore
+	feed := publishedUpdateFeed{u.chosen, u.downloadSource, u.returnNow, u.restore, u.sources}
+	if u.pendingFeed != nil {
+		feed = *u.pendingFeed
+	}
+	into.UpdateChannel, into.UpdateReturnNow, into.UpdateRestore = feed.channel, feed.returnNow, feed.restore
+	into.DownloadSource = feed.downloadSource
 	into.UpdateSources, into.UpdateSkipped = nil, nil
-	if len(u.sources) > 0 {
-		into.UpdateSources = maps.Clone(u.sources)
+	if len(feed.sources) > 0 {
+		into.UpdateSources = maps.Clone(feed.sources)
 	}
 	if len(u.skipped) > 0 {
 		into.UpdateSkipped = maps.Clone(u.skipped)
 	}
+}
+
+// syncPublishedUpdates updates this window's updater preferences from a published settings
+// snapshot without disturbing active downloads or repeating work when tabs share u.
+func (a *App) syncPublishedUpdates(stored settings) {
+	u := a.updates
+	if u == nil {
+		return
+	}
+	downloadSource := buildinfo.KnownDownloadSource(stored.DownloadSource)
+	sources := knownChannels(stored.UpdateSources)
+	skipped := knownChannels(stored.UpdateSkipped)
+	chosen := buildinfo.KnownChannel(stored.UpdateChannel)
+
+	u.mu.Lock()
+	if chosen == u.installed {
+		chosen = ""
+	}
+	returnNow := chosen != "" && stored.UpdateReturnNow && chosen == buildinfo.ChannelStable
+	restore := chosen != "" && stored.UpdateRestore && u.snapshots[chosen] != ""
+
+	auto := !stored.UpdatesManual
+	autoChanged := u.auto != auto
+	feedChanged := u.chosen != chosen || u.returnNow != returnNow || u.restore != restore ||
+		u.downloadSource != downloadSource || !maps.Equal(u.sources, sources)
+	u.pendingFeed = nil
+	if feedChanged && u.updateBusy() {
+		u.pendingFeed = &publishedUpdateFeed{chosen, downloadSource, returnNow, restore, sources}
+		feedChanged = false
+	}
+	statusChanged := autoChanged || feedChanged || !u.checkedAt.Equal(stored.UpdatesCheckedAt) || !maps.Equal(u.skipped, skipped)
+	if !statusChanged {
+		u.mu.Unlock()
+		return
+	}
+
+	u.auto = auto
+	u.checkedAt = stored.UpdatesCheckedAt
+	u.status.LastChecked = stored.UpdatesCheckedAt
+	var stale string
+	if feedChanged {
+		u.chosen, u.returnNow, u.restore = chosen, returnNow, restore
+		u.downloadSource, u.resolvedSource = downloadSource, downloadSource
+		u.status.DownloadSource, u.status.ResolvedDownloadSource = downloadSource, downloadSource
+		u.sources = sources
+		stale = u.forget()
+	}
+	u.skipped = skipped
+	if u.target.channel != "" {
+		version := u.status.Available
+		u.status.Skipped = version != "" && u.skipped[u.target.channel] == version
+	}
+	u.mu.Unlock()
+
+	if autoChanged {
+		if auto {
+			a.scheduleUpdateCheck(u.first)
+		} else {
+			a.stopUpdateCheck()
+		}
+	}
+	if stale != "" {
+		a.removeUpdatePayload(stale)
+	}
+	a.updatesChanged()
 }
 
 // newUpdateOpener is what makes the feed clients of a build packaged for installed, nil when
@@ -271,6 +374,7 @@ func (a *App) updateStatus() settingswindow.UpdateStatus {
 	status.Configured = u.open != nil
 	status.Local = u.installed == ""
 	status.Installed, status.Channel = u.installed, u.channel()
+	status.DownloadSource, status.ResolvedDownloadSource = u.downloadSource, u.resolvedSource
 	for _, channel := range buildinfo.Channels {
 		status.Sources = append(status.Sources, settingswindow.UpdateSource{
 			Channel: channel, URL: u.feedURL(channel), Custom: u.sources[channel] != "",
@@ -282,13 +386,35 @@ func (a *App) updateStatus() settingswindow.UpdateStatus {
 	return status
 }
 
+// A user choice may already be queued when a download finishes. Apply the
+// published feed before comparing that choice with the current value so it
+// can supersede one setting without dropping the others.
+func (a *App) applyPendingUpdateFeed() {
+	u := a.updates
+	u.mu.Lock()
+	ready := u.pendingFeed != nil && !u.updateBusy() && !u.stopped
+	u.mu.Unlock()
+	if ready {
+		var next settings
+		u.store(&next)
+		a.syncPublishedUpdates(next)
+	}
+}
+
 // changeUpdate edits the status under the lock and repaints whatever shows it: the title bar's
 // arrow and the update dialog of the window, and the settings window of every tab.
 func (a *App) changeUpdate(change func(*settingswindow.UpdateStatus)) {
 	u := a.updates
 	u.mu.Lock()
+	wasBusy := u.updateBusy()
 	change(&u.status)
+	resume := wasBusy && !u.updateBusy() && u.pendingFeed != nil
 	u.mu.Unlock()
+	if resume {
+		// Successful downloads can start installation in this same callback.
+		// Recheck the current feed and activity after that transition.
+		a.post((*App).applyPendingUpdateFeed)
+	}
 	for _, tab := range a.everyTab() {
 		if tab.settingsWindow != nil {
 			tab.settingsWindow.Invalidate()
@@ -330,6 +456,7 @@ func (a *App) startUpdates() {
 	u.mu.Lock()
 	if u.open == nil {
 		u.open = newUpdateOpener(u.installed, a.version)
+		u.raceMirrors = u.open != nil
 	}
 	u.snapshots = snapshots
 	u.restore = u.restore && snapshots[u.chosen] != ""
@@ -435,6 +562,161 @@ func (a *App) stopUpdates() {
 	a.removeUpdatePayload(payload)
 }
 
+type updateCandidate struct {
+	origin string
+	target updateTarget
+	source updateSource
+	feed   *appupdate.Feed
+	asset  appupdate.Asset
+}
+
+func alternateBuiltInOrigin(origin string) string {
+	if origin == buildinfo.DownloadSourceCNB {
+		return buildinfo.DownloadSourceGitHub
+	}
+	return buildinfo.DownloadSourceCNB
+}
+
+func (a *App) checkSingleTarget(ctx context.Context, open func(updateTarget) (updateSource, error), origin string, target updateTarget) (updateCandidate, error) {
+	source, err := open(target)
+	if err != nil {
+		return updateCandidate{origin: origin, target: target}, err
+	}
+	feed, err := source.Check(ctx)
+	if err != nil {
+		return updateCandidate{origin: origin, target: target, source: source}, err
+	}
+	var asset appupdate.Asset
+	if feed != nil {
+		asset, err = feed.Asset(runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			return updateCandidate{origin: origin, target: target, source: source, feed: feed}, err
+		}
+	}
+	return updateCandidate{origin: origin, target: target, source: source, feed: feed, asset: asset}, nil
+}
+
+func (a *App) checkFeedWithMirrors(ctx context.Context, open func(updateTarget) (updateSource, error), target updateTarget, mode string, race bool, grace time.Duration) (winner updateCandidate, fallback *updateCandidate, err error) {
+	if !race {
+		origin := mode
+		winner, err = a.checkSingleTarget(ctx, open, origin, target)
+		return winner, nil, err
+	}
+	if grace == 0 {
+		grace = updateRaceGrace
+	} else if grace < 0 {
+		grace = 0
+	}
+
+	type raceResult struct {
+		cand updateCandidate
+		err  error
+	}
+	ghTarget := target
+	ghTarget.feedURL = buildinfo.DefaultFeedURL(target.channel)
+	cnbTarget := target
+	cnbTarget.feedURL = buildinfo.FeedURLForSource(target.channel, buildinfo.DownloadSourceCNB)
+
+	ghCtx, cancelGH := context.WithCancel(ctx)
+	cnbCtx, cancelCNB := context.WithCancel(ctx)
+	defer cancelGH()
+	defer cancelCNB()
+
+	ch := make(chan raceResult, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		c, e := a.checkSingleTarget(ghCtx, open, buildinfo.DownloadSourceGitHub, ghTarget)
+		ch <- raceResult{cand: c, err: e}
+	}()
+	go func() {
+		defer wg.Done()
+		c, e := a.checkSingleTarget(cnbCtx, open, buildinfo.DownloadSourceCNB, cnbTarget)
+		ch <- raceResult{cand: c, err: e}
+	}()
+
+	var first raceResult
+	select {
+	case first = <-ch:
+	case <-ctx.Done():
+		cancelGH()
+		cancelCNB()
+		wg.Wait()
+		return updateCandidate{}, nil, ctx.Err()
+	}
+
+	var second raceResult
+	haveSecond := false
+	if first.err == nil {
+		if grace > 0 {
+			timer := time.NewTimer(grace)
+			select {
+			case second = <-ch:
+				haveSecond = true
+			case <-timer.C:
+			case <-ctx.Done():
+			}
+			timer.Stop()
+		} else {
+			select {
+			case second = <-ch:
+				haveSecond = true
+			default:
+			}
+		}
+		cancelGH()
+		cancelCNB()
+		wg.Wait()
+		if !haveSecond {
+			select {
+			case second = <-ch:
+				haveSecond = true
+			default:
+			}
+		}
+		winner = first.cand
+		if haveSecond {
+			if second.err == nil {
+				cmp, cmpErr := 0, error(nil)
+				if winner.feed != nil && second.cand.feed != nil {
+					cmp, cmpErr = appupdate.Compare(second.cand.feed.Latest.Version, winner.feed.Latest.Version)
+				}
+				pickSecond := (winner.feed == nil && second.cand.feed != nil) ||
+					(winner.feed != nil && second.cand.feed != nil && cmpErr == nil && cmp > 0)
+				loser := second.cand
+				if pickSecond {
+					loser = winner
+					winner = second.cand
+				}
+				if winner.feed != nil && loser.feed != nil && winner.feed.Latest.Version == loser.feed.Latest.Version {
+					fallback = &loser
+				}
+			} else if !errors.Is(second.err, context.Canceled) && ctx.Err() == nil {
+				a.backgroundFailedIn(ctx, updateSourceFallbackOperation, second.err)
+			}
+		}
+		return winner, fallback, nil
+	}
+
+	select {
+	case second = <-ch:
+	case <-ctx.Done():
+		cancelGH()
+		cancelCNB()
+		wg.Wait()
+		return updateCandidate{}, nil, ctx.Err()
+	}
+	wg.Wait()
+	if second.err == nil {
+		if !errors.Is(first.err, context.Canceled) && ctx.Err() == nil {
+			a.backgroundFailedIn(ctx, updateSourceFallbackOperation, first.err)
+		}
+		return second.cand, nil, nil
+	}
+	return updateCandidate{}, nil, errors.Join(first.err, second.err)
+}
+
 // checkForUpdates reads the feed, unless a step is under way. asked says the user started
 // it: only then does a failure show on the page, and only a check nobody asked for gives a
 // notice.
@@ -442,6 +724,10 @@ func (a *App) checkForUpdates(asked bool) {
 	u := a.updates
 	u.mu.Lock()
 	open, target := u.open, u.wanted(a.version)
+	mode := u.downloadSource
+	custom := u.sources[target.channel] != ""
+	race := u.raceMirrors && !custom && mode == buildinfo.DownloadSourceAuto
+	grace := u.raceGrace
 	busy := u.status.Checking || u.status.Downloading || u.status.Installing
 	u.mu.Unlock()
 	if open == nil || busy {
@@ -461,16 +747,8 @@ func (a *App) checkForUpdates(asked bool) {
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, updateCheckTimeout)
 		defer cancel()
-		var feed *appupdate.Feed
-		var asset appupdate.Asset
-		source, err := open(target)
-		if err == nil {
-			feed, err = source.Check(ctx)
-		}
-		if err == nil && feed != nil {
-			asset, err = feed.Asset(runtime.GOOS, runtime.GOARCH)
-		}
-		a.post(func(a *App) { a.updateChecked(asked, target, source, feed, asset, err) })
+		winner, fallback, err := a.checkFeedWithMirrors(ctx, open, target, mode, race, grace)
+		a.post(func(a *App) { a.updateChecked(asked, target, mode, winner, fallback, err) })
 	}()
 }
 
@@ -478,10 +756,10 @@ func (a *App) checkForUpdates(asked bool) {
 // to. A check of a feed the user has since switched away from is dropped and the new one read
 // instead. A download of another version is forgotten, since Update would install the wrong
 // one, and an application a patch rebuilt for it is deleted.
-func (a *App) updateChecked(asked bool, target updateTarget, source updateSource, feed *appupdate.Feed, asset appupdate.Asset, err error) {
+func (a *App) updateChecked(asked bool, wantedTarget updateTarget, mode string, winner updateCandidate, fallback *updateCandidate, err error) {
 	u := a.updates
 	u.mu.Lock()
-	moved := u.wanted(a.version) != target
+	moved := u.wanted(a.version) != wantedTarget || u.downloadSource != mode
 	u.mu.Unlock()
 	if moved {
 		a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Checking = false })
@@ -503,6 +781,11 @@ func (a *App) updateChecked(asked bool, target updateTarget, source updateSource
 		})
 		return
 	}
+	winningTarget := winner.target
+	if winningTarget.channel == "" {
+		winningTarget = wantedTarget
+	}
+	source, feed, asset := winner.source, winner.feed, winner.asset
 	version := ""
 	if feed != nil {
 		version = feed.Latest.Version
@@ -513,17 +796,27 @@ func (a *App) updateChecked(asked bool, target updateTarget, source updateSource
 	skipped := false
 	a.changeUpdate(func(s *settingswindow.UpdateStatus) {
 		// changeUpdate holds u.mu, which guards what the check found too.
-		if u.feed == nil || feed == nil || u.feed.Latest.Version != version || u.target != target {
+		if u.feed == nil || feed == nil || u.feed.Latest.Version != version || u.target != winningTarget {
 			u.artifact = ""
 			stale, u.payload = u.payload, ""
 		}
-		u.target, u.source, u.feed, u.asset = target, source, feed, asset
-		skipped = version != "" && u.skipped[target.channel] == version
+		u.target, u.source, u.feed, u.asset = winningTarget, source, feed, asset
+		u.resolvedOrigin = winner.origin
+		if winner.origin != "" && u.downloadSource == buildinfo.DownloadSourceAuto {
+			u.resolvedSource = winner.origin
+		}
+		if fallback != nil {
+			u.fallbackOrigin, u.fallbackSource, u.fallbackFeed, u.fallbackAsset = fallback.origin, fallback.source, fallback.feed, fallback.asset
+		} else {
+			u.fallbackOrigin, u.fallbackSource, u.fallbackFeed, u.fallbackAsset = "", nil, nil, appupdate.Asset{}
+		}
+		s.DownloadSource, s.ResolvedDownloadSource = u.downloadSource, u.resolvedSource
+		skipped = version != "" && u.skipped[winningTarget.channel] == version
 		s.Checking, s.Failure, s.LastChecked = false, "", now
 		s.Available, s.NotesURL, s.UpToDate = version, "", feed == nil
-		s.Cross, s.Skipped, s.Waiting = target.cross && version != "", skipped, ""
-		if target.waits() {
-			s.Waiting = target.against
+		s.Cross, s.Skipped, s.Waiting = winningTarget.cross && version != "", skipped, ""
+		if winningTarget.waits() {
+			s.Waiting = winningTarget.against
 		}
 		s.Ready = u.artifact != "" || u.payload != ""
 		s.Delta, s.DeltaSize, s.FullSize = false, 0, 0
@@ -536,7 +829,7 @@ func (a *App) updateChecked(asked bool, target updateTarget, source updateSource
 	})
 	a.removeUpdatePayload(stale)
 	a.saveSettings()
-	a.loadUpdateNotes(target, version)
+	a.loadUpdateNotes(winningTarget, version)
 	if version == "" || version == u.announced {
 		return
 	}
@@ -678,6 +971,10 @@ func (a *App) downloadUpdate() {
 	u := a.updates
 	u.mu.Lock()
 	source, feed, asset := u.source, u.feed, u.asset
+	target, open, mode, raceMirrors := u.target, u.open, u.downloadSource, u.raceMirrors
+	resolvedOrigin := u.resolvedOrigin
+	customFeed := u.sources[target.channel] != ""
+	fallbackOrigin, fallbackSource, fallbackFeed, fallbackAsset := u.fallbackOrigin, u.fallbackSource, u.fallbackFeed, u.fallbackAsset
 	var patch appupdate.Patch
 	delta, fellBack := false, false
 	if feed != nil {
@@ -705,6 +1002,7 @@ func (a *App) downloadUpdate() {
 	go func() {
 		defer cancel()
 		var artifact, payload string
+		usedOrigin := ""
 		a.clearOtherUpdates(ctx, filepath.Dir(dir), feed.Latest.Version)
 		err := os.MkdirAll(dir, 0o700)
 		if err == nil && delta {
@@ -724,7 +1022,47 @@ func (a *App) downloadUpdate() {
 		if err == nil && payload == "" {
 			artifact, err = source.Download(ctx, asset, dir, a.updateProgress())
 		}
-		a.post(func(a *App) { a.updateDownloaded(feed, artifact, payload, err) })
+		if err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) && raceMirrors && !customFeed && mode == buildinfo.DownloadSourceAuto && resolvedOrigin != "" {
+			a.backgroundFailedIn(ctx, updateDownloadFallbackOperation, err)
+			if fallbackSource == nil && open != nil {
+				altOrigin := alternateBuiltInOrigin(resolvedOrigin)
+				altTarget := target
+				altTarget.feedURL = buildinfo.FeedURLForSource(target.channel, altOrigin)
+				if cand, checkErr := a.checkSingleTarget(ctx, open, altOrigin, altTarget); checkErr == nil && cand.feed != nil && cand.feed.Latest.Version == feed.Latest.Version {
+					fallbackOrigin, fallbackSource, fallbackFeed, fallbackAsset = cand.origin, cand.source, cand.feed, cand.asset
+				}
+			}
+			if fallbackSource != nil && fallbackFeed != nil && fallbackFeed.Latest.Version == feed.Latest.Version {
+				altPatch, altDelta := a.updatePatch(fallbackFeed, fallbackAsset)
+				a.post(func(a *App) {
+					a.changeUpdate(func(s *settingswindow.UpdateStatus) {
+						s.Delta, s.Applying, s.FellBack, s.Progress = altDelta, false, false, 0
+					})
+				})
+				var altErr error
+				var altPayload, altArtifact string
+				if altDelta {
+					altPayload, altErr = a.fetchDelta(ctx, fallbackSource, fallbackFeed.Latest.Version, fallbackAsset, altPatch, dir)
+					if altErr != nil && ctx.Err() == nil && !errors.Is(altErr, appupdate.ErrInterrupted) {
+						a.post(func(a *App) {
+							a.changeUpdate(func(s *settingswindow.UpdateStatus) {
+								s.Delta, s.Applying, s.FellBack, s.Progress = false, false, true, 0
+							})
+						})
+						altErr = nil
+					}
+				}
+				if altErr == nil && altPayload == "" {
+					altArtifact, altErr = fallbackSource.Download(ctx, fallbackAsset, dir, a.updateProgress())
+				}
+				if altErr == nil {
+					artifact, payload, err, usedOrigin = altArtifact, altPayload, nil, fallbackOrigin
+				} else {
+					err = errors.Join(err, altErr)
+				}
+			}
+		}
+		a.post(func(a *App) { a.updateDownloaded(feed, artifact, payload, usedOrigin, err) })
 	}()
 }
 
@@ -781,7 +1119,7 @@ func (a *App) updateProgress() func(done, total int64) {
 // updateDownloaded takes in the end of a download: a cancel puts the row back as it was, a
 // verified archive or a rebuilt application is installed at once. A rebuilt copy nothing will
 // install, because the window closed or a check found another version, is deleted.
-func (a *App) updateDownloaded(feed *appupdate.Feed, artifact, payload string, err error) {
+func (a *App) updateDownloaded(feed *appupdate.Feed, artifact, payload, usedOrigin string, err error) {
 	u := a.updates
 	u.mu.Lock()
 	u.cancel = nil
@@ -789,6 +1127,13 @@ func (a *App) updateDownloaded(feed *appupdate.Feed, artifact, payload string, e
 	stale := payload
 	if err == nil && current {
 		u.artifact, u.payload, stale = artifact, payload, ""
+		if usedOrigin != "" {
+			u.resolvedOrigin = usedOrigin
+			if u.downloadSource == buildinfo.DownloadSourceAuto {
+				u.resolvedSource = usedOrigin
+				u.status.ResolvedDownloadSource = usedOrigin
+			}
+		}
 	}
 	u.mu.Unlock()
 	a.removeUpdatePayload(stale)
@@ -830,6 +1175,9 @@ func (a *App) installUpdate() {
 	if !ready || updateQuit(a) == nil {
 		return
 	}
+	// What this window has open is read before its tabs close, so the new version can reopen
+	// it (update_multi_window.go).
+	own := a.updateWindowSpec()
 	install := func() {
 		// What to install is read again: a check may have replaced it while the tabs closed.
 		u.mu.Lock()
@@ -841,52 +1189,79 @@ func (a *App) installUpdate() {
 			return
 		}
 		a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Installing, s.Failure = true, "" })
-		if target.cross {
-			// Moving to the other channel keeps the settings as this channel leaves them, and
-			// brings back the ones kept when Lithe last left the new channel if asked to.
-			if err := a.keepSettingsForSwitch(target.channel, feed.Latest.Version, restore); err != nil {
+		finishInstall := func(a *App) {
+			options := appupdate.InstallOptions{Artifact: artifact, Payload: payload, Asset: asset, Version: feed.Latest.Version, App: buildinfo.UpdateApp}
+			if runtime.GOOS != "darwin" {
+				options.App = ""
+			}
+			quit := updateQuit(a)
+			err := installUpdateArchive(options, func() {
+				// The installer has copied the rebuilt application into its own staging
+				// directory by now, and the window ends once quit returns.
 				a.removeUpdatePayload(payload)
-				a.updateFailed(err)
+				quit()
+			})
+			if err == nil {
 				return
 			}
-		}
-		options := appupdate.InstallOptions{Artifact: artifact, Payload: payload, Asset: asset, Version: feed.Latest.Version, App: buildinfo.UpdateApp}
-		if runtime.GOOS != "darwin" {
-			options.App = ""
-		}
-		quit := updateQuit(a)
-		err := installUpdateArchive(options, func() {
-			// The installer has copied the rebuilt application into its own staging
-			// directory by now, and the window ends once quit returns.
 			a.removeUpdatePayload(payload)
-			quit()
-		})
-		if err == nil {
-			return
-		}
-		a.removeUpdatePayload(payload)
-		if target.cross {
-			a.dropPendingRestore()
-		}
-		managed, unwritable := errors.Is(err, appupdate.ErrManagedExternally), errors.Is(err, appupdate.ErrNotWritable)
-		if payload == "" || managed || unwritable {
-			a.updateFailed(err)
-			if payload != "" {
-				a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Ready = false })
+			if target.cross {
+				a.dropPendingRestore()
 			}
-			if managed || unwritable {
-				// The installation cannot replace itself: the dialog offers the downloads page.
-				text := i18n.Shared(a.language(), "desktop.updates.manual.notWritable")
-				if managed {
-					text = i18n.Shared(a.language(), "desktop.updates.manual.managed")
+			managed, unwritable := errors.Is(err, appupdate.ErrManagedExternally), errors.Is(err, appupdate.ErrNotWritable)
+			if payload == "" || managed || unwritable {
+				a.updateFailed(err)
+				if payload != "" {
+					a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Ready = false })
 				}
-				a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Manual = text })
+				if managed || unwritable {
+					// The installation cannot replace itself: the dialog offers the downloads page.
+					text := i18n.Shared(a.language(), "desktop.updates.manual.notWritable")
+					if managed {
+						text = i18n.Shared(a.language(), "desktop.updates.manual.managed")
+					}
+					a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Manual = text })
+				}
+				return
 			}
-			return
+			a.deltaFellBack(a.operationContext(context.Background()), deltaStageInstall, feed.Latest.Version, err)
+			a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Installing, s.Ready = false, false })
+			a.downloadUpdate()
 		}
-		a.deltaFellBack(a.operationContext(context.Background()), deltaStageInstall, feed.Latest.Version, err)
-		a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Installing, s.Ready = false, false })
-		a.downloadUpdate()
+		installNow := func(a *App) {
+			if !target.cross {
+				finishInstall(a)
+				return
+			}
+			// Snapshot the settings after the writer has published them, before the
+			// installer can restart into the new build.
+			batch := a.queueSettingsSave()
+			a.background(nil, settingsFlushTimeout, func(ctx context.Context) func(*App) {
+				err := a.keepSettingsForSwitch(ctx, batch, target.channel, feed.Latest.Version, restore)
+				return func(a *App) {
+					if err != nil {
+						a.removeUpdatePayload(payload)
+						a.updateFailed(err)
+						return
+					}
+					finishInstall(a)
+				}
+			})
+		}
+		// The installer replaces the executable every other window runs from, so those
+		// windows close first and the new version opens them again (update_multi_window.go).
+		a.closeOtherWindowsForUpdate(own, func(a *App, err error) {
+			if err != nil {
+				a.updateFailed(err)
+				text := i18n.Shared(a.language(), "desktop.updates.otherWindowsOpen")
+				if errors.Is(err, errUpdateAlreadyInstalling) {
+					text = i18n.Shared(a.language(), "desktop.updates.alreadyInstalling")
+				}
+				a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Failure = text })
+				return
+			}
+			installNow(a)
+		})
 	}
 	if a.sessions == nil {
 		a.requestCloseProject(install)

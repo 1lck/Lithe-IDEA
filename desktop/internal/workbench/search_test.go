@@ -18,6 +18,8 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
+	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/ui"
 )
 
 func TestProjectSearchOpensMatchingLine(t *testing.T) {
@@ -517,7 +519,7 @@ func TestProjectSearchVirtualizesLoadedGroups(t *testing.T) {
 	if got := countRows(); got < 1 || got > last-first+1 || got >= len(p.search.presentation.Rows) {
 		t.Fatalf("visible rows = %d, visible range = %d..%d, total = %d", got, first, last, len(p.search.presentation.Rows))
 	}
-	if h.shows("file-199.txt (1)") {
+	if _, visible := h.findPageHit("file-199.txt"); visible {
 		t.Fatal("offscreen file heading was painted")
 	}
 	at := center(h.pageHit("file-000.txt").Bounds)
@@ -531,6 +533,19 @@ func TestProjectSearchVirtualizesLoadedGroups(t *testing.T) {
 	}
 	if h.shows(i18n.Shared(h.app.language(), "desktop.search.first200")) {
 		t.Fatal("obsolete total cap shown")
+	}
+	// ScrollTo must reveal the first result in the very frame it is requested.
+	// Before this request the first group is virtualized outside the viewport.
+	if _, visible := h.findPageHit("file-000.txt"); visible {
+		t.Fatal("scrolling to the last search results did not hide the first group")
+	}
+	h.app.searchView.list.ScrollTo(0, ui.ListStart)
+	h.app.invalidator.Invalidate()
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if hit, visible := h.findPageHit("file-000.txt"); !visible || hit.Bounds.Height <= 0 {
+		t.Fatal("search results stayed blank at the old scroll offset until another frame")
 	}
 }
 
@@ -594,7 +609,7 @@ func TestProjectSearchResultMenuCopiesThePathAndOpens(t *testing.T) {
 		t.Fatalf("the clipboard holds %q, want the path relative to the project", got)
 	}
 	h.rightClickNamed(label)
-	h.click(center(h.popupHit(h.shared("desktop.files.open"))))
+	h.click(center(h.popupHit(h.shared("git.jumpToSource"))))
 	awaitDocumentState(t, h, func() bool { return p.docs.byPath(path) != nil })
 }
 
@@ -684,4 +699,57 @@ func TestProjectSearchF4OpensTheSelectedMatchAndKeepsItsPlace(t *testing.T) {
 	}
 	press(gfx.KeyF7)
 	opensAt(p.search.matches[0], 2)
+
+	// Enter opens the selected match too, through the action left for after the frame.
+	focusRow(3)
+	press(gfx.KeyEnter)
+	opensAt(p.search.matches[1], 3)
+}
+
+func TestFindInFilesPrefillsAndSelectsSingleLineEditorSelection(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	if err := os.WriteFile(path, []byte("alpha beta\ngamma\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, path)
+	h.settle()
+	d := p.selectedDocument(p.docs.group)
+	if d == nil {
+		t.Fatal("expected active document")
+	}
+
+	// Opening from the stripe can populate query before queryEditor is bound; a later
+	// openFindInFiles without a selection must keep and select that text.
+	h.app.searchView.query.SetText("previous")
+	d.view.SetSelection(0, 0)
+	h.app.openFindInFiles(p, false)
+	if got := h.app.searchView.query.Text(); got != "previous" {
+		t.Fatalf("Find in Files query after stripe text = %q, want %q", got, "previous")
+	}
+	if got, want := h.app.searchView.queryEditor.Selection(), (text.Range{Start: 0, End: len("previous")}); got != want {
+		t.Fatalf("Find in Files query selection = %+v, want %+v", got, want)
+	}
+
+	d.view.SetSelection(0, len("alpha"))
+	h.app.openFindInFiles(p, false)
+	if got := h.app.searchView.query.Text(); got != "alpha" {
+		t.Fatalf("Find in Files query = %q, want %q", got, "alpha")
+	}
+	if got, want := h.app.searchView.queryEditor.Selection(), (text.Range{Start: 0, End: len("alpha")}); got != want {
+		t.Fatalf("Find in Files query selection = %+v, want %+v", got, want)
+	}
+
+	// Multi-line selection keeps the previous query and still selects it.
+	d.view.SetSelection(0, len("alpha beta\ngamma"))
+	h.app.openFindInFiles(p, false)
+	if got := h.app.searchView.query.Text(); got != "alpha" {
+		t.Fatalf("Find in Files query after multi-line selection = %q, want %q", got, "alpha")
+	}
+	if got, want := h.app.searchView.queryEditor.Selection(), (text.Range{Start: 0, End: len("alpha")}); got != want {
+		t.Fatalf("Find in Files query selection after reopen = %+v, want %+v", got, want)
+	}
 }

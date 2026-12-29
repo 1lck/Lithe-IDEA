@@ -1,0 +1,48 @@
+{
+  "id": "devcontainer-configuration",
+  "area": "工作区",
+  "group": "远程开发",
+  "capability": "发现容器环境，创建开发容器配置并构建、连接工作区",
+  "owner": "Remote",
+  "verification": "在远程开发入口刷新容器环境，分别以镜像和构建文件填写配置；取消不写入，确认后生成配置并在所选环境构建、连接和读写文件。已有配置不得覆盖，切换目录不得沿用旧读取结果。",
+  "notes": "依赖可用的容器引擎及开发容器命令行工具；不切换全局环境。Windows 可发现子系统中的容器环境，macOS 和 Linux 使用本机环境。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/remote_devcontainer.go",
+      "desktop/internal/workbench/remote_devcontainer.go",
+      "desktop/internal/workbench/remote_devcontainer_form.go",
+      "desktop/internal/workbench/remote_container.go",
+      "desktop/internal/workbench/remote_devcontainer_form_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/remote_devcontainer.go",
+      "desktop/internal/workbench/remote_devcontainer.go",
+      "desktop/internal/workbench/remote_devcontainer_form.go",
+      "desktop/internal/workbench/remote_container.go",
+      "desktop/internal/workbench/remote_devcontainer_form_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/remote_devcontainer.go",
+      "desktop/internal/workbench/remote_devcontainer.go",
+      "desktop/internal/workbench/remote_devcontainer_form.go",
+      "desktop/internal/workbench/remote_container.go",
+      "desktop/internal/workbench/remote_devcontainer_form_test.go",
+      "desktop/internal/workbench/disabled_inputs_test.go",
+      "desktop/internal/workbench/disabled_inputs_visual_test.go"
+    ]
+  }
+}

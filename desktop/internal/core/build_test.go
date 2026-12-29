@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
@@ -265,5 +266,81 @@ func TestBuildDecodeDebugAnswersTheDeclaredAdapter(t *testing.T) {
 	if preparation.Adapter != "native" || preparation.Program != "app/bin/sample" || preparation.WorkingDirectory != "app" ||
 		len(preparation.Arguments) != 2 || preparation.Environment["SAMPLE"] != "debug" {
 		t.Fatalf("preparation = %+v", preparation)
+	}
+}
+
+func TestBuildDetectBackendActivationsFixture(t *testing.T) {
+	raw, err := os.ReadFile(contractfixture.CoreFixture("build/detect-backend-activations-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Files                       []string                 `json:"files"`
+		Plugins                     []json.RawMessage        `json:"plugins"`
+		ShadowingWinner             json.RawMessage          `json:"shadowingWinner"`
+		ExpectedDetectedActivations []BuildBackendActivation `json:"expectedDetectedActivations"`
+		DuplicatePluginVersions     struct {
+			Plugins             []json.RawMessage        `json:"plugins"`
+			ExpectedActivations []BuildBackendActivation `json:"expectedActivations"`
+		} `json:"duplicatePluginVersions"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	client, ctx := NewClient(), testContext(t)
+
+	emptyRoot := t.TempDir()
+	empty, err := client.DetectBuildSystems(ctx, emptyRoot, fixture.Plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty.BackendActivations) != 0 {
+		t.Fatalf("empty workspace activations = %+v, want none", empty.BackendActivations)
+	}
+
+	root := t.TempDir()
+	for _, rel := range fixture.Files {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	detected, err := client.DetectBuildSystems(ctx, root, fixture.Plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detected.BackendActivations) != len(fixture.ExpectedDetectedActivations) {
+		t.Fatalf("activations = %+v, want %+v", detected.BackendActivations, fixture.ExpectedDetectedActivations)
+	}
+	for i, want := range fixture.ExpectedDetectedActivations {
+		got := detected.BackendActivations[i]
+		if got.Index != want.Index || got.PluginID != want.PluginID || !slices.Equal(got.BuildSystemIDs, want.BuildSystemIDs) {
+			t.Fatalf("activation[%d] = %+v, want %+v", i, got, want)
+		}
+	}
+
+	shadowed, err := client.DetectBuildSystems(ctx, root, []json.RawMessage{fixture.Plugins[0], fixture.ShadowingWinner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(shadowed.BackendActivations) != 0 {
+		t.Fatalf("shadowed activations = %+v, want none", shadowed.BackendActivations)
+	}
+
+	duplicates, err := client.DetectBuildSystems(ctx, root, fixture.DuplicatePluginVersions.Plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(duplicates.BackendActivations) != len(fixture.DuplicatePluginVersions.ExpectedActivations) {
+		t.Fatalf("duplicate activations = %+v, want %+v", duplicates.BackendActivations, fixture.DuplicatePluginVersions.ExpectedActivations)
+	}
+	for i, want := range fixture.DuplicatePluginVersions.ExpectedActivations {
+		got := duplicates.BackendActivations[i]
+		if got.Index != want.Index || got.PluginID != want.PluginID || !slices.Equal(got.BuildSystemIDs, want.BuildSystemIDs) {
+			t.Fatalf("duplicate activation[%d] = %+v, want %+v", i, got, want)
+		}
 	}
 }

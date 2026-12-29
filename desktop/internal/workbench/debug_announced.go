@@ -16,6 +16,12 @@ import (
 // while the announcement is awaited. A longer line goes to the console unread.
 const debugAnnouncementLineLimit = 64 << 10
 
+type announcedAdapter struct {
+	host        string
+	port        int
+	declaration preparedDebugLaunch
+}
+
 // openAnnouncedTransport starts a tcpAnnounced adapter: its process, whose
 // output Core reads line by line until a line announces the loopback endpoint
 // the adapter listens on, and the stream Core's transport lifecycle drives to
@@ -24,17 +30,40 @@ const debugAnnouncementLineLimit = 64 << 10
 // and the socket, and runs the effects Core returns. Output that is not the
 // announcement, and all output after it, is the debug console's.
 func (a *App) openAnnouncedTransport(ctx context.Context, p *project, session *debugSession, prepared preparedDebugLaunch, messages i18n.DebugMessages) error {
+	hooks := a.debugStreamHooks(p, session, messages)
+	if session.parent != nil {
+		hooks.Discover = func(context.Context) (string, int, error) {
+			return session.announced.host, session.announced.port, ctx.Err()
+		}
+		// Publish and start together so Stop cannot precede Start. Release
+		// waits for startupDone before joining the transport's reader.
+		session.transportMu.Lock()
+		defer session.transportMu.Unlock()
+		if session.stopped.Load() || ctx.Err() != nil {
+			return context.Canceled
+		}
+		session.hosted = newDebugTransport(a.kernel, session.id+"-transport", hooks)
+		session.transport = session.hosted
+		return session.hosted.Start(nil)
+	}
 	reader := newDebugAnnouncementReader(
 		func(stream, line string) (core.DebugAnnouncement, error) {
 			readContext, cancel := context.WithTimeout(session.ctx, debugOperationTimeout)
 			defer cancel()
 			return a.kernel.ReadDebugAnnouncement(readContext, prepared.Endpoint, stream, line)
 		},
-		func(text string) { a.post(func(a *App) { a.appendDebugOutput(p, session, text) }) },
+		func(stream buildprocess.Stream, text string) { a.deliverDebugProcessOutput(p, session, stream, text) },
 		errors.New(messages.InvalidEndpoint),
 	)
-	hooks := a.debugStreamHooks(p, session, messages)
-	hooks.Discover = reader.wait
+	hooks.Discover = func(wait context.Context) (string, int, error) {
+		host, port, err := reader.wait(wait)
+		if err == nil {
+			session.announced = &announcedAdapter{host: host, port: port, declaration: preparedDebugLaunch{
+				DisabledCapabilities: prepared.DisabledCapabilities, Features: prepared.Features, Defaults: prepared.Defaults,
+			}}
+		}
+		return host, port, err
+	}
 	if prepared.RemoteAdapter {
 		hooks.Dial = func(ctx context.Context, host string, port int) (net.Conn, error) {
 			forward, err := a.forwardDebugEndpoint(ctx, session.connection, host, port, false)
@@ -50,7 +79,6 @@ func (a *App) openAnnouncedTransport(ctx context.Context, p *project, session *d
 	if !session.setTransport(transport) {
 		return context.Canceled
 	}
-	session.hosted = transport
 	// The stream starts before the process: Core's default discovery limit then
 	// bounds the process start and its announcement together, and a process that
 	// exits at once finds a started stream to stop.
@@ -79,7 +107,7 @@ type debugAnnouncementReader struct {
 	// read asks Core whether one line, without its line break, announces the endpoint.
 	read func(stream, line string) (core.DebugAnnouncement, error)
 	// console shows output that is not the announcement.
-	console func(text string)
+	console func(stream buildprocess.Stream, text string)
 	// invalid is what an announced endpoint Core refuses reports.
 	invalid error
 	// found receives the one result once a line decided it.
@@ -93,7 +121,7 @@ type debugAnnouncementReader struct {
 	overlong map[buildprocess.Stream]bool
 }
 
-func newDebugAnnouncementReader(read func(stream, line string) (core.DebugAnnouncement, error), console func(text string), invalid error) *debugAnnouncementReader {
+func newDebugAnnouncementReader(read func(stream, line string) (core.DebugAnnouncement, error), console func(stream buildprocess.Stream, text string), invalid error) *debugAnnouncementReader {
 	return &debugAnnouncementReader{
 		read:     read,
 		console:  console,
@@ -121,7 +149,7 @@ func (r *debugAnnouncementReader) observe(stream buildprocess.Stream, text strin
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.done {
-		r.console(text)
+		r.console(stream, text)
 		return
 	}
 	text = r.pending[stream] + text
@@ -153,7 +181,7 @@ func (r *debugAnnouncementReader) observe(stream buildprocess.Stream, text strin
 		r.pending[stream] = text
 	}
 	if shown.Len() > 0 {
-		r.console(shown.String())
+		r.console(stream, shown.String())
 	}
 }
 
@@ -180,7 +208,7 @@ func (r *debugAnnouncementReader) finish(endpoint debugAnnouncedEndpoint) {
 	// Everything left unread is the debuggee's output now.
 	for stream, text := range r.pending {
 		if text != "" {
-			r.console(text)
+			r.console(stream, text)
 		}
 		delete(r.pending, stream)
 	}

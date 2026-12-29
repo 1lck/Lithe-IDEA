@@ -29,6 +29,7 @@ func fillRecords(m *Model, n int) {
 		}
 		count := channels[channel]
 		count.Total++
+		count.Matched++
 		channels[channel] = count
 	}
 	m.applyCollection(logstore.Query{}, logstore.Collection{

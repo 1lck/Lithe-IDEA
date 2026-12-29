@@ -21,18 +21,50 @@ const contentOpenTimeout = 2 * time.Minute
 
 var _ pluginservice.VirtualDocumentHost = pluginWorkbench{}
 
-// The read belongs to the visible source caret. The token stays on the native
+// Physical and virtual navigation share ownership of the visible source caret. The token stays on the native
 // context; it is never part of the plugin protocol or a language-specific rule.
 type contentOpenKey struct{}
 type contentOpenRequest struct {
-	project                *project
-	source                 *document
-	revision, line, column int
-	cancel                 context.CancelFunc
+	project                   *project
+	source                    *document
+	origin                    *pluginservice.ToolWindow
+	sourceGroup, sourceMember string
+	revision, line, column    int
+	rightSplit                bool
+	anchorGroup               string
+	cancel                    context.CancelFunc
+}
+
+// A reference or a Diff may be opened without a selected source document.
+// Keep the original member in that case so another selection still cancels it.
+func newContentOpenRequest(p *project, rightSplit bool, anchor string) *contentOpenRequest {
+	r := &contentOpenRequest{project: p, rightSplit: rightSplit, anchorGroup: anchor, sourceGroup: p.docs.group}
+	r.source = p.selectedDocument(r.sourceGroup)
+	if r.source != nil {
+		r.line, r.column = r.source.view.CaretUTF16()
+		r.revision = r.source.view.Revision()
+	} else if group := p.terms.bench.Group(r.sourceGroup); group != nil {
+		r.sourceMember = group.Selected
+	}
+	return r
 }
 
 func (r *contentOpenRequest) current(a *App) bool {
-	if r.project != a.project || r.source == nil || r.project.docs.find(r.source.id) != r.source || r.project.selectedDocument(r.project.docs.group) != r.source {
+	if r.project != a.project || r.project.ctx.Err() != nil {
+		return false
+	}
+	if r.origin != nil {
+		current := a.pluginToolWindow(r.origin.PluginID, r.origin.ID)
+		return current != nil && sameToolWindow(r.origin, current)
+	}
+	if r.project.docs.group != r.sourceGroup {
+		return false
+	}
+	if r.source == nil {
+		group := r.project.terms.bench.Group(r.sourceGroup)
+		return group == nil && r.sourceMember == "" || group != nil && group.Selected == r.sourceMember
+	}
+	if r.project.docs.find(r.source.id) != r.source || r.project.selectedDocument(r.sourceGroup) != r.source {
 		return false
 	}
 	line, column := r.source.view.CaretUTF16()
@@ -57,32 +89,48 @@ func (a *App) servedByContentProvider(uri string) bool {
 	return a.plugins != nil && p != nil && a.plugins.HasContentProvider(p.root, uri)
 }
 
-// openContentTarget asks the provider for a URI and shows the answer. A failure
+// openContentTargetWith asks the provider for a URI and shows the answer, placing or moving the
+// opened document into the right split relative to anchor when rightSplit is set. A failure
 // opens nothing and tells the user once.
-func (a *App) openContentTarget(p *project, uri string, line, column int) {
+func (a *App) openContentTargetWith(p *project, uri string, line, column int, rightSplit bool, anchor string) {
+	a.openReadOnlyContent(p, nil, uri, line, column, rightSplit, anchor)
+}
+
+// Project activations have no source caret and can open the first tab.
+// Reuse the same cancellation, editor and host error path as Go to Definition.
+func (a *App) openReadOnlyContent(p *project, origin *pluginservice.ToolWindow, uri string, line, column int, rightSplit bool, anchor string) {
 	a.cancelContentOpen()
 	if a.plugins == nil {
 		return
 	}
-	if d := p.docs.byPath(uri); d != nil {
-		a.selectDocument(p, d.id)
+	if d := p.docs.byPath(uri); origin == nil && d != nil {
+		if rightSplit {
+			a.openExistingDocumentInRightSplit(p, d, anchor)
+		} else {
+			a.selectDocument(p, d.id)
+		}
 		d.view.GoToNavigation(line, column, false)
 		return
 	}
-	source := p.selectedDocument(p.docs.group)
-	if source == nil {
+	request := newContentOpenRequest(p, rightSplit, anchor)
+	request.origin = origin
+	if origin == nil && request.source == nil {
 		return
 	}
 	readContext, cancel := context.WithCancel(context.Background())
-	row, col := source.view.CaretUTF16()
-	request := &contentOpenRequest{project: p, source: source, revision: source.view.Revision(), line: row, column: col, cancel: cancel}
+	request.cancel = cancel
 	a.contentOpen = request
 	readContext = context.WithValue(readContext, contentOpenKey{}, request)
 	a.background(p, contentOpenTimeout, func(ctx context.Context) func(*App) {
 		stop := context.AfterFunc(ctx, cancel)
 		defer stop()
 		defer cancel()
-		err := a.plugins.OpenContentURI(readContext, p.root, uri, line, column)
+		var err error
+		if origin != nil {
+			err = a.plugins.OpenProjectContent(readContext, p.root, origin.PluginID, uri)
+		} else {
+			err = a.plugins.OpenContentURI(readContext, p.root, uri, line, column)
+		}
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 			err = ctx.Err()
 		}
@@ -130,15 +178,23 @@ func (w pluginWorkbench) OpenVirtualDocument(ctx context.Context, root string, d
 		}
 		// The UI commit is synchronous. Clear the read owner before selecting
 		// its destination, so ordinary focus cleanup cannot cancel this commit.
-		if request, _ := ctx.Value(contentOpenKey{}).(*contentOpenRequest); request != nil && a.contentOpen == request {
-			a.contentOpen = nil
+		rightSplit, anchorGroup := false, ""
+		if request, _ := ctx.Value(contentOpenKey{}).(*contentOpenRequest); request != nil {
+			rightSplit, anchorGroup = request.rightSplit, request.anchorGroup
+			if a.contentOpen == request {
+				a.contentOpen = nil
+			}
 		}
 		if d := p.docs.byPath(document.URI); d != nil {
-			a.selectDocument(p, d.id)
+			if rightSplit {
+				a.openExistingDocumentInRightSplit(p, d, anchorGroup)
+			} else {
+				a.selectDocument(p, d.id)
+			}
 			d.view.GoToNavigation(document.Line, document.Column, false)
 			return struct{}{}, nil
 		}
-		a.placeDocumentAs(p, document.URI, document.Name, content, grammar, languageID, true)
+		a.placeDocumentWith(p, document.URI, document.Name, content, grammar, languageID, documentKind{virtual: true}, rightSplit, anchorGroup)
 		if d := p.docs.byPath(document.URI); d != nil {
 			d.view.GoToNavigation(document.Line, document.Column, false)
 		}

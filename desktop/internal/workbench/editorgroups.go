@@ -356,3 +356,47 @@ func firstEditorGroup(n *splitNode) string {
 	}
 	return n.group
 }
+
+// rightEditorGroup returns the leftmost leaf group of the subtree immediately to the right of
+// group in a horizontal split container, or "" when group is not in root or has no right sibling.
+func rightEditorGroup(root *splitNode, group string) string {
+	if root == nil || group == "" {
+		return ""
+	}
+	target, _ := findRightEditorGroup(root, group, "")
+	return target
+}
+
+func findRightEditorGroup(n *splitNode, group, rightCandidate string) (string, bool) {
+	switch {
+	case n == nil:
+		return "", false
+	case n.leaf():
+		if n.group == group {
+			return rightCandidate, true
+		}
+		return "", false
+	}
+	leftRight := rightCandidate
+	if n.row {
+		if right := firstEditorGroup(n.second); right != "" {
+			leftRight = right
+		}
+	}
+	if target, ok := findRightEditorGroup(n.first, group, leftRight); ok {
+		return target, true
+	}
+	return findRightEditorGroup(n.second, group, rightCandidate)
+}
+
+// activeEditorGroup returns the focused editor group when it is still laid out, else the first
+// group in the editor layout.
+func activeEditorGroup(p *project) string {
+	if p == nil || p.terms.layout == nil {
+		return ""
+	}
+	if p.docs.group != "" && p.terms.layout.contains(p.docs.group) {
+		return p.docs.group
+	}
+	return firstEditorGroup(p.terms.layout)
+}

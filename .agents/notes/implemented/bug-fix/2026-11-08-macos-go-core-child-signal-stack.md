@@ -29,8 +29,8 @@ macOS 的 Go 桌面进程把 Rust Core 静态链接进同一进程。Core Agent 
 
 ## 验证
 
-- `./scripts/desktop/desktop-go.sh test -race ./internal/core -run 'TestCoreAgentKeepsGoChildSignalStack|TestSignalGuardLeavesOtherSignalActionsUnchanged' -count=3`
-- `./scripts/desktop/desktop-go.sh test ./...`
+- `./scripts/desktop/desktop-go.sh test -race ./internal/core -run 'TestCoreChildProcessesKeepGoSignalStack|TestSignalGuardLeavesOtherSignalActionsUnchanged' -count=3`
+- `make check`。上面的定向测试让 Go 和 Core 分别启动真实 Git 子进程，核对子进程退出后的信号标志。
 - `./.agents/skills/write-stable-tests/scripts/verify-test-stability.sh`
 
 ## 适用范围

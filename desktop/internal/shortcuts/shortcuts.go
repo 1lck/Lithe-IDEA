@@ -13,9 +13,10 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/keycaps"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
@@ -32,7 +33,7 @@ const (
 	GroupGit
 	GroupRun
 	GroupTerminal
-	// GroupToolWindows holds the plugin commands that open a tool window.
+	// GroupToolWindows holds the commands that toggle a tool window, plugin ones included.
 	GroupToolWindows
 )
 
@@ -70,10 +71,18 @@ type Action struct {
 	Title func(*i18n.Messages) string
 	// Defaults are the chords the action has while the user changed nothing.
 	Defaults []keymap.Chord
-	// Gesture is a fixed gesture the action also answers to, as its keycaps: one the keymap
-	// does not bind and the user cannot change, such as Double Shift for Search Everywhere.
-	// Empty for most actions.
-	Gesture string
+	// Gesture is a fixed gesture the action also answers to, as its keycaps in the language of
+	// messages: one the keymap does not bind and the user cannot change, such as Double Shift
+	// for Search Everywhere or a middle click on a tab for Close Tab. Nil for most actions.
+	Gesture func(*i18n.Messages) string
+}
+
+// GestureText is the action's fixed gesture in the language of messages; empty when it has none.
+func (a Action) GestureText(messages *i18n.Messages) string {
+	if a.Gesture == nil {
+		return ""
+	}
+	return a.Gesture(messages)
 }
 
 // chord is a catalog default; it panics on a chord that cannot be bound, which is a
@@ -111,6 +120,13 @@ func selectAllOccurrencesDefault() keymap.Chord {
 	return chord(gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift, "j")
 }
 
+func projectStructureDefault() keymap.Chord {
+	if runtime.GOOS == "darwin" {
+		return chord(gfx.ModifierMeta, ";")
+	}
+	return chord(gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift, "s")
+}
+
 // navigateDefault is Go to Line: Command-L on macOS, Control-G elsewhere.
 func navigateDefault() keymap.Chord {
 	if runtime.GOOS == "darwin" {
@@ -136,11 +152,21 @@ func closeTabDefaults() []keymap.Chord {
 	return nil
 }
 
+// toolWindowDefault is the chord that opens a numbered tool window, following IntelliJ
+// IDEA's predefined macOS and Windows keymaps: Command+digit on macOS, Alt+digit elsewhere.
+func toolWindowDefault(key string) keymap.Chord {
+	if runtime.GOOS == "darwin" {
+		return chord(keymap.Primary, key)
+	}
+	return chord(gfx.ModifierAlt, key)
+}
+
 // IDs of the actions the window treats specially when their keys are pressed.
 const (
-	FindAction = "search.findAction"
-	InlineEdit = "editor.inlineEdit"
-	GoToLine   = "navigate.gotoLine"
+	StartOrContinue = "debug.startOrContinue"
+	FindAction      = "search.findAction"
+	InlineEdit      = "editor.inlineEdit"
+	GoToLine        = "navigate.gotoLine"
 	// CloseTab closes the selected tab where the keys are: the focused terminal's, else the one
 	// the editor group shows.
 	CloseTab = "tab.close"
@@ -150,26 +176,43 @@ const (
 )
 
 // Catalog is every action a user can bind, in the order the Keymap page lists them.
-var Catalog = []Action{
+var Catalog = append([]Action{
 	{ID: "settings.open", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.Settings }, Defaults: chords(chord(keymap.Primary, ","))},
 	{ID: "plugins.open", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.Plugins }},
 	{ID: "logs.open", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.Logs }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "l"))},
-	{ID: "legacy.import", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.ImportLegacy }},
 	{ID: "theme.system", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeSystem }},
 	{ID: "theme.light", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeLight }},
 	{ID: "theme.dark", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeDark }},
 	{ID: "window.fullscreen", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Keymap.ToggleFullscreen }, Defaults: chords(fullscreenDefault())},
+	{ID: "tool.project", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Project) }, Defaults: chords(toolWindowDefault("1"))},
+	{ID: "tool.commit", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Commit) }, Defaults: chords(toolWindowDefault("0"))},
+	{ID: "tool.structure", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Structure) }, Defaults: chords(toolWindowDefault("7"))},
+	{ID: "tool.find", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Find) }, Defaults: chords(toolWindowDefault("3"))},
+	{ID: "tool.git", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Git) }, Defaults: chords(toolWindowDefault("9"))},
+	{ID: "tool.terminal", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Terminal) }, Defaults: chords(chord(gfx.ModifierAlt, "f12"))},
+	{ID: "tool.problems", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Problems) }, Defaults: chords(toolWindowDefault("6"))},
+	{ID: "tool.run", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Run) }, Defaults: chords(toolWindowDefault("4"))},
+	{ID: "tool.debug", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Debug) }, Defaults: chords(toolWindowDefault("5"))},
+	{ID: "tool.services", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Services) }, Defaults: chords(toolWindowDefault("8"))},
+	{ID: "tool.build", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Build) }},
+	{ID: "tool.references", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.References) }},
+	{ID: "tool.tests", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Tests) }},
+	{ID: "tool.notifications", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Notifications) }},
+	{ID: "tool.ports", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Ports) }},
 	{ID: "language.en", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.LanguageEnglish }},
 	{ID: "language.zh", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.LanguageChinese }},
 	{ID: "project.open", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.OpenProject }, Defaults: chords(chord(keymap.Primary, "o"))},
 	{ID: "project.new", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.NewProject }},
 	{ID: "project.clone", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.Clone }},
+	{ID: "project.structure", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.ProjectStructure }, Defaults: chords(projectStructureDefault())},
 	{ID: "project.close", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.CloseProject }},
-	{ID: CloseTab, Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Editor.CloseTab }, Defaults: closeTabDefaults()},
+	{ID: CloseTab, Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Editor.CloseTab }, Defaults: closeTabDefaults(), Gesture: func(m *i18n.Messages) string { return m.Keymap.GestureMiddleClickTab }},
 	{ID: "documents.saveAll", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Commands.SaveAll }},
 	{ID: OpenSelected, Group: GroupProject, Title: func(m *i18n.Messages) string { return m.Keymap.OpenSelected }, Defaults: chords(chord(0, "f4"))},
 	{ID: "localHistory.show", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.History.Show }},
-	{ID: "search.everywhere", Group: GroupSearch, Title: func(m *i18n.Messages) string { return m.Commands.SearchEverywhere }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "o")), Gesture: DoubleShiftLabel()},
+	{ID: "localHistory.showSelection", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.History.ShowSelection }},
+	{ID: "localHistory.createEntry", Group: GroupProject, Title: func(m *i18n.Messages) string { return m.History.CreateEntry }},
+	{ID: "search.everywhere", Group: GroupSearch, Title: func(m *i18n.Messages) string { return m.Commands.SearchEverywhere }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "o")), Gesture: func(*i18n.Messages) string { return DoubleShiftLabel() }},
 	{ID: FindAction, Group: GroupSearch, Title: func(m *i18n.Messages) string { return m.Commands.FindAction }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "a"))},
 	{ID: "search.files", Group: GroupSearch, Title: func(m *i18n.Messages) string { return m.Commands.FindInFiles }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "f"))},
 	{ID: "search.replace", Group: GroupSearch, Title: func(m *i18n.Messages) string { return m.Commands.ReplaceInFiles }},
@@ -197,46 +240,75 @@ var Catalog = []Action{
 	{ID: InlineEdit, Group: GroupEditor, Title: func(m *i18n.Messages) string { return m.Keymap.InlineEdit }, Defaults: chords(chord(keymap.Primary, "k"))},
 	{ID: "git.commit", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.Commit }},
 	{ID: "git.commitPush", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.CommitAndPush }},
+	{ID: "git.pull", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Sync.Pull.MenuItem }},
+	{ID: "git.push", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.Push }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "k"))},
+	{ID: "git.fetch", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.Fetch }},
+	{ID: "git.updateBranch", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.UpdateBranch }, Defaults: chords(chord(keymap.Primary, "t"))},
 	{ID: "git.branches", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.Branches }},
 	{ID: "git.console", Group: GroupGit, Title: func(m *i18n.Messages) string { return m.Commands.GitConsole }},
 	{ID: "run.selected", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.Run }},
+	{ID: StartOrContinue, Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Keymap.DebugStartOrContinue }},
 	{ID: "debug.start", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.Debug }},
 	{ID: "debug.toggleBreakpoint", Group: GroupRun, Title: func(m *i18n.Messages) string { return m.Commands.ToggleBreakpoint }},
 	{ID: "terminal.new", Group: GroupTerminal, Title: func(m *i18n.Messages) string { return m.Commands.NewTerminal }},
+}, WorkbenchActions...)
+
+func init() {
+	// The Keymap page draws one card per contiguous group in catalog order.
+	slices.SortStableFunc(Catalog, func(a, b Action) int { return int(a.Group - b.Group) })
+	SetPluginActions(nil)
 }
 
-// pluginActions are the plugin commands the window offers now, appended to the catalog. The window
-// thread sets them when the plugins change; the settings window reads them.
-var (
-	pluginMu      sync.RWMutex
-	pluginActions []Action
-)
+// The workbench and settings windows read the same snapshot. Publish the
+// ordering and its index together, only when the plugin commands change.
+type actionCatalog struct {
+	ordered []Action
+	byID    map[string]int
+}
+
+var currentCatalog atomic.Pointer[actionCatalog]
+var catalogRevision atomic.Uint64
+
+// CatalogRevision changes when plugin commands are published. A plugin can
+// claim a built-in default, so even cached built-in labels depend on it.
+func CatalogRevision() uint64 { return catalogRevision.Load() }
 
 // SetPluginActions replaces the plugin commands bindable as shortcuts. Their IDs must be unique and
 // never collide with a catalog ID.
 func SetPluginActions(actions []Action) {
-	pluginMu.Lock()
-	defer pluginMu.Unlock()
-	pluginActions = append([]Action(nil), actions...)
+	ordered := Catalog
+	if len(actions) != 0 {
+		ordered = slices.Concat(Catalog, actions)
+	}
+	byID := make(map[string]int, len(ordered))
+	// As in a forward search, the first binding wins even on a duplicate ID.
+	for i := len(ordered) - 1; i >= 0; i-- {
+		byID[ordered[i].ID] = i
+	}
+	currentCatalog.Store(&actionCatalog{ordered: ordered, byID: byID})
+	catalogRevision.Add(1)
 }
 
-// All is the catalog followed by the plugin commands offered now.
-func All() []Action {
-	pluginMu.RLock()
-	defer pluginMu.RUnlock()
-	all := make([]Action, 0, len(Catalog)+len(pluginActions))
-	all = append(all, Catalog...)
-	return append(all, pluginActions...)
+// All returns a private copy of the list for callers that need a slice.
+func All() []Action { return slices.Clone(currentCatalog.Load().ordered) }
+
+// Actions visits one snapshot in catalog order without copying the list.
+func Actions(yield func(Action) bool) {
+	for _, action := range currentCatalog.Load().ordered {
+		if !yield(action) {
+			return
+		}
+	}
 }
 
 // Find is the catalog action with id, plugin commands included.
 func Find(id string) (Action, bool) {
-	for _, action := range All() {
-		if action.ID == id {
-			return action, true
-		}
+	catalog := currentCatalog.Load()
+	i, ok := catalog.byID[id]
+	if !ok {
+		return Action{}, false
 	}
-	return Action{}, false
+	return catalog.ordered[i], true
 }
 
 // Overrides are the user's changes, by action ID: a list replaces the action's
@@ -245,7 +317,10 @@ func Find(id string) (Action, bool) {
 type Overrides map[string][]string
 
 // Bindable reports whether chord may be bound: a character needs Command, Control or
-// Alt, so plain typing never runs an action; a named key such as F5 may stand alone.
+// Alt, so plain typing never runs an action; a named key such as F5 may stand alone. A
+// middle or side mouse button needs a modifier: alone it is reserved for the built-in
+// gestures, a middle click closing a tab and the side buttons going back and forward.
+// The primary and secondary buttons are never bindable.
 func Bindable(c keymap.Chord) bool {
 	if !c.Valid() {
 		return false
@@ -253,7 +328,16 @@ func Bindable(c keymap.Chord) bool {
 	if c.Char != 0 && c.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) == 0 {
 		return false
 	}
+	if ReservedMouse(c) {
+		return false
+	}
 	return true
+}
+
+// ReservedMouse reports whether chord is a middle or side mouse button without a modifier,
+// which the window keeps for its built-in gestures.
+func ReservedMouse(c keymap.Chord) bool {
+	return c.IsMouse() && c.Valid() && c.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift) == 0
 }
 
 var modifierNames = []struct {
@@ -266,8 +350,18 @@ var modifierNames = []struct {
 	{gfx.ModifierMeta, "meta"},
 }
 
+func encodedKeyName(c keymap.Chord) string {
+	name := c.Name()
+	if name == " " {
+		return "space"
+	}
+	return name
+}
+
 // Encode is how the settings file keeps a chord: its modifiers then its key name,
-// joined by "+" ("meta+shift+o", "f5"). The key "+" itself ends the text.
+// joined by "+" ("meta+shift+o", "ctrl+alt+space", "f5"). Space is written as
+// "space" rather than a literal space so Core's whitespace-delimited binding grammar
+// accepts saved schemes. The key "+" itself ends the text.
 func Encode(c keymap.Chord) string {
 	var parts []string
 	for _, m := range modifierNames {
@@ -275,10 +369,11 @@ func Encode(c keymap.Chord) string {
 			parts = append(parts, m.name)
 		}
 	}
-	return strings.Join(append(parts, c.Name()), "+")
+	return strings.Join(append(parts, encodedKeyName(c)), "+")
 }
 
 // Decode reads what Encode wrote; ok is false for text that is not a bindable chord.
+// A literal space (" ") is still accepted for compatibility with older settings files.
 func Decode(text string) (keymap.Chord, bool) {
 	var modifiers gfx.Modifiers
 	for {
@@ -299,6 +394,9 @@ func Decode(text string) (keymap.Chord, bool) {
 		}
 		text = text[index+1:]
 	}
+	if text == "space" {
+		text = " "
+	}
 	c, ok := keymap.Parse(modifiers, text)
 	if !ok || !Bindable(c) {
 		return keymap.Chord{}, false
@@ -311,6 +409,9 @@ func Decode(text string) (keymap.Chord, bool) {
 func (o Overrides) Effective(action Action) []keymap.Chord {
 	stored, changed := o[action.ID]
 	if !changed {
+		if len(o) != 0 && len(workbenchKeymap().Defaults[action.ID]) != 0 {
+			return o.availableWorkbenchDefaults(action)
+		}
 		return action.Defaults
 	}
 	var out []keymap.Chord
@@ -330,7 +431,7 @@ func (o Overrides) Changed(id string) bool {
 
 // Owner is the action, other than except, that chord runs now; ok is false when none does.
 func (o Overrides) Owner(c keymap.Chord, except string) (Action, bool) {
-	for _, action := range All() {
+	for action := range Actions {
 		if action.ID != except && slices.Contains(o.Effective(action), c) {
 			return action, true
 		}
@@ -341,11 +442,16 @@ func (o Overrides) Owner(c keymap.Chord, except string) (Action, bool) {
 // With is a copy of o in which action id runs on chords; the entry is removed when the
 // chords are the defaults again.
 func (o Overrides) With(id string, list []keymap.Chord) Overrides {
+	return o.WithDefaults(id, list, nil)
+}
+
+// WithDefaults stores only changes relative to the selected preset.
+func (o Overrides) WithDefaults(id string, list []keymap.Chord, defaults Overrides) Overrides {
 	out := make(Overrides, len(o)+1)
 	for key, value := range o {
 		out[key] = value
 	}
-	if action, ok := Find(id); ok && slices.Equal(action.Defaults, list) {
+	if action, ok := Find(id); ok && slices.Equal(defaults.Effective(action), list) {
 		delete(out, id)
 		return out
 	}
@@ -391,14 +497,42 @@ func Normalize(o Overrides) Overrides {
 	return out
 }
 
-// Keycaps is a chord as a menu writes it on this platform: "⌘⇧O" on macOS, "Ctrl+Shift+O"
-// elsewhere.
-func Keycaps(c keymap.Chord) string {
-	caps := c.Keycaps(nil)
+// Keycaps is a chord as a menu writes it on this platform (keycaps.Of).
+func Keycaps(c keymap.Chord) string { return keycaps.Of(c) }
+
+// Text is a chord as the Keymap page, Find Action and the editor hints show it: Keycaps,
+// except that a mouse button is named in the language of messages ("⌥Middle Click" on
+// macOS, "Ctrl+鼠标后退键" elsewhere).
+func Text(messages *i18n.Messages, c keymap.Chord) string {
+	if !c.IsMouse() {
+		return Keycaps(c)
+	}
+	caps := keymap.Chord{Modifiers: c.Modifiers, Key: gfx.KeyF1}.Keycaps(nil)
+	caps[len(caps)-1] = mouseName(messages, c.Button)
 	if runtime.GOOS == "darwin" {
 		return strings.Join(caps, "")
 	}
 	return strings.Join(caps, "+")
+}
+
+func mouseName(messages *i18n.Messages, button gfx.PointerButton) string {
+	switch button {
+	case gfx.PointerButtonBack:
+		return messages.Keymap.MouseBack
+	case gfx.PointerButtonForward:
+		return messages.Keymap.MouseForward
+	default:
+		return messages.Keymap.MouseMiddle
+	}
+}
+
+// KeyChords are the chords of list a menu or a key hint can show: those of the keyboard. A
+// menu item names keys, so a mouse binding stays on the Keymap page and in Find Action.
+func KeyChords(list []keymap.Chord) []keymap.Chord {
+	if !slices.ContainsFunc(list, keymap.Chord.IsMouse) {
+		return list
+	}
+	return slices.DeleteFunc(slices.Clone(list), keymap.Chord.IsMouse)
 }
 
 // DoubleShiftLabel is the Double Shift gesture, which opens Search Everywhere. It is a
@@ -416,8 +550,8 @@ func doubleShiftFor(darwin bool) string {
 }
 
 // Label is an action's keys as Find Action and the Keymap page show them: each chord's
-// keycaps, separated by commas; empty when the action has none.
-func (o Overrides) Label(id string) string {
+// Text in the language of messages, separated by commas; empty when the action has none.
+func (o Overrides) Label(messages *i18n.Messages, id string) string {
 	action, ok := Find(id)
 	if !ok {
 		return ""
@@ -425,7 +559,7 @@ func (o Overrides) Label(id string) string {
 	list := o.Effective(action)
 	parts := make([]string, 0, len(list))
 	for _, c := range list {
-		parts = append(parts, Keycaps(c))
+		parts = append(parts, Text(messages, c))
 	}
 	return strings.Join(parts, ", ")
 }

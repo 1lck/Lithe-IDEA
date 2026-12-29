@@ -2,12 +2,14 @@
   "id": "editor-git-gutter-stage",
   "area": "编辑器",
   "group": "Git 变更",
-  "capability": "从编辑器行变更入口暂存单处修改",
+  "capability": "从编辑器行变更预览暂存单处修改",
+  "owner": "Editor / Git",
+  "verification": "在同一文件制造两处修改并保存，只暂存其中一处，检查暂存区和另一处标记；未保存时按钮应禁用，磁盘或暂存区变化后旧操作应拒绝。",
+  "notes": "有未保存修改时不能暂存；磁盘或暂存区变化使原变更快照失效。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      ".agents/notes/implemented/process/2026-09-24-cross-platform-feature-parity-matrix.md",
       "desktop/internal/workbench/git_gutter.go",
       "desktop/internal/editorview/gutter.go",
       "desktop/internal/workbench/editor_view.go",
@@ -18,15 +20,22 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      ".agents/notes/implemented/process/2026-09-24-cross-platform-feature-parity-matrix.md",
       "desktop/internal/workbench/git_gutter.go",
       "desktop/internal/editorview/gutter.go",
       "desktop/internal/workbench/editor_view.go",
       "desktop/internal/core/git_review.go"
     ]
   },
-  "owner": "Editor / Git",
-  "verification": "保存含多处增删改的已跟踪文件，单独暂存后一处修改，检查 index 只包含选中修改，邻近与前方未暂存修改保留；未保存或只读时禁用暂存。Windows 与 macOS 均需实机验证。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/git_gutter.go",
+      "desktop/internal/editorview/gutter.go",
+      "desktop/internal/workbench/editor_view.go",
+      "desktop/internal/core/git_review.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -47,6 +56,5 @@
         "windows/tauri/src/features/git/utils/git-gutter-changes.test.ts"
       ]
     }
-  },
-  "notes": "Viva：标记气泡的“暂存此修改”调用 Core git.stageGutterChange，只暂存该处原始行与修改行；文件有未保存修改时按钮禁用，index 或磁盘文件变化后 Core 以 GIT_GUTTER_CHANGE_STALE 拒绝。"
+  }
 }

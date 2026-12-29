@@ -1,0 +1,18 @@
+{
+  "description": "Write Markdown in its file tab with live editing, slash commands, synchronized split panes and a full-screen code reader.",
+  "localizedDescriptions": {
+    "zh-Hans": "在原文件标签中用纯文本、实时预览或双栏对照编辑 Markdown，支持斜杠命令、同步滚动和全屏阅读代码块。"
+  },
+  "overview": "overview.md",
+  "localizedOverviews": {
+    "zh-Hans": "overview.zh-Hans.md"
+  },
+  "tags": [
+    "markdown",
+    "preview",
+    "editor",
+    "native"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/1lck/Lithe-IDEA/tree/main/module/markdown"
+}

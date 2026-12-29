@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,87 +18,46 @@ import (
 // other value through the same Core edit as the Build options dialog, which then detects the
 // instances again so the next run uses it. The toggles are the selected instance's.
 
-// buildToolbarOption is one toolbar toggle a build system declares.
-type buildToolbarOption struct {
-	id, title string
-	icon      pluginicons.Declaration
-}
-
-// buildToolbarOptions are the toolbar toggles the build system buildSystemID of manifest
-// declares, in declaration order. Only a boolean option with an icon can be one.
-func buildToolbarOptions(manifest json.RawMessage, buildSystemID string) []buildToolbarOption {
-	var declared struct {
-		BuildSystems []struct {
-			ID      string `json:"id"`
-			Options []struct {
-				ID           string `json:"id"`
-				DisplayName  string `json:"displayName"`
-				Kind         string `json:"kind"`
-				Presentation string `json:"presentation"`
-				Icon         *struct {
-					Path     string `json:"path"`
-					DarkPath string `json:"darkPath"`
-					Mode     string `json:"mode"`
-				} `json:"icon"`
-			} `json:"options"`
-		} `json:"buildSystems"`
-	}
-	if json.Unmarshal(manifest, &declared) != nil {
-		return nil
-	}
-	var options []buildToolbarOption
-	for _, system := range declared.BuildSystems {
-		if system.ID != buildSystemID {
-			continue
-		}
-		for _, option := range system.Options {
-			if option.Presentation != "toolbar" || option.Kind != "boolean" || option.Icon == nil || option.Icon.Path == "" {
-				continue
-			}
-			title := option.DisplayName
-			if title == "" {
-				title = option.ID
-			}
-			options = append(options, buildToolbarOption{id: option.ID, title: title, icon: pluginicons.Declaration{
-				Path: option.Icon.Path, DarkPath: option.Icon.DarkPath, Mode: option.Icon.Mode,
-			}})
-		}
-	}
-	return options
+// hasDeclaredOptions uses the immutable presentation Core supplied with this instance.
+func (instance *buildInstance) hasDeclaredOptions() bool {
+	return instance != nil && len(instance.System.Options) > 0
 }
 
 // optionOn reports whether the boolean option id of instance is on in its stored options.
 func (instance *buildInstance) optionOn(id string) bool {
-	var on bool
-	return json.Unmarshal(instance.Options[id], &on) == nil && on
+	return bytes.Equal(bytes.TrimSpace(instance.Options[id]), []byte("true"))
 }
 
 // buildToolbarToggles declares the toolbar toggles of the selected instance. An icon not read yet
 // is read off the window thread once; until then, or when it cannot be read, the toggle shows a
 // generic icon.
-func (a *App) buildToolbarToggles(c ui.C, p *project) {
-	instance := p.selectedBuildInstance()
+func (a *App) buildToolbarToggles(p *project, instance *buildInstance) {
 	if instance == nil {
 		return
 	}
 	b := &p.build
 	busy := b.optionSaving || b.loading || b.operation != nil
-	for index, option := range buildToolbarOptions(instance.Manifest, instance.BuildSystemID) {
+	for _, option := range instance.System.Options {
+		if option.ToolbarIcon == nil {
+			continue
+		}
+		asset := pluginicons.Declaration{Path: option.ToolbarIcon.Path, DarkPath: option.ToolbarIcon.DarkPath, Mode: option.ToolbarIcon.Mode}
 		icon := icons.Settings
-		if found, ok := a.pluginIcons.Lookup(instance.PluginID, option.icon); ok {
+		if found, ok := a.pluginIcons.Lookup(instance.PluginID, asset); ok {
 			icon = found.For(a.colors.Dark)
 		} else {
-			a.readBuildToolbarIcon(p, instance.PluginID, instance.PackageDirectory, option.icon)
+			a.readBuildToolbarIcon(p, instance.PluginID, instance.PackageDirectory, asset)
 		}
-		on := instance.optionOn(option.id)
+		on := instance.optionOn(option.ID)
 		state := i18n.Shared(a.language(), "desktop.build.toggleOff")
 		if on {
 			state = i18n.Shared(a.language(), "desktop.build.toggleOn")
 		}
-		label := i18n.SharedFormat(a.language(), "desktop.build.toggleOption", map[string]string{"option": option.title, "state": state})
-		if _, hit := a.toolIconButton(c.KeyInt(index), label, icon, on, busy); hit {
-			instanceID, optionID := instance.ID, option.id
-			c.After(func() {
+		label := i18n.SharedFormat(a.language(), "desktop.build.toggleOption", map[string]string{"option": option.DisplayName, "state": state})
+		ui.Key("toggle:" + option.ID)
+		if _, hit := a.toolIconButton(label, icon, on, busy); hit {
+			instanceID, optionID := instance.ID, option.ID
+			ui.After(func() {
 				a.performed("build.toolbarOption.toggle", surfaceButton)
 				a.toggleBuildToolbarOption(p, instanceID, optionID)
 			})
@@ -136,10 +96,13 @@ func (a *App) toggleBuildToolbarOption(p *project, instanceID, optionID string) 
 	b.optionSaving = true
 	change := buildOptionChange{optionID: optionID, value: !instance.optionOn(optionID)}
 	a.saveBuildOptionChanges(p, instance, []buildOptionChange{change}, nil, func(_ json.RawMessage, err error) {
-		p.build.optionSaving = false
+		a.finishBuildLocalWrite(p)
 		if err != nil {
-			a.operationFailed("build_toolbar_option", err)
-			a.notifyError(a.launchFailureText(err))
+			if safeErr := buildLogError(err); safeErr != nil {
+				a.operationFailed("build_toolbar_option", safeErr)
+				a.notifyError(a.launchFailureText(err))
+			}
+			// log-exempt: 用户取消：取消工具栏构建选项切换不记为操作失败。
 		}
 	})
 }

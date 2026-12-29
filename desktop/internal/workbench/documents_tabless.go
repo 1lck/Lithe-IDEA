@@ -19,10 +19,10 @@ import (
 // background when none is open, and lays the tab out again when it has one.
 func (a *App) ensureTablessDocument(t *diffTab) {
 	p := a.project
-	if p == nil || !diffWritable(t) {
+	if p == nil || !diffWritable(t) || t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
-	path := diffTabPath(t)
+	path := t.documentPath(p)
 	if p.docs.byPath(path) != nil {
 		return
 	}
@@ -32,13 +32,17 @@ func (a *App) ensureTablessDocument(t *diffTab) {
 // openTablessDocument reads path in the background and makes it a document without a tab. The Diff
 // tabs of the file are laid out again once it is there, so their right sides become editable.
 func (a *App) openTablessDocument(p *project, path string) {
-	if p.docs.opening[path] != nil {
+	if p.docs.opening[path] {
 		return
 	}
 	if p.docs.opening == nil {
-		p.docs.opening = make(map[string]*documentOpen)
+		p.docs.opening = map[string]bool{}
 	}
-	p.docs.opening[path] = &documentOpen{}
+	p.docs.opening[path] = true
+	if p.docs.openingWantsTab == nil {
+		p.docs.openingWantsTab = map[string]bool{}
+	}
+	p.docs.openingWantsTab[path] = false
 	registry := a.syntaxRegistry()
 	kernel, _ := a.kernel.(editorKernel)
 	bytesOf := a.documentBytesOf(p)
@@ -46,11 +50,29 @@ func (a *App) openTablessDocument(p *project, path string) {
 		file := a.readTablessFile(ctx, kernel, bytesOf, registry, path)
 		return func(a *App) {
 			delete(p.docs.opening, path)
-			// A file that is not text, or that cannot be read, has no document; its Diff stays read only.
-			if file.err != nil || a.project != p || p.docs.byPath(path) != nil {
-				return
+			wantsTab := p.docs.openingWantsTab[path]
+			delete(p.docs.openingWantsTab, path)
+			treeFocus := p.docs.openingTreeFocus[path]
+			if wantsTab {
+				delete(p.docs.openingTreeFocus, path)
 			}
-			a.addTablessDocument(p, path, file)
+			// A file that is not text, or that cannot be read, has no document; its Diff stays read only.
+			if file.err == nil && a.project == p && p.docs.byPath(path) == nil {
+				a.addTablessDocument(p, path, file)
+			}
+			if a.project == p {
+				a.resumeDiffSemantics(p, path)
+			}
+			if wantsTab && a.project == p {
+				opts := p.docs.openingOptions[path]
+				delete(p.docs.openingOptions, path)
+				if opts.stale != nil && opts.stale() {
+					delete(p.docs.locations, path)
+					a.openFinished(p, path, context.Canceled)
+					return
+				}
+				a.openFileWithOptions(p, path, treeFocus, opts)
+			}
 		}
 	})
 }
@@ -85,7 +107,7 @@ func (a *App) addTablessDocument(p *project, path string, file tablessFile) *doc
 	d.tabless = true
 	p.docs.list = append(p.docs.list, d)
 	for _, t := range p.diffs.list {
-		if diffWritable(t) && diffTabPath(t) == path {
+		if diffWritable(t) && t.documentPath(p) == path {
 			a.rebuildDiff(t)
 		}
 	}
@@ -108,7 +130,8 @@ func (a *App) newTablessDocument(p *project, id int, path, name string, content 
 		},
 	})
 	d.view.SetVimExit(func(cmd string) bool { return a.vimExit(p, d, cmd) })
-	setupFolding(d)
+	setupFolding(d, a.editorPreferences)
+	a.setupDocComments(p, d)
 	d.breakpointText = d.view.TextSnapshot()
 	return d
 }
@@ -116,13 +139,27 @@ func (a *App) newTablessDocument(p *project, id int, path, name string, content 
 // attachDocumentTab gives the tabless document d a tab in the editor, in the group a new file would
 // open in, and reports whether the tab was made.
 func (a *App) attachDocumentTab(p *project, d *document) bool {
-	group, ok := a.placeEditorMember(p, documentMember(d.id))
+	return a.attachDocumentTabWith(p, d, false, "")
+}
+
+// attachDocumentTabWith gives the tabless document d a tab in the editor, placing it in the
+// right split relative to anchor when rightSplit is set, and reports whether the tab was made.
+func (a *App) attachDocumentTabWith(p *project, d *document, rightSplit bool, anchor string) bool {
+	var group string
+	var ok bool
+	if rightSplit {
+		group, ok = a.placeEditorMemberInRightSplit(p, documentMember(d.id), anchor)
+	} else {
+		group, ok = a.placeEditorMember(p, documentMember(d.id))
+	}
 	if !ok {
 		return false
 	}
 	d.tabless = false
+	d.group = group
 	p.docs.group = group
 	a.documentInput(p, d)
+	a.reconnectFileMenuDiffs(p, d)
 	a.refreshGitGutter(p, d)
 	a.refreshInlineBlame(p, d)
 	a.watchDocument(p, d)
@@ -131,6 +168,7 @@ func (a *App) attachDocumentTab(p *project, d *document) bool {
 		a.startPluginServer(d.languageID)
 	}
 	a.scheduleEditorActions(p, d)
+	a.scheduleColorDecorations(p, d, 0)
 	a.enforceTabLimit(p, d)
 	return true
 }
@@ -138,12 +176,13 @@ func (a *App) attachDocumentTab(p *project, d *document) bool {
 // releaseIdleTablessDocument releases the tabless document of path once no Diff tab and no editable
 // preview shows the file and the document has nothing unsaved.
 func (a *App) releaseIdleTablessDocument(p *project, path string) {
+	path = filepath.Clean(path)
 	d := p.docs.byPath(path)
 	if d == nil || !d.tabless || a.previewShowsDocument(d) {
 		return
 	}
 	for _, t := range p.diffs.list {
-		if diffWritable(t) && diffTabPath(t) == path {
+		if t.documentPath(p) == path && (diffWritable(t) || t.semanticDocPath == path) {
 			return
 		}
 	}

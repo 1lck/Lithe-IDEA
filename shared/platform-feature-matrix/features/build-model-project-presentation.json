@@ -2,36 +2,37 @@
   "id": "build-model-project-presentation",
   "area": "扩展",
   "group": "插件与主题",
-  "capability": "搜索模块标签与编辑器测试源角色消费插件构建模型，按最深路径匹配并拒绝过期模型",
+  "capability": "在搜索结果中显示构建模块归属，在项目树标识模块根，并隔离过期模型。",
+  "owner": "Extensions",
+  "verification": "加载含嵌套模块的合成构建模型，在全局搜索核对最深模块标签和项目树模块根；重新加载或制造加载失败，确认旧模型标签不再使用。",
+  "notes": "模块归属与模块根已接入；编辑器测试源角色未见消费构建模型的入口。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/workbench/catalog.go",
-      "desktop/internal/workbench/shell.go",
-      "desktop/internal/workbench/app.go",
-      "desktop/internal/workbench/chrome.go",
       "desktop/internal/workbench/build_modules.go",
-      "desktop/internal/workbench/search_everywhere_view.go"
+      "desktop/internal/workbench/search_everywhere_view.go",
+      "desktop/internal/workbench/filetree_view.go"
     ]
   },
   "windows": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/workbench/catalog.go",
-      "desktop/internal/workbench/shell.go",
-      "desktop/internal/workbench/app.go",
-      "desktop/internal/workbench/chrome.go",
       "desktop/internal/workbench/build_modules.go",
-      "desktop/internal/workbench/search_everywhere_view.go"
+      "desktop/internal/workbench/search_everywhere_view.go",
+      "desktop/internal/workbench/filetree_view.go"
     ]
   },
-  "owner": "Extensions",
-  "verification": "使用测试内联的合成 Build Provider 返回的多模块模型与自定义源码/测试目录，加载模型后检查搜索结果模块名称、普通/测试/生成测试/测试资源标签角色；父工程与子模块匹配最深路径，app-copy 不得匹配 app。源码模型过期后不沿用旧角色，语言服务器给出的测试语义仍作未导入文件的回显依据。检查虚拟文档和工作区外路径不误匹配。BuildProjectPresentationTests、EditorTabLayoutTests 自动化；完整 UI 验收仍 pending。Windows 尚未接 Build Provider，不能把旧客户端内置的构建模型路径计入此能力。",
-  "notes": "Viva：Search Everywhere 的文件结果显示所属构建项目的模块标签，按最深目录匹配且只用已加载、未过期的模型（build_modules.go）；编辑器测试源角色尚未消费构建模型。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/build_modules.go",
+      "desktop/internal/workbench/search_everywhere_view.go",
+      "desktop/internal/workbench/filetree_view.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

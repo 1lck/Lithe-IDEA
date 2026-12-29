@@ -38,6 +38,76 @@ type Required struct {
 	other bool
 }
 
+// LiteralMask summarizes rune and adjacent-pair presence. Collisions only admit
+// extra candidates; the normal matcher still verifies every remaining rule.
+type LiteralMask struct {
+	chars [2]uint64
+	pairs uint64
+}
+
+func (m *LiteralMask) Add(prev, r rune, hasPrev bool) {
+	m.chars[(uint32(r)>>6)&1] |= 1 << (uint32(r) & 63)
+	if hasPrev {
+		m.pairs |= 1 << ((uint32(prev)*31 + uint32(r)) & 63)
+	}
+}
+
+// LineMask combines necessary conditions across all positive assertions,
+// including lookbehind: the caller checks the entire line, not a suffix.
+func (tree *RegexTree) LineMask() LiteralMask { return mandatoryMask(tree.root) }
+
+func mandatoryMask(n *regexNode) (out LiteralMask) {
+	switch n.t {
+	case ntOne, ntOnerep, ntOneloop, ntOnelazy, ntMulti:
+		if n.t != ntOne && n.t != ntMulti && n.m == 0 {
+			return
+		}
+		literal := n.str
+		if n.t != ntMulti {
+			literal = []rune{n.ch}
+		}
+		var prev rune
+		paired := false
+		for _, r := range literal {
+			// Case folding can change letters (including non-ASCII equivalents).
+			// Only ASCII nonletters are invariant in an insensitive literal.
+			if n.options&IgnoreCase != 0 && (uint32(r) >= 128 || 'a' <= (r|32) && (r|32) <= 'z') {
+				paired = false
+				continue
+			}
+			out.Add(prev, r, paired)
+			prev, paired = r, true
+		}
+	case ntLoop, ntLazyloop:
+		if n.m == 0 {
+			return
+		}
+		fallthrough
+	case ntCapture, ntGroup, ntGreedy, ntRequire, ntConcatenate, ntAlternate:
+		for i, child := range n.children {
+			m := mandatoryMask(child)
+			if n.t == ntAlternate && i != 0 {
+				out.chars[0] &= m.chars[0]
+				out.chars[1] &= m.chars[1]
+				out.pairs &= m.pairs
+			} else {
+				out.chars[0] |= m.chars[0]
+				out.chars[1] |= m.chars[1]
+				out.pairs |= m.pairs
+			}
+		}
+	}
+	return
+}
+
+// Possible never rejects a match just because a branch or optional term is absent.
+func (m *LiteralMask) Possible(line *LiteralMask, q *Required) bool {
+	if m.chars[0]&^line.chars[0]|m.chars[1]&^line.chars[1]|m.pairs&^line.pairs != 0 {
+		return false
+	}
+	return q == nil || len(q.literals) == 1 || q.other || q.ascii[0]&line.chars[0]|q.ascii[1]&line.chars[1] != 0
+}
+
 // Literals is the set, for tests and dumps.
 func (q *Required) Literals() []string {
 	out := make([]string, len(q.literals))

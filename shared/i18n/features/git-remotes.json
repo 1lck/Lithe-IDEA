@@ -1,0 +1,365 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.git.manageRemotes",
+      "description": "Git action: open the Manage Remotes dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.gitignoreDone",
+      "description": "Notice after an untracked change was added to the root .gitignore",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.git.gitignoreFailed",
+      "description": "Notice when an untracked change could not be added to the root .gitignore",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitRemotes.title",
+      "description": "Manage Remotes dialog: title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.description",
+      "description": "Manage Remotes dialog: what the dialog changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.add",
+      "description": "Manage Remotes dialog: add a remote button",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.edit",
+      "description": "Manage Remotes dialog: edit the selected remote button",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.remove",
+      "description": "Manage Remotes dialog: remove the selected remote button and confirmation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.close",
+      "description": "Manage Remotes dialog: close button",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.empty",
+      "description": "Manage Remotes dialog: the repository has no remotes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.loading",
+      "description": "Manage Remotes dialog: the remotes are being read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.loadFailed",
+      "description": "Manage Remotes dialog: the remotes could not be read",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitRemotes.addTitle",
+      "description": "Remote form: title when adding",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.editTitle",
+      "description": "Remote form: title when editing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.name",
+      "description": "Remote form: name field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.url",
+      "description": "Remote form: URL field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.urlPlaceholder",
+      "description": "Remote form: URL field example",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.removeTitle",
+      "description": "Remove remote confirmation: title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.removeDescription",
+      "description": "Remove remote confirmation: what removing deletes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.fetchUrls",
+      "description": "Remote form: label of the fetch URL list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.fetchUrlsHelp",
+      "description": "Remote form: hint of the fetch URL list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.pushUrls",
+      "description": "Remote form: label of the push URL list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.pushUrlsHelp",
+      "description": "Remote form: hint of the push URL list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.pushUrlsEmpty",
+      "description": "Remote form: the push URL list is empty",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.addUrl",
+      "description": "Remote form: button that adds a fetch URL",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.addPushUrl",
+      "description": "Remote form: button that adds a push URL",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.moveUp",
+      "description": "Remote form: button that moves a URL up",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.moveDown",
+      "description": "Remote form: button that moves a URL down",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.removeUrl",
+      "description": "Remote form: button that removes a URL",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.test",
+      "description": "Remote form: button that tests the connection to a URL",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.testing",
+      "description": "Remote form: a connection test is running",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.testReachable",
+      "description": "Remote form: the URL answered",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.gitRemotes.testReachableOne",
+      "description": "Remote form: the URL answered with one branch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitRemotes.testUnreachable",
+      "description": "Remote form: the URL did not answer",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitRemotes.testAuthenticationFailed",
+      "description": "Remote form: the URL refused the credentials",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitRemotes.testFailed",
+      "description": "Remote form: the test could not run",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitRemotes.urlsOutside",
+      "description": "Remote form: URLs come from outside the repository config",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.git.manageRemotes": "Manage Remotes…",
+      "desktop.git.gitignoreDone": "Added {path} to .gitignore.",
+      "desktop.git.gitignoreFailed": "Could not add the item to .gitignore: {reason}",
+      "desktop.gitRemotes.title": "Git Remotes",
+      "desktop.gitRemotes.description": "The remotes of this repository. Fetch, pull and push reach them by name.",
+      "desktop.gitRemotes.add": "Add Remote",
+      "desktop.gitRemotes.edit": "Edit Remote",
+      "desktop.gitRemotes.remove": "Remove Remote",
+      "desktop.gitRemotes.close": "Close",
+      "desktop.gitRemotes.empty": "This repository has no remotes.",
+      "desktop.gitRemotes.loading": "Reading remotes…",
+      "desktop.gitRemotes.loadFailed": "Could not read the remotes: {reason}",
+      "desktop.gitRemotes.addTitle": "Add Remote",
+      "desktop.gitRemotes.editTitle": "Edit Remote",
+      "desktop.gitRemotes.name": "Name",
+      "desktop.gitRemotes.url": "URL",
+      "desktop.gitRemotes.urlPlaceholder": "https://example.com/owner/repository.git",
+      "desktop.gitRemotes.removeTitle": "Remove Remote?",
+      "desktop.gitRemotes.removeDescription": "Its remote-tracking branches and settings are deleted too. The remote repository itself is not changed.",
+      "desktop.gitRemotes.fetchUrls": "Fetch URLs",
+      "desktop.gitRemotes.fetchUrlsHelp": "Git fetches from the first URL. It pushes to every one of them unless push URLs are set.",
+      "desktop.gitRemotes.pushUrls": "Push URLs",
+      "desktop.gitRemotes.pushUrlsHelp": "Leave empty to push to the fetch URLs. When set, Git pushes to every push URL instead.",
+      "desktop.gitRemotes.pushUrlsEmpty": "Pushes go to the fetch URLs.",
+      "desktop.gitRemotes.addUrl": "Add URL",
+      "desktop.gitRemotes.addPushUrl": "Add Push URL",
+      "desktop.gitRemotes.moveUp": "Move Up",
+      "desktop.gitRemotes.moveDown": "Move Down",
+      "desktop.gitRemotes.removeUrl": "Remove URL",
+      "desktop.gitRemotes.test": "Test Connection",
+      "desktop.gitRemotes.testing": "Testing connection…",
+      "desktop.gitRemotes.testReachable": "Connected · {count} branches",
+      "desktop.gitRemotes.testReachableOne": "Connected · 1 branch",
+      "desktop.gitRemotes.testUnreachable": "Could not connect: {reason}",
+      "desktop.gitRemotes.testAuthenticationFailed": "Authentication failed: {reason}",
+      "desktop.gitRemotes.testFailed": "Could not test the connection: {reason}",
+      "desktop.gitRemotes.urlsOutside": "These URLs are set outside this repository's config file, so only the name can be changed here."
+    },
+    "zh-CN": {
+      "desktop.git.manageRemotes": "管理远程…",
+      "desktop.git.gitignoreDone": "已将 {path} 添加到 .gitignore。",
+      "desktop.git.gitignoreFailed": "无法添加到 .gitignore：{reason}",
+      "desktop.gitRemotes.title": "Git 远程",
+      "desktop.gitRemotes.description": "此仓库的远程。获取、拉取和推送按名称连接它们。",
+      "desktop.gitRemotes.add": "添加远程",
+      "desktop.gitRemotes.edit": "编辑远程",
+      "desktop.gitRemotes.remove": "移除远程",
+      "desktop.gitRemotes.close": "关闭",
+      "desktop.gitRemotes.empty": "此仓库没有远程。",
+      "desktop.gitRemotes.loading": "正在读取远程…",
+      "desktop.gitRemotes.loadFailed": "无法读取远程：{reason}",
+      "desktop.gitRemotes.addTitle": "添加远程",
+      "desktop.gitRemotes.editTitle": "编辑远程",
+      "desktop.gitRemotes.name": "名称",
+      "desktop.gitRemotes.url": "URL",
+      "desktop.gitRemotes.urlPlaceholder": "https://example.com/owner/repository.git",
+      "desktop.gitRemotes.removeTitle": "移除远程？",
+      "desktop.gitRemotes.removeDescription": "它的远程跟踪分支和设置也会被删除。远程仓库本身不受影响。",
+      "desktop.gitRemotes.fetchUrls": "获取 URL",
+      "desktop.gitRemotes.fetchUrlsHelp": "Git 从第一个 URL 获取。未设置推送 URL 时，推送会发送到其中每一个。",
+      "desktop.gitRemotes.pushUrls": "推送 URL",
+      "desktop.gitRemotes.pushUrlsHelp": "留空则推送到获取 URL。设置后，Git 改为推送到每一个推送 URL。",
+      "desktop.gitRemotes.pushUrlsEmpty": "推送发送到获取 URL。",
+      "desktop.gitRemotes.addUrl": "添加 URL",
+      "desktop.gitRemotes.addPushUrl": "添加推送 URL",
+      "desktop.gitRemotes.moveUp": "上移",
+      "desktop.gitRemotes.moveDown": "下移",
+      "desktop.gitRemotes.removeUrl": "移除 URL",
+      "desktop.gitRemotes.test": "测试连接",
+      "desktop.gitRemotes.testing": "正在测试连接…",
+      "desktop.gitRemotes.testReachable": "已连接 · {count} 个分支",
+      "desktop.gitRemotes.testReachableOne": "已连接 · 1 个分支",
+      "desktop.gitRemotes.testUnreachable": "无法连接：{reason}",
+      "desktop.gitRemotes.testAuthenticationFailed": "身份验证失败：{reason}",
+      "desktop.gitRemotes.testFailed": "无法测试连接：{reason}",
+      "desktop.gitRemotes.urlsOutside": "这些 URL 设置在此仓库的配置文件之外，因此这里只能修改名称。"
+    }
+  }
+}

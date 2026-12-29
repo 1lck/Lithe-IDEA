@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -80,6 +81,10 @@ func (k *fakeKernel) PlanPluginLanguageServer(context.Context, json.RawMessage, 
 	return k.plan, k.planErr
 }
 
+func (k *fakeKernel) PlanLanguageServerStateRetention(ctx context.Context, request core.LanguageServerStateRetentionRequest) ([]string, error) {
+	return core.NewClient().PlanLanguageServerStateRetention(ctx, request)
+}
+
 func (k *fakeKernel) PlanPluginBuildProvider(context.Context, json.RawMessage, string, core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
 	return k.plan, k.planErr
 }
@@ -111,14 +116,32 @@ func (k *fakeKernel) WaitBackendEvents(context.Context, string, int) ([]core.Bac
 	return batch, nil
 }
 
-func (k *fakeKernel) StopPluginBackend(context.Context, string) error { return k.stopErr }
+func (k *fakeKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
+	if k.stopErr != nil {
+		return core.PluginBackendStopReceipt{}, k.stopErr
+	}
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
 
-func (k *fakeKernel) DestroyPluginBackend(context.Context, string) error { return k.destroyErr }
+func (k *fakeKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	if k.destroyErr != nil {
+		return core.PluginBackendDestroyReceipt{}, k.destroyErr
+	}
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
+}
 
 func (k *fakeKernel) SetDetailedDiagnostics(context.Context, string, bool) error { return nil }
 
 func (k *fakeKernel) RespondPluginHostRequest(context.Context, string, string, json.RawMessage, *core.PluginHostFailure) error {
 	return k.hostResponseErr
+}
+
+func (k *fakeKernel) DescribePluginHostAPI(ctx context.Context) ([]core.PluginHostAPIMethod, error) {
+	return core.NewClient().DescribePluginHostAPI(ctx)
+}
+
+func (k *fakeKernel) AuthorizePluginHostAPI(ctx context.Context, method, service string, grants []string) (core.PluginHostAPIAuthorization, error) {
+	return core.NewClient().AuthorizePluginHostAPI(ctx, method, service, grants)
 }
 
 func (k *fakeKernel) DecodePluginGrammar(_ context.Context, _ json.RawMessage, languageID, source string) (core.PluginEditorLanguage, error) {
@@ -143,6 +166,10 @@ func (k *fakeKernel) SavePluginDocument(context.Context, string, string, string)
 }
 
 func (k *fakeKernel) ClosePluginDocument(context.Context, string, string) error { return nil }
+
+func (k *fakeKernel) NotifyPluginWorkspaceFilesChanged(context.Context, string, []core.PluginWorkspaceFileChange) error {
+	return nil
+}
 
 func (k *fakeKernel) RequestPluginSemantics(_ context.Context, request core.PluginSemanticRequest) (string, error) {
 	k.semanticRequests = append(k.semanticRequests, request)
@@ -269,10 +296,31 @@ func installedPackage(t *testing.T, manifest string, files map[string]string) pl
 	}
 }
 
-const languageManifest = `{"id":"example","version":"1.0.0","languages":[{"id":"examplelang","displayName":"Example","fileExtensions":[".ex"],"fileNames":["Examplefile"],"grammar":{"kind":"textmate","path":"grammars/example.json"}}]}`
+// languageDeclaration is the language-grammar contract fixture renamed to example, declaring the
+// one language given.
+func languageDeclaration(t *testing.T, language map[string]any) string {
+	t.Helper()
+	declaration := fixtureDeclaration(t, "languages/language-grammar.plugin.json", "example")
+	declaration["languages"] = []any{language}
+	return encodeManifest(t, declaration)
+}
+
+// languageManifest declares examplelang with its grammar in grammars/example.json.
+func languageManifest(t *testing.T) string {
+	return languageDeclaration(t, map[string]any{
+		"id": "examplelang", "displayName": "Example", "fileExtensions": []any{"ex"}, "fileNames": []any{"Examplefile"},
+		"grammar": map[string]any{"kind": "textmate", "path": "grammars/example.json"},
+	})
+}
 
 func TestLoadLanguagesMapsConfiguration(t *testing.T) {
-	manifest := `{"id":"example","version":"1.0.0","languages":[{"id":"examplelang","displayName":"Example","fileExtensions":[".ex"],"configuration":{"lineComment":"//","blockComment":["/*","*/"],"brackets":[["{","}"],["[","]"]],"autoClosingPairs":[["(",")"]]}}]}`
+	manifest := languageDeclaration(t, map[string]any{
+		"id": "examplelang", "displayName": "Example", "fileExtensions": []any{"ex"},
+		"configuration": map[string]any{
+			"lineComment": "//", "blockComment": []any{"/*", "*/"},
+			"brackets": []any{[]any{"{", "}"}, []any{"[", "]"}}, "autoClosingPairs": []any{[]any{"(", ")"}},
+		},
+	})
 	service, err := Open(&fakeKernel{}, store.At(t.TempDir()), t.TempDir())
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -302,30 +350,13 @@ func TestLoadLanguagesMapsConfiguration(t *testing.T) {
 	}
 }
 
-func TestDelimiterPairsDropsMalformedEntries(t *testing.T) {
-	if pair, ok := delimiterPair([]string{"{", "}"}); !ok || pair.Open != "{" {
-		t.Fatalf("pair = %+v, ok = %v", pair, ok)
-	}
-	for _, values := range [][]string{nil, {"{"}, {"{", "}", "}"}, {"", "}"}} {
-		if _, ok := delimiterPair(values); ok {
-			t.Fatalf("%v was accepted as a pair", values)
-		}
-	}
-	if pairs := delimiterPairs(nil); pairs != nil {
-		t.Fatalf("pairs = %+v", pairs)
-	}
-	if pairs := delimiterPairs([][]string{{"{"}}); pairs != nil {
-		t.Fatalf("pairs = %+v", pairs)
-	}
-}
-
 func TestLoadLanguagesReadsGrammarFromThePackage(t *testing.T) {
 	kernel := &fakeKernel{}
 	service, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	entry := installedPackage(t, languageManifest, map[string]string{"grammars/example.json": `{"scopeName":"source.example"}`})
+	entry := installedPackage(t, languageManifest(t), map[string]string{"grammars/example.json": `{"scopeName":"source.example"}`})
 	languages, err := service.LoadLanguages(context.Background(), []pluginmanager.Entry{entry})
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -337,7 +368,7 @@ func TestLoadLanguagesReadsGrammarFromThePackage(t *testing.T) {
 	if language.ID != "examplelang" {
 		t.Fatalf("id = %q", language.ID)
 	}
-	if len(language.Extensions) != 1 || language.Extensions[0] != ".ex" {
+	if len(language.Extensions) != 1 || language.Extensions[0] != "ex" {
 		t.Fatalf("extensions = %v", language.Extensions)
 	}
 	if string(language.Grammar) != `{"scopeName":"source.example"}` {
@@ -353,7 +384,7 @@ func TestLoadLanguagesSkipsDisabledPlugins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	entry := installedPackage(t, languageManifest, map[string]string{"grammars/example.json": `{}`})
+	entry := installedPackage(t, languageManifest(t), map[string]string{"grammars/example.json": `{}`})
 	entry.Enabled = false
 	languages, err := service.LoadLanguages(context.Background(), []pluginmanager.Entry{entry})
 	if err != nil {
@@ -373,7 +404,7 @@ func TestLoadLanguagesReportsABrokenPackage(t *testing.T) {
 		Installed: pluginpkg.Installed{ID: "broken", Version: "1.0.0", Path: filepath.Join(t.TempDir(), "absent")},
 		Enabled:   true,
 	}
-	healthy := installedPackage(t, languageManifest, map[string]string{"grammars/example.json": `{}`})
+	healthy := installedPackage(t, languageManifest(t), map[string]string{"grammars/example.json": `{}`})
 	languages, err := service.LoadLanguages(context.Background(), []pluginmanager.Entry{broken, healthy})
 	if !errors.Is(err, ErrPackageRead) {
 		t.Fatalf("err = %v", err)
@@ -389,7 +420,7 @@ func TestLoadLanguagesReportsARejectedGrammar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	entry := installedPackage(t, languageManifest, map[string]string{"grammars/example.json": `{}`})
+	entry := installedPackage(t, languageManifest(t), map[string]string{"grammars/example.json": `{}`})
 	languages, err := service.LoadLanguages(context.Background(), []pluginmanager.Entry{entry})
 	if !errors.Is(err, refusal) {
 		t.Fatalf("err = %v", err)
@@ -404,24 +435,32 @@ func TestLoadLanguagesReportsARejectedGrammar(t *testing.T) {
 	}
 }
 
+// A language with only project file names matches no document unless its optional first-line
+// metadata gives a pattern; without one it is reported and left out, and the plugin's other
+// languages still load.
 func TestLoadLanguagesReportsALanguageWithNoMatchingRule(t *testing.T) {
-	manifest := `{"id":"example","version":"1.0.0","languages":[{"id":"examplelang","displayName":"Example","grammar":{"kind":"textmate","path":"grammars/example.json"}}]}`
+	declaration := fixtureDeclaration(t, "languages/language-system-command.plugin.json", "example")
+	declaration["languages"] = append(declaration["languages"].([]any),
+		map[string]any{"id": "examplelang", "displayName": "Example", "projectFileNames": []any{"Examplefile"}})
 	service, err := Open(&fakeKernel{}, store.At(t.TempDir()), t.TempDir())
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	entry := installedPackage(t, manifest, map[string]string{"grammars/example.json": `{}`})
+	entry := installedPackage(t, encodeManifest(t, declaration), nil)
 	languages, err := service.LoadLanguages(context.Background(), []pluginmanager.Entry{entry})
-	if err == nil {
-		t.Fatal("a language the editor could never match was accepted")
+	if err == nil || !strings.Contains(err.Error(), "examplelang") {
+		t.Fatalf("a language the editor could never match was accepted: %v", err)
 	}
-	if len(languages) != 0 {
+	if len(languages) != 1 || languages[0].ID != "go" {
 		t.Fatalf("languages = %+v", languages)
 	}
 }
 
 func TestLoadLanguagesRefusesAnEscapingGrammarPath(t *testing.T) {
-	manifest := `{"id":"example","version":"1.0.0","languages":[{"id":"examplelang","displayName":"Example","grammar":{"kind":"textmate","path":"../outside.json"}}]}`
+	manifest := languageDeclaration(t, map[string]any{
+		"id": "examplelang", "displayName": "Example", "fileExtensions": []any{"ex"},
+		"grammar": map[string]any{"kind": "textmate", "path": "../outside.json"},
+	})
 	service, err := Open(&fakeKernel{}, store.At(t.TempDir()), t.TempDir())
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -462,6 +501,10 @@ func (k *fakeKernel) SelectInstalledPluginVersions(ctx context.Context, entries 
 	return core.NewClient().SelectInstalledPluginVersions(ctx, entries, includeDisabled)
 }
 
+func (k *fakeKernel) InstalledContributionsOf(ctx context.Context, plugins []core.InstalledPluginManifest) (core.InstalledContributions, error) {
+	return core.NewClient().InstalledContributionsOf(ctx, plugins)
+}
+
 func (k *fakeKernel) ReadInstalledPluginSettingsState(ctx context.Context, manifest json.RawMessage, id, version string) (core.PluginSettingsState, error) {
 	return core.NewClient().ReadInstalledPluginSettingsState(ctx, manifest, id, version)
 }
@@ -480,6 +523,18 @@ func (k *fakeKernel) PlanPluginSettingsAction(ctx context.Context, request core.
 
 func (k *fakeKernel) InvokePluginFunctionInContext(context.Context, string, string, string, string, json.RawMessage, json.RawMessage, int) (string, error) {
 	return "", errors.New("fixture kernel does not serve plugin functions")
+}
+
+func (k *fakeKernel) ResolveNativeExecution(context.Context, core.NativeExecutionRequest) (core.NativeExecution, error) {
+	return core.NativeExecution{}, errors.New("fixture kernel does not decide where native libraries run")
+}
+
+func (k *fakeKernel) NativeExecutionOptions(context.Context, core.NativeExecutionOptionsRequest) (core.NativeExecutionOptions, error) {
+	return core.NativeExecutionOptions{}, errors.New("fixture kernel does not decide where native libraries run")
+}
+
+func (k *fakeKernel) InvokeNativeViewFunction(context.Context, string, string, string, string, json.RawMessage, json.RawMessage) (string, error) {
+	return "", errors.New("fixture kernel does not serve native view functions")
 }
 
 func (k *fakeKernel) SendPluginHostNotification(context.Context, string, string, json.RawMessage) (bool, error) {

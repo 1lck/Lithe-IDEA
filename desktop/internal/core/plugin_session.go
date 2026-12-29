@@ -10,20 +10,21 @@ import (
 // PluginBackendStart is the host-resolved process and workspace. The host must
 // only supply programs and grants from an approved, verified plugin package.
 type PluginBackendStart struct {
-	ProviderID           string            `json:"providerId"`
-	PluginID             string            `json:"pluginId"`
-	Role                 string            `json:"role,omitempty"`
-	ExecutablePath       string            `json:"executablePath"`
-	UIProcess            bool              `json:"uiProcess,omitempty"`
-	RemoteCommands       []string          `json:"remoteCommands,omitempty"`
-	RemoteExecutablePath string            `json:"remoteExecutablePath,omitempty"`
-	RemotePathPrepend    []string          `json:"remotePathPrepend,omitempty"`
-	Arguments            []string          `json:"arguments,omitempty"`
-	Environment          map[string]string `json:"environment,omitempty"`
-	RootURI              any               `json:"rootUri"`
-	WorkingDirectory     string            `json:"workingDirectory"`
-	HostServices         []string          `json:"hostServices,omitempty"`
-	ToolchainProviders   []string          `json:"toolchainProviders,omitempty"`
+	ProviderID            string            `json:"providerId"`
+	PluginID              string            `json:"pluginId"`
+	Role                  string            `json:"role,omitempty"`
+	ExecutablePath        string            `json:"executablePath"`
+	UIProcess             bool              `json:"uiProcess,omitempty"`
+	RemoteCommands        []string          `json:"remoteCommands,omitempty"`
+	RemoteExecutablePath  string            `json:"remoteExecutablePath,omitempty"`
+	RemotePathPrepend     []string          `json:"remotePathPrepend,omitempty"`
+	Arguments             []string          `json:"arguments,omitempty"`
+	Environment           map[string]string `json:"environment,omitempty"`
+	RootURI               any               `json:"rootUri"`
+	WorkingDirectory      string            `json:"workingDirectory"`
+	HostServices          []string          `json:"hostServices,omitempty"`
+	ToolchainProviders    []string          `json:"toolchainProviders,omitempty"`
+	KeymapImportProviders []string          `json:"keymapImportProviders,omitempty"`
 	// FunctionRelayEnabled isolates preparation sessions from both incoming and
 	// outgoing cross-plugin calls. Omitted preserves ordinary backend behavior.
 	FunctionRelayEnabled *bool `json:"functionRelayEnabled,omitempty"`
@@ -41,6 +42,8 @@ type PluginBackendStart struct {
 	// StartupOperation hands a declarative language-server start to Core, which records its
 	// one result from here on. Core takes it only for the language-server role.
 	StartupOperation *StartupOperation `json:"startupOperation,omitempty"`
+	// Locale is the BCP 47 UI language tag sent as LSP initialize.locale at session start.
+	Locale string `json:"locale,omitempty"`
 }
 
 // PluginHostOptions are what the host declares about the services it grants one session.
@@ -75,9 +78,10 @@ var EditorHost = EditorHostOptions{
 	ActionIcons: []string{
 		"run", "run-all", "debug", "test", "test-passed", "test-failed", "test-skipped",
 		"navigate-super", "navigate-implementations",
+		"navigate-implemented", "navigate-implementing", "navigate-overridden", "navigate-overriding",
 	},
 	ActionSourceBytes: 1024 * 1024,
-	ProviderTypes:     []string{"definition", "hover", "completion", "codeLens", "semanticTokens", "documentLink"},
+	ProviderTypes:     []string{"definition", "hover", "completion", "codeLens", "foldingRange", "semanticTokens", "colorDecorations", "documentLink"},
 }
 
 // EditorActionDecodeVersion is the plugins.editorActions.decode request version EditorHost is
@@ -109,12 +113,14 @@ type PluginBackendPlan struct {
 		RemoteExecutable string   `json:"remoteExecutable"`
 		Path             string   `json:"path"`
 		Commands         []string `json:"commands"`
-		Tool             string   `json:"tool"`
-		Entry            string   `json:"entry"`
-		PackagedRuntime  string   `json:"packagedRuntime"`
-		MinimumVersion   string   `json:"minimumVersion"`
-		RuntimeArguments []string `json:"runtimeArguments"`
-		VersionArguments []string `json:"versionArguments"`
+		// ConfiguredExecutable comes from the global file setting of a system-command debug adapter.
+		ConfiguredExecutable string   `json:"configuredExecutable"`
+		Tool                 string   `json:"tool"`
+		Entry                string   `json:"entry"`
+		PackagedRuntime      string   `json:"packagedRuntime"`
+		MinimumVersion       string   `json:"minimumVersion"`
+		RuntimeArguments     []string `json:"runtimeArguments"`
+		VersionArguments     []string `json:"versionArguments"`
 		// Function and TimeoutMilliseconds describe a backend-resolved launch
 		// (kind "backend"): the first step calls this plugin function.
 		Function            string `json:"function"`
@@ -307,6 +313,48 @@ func (c *Client) PlanPluginLanguageServer(ctx context.Context, manifest json.Raw
 		LanguageID string                   `json:"languageID"`
 		Request    PluginBackendDirectories `json:"request"`
 	}{manifest, languageID, directories})
+}
+
+// LanguageServerStateRetention is the retention budget a plugin declares for
+// per-workspace language server state directories.
+type LanguageServerStateRetention struct {
+	MaxEntries uint32 `json:"maxEntries"`
+	MaxAgeDays uint32 `json:"maxAgeDays"`
+}
+
+// LanguageServerStateEntry describes one observed per-workspace state directory
+// name and its last-used modification timestamp in Unix seconds.
+type LanguageServerStateEntry struct {
+	Name                    string `json:"name"`
+	LastModifiedUnixSeconds uint64 `json:"lastModifiedUnixSeconds"`
+}
+
+// LanguageServerStateRetentionRequest is the payload for
+// plugins.languageServers.stateRetention.
+type LanguageServerStateRetentionRequest struct {
+	Retention      LanguageServerStateRetention `json:"retention"`
+	NowUnixSeconds uint64                       `json:"nowUnixSeconds"`
+	Entries        []LanguageServerStateEntry   `json:"entries"`
+	ActiveNames    []string                     `json:"activeNames"`
+}
+
+// PlanLanguageServerStateRetention asks Core which inactive per-workspace
+// language server state directories should be removed for the given retention
+// budget and observations. Core performs no filesystem I/O.
+func (c *Client) PlanLanguageServerStateRetention(ctx context.Context, request LanguageServerStateRetentionRequest) ([]string, error) {
+	if request.Entries == nil {
+		request.Entries = []LanguageServerStateEntry{}
+	}
+	if request.ActiveNames == nil {
+		request.ActiveNames = []string{}
+	}
+	var result struct {
+		ExpiredNames []string `json:"expiredNames"`
+	}
+	if err := c.Execute(ctx, "plugins.languageServers.stateRetention", request, &result); err != nil {
+		return nil, err
+	}
+	return result.ExpiredNames, nil
 }
 
 // DecodePluginLanguageServerLaunch checks the answer of a backend-resolved launch
@@ -511,11 +559,53 @@ func (c *Client) CancelPluginOperation(ctx context.Context, session, operation s
 	}{session, operation}, nil)
 }
 
-// StopPluginBackend requests shutdown; the session remains owned until it is terminal.
-func (c *Client) StopPluginBackend(ctx context.Context, session string) error {
-	return c.Execute(ctx, "lsp.stopServer", struct {
-		SessionID string `json:"sessionId"`
-	}{session}, nil)
+// PluginBackendStopReceipt is Core's reply to lsp.stopServer. Disposable is true
+// only once the session reached a terminal state ("stopped" or "failed") and may
+// be destroyed.
+type PluginBackendStopReceipt struct {
+	State      string `json:"state"`
+	Disposable bool   `json:"disposable"`
+}
+
+// PluginBackendDestroyReceipt is Core's reply to lsp.destroyServer. Events holds
+// any unread runtime events drained atomically before Core removed the session.
+type PluginBackendDestroyReceipt struct {
+	Destroyed bool           `json:"destroyed"`
+	State     string         `json:"state"`
+	Events    []BackendEvent `json:"events"`
+}
+
+// MaxStopWaitMilliseconds is the longest lsp.stopServer wait Core accepts; a larger
+// waitMilliseconds is clamped to it. The client clamps outgoing requests to the same bound
+// so no caller can put an unbounded wait on the wire.
+const MaxStopWaitMilliseconds = 60_000
+
+type stopPluginBackendRequest struct {
+	SessionID        string `json:"sessionId"`
+	WaitMilliseconds int    `json:"waitMilliseconds,omitempty"`
+}
+
+func newStopPluginBackendRequest(session string, waitMilliseconds int) stopPluginBackendRequest {
+	if waitMilliseconds < 0 {
+		waitMilliseconds = 0
+	}
+	if waitMilliseconds > MaxStopWaitMilliseconds {
+		waitMilliseconds = MaxStopWaitMilliseconds
+	}
+	return stopPluginBackendRequest{
+		SessionID:        session,
+		WaitMilliseconds: waitMilliseconds,
+	}
+}
+
+// StopPluginBackend requests shutdown and optionally waits up to waitMilliseconds
+// for the session to reach a disposable terminal state, clamped to
+// MaxStopWaitMilliseconds. Zero or negative values initiate shutdown and return
+// immediately without blocking.
+func (c *Client) StopPluginBackend(ctx context.Context, session string, waitMilliseconds int) (PluginBackendStopReceipt, error) {
+	var response PluginBackendStopReceipt
+	err := c.Execute(ctx, "lsp.stopServer", newStopPluginBackendRequest(session, waitMilliseconds), &response)
+	return response, err
 }
 
 // SetDetailedDiagnostics turns the upstream trace of one running session on or off: Core sends
@@ -529,17 +619,30 @@ func (c *Client) SetDetailedDiagnostics(ctx context.Context, session string, ena
 	}{session, enabled}, nil)
 }
 
-// DestroyPluginBackend disposes a terminal session. It must not race stop.
-func (c *Client) DestroyPluginBackend(ctx context.Context, session string) error {
-	return c.Execute(ctx, "lsp.destroyServer", struct {
+// DestroyPluginBackend disposes a terminal session and atomically returns any
+// unread tail events drained before removal.
+func (c *Client) DestroyPluginBackend(ctx context.Context, session string) (PluginBackendDestroyReceipt, error) {
+	var response PluginBackendDestroyReceipt
+	err := c.Execute(ctx, "lsp.destroyServer", struct {
 		SessionID string `json:"sessionId"`
-	}{session}, nil)
+	}{session}, &response)
+	return response, err
 }
 
 // InvokePluginFunctionInContext is InvokePluginFunction for a protocol version 3
 // backend: context is the workspace context reference the call runs in and
 // timeoutMilliseconds bounds it when positive.
 func (c *Client) InvokePluginFunctionInContext(ctx context.Context, session, operation, plugin, function string, params, workspaceContext json.RawMessage, timeoutMilliseconds int) (string, error) {
+	return c.invokeFunction(ctx, session, operation, plugin, function, params, workspaceContext, timeoutMilliseconds, false)
+}
+
+// InvokeNativeViewFunction submits a cancellation-owned request. The caller must
+// cancel the operation explicitly when its view or individual request retires.
+func (c *Client) InvokeNativeViewFunction(ctx context.Context, session, operation, plugin, function string, params, workspaceContext json.RawMessage) (string, error) {
+	return c.invokeFunction(ctx, session, operation, plugin, function, params, workspaceContext, 0, true)
+}
+
+func (c *Client) invokeFunction(ctx context.Context, session, operation, plugin, function string, params, workspaceContext json.RawMessage, timeoutMilliseconds int, nativeView bool) (string, error) {
 	var response struct {
 		OperationID string `json:"operationId"`
 	}
@@ -550,7 +653,8 @@ func (c *Client) InvokePluginFunctionInContext(ctx context.Context, session, ope
 		Params      json.RawMessage         `json:"params,omitempty"`
 		Timeout     int                     `json:"timeoutMilliseconds,omitempty"`
 		Context     json.RawMessage         `json:"context,omitempty"`
-	}{session, operation, pluginFunctionReference{plugin, function}, params, timeoutMilliseconds, workspaceContext}
+		NativeView  bool                    `json:"nativeView,omitempty"`
+	}{session, operation, pluginFunctionReference{plugin, function}, params, timeoutMilliseconds, workspaceContext, nativeView}
 	err := c.Execute(ctx, "lsp.functionRequest", body, &response)
 	return response.OperationID, err
 }
@@ -611,15 +715,17 @@ type RelayContext struct {
 	Authority  string `json:"authority"`
 }
 
-// RelayPlugin is one enabled plugin's pluginFunctions declaration.
+// RelayPlugin is what one enabled plugin declares about other plugins: its pluginFunctions, and
+// its pluginExtensions, whose points connect the channels between plugins.
 type RelayPlugin struct {
-	PluginID string            `json:"pluginID"`
-	Exports  []json.RawMessage `json:"exports"`
-	Calls    []json.RawMessage `json:"calls"`
+	PluginID         string            `json:"pluginID"`
+	Exports          []json.RawMessage `json:"exports"`
+	Calls            []json.RawMessage `json:"calls"`
+	PluginExtensions json.RawMessage   `json:"pluginExtensions,omitempty"`
 }
 
 // ConfigureFunctionRelay replaces Core's view of the enabled plugins and live
-// workspace contexts that cross-plugin calls are checked against.
+// workspace contexts that cross-plugin calls and channels are checked against.
 func (c *Client) ConfigureFunctionRelay(ctx context.Context, plugins []RelayPlugin, contexts []RelayContext) error {
 	if plugins == nil {
 		plugins = []RelayPlugin{}
@@ -656,6 +762,45 @@ func (c *Client) DecodePluginContent(ctx context.Context, result json.RawMessage
 	return decoded.Content, nil
 }
 
+// PluginSearchTarget is the validated destination of one plugin-contributed Search Everywhere item.
+type PluginSearchTarget struct {
+	Kind     string          `json:"kind"`
+	Path     string          `json:"path,omitempty"`
+	Line     *int            `json:"line,omitempty"`
+	Column   *int            `json:"column,omitempty"`
+	Function string          `json:"function,omitempty"`
+	Data     json.RawMessage `json:"data,omitempty"`
+}
+
+// PluginSearchItem is one validated, ranked item returned by plugins.searchProviders.decode.
+type PluginSearchItem struct {
+	ID              string             `json:"id"`
+	Title           string             `json:"title"`
+	Subtitle        string             `json:"subtitle,omitempty"`
+	Badge           string             `json:"badge,omitempty"`
+	Target          PluginSearchTarget `json:"target"`
+	MatchingDegree  int                `json:"matchingDegree"`
+	NameMatchRanges []SearchNameRange  `json:"nameMatchRanges"`
+}
+
+// DecodePluginSearchResults asks Core to validate, deduplicate, and rank a plugin
+// search provider's raw reply against query using the shared Search Everywhere matcher.
+func (c *Client) DecodePluginSearchResults(ctx context.Context, query string, limit int, result json.RawMessage) ([]PluginSearchItem, error) {
+	const command = "plugins.searchProviders.decode"
+	request := struct {
+		Query  string          `json:"query"`
+		Limit  int             `json:"limit,omitempty"`
+		Result json.RawMessage `json:"result"`
+	}{Query: query, Limit: limit, Result: result}
+	var decoded struct {
+		Items []PluginSearchItem `json:"items"`
+	}
+	if err := c.Execute(ctx, command, request, &decoded); err != nil {
+		return nil, err
+	}
+	return decoded.Items, nil
+}
+
 // PluginDebugAdapterPlan is the launch plan's descriptor of a debug adapter: how
 // to reach it and what to show. Features and Defaults are `debugAdapters` 3
 // declarations the host hands to the debug engine with the session.
@@ -675,4 +820,26 @@ type PluginDebugAdapterPlan struct {
 		PathMappings    bool `json:"pathMappings"`
 		MaxPathMappings int  `json:"maxPathMappings"`
 	} `json:"remoteAttach"`
+}
+
+// PluginKeymapImportRequest sends one shortcut import operation to a negotiated
+// plugin provider session via lsp.keymapImportRequest.
+type PluginKeymapImportRequest struct {
+	SessionID           string `json:"sessionId"`
+	OperationID         string `json:"operationId,omitempty"`
+	ProviderID          string `json:"providerID"`
+	SnapshotID          string `json:"snapshotID"`
+	TimeoutMilliseconds int    `json:"timeoutMilliseconds,omitempty"`
+}
+
+// RequestPluginKeymapImport dispatches lithe/keymap/import over an active plugin
+// session that negotiated request.ProviderID and returns Core's operation ID.
+func (c *Client) RequestPluginKeymapImport(ctx context.Context, request PluginKeymapImportRequest) (string, error) {
+	var response struct {
+		OperationID string `json:"operationId"`
+	}
+	if err := c.Execute(ctx, "lsp.keymapImportRequest", request, &response); err != nil {
+		return "", err
+	}
+	return response.OperationID, nil
 }

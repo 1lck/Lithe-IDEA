@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 )
 
 func TestEverywhereFindsPagesAndOpensSelectedFile(t *testing.T) {
@@ -50,6 +53,29 @@ func TestEverywhereFindsPagesAndOpensSelectedFile(t *testing.T) {
 	if p.everywhere.cursor != nil {
 		t.Fatal("last page unexpectedly has a continuation")
 	}
+	// The first result is out of the virtualized viewport after loading the
+	// second page. Resetting the list must paint it immediately, not on a
+	// later mouse movement or a second Pump.
+	firstLabel := searchMatchLabel(p.everywhere.matches[0])
+	firstVisible := func() bool {
+		for _, hit := range h.driver.Snapshot().Hits {
+			if hit.Role == gfx.RoleOption && hit.Label == firstLabel && hit.Bounds.Height > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	if firstVisible() {
+		t.Fatal("the initial global-search result remained visible at the end")
+	}
+	h.app.everywhereView.list.ScrollTo(0, ui.ListStart)
+	h.app.invalidator.Invalidate()
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if !firstVisible() {
+		t.Fatal("Search Everywhere ScrollTo did not paint the first result in its request frame")
+	}
 	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +98,67 @@ func TestEverywhereOpensWithFileSearchShortcut(t *testing.T) {
 	if !h.app.everywhereView.open || h.driver.Snapshot().Focused != everywhereQueryID {
 		t.Fatal("shortcut did not open and focus global search")
 	}
+}
+
+func TestEverywhereAllFindsAnnotationTextAndTextTabRetainsQuery(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.app.everywhereView.delay = 0
+	root := t.TempDir()
+	var source strings.Builder
+	source.WriteString("class Demo {\n")
+	for i := range 8 {
+		fmt.Fprintf(&source, "    @XxlJob(\"demo%d\")\n    void task%d() {}\n", i, i)
+	}
+	source.WriteString("}\n")
+	if err := os.WriteFile(filepath.Join(root, "Demo.java"), []byte(source.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.click(center(h.button(itemTitleSearch)))
+	if err := h.driver.Type("@xxl"); err != nil {
+		t.Fatal(err)
+	}
+	h.await("All annotation search", func() bool {
+		return p.everywhere.query == "@xxl" && !p.everywhere.loading
+	})
+	assertMatches := func() {
+		t.Helper()
+		if p.everywhere.failed || len(p.everywhere.matches) != 8 {
+			t.Fatalf("annotation search: failed=%v, matches=%+v; want eight content rows", p.everywhere.failed, p.everywhere.matches)
+		}
+		for i, match := range p.everywhere.matches {
+			if match.Kind != "content" || match.Path != "Demo.java" || match.Line == nil || *match.Line != i*2+2 {
+				t.Fatalf("annotation match %d = %+v", i, match)
+			}
+		}
+		if got := h.app.everywhereView.query.Text(); got != "@xxl" {
+			t.Fatalf("query changed to %q", got)
+		}
+	}
+	assertMatches()
+	if len(p.docs.list) != 0 {
+		t.Fatal("search opened the fixture instead of reading its disk contents")
+	}
+
+	// All now searches contents by default. Its source filter can still hide them;
+	// switching to Text must keep the original query and search contents independently.
+	h.clickShared("native.filterResults")
+	text := i18n.Shared(h.app.language(), "desktop.everywhere.text")
+	if hit := h.pageHit(text); hit.Role != gfx.RoleCheckbox || !hit.Checked {
+		t.Fatalf("Text source is not initially checked: %+v", hit)
+	}
+	h.clickNamed(text)
+	h.await("All with its Text source hidden", func() bool { return !p.everywhere.loading })
+	if p.everywhere.failed || len(p.everywhere.matches) != 0 || h.pageHit(text).Checked {
+		t.Fatalf("hidden Text source: failed=%v, matches=%+v", p.everywhere.failed, p.everywhere.matches)
+	}
+	h.clickShared("native.filterResults")
+	h.clickShared("desktop.everywhere.text")
+	h.await("Text annotation search", func() bool {
+		return p.everywhere.scope == 5 && !p.everywhere.loading
+	})
+	assertMatches()
 }
 
 func TestEverywhereTextScopeFindsContentAndClosesWithEscape(t *testing.T) {
@@ -443,5 +530,117 @@ func TestEverywhereHangsFromTheTopAndClosesOnAPressOutside(t *testing.T) {
 	h.click(gfx.Point{X: 4, Y: float32(h.driver.Snapshot().Height) - 4})
 	if h.app.everywhereView.open {
 		t.Fatal("a press outside did not close the search")
+	}
+}
+
+func TestEverywhereSlashPathSearchesContentInsteadOfActions(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.app.everywhereView.delay = 0
+	root := t.TempDir()
+	path := filepath.Join(root, "routes.go")
+	if err := os.WriteFile(path, []byte("const endpoint = \"/api/user/list\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.openEverywhere(p)
+
+	h.app.everywhereView.query.SetText("/")
+	if got := h.app.effectiveEverywhereScope(); got != everywhereScopeActions {
+		t.Fatalf("effectiveEverywhereScope(\"/\") = %d, want %d", got, everywhereScopeActions)
+	}
+	h.app.everywhereView.query.SetText("/save")
+	if got := h.app.effectiveEverywhereScope(); got != everywhereScopeActions {
+		t.Fatalf("effectiveEverywhereScope(\"/save\") = %d, want %d", got, everywhereScopeActions)
+	}
+	h.app.everywhereView.scope = 5
+	if got := h.app.effectiveEverywhereScope(); got != 5 {
+		t.Fatalf("effectiveEverywhereScope(\"/save\") on Text tab = %d, want 5", got)
+	}
+
+	h.app.everywhereView.scope = 0
+	h.app.everywhereView.query.SetText("/api/user/list")
+	if got := h.app.effectiveEverywhereScope(); got != 0 {
+		t.Fatalf("effectiveEverywhereScope(\"/api/user/list\") = %d, want 0", got)
+	}
+	h.settleChain()
+	awaitDocumentState(t, h, func() bool { return !p.everywhere.loading && len(p.everywhere.matches) > 0 })
+	if p.everywhere.matches[0].Path != "routes.go" {
+		t.Fatalf("matches = %+v, want routes.go", p.everywhere.matches)
+	}
+}
+
+func TestEverywhereQueryArrowsSelectAndOpen(t *testing.T) {
+	for _, query := range []string{"Chapter", "needle"} {
+		t.Run(query, func(t *testing.T) {
+			h := newHarness(t, &testKernel{Client: core.NewClient()})
+			h.app.everywhereView.delay = 0
+			root := t.TempDir()
+			for _, name := range []string{"ChapterA.txt", "ChapterB.txt", "ChapterC.txt"} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte("needle\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.open(root)
+			h.click(center(h.button(itemTitleSearch)))
+			if err := h.driver.Type(query); err != nil {
+				t.Fatal(err)
+			}
+			p := h.app.project
+			s := &p.everywhere
+			h.await("three search results", func() bool { return !s.loading && len(s.matches) == 3 })
+			second := filepath.Join(root, s.matches[1].Path)
+			// Send keys through the focused field to exercise Viva's input routing.
+			for _, step := range []struct {
+				key  gfx.Key
+				want int
+			}{
+				{gfx.KeyUp, 0}, {gfx.KeyDown, 1}, {gfx.KeyDown, 2}, {gfx.KeyDown, 2}, {gfx.KeyUp, 1},
+			} {
+				if err := h.driver.Key(step.key, 0); err != nil {
+					t.Fatal(err)
+				}
+				if got := s.selected; got != step.want {
+					t.Fatalf("after %v selected %d, want %d", step.key, got, step.want)
+				}
+				if h.driver.Snapshot().Focused != everywhereQueryID || h.app.everywhereView.query.Text() != query {
+					t.Fatal("arrow changed query or focus")
+				}
+			}
+			// Modified arrows edit the query without changing the result Enter opens.
+			editor := h.app.everywhereView.queryEditor
+			end := editor.RuneCount()
+			primary := primaryModifier()
+			moves := []gfx.Modifiers{primary, gfx.ModifierShift, primary | gfx.ModifierShift}
+			if primary == gfx.ModifierMeta {
+				moves = append(moves, gfx.ModifierAlt, gfx.ModifierAlt|gfx.ModifierShift)
+			}
+			for _, mods := range moves {
+				for _, key := range []gfx.Key{gfx.KeyUp, gfx.KeyDown} {
+					editor.MoveTo(2, false)
+					if err := h.driver.Key(key, mods); err != nil {
+						t.Fatal(err)
+					}
+					caret := 0
+					if key == gfx.KeyDown {
+						caret = end
+					}
+					anchor := caret
+					if mods&gfx.ModifierShift != 0 {
+						anchor = 2
+					}
+					if got := editor.Selection(); got.Start != min(anchor, caret) || got.End != max(anchor, caret) || editor.Caret() != caret {
+						t.Fatalf("mods %v key %v: selection %v caret %d, want anchor %d caret %d", mods, key, got, editor.Caret(), anchor, caret)
+					}
+					if s.selected != 1 || h.driver.Snapshot().Focused != everywhereQueryID || h.app.everywhereView.query.Text() != query {
+						t.Fatal("modified arrow changed result, focus or query")
+					}
+				}
+			}
+			if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+				t.Fatal(err)
+			}
+			awaitDocumentState(t, h, func() bool { return p.docs.byPath(second) != nil && !h.app.everywhereView.open })
+		})
 	}
 }

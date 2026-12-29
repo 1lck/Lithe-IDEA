@@ -79,11 +79,10 @@ func TestShellSeesItsDirectoryAsTheHostSpelledIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	shell, wakes := start(t, Config{Dir: link})
-	shell.Write([]byte("echo dir=$(pwd)\n"))
-	output := until(t, shell, wakes, "dir=/")
-	if !strings.Contains(output, "dir="+link+"\r\n") {
-		t.Fatalf("pwd = %q, want %s", output, link)
+	if !shell.Write([]byte("echo dir=$(pwd)\n")) {
+		t.Fatal("Write refused")
 	}
+	until(t, shell, wakes, "dir="+link+"\r\n")
 }
 
 // A plugin terminal's own PWD replaces the directory's, and one it unsets is not
@@ -113,6 +112,49 @@ func TestPluginTerminalKeepsItsOwnPWD(t *testing.T) {
 			}
 			if !slices.Equal(got, test.want) {
 				t.Fatalf("PWD entries = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// Default TERM and COLORTERM values respect Config.Unset and can be replaced by
+// Config.Env, including when the same variable is both unset and explicitly set.
+func TestPluginTerminalUnsetsAndOverridesDefaultTerminalVariables(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		config    Config
+		wantTerm  []string
+		wantColor []string
+	}{
+		{"defaults", Config{}, []string{"TERM=xterm-256color"}, []string{"COLORTERM=truecolor"}},
+		{"unset term", Config{Unset: []string{"TERM"}}, nil, []string{"COLORTERM=truecolor"}},
+		{"unset colorterm", Config{Unset: []string{"COLORTERM"}}, []string{"TERM=xterm-256color"}, nil},
+		{"unset both", Config{Unset: []string{"TERM", "COLORTERM"}}, nil, nil},
+		{"override defaults", Config{Env: []string{"TERM=dumb", "COLORTERM="}}, []string{"TERM=dumb"}, []string{"COLORTERM="}},
+		{"override wins over unset", Config{Unset: []string{"TERM"}, Env: []string{"TERM=dumb"}}, []string{"TERM=dumb"}, []string{"COLORTERM=truecolor"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("TERM", "vt100")
+			t.Setenv("COLORTERM", "24bit")
+			config := test.config
+			config.Shell, config.Args, config.Dir, config.Cols, config.Rows = "/usr/bin/env", []string{}, t.TempDir(), 80, 24
+			shell, err := Start(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer shell.Close()
+			var gotTerm, gotColor []string
+			for _, line := range strings.Split(waitForExit(t, shell, 5*time.Second), "\n") {
+				line = strings.TrimSpace(line)
+				switch {
+				case strings.HasPrefix(line, "TERM="):
+					gotTerm = append(gotTerm, line)
+				case strings.HasPrefix(line, "COLORTERM="):
+					gotColor = append(gotColor, line)
+				}
+			}
+			if !slices.Equal(gotTerm, test.wantTerm) || !slices.Equal(gotColor, test.wantColor) {
+				t.Fatalf("TERM=%q COLORTERM=%q, want TERM=%q COLORTERM=%q", gotTerm, gotColor, test.wantTerm, test.wantColor)
 			}
 		})
 	}
@@ -212,24 +254,35 @@ func (pty hangupTestPTY) Close() error {
 	return nil
 }
 
+// advancePromptClock runs inside synctest.Test and drains work at the new time.
+func advancePromptClock(by time.Duration) {
+	// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock by an exact part of the close deadline.
+	time.Sleep(by)
+	synctest.Wait()
+}
+
 func TestCloseLetsTheShellHandleHangupBeforeReleasingThePTY(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		exited := make(chan struct{})
 		var calls []string
+		var hungUpAt time.Time
 		shell := resizeTestShell(backend{
 			io: hangupTestPTY{onClose: func() { calls = append(calls, "close PTY") }},
 			wait: func() (int, error) {
 				<-exited
 				return 0, nil
 			},
-			hangup:              func() { calls = append(calls, "hangup") },
-			kill:                func() { calls = append(calls, "kill") },
-			busy:                func() bool { return true },
-			retryHangupAtPrompt: true,
+			hangup: func() {
+				hungUpAt = time.Now()
+				calls = append(calls, "hangup")
+			},
+			kill: func() { calls = append(calls, "kill") },
+			busy: func() bool { return true },
 		})
 		shell.space = sync.NewCond(&shell.mu)
 		shell.readDone = make(chan struct{})
-		shell.prompted, shell.lastMark = true, 'C'
+		shell.sawMark('B')
+		shell.sawMark('C')
 		liveShells.Acquire()
 		go shell.wait()
 
@@ -240,8 +293,12 @@ func TestCloseLetsTheShellHandleHangupBeforeReleasingThePTY(t *testing.T) {
 		if len(calls) != 0 {
 			t.Errorf("while the prompt hook runs: %v, want no backend calls", calls)
 		}
+		prompt := time.Now()
 		shell.sawMark('B')
-		synctest.Wait()
+		advancePromptClock(jobStartupGrace)
+		if got := hungUpAt.Sub(prompt); got != jobStartupGrace {
+			t.Errorf("hangup after prompt = %v, want %v", got, jobStartupGrace)
+		}
 		if !slices.Equal(calls, []string{"hangup"}) {
 			t.Errorf("before the shell handles hangup: %v, want only hangup", calls)
 		}
@@ -260,12 +317,63 @@ func TestCloseLetsTheShellHandleHangupBeforeReleasingThePTY(t *testing.T) {
 	})
 }
 
-func TestHangupRetriesAtTheBashPromptBeforeForcingExit(t *testing.T) {
+func TestHangupUsesLatestPromptWithinOriginalDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		next     time.Duration
+		wantWait time.Duration
+	}{
+		{"already at prompt", 0, 60 * time.Millisecond},
+		{"command in flight", 300 * time.Millisecond, 400 * time.Millisecond},
+		{"late prompt", 980 * time.Millisecond, promptGrace},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				hungUp := make(chan time.Time, 1)
+				shell := resizeTestShell(backend{
+					hangup: func() { hungUp <- time.Now() },
+					kill:   func() { t.Error("unexpected forced exit") },
+				})
+				shell.space = sync.NewCond(&shell.mu)
+				liveShells.Acquire()
+				defer close(shell.done)
+				shell.sawMark('B')
+				shell.sawMark('C')
+				shell.sawMark('B')
+				advancePromptClock(40 * time.Millisecond)
+				start := time.Now()
+				shell.Close()
+				if tc.next > 0 {
+					// A command already in the PTY starts during the first wait.
+					advancePromptClock(20 * time.Millisecond)
+					shell.sawMark('C')
+					advancePromptClock(tc.next - 20*time.Millisecond)
+					shell.sawMark('B')
+				}
+				select {
+				case at := <-hungUp:
+					if got := at.Sub(start); got != tc.wantWait {
+						t.Errorf("hangup after %v, want %v", got, tc.wantWait)
+					}
+				case <-time.After(promptGrace + time.Millisecond):
+					t.Fatal("hangup did not follow the prompt")
+				}
+			})
+		})
+	}
+}
+
+func TestHangupWaitsForTheBashInputModeBeforeForcingExit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		signals := make(chan string, 3)
+		signals := make(chan string, 5)
 		shell := resizeTestShell(backend{
-			hangup:              func() { signals <- "hangup" },
-			retryHangupAtPrompt: true,
+			hangup: func() { signals <- "hangup" },
+			inputReady: func() bool {
+				signals <- "input ready"
+				return true
+			},
+			interruptInput: func() { signals <- "interrupt" },
+			closeAtInput:   func() { signals <- "close command" },
 		})
 		shell.b.kill = func() {
 			signals <- "kill"
@@ -274,16 +382,14 @@ func TestHangupRetriesAtTheBashPromptBeforeForcingExit(t *testing.T) {
 		shell.lastMark = 'B'
 		shell.hangUp()
 		synctest.Wait()
-		if len(signals) != 1 {
-			t.Errorf("initial signal count = %d, want one hangup", len(signals))
-		}
-
+		shell.sawMark('B')
+		synctest.Wait()
 		select {
 		case <-shell.done:
-		case <-time.After(killGrace + time.Millisecond):
+		case <-time.After(killGrace + 2*promptGrace + time.Millisecond):
 			t.Fatal("the fallback did not end the shell within its original grace period")
 		}
-		for _, want := range []string{"hangup", "hangup", "kill"} {
+		for _, want := range []string{"input ready", "interrupt", "close command", "hangup", "kill"} {
 			select {
 			case got := <-signals:
 				if got != want {

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -44,7 +45,8 @@ type pluginPage struct {
 	// shown is set by each paint that declares the window.
 	shown bool
 	// colors is the palette the page was last given.
-	colors palette
+	colors      palette
+	publication *appearance.Snapshot
 }
 
 func (page *pluginPage) close() {
@@ -56,27 +58,28 @@ func (page *pluginPage) close() {
 }
 
 // pluginWebBody declares a web tool window: the page, or why it cannot be shown.
-func (a *App) pluginWebBody(c ui.C, it item, p *project) {
+func (a *App) pluginWebBody(it item, p *project) {
 	page := a.pluginPage(it, p)
 	if page == nil {
-		a.pluginPageMessage(c, i18n.Shared(a.language(), "desktop.pluginWeb.loading"))
+		a.pluginPageMessage(i18n.Shared(a.language(), "desktop.pluginWeb.loading"))
 		return
 	}
 	page.shown = true
 	if page.view == nil {
-		a.pluginPageMessage(c, i18n.SharedFormat(a.language(), "desktop.pluginWeb.unavailable", map[string]string{"reason": page.failure}))
+		a.pluginPageMessage(i18n.SharedFormat(a.language(), "desktop.pluginWeb.unavailable", map[string]string{"reason": page.failure}))
 		return
 	}
-	if page.colors != a.colors {
+	if page.colors != a.colors || page.publication != a.themes.rendered {
+		page.publication = a.themes.rendered
 		page.colors = a.colors
-		page.page.SetTheme(a.pluginPageTheme())
+		page.page.SetTheme(a.pageAppearance(page.tool.PluginID))
 	}
-	ui.Slot(c).Fill().NativeView(page.view.ID())
+	ui.Slot().Fill().NativeView(page.view.ID())
 }
 
-func (a *App) pluginPageMessage(c ui.C, message string) {
-	ui.Row(c).Fill().Items(ui.Center).PadX(shellContentPad).Children(func() {
-		ui.Paragraph(c, message, 3).Grow(1).TextCenter().Color(a.colors.Subtle)
+func (a *App) pluginPageMessage(message string) {
+	ui.Row().Fill().Items(ui.Center).PadX(shellContentPad).Children(func() {
+		ui.Paragraph(message, 3).Grow(1).TextCenter().Color(a.colors.Subtle)
 	})
 }
 
@@ -90,10 +93,10 @@ func (a *App) pluginPage(it item, p *project) *pluginPage {
 		page.close()
 		delete(a.pluginPages, it.id)
 	}
-	if !a.webReady {
+	if a.sessions == nil || !a.sessions.webReady {
 		return nil
 	}
-	page := &pluginPage{tool: *it.tool, project: p, context: p.pluginContext, colors: a.colors}
+	page := &pluginPage{tool: *it.tool, project: p, context: p.pluginContext, colors: a.colors, publication: a.themes.rendered}
 	if a.pluginPages == nil {
 		a.pluginPages = make(map[string]*pluginPage)
 	}
@@ -122,7 +125,7 @@ func (a *App) openPluginPage(page *pluginPage) error {
 		Package: page.tool.Package,
 		Open: core.PluginWebOpen{
 			Manifest: page.tool.Manifest, WindowID: page.tool.ID, Platform: buildPlatform(),
-			Locale: pluginPageLocale(a.language()), Theme: a.pluginPageTheme(),
+			Locale: pluginPageLocale(a.language()), Theme: a.pageAppearance(page.tool.PluginID),
 		},
 		Post: func(fn func()) { a.post(func(*App) { fn() }) },
 		Log: func(stage string, err error) {
@@ -136,7 +139,7 @@ func (a *App) openPluginPage(page *pluginPage) error {
 	}
 	host.stateLimit = opened.Info().StateLimit
 	info := opened.Info()
-	view, err := a.web.Open(app.WebViewConfig{
+	view, err := a.sessions.web.Open(app.WebViewConfig{
 		URL:       info.URL,
 		Scheme:    &app.WebScheme{Name: info.Scheme, Serve: opened.Serve},
 		OnMessage: opened.Receive,
@@ -223,6 +226,17 @@ func (a *App) pluginPageTheme() core.PluginWebTheme {
 		"--lithe-code-font-family":     `ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace`,
 		"--lithe-code-font-size":       "13px",
 	}}
+}
+
+// pageAppearance limits contributed CSS variables to their declaring page.
+func (a *App) pageAppearance(owner string) core.PluginWebTheme {
+	theme := a.pluginPageTheme()
+	if snapshot := a.themes.rendered; snapshot != nil {
+		for name, value := range snapshot.Slot.Variables[owner] {
+			theme.Variables[name] = value
+		}
+	}
+	return theme
 }
 
 // cssColor writes a color as CSS rgba().

@@ -7,7 +7,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/vivaui/viva/gfx"
 )
 
 // Back and forward through the places the caret jumped from.
@@ -25,14 +24,22 @@ type navigationHistoryState struct {
 	history core.NavigationHistory
 }
 
-// navigationLocation is the live caret of the selected document of the project.
+// navigationLocation is the live caret of the selected document or working-tree Diff tab
+// of the project.
 func (a *App) navigationLocation(p *project) (core.NavigationLocation, bool) {
-	d := p.selectedDocument(p.docs.group)
-	if d == nil || d.virtual {
-		return core.NavigationLocation{}, false
+	if d := p.selectedDocument(p.docs.group); d != nil {
+		if d.virtual {
+			return core.NavigationLocation{}, false
+		}
+		line, column := d.view.CaretUTF16()
+		return core.NavigationLocation{Document: d.path, Line: line, Column: column}, true
 	}
-	line, column := d.view.CaretUTF16()
-	return core.NavigationLocation{Document: d.path, Line: line, Column: column}, true
+	if t := p.selectedDiff(p.docs.group); t != nil && t.canJumpToSource(p) {
+		e, before := t.activeSide()
+		line, column := a.diffCursorSourceLocation(t, e, before)
+		return core.NavigationLocation{Document: t.documentPath(p), Line: line, Column: column}, true
+	}
+	return core.NavigationLocation{}, false
 }
 
 // navigationHistoryOf is the history of p, dropped when it belongs to another project.
@@ -113,26 +120,6 @@ func (a *App) openStepDestination(p *project, destination core.NavigationLocatio
 		d.view.GoToNavigation(destination.Line, destination.Column, false)
 		return
 	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
-	}
-	p.docs.locations[path] = documentLocation{line: destination.Line + 1, column: destination.Column, columnSet: true}
+	p.docs.setLocation(path, documentLocation{line: destination.Line + 1, column: destination.Column, columnSet: true})
 	a.openFile(p, path)
-}
-
-// navigationHistoryShortcut handles Control-Alt-Left and Control-Alt-Right, the chords of the
-// previous clients on both platforms.
-func (a *App) navigationHistoryShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || (event.Key != gfx.KeyLeft && event.Key != gfx.KeyRight) {
-		return gfx.EventResult{}
-	}
-	if event.Modifiers != gfx.ModifierControl|gfx.ModifierAlt {
-		return gfx.EventResult{}
-	}
-	p := a.project
-	if p == nil || a.focusedTerminal(event.Target) != nil {
-		return gfx.EventResult{}
-	}
-	a.stepNavigation(p, event.Key == gfx.KeyRight)
-	return gfx.EventResult{Handled: true, Repaint: true}
 }

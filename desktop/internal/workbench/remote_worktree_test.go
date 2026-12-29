@@ -133,7 +133,7 @@ func TestRemoteWorktreeOpensOverASessionOfItsOwn(t *testing.T) {
 	entry := savedRemoteConnections(t, h)[0]
 	anchor, _ := h.app.remoteAnchor()
 	q := second.project
-	if q.root != remoteplaceholder.Root(anchor, entry.ID, remoteTestFeature) || q.remote.session != "session-2" || p.remote.session != "session-1" {
+	if q.root != remoteplaceholder.Root(anchor, entry.ID+"/"+entry.TargetFingerprint, remoteTestFeature) || q.remote.session != "session-2" || p.remote.session != "session-1" {
 		t.Fatalf("the worktree opened over session %q, want its folder over a session of its own", q.remote.session)
 	}
 	if got := k.count(func(k *remoteHostKernel) int { return k.connects }); got != 2 || h.app.remote.open {
@@ -181,6 +181,72 @@ func TestRemoteWorktreeOfADeletedConnectionSaysSo(t *testing.T) {
 	}
 	if event := loggedAny(t, logger, remoteTestHost, remoteTestHome); event != "" {
 		t.Fatalf("logged the host or its paths: %s", event)
+	}
+}
+
+// Reopening a container folder preserves every transport hop, including the outer SSH or WSL
+// host. The saved SSH entry's composite container identity is not itself a saved entry.
+func TestRemoteWorktreePreservesContainerHops(t *testing.T) {
+	for _, via := range []string{"local", "ssh", "wsl", "ssh-removed"} {
+		t.Run(via, func(t *testing.T) {
+			h, k, _, _ := remoteWorkspaceHarness(t)
+			t.Cleanup(h.disposeTabs)
+			p := h.openRemoteTestProject(t)
+			k.set(func(k *remoteHostKernel) {
+				k.git.trust[remoteTestFeature] = core.WorkspaceDistrusted
+				k.kinds = map[string]core.RemoteFileKind{remoteTestFeature: core.RemoteFileKindDirectory}
+			})
+			container := &core.ContainerConnection{Engine: core.ContainerEngineDocker, Container: remoteTestContainer, User: "app"}
+			host := remoteHost{container: container}
+			switch via {
+			case "ssh", "ssh-removed":
+				host = p.remote.host
+				host.container = container
+				container.Container = remoteTestHostContainer
+			case "wsl":
+				host.wsl = &core.WSLConnection{Distribution: "Ubuntu", User: "dev"}
+				container.Container = remoteTestHostContainer
+			}
+			p.remote.host = host
+			switch via {
+			case "ssh", "ssh-removed":
+				p.remote.connectionID += "/" + container.Identity()
+			case "wsl":
+				p.remote.connectionID = host.wsl.Identity() + "/" + container.Identity()
+			default:
+				p.remote.connectionID = container.Identity()
+			}
+			if via == "ssh-removed" {
+				p.remote.connectionID = "deleted/" + container.Identity()
+			}
+			h.app.openRemoteHostFolder(p, remoteTestFeature)
+			if via == "ssh-removed" {
+				h.await("the connection window's list", func() bool { return h.app.remote.open && h.app.remote.loaded })
+				h.settle()
+				if h.app.remote.err != i18n.Shared(h.app.language(), "desktop.remote.worktree.connectionRemoved") || len(k.containers.requests) != 0 {
+					t.Fatal("reopening used a container's deleted SSH connection")
+				}
+				return
+			}
+			h.await("the container worktree's tab", func() bool {
+				active := h.app.sessions.active
+				return active != h.app && active.project != nil && active.project.remote != nil
+			})
+			k.mu.Lock()
+			defer k.mu.Unlock()
+			if len(k.containers.requests) != 1 || k.containers.requests[0] != *container {
+				t.Fatal("reopening did not enter the original container")
+			}
+			want := ""
+			if via == "ssh" {
+				want = remoteTestHost
+			} else if via == "wsl" {
+				want = "wsl:Ubuntu"
+			}
+			if k.containers.hosts[0] != want {
+				t.Fatal("reopening discarded the container's outer host")
+			}
+		})
 	}
 }
 

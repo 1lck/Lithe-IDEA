@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.tags.summaryAnnotated",
+      "description": "Tag metadata summary naming an annotated Git tag and its peeled short target commit hash",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hash": "string"
+      }
+    },
+    {
+      "id": "desktop.tags.summaryLightweight",
+      "description": "Tag metadata summary naming a lightweight Git tag and its short target commit hash",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hash": "string"
+      }
+    },
+    {
+      "id": "desktop.tags.createdDate",
+      "description": "Tag metadata line showing the creator date formatted from ISO-8601",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "date": "string"
+      }
+    },
+    {
+      "id": "desktop.tags.annotationMessage",
+      "description": "Tag metadata line showing the single-line annotation message of an annotated Git tag",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "message": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.tags.summaryAnnotated": "Annotated tag · {hash}",
+      "desktop.tags.summaryLightweight": "Lightweight tag · {hash}",
+      "desktop.tags.createdDate": "Created: {date}",
+      "desktop.tags.annotationMessage": "Message: {message}"
+    },
+    "zh-CN": {
+      "desktop.tags.summaryAnnotated": "附注标签 · {hash}",
+      "desktop.tags.summaryLightweight": "轻量标签 · {hash}",
+      "desktop.tags.createdDate": "创建时间：{date}",
+      "desktop.tags.annotationMessage": "说明：{message}"
+    }
+  }
+}

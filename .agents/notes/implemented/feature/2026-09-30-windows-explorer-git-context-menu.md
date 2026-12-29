@@ -38,7 +38,7 @@
 
 ## 适用范围
 
-- `desktop/internal/workbench/filetree_git_menu.go`
+- `desktop/internal/workbench/file_git_menu.go`
 - `desktop/internal/workbench/filetree_menu.go`
 - `desktop/internal/workbench/gitexplorer_actions.go`
 - `shared/platform-feature-matrix/features/git-explorer-context-actions.json`

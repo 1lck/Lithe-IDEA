@@ -5,14 +5,15 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-func (a *App) searchScopeControls(c ui.C, p *project, language i18n.Language) bool {
-	ready := true
+func (a *App) searchScopeControls(p *project, language i18n.Language) string {
+	emptyMessage := ""
 	v := &a.searchView
 	if v.scopeMode == "" {
 		v.scopeMode = "project"
 	}
-	ui.Column(c).FillWidth().PadSides(0, 10, 6, 10).Gap(6).Children(func() {
-		ui.Select(c.Part("scope-kind"), &v.scopeMode, []string{"project", "module", "directory", "custom"}, func(value string) string {
+	ui.Column().FillWidth().PadSides(0, 10, 6, 10).Gap(6).Children(func() {
+		ui.Part("scope-kind")
+		ui.Select(&v.scopeMode, []string{"project", "module", "directory", "custom", "openFiles"}, func(value string) string {
 			switch value {
 			case "module":
 				return i18n.Shared(language, "desktop.search.scopeModule")
@@ -20,6 +21,8 @@ func (a *App) searchScopeControls(c ui.C, p *project, language i18n.Language) bo
 				return i18n.Shared(language, "desktop.search.scopeDirectory")
 			case "custom":
 				return i18n.Shared(language, "desktop.search.scopeCustom")
+			case "openFiles":
+				return i18n.Shared(language, "desktop.search.scopeOpenFiles")
 			default:
 				return i18n.Shared(language, "desktop.search.scopeProject")
 			}
@@ -27,6 +30,12 @@ func (a *App) searchScopeControls(c ui.C, p *project, language i18n.Language) bo
 		switch v.scopeMode {
 		case "project":
 			v.scope.SetText("")
+		case "openFiles":
+			v.scope.SetText("")
+			if !hasSearchableOpenFiles(p) {
+				emptyMessage = i18n.Shared(language, "desktop.search.noOpenFiles")
+				return
+			}
 		case "module":
 			paths := []string{}
 			titles := map[string]string{}
@@ -44,25 +53,25 @@ func (a *App) searchScopeControls(c ui.C, p *project, language i18n.Language) bo
 				}
 			}
 			if len(paths) == 0 {
-				ui.Text(c, i18n.Shared(language, "desktop.search.noModules")).Muted()
-
-				ready = false
+				emptyMessage = i18n.Shared(language, "desktop.search.noModules")
 				return
 			}
 			if _, ok := titles[v.scopeModule]; !ok {
 				v.scopeModule = paths[0]
 			}
-			ui.Select(c.Part("scope-module"), &v.scopeModule, paths, func(path string) string { return titles[path] }).FillWidth().Label(i18n.Shared(language, "desktop.search.scopeModule"))
+			ui.Part("scope-module")
+			ui.Select(&v.scopeModule, paths, func(path string) string { return titles[path] }).FillWidth().Label(i18n.Shared(language, "desktop.search.scopeModule"))
 			v.scope.SetText(v.scopeModule)
 		default:
-			ui.TextField(c.Part("scope-paths"), &v.scope, i18n.Shared(language, "desktop.search.scope"), "").FillWidth().Tooltip(i18n.Shared(language, "desktop.search.scopeHelp"))
+			ui.Part("scope-paths")
+			ui.TextField(&v.scope, i18n.Shared(language, "desktop.search.scope"), "").FillWidth().Tooltip(i18n.Shared(language, "desktop.search.scopeHelp"))
 		}
 	})
-	return ready
+	return emptyMessage
 }
 
-func (a *App) projectSearchRetry(c ui.C, p *project, language i18n.Language) {
-	if ui.Button(c, i18n.Shared(language, "desktop.search.retry")).Outline().Clicked() {
+func (a *App) projectSearchRetry(p *project, language i18n.Language) {
+	if ui.Button(i18n.Shared(language, "desktop.search.retry")).Outline().Clicked() {
 		a.performed("workspace.search.retry", surfaceButton)
 		p.search.failed = false
 		if p.search.cursor != nil {

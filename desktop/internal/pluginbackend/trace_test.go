@@ -89,7 +89,7 @@ func TestDetailedDiagnosticsReachRunningAndNewSessions(t *testing.T) {
 		t.Fatalf("a stopped session was still told: %+v", <-kernel.traces)
 	}
 
-	kernel.events = [][]core.BackendEvent{{{Type: EventExit}}}
+	kernel.events = [][]core.BackendEvent{{{Type: "stateChanged", State: "stopped"}}}
 	if err := runner.Serve(context.Background(), second, nil); err != nil {
 		t.Fatalf("serve: %v", err)
 	}

@@ -27,7 +27,7 @@ func longMarkdown() string {
 }
 
 // openMarkdown opens a project with one Markdown file of text and returns the file's document.
-func openMarkdown(t *testing.T, h *harness, text string) *document {
+func openMarkdown(t testing.TB, h *harness, text string) *document {
 	t.Helper()
 	root := t.TempDir()
 	path := filepath.Join(root, "README.md")

@@ -14,6 +14,16 @@ func HostIcon(name string) (gfx.Icon, bool) {
 	switch name {
 	case "database", "services":
 		return toolicons.Services, true
+	case "library":
+		return icons.BookOpen, true
+	case "archive":
+		return icons.Archive, true
+	case "folder", "package":
+		return icons.Folder, true
+	case "class":
+		return icons.Braces, true
+	case "source":
+		return icons.FileCode, true
 	case "terminal":
 		return toolicons.Terminal, true
 	case "search":

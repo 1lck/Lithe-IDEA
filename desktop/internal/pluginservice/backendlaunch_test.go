@@ -25,7 +25,7 @@ func TestLanguageLaunchReceivesSelectedInstallations(t *testing.T) {
 		}
 	}}
 	result, err := service.languageLaunchParams(context.Background(), "/workspace",
-		json.RawMessage(`{"requiresTools":["compiler","missing","project-script"]}`), json.RawMessage(`{"serverID":"example","settings":{}}`))
+		[]string{"compiler", "missing", "project-script"}, json.RawMessage(`{"serverID":"example","settings":{}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestLanguageLaunchReceivesSelectedInstallations(t *testing.T) {
 func TestLanguageLaunchPropagatesToolReadFailure(t *testing.T) {
 	want := errors.New("permission denied")
 	service := &Service{LanguageTool: func(context.Context, string, string) (*core.ToolchainSelection, error) { return nil, want }}
-	_, err := service.languageLaunchParams(context.Background(), "/workspace", json.RawMessage(`{"requiresTools":["compiler"]}`), json.RawMessage(`{}`))
+	_, err := service.languageLaunchParams(context.Background(), "/workspace", []string{"compiler"}, json.RawMessage(`{}`))
 	if !errors.Is(err, want) {
 		t.Fatalf("lost read failure: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestLanguageLaunchPropagatesToolReadFailure(t *testing.T) {
 func TestLanguageLaunchKeepsParamsWithoutOptionalTools(t *testing.T) {
 	service := &Service{LanguageTool: func(context.Context, string, string) (*core.ToolchainSelection, error) { return nil, nil }}
 	params := json.RawMessage(`{"settings": {"user": true}}`)
-	result, err := service.languageLaunchParams(context.Background(), "/workspace", json.RawMessage(`{"requiresTools":["missing"]}`), params)
+	result, err := service.languageLaunchParams(context.Background(), "/workspace", []string{"missing"}, params)
 	if err != nil || string(result) != string(params) {
 		t.Fatalf("changed unconfigured launch: %s %v", result, err)
 	}
@@ -69,7 +69,7 @@ func TestManagedServerToolDoesNotReplaceProjectCompiler(t *testing.T) {
 		Facts:    map[string]RuntimeTool{"server-runtime": {Executable: "/managed/engine/bin/runtime", Home: "/managed/engine", Version: "25"}},
 	}
 	params, err := service.languageLaunchParamsWithRuntimes(context.Background(), "/workspace",
-		json.RawMessage(`{"requiresTools":["project-compiler","server-runtime"]}`), json.RawMessage(`{"settings":{}}`), runtimes)
+		[]string{"project-compiler", "server-runtime"}, json.RawMessage(`{"settings":{}}`), runtimes)
 	if err != nil {
 		t.Fatal(err)
 	}

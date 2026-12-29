@@ -1,0 +1,51 @@
+{
+  "id": "plugin-tool-window-commands",
+  "area": "插件",
+  "group": "插件界面",
+  "capability": "插件命令在命令面板、绑定快捷键与设置齿轮菜单中切换工具窗口、打开应用窗口或执行动作",
+  "owner": "Plugin Platform",
+  "verification": "安装声明工具窗口、应用窗口、commandPalette/menu 命令及 l10n/<语言>.json 的插件，绑定命令快捷键；确认命令面板、快捷键和设置齿轮菜单可切换工具窗口、打开应用窗口或执行插件动作，且标题随界面语言切换生效，禁用插件后入口一并移除。",
+  "notes": "覆盖声明 commandPalette 与 menu 位置的插件命令，以及目录自动生成的 tool.plugin:<windowID> 命令；commandPalette 在命令面板与绑定快捷键中可用，menu 在设置齿轮菜单分组展示，UI 贡献标题支持包内 l10n/<语言>.json 的 ui 翻译并随界面语言切换刷新（依赖 Lithe-core-rust#430），toolbar 位置尚未接入。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/chrome_view.go",
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/plugintools.go",
+      "desktop/internal/workbench/plugins.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/shortcuts/shortcuts.go",
+      "desktop/internal/workbench/plugintools_test.go",
+      "desktop/internal/workbench/tool_window_shortcuts_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/chrome_view.go",
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/plugintools.go",
+      "desktop/internal/workbench/plugins.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/shortcuts/shortcuts.go",
+      "desktop/internal/workbench/plugintools_test.go",
+      "desktop/internal/workbench/tool_window_shortcuts_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/chrome_view.go",
+      "desktop/internal/workbench/commands.go",
+      "desktop/internal/workbench/plugintools.go",
+      "desktop/internal/workbench/plugins.go",
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/shortcuts/shortcuts.go",
+      "desktop/internal/workbench/plugintools_test.go",
+      "desktop/internal/workbench/tool_window_shortcuts_test.go"
+    ]
+  }
+}

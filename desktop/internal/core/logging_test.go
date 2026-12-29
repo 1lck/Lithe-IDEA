@@ -2,8 +2,12 @@ package core
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 )
 
 // TestLoggingRoundTrip encodes a session's first lines with the real kernel, queries them back
@@ -53,8 +57,27 @@ func TestLoggingRoundTrip(t *testing.T) {
 	if len(result.Records) != 2 || result.Records[1].Event != "app.action.performed" || result.Records[1].Fields["action"] != "open_project" {
 		t.Fatalf("records = %+v", result.Records)
 	}
-	if result.Histogram == nil || len(result.Histogram.Buckets) == 0 || result.Channels["app"].Total != 2 {
+	if result.Histogram == nil || len(result.Histogram.Buckets) == 0 || result.Channels["app"].Total != 2 || result.Channels["app"].Matched != 2 {
 		t.Fatalf("histogram = %+v, channels = %+v", result.Histogram, result.Channels)
+	}
+	// Matched counts follow the level filter but not the channel selection, so the log window's
+	// channel list shows what an unselected channel would add.
+	none := []LogLevel{}
+	narrowed, err := c.QueryLogs(ctx, LogQuery{
+		Sources:         []LogSource{{RelativePath: batch.SessionPath + "/" + path.RelativePath, Text: text}},
+		ChannelPrefixes: []string{"vcs"},
+		Limit:           100,
+	})
+	if err != nil || len(narrowed.Records) != 0 || narrowed.Channels["app"].Matched != 2 {
+		t.Fatalf("QueryLogs outside the selection = %+v, %v", narrowed, err)
+	}
+	narrowed, err = c.QueryLogs(ctx, LogQuery{
+		Sources: []LogSource{{RelativePath: batch.SessionPath + "/" + path.RelativePath, Text: text}},
+		Levels:  &none,
+		Limit:   100,
+	})
+	if err != nil || narrowed.Channels["app"].Total != 2 || narrowed.Channels["app"].Matched != 0 {
+		t.Fatalf("QueryLogs with no level = %+v, %v", narrowed.Channels, err)
 	}
 
 	filter, err := c.ParseLogFilter(ctx, "level>=warn -event:lsp.trace.received")
@@ -131,5 +154,47 @@ func TestEncodeLogBatchPreviousWithoutFields(t *testing.T) {
 	}
 	if nilFields == without {
 		t.Fatalf("the previous event did not take part in deduplication: %+v", nilFields)
+	}
+}
+
+func TestResolveEngineLogSubjectUsesCoreFixture(t *testing.T) {
+	raw, err := os.ReadFile(contractfixture.CoreFixture("diagnostics/engine-logging-v2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		ResolveSubject struct {
+			Payload EngineLogSubjectRequest `json:"payload"`
+			Result  EngineLogSubject        `json:"result"`
+		} `json:"resolveSubject"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewClient()
+	ctx := context.Background()
+	got, err := c.ResolveEngineLogSubject(ctx, fixture.ResolveSubject.Payload)
+	if err != nil {
+		t.Fatalf("ResolveEngineLogSubject(fixture): %v", err)
+	}
+	if got != fixture.ResolveSubject.Result {
+		t.Fatalf("ResolveEngineLogSubject(fixture) = %+v, want %+v", got, fixture.ResolveSubject.Result)
+	}
+
+	lspSubject, err := c.ResolveEngineLogSubject(ctx, EngineLogSubjectRequest{
+		Role:       "language_server",
+		ProviderID: "dev.lithe.test.lsp/language-server",
+		PluginID:   "dev.lithe.test.lsp",
+	})
+	if err != nil {
+		t.Fatalf("ResolveEngineLogSubject(language_server): %v", err)
+	}
+	if !strings.HasPrefix(lspSubject.Channel, "lsp/") || lspSubject.Segment == "" {
+		t.Fatalf("unexpected language_server subject: %+v", lspSubject)
+	}
+
+	if _, err := c.ResolveEngineLogSubject(ctx, EngineLogSubjectRequest{Role: "unknown", ProviderID: "id"}); err == nil {
+		t.Fatal("expected invalid role to fail")
 	}
 }

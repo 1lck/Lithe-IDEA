@@ -109,6 +109,10 @@ func TestDebugAnnouncedAdapterRunner(t *testing.T) {
 	fmt.Println("stdout before the announcement")
 	// A CRLF line end, as a Windows adapter may print it.
 	fmt.Printf("DAP server listening at: %s\r\n", listener.Addr())
+	if fixture.Mode == "tree" || fixture.Mode == "stall" {
+		serveAnnouncedTree(listener, watch, fixture.Mode)
+		os.Exit(0)
+	}
 	conn, err := listener.Accept()
 	_ = listener.Close()
 	if err != nil {
@@ -120,7 +124,7 @@ func TestDebugAnnouncedAdapterRunner(t *testing.T) {
 		os.Exit(2)
 	}
 	var requests bytes.Buffer
-	code := serveFixtureAdapter(io.TeeReader(conn, &requests), conn, workspace)
+	code := serveFixtureAdapter(io.TeeReader(conn, &requests), conn, workspace, nil)
 	if bytes.Contains(requests.Bytes(), []byte(`"disconnect"`)) {
 		fmt.Fprintln(watch, "disconnected")
 		// Finish the successful report before exiting. An abrupt Windows
@@ -136,6 +140,7 @@ func TestDebugAnnouncedAdapterRunner(t *testing.T) {
 type announcedWatch struct {
 	listener net.Listener
 	accepted chan net.Conn
+	conn     net.Conn
 }
 
 // announcedWorkspace is the fixture workspace for one mode, and the watch the
@@ -150,6 +155,9 @@ func announcedWorkspace(t *testing.T, mode string) (root, source string, watch *
 	watch = &announcedWatch{listener: listener, accepted: make(chan net.Conn, 1)}
 	t.Cleanup(func() {
 		_ = listener.Close()
+		if watch.conn != nil {
+			_ = watch.conn.Close()
+		}
 		select {
 		case conn := <-watch.accepted:
 			if conn != nil {
@@ -176,20 +184,33 @@ func announcedWorkspace(t *testing.T, mode string) (root, source string, watch *
 	return root, source, watch
 }
 
+// awaitConnected waits for the fixture process to connect to the watch so tests
+// can synchronize deterministically with the running child before triggering
+// timeouts.
+func (w *announcedWatch) awaitConnected(t *testing.T, limit time.Duration) {
+	t.Helper()
+	if w.conn != nil {
+		return
+	}
+	select {
+	case conn := <-w.accepted:
+		if conn == nil {
+			t.Fatal("the adapter watch listener stopped before accepting the connection")
+		}
+		w.conn = conn
+	case <-time.After(limit):
+		t.Fatal("the adapter process never connected to the watch")
+	}
+}
+
 // ended waits for the fixture process to end and returns what it reported
 // before it did.
 func (w *announcedWatch) ended(t *testing.T, limit time.Duration) string {
 	t.Helper()
 	deadline := time.Now().Add(limit)
-	var conn net.Conn
-	select {
-	case conn = <-w.accepted:
-		if conn == nil {
-			t.Fatal("the adapter watch listener stopped before accepting the connection")
-		}
-	case <-time.After(limit):
-		t.Fatal("the adapter process never connected to the watch")
-	}
+	w.awaitConnected(t, limit)
+	conn := w.conn
+	w.conn = nil
 	defer conn.Close()
 	if err := conn.SetReadDeadline(deadline); err != nil {
 		t.Fatal(err)
@@ -224,12 +245,12 @@ func TestDebugAnnouncedAdapterBreakpointPauseContinueStop(t *testing.T) {
 		if p.debug.failure != "" {
 			t.Fatalf("debug start failed: %s", p.debug.failure)
 		}
-		output := strings.Join(p.debug.output, "\n")
+		output := debugConsoleText(p)
 		return p.debug.state == "paused" && len(p.debug.frames) == 2 &&
 			strings.Contains(output, "stdout before the announcement") && strings.Contains(output, "stderr before the announcement")
 	})
 	// The announcement is the host's reading, not the adapter's console output.
-	if output := strings.Join(p.debug.output, "\n"); strings.Contains(output, "DAP server listening at") {
+	if output := debugConsoleText(p); strings.Contains(output, "DAP server listening at") {
 		t.Fatalf("the console shows the announcement: %q", output)
 	}
 
@@ -292,15 +313,36 @@ func TestDebugAnnouncedRemoteEndpointFailsAndStopsTheProcess(t *testing.T) {
 func TestDebugAnnouncedAdapterThatNeverAnnouncesTimesOut(t *testing.T) {
 	h := debugPluginHarness(t, "dev.lithe.test.debug-announced", debugAnnouncedManifest, true)
 	root, _, watch := announcedWorkspace(t, "silent")
-	// A race-instrumented child can take over a second to reach its watch.
-	h.app.debugInitializeWindow = 3 * time.Second
+	// Control the initialize timeout deterministically so child startup never
+	// races the timeout clock.
+	trigger := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-trigger:
+		default:
+			close(trigger)
+		}
+	})
+	h.app.debugInitializeTrigger = trigger
 	p := openHostedPanel(t, h, root)
 	h.clickNamed(h.app.text.Debug.Start)
+	session := p.debug.activeSession()
+	if session == nil {
+		t.Fatal("the announced adapter never entered its startup session")
+	}
+	watch.awaitConnected(t, 20*time.Second)
+	close(trigger)
 	awaitStateWithin(t, h, 20*time.Second, "the timeout", func() bool { return p.debug.failure != "" })
 	if p.debug.failure != h.app.text.Debug.TimedOut || p.debug.activeSession() != nil {
 		t.Fatalf("failure = %q, want the timeout message", p.debug.failure)
 	}
 	watch.ended(t, 20*time.Second)
+	awaitDebugSessionDone(t, session)
+	select {
+	case <-session.cleanupDone:
+	case <-time.After(debugAdapterExitWait):
+		t.Fatal("the timed-out debug session did not finish cleanup before the deadline")
+	}
 }
 
 // announcementRecorder is a reader whose Core answer is a fixed rule: a line
@@ -309,6 +351,8 @@ func TestDebugAnnouncedAdapterThatNeverAnnouncesTimesOut(t *testing.T) {
 type announcementRecorder struct {
 	lines   []string
 	console []string
+	// streams is the stream each console text came from, in the same order.
+	streams []buildprocess.Stream
 }
 
 var errBrokenReading = errors.New("broken reading")
@@ -328,7 +372,10 @@ func (r *announcementRecorder) reader() *debugAnnouncementReader {
 			}
 		}
 		return core.DebugAnnouncement{Status: "none"}, nil
-	}, func(text string) { r.console = append(r.console, text) }, errors.New("refused endpoint"))
+	}, func(stream buildprocess.Stream, text string) {
+		r.console = append(r.console, text)
+		r.streams = append(r.streams, stream)
+	}, errors.New("refused endpoint"))
 }
 
 // decided returns the endpoint the observed output decided. observe decides
@@ -384,6 +431,10 @@ func TestDebugAnnouncementReaderKeepsEachStreamsLineApart(t *testing.T) {
 	if got := strings.Join(recorder.console, ""); got != "warning: slow disk\nannounce 1\n" {
 		t.Fatalf("console = %q", got)
 	}
+	// The console is told which stream wrote it, so it decodes each stream on its own.
+	if len(recorder.streams) != 1 || recorder.streams[0] != buildprocess.Stderr {
+		t.Fatalf("console streams = %q, want stderr", recorder.streams)
+	}
 }
 
 func TestDebugAnnouncementReaderShowsUnfinishedOutputOnceDecided(t *testing.T) {
@@ -394,6 +445,9 @@ func TestDebugAnnouncementReaderShowsUnfinishedOutputOnceDecided(t *testing.T) {
 	decided(t, reader)
 	if got := strings.Join(recorder.console, ""); got != "progress 50%" {
 		t.Fatalf("console = %q, want the other stream's unfinished line", got)
+	}
+	if len(recorder.streams) != 1 || recorder.streams[0] != buildprocess.Stderr {
+		t.Fatalf("console streams = %q, want the unfinished line's stderr", recorder.streams)
 	}
 }
 

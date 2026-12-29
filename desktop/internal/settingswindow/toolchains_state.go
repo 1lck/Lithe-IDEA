@@ -316,9 +316,9 @@ func (p *toolchainProjection) request(want toolchainWant, build func() (core.Too
 	p.mu.Unlock()
 }
 
-func (p *toolchainProjection) declare(c ui.C) {
+func (p *toolchainProjection) declare() {
 	if p.effect != nil && p.requested {
-		ui.Effect(c, p.effect, p.want)
+		ui.Effect(p.effect, p.want)
 	}
 }
 
@@ -376,20 +376,27 @@ type toolchainState struct {
 	trustWanted   bool
 	trusting      bool
 
-	runtimeEffect    *ui.EffectState[toolchain.Snapshot, int]
-	runtimeKey       int
-	runtimeScope     string
-	runtimeSnapshot  toolchain.Snapshot
-	runtimeTool      toolchain.Tool
-	preparingRuntime bool
-	runtimeProgress  atomic.Pointer[pluginruntime.Progress]
-	invalidate       func()
+	runtimeEffect   *ui.EffectState[toolchain.Snapshot, int]
+	runtimeKey      int
+	runtimeScope    string
+	runtimeSnapshot toolchain.Snapshot
+	runtimeTool     toolchain.Tool
+	runtimeChoice   *toolchain.Download
+	review          *toolDownloadReview
+	// inspectAfterDownload is the home of a finished download into a chosen directory,
+	// checked once nothing else runs.
+	inspectAfterDownload string
+	preparingRuntime     bool
+	runtimeProgress      atomic.Pointer[pluginruntime.Progress]
+	invalidate           func()
 
 	// failed is the last write, check or trust request's error; a read's error is its scope's.
 	failed error
 
 	// locations is the Trusted Locations page, which writes the same catalog file.
 	locations *trustedLocationsState
+	// consumerPrefs holds per-build-system overrides in .lithe/run/local.yaml.
+	consumerPrefs *consumerPrefsState
 	// remote is the Remote Workspaces card of the same page. Its document is a file of its own,
 	// so busy() does not include its requests.
 	remote *remoteTrustState
@@ -414,6 +421,7 @@ func newToolchainState(loader ToolchainLoader) *toolchainState {
 	viewer, _ := loader.(ToolchainViewer)
 	t.view, t.search = newToolchainProjection(viewer), newToolchainProjection(viewer)
 	t.locations = newTrustedLocationsState(t, loader)
+	t.consumerPrefs = newConsumerPrefsState(loader)
 	t.remote = newRemoteTrustState(loader)
 	t.prefs = newRemotePreferencesState(loader)
 	if loader == nil {
@@ -453,7 +461,7 @@ func newToolchainState(loader ToolchainLoader) *toolchainState {
 	}
 	if preparer, ok := loader.(ToolchainRuntimePreparer); ok {
 		t.runtimeEffect = ui.NewEffect[toolchain.Snapshot, int](func(ctx context.Context) (toolchain.Snapshot, error) {
-			return preparer.PrepareRuntime(ctx, t.runtimeScope, t.runtimeSnapshot, t.runtimeTool, func(progress pluginruntime.Progress) {
+			return preparer.PrepareRuntime(ctx, t.runtimeScope, t.runtimeSnapshot, t.runtimeTool, t.runtimeChoice, func(progress pluginruntime.Progress) {
 				t.runtimeProgress.Store(&progress)
 				if t.invalidate != nil {
 					t.invalidate()
@@ -474,7 +482,7 @@ func (t *toolchainState) current() *toolchainScope {
 }
 
 func (t *toolchainState) busy() bool {
-	if t.saving || t.inspecting || t.trusting || t.preparingRuntime || t.locations.busy() {
+	if t.saving || t.inspecting || t.trusting || t.preparingRuntime || t.locations.busy() || t.consumerPrefs.busy() {
 		return true
 	}
 	for _, scope := range t.scopes {
@@ -515,6 +523,10 @@ func (t *toolchainState) beginLoad(scope *toolchainScope) {
 func (t *toolchainState) reload() {
 	t.failed = nil
 	t.beginLoad(t.current())
+	if t.scope == scopeProject && t.consumerPrefs.available() && !t.noProject() {
+		t.consumerPrefs.readFailed = nil
+		t.consumerPrefs.markStale()
+	}
 }
 
 // noProject reports that the project scope read no project, so it has nothing to edit.
@@ -584,11 +596,12 @@ func (t *toolchainState) beginTrust(trusted bool) {
 	t.trusting, t.failed = true, nil
 }
 
-func (t *toolchainState) beginPrepareRuntime(tool toolchain.Tool) {
+func (t *toolchainState) beginPrepareRuntime(tool toolchain.Tool, choice *toolchain.Download) {
 	scope := t.current()
-	if t.runtimeEffect == nil || t.busy() || scope == nil || !scope.loaded || !tool.ManagedRuntime {
+	if t.runtimeEffect == nil || t.busy() || scope == nil || !scope.loaded || (choice == nil && !tool.ManagedRuntime) {
 		return
 	}
+	t.runtimeChoice = choice
 	t.runtimeScope, t.runtimeSnapshot, t.runtimeTool = scope.name, scope.snapshot, tool
 	t.runtimeProgress.Store(nil)
 	t.runtimeKey++
@@ -637,6 +650,7 @@ func (t *toolchainState) take() (saveFailed error) {
 				}
 				t.locations.markStale()
 			}
+			t.consumerPrefs.markStale()
 		}
 	}
 	if t.inspectEffect != nil {
@@ -669,10 +683,18 @@ func (t *toolchainState) take() (saveFailed error) {
 			t.preparingRuntime = false
 			t.runtimeProgress.Store(nil)
 			if err != nil {
+				if t.runtimeChoice != nil {
+					err = &toolDownloadError{err}
+				}
 				t.failed = err
 			} else {
 				if scope := t.scopes[t.runtimeScope]; scope != nil {
 					scope.apply(snapshot, false)
+				}
+				// A download into a chosen directory is listed like an added directory: checked,
+				// then chosen in the draft, so Apply keeps it.
+				if choice := t.runtimeChoice; choice != nil && choice.Target != "" {
+					t.inspectAfterDownload = filepath.Join(choice.Target, filepath.FromSlash(choice.Home))
 				}
 				other := scopeProject
 				if t.runtimeScope == scopeProject {
@@ -687,6 +709,9 @@ func (t *toolchainState) take() (saveFailed error) {
 	if err := t.locations.take(); err != nil && saveFailed == nil {
 		saveFailed = err
 	}
+	if err := t.consumerPrefs.take(); err != nil && saveFailed == nil {
+		saveFailed = err
+	}
 	if err := t.remote.take(); err != nil && saveFailed == nil {
 		saveFailed = err
 	}
@@ -695,6 +720,12 @@ func (t *toolchainState) take() (saveFailed error) {
 	}
 	t.view.take()
 	t.search.take()
+	if home := t.inspectAfterDownload; home != "" && !t.busy() {
+		t.inspectAfterDownload = ""
+		if scope := t.scopes[t.runtimeScope]; scope != nil && scope == t.current() {
+			t.beginInspect(t.runtimeTool.ID, home)
+		}
+	}
 	return saveFailed
 }
 
@@ -734,32 +765,33 @@ func (t *toolchainState) acceptInspection(name, id string, selection core.Toolch
 
 // declare keeps the requests that are out alive. The window declares it in every paint, so
 // leaving the page does not cancel a write.
-func (t *toolchainState) declare(c ui.C) {
+func (t *toolchainState) declare() {
 	if t.loader == nil {
 		return
 	}
 	for _, name := range t.order {
 		if scope := t.scopes[name]; scope.loadKey != 0 {
-			ui.Effect(c.Key("toolchains:"+name), scope.loadEffect, scope.loadKey)
+			ui.Effect(scope.loadEffect, scope.loadKey)
 		}
 	}
 	if t.saveKey != 0 {
-		ui.Effect(c, t.saveEffect, t.saveKey)
+		ui.Effect(t.saveEffect, t.saveKey)
 	}
 	if t.inspectKey != 0 && t.inspectEffect != nil {
-		ui.Effect(c, t.inspectEffect, t.inspectKey)
+		ui.Effect(t.inspectEffect, t.inspectKey)
 	}
 	if t.trustKey != 0 && t.trustEffect != nil {
-		ui.Effect(c, t.trustEffect, t.trustKey)
+		ui.Effect(t.trustEffect, t.trustKey)
 	}
 	if t.runtimeKey != 0 && t.runtimeEffect != nil {
-		ui.Effect(c, t.runtimeEffect, t.runtimeKey)
+		ui.Effect(t.runtimeEffect, t.runtimeKey)
 	}
-	t.locations.declare(c)
-	t.remote.declare(c)
-	t.prefs.declare(c)
-	t.view.declare(c.Part("toolchain-view"))
-	t.search.declare(c.Part("toolchain-search"))
+	t.locations.declare()
+	t.consumerPrefs.declare()
+	t.remote.declare()
+	t.prefs.declare()
+	t.view.declare()
+	t.search.declare()
 }
 
 // foldKey is the comparable form of the user's folds.
@@ -914,6 +946,12 @@ func toolchainTerms(scope *toolchainScope, tool toolchain.Tool) []string {
 		}
 		terms = append(terms, text)
 	}
+	for _, id := range tool.PluginIDs {
+		add(id)
+	}
+	for _, name := range tool.PluginNames {
+		add(name)
+	}
 	if tool.Effective != nil {
 		add(tool.Effective.Version)
 		if tool.Effective.Home != nil {
@@ -924,6 +962,10 @@ func toolchainTerms(scope *toolchainScope, tool toolchain.Tool) []string {
 	for _, pin := range scope.custom[tool.ID] {
 		add(pin.Version)
 		add(pin.Home)
+	}
+	for _, choice := range tool.Downloads {
+		add(choice.Version)
+		add(choice.ID)
 	}
 	for _, installation := range tool.Installations {
 		add(installation.Version)
@@ -1072,6 +1114,11 @@ func (t *toolchainState) options(language i18n.Language, scope *toolchainScope, 
 }
 
 func toolchainInstallationSource(language i18n.Language, tool *toolchain.Tool, home, provider string) string {
+	for _, choice := range tool.Downloads {
+		if home != "" && choice.InstalledHome == home {
+			return choice.ID
+		}
+	}
 	if provider == "host:managed" || slices.Contains(tool.ManagedRuntimeHomes, home) {
 		return toolchainSourceLabel(language, "host:managed")
 	}
@@ -1107,8 +1154,15 @@ func toolchainFailureMessage(language i18n.Language, err error) string {
 	if errors.Is(err, toolchain.ErrPinCommitted) {
 		return i18n.Shared(language, "desktop.toolchains.reloadAfterSave")
 	}
+	if errors.Is(err, toolchain.ErrConsumerPreferencesConflict) {
+		return i18n.Shared(language, "desktop.toolchains.consumerSourceChanged")
+	}
 	if errors.Is(err, toolchain.ErrPinConflict) {
 		return i18n.Shared(language, "desktop.toolchains.sourceChanged")
+	}
+	var download *toolDownloadError
+	if errors.As(err, &download) {
+		return download.message(language)
 	}
 	var rejection *core.MarketplaceRejection
 	if errors.As(err, &rejection) && rejection.Code == "plugin.toolchain.rootLocation" {
@@ -1125,6 +1179,7 @@ func toolchainFailureMessage(language i18n.Language, err error) string {
 }
 
 func (w *window) pickToolchainDirectory(tool string, input *string, title string) {
+	defer w.inv.Invalidate()
 	path, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: title})
 	// log-exempt: 用户取消：关闭目录选择器不修改工具链草稿。
 	if errors.Is(err, app.ErrCanceled) {
@@ -1137,7 +1192,7 @@ func (w *window) pickToolchainDirectory(tool string, input *string, title string
 		}
 		return
 	}
-	if scope := w.toolchains.current(); path != "" && scope != nil && scope.inputs[tool] == input {
+	if scope := w.toolchains.current(); path != "" && scope != nil && scope.inputs[tool] == input && !w.toolchains.busy() {
 		*input = path
 		w.toolchains.beginInspect(tool, path)
 	}

@@ -13,6 +13,21 @@ export const packageTargets = [
   { os: 'linux', arch: 'arm64', runner: 'ubuntu-22.04-arm', 'rust-target': 'aarch64-unknown-linux-gnu' },
 ];
 
+// Each target runs as its own workflow matrix job so macOS arm64 and amd64 package in parallel.
+// Naming systems keeps only their targets: Windows is a separate job that also waits for its Core.
+export function packageMatrix(...systems) {
+  for (const os of systems) {
+    if (!packageTargets.some((entry) => entry.os === os)) throw new Error(`Unsupported desktop package system ${os}`);
+  }
+  return packageTargets.filter((entry) => systems.length === 0 || systems.includes(entry.os)).map((entry) => ({
+    os: entry.os,
+    arch: entry.arch,
+    arches: entry.arch,
+    runner: entry.runner,
+    'rust-target': entry['rust-target'],
+  }));
+}
+
 function target(os, arch) {
   const found = packageTargets.find((entry) => entry.os === os && entry.arch === arch);
   if (!found) throw new Error(`Unsupported desktop package target ${os}/${arch}`);
@@ -21,11 +36,11 @@ function target(os, arch) {
 
 export function packageFormats(os, arch) {
   target(os, arch);
-  return { darwin: 'app,zip,dmg', windows: 'nsis,zip', linux: 'tar.gz,deb,rpm' }[os];
+  return { darwin: 'app,zip,dmg', windows: 'nsis,zip', linux: 'tar.gz' }[os];
 }
 
 export function packageNames(version, os, arch) {
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid desktop package version');
+  if (!/^\d+\.\d+\.\d+(?:-autobuild\.\d{14})?$/.test(version)) throw new Error('Invalid desktop package version');
   if (os === undefined && arch === undefined) {
     return packageTargets.flatMap((entry) => packageNames(version, entry.os, entry.arch));
   }
@@ -34,8 +49,7 @@ export function packageNames(version, os, arch) {
   switch (os) {
     case 'darwin': return [`${stem}.dmg`, `${stem}.zip`];
     case 'windows': return [`${stem}-setup.exe`, `${stem}.zip`];
-    case 'linux': return [`lithe_${version}_${arch}.deb`,
-      `lithe-${version}-1.${arch === 'amd64' ? 'x86_64' : 'aarch64'}.rpm`, `${stem}.tar.gz`];
+    case 'linux': return [`${stem}.tar.gz`];
   }
 }
 
@@ -65,11 +79,11 @@ export async function verifyPackages(version, directory) {
 
 async function main([command, ...args]) {
   switch (command) {
-    case 'matrix': console.log(JSON.stringify({ include: packageTargets })); break;
+    case 'matrix': console.log(JSON.stringify({ include: packageMatrix(...args) })); break;
     case 'formats': console.log(packageFormats(...args)); break;
     case 'names': console.log(packageNames(...args).join('\n')); break;
-    case 'verify': await verifyPackages(...args); console.log('Verified all 12 desktop packages and 12 checksums.'); break;
-    default: throw new Error('Usage: desktop-packages.mjs matrix | formats OS ARCH | names VERSION [OS ARCH] | verify VERSION DIR');
+    case 'verify': await verifyPackages(...args); console.log('Verified all 8 desktop packages and 8 checksums.'); break;
+    default: throw new Error('Usage: desktop-packages.mjs matrix [OS...] | formats OS ARCH | names VERSION [OS ARCH] | verify VERSION DIR');
   }
 }
 

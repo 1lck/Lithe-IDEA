@@ -4,6 +4,7 @@ package workbench
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,6 +137,33 @@ func main() {
 	h.app.editorPreferences.InlayHints = false
 	h.app.semantics.project = p
 
+	// Compare the same Code menu before and after advertised action kinds.
+	for _, scene := range []string{"intentions-before", "intentions-ready"} {
+		if scene == "intentions-ready" {
+			for _, kind := range []string{"quickfix", "refactor", "source", "source.organizeImports"} {
+				server.features["codeAction."+kind] = true
+			}
+		}
+		paint()
+		cell, ok := d.view.CaretRect()
+		if !ok {
+			t.Fatal("missing editor caret")
+		}
+		h.rightClickAt(cell)
+		h.popupClick(h.shared("desktop.contextMenu.code"))
+		for _, key := range []string{"quickFix", "refactor", "source", "organizeImports"} {
+			if h.hasPopupMenuItem(h.shared("desktop.intentions."+key)) != (scene == "intentions-ready") {
+				t.Fatalf("%s: unexpected menu state for %s", scene, key)
+			}
+		}
+		picture(scene, h.shared("desktop.editorMenu.toggleComment"))
+		for range 2 {
+			if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	d.view.SetSelection(countAt, countAt)
 	h.app.storeRawPluginDiagnostics(pluginID, path, []core.PluginDiagnostic{{
 		Message: "Choose an intention for this call",
 		Range: core.PluginDiagnosticRange{
@@ -209,11 +237,28 @@ func main() {
 	clock := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	h.app.now = func() time.Time { return clock }
 	h.app.editorPreferences.InlayHints = true
+	// The right-clicks above prefetch the Refactor menu's code actions, so count the inlay
+	// requests from here and answer them with the operation IDs the kernel handed out.
+	base := kernel.requestCount()
+	inlayRequest := func(index int) (string, bool) {
+		if kernel.requestCount() != base+index {
+			return "", false
+		}
+		if got := kernel.request(base + index - 1).Operation; got != string(pluginSemanticInlayHints) {
+			t.Fatalf("request %d asked for %q, want inlay hints", base+index, got)
+		}
+		return fmt.Sprintf("op-%d", base+index), true
+	}
 	paint()
-	h.await("initial inlay hint request", func() bool { return kernel.requestCount() == 1 })
+	var firstOp, retryOp string
+	h.await("initial inlay hint request", func() bool {
+		var ok bool
+		firstOp, ok = inlayRequest(1)
+		return ok
+	})
 	h.settle()
 	h.app.applyPluginSemanticEvent(server, core.BackendEvent{
-		Type: pluginSemanticCompleted, OperationID: "op-1", Method: pluginMethodInlayHints,
+		Type: pluginSemanticCompleted, OperationID: firstOp, Method: pluginMethodInlayHints,
 		Error: json.RawMessage(`{"code":-32801,"message":"Content modified"}`),
 	})
 	paint()
@@ -222,7 +267,11 @@ func main() {
 	if err := session.Advance(time.Second); err != nil {
 		t.Fatal(err)
 	}
-	h.await("inlay hint retry", func() bool { return kernel.requestCount() == 2 })
+	h.await("inlay hint retry", func() bool {
+		var ok bool
+		retryOp, ok = inlayRequest(2)
+		return ok
+	})
 
 	_, nameColumn := d.view.PositionOf(nameAt)
 	const nameHint = "name:"
@@ -241,7 +290,7 @@ func main() {
 	}
 	h.settle()
 	h.app.applyPluginSemanticEvent(server, core.BackendEvent{
-		Type: pluginSemanticCompleted, OperationID: "op-2", Method: pluginMethodInlayHints, Result: result,
+		Type: pluginSemanticCompleted, OperationID: retryOp, Method: pluginMethodInlayHints, Result: result,
 	})
 	paint()
 	for _, label := range session.Snapshot().Texts {
@@ -255,4 +304,22 @@ func main() {
 		break
 	}
 	picture("inlay-hints", nameHint, countHint, tip, h.shared("desktop.semantics.inlayHintApply"))
+
+	hintX := func() float32 {
+		t.Helper()
+		for _, label := range session.Snapshot().Texts {
+			if label.Value == nameHint {
+				return label.Bounds.X
+			}
+		}
+		t.Fatal("the argument hint did not paint")
+		return 0
+	}
+	before := hintX()
+	d.view.SetSelection(nameAt-1, nameAt-1)
+	h.typeText(" ")
+	if after := hintX(); after <= before {
+		t.Fatalf("the argument hint did not move right after insertion: %v to %v", before, after)
+	}
+	picture("inlay-hints-edited", nameHint, countHint)
 }

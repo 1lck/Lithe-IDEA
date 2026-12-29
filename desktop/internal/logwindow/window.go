@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -19,10 +20,12 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // WindowOptions configure the log window.
 type WindowOptions struct {
+	Appearance func() *appearance.Snapshot
 	Options
 	// Text is the interface language the window paints; nil is English.
 	Text func() *i18n.Messages
@@ -112,6 +115,7 @@ func (c *Controller) Open(application *app.Application) error {
 		opts.System = sysinfo.Current
 	}
 	w.model = NewModel(opts)
+	w.restoreLayout()
 	win, err := application.OpenWindow(w.config(), nil)
 	if err != nil {
 		w.model.close()
@@ -176,8 +180,11 @@ func (c *Controller) Wait() {
 const (
 	// titleHeight is the height of the window's title bar.
 	titleHeight = 28
-	// sidebarWidth is the width of the channel list.
-	sidebarWidth = 212
+	// The channel list opens sidebarWidth wide and the user can drag the divider beside it,
+	// down to sidebarMin; the table keeps at least tableMinWidth.
+	sidebarWidth  = 212
+	sidebarMin    = 140
+	tableMinWidth = 320
 	// The details pane takes detailsShare of the body at first and the user can drag the
 	// splitter above it. The table keeps at least tableMin of the body, the details
 	// detailsMin.
@@ -192,13 +199,14 @@ const (
 
 // window is one open log window. Everything in it runs on its window thread.
 type window struct {
-	ctrl  *Controller
-	model *Model
-	win   *app.Window
-	inv   app.Invalidator
-	page  *ui.Page
-	pal   palette
-	theme ui.Theme
+	appearance *appearance.Snapshot
+	ctrl       *Controller
+	model      *Model
+	win        *app.Window
+	inv        app.Invalidator
+	page       *ui.Page
+	pal        palette
+	theme      ui.Theme
 	// background is the color the page fills the window with, which follows the palette.
 	background ui.Color
 	text       *i18n.Messages
@@ -226,6 +234,9 @@ type window struct {
 
 	// split is the divider between the table and the details.
 	split ui.SplitterState
+	// sideSplit is the divider between the channel list and the table; its Pos is the list's
+	// width.
+	sideSplit ui.SplitterState
 
 	table     tableState
 	sidebar   sidebarState
@@ -242,6 +253,7 @@ type toolbarMenus struct {
 func newWindow(c *Controller, model *Model) *window {
 	w := &window{ctrl: c, model: model, filterRevision: -1}
 	w.split = ui.SplitterState{Pos: 400, Ratio: 1 - detailsShare}
+	w.sideSplit = ui.SplitterState{Pos: sidebarWidth}
 	w.table.init(w)
 	w.histogram.init(w)
 	w.sidebar.init()
@@ -257,12 +269,13 @@ func (w *window) config() app.Config {
 		Background:  &w.background,
 		Invalidator: &w.inv,
 		BarStyle:    uistyle.Bars,
+		// Messages, fields and sidebar entries cut short with an ellipsis show their whole
+		// value when the pointer rests on them.
+		EllipsisTooltips: true,
 	})
-	config := ui.Configure(w.page, app.Config{
+	config := desktop.Configure(w.page, app.Config{
 		Title:          w.ctrl.text().Logs.Logs,
 		Icon:           appicon.Window(),
-		Width:          1100,
-		Height:         720,
 		MinWidth:       900,
 		MinHeight:      500,
 		WindowMode:     app.WindowCustomTitlebar,
@@ -270,8 +283,11 @@ func (w *window) config() app.Config {
 		WindowControls: func() app.WindowControlsStyle { return windowcontrols.Style(w.pal.tx, w.ctrl.text()) },
 		Invalidator:    &w.inv,
 		OnWake:         w.model.drain,
+		OnFrameChange:  w.model.prefs.Window.Framed,
+		OnMaximize:     func(maximized bool) { w.model.prefs.Window.Maximized = maximized },
 		OnClosed:       w.closed,
 	})
+	w.model.prefs.Window.Apply(&config, 1100, 720)
 	// The language and the appearance can change between two paints: the palette and the
 	// theme that follows it are chosen again before the page reads them.
 	paint := config.Paint
@@ -285,10 +301,23 @@ func (w *window) config() app.Config {
 // look chooses the language, the palette and the theme the next paint uses.
 func (w *window) look() {
 	w.text = w.ctrl.text()
+	var snapshot *appearance.Snapshot
+	if read := w.ctrl.opts.Appearance; read != nil {
+		snapshot = read()
+	}
+	dark := w.ctrl.opts.Dark != nil && w.ctrl.opts.Dark()
+	if snapshot != nil {
+		dark = snapshot.Slot.Dark
+	}
+	if snapshot != nil && snapshot == w.appearance {
+		return
+	}
+	w.appearance = snapshot
 	w.pal = lightPalette()
-	if w.ctrl.opts.Dark != nil && w.ctrl.opts.Dark() {
+	if dark {
 		w.pal = darkPalette()
 	}
+	w.pal = themedPalette(w.pal, snapshot)
 	w.theme = windowTheme(w.pal)
 	w.background = w.pal.bg
 }
@@ -296,6 +325,7 @@ func (w *window) look() {
 // closed stops the model once the native window is gone. The export sheet goes first, so
 // what it staged is removed.
 func (w *window) closed() {
+	w.keepLayout()
 	w.model.dismissExport()
 	w.model.close()
 	c := w.ctrl
@@ -307,6 +337,25 @@ func (w *window) closed() {
 	if c.opts.OnClosed != nil {
 		c.opts.OnClosed()
 	}
+}
+
+// restoreLayout gives the dividers the places the user left them in the last window.
+func (w *window) restoreLayout() {
+	if width := w.model.prefs.SidebarWidth; width > 0 {
+		w.sideSplit.Pos = width
+	}
+	if ratio := w.model.prefs.DetailsRatio; ratio > 0 {
+		w.split.Ratio = ratio
+	}
+}
+
+// keepLayout saves where the window was and where its dividers are, for the next window. The
+// placement was noted as the system reported it; it is written once, here.
+func (w *window) keepLayout() {
+	w.model.prefs.SidebarWidth = w.sideSplit.Pos
+	w.model.prefs.DetailsRatio = w.split.Ratio
+	w.model.prefs.sanitize()
+	w.model.persist()
 }
 
 // windowTheme maps the palette onto the theme the Viva controls paint with, so a field, a
@@ -331,57 +380,57 @@ func windowTheme(p palette) ui.Theme {
 // view declares the window: the title bar, the toolbar, the errors, the histogram, the
 // channel list with the table and the details, the status bar, and over them the dialogs
 // and the export sheet.
-func (w *window) view(c ui.C) {
+func (w *window) view() {
 	if !w.started {
 		w.started = true
 		w.model.start()
 		w.model.loadUsedBytes()
 	}
-	w.model.declareQuery(c)
-	if ui.Shortcut(c, ui.Primary, "f") {
+	w.model.declareQuery()
+	if ui.Shortcut(ui.Primary, "f") {
 		w.focusFilter = true
 	}
-	if ui.Shortcut(c, ui.Primary, "w") {
+	if ui.Shortcut(ui.Primary, "w") {
 		w.win.Close()
 	}
-	ui.Column(c).Fill().Children(func() {
-		w.title(c)
-		w.toolbar(c)
-		w.filterError(c)
-		w.loadError(c)
-		w.histogramStrip(c)
-		w.body(c)
-		w.status(c)
+	ui.Column().Fill().Children(func() {
+		w.title()
+		w.toolbar()
+		w.filterError()
+		w.loadError()
+		w.histogramStrip()
+		w.body()
+		w.status()
 	})
-	w.dialogs(c)
-	w.exportSheet(c)
+	w.dialogs()
+	w.exportSheet()
 	if w.model.follows {
 		// The pulse in the status bar breathes while the window follows the log.
-		c.Canvas().RequestFrameIn(50 * time.Millisecond)
+		ui.Canvas().RequestFrameIn(50 * time.Millisecond)
 	} else if w.model.diagnosticsLeft() > 0 {
 		// The diagnostics card counts down.
-		c.Canvas().RequestFrameIn(time.Second)
+		ui.Canvas().RequestFrameIn(time.Second)
 	}
 }
 
 // title is the title bar: the directory of the session the window shows, and the shortcut
 // that opens the window at the trailing end. The whole bar moves the window.
-func (w *window) title(c ui.C) {
+func (w *window) title() {
 	title := w.text.Logs.Logs
 	if w.model.directory != "" {
 		title = abbreviateHome(filepath.Join(w.model.directory, w.model.currentSessionPath))
 	}
-	leading, trailing := app.TitlebarInsets()
-	ui.Stack(c).FillWidth().Height(titleHeight).Shrink(0).Background(w.pal.bg3).MovesWindow().Children(func() {
+	leading, trailing := ui.TitlebarInsets()
+	ui.Stack().FillWidth().Height(titleHeight).Shrink(0).Background(w.pal.bg3).MovesWindow().Children(func() {
 		// The system's window buttons sit at the leading end, so the title keeps clear of
 		// them on that side and is centered in what is left.
-		ui.Row(c).Fill().PadSides(0, max(60, trailing+60), 0, max(80, leading+10)).Center().Children(func() {
-			ui.Text(c, title).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.tx).Ellipsis()
+		ui.Row().Fill().PadSides(0, max(60, trailing+60), 0, max(80, leading+10)).Center().Children(func() {
+			ui.Text(title).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.tx).Ellipsis()
 		})
 		if w.ctrl.opts.Shortcut != "" {
-			ui.Row(c).Absolute().Top(0).Bottom(0).Right(12).Items(ui.Center).Children(func() {
-				ui.Row(c).PadX(5).PadY(1).Radius(4).Border(1, w.pal.bd).Children(func() {
-					w.mono(c, w.ctrl.opts.Shortcut, 11, w.pal.tx2)
+			ui.Row().Absolute().Top(0).Bottom(0).Right(12).Items(ui.Center).Children(func() {
+				ui.Row().PadX(5).PadY(1).Radius(4).Border(1, w.pal.bd).Children(func() {
+					w.mono(w.ctrl.opts.Shortcut, 11, w.pal.tx2)
 				})
 			})
 		}
@@ -390,55 +439,32 @@ func (w *window) title(c ui.C) {
 
 // filterError shows the first syntax error of the filter with a caret under the part of
 // the expression it is about.
-func (w *window) filterError(c ui.C) {
+func (w *window) filterError() {
 	if len(w.model.diagnostics) == 0 {
 		return
 	}
 	d := w.model.diagnostics[0]
 	caret := strings.Repeat(" ", min(128, max(0, d.Start))) + strings.Repeat("^", max(1, min(128, d.End-d.Start)))
-	ui.Column(c).FillWidth().Shrink(0).PadX(10).Gap(2).Children(func() {
-		w.mono(c, w.text.Logs.FilterError(d.Start, d.End, w.filterReason(d.Code, d.Message)), 12.5, w.pal.red)
-		w.mono(c, caret, 11, w.pal.red)
+	ui.Column().FillWidth().Shrink(0).PadX(10).Gap(2).Children(func() {
+		w.mono(w.text.Logs.FilterError(d.Start, d.End, w.filterReason(d.Code, d.Message)), 12.5, w.pal.red)
+		w.mono(caret, 11, w.pal.red)
 	})
 }
 
 // filterReason is the sentence for a filter error code, or the kernel's message for a code
 // the client does not know.
 func (w *window) filterReason(code, message string) string {
-	m := w.text.Logs.Filter
-	switch code {
-	case "emptyValue":
-		return m.EmptyValue
-	case "expressionTooLong":
-		return m.ExpressionTooLong
-	case "invalidEscape":
-		return m.InvalidEscape
-	case "invalidLevel":
-		return m.InvalidLevel
-	case "invalidOperator":
-		return m.InvalidOperator
-	case "invalidQuote":
-		return m.InvalidQuote
-	case "invalidRegex":
-		return m.InvalidRegex
-	case "regexTooLong":
-		return m.RegexTooLong
-	case "unterminatedQuote":
-		return m.UnterminatedQuote
-	case "unterminatedRegex":
-		return m.UnterminatedRegex
-	}
-	return message
+	return w.text.Logs.Filter.Reason(code, message)
 }
 
 // loadError says the logs could not be read and offers to read them again.
-func (w *window) loadError(c ui.C) {
+func (w *window) loadError() {
 	if !w.model.failed {
 		return
 	}
-	ui.Row(c).FillWidth().Shrink(0).PadX(10).PadY(4).Gap(8).Items(ui.Center).Children(func() {
-		w.mono(c, w.text.Logs.LoadFailed, 12.5, w.pal.red)
-		if ui.Button(c, w.text.Logs.Retry).XSmall().Outline().Clicked() {
+	ui.Row().FillWidth().Shrink(0).PadX(10).PadY(4).Gap(8).Items(ui.Center).Children(func() {
+		w.mono(w.text.Logs.LoadFailed, 12.5, w.pal.red)
+		if ui.Button(w.text.Logs.Retry).XSmall().Outline().Clicked() {
 			w.model.retry()
 		}
 	})
@@ -446,33 +472,35 @@ func (w *window) loadError(c ui.C) {
 
 // body is the channel list beside the table, with the details under the table. ⌘C copies
 // the selected records while the keyboard focus is anywhere in it; in the toolbar it is the
-// filter field's.
-func (w *window) body(c ui.C) {
-	body := ui.Row(c).FillWidth().Grow(1).Shrink(1).MinHeight(0)
+// filter field's. A channel name the list cuts short shows in full to its right, over the
+// table.
+func (w *window) body() {
+	body := ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(0)
 	body.Children(func() {
-		ui.Column(c).Width(sidebarWidth).FillHeight().Shrink(0).Background(w.pal.bg2).Clip().PadSides(8, 0, 0, 0).Children(func() {
-			w.sidebarPanel(c)
+		ui.Column().Width(w.sideSplit.Pos).FillHeight().Shrink(0).Background(w.pal.bg2).Clip().PadSides(8, 0, 0, 0).
+			EllipsisTooltipOn(ui.TooltipRight).Children(func() {
+			w.sidebarPanel()
 		})
-		ui.Row(c).Width(1).FillHeight().Shrink(0).Background(w.pal.line)
-		ui.Column(c).Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(func() {
-			ui.Stack(c).FillWidth().Height(w.split.Pos).Shrink(0).Clip().Children(func() {
-				w.tablePanel(c)
+		ui.Splitter(&w.sideSplit).Mins(sidebarMin, tableMinWidth).Label(w.text.Panel.Resize)
+		ui.Column().Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(func() {
+			ui.Stack().FillWidth().Height(w.split.Pos).Shrink(0).Clip().Children(func() {
+				w.tablePanel()
 				if len(w.model.records) == 0 {
 					empty := w.text.Logs.NoMatches
 					if w.model.cleared {
 						empty = w.text.Logs.ViewCleared
 					}
-					ui.Row(c).Fill().Center().Children(func() {
-						w.mono(c, empty, 12.5, w.pal.tx3)
+					ui.Row().Fill().Center().Children(func() {
+						w.mono(empty, 12.5, w.pal.tx3)
 					})
 				}
 				if !w.model.follows && w.model.newCount > 0 {
-					w.newLogs(c)
+					w.newLogs()
 				}
 			})
-			ui.Splitter(c, &w.split).Mins(tableMin, detailsMin)
-			ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(w.pal.bg2).Clip().Children(func() {
-				w.detailsPanel(c)
+			ui.Splitter(&w.split).Mins(tableMin, detailsMin).Label(w.text.Panel.Resize)
+			ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(w.pal.bg2).Clip().Children(func() {
+				w.detailsPanel()
 			})
 		})
 	})
@@ -483,11 +511,12 @@ func (w *window) body(c ui.C) {
 
 // newLogs is the capsule at the bottom of the table that says how many records arrived
 // while the user looked elsewhere, and jumps to them.
-func (w *window) newLogs(c ui.C) {
-	ui.Row(c).Fill().Justify(ui.Center).Items(ui.End).PadSides(0, 0, 8, 0).Children(func() {
+func (w *window) newLogs() {
+	ui.Row().Fill().Justify(ui.Center).Items(ui.End).PadSides(0, 0, 8, 0).Children(func() {
 		label := w.text.Logs.NewLogs(w.model.newCount)
-		capsule := ui.ButtonBase(c.Part("new-logs"), label).PadX(14).PadY(4).Radius(999).Background(w.pal.blu).Children(func() {
-			w.mono(c, label, 12.5, w.pal.white)
+		ui.Part("new-logs")
+		capsule := ui.ButtonBase(label).PadX(14).PadY(4).Radius(999).Background(w.pal.blu).Children(func() {
+			w.mono(label, 12.5, w.pal.white)
 		})
 		if capsule.Clicked() {
 			w.model.resume()
@@ -497,60 +526,64 @@ func (w *window) newLogs(c ui.C) {
 
 // status is the bar along the bottom: whether the window follows the log, how many rows it
 // shows, and the writer's counters.
-func (w *window) status(c ui.C) {
+func (w *window) status() {
 	m := w.model
-	ui.Row(c).FillWidth().Height(statusHeight).Shrink(0).PadX(10).Gap(16).Items(ui.Center).Background(w.pal.foot).Children(func() {
-		ui.Row(c).Gap(5).Items(ui.Center).Children(func() {
+	ui.Row().FillWidth().Height(statusHeight).Shrink(0).PadX(10).Gap(16).Items(ui.Center).Background(w.pal.foot).Children(func() {
+		ui.Row().Gap(5).Items(ui.Center).Children(func() {
 			label := w.text.Logs.Paused
 			if m.follows {
-				ui.Row(c).Size(7, 7).Radius(3.5).Background(w.pal.pulse).Opacity(pulseOpacity(c.Canvas().Now()))
+				ui.Row().Size(7, 7).Radius(3.5).Background(w.pal.pulse).Opacity(pulseOpacity(ui.Canvas().Now()))
 				label = w.text.Logs.Tailing
 			} else {
-				w.mono(c, "❚❚", 11.5, w.pal.white)
+				w.mono("❚❚", 11.5, w.pal.white)
 				if m.scrolledUp {
 					label = w.text.Logs.PausedScrolledUp
 				}
 			}
-			w.mono(c, label, 11.5, w.pal.white)
+			w.mono(label, 11.5, w.pal.white)
 		})
-		w.mono(c, w.text.Logs.VisibleCount(groupNumber(len(m.displayRows())), groupNumber(m.totalRecords()), strconv.Itoa(m.selectedLine())), 11.5, w.pal.white)
-		ui.Spacer(c)
-		w.mono(c, w.text.Logs.Dropped(m.discarded+m.dropped), 11.5, w.pal.white)
-		w.mono(c, w.text.Logs.WriteFailures(m.writeFailures), 11.5, w.pal.white)
+		w.mono(w.text.Logs.VisibleCount(groupNumber(len(m.displayRows())), groupNumber(m.totalRecords()), strconv.Itoa(m.selectedLine())), 11.5, w.pal.white)
+		if m.partialResults {
+			w.mono(w.text.Logs.PartialResults, 11.5, w.pal.white)
+		}
+		ui.Spacer()
+		w.mono(w.text.Logs.Dropped(m.discarded+m.dropped), 11.5, w.pal.white)
+		w.mono(w.text.Logs.WriteFailures(m.writeFailures), 11.5, w.pal.white)
 		if m.rejected > 0 {
 			event := m.latestRejection.Event
 			if event == "" {
 				event = "—"
 			}
-			w.mono(c, w.text.Logs.Rejected(m.rejected, event, m.latestRejection.Code), 11.5, w.pal.white)
+			w.mono(w.text.Logs.Rejected(m.rejected, event, m.latestRejection.Code), 11.5, w.pal.white)
 		}
-		w.mono(c, "v2 · UTF-8 · NDJSON", 11.5, w.pal.white)
+		w.mono("v2 · UTF-8 · NDJSON", 11.5, w.pal.white)
 	})
 }
 
 // dialogs declares the dialog that is open: the confirmation of clearing the logs, and the
 // name of a filter to save.
-func (w *window) dialogs(c ui.C) {
+func (w *window) dialogs() {
 	logs := &w.text.Logs
-	ui.ModalWith(c, &w.clearOpen, logs.ClearTitle, ui.ModalSpec{Description: logs.ClearMessage, Width: 420}, nil, func() {
-		if ui.Button(c, logs.Cancel).Outline().Clicked() {
+	clearBusy := w.model.busy
+	ui.Modal(&w.clearOpen, logs.ClearTitle, ui.ModalSpec{Description: logs.ClearMessage, Width: 420}, nil, func() {
+		if ui.Button(logs.Cancel).Outline().Clicked() {
 			w.clearOpen = false
 		}
-		if ui.Button(c, logs.ClearAction).Destructive().Clicked() {
+		if ui.Button(logs.ClearAction).Danger().Disabled(clearBusy).Clicked() && !clearBusy {
 			w.model.clearLogs()
 			w.clearOpen = false
 		}
 	})
-	closed := ui.ModalWith(c, &w.bookmarkOpen, logs.NameForFilter, ui.ModalSpec{Width: 360}, func() {
-		field := ui.TextField(c, &w.bookmarkName, logs.NameForFilter, logs.NameForFilter).FillWidth()
+	closed := ui.Modal(&w.bookmarkOpen, logs.NameForFilter, ui.ModalSpec{Width: 360}, func() {
+		field := ui.TextField(&w.bookmarkName, logs.NameForFilter, logs.NameForFilter).FillWidth()
 		if field.Submitted() {
 			w.saveBookmark()
 		}
 	}, func() {
-		if ui.Button(c, logs.Cancel).Outline().Clicked() {
+		if ui.Button(logs.Cancel).Outline().Clicked() {
 			w.bookmarkOpen = false
 		}
-		if ui.Button(c, logs.Save).Clicked() {
+		if ui.Button(logs.Save).Primary().Clicked() {
 			w.saveBookmark()
 		}
 	})
@@ -585,7 +618,7 @@ type buttonOptions struct {
 // button declares one of the window's own buttons, in the look of the macOS client's: a
 // symbol and a title on the window's background with a thin border. name tells it from the
 // buttons beside it. It returns the button, for Clicked and as the anchor of a menu it opens.
-func (w *window) button(c ui.C, name, symbol, title string, o buttonOptions) ui.Box {
+func (w *window) button(name, symbol, title string, o buttonOptions) ui.Box {
 	height := o.height
 	if height == 0 {
 		height = 28
@@ -605,7 +638,8 @@ func (w *window) button(c ui.C, name, symbol, title string, o buttonOptions) ui.
 	if o.active {
 		border = w.pal.blu
 	}
-	box := ui.ButtonBase(c.Part(name), label).Height(height).Shrink(0).PadX(9).Gap(5).Items(ui.Center).
+	ui.Part(name)
+	box := ui.ButtonBase(label).Height(height).Shrink(0).PadX(9).Gap(5).Items(ui.Center).
 		Background(w.pal.bg).Radius(6).Border(1, border)
 	if o.hint != "" {
 		box = box.Tooltip(o.hint)
@@ -620,14 +654,14 @@ func (w *window) button(c ui.C, name, symbol, title string, o buttonOptions) ui.
 	}
 	return box.Children(func() {
 		if symbol != "" {
-			w.mono(c, symbol, 12, color)
+			w.mono(symbol, 12, color)
 		}
 		switch {
 		case title == "":
 		case o.proportional:
-			ui.Text(c, title).FontSize(12).Color(color).Ellipsis()
+			ui.Text(title).FontSize(12).Color(color).Ellipsis()
 		default:
-			w.mono(c, title, 12, color).Ellipsis()
+			w.mono(title, 12, color).Ellipsis()
 		}
 	})
 }
@@ -636,8 +670,8 @@ func (w *window) button(c ui.C, name, symbol, title string, o buttonOptions) ui.
 // fixed-pitch font, two for a wide character such as a Chinese one and none for a combining
 // mark, so the text is as wide as it is drawn, and a Wrap of it breaks where its cells fill the
 // line.
-func (w *window) mono(c ui.C, s string, size float32, color ui.Color) ui.Box {
-	return ui.Text(c, s).Mono().FontSize(size).Color(color)
+func (w *window) mono(s string, size float32, color ui.Color) ui.Box {
+	return ui.Text(s).Mono().FontSize(size).Color(color)
 }
 
 // monoWidth is how wide a line of monospaced text at size is drawn.
@@ -646,16 +680,16 @@ func monoWidth(canvas *gfx.Canvas, s string, size float32) float32 {
 }
 
 // badge declares a small framed key, such as the ⌘F beside the filter.
-func (w *window) badge(c ui.C, s string) {
-	ui.Row(c).PadX(5).Radius(4).Border(1, w.pal.bd).Shrink(0).Children(func() {
-		w.mono(c, s, 11, w.pal.tx2)
+func (w *window) badge(s string) {
+	ui.Row().PadX(5).Radius(4).Border(1, w.pal.bd).Shrink(0).Children(func() {
+		w.mono(s, 11, w.pal.tx2)
 	})
 }
 
 // info declares the ⓘ that explains a control when the pointer rests on it.
-func (w *window) info(c ui.C, hint string) {
-	ui.Row(c).Size(18, 18).Shrink(0).Center().Hit(ui.ID(c), hint).Tooltip(hint).Children(func() {
-		ui.Icon(c, icons.Info).Size(12, 12).Color(w.pal.tx3)
+func (w *window) info(hint string) {
+	ui.Row().Size(18, 18).Shrink(0).Center().Hit(ui.ID(), hint).Tooltip(hint).Children(func() {
+		ui.Icon(icons.Info).Size(12, 12).Color(w.pal.tx3)
 	})
 }
 

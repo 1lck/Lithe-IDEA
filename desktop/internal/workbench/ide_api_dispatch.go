@@ -43,11 +43,10 @@ var ideAPIServedTools = []string{
 // serves one call at a time.
 const ideAPILaunchWait = 5 * time.Second
 
-// ideAPIToolExposure is the Core selection matching ideAPIServedTools. No argument
-// narrowing is requested, so every served tool keeps its canonical schema.
 func ideAPIToolExposure() []core.IDEToolExposure {
-	exposure := make([]core.IDEToolExposure, 0, len(ideAPIServedTools))
-	for _, name := range ideAPIServedTools {
+	names := ideAPIServedTools
+	exposure := make([]core.IDEToolExposure, 0, len(names))
+	for _, name := range names {
 		exposure = append(exposure, core.IDEToolExposure{Name: name})
 	}
 	return exposure
@@ -218,10 +217,14 @@ func (p *project) ideAPIOperationText(operation *ideAPIOperation) string {
 func (a *App) ideAPIDispatch(ctx context.Context, conn *ideAPIConnection, name string, arguments json.RawMessage) any {
 	switch name {
 	case "lithe_project_inspect":
+		tools := make([]string, len(conn.exposure))
+		for index, tool := range conn.exposure {
+			tools[index] = tool.Name
+		}
 		return map[string]any{
 			"workspaceKey": conn.workspaceKey,
 			"permissions":  conn.permissions,
-			"tools":        ideAPIServedTools,
+			"tools":        tools,
 		}
 	case "lithe_build_inspect":
 		return a.ideAPIOnProject(ctx, conn, func(p *project) any { return ideAPIBuildInspect(p) })
@@ -339,6 +342,12 @@ func ideAPIDecodeArguments(arguments json.RawMessage, target any) error {
 func (a *App) ideAPIOnProject(ctx context.Context, conn *ideAPIConnection, fn func(*project) any) any {
 	answer := make(chan any, 1)
 	a.post(func(a *App) {
+		// The window may wake after dispatch timed out or the connection was revoked.
+		deadline, bounded := ctx.Deadline()
+		if ctx.Err() != nil || (bounded && !time.Now().Before(deadline)) {
+			answer <- ideAPITimeout()
+			return
+		}
 		p := a.project
 		if p == nil || filepath.Clean(p.root) != filepath.Clean(conn.workspaceKey) {
 			answer <- ideAPIFailure("WORKSPACE_CLOSED", "The connected project is not open")

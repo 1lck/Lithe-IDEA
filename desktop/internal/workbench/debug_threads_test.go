@@ -3,6 +3,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,7 +54,7 @@ func TestDebugThreadsSelectAndRestartWatchesOnEachStop(t *testing.T) {
 
 	// A watch evaluates through Core at the selected frame.
 	p.debug.watch.input = "count"
-	h.app.addDebugWatch(p)
+	h.app.addDebugWatch(p, surfaceShortcut)
 	awaitStateWithin(t, h, 20*time.Second, "the watch value", func() bool {
 		return len(p.debug.watch.entries) == 1 && p.debug.watch.entries[0].value == "42"
 	})
@@ -62,7 +63,7 @@ func TestDebugThreadsSelectAndRestartWatchesOnEachStop(t *testing.T) {
 	}
 	// A refused expression is shown against its own row and does not stay loading.
 	p.debug.watch.input = "missing"
-	h.app.addDebugWatch(p)
+	h.app.addDebugWatch(p, surfaceShortcut)
 	awaitStateWithin(t, h, 20*time.Second, "the refused watch", func() bool {
 		return len(p.debug.watch.entries) == 2 && p.debug.watch.entries[1].failure != ""
 	})
@@ -140,7 +141,7 @@ func TestDebugThreadResumesAloneAndWatchEditsInPlace(t *testing.T) {
 		return p.debug.selectedThread == 8 && len(p.debug.frames) == 2
 	})
 	p.debug.watch.input = "count"
-	h.app.addDebugWatch(p)
+	h.app.addDebugWatch(p, surfaceShortcut)
 	awaitStateWithin(t, h, 20*time.Second, "the watch value", func() bool {
 		return len(p.debug.watch.entries) == 1 && p.debug.watch.entries[0].value == "42"
 	})
@@ -301,5 +302,66 @@ func TestDebugEvaluateAndWatchShowTheirWholeReason(t *testing.T) {
 	kept, ok := h.findPageHit("kept")
 	if !ok || kept.Bounds.Height != debugRowHeight {
 		t.Fatalf("the watch with a value is not one row tall: %+v", kept.Bounds)
+	}
+}
+
+func TestDebugEvaluateFieldLogsShortcutSurface(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+	if err := h.driver.Resize(1280, 900); err != nil {
+		t.Fatal(err)
+	}
+	p.debug.section = debugSectionThreads
+	h.app.invalidator.Invalidate()
+	h.settle()
+
+	evaluate := i18n.SharedFormat(h.app.language(), "desktop.debug.evaluatePlaceholder", map[string]string{
+		"evaluate": shortcuts.Keycaps(debugEvaluateChord),
+		"watch":    shortcuts.Keycaps(debugAddWatchChord),
+	})
+
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+
+	// Blank input is a no-op for both Enter and Primary+Shift+Enter and must not log an action.
+	h.click(center(h.pageHit(evaluate).Bounds))
+	h.settle()
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if err := h.driver.Key(gfx.KeyEnter, debugAddWatchChord.Modifiers); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if got := recordedPerformedActions(logger); len(got) != 0 {
+		t.Fatalf("empty evaluate field logged actions: %v", got)
+	}
+
+	h.typeInto(evaluate, func() { p.debug.watch.input = "" }, "count")
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	awaitStateWithin(t, h, 20*time.Second, "the evaluated expression", func() bool {
+		e := p.debug.watch.evaluated
+		return e != nil && e.expression == "count" && e.value == "42" && e.typeName == "int"
+	})
+	wantEval := [][2]string{{"debug.evaluate", string(surfaceShortcut)}}
+	if got := recordedPerformedActions(logger); !slices.Equal(got, wantEval) {
+		t.Errorf("Enter performed actions = %v, want %v", got, wantEval)
+	}
+
+	resetRecordedLog(logger)
+	if err := h.driver.Key(gfx.KeyEnter, debugAddWatchChord.Modifiers); err != nil {
+		t.Fatal(err)
+	}
+	awaitStateWithin(t, h, 20*time.Second, "the added watch", func() bool {
+		entries := p.debug.watch.entries
+		return len(entries) == 1 && entries[0].expression == "count" && entries[0].value == "42"
+	})
+	wantWatch := [][2]string{{"debug.watch.add", string(surfaceShortcut)}}
+	if got := recordedPerformedActions(logger); !slices.Equal(got, wantWatch) {
+		t.Errorf("Primary+Shift+Enter performed actions = %v, want %v", got, wantWatch)
 	}
 }

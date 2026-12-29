@@ -30,13 +30,13 @@ const (
 	methodWindowError          = pluginhost.MethodPrefix + "window/showError"
 	methodBrowserOpenExternal  = pluginhost.MethodPrefix + "browser/openExternal"
 
-	// maxSnapshotBytes is what one snapshot may carry: it leaves room for
-	// worst-case JSON escaping under the 1 MiB result budget.
-	maxSnapshotBytes = 128 * 1024
-	maxEditsPerBatch = 1000
-	maxMessageText   = 2000
-	maxMessageAction = 40
-	maxMessageCount  = 3
+	// DocumentSnapshotMaxBytes is what one snapshot, or one part of a longer text, may carry: it
+	// leaves room for worst-case JSON escaping under the 1 MiB result budget.
+	DocumentSnapshotMaxBytes = 128 * 1024
+	maxEditsPerBatch         = 1000
+	maxMessageText           = 2000
+	maxMessageAction         = 40
+	maxMessageCount          = 3
 )
 
 // Message limits per plugin: the contract allows 5 messages in 10 seconds and 3
@@ -98,6 +98,40 @@ func (s *Service) AttachWorkbench(workbench Workbench) error {
 		return nil
 	}
 	s.workbench = workbench
+	// Browser addresses are checked by Core too; never grant an unchecked path
+	// to a native opener when a host has no workflow validator.
+	if _, ok := s.kernel.(workflowKernel); ok {
+		if err := s.HostServices.Register(methodBrowserOpenExternal, s.handleBrowserOpenExternal, core.PluginAuthorityBoth); err != nil {
+			return err
+		}
+	}
+	if host, ok := workbench.(WorkflowHost); ok {
+		if kernel, ok := s.kernel.(workflowKernel); ok {
+			if err := s.registerWorkflows(host, kernel); err != nil {
+				return err
+			}
+		}
+	}
+	if host, ok := workbench.(WorkspaceFindHost); ok {
+		if err := s.registerWorkspaceFind(host); err != nil {
+			return err
+		}
+	}
+	if host, ok := workbench.(WorkspaceWatchHost); ok {
+		if err := s.registerWorkspaceWatch(host); err != nil {
+			return err
+		}
+	}
+	if host, ok := workbench.(DocumentWatchHost); ok {
+		if err := s.registerDocumentWatch(host); err != nil {
+			return err
+		}
+	}
+	if host, ok := workbench.(WorkspaceReadHost); ok {
+		if err := s.registerWorkspaceReads(host); err != nil {
+			return err
+		}
+	}
 	for _, entry := range []struct {
 		method    string
 		handler   pluginhost.Handler
@@ -112,7 +146,6 @@ func (s *Service) AttachWorkbench(workbench Workbench) error {
 		{methodEditorInsertText, s.handleEditorInsertText, core.PluginAuthorityBoth},
 		{methodEditorOpen, s.handleEditorOpen, core.PluginAuthorityLocal},
 		{methodEditorReveal, s.handleEditorOpen, core.PluginAuthorityLocal},
-		{methodBrowserOpenExternal, s.handleBrowserOpenExternal, core.PluginAuthorityBoth},
 	} {
 		if err := s.HostServices.Register(entry.method, entry.handler, entry.authority); err != nil {
 			return err
@@ -128,10 +161,26 @@ func (s *Service) AttachWorkbench(workbench Workbench) error {
 			return err
 		}
 	}
+	if host, ok := workbench.(FileChangeHost); ok {
+		if err := s.registerFileChanges(host); err != nil {
+			return err
+		}
+	}
+	if _, ok := workbench.(nativeTestHost); ok {
+		if err := s.HostServices.Register(methodTestsStart, s.handleTestsStart); err != nil {
+			return err
+		}
+		if err := s.HostServices.Register(methodTestsResults, s.handleTestsResults); err != nil {
+			return err
+		}
+	}
 	if err := s.registerEditorActions(); err != nil {
 		return err
 	}
 	if err := s.registerEditorProviders(); err != nil {
+		return err
+	}
+	if err := s.registerSearchProviders(); err != nil {
 		return err
 	}
 	for _, level := range []struct {
@@ -198,22 +247,32 @@ func (s *Service) handleDocumentsList(ctx context.Context, params json.RawMessag
 }
 
 func (s *Service) handleDocumentsSnapshot(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
-	request, refusal := decodeDocumentParams(params)
-	if refusal != nil {
-		return nil, refusal
+	var request struct {
+		Context ContextRef `json:"context"`
+		SnapshotRequest
+	}
+	if err := decodeStrictEmbedded(params, &request, "context", "documentID", "offset", "expectedVersion"); err != nil {
+		return nil, invalidParams(err)
 	}
 	_, workspace, refusal := s.workspaceRequest(ctx, request.Context)
 	if refusal != nil {
 		return nil, refusal
 	}
-	summary, text, err := s.workbench.Snapshot(ctx, workspace.Path, request.DocumentID, maxSnapshotBytes)
+	snapshot, err := s.workbench.Snapshot(ctx, workspace.Path, request.SnapshotRequest)
 	if err != nil {
 		return nil, hostFailureOf(err)
 	}
-	if len(text) > maxSnapshotBytes {
+	if len(snapshot.Text) > DocumentSnapshotMaxBytes {
 		return nil, failure(CodeLimitExceeded, "The document is larger than a snapshot may be.")
 	}
-	return marshalResult(map[string]any{"document": summary, "text": text})
+	result := map[string]any{"document": snapshot.Document, "text": snapshot.Text}
+	if request.Offset != nil {
+		result["byteCount"], result["nextOffset"] = snapshot.ByteCount, nil
+		if next := *request.Offset + len(snapshot.Text); next < snapshot.ByteCount {
+			result["nextOffset"] = next
+		}
+	}
+	return marshalResult(result)
 }
 
 func (s *Service) handleEditorActive(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
@@ -269,14 +328,14 @@ func (s *Service) applyEdits(ctx context.Context, ref ContextRef, documentID str
 		return nil, refusal
 	}
 	if documentID == "" || expected < 0 {
-		return nil, failure(codeInvalidParams, "documentID and expectedVersion are required.")
+		return nil, failure(CodeInvalidParams, "documentID and expectedVersion are required.")
 	}
 	if len(edits) > maxEditsPerBatch {
 		return nil, failure(CodeLimitExceeded, "A batch holds at most 1000 edits.")
 	}
 	for _, edit := range edits {
 		if !validRange(edit.Range) || !utf8.ValidString(edit.Text) {
-			return nil, failure(codeInvalidParams, "An edit has an invalid range or text.")
+			return nil, failure(CodeInvalidParams, "An edit has an invalid range or text.")
 		}
 	}
 	result, err := s.workbench.Edit(ctx, workspace.Path, EditRequest{DocumentID: documentID, ExpectedVersion: expected, Edits: edits})
@@ -333,7 +392,7 @@ func (s *Service) handleEditorReplaceSelections(ctx context.Context, params json
 		return nil, invalidParams(err)
 	}
 	if len(request.Selections) == 0 || (len(request.Replacements) != 1 && len(request.Replacements) != len(request.Selections)) {
-		return nil, failure(codeInvalidParams, "Give one replacement for all selections or one for each.")
+		return nil, failure(CodeInvalidParams, "Give one replacement for all selections or one for each.")
 	}
 	edits := make([]RangeEdit, len(request.Selections))
 	for i, selection := range request.Selections {
@@ -381,12 +440,12 @@ func (s *Service) handleEditorOpen(ctx context.Context, params json.RawMessage) 
 	}
 	path, err := s.resolveResource(caller.PluginID, workspace, request.Resource)
 	if err != nil {
-		return nil, failure(codeInvalidParams, "The resource is not a path inside the workspace.")
+		return nil, failure(CodeInvalidParams, "The resource is not a path inside the workspace.")
 	}
 	open := OpenRequest{Path: path, Background: request.Activation == "background"}
 	if request.Range != nil {
 		if !validRange(*request.Range) {
-			return nil, failure(codeInvalidParams, "The range is invalid.")
+			return nil, failure(CodeInvalidParams, "The range is invalid.")
 		}
 		start := request.Range.Start
 		open.Caret = &start
@@ -412,11 +471,11 @@ func (s *Service) handleWindowMessage(ctx context.Context, params json.RawMessag
 		return nil, refusal
 	}
 	if n := utf8.RuneCountInString(request.Text); n == 0 || n > maxMessageText || len(request.Actions) > maxMessageCount {
-		return nil, failure(codeInvalidParams, "A message has 1 to 2000 characters and at most 3 actions.")
+		return nil, failure(CodeInvalidParams, "A message has 1 to 2000 characters and at most 3 actions.")
 	}
 	for _, action := range request.Actions {
 		if n := utf8.RuneCountInString(action); n == 0 || n > maxMessageAction {
-			return nil, failure(codeInvalidParams, "An action has 1 to 40 characters.")
+			return nil, failure(CodeInvalidParams, "An action has 1 to 40 characters.")
 		}
 	}
 	release, limited := s.messages.admit(caller.PluginID)
@@ -438,23 +497,52 @@ func (s *Service) handleBrowserOpenExternal(ctx context.Context, params json.Raw
 		Resource *Resource  `json:"resource"`
 		Unsaved  string     `json:"unsaved"`
 	}
+	kernel, ok := s.kernel.(workflowKernel)
+	if !ok {
+		return nil, failure(CodeUnsupportedOption, "Browser request validation is unavailable.")
+	}
+	var prepared struct {
+		Params json.RawMessage `json:"params"`
+	}
+	if err := kernel.PluginWorkflow(ctx, map[string]any{"operation": "prepare", "method": "browser/openExternal", "params": params}, &prepared); err != nil {
+		return nil, workflowFailure(err)
+	}
+	params = prepared.Params
 	if err := decodeStrict(params, &request); err != nil {
 		return nil, invalidParams(err)
 	}
+	caller, workspace, refusal := s.workspaceRequest(ctx, request.Context)
+	if refusal != nil {
+		return nil, refusal
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	lease := s.resources.add(caller, workspace.ContextRef, cancel)
+	defer s.resources.dispose(caller, lease)
+	defer cancel()
 	if _, _, refusal := s.workspaceRequest(ctx, request.Context); refusal != nil {
 		return nil, refusal
 	}
-	if request.Resource != nil || request.Unsaved != "" {
-		// The system browser opens addresses; opening a saved workspace file
-		// needs a file: URL, which the platform helper refuses.
-		return nil, &pluginhost.Failure{Code: CodeUnsupportedOption, Message: "Opening a workspace file in the browser is not supported.",
-			Details: detailsOf(map[string]any{"option": "resource"})}
+	if err := ctx.Err(); err != nil {
+		return nil, hostFailureOf(err)
 	}
-	address, err := httpURL(request.URL)
-	if err != nil {
-		return nil, failure(codeInvalidParams, "url must be an http or https address.")
+	if request.Resource != nil {
+		host, ok := s.workbench.(interface {
+			OpenBrowserResource(context.Context, string, string, string) (bool, error)
+		})
+		if !ok {
+			return nil, failure(CodeUnsupportedOption, "Opening a saved HTML resource is unavailable.")
+		}
+		path, err := s.resolveResource(caller.PluginID, workspace, *request.Resource)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		dirty, err := host.OpenBrowserResource(ctx, workspace.Path, path, request.Unsaved)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]any{"opened": true, "source": "disk", "hasUnsavedChanges": dirty})
 	}
-	if err := s.workbench.OpenExternal(ctx, address); err != nil {
+	if err := s.workbench.OpenExternal(ctx, request.URL); err != nil {
 		return nil, hostFailureOf(err)
 	}
 	return marshalResult(map[string]any{"opened": true, "source": "web"})

@@ -213,6 +213,9 @@ func (l *trustedLocationsState) take() (saveFailed error) {
 			l.readFailed = err
 		} else {
 			l.source, l.loaded, l.stale = source, true, false
+			if errors.Is(l.failed, toolchain.ErrPinCommitted) {
+				l.failed = nil
+			}
 			if len(l.changes) > 0 {
 				// Core checks the kept changes on what was read; the list shows the result.
 				l.beginPreview(l.changes, false)
@@ -256,17 +259,17 @@ func (l *trustedLocationsState) take() (saveFailed error) {
 
 // declare keeps the requests that are out alive in every paint, so leaving the page does not
 // cancel a write.
-func (l *trustedLocationsState) declare(c ui.C) {
+func (l *trustedLocationsState) declare() {
 	if !l.available() {
 		return
 	}
 	if l.loadKey != 0 {
-		ui.Effect(c.Part("trusted-locations-load"), l.loadEffect, l.loadKey)
+		ui.Effect(l.loadEffect, l.loadKey)
 	}
 	if l.previewKey != 0 {
-		ui.Effect(c.Part("trusted-locations-preview"), l.previewEffect, l.previewKey)
+		ui.Effect(l.previewEffect, l.previewKey)
 	}
 	if l.saveKey != 0 {
-		ui.Effect(c.Part("trusted-locations-save"), l.saveEffect, l.saveKey)
+		ui.Effect(l.saveEffect, l.saveKey)
 	}
 }

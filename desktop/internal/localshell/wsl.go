@@ -113,14 +113,6 @@ func splitWSLUNC(windowsPath string) (distro, linux string, ok bool) {
 	return "", "", false
 }
 
-// IsWSLUNC reports whether windowsPath is inside some distribution's files.
-// Opening one can start the distribution, so it is not a path to test for
-// existence on the window thread.
-func IsWSLUNC(windowsPath string) bool {
-	_, _, ok := splitWSLUNC(windowsPath)
-	return ok
-}
-
 // wslUNCPath is the path inside distro of a Windows path that names a file in
 // it.
 func wslUNCPath(windowsPath, distro string) (string, bool) {
@@ -170,7 +162,7 @@ func wslStartDirectory(dir, distro string) string {
 
 // wslEnvironmentVariables are the variables WSL is told to carry into the
 // distribution, besides the ones the user already shares.
-var wslEnvironmentVariables = []string{"TERM", "COLORTERM", WSLDirectoryVariable}
+var wslEnvironmentVariables = []string{"TERM", "COLORTERM", WSLDirectoryVariable, "MOTTY_PROMPT_TOKEN"}
 
 // wslShared is WSLENV with the variables a Motty shell needs added, keeping
 // whatever the user already shares and its translation flags.
@@ -203,7 +195,7 @@ func wslCommandLine(script string) string {
 	// and no pathname expansion; the script itself starts by restoring both.
 	payload := "unset IFS\nset +f\n" + script
 	units := base64.StdEncoding.EncodeToString([]byte(payload))
-	return "_motty_script=$(printf %s " + units + "|base64 -d) || exec ${SHELL:-/bin/sh} -l; IFS=;set -f;eval $_motty_script"
+	return "_motty_wsl_token=${MOTTY_PROMPT_TOKEN-};unset MOTTY_PROMPT_TOKEN;_motty_script=$(printf %s " + units + "|base64 -d) || exec ${SHELL:-/bin/sh} -l; IFS=;set -f;eval $_motty_script"
 }
 
 // wslLaunch is how to start config's shell in distro through the wsl.exe at
@@ -232,6 +224,6 @@ func wslLaunch(exe string, config Config, distro, inheritedWSLENV string) (progr
 	if cd != "" {
 		env = append(env, WSLDirectoryVariable+"="+cd)
 	}
-	env = append(env, "WSLENV="+wslShared(inheritedWSLENV))
+	env = append(env, "MOTTY_PROMPT_TOKEN="+config.PromptToken, "WSLENV="+wslShared(inheritedWSLENV))
 	return exe, args, env
 }

@@ -114,6 +114,19 @@ func defaultLookup(command string) (string, error) {
 	return lookupPath(command)
 }
 
+// LookupCommand finds command on PATH and answers its canonical path, as discovery does when
+// Options.Lookup is unset. A caller that also looks elsewhere wraps it.
+func LookupCommand(command string) (string, error) {
+	return defaultLookup(command)
+}
+
+// CanonicalPath is the path discovery reports for an executable found outside PATH: absolute,
+// through every filesystem redirect, so it matches the definition's layouts the same way a PATH
+// hit does.
+func CanonicalPath(name string) (string, error) {
+	return canonicalPath(name)
+}
+
 var lookupPath = func(command string) (string, error) {
 	found, err := exec.LookPath(command)
 	if err != nil {
@@ -333,7 +346,7 @@ func (w *workspace) scanRoot(root core.ToolchainDiscoveryRoot) (string, bool) {
 		}
 		return filepath.Clean(w.home), true
 	case "environment":
-		value := w.environment[root.Variable]
+		value := w.envValue(root.Variable)
 		if value == "" || !filepath.IsAbs(value) {
 			return "", false
 		}
@@ -345,6 +358,31 @@ func (w *workspace) scanRoot(root core.ToolchainDiscoveryRoot) (string, bool) {
 		return filepath.Clean(root.Path), true
 	}
 	return "", false
+}
+
+// envValue returns the captured value of name, folding letter case on
+// case-insensitive platforms (Windows) so toolchain discovery matches os.Getenv.
+func (w *workspace) envValue(name string) string {
+	return envLookup(w.environment, name, w.caseSensitive)
+}
+
+func envLookup(environment map[string]string, name string, caseSensitive bool) string {
+	if value, ok := environment[name]; ok {
+		return value
+	}
+	if caseSensitive || name == "" {
+		return ""
+	}
+	bestKey, bestValue := "", ""
+	for key, value := range environment {
+		if !strings.EqualFold(key, name) {
+			continue
+		}
+		if bestKey == "" || key < bestKey {
+			bestKey, bestValue = key, value
+		}
+	}
+	return bestValue
 }
 
 // expand walks one declared pattern. Each component is either literal or a
@@ -460,7 +498,7 @@ func prependPath(home, template string) (string, bool) {
 // select. Probes are bounded in count, concurrency and time, and every process
 // is owned by this call. Workspace executables are never probed unless
 // projectCodeAllowed is true.
-func (w *workspace) probeAll(ctx context.Context, definition core.ToolchainToolDefinition, executables []string, projectCodeAllowed bool) []core.ToolchainProbe {
+func (w *workspace) probeAll(ctx context.Context, definition core.ToolchainToolDefinition, executables []string, projectCodeAllowed bool, managedHomes ...string) []core.ToolchainProbe {
 	// Core returns native absolute paths with portable separators. Pins and
 	// filesystem discovery can name the same Windows file with backslashes or
 	// different case. Probe each native identity once; Core rejects duplicates.
@@ -489,16 +527,13 @@ func (w *workspace) probeAll(ctx context.Context, definition core.ToolchainToolD
 		return nil
 	}
 	probes := make([]core.ToolchainProbe, len(executables))
-	workers := 4
-	if len(executables) < workers {
-		workers = len(executables)
-	}
+	workers := min(maxConcurrentProbes, len(executables))
 	jobs := make(chan int)
 	done := make(chan struct{})
 	for i := 0; i < workers; i++ {
 		go func() {
 			for index := range jobs {
-				output, code, err := w.probe(ctx, executables[index], definition.Version.Arguments)
+				output, code, err := w.probeVersion(ctx, executables[index], definition.Version.Arguments, managedHomes)
 				if err != nil {
 					code = -1
 					output = ""

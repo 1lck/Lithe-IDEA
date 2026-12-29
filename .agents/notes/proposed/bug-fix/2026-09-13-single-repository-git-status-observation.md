@@ -16,13 +16,13 @@ Changes、当前分支、Git Log、stash 和进行中的 merge/rebase 等状态�
 - 收到的只是目录里的文件名。Core 的 `git.classifyMetadataChanges` 判断它们是上下文变化、忽略规则、元数据写入，还是仅 index 写入；只有元数据或忽略规则会刷新状态，非 index 写入还会刷新历史和内联 blame，因此 Git-only 事件不会重建项目树或重载编辑器。
 - 防抖约 150 毫秒（`gitObserveDebounce`）；刷新运行时到达的事件只标记等待中，不并发读取，结束后继续刷新直到没有新事件。
 - 原生监听报告丢事件（Resync）或目录被替换时，整体重扫并重新监听；上下文变化时停止旧观察并重新解析。
-- 工作区文件的显示由项目树的目录监听负责（`filetree_watch.go`），与 Git 元数据观察是两条路径。
+- 工作区文件的显示由项目树的目录监听负责（`filetree_watch.go`）。工作区内、`.git` 之外的文件变化和编辑器保存也会请求一次 Git 状态读取，按静默和最小间隔合并；窗口激活时补读一次。这两项已按 [Git 状态跟随工作区文件变化实时刷新](../../implemented/bug-fix/2026-12-08-git-status-follows-working-tree.md) 实现。
 
 仍存在的缺口：
 
 - 元数据监听不包含 `repositoryRoot`。打开的目录是仓库根的子目录，或者 `workspaceRoot` 之外的仓库根部分发生未暂存改动时，只有 Git 元数据目录的写入能间接触发刷新，不能保证收敛。
 - 无仓库时（`git init` 之前）不安装任何元数据监听，项目打开后创建仓库需要靠别的路径发现。
-- 应用切到后台期间的变化，返回前台时没有统一的最终恢复（重新解析上下文、请求一次 Git 刷新）。
+- 窗口激活时只请求一次 Git 刷新（见上），还不会重新解析上下文、在上下文变化时重建监听。
 - 当前没有 Lithe 内部 Git 写操作的合并机制；暂存、提交、切换分支时，中间状态可能被显示。
 
 需要建立的核心不变量：对单个本地 Git 仓库，所有由 `workspaceRoot`、`repositoryRoot`、`gitDirectory`、`gitCommonDirectory` 及原生事件恢复信号驱动的状态变化，都必须最终收敛到至少一次读取最终状态的 Git 刷新。短时间内的事件可以防抖合并，但最后一次变化不能被丢弃——不能因为事件过滤、监听范围、事件丢失、刷新并发或 watcher 生命周期而永久保留旧状态。
@@ -95,7 +95,7 @@ Lithe 内部 Git 写操作（暂存、提交、切换分支等）的合并刷新
 
 初始化顺序保证不留下漏事件窗口：先安装元数据监听，再读取最终状态。当前实现在解析上下文后先装监听、再标记整体刷新，符合这一顺序。
 
-应用重新获得焦点是最终兜底而非实时监听的替代品：重新解析上下文、上下文变化时重建监听、请求一次 Git 刷新，用于覆盖挂起期间的变化、外接卷短暂断连和其他不可恢复窗口。这一兜底是本提案的待办。
+应用重新获得焦点是最终兜底而非实时监听的替代品：重新解析上下文、上下文变化时重建监听、请求一次 Git 刷新，用于覆盖挂起期间的变化、外接卷短暂断连和其他不可恢复窗口。其中“请求一次 Git 刷新”已实现（见 [Git 状态跟随工作区文件变化实时刷新](../../implemented/bug-fix/2026-12-08-git-status-follows-working-tree.md)），重新解析上下文与重建监听仍是本提案的待办。
 
 首次没有 Git 仓库时，当前实现不安装元数据监听。本提案要求保留能观察 `.git` 创建的监听，使项目打开后执行 `git init` 能从无 Git 切换为仓库状态，而不必重开项目。具体由工作区监听覆盖还是由单独的监听覆盖，实现时确定。
 
@@ -138,7 +138,7 @@ Lithe 内部 Git 写操作（暂存、提交、切换分支等）的合并刷新
 | Lithe 内部 Git 操作 | stage / commit / checkout | 写操作结束后一次最终刷新 | 展示持久中间状态 |
 | 应用后台期间变化 | 返回前台 | context 和 Git 状态恢复 | 永久陈旧 |
 
-自动测试至少覆盖：Core 对普通仓库、linked worktree、submodule、separate git-dir 和 repository 子目录的路径解析（在 Core 仓库中使用真实临时 Git 仓库和真实 Git 命令）；桌面端 `desktop/internal/workbench/git_observation_test.go` 覆盖事件分类、Git-only 事件不进入工作区流程、burst 防抖、刷新期间补刷新、Resync 与上下文变化的路由；repositoryRoot 纳入监听、焦点恢复和 Lithe 内部写操作合并三项待办完成后，补充对应测试。
+自动测试至少覆盖：Core 对普通仓库、linked worktree、submodule、separate git-dir 和 repository 子目录的路径解析（在 Core 仓库中使用真实临时 Git 仓库和真实 Git 命令）；桌面端 `desktop/internal/workbench/git_observation_test.go` 覆盖事件分类、Git-only 事件不进入工作区流程、burst 防抖、刷新期间补刷新、Resync 与上下文变化的路由；工作区变化与焦点刷新已由 `desktop/internal/workbench/git_worktree_observation_test.go` 覆盖；repositoryRoot 纳入监听、焦点时重新解析上下文和 Lithe 内部写操作合并三项待办完成后，补充对应测试。
 
 真实场景（上表）需要在 macOS 和 Windows 的真实仓库上手动验证，并记录结果。
 

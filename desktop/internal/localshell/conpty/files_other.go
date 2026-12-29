@@ -1,6 +1,6 @@
-//go:build !windows || (!amd64 && !arm64)
+//go:build !windows || !amd64
 
 package conpty
 
-// bundled is empty: only the Windows builds for amd64 and arm64 carry a ConPTY.
+// bundled is empty: only the Windows build for amd64 carries a ConPTY.
 var bundled []file

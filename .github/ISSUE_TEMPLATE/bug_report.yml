@@ -3,7 +3,7 @@ description: Report a reproducible problem in Lithe / 报告可复现的问题
 title: "[Bug] "
 labels:
   - bug
-  # Marks issues created from this form; the lithe-bot-console issue form gate
+  # Marks issues created from this form; .github/workflows/lithe-issue-triage.yml
   # closes issues from anyone but the owner and collaborators that carry
   # neither an issue-form:* label nor every required field of a form.
   - issue-form:bug
@@ -21,6 +21,7 @@ body:
       options:
         - macOS
         - Windows
+        - Linux
         - Other / 其他
     validations:
       required: true
@@ -85,7 +86,7 @@ body:
     id: environment
     attributes:
       label: Environment / 环境信息
-      description: Include relevant JDK, Maven, JDT LS, Rust, WebView2, or Tauri versions. / 请填写相关的 JDK、Maven、JDT LS、Rust、WebView2 或 Tauri 版本。
+      description: Include relevant JDK, Maven, JDT LS, Rust, or WebView2 versions. / 请填写相关的 JDK、Maven、JDT LS、Rust 或 WebView2 版本。
       placeholder: |
         JDK:
         Maven:

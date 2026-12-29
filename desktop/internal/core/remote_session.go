@@ -57,8 +57,9 @@ type RemoteConnectRequest struct {
 // RemoteResume names a host session an earlier connection kept, with the values its RemoteSession
 // returned. Token is a secret: it is stored like a password and never logged.
 type RemoteResume struct {
-	Key   string `json:"key"`
-	Token string `json:"token"`
+	Key     string `json:"key"`
+	Token   string `json:"token"`
+	Binding string `json:"binding,omitempty"`
 }
 
 // WSLConnection is a distribution of the Windows Subsystem for Linux on this machine, as
@@ -93,6 +94,7 @@ const (
 // malformed field by name ("container" or "user") with the reasons required and invalid, read by
 // RemoteConnectionFieldError.
 type ContainerConnection struct {
+	Context string `json:"context,omitempty"`
 	// Engine is ContainerEngineDocker or ContainerEnginePodman.
 	Engine string `json:"engine"`
 	// Container is the container's name or id, as remote.listContainers lists it.
@@ -105,10 +107,14 @@ type ContainerConnection struct {
 // engine:container, or engine:user@container, the form RemoteWorkspaceTrustTarget.Place uses.
 func (c ContainerConnection) Identity() string {
 	container, user := strings.TrimSpace(c.Container), strings.TrimSpace(c.User)
-	if user == "" {
-		return c.Engine + ":" + container
+	engine := c.Engine
+	if c.Context != "" {
+		engine += "[" + c.Context + "]"
 	}
-	return c.Engine + ":" + user + "@" + container
+	if user == "" {
+		return engine + ":" + container
+	}
+	return engine + ":" + user + "@" + container
 }
 
 // RemoteContainer is a running container remote.listContainers found.
@@ -191,8 +197,12 @@ type RemoteSession struct {
 	// SessionToken is the secret a later Resume presents, nil when the host issued none. It is
 	// stored like a password and never logged.
 	SessionToken *string `json:"sessionToken"`
-	// Resumed says this connection attached to the session Resume named; false after a Resume
-	// means that session had ended and a new one started.
+	// SessionBinding identifies the verified target. Empty disables automatic recovery.
+	SessionBinding string `json:"sessionBinding"`
+	// ResumeConsumed says Core verified and tried the supplied record. A mismatch leaves it stored.
+	ResumeConsumed bool `json:"resumeConsumed"`
+	// Resumed says this connection attached to the session Resume named. False can also mean the
+	// target binding did not match or lacked verified evidence.
 	Resumed bool `json:"resumed"`
 	// KeptPrograms are the processes and terminals the resumed session still runs, which an
 	// earlier connection kept; empty for a new session.
@@ -200,12 +210,12 @@ type RemoteSession struct {
 }
 
 // Resume is what a later connection presents to attach to this session again, nil when the host
-// issued no token.
+// issued no token or Core could not verify a reusable target identity.
 func (s RemoteSession) Resume() *RemoteResume {
-	if s.SessionKey == "" || s.SessionToken == nil || *s.SessionToken == "" {
+	if s.SessionKey == "" || s.SessionToken == nil || *s.SessionToken == "" || s.SessionBinding == "" {
 		return nil
 	}
-	return &RemoteResume{Key: s.SessionKey, Token: *s.SessionToken}
+	return &RemoteResume{Key: s.SessionKey, Token: *s.SessionToken, Binding: s.SessionBinding}
 }
 
 // RemoteProgramKind says whether a host program is a process or a terminal.
@@ -242,10 +252,11 @@ type RemoteConnectResult struct {
 
 // RemoteConnect opens a session as request asks. Questions OpenSSH asks reach the prompt
 // WithGitAuthentication put in ctx, as for RemoteProbe. Core bounds an attempt, answers
-// included, to five minutes; a WSL connection asks nothing, and a distribution that is not
-// installed is RemoteProbeUnreachable. Failures are CodeInvalidRequest before OpenSSH or wsl.exe
-// starts, CodeRuntimeMissing without ssh, CodeRemoteServerInvalid when the build cannot be read or
-// differs from its SHA-256, and the context's error when ctx ends. A session whose events could
+// included, to five minutes; a WSL connection asks nothing, a distribution that is not
+// installed is RemoteProbeUnreachable, and an unknown user of an installed one is
+// RemoteProbeFailed with what wsl.exe printed. Failures are CodeInvalidRequest before OpenSSH or
+// wsl.exe starts, CodeRuntimeMissing without ssh, CodeRemoteServerInvalid when the build cannot be
+// read or differs from its SHA-256, and the context's error when ctx ends. A session whose events could
 // not all be observed is closed again and the observation failure returned: the user may not
 // have seen every question it asked.
 func (c *Client) RemoteConnect(ctx context.Context, request RemoteConnectRequest) (RemoteConnectResult, error) {
@@ -452,6 +463,8 @@ type RemoteFileMetadata struct {
 	Size uint64 `json:"size"`
 	// ModifiedMs is milliseconds since the Unix epoch, nil when the host did not report it.
 	ModifiedMs *int64 `json:"modifiedMs"`
+	// Revision is the host's opaque file identity and precise timestamps.
+	Revision string `json:"revision,omitempty"`
 	// Readonly is true when no write permission bit is set.
 	Readonly bool `json:"readonly"`
 	// Mode is the permission bits.
@@ -510,13 +523,15 @@ type RemoteFileVersion struct {
 	Size uint64 `json:"size"`
 	// ModifiedMs is milliseconds since the Unix epoch, nil when the host did not report it.
 	ModifiedMs *int64 `json:"modifiedMs"`
+	// Revision is the host's opaque file identity and precise timestamps.
+	Revision string `json:"revision,omitempty"`
 }
 
 // RemoteReadFile reads the whole host file path over the session sessionID and returns its
 // bytes and the version they were read at. A file larger than Core opens for editing fails with
 // CodeNotSupported; otherwise it fails like RemoteReadDir. path must name a regular file or a
-// link to one: the host server opens the path before it checks what it is, so the caller checks
-// with RemoteStat first.
+// link to one. The host opens nonblocking and checks the opened file's type, so a pipe cannot
+// block the read. Core bounds the cumulative bytes, overall deadline and cancellation wait.
 func (c *Client) RemoteReadFile(ctx context.Context, sessionID, path string) ([]byte, RemoteFileVersion, error) {
 	var result struct {
 		Data []byte `json:"data"`
@@ -533,21 +548,28 @@ func (c *Client) RemoteReadFile(ctx context.Context, sessionID, path string) ([]
 }
 
 // RemoteWriteFile replaces the host file path over the session sessionID with data, atomically
-// through a temporary sibling and through a link. With expected, a file that no longer has that
+// through a temporary sibling. With root, descendant links are refused; without it, a leaf link
+// is followed for an explicit host write. With expected, a file that no longer has that
 // version is left alone; without it, the file must not exist yet. saved is false for either
 // refusal, and the version is the saved content's otherwise. Content larger than the host
-// accepts in one request fails with CodeProcessFailed.
-func (c *Client) RemoteWriteFile(ctx context.Context, sessionID, path string, data []byte, expected *RemoteFileVersion) (version RemoteFileVersion, saved bool, err error) {
+// accepts in one request fails with CodeProcessFailed. A writer ignoring the host's advisory
+// lock can still race between the final version check and replacement.
+func (c *Client) RemoteWriteFile(ctx context.Context, sessionID, path string, data []byte, expected *RemoteFileVersion, root ...string) (version RemoteFileVersion, saved bool, err error) {
 	var result struct {
 		Status string `json:"status"`
 		RemoteFileVersion
+	}
+	var boundary string
+	if len(root) > 0 {
+		boundary = root[0]
 	}
 	err = c.Execute(ctx, "remote.writeFile", struct {
 		SessionID string             `json:"sessionId"`
 		Path      string             `json:"path"`
 		Data      []byte             `json:"data"`
 		Expected  *RemoteFileVersion `json:"expected,omitempty"`
-	}{sessionID, path, data, expected}, &result)
+		Root      string             `json:"root,omitempty"`
+	}{sessionID, path, data, expected, boundary}, &result)
 	if err != nil {
 		return RemoteFileVersion{}, false, err
 	}
@@ -565,6 +587,46 @@ func (c *Client) RemoteCreateDirectory(ctx context.Context, sessionID, path stri
 		Path      string `json:"path"`
 		Recursive bool   `json:"recursive"`
 	}{path, true}, nil)
+}
+
+// RemoteMakeDirectory creates the host folder path over the session sessionID without creating
+// missing parents; an existing entry at path fails with remoteCode ALREADY_EXISTS.
+func (c *Client) RemoteMakeDirectory(ctx context.Context, sessionID, path string) error {
+	return c.RemoteHostRequest(ctx, sessionID, "fs.createDir", struct {
+		Path      string `json:"path"`
+		Recursive bool   `json:"recursive"`
+	}{path, false}, nil)
+}
+
+// RemoteRename moves the host entry at from to to over the session sessionID. When overwrite is
+// false, an existing destination fails with remoteCode ALREADY_EXISTS.
+func (c *Client) RemoteRename(ctx context.Context, sessionID, from, to string, overwrite bool) error {
+	return c.RemoteHostRequest(ctx, sessionID, "fs.rename", struct {
+		From      string `json:"from"`
+		To        string `json:"to"`
+		Overwrite bool   `json:"overwrite"`
+	}{from, to, overwrite}, nil)
+}
+
+// RemoteCopy copies the host entry at from to to over the session sessionID, copying a directory
+// tree when recursive is set. When overwrite is false, an existing destination fails with
+// remoteCode ALREADY_EXISTS.
+func (c *Client) RemoteCopy(ctx context.Context, sessionID, from, to string, recursive, overwrite bool) error {
+	var ignored json.RawMessage
+	return c.RemoteHostRequest(ctx, sessionID, "fs.copy", struct {
+		From      string `json:"from"`
+		To        string `json:"to"`
+		Recursive bool   `json:"recursive"`
+		Overwrite bool   `json:"overwrite"`
+	}{from, to, recursive, overwrite}, &ignored)
+}
+
+// RemoteTrash moves the host entry at path to the host account's system trash over the session
+// sessionID.
+func (c *Client) RemoteTrash(ctx context.Context, sessionID, path string) error {
+	return c.RemoteHostRequest(ctx, sessionID, "fs.trash", struct {
+		Path string `json:"path"`
+	}{path}, nil)
 }
 
 // RemoteHostRequest performs the finite host method with params over the session sessionID and
@@ -708,10 +770,11 @@ func (c *RemoteWorkspaceConnection) Context(ctx context.Context) context.Context
 }
 
 // WithRemoteWorkspace returns a context whose requests run on the host of binding. Every
-// request of the context carries the binding except the remote.* commands, which name their
-// session themselves, and the payload-only commands (payloadOnlyCommands); Core refuses a
-// command that has no remote adapter with CodeNotSupported, so nothing of the context falls
-// back to the local placeholder. While the binding has no session a request fails at once with
+// request of the context carries the binding except session-ID-addressed commands (remote.*
+// and the lsp.* lifecycle commands that name their session themselves) and the
+// payload-only commands (payloadOnlyCommands); Core refuses a command that has no remote
+// adapter with CodeNotSupported, so nothing of the context falls back to the local
+// placeholder. While the binding has no session a request fails at once with
 // CodeConnectionClosed and Core never sees it.
 func WithRemoteWorkspace(ctx context.Context, binding *RemoteWorkspace) context.Context {
 	if binding == nil {
@@ -726,6 +789,23 @@ func WithoutRemoteWorkspace(ctx context.Context) context.Context {
 	return context.WithValue(ctx, remoteWorkspaceKey{}, RemoteWorkspaceConnection{})
 }
 
+// SnapshotRemoteWorkspace keeps requests on the session attached now. Losing that session
+// still notifies the live workspace if it has not already moved to another session.
+func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
+	binding := RemoteWorkspaceOf(ctx)
+	if binding == nil {
+		return ctx
+	}
+	session := binding.session.Load()
+	snapshot := NewRemoteWorkspace(binding.LocalRoot(), binding.RemoteRoot(), func(id string) {
+		if binding.session.CompareAndSwap(session, nil) && binding.lost != nil {
+			binding.lost(id)
+		}
+	})
+	snapshot.session.Store(session)
+	return WithRemoteWorkspace(ctx, snapshot)
+}
+
 // payloadOnlyCommands are the commands an open document, the Project tool window or the search
 // sends that compute only from their payload: Core's handler reads no file, starts no process and names no
 // workspace path, so the answer is the same on any computer. They go without the remote
@@ -734,47 +814,165 @@ func WithoutRemoteWorkspace(ctx context.Context) context.Context {
 // that will then fail. workspace.filterChanges drops the host watch's changes in folders Core
 // hides, by name alone; workspace.searchPresentation groups search results by the paths it is
 // sent, and workspace.replaceText replaces in the text it is sent, which Replace All read from
-// the host. editor.find searches the text of the editor or the diff side it is sent, and
-// github.parseRemote reads the GitHub repository out of the remote URL the host's Git answered.
+// the host. editor.find searches the text of the editor or the diff side it is sent,
+// editor.planTextEdits validates, orders, and normalizes plugin document edit batches strictly
+// from payload text, and github.parseRemote reads the GitHub repository out of a marketplace
+// source URL.
+// build.runEntrypointCandidates orders declarations by root and action using only its payload.
+// build.decodeInlineTestResults, build.mergeTestOutcomes, build.projectOptions,
+// build.resolveModelInputs and build.resolveTestRunOutcome compute purely from their request
+// payloads (inline canonical report validation, test identifier list reduction, team Build
+// options document validation, read-only model snapshot projection, and run verdict reduction)
+// without touching the filesystem, workspace, network, or processes.
+// debug.validateAdapterEndpoint inspects only the host and port in its payload
+// without touching the filesystem or workspace state.
+// diff.compareTexts compares two texts the host already read or holds on the clipboard.
+// git.historyWindow plans history refresh limits, head-displacement extensions, continuation
+// deduplication, and selection retention purely from commit identity payloads.
+// git.normalizeChangeTargets drops entries strictly below a selected untracked directory
+// summary of the same repository purely from payload roots and paths without touching disk,
+// workspace state, or processes.
+// git.rebasePlanPreview validates interactive rebase drafts and derives step messages and
+// startSteps purely from commit and step payloads without touching any repository or process.
+// git.workspaceHistoryMerge, git.workspaceRepositorySelection and git.workspaceStatusMerge plan
+// over payload data alone; git.workspaceChangeGroups is excluded because Core maps repository
+// paths through lithe_workspace::remote_path for remote submodule ancestry.
+// keymap.analyzeConflicts, keymap.decodeImport, keymap.evaluateContext, keymap.modifierGestureStep,
+// keymap.parseContext, keymap.planImportBindings, keymap.planImportSources, keymap.schemes.reduce
+// and keymap.workbenchActions compute purely from their request payloads (static catalogs, context
+// compilation/evaluation, gesture state transitions, scheme reduction, import source planning,
+// reply decoding and conflict analysis) without touching the filesystem, workspace, network, or
+// processes.
+// workbench.notifications.reduceReadState reduces per-window notification read metadata purely
+// from its payload.
+// lsp.activationPolicy evaluates language server startup cooldown and retry caps purely from its
+// payload.
+// lsp.classifyNavigationTarget classifies physical jump targets purely from its payload.
+// lsp.documentPath decodes file URIs for the platform in the request. It needs neither
+// a live session nor filesystem access. lsp.references.query and lsp.references.lines
+// lay out locations and format supplied text without reading the files.
+// plugins.declarative.runPlan, plugins.declarative.discoverTests and plugins.declarative.testPlan
+// validate a manifest and expand run/test templates purely from their payloads without touching
+// the filesystem, workspace, or processes.
+// plugins.hostApi.describe and plugins.hostApi.authorize read only Core's static host-method
+// catalog and request payload without touching the filesystem, workspace, or processes.
+// plugins.languageServers.stateRetention selects expired per-workspace state directory names
+// purely from retention bounds, timestamps, and active names in its payload.
+// search.actions matches host-localized action catalog text purely from its payload.
+// terminal.parseLinkTarget interprets terminal link text purely from its payload without
+// touching the filesystem or workspace state.
+// build.configurationPlan, build.decodeConfiguration, build.configurationEditPlan and
+// build.decodeConfigurationEdit validate and plan native build configuration payloads purely from
+// their arguments without touching the host filesystem or spawning processes.
+// toolchains.editConsumerPreferences and toolchains.resolveConsumerPreferences edit or resolve
+// inert consumer-scoped tool preferences and symbolic workspace inheritance purely from their
+// payloads without filesystem I/O.
+// workspace.orderEntries compares sibling names and directory flags purely from its payload
+// without touching disk or workspace state.
+// workspace.searchTextBatch searches caller-supplied text snapshots purely from its payload
+// without touching disk or workspace state.
+// toolchains.executableLayoutHome reads the executable path a host looked up and the layouts a
+// tool definition declares; it reads no file, so the host's own Core answers it.
+// git.classifyMetadataEffects and git.classifyWorkspacePaths read the paths a watch reported and
+// the Git directories and repository identifiers the window names; they read no file and start
+// no process, so the host's own Core answers them with the platform of the workspace that was
+// observed.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
 var payloadOnlyCommands = map[string]bool{
-	"document.lifecycle":              true,
-	"document.planSaveBatch":          true,
-	"document.reduceSaveBatch":        true,
-	"editor.find":                     true,
-	"editor.lineEdit":                 true,
-	"editor.navigationHistory.reduce": true,
-	"editor.parseNavigationInput":     true,
-	"editor.recent.reduce":            true,
-	"editor.recovery.decide":          true,
-	"github.parseRemote":              true,
-	"languages.matchFirstLine":        true,
-	"plugins.launchPlan":              true,
-	"lsp.applyTextEdits":              true,
-	"lsp.classifyNavigationTarget":    true,
-	"lsp.declarationOrUsages":         true,
-	"lsp.documentIdentity":            true,
-	"lsp.documentUri":                 true,
-	"lsp.mergeCompletions":            true,
-	"lsp.plainSnippet":                true,
-	"lsp.planWorkspaceEdit":           true,
-	"lsp.problems.query":              true,
-	"lsp.references.lines":            true,
-	"lsp.references.query":            true,
-	"markdown.outline":                true,
-	"plugins.installed.lifecycle":     true,
-	"plugins.installed.select":        true,
-	"plugins.settings.sourceState":    true,
-	"plugins.settings.sourceEdit":     true,
-	"plugins.settings.sourceReceipt":  true,
-	"runConfig.decideTitleAction":     true,
-	"text.decode":                     true,
-	"text.encode":                     true,
-	"workspace.filterChanges":         true,
-	"workspace.replaceText":           true,
-	"workspace.searchPresentation":    true,
+	"build.configurationEditPlan":             true,
+	"build.configurationPlan":                 true,
+	"build.decodeConfiguration":               true,
+	"build.decodeConfigurationEdit":           true,
+	"build.decodeInlineTestResults":           true,
+	"build.mergeTestOutcomes":                 true,
+	"build.projectOptions":                    true,
+	"build.resolveModelInputs":                true,
+	"build.resolveTestRunOutcome":             true,
+	"build.runEntrypointCandidates":           true,
+	"debug.validateAdapterEndpoint":           true,
+	"diff.compareSelection":                   true,
+	"diff.compareTexts":                       true,
+	"document.lifecycle":                      true,
+	"document.planSaveBatch":                  true,
+	"document.reduceSaveBatch":                true,
+	"editor.find":                             true,
+	"editor.fileTypeMappings.normalize":       true,
+	"editor.fileTypeMappings.resolve":         true,
+	"editor.canApplyLineEdit":                 true,
+	"editor.lineEdit":                         true,
+	"editor.navigationHistory.reduce":         true,
+	"editor.parseNavigationInput":             true,
+	"editor.planTextEdits":                    true,
+	"editor.recent.reduce":                    true,
+	"editor.recovery.decide":                  true,
+	"git.classifyMetadataEffects":             true,
+	"git.classifyWorkspacePaths":              true,
+	"git.historyWindow":                       true,
+	"git.localExcludePlan":                    true,
+	"git.normalizeChangeTargets":              true,
+	"git.rebasePlanPreview":                   true,
+	"git.rollbackPlan":                        true,
+	"git.rollbackTargets":                     true,
+	"git.workspaceHistoryMerge":               true,
+	"git.workspaceRepositorySelection":        true,
+	"git.workspaceStatusMerge":                true,
+	"github.parseRemote":                      true,
+	"keymap.analyzeConflicts":                 true,
+	"keymap.decodeImport":                     true,
+	"keymap.evaluateContext":                  true,
+	"keymap.modifierGestureStep":              true,
+	"keymap.parseContext":                     true,
+	"keymap.planImportBindings":               true,
+	"keymap.planImportSources":                true,
+	"keymap.schemes.reduce":                   true,
+	"keymap.workbenchActions":                 true,
+	"languages.matchFirstLine":                true,
+	"lsp.activationPolicy":                    true,
+	"lsp.builtinCompletions":                  true,
+	"lsp.builtinHover":                        true,
+	"lsp.builtinNavigation":                   true,
+	"lsp.documentPath":                        true,
+	"plugins.launchPlan":                      true,
+	"lsp.applyTextEdits":                      true,
+	"lsp.classifyNavigationTarget":            true,
+	"lsp.declarationOrUsages":                 true,
+	"lsp.documentIdentity":                    true,
+	"lsp.documentUri":                         true,
+	"lsp.mergeCompletions":                    true,
+	"lsp.plainSnippet":                        true,
+	"lsp.planWorkspaceEdit":                   true,
+	"lsp.problems.query":                      true,
+	"lsp.references.lines":                    true,
+	"lsp.references.query":                    true,
+	"markdown.outline":                        true,
+	"plugins.declarative.discoverTests":       true,
+	"plugins.declarative.runPlan":             true,
+	"plugins.declarative.testPlan":            true,
+	"plugins.hostApi.authorize":               true,
+	"plugins.hostApi.describe":                true,
+	"plugins.languageServers.stateRetention":  true,
+	"runConfig.selectContextConfiguration":    true,
+	"search.actions":                          true,
+	"terminal.parseLinkTarget":                true,
+	"plugins.installed.lifecycle":             true,
+	"plugins.installed.select":                true,
+	"plugins.settings.sourceState":            true,
+	"plugins.settings.sourceEdit":             true,
+	"plugins.settings.sourceReceipt":          true,
+	"runConfig.decideTitleAction":             true,
+	"text.decode":                             true,
+	"text.encode":                             true,
+	"toolchains.editConsumerPreferences":      true,
+	"toolchains.executableLayoutHome":         true,
+	"toolchains.resolveConsumerPreferences":   true,
+	"workbench.notifications.reduceReadState": true,
+	"workspace.filterChanges":                 true,
+	"workspace.orderEntries":                  true,
+	"workspace.replaceText":                   true,
+	"workspace.searchPresentation":            true,
+	"workspace.searchTextBatch":               true,
 }
 
 // RemoteWorkspaceOf is the binding WithRemoteWorkspace put in ctx, nil for a local context.
@@ -801,14 +999,10 @@ type remoteWorkspace struct {
 	RemoteRoot string `json:"remoteRoot"`
 }
 
-// remoteWorkspaceRequest is what a request of ctx sends as its remote workspace: nil for a
-// local context, a remote.* command and a payload-only command, the binding's session and roots
-// otherwise. session is the pointer the request read, so a later loss detaches only that
-// session.
 func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWorkspace, binding *RemoteWorkspace, session *remoteAttachment, err error) {
 	scope, _ := ctx.Value(remoteWorkspaceKey{}).(RemoteWorkspaceConnection)
 	binding = scope.workspace
-	if binding == nil || isRemoteSessionCommand(command) || payloadOnlyCommands[command] || isLanguageSessionCommand(command) || isDebugCommandWithoutWorkspace(command) {
+	if binding == nil || isSessionAddressedCommand(command) || payloadOnlyCommands[command] || isLanguageSessionCommand(command) || isDebugCommandWithoutWorkspace(command) {
 		return nil, nil, nil, nil
 	}
 	session = binding.session.Load()
@@ -833,10 +1027,23 @@ func isDebugCommandWithoutWorkspace(command string) bool {
 	}
 }
 
-// isRemoteSessionCommand reports whether command addresses a session by its id rather than
-// through the request's remote workspace.
-func isRemoteSessionCommand(command string) bool {
-	return strings.HasPrefix(command, "remote.")
+// lspSessionLifecycleCommands are the runtime lsp.* commands that tear down or drain an
+// existing Core-owned session addressed by its sessionId. They stay usable after a remote
+// workspace binding detaches, so a lost connection cannot strand a running server. Active
+// session operations (document sync, requests, build/VCS/toolchain calls) still require the
+// binding and fail with CodeConnectionClosed after it detaches.
+var lspSessionLifecycleCommands = map[string]bool{
+	"lsp.stopServer":        true,
+	"lsp.destroyServer":     true,
+	"lsp.waitEvents":        true,
+	"lsp.pollEvents":        true,
+	"lsp.cancelOperation":   true,
+	"lsp.hostResponse":      true,
+	"lsp.applyEditResponse": true,
+}
+
+func isSessionAddressedCommand(command string) bool {
+	return strings.HasPrefix(command, "remote.") || lspSessionLifecycleCommands[command]
 }
 
 // The registry already owns the host and path mapping of each language

@@ -2,7 +2,10 @@
   "id": "git-workspace-staged-commit",
   "area": "版本控制",
   "group": "Git",
-  "capability": "按文件所属仓库批量提交及推送，保留每仓库结果",
+  "capability": "批量提交多个仓库的暂存修改，并逐仓库确认和推送",
+  "owner": "Git",
+  "verification": "在含两个嵌套仓库的目录分别暂存后提交，检查逐仓库结果；提交并推送后检查默认勾选、目的地和顺序，制造子模块失败确认阻止祖先推送。工作区自身不是仓库时也可提交嵌套仓库。在两个仓库修改同一路径，单击选中一行，按回车、双击或右键查看差异，核对差异、文件导航和右键暂存仅作用于该行所属仓库。仓库或会话失效时，菜单只显示禁用的“暂不可用”。折叠仓库或刷新移除文件后清空选择。用方向键在主仓库和子仓库间移动，检查主仓库选择与回滚按钮状态。",
+  "notes": "变更列表范围启用时仅提交项目自身仓库。提交失败不回滚成功仓库；推送窗口尚不能新增远程地址。 推送提交对话框仓库折叠箭头（drawWorkspacePushFold）已迁移为 Viva 原生 ui.DisclosureBase（支持 Tab 聚焦、2px 焦点环与 Space/Enter 展开/折叠），忙碌/未勾选态与提前返回分支统一重置 tagsSelectActive 并轮换 tagsSelectGen（含 reopener）以避免 3 帧状态保留导致弹层自动重开；同步目标切换后在同帧刷新 locked，并补齐弹窗动作、commit 选择、文件打开回调与 pushUpdate 的 ui.After 实时守卫（Part of #1821）。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -10,12 +13,17 @@
       "desktop/internal/core/gitcommit.go",
       "desktop/internal/workbench/commit.go",
       "desktop/internal/workbench/commit_nested.go",
+      "desktop/internal/workbench/commit_files_view.go",
+      "desktop/internal/workbench/commit_nested_actions.go",
+      "desktop/internal/workbench/commit_nested_actions_test.go",
+      "desktop/internal/workbench/commit_nested_actions_visual_test.go",
       "desktop/internal/workbench/workspace_repositories_test.go",
       "desktop/internal/core/git_workspace_push.go",
       "desktop/internal/workbench/gitpush_workspace.go",
       "desktop/internal/workbench/gitpush_workspace_view.go",
       "desktop/internal/workbench/gitpush_workspace_test.go",
-      "docs/assets/workspace-repositories/README.md"
+      "desktop/internal/workbench/git_tree_disclosures_test.go",
+      "desktop/internal/workbench/git_tree_disclosures_visual_test.go"
     ]
   },
   "windows": {
@@ -25,17 +33,39 @@
       "desktop/internal/core/gitcommit.go",
       "desktop/internal/workbench/commit.go",
       "desktop/internal/workbench/commit_nested.go",
+      "desktop/internal/workbench/commit_files_view.go",
+      "desktop/internal/workbench/commit_nested_actions.go",
+      "desktop/internal/workbench/commit_nested_actions_test.go",
+      "desktop/internal/workbench/commit_nested_actions_visual_test.go",
       "desktop/internal/workbench/workspace_repositories_test.go",
       "desktop/internal/core/git_workspace_push.go",
       "desktop/internal/workbench/gitpush_workspace.go",
       "desktop/internal/workbench/gitpush_workspace_view.go",
       "desktop/internal/workbench/gitpush_workspace_test.go",
-      "docs/assets/workspace-repositories/README.md"
+      "desktop/internal/workbench/git_tree_disclosures_test.go",
+      "desktop/internal/workbench/git_tree_disclosures_visual_test.go"
     ]
   },
-  "owner": "Git",
-  "verification": "勾选两个独立仓库文件，一次提交并推送，验证各自 HEAD 和远程；停止一个操作后其余独立仓库继续，已成功仓库不会回滚。 提交并推送先完成提交，再打开“推送提交”对话框：每个仓库一行（勾选框、`分支 → 远程 : 分支`、待推送提交），没有远程的仓库显示“定义远程”且不能勾选，空仓库和分离 HEAD 不能勾选；选中提交后右侧列出它的变更文件；“推送标记”可选当前分支或所有。确认前远程不变；点“推送”后按 Core 的顺序推送，子模块先于记录它的父仓库，子模块推送失败时父仓库跳过并保留对话框，其余仓库继续。",
-  "notes": "Viva：提交窗口把 Core 发现的仓库列表随请求交回，由 Core 的 WorkspaceCommitRequest.WorkspaceRepositories 绑定嵌套仓库：首次计划带上全部仓库，ChangeList 范围只提交项目仓库，重试只带失败那次计划过的仓库；文件夹本身不是 Git 仓库时只提交嵌套仓库。每个仓库保留自己的 WorkspaceCommitResult，失败不回滚。提交并推送按 IDEA 的流程先提交、再打开“推送提交”对话框（gitpush_workspace.go），本次提交过的仓库默认勾选；每个仓库的状态、待推送提交、推送目标和推送顺序由 Core `git.workspacePushPreview` 给出，推送逐个调用 `git.push` 并开启子模块发布检查；内核不支持该方法时沿用原来的推送确认。截图见 docs/assets/workspace-repositories/README.md。推送和中途停止的实机验证还没做；“定义远程”只是提示，还不能在对话框里添加远程。",
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/gitcommit.go",
+      "desktop/internal/workbench/commit.go",
+      "desktop/internal/workbench/commit_nested.go",
+      "desktop/internal/workbench/commit_files_view.go",
+      "desktop/internal/workbench/commit_nested_actions.go",
+      "desktop/internal/workbench/commit_nested_actions_test.go",
+      "desktop/internal/workbench/commit_nested_actions_visual_test.go",
+      "desktop/internal/workbench/workspace_repositories_test.go",
+      "desktop/internal/core/git_workspace_push.go",
+      "desktop/internal/workbench/gitpush_workspace.go",
+      "desktop/internal/workbench/gitpush_workspace_view.go",
+      "desktop/internal/workbench/gitpush_workspace_test.go",
+      "desktop/internal/workbench/git_tree_disclosures_test.go",
+      "desktop/internal/workbench/git_tree_disclosures_visual_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

@@ -12,11 +12,11 @@ func TestLineEditWindowAndApply(t *testing.T) {
 	if !ok {
 		t.Fatal("window refused")
 	}
-	if in.Source != "a\nb😀\nc" || in.SelectionStart != 2+1+2 || in.SelectionLength != 0 {
+	if in.Source != "a\nb😀\nc\n" || in.SelectionStart != 2+1+2 || in.SelectionLength != 0 {
 		t.Fatalf("window = %q %d %d", in.Source, in.SelectionStart, in.SelectionLength)
 	}
 	// Move line 1 down: "a\nc\nb😀" with the caret at the end of the moved line.
-	if !v.ApplyLineEdit(in, 2, 5, "c\nb😀", 7, 0) {
+	if !v.ApplyLineEdit(in, 2, 6, "c\nb😀\n", 7, 0) {
 		t.Fatal("apply refused")
 	}
 	if got := v.text.String(); got != "a\nc\nb😀\nd\ne" {
@@ -38,6 +38,21 @@ func TestLineEditRejectsStaleWindow(t *testing.T) {
 	v.insert("x", editOther)
 	if v.ApplyLineEdit(in, 0, 1, "z", 0, 0) {
 		t.Fatal("applied over a newer revision")
+	}
+}
+
+func TestLineEditSelectOnlyInWindow(t *testing.T) {
+	v := New(Config{Content: Prepare([]byte("skip\nprev\n[🙂](url)"))})
+	t.Cleanup(v.Close)
+	end := v.TextSnapshot().Len()
+	v.SetSelection(end, end)
+	in, ok := v.LineEditInput()
+	if !ok || in.StartByte() != len("skip\n") || !v.SelectLineRange(in, 10, 3) || v.SelectedText() != "url" || v.Undo() {
+		t.Fatal("selecting a link destination must preserve the buffer and undo history")
+	}
+	v.SetReadOnly(true)
+	if v.SelectLineRange(in, 0, 1) {
+		t.Fatal("selected in a read-only view")
 	}
 }
 

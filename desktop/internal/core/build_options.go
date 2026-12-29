@@ -1,8 +1,10 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 )
 
 // BuildDetectOptions are the stored option inputs of build.detect: values by build system and option ID,
@@ -16,16 +18,20 @@ type BuildDetectOptions struct {
 	InstanceDefaults map[string]map[string]json.RawMessage            `json:"instanceDefaults,omitempty"`
 	EmptySelections  map[string]map[string][]string                   `json:"emptySelections,omitempty"`
 	IgnoredPaths     []string                                         `json:"ignoredPaths"`
+	LinkedRoots      map[string][]string                              `json:"linkedRoots,omitempty"`
 }
 
 // BuildStoredOptions is the checked merge of the team document and the platform-local document that
 // build.resolveStoredOptions returns. Document is the merged document, Local the validated local one, and
 // IgnoredPaths the list build detection uses with the layer it came from.
 type BuildStoredOptions struct {
-	Document        json.RawMessage                `json:"document"`
-	Local           json.RawMessage                `json:"local"`
-	EmptySelections map[string]map[string][]string `json:"emptySelections"`
-	IgnoredPaths    BuildIgnoredPaths              `json:"ignoredPaths"`
+	Document         json.RawMessage                `json:"document"`
+	Local            json.RawMessage                `json:"local"`
+	EmptySelections  map[string]map[string][]string `json:"emptySelections"`
+	IgnoredPaths     BuildIgnoredPaths              `json:"ignoredPaths"`
+	LinkedRoots      map[string][]string            `json:"linkedRoots"`
+	LocalLinkedRoots map[string][]string            `json:"localLinkedRoots"`
+	TeamLinkedRoots  map[string][]string            `json:"teamLinkedRoots"`
 }
 
 // The layers an ignored-path list comes from: the local document, the team document, or neither, when
@@ -51,6 +57,46 @@ type BuildIgnoredPathsEditRequest struct {
 	Local    json.RawMessage
 	Patterns []string
 	Inherit  bool
+}
+
+// BuildLinkedRootsEditRequest adds or removes one manually linked root in the local document.
+const (
+	BuildLinkedRootsActionLink   = "link"
+	BuildLinkedRootsActionUnlink = "unlink"
+)
+
+// BuildLinkedRootsEditRequest updates the machine-local linked roots for one build system.
+type BuildLinkedRootsEditRequest struct {
+	Document      json.RawMessage
+	Local         json.RawMessage
+	BuildSystemID string
+	Root          string
+	Action        string
+}
+
+// BuildLinkedRootsEdit is the local document after a linked-root edit and the resulting root maps.
+type BuildLinkedRootsEdit struct {
+	Local            json.RawMessage     `json:"local"`
+	LinkedRoots      map[string][]string `json:"linkedRoots"`
+	LocalLinkedRoots map[string][]string `json:"localLinkedRoots"`
+	TeamLinkedRoots  map[string][]string `json:"teamLinkedRoots"`
+}
+
+// BuildLinkedRootsRelocateRequest asks Core to rewrite machine-local linked roots under From to To.
+type BuildLinkedRootsRelocateRequest struct {
+	Document json.RawMessage
+	Local    json.RawMessage
+	From     string
+	To       string
+}
+
+// BuildLinkedRootsRelocateResult reports whether any local linked root moved and returns the updated maps.
+type BuildLinkedRootsRelocateResult struct {
+	Changed          bool                `json:"changed"`
+	Local            json.RawMessage     `json:"local"`
+	LinkedRoots      map[string][]string `json:"linkedRoots"`
+	LocalLinkedRoots map[string][]string `json:"localLinkedRoots"`
+	TeamLinkedRoots  map[string][]string `json:"teamLinkedRoots"`
 }
 
 // BuildIgnoredPathsEdit is the local document after an ignored-path edit and the list that applies with it.
@@ -129,6 +175,35 @@ type BuildResolvedChoice struct {
 	FromModel     bool   `json:"fromModel"`
 	Custom        bool   `json:"custom"`
 	DefaultActive bool   `json:"defaultActive"`
+}
+
+// ValidateBuildProjectOptions validates and normalizes a persisted v1 team Build options
+// document through Core's pure payload command build.projectOptions without reading or writing
+// any file. Values belonging to inactive plugins are preserved; syntactically invalid JSON
+// bytes fail during request encoding, while schema-invalid valid JSON documents (and empty or
+// nil input, sent as JSON null) fail with plugin.build.invalidOptionsDocument.
+func (c *Client) ValidateBuildProjectOptions(ctx context.Context, document json.RawMessage) (json.RawMessage, error) {
+	const command = "build.projectOptions"
+	if len(bytes.TrimSpace(document)) == 0 {
+		document = json.RawMessage("null")
+	}
+	var result struct {
+		buildOutcome
+		Document json.RawMessage `json:"document"`
+	}
+	if err := c.Execute(ctx, command, struct {
+		Document json.RawMessage `json:"document"`
+	}{Document: document}, &result); err != nil {
+		return nil, err
+	}
+	if err := result.failure(command); err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(result.Document)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return nil, newParseError(command, "build.projectOptions returned no document", "")
+	}
+	return slices.Clone(trimmed), nil
 }
 
 // ResolveStoredBuildOptions checks the team document and the local document against each other. It reads
@@ -252,9 +327,81 @@ func (c *Client) EditBuildIgnoredPaths(ctx context.Context, request BuildIgnored
 	return *result.Edit, nil
 }
 
+// EditBuildLinkedRoots adds or removes one normalized workspace-relative root under BuildSystemID
+// in the machine-local preferences. The team document is read-only.
+func (c *Client) EditBuildLinkedRoots(ctx context.Context, request BuildLinkedRootsEditRequest) (BuildLinkedRootsEdit, error) {
+	const command = "build.editLinkedRoots"
+	var result struct {
+		buildOutcome
+		Edit *BuildLinkedRootsEdit `json:"edit"`
+	}
+	if err := c.Execute(ctx, command, struct {
+		Document      json.RawMessage `json:"document"`
+		Local         json.RawMessage `json:"local"`
+		BuildSystemID string          `json:"buildSystemID"`
+		Root          string          `json:"root"`
+		Action        string          `json:"action"`
+	}{request.Document, request.Local, request.BuildSystemID, request.Root, request.Action}, &result); err != nil {
+		return BuildLinkedRootsEdit{}, err
+	}
+	if err := result.failure(command); err != nil {
+		return BuildLinkedRootsEdit{}, err
+	}
+	if result.Edit == nil {
+		return BuildLinkedRootsEdit{}, newParseError(command, "build.editLinkedRoots returned no edit", "")
+	}
+	return *result.Edit, nil
+}
+
+// RelocateBuildLinkedRoots rewrites any machine-local linked root at or beneath From to To
+// after a workspace directory rename or move. The team document is read-only.
+func (c *Client) RelocateBuildLinkedRoots(ctx context.Context, request BuildLinkedRootsRelocateRequest) (BuildLinkedRootsRelocateResult, error) {
+	const command = "build.relocateLinkedRoots"
+	var result struct {
+		buildOutcome
+		Relocation *BuildLinkedRootsRelocateResult `json:"relocation"`
+	}
+	if err := c.Execute(ctx, command, struct {
+		Document json.RawMessage `json:"document"`
+		Local    json.RawMessage `json:"local"`
+		From     string          `json:"from"`
+		To       string          `json:"to"`
+	}{request.Document, request.Local, request.From, request.To}, &result); err != nil {
+		return BuildLinkedRootsRelocateResult{}, err
+	}
+	if err := result.failure(command); err != nil {
+		return BuildLinkedRootsRelocateResult{}, err
+	}
+	if result.Relocation == nil {
+		return BuildLinkedRootsRelocateResult{}, newParseError(command, "build.relocateLinkedRoots returned no relocation", "")
+	}
+	return *result.Relocation, nil
+}
+
 // ResolveStoredInstanceOptions returns the declared effective options for one
 // build root using Core's team/local preference resolution.
 func (c *Client) ResolveStoredInstanceOptions(ctx context.Context, manifest json.RawMessage, systemID, root string, team, local json.RawMessage) (json.RawMessage, error) {
+	return c.storedInstanceOptions(ctx, manifest, systemID, root, team, local, false)
+}
+
+// BuildInstanceOptionState is detection's view of the saved values for one root.
+type BuildInstanceOptionState struct {
+	Options           map[string]json.RawMessage `json:"options"`
+	DroppedOptions    []string                   `json:"droppedOptions"`
+	OptionFingerprint string                     `json:"optionFingerprint"`
+}
+
+// ReadBuildInstanceOptionState updates a live instance without scanning or running its build tool.
+func (c *Client) ReadBuildInstanceOptionState(ctx context.Context, manifest json.RawMessage, systemID, root string, team, local json.RawMessage) (BuildInstanceOptionState, error) {
+	var state BuildInstanceOptionState
+	data, err := c.storedInstanceOptions(ctx, manifest, systemID, root, team, local, true)
+	if err == nil {
+		err = json.Unmarshal(data, &state)
+	}
+	return state, err
+}
+
+func (c *Client) storedInstanceOptions(ctx context.Context, manifest json.RawMessage, systemID, root string, team, local json.RawMessage, state bool) (json.RawMessage, error) {
 	const command = "build.resolveStoredInstanceOptions"
 	var result struct {
 		buildOutcome
@@ -263,7 +410,7 @@ func (c *Client) ResolveStoredInstanceOptions(ctx context.Context, manifest json
 	payload := map[string]any{
 		"manifest":      manifest,
 		"buildSystemID": systemID,
-		"request":       map[string]any{"root": root, "document": team, "local": local},
+		"request":       map[string]any{"root": root, "document": team, "local": local, "instanceState": state},
 	}
 	if err := c.Execute(ctx, command, payload, &result); err != nil {
 		return nil, err

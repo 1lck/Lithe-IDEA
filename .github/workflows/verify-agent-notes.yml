@@ -27,6 +27,7 @@ jobs:
   verify:
     name: Verify Agent Notes
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -34,7 +35,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Verify Agent Notes
         run: node scripts/agent-notes/verify-agent-notes.mjs

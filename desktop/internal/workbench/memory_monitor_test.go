@@ -5,12 +5,16 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
@@ -62,7 +66,7 @@ func memoryUsage(compressed uint64, cpu, gpu float64) core.MemoryUsage {
 // three system helpers and no plugin service, of which the list shows three entries and sums
 // two more. Every part and entry has its compressed memory and its processor and graphics use,
 // and the main process holds graphics memory.
-func memorySummaryFixture() core.MemorySummary {
+func memorySummaryFixture(language i18n.Language) core.MemorySummary {
 	total := memoryUsage(640, 12.5, 3)
 	total.GPUMemoryBytes = pointerTo(uint64(96 * mib))
 	host := memoryUsage(120, 8, 3)
@@ -78,7 +82,21 @@ func memorySummaryFixture() core.MemorySummary {
 			{Kind: core.MemoryChildProcess, Bytes: 12 * mib, ProcessCount: 2, MemoryUsage: memoryUsage(0, 0, 0)},
 		},
 		Entries: []core.MemoryEntry{
-			{Kind: core.MemoryLanguageServer, Name: "Quill Tools · Quill", ProcessID: 41, Bytes: 1012 * mib, ProcessCount: 2, MemoryUsage: memoryUsage(500, 4, 0)},
+			{
+				Kind: core.MemoryLanguageServer, Name: "Quill Tools", ProcessID: 41, Bytes: 1012 * mib, ProcessCount: 2,
+				GroupID: "io.example.quill", MemoryUsage: memoryUsage(500, 4, 0),
+				Children: []core.MemoryEntry{
+					{Kind: core.MemoryLanguageServer, Name: i18n.SharedFormat(language, "desktop.memory.roleLanguageServer", map[string]string{"language": "Quill"}), ProcessID: 41, Bytes: 960 * mib, ProcessCount: 1, MemoryUsage: memoryUsage(480, 3.8, 0)},
+					{Kind: core.MemoryPluginService, Name: i18n.Shared(language, "desktop.memory.roleBuildService"), ProcessID: 42, Bytes: 52 * mib, ProcessCount: 1, MemoryUsage: memoryUsage(20, 0.2, 0)},
+				},
+			},
+			{
+				Kind: core.MemoryPluginService, Name: "Ink", ProcessID: 43, Bytes: 48 * mib, ProcessCount: 1,
+				GroupID: "io.example.ink", MemoryUsage: memoryUsage(4, 0, 0),
+				Children: []core.MemoryEntry{
+					{Kind: core.MemoryPluginService, Name: i18n.Shared(language, "desktop.memory.rolePluginService"), ProcessID: 43, Bytes: 48 * mib, ProcessCount: 1, MemoryUsage: memoryUsage(4, 0, 0)},
+				},
+			},
 			{Kind: core.MemorySystemHelper, Name: "PageRenderer", ProcessID: 52, Bytes: 180 * mib, ProcessCount: 1, MemoryUsage: memoryUsage(15, 0.4, 0)},
 			{Kind: core.MemorySystemHelper, Name: "PageNetwork", ProcessID: 53, Bytes: 30 * mib, ProcessCount: 2, MemoryUsage: memoryUsage(5, 0.1, 0)},
 		},
@@ -107,7 +125,7 @@ func openMemoryDetails(h *harness, want string) {
 // with the instance's other figures, every part that holds something with its process count,
 // the largest entries and the rest summed, each with its use and compressed memory.
 func TestMemoryDetailsShowTheSummaryOfTheWholeInstance(t *testing.T) {
-	fixture := memorySummaryFixture()
+	fixture := memorySummaryFixture(i18n.Chinese)
 	kernel := &memoryKernel{Client: core.NewClient(), summary: fixture}
 	h := newHarness(t, kernel)
 	h.open(t.TempDir())
@@ -139,21 +157,32 @@ func TestMemoryDetailsShowTheSummaryOfTheWholeInstance(t *testing.T) {
 		t.Fatalf("tooltip = %q, want %q", got, want)
 	}
 
-	openMemoryDetails(h, "Quill Tools · Quill")
+	openMemoryDetails(h, "Quill Tools")
 	for _, want := range []string{
 		"1.50 GB", "压缩/换出 640 MB · 显存 96 MB · CPU 12.5% · GPU 3.0%",
 		"内存中", "压缩/换出", "CPU", "GPU",
 		"Lithe 主进程", "302 MB", "8.0%", "120 MB", "语言服务器", "1012 MB", "4.0%", "500 MB",
 		"系统辅助进程", "3 个进程", "210 MB", "0.5%", "24 MB",
-		"其他子进程", "PageRenderer", "180 MB", "0.4%", "15 MB", "PageNetwork", "0.1%", "另有 2 项，共 12 MB",
+		"其他子进程", "Quill Tools", "Ink", "PageRenderer", "180 MB", "0.4%", "15 MB", "PageNetwork", "0.1%", "另有 2 项，共 12 MB",
 	} {
 		if !h.shows(want) {
 			t.Errorf("the details do not show %q", want)
 		}
 	}
+	if h.shows("Quill 语言服务器") || h.shows("构建服务") {
+		t.Error("a collapsed plugin group shows its child roles before it is unfolded")
+	}
 	if h.shows("插件服务") {
 		t.Error("the details show the plugin services, which hold nothing")
 	}
+	// Clicking a multi-process plugin row unfolds its roles; clicking a single-process plugin
+	// row unfolds its single role too.
+	clickMemoryGroup(h, "Quill Tools")
+	h.await("Quill Tools children unfolded", func() bool { return h.shows("Quill 语言服务器") && h.shows("构建服务") })
+	clickMemoryGroup(h, "Ink")
+	h.await("Ink child unfolded", func() bool { return h.shows("插件服务") })
+	clickMemoryGroup(h, "Quill Tools")
+	h.await("Quill Tools folded back", func() bool { return !h.shows("Quill 语言服务器") && !h.shows("构建服务") })
 	// The popover can display the previous summary while the fresh sample runs.
 	h.await("the memory reading requested by the details", func() bool {
 		_, after := kernel.last()
@@ -236,8 +265,23 @@ func TestMemorySizeWritesWholeMegabytesThenGigabytes(t *testing.T) {
 	}
 }
 
-// TestMemoryNamesNameTheProcessesStartedForPlugins checks that a language server is named by its
-// plugin and its language, once when they are the same, and by the IDs before the manifests are read.
+// clickMemoryGroup clicks the collapsible row of the plugin group named label.
+func clickMemoryGroup(h *harness, label string) {
+	h.t.Helper()
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Expandable && strings.HasSuffix(hit.Label, " "+label) {
+			at := center(hit.Bounds)
+			if err := h.driver.Click(at.X, at.Y); err != nil {
+				h.t.Fatal(err)
+			}
+			return
+		}
+	}
+	h.t.Fatalf("no expandable memory group row for %q", label)
+}
+
+// TestMemoryNamesNameTheProcessesStartedForPlugins checks that a language server role inside its
+// plugin group omits the plugin name and falls back to the generic role when both names match.
 func TestMemoryNamesNameTheProcessesStartedForPlugins(t *testing.T) {
 	names := memoryNamesOf([]settingswindow.PluginFacts{
 		{ID: "io.example.quill", Name: "Quill Tools", Capabilities: []settingswindow.PluginCapability{
@@ -254,17 +298,144 @@ func TestMemoryNamesNameTheProcessesStartedForPlugins(t *testing.T) {
 		plugin, language   string
 		wantServer, wantID string
 	}{
-		{names, "io.example.quill", "quill", "Quill Tools · Quill", "Quill Tools"},
-		{names, "io.example.ink", "ink", "Ink", "Ink"},
-		{names, "io.example.quill", "", "Quill Tools", "Quill Tools"},
-		{names, "io.example.unread", "paper", "io.example.unread · paper", "io.example.unread"},
-		{nil, "io.example.quill", "quill", "io.example.quill · quill", "io.example.quill"},
+		{names, "io.example.quill", "quill", "Quill language server", "Quill Tools"},
+		{names, "io.example.ink", "ink", "Language server", "Ink"},
+		{names, "io.example.quill", "", "Language server", "Quill Tools"},
+		{names, "io.example.unread", "paper", "paper language server", "io.example.unread"},
+		{nil, "io.example.quill", "quill", "quill language server", "io.example.quill"},
 	} {
-		if got := test.names.languageServer(i18n.English, test.plugin, test.language); got != test.wantServer {
-			t.Errorf("languageServer(%s, %s) = %q, want %q", test.plugin, test.language, got, test.wantServer)
+		if got := test.names.languageServerRole(i18n.English, test.plugin, test.language); got != test.wantServer {
+			t.Errorf("languageServerRole(%s, %s) = %q, want %q", test.plugin, test.language, got, test.wantServer)
 		}
 		if got := test.names.plugin(test.plugin); got != test.wantID {
 			t.Errorf("plugin(%s) = %q, want %q", test.plugin, got, test.wantID)
+		}
+	}
+}
+
+// TestMemoryRolesIncludeBuildAndVcsBackendsGroupedByPlugin checks that standalone build and VCS
+// provider backends are reported with their plugin's GroupID and GroupName so they never fall
+// back to raw "backend" child processes.
+func TestMemoryRolesIncludeBuildAndVcsBackendsGroupedByPlugin(t *testing.T) {
+	a := &App{
+		settings: settings{Language: "en"},
+		memory: memoryState{
+			names: memoryNamesOf([]settingswindow.PluginFacts{
+				{ID: "io.example.make", Name: "Makefile"},
+				{ID: "io.example.vcs", Name: "Subversion"},
+			}),
+		},
+		project: &project{
+			buildSessions: buildRuntime{
+				providers: map[string]*buildprovider.Client{
+					"io.example.make\x00make": buildprovider.Attach(nil, pluginbackend.Session{ID: "b1", PluginID: "io.example.make", ProcessID: 501}, true),
+				},
+			},
+			vcs: vcsState{
+				sessions: &vcsRuntime{
+					clients: map[string]*buildprovider.Client{
+						"io.example.vcs\x00svn": buildprovider.Attach(nil, pluginbackend.Session{ID: "v1", PluginID: "io.example.vcs", ProcessID: 502}, true),
+					},
+				},
+			},
+		},
+	}
+	roles := a.memoryRoles()
+	want := []core.MemoryRole{
+		{ProcessID: 501, Kind: core.MemoryRolePluginService, Name: "Build service", GroupID: "io.example.make", GroupName: "Makefile"},
+		{ProcessID: 502, Kind: core.MemoryRolePluginService, Name: "Version control", GroupID: "io.example.vcs", GroupName: "Subversion"},
+	}
+	if !reflect.DeepEqual(roles, want) {
+		t.Fatalf("memoryRoles() = %+v, want %+v", roles, want)
+	}
+}
+
+// TestOpeningMemoryDetailsReadsTheProcessesOnce is the regression of the details showing tens of
+// megabytes too many for seconds after they opened: the plugin names arriving read the processes
+// again while the popover came in. The names must be put on the reading taken at the click, and
+// shutting the details must read nothing.
+func TestOpeningMemoryDetailsReadsTheProcessesOnce(t *testing.T) {
+	fixture := memorySummaryFixture(i18n.Chinese)
+	kernel := &memoryKernel{Client: core.NewClient(), summary: fixture}
+	h := newHarness(t, kernel)
+	service, err := pluginservice.Open(kernel, h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	h.open(t.TempDir())
+	h.await("the first reading", func() bool { return h.app.memory.read && !h.app.memory.sampling })
+	_, before := kernel.last()
+	settled := func() {
+		t.Helper()
+		h.await("the names", func() bool { return !h.app.memory.naming && !h.app.memory.sampling })
+		h.app.wait()
+		if err := h.driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h.app.toggleMemoryDetails()
+	if !h.app.memory.sampling {
+		t.Fatal("the details did not start their reading at the click, before the popover paints")
+	}
+	settled()
+	kernel.mu.Lock()
+	opened := append([]core.MemoryRequest(nil), kernel.requests[before:]...)
+	kernel.mu.Unlock()
+	if len(opened) != 2 {
+		t.Fatalf("opening sent %d requests, want the reading and its naming", len(opened))
+	}
+	if *opened[0].SampledAt != *opened[1].SampledAt || !reflect.DeepEqual(opened[0].Processes, opened[1].Processes) {
+		t.Fatal("the names arriving read the processes again")
+	}
+	if h.app.memory.request != nil {
+		t.Fatal("the table is kept after the names arrived")
+	}
+
+	// Opened again with the same names, there is nothing to name.
+	_, before = kernel.last()
+	h.app.toggleMemoryDetails()
+	settled()
+	if _, after := kernel.last(); after != before {
+		t.Fatalf("shutting the details sent %d requests, want none", after-before)
+	}
+	h.app.toggleMemoryDetails()
+	settled()
+	if _, after := kernel.last(); after != before+1 {
+		t.Fatalf("opening the details again sent %d requests, want one", after-before)
+	}
+}
+
+// TestOpenMemoryDetailsReadEveryInterval checks that the open details take one reading an
+// interval. Asked for a whole interval from each paint, a paint a moment early took no reading
+// and left the figures standing for two.
+func TestOpenMemoryDetailsReadEveryInterval(t *testing.T) {
+	kernel := &memoryKernel{Client: core.NewClient(), summary: memorySummaryFixture(i18n.Chinese)}
+	h := newHarness(t, kernel)
+	h.open(t.TempDir())
+	h.await("the first reading", func() bool { return h.app.memory.read && !h.app.memory.sampling })
+	openMemoryDetails(h, "Quill Tools")
+	h.await("the reading of the open details", func() bool { return !h.app.memory.sampling })
+	for range 3 {
+		_, before := kernel.last()
+		last := h.app.memory.sampledAt
+		// A paint just before the reading is due takes none, and asks for the rest of the time.
+		if err := h.driver.Advance(last.Add(memoryDetailInterval - time.Millisecond).Sub(h.app.now())); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		if _, after := kernel.last(); after != before {
+			t.Fatal("the details read before the interval passed")
+		}
+		if err := h.driver.Advance(5 * memoryPaintMargin); err != nil {
+			t.Fatal(err)
+		}
+		h.await("the next reading", func() bool { _, after := kernel.last(); return after > before && !h.app.memory.sampling })
+		if gap := h.app.memory.sampledAt.Sub(last); gap > memoryDetailInterval+5*memoryPaintMargin {
+			t.Fatalf("a reading came %v after the last, want about %v", gap, memoryDetailInterval)
 		}
 	}
 }

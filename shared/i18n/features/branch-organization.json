@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.branch.favorites",
+      "description": "Branch popup section title listing pinned favorite branches and tags",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.branch.favoritesIn",
+      "description": "Multi-repository branch popup section title listing pinned favorite branches and tags of repository",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repository": "string"
+      }
+    },
+    {
+      "id": "desktop.branch.addToFavorites",
+      "description": "Menu item to pin a branch or tag to Favorites",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.branch.removeFromFavorites",
+      "description": "Menu item to unpin a branch or tag from Favorites",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.branch.favoritesOnly",
+      "description": "Toggle button and menu option to show only favorited branches and tags",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.branch.groupByPrefix",
+      "description": "Toggle button and menu option to group branch and tag names by slash prefix",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.branch.noFavorites",
+      "description": "Empty state shown when filtering by favorites and no branches or tags are pinned",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.branch.favorites": "Favorites",
+      "desktop.branch.favoritesIn": "Favorites ({repository})",
+      "desktop.branch.addToFavorites": "Add to Favorites",
+      "desktop.branch.removeFromFavorites": "Remove from Favorites",
+      "desktop.branch.favoritesOnly": "Show Only Favorites",
+      "desktop.branch.groupByPrefix": "Group by Prefix",
+      "desktop.branch.noFavorites": "No favorite branches"
+    },
+    "zh-CN": {
+      "desktop.branch.favorites": "收藏",
+      "desktop.branch.favoritesIn": "收藏（{repository}）",
+      "desktop.branch.addToFavorites": "添加到收藏",
+      "desktop.branch.removeFromFavorites": "从收藏中移除",
+      "desktop.branch.favoritesOnly": "仅显示收藏",
+      "desktop.branch.groupByPrefix": "按前缀分组",
+      "desktop.branch.noFavorites": "暂无收藏的分支"
+    }
+  }
+}

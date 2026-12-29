@@ -9,6 +9,8 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/vivaui/viva/gfx"
 )
 
 // trustHarness is a window that asks about trust, as a user's does: the harness otherwise
@@ -184,6 +186,44 @@ func TestSafeModeKeepsProjectCodeFromRunningUntilTrusted(t *testing.T) {
 	}
 }
 
+// A plugin backend that starts programs itself reads the project's trust from its workspace
+// context: from the start, and again once the user trusts the project, in the same context.
+func TestPluginContextFollowsTheTrustOfTheProject(t *testing.T) {
+	h := trustHarness(t)
+	service, err := pluginservice.Open(&testKernel{Client: core.NewClient()}, h.app.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	dir := trustFolder(t, "demo")
+	openAsking(t, h, dir)
+	h.clickShared("desktop.trust.previewSafeMode")
+	p := awaitOpened(t, h, dir)
+	trusted := func() bool {
+		t.Helper()
+		workspace, err := service.Contexts.Lookup(p.pluginContext)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return workspace.Trusted
+	}
+	if trusted() {
+		t.Fatal("a project in safe mode is trusted for plugins")
+	}
+	h.app.applyProjectTrust(p, true)
+	if !trusted() {
+		t.Fatal("trusting the project did not reach its plugin context")
+	}
+	h.app.applyProjectTrust(p, false)
+	if trusted() {
+		t.Fatal("withdrawing the trust did not reach the plugin context")
+	}
+	h.app.applyProjectTrust(p, true)
+	if p = reopen(t, h, dir); p.safeMode() != !trusted() {
+		t.Fatalf("a reopened project in safe mode %v is trusted for plugins %v", p.safeMode(), trusted())
+	}
+}
+
 // In safe mode no Git process runs, since the repository's configuration can name programs Git
 // runs: the Commit window says so in place of the changes, the repository's metadata is not
 // watched, and trusting the project from the window loads the changes (#2208).
@@ -221,12 +261,17 @@ func TestSafeModeRunsNoGitUntilTrusted(t *testing.T) {
 
 	// Withdrawing the trust stops Git again: the status and the watch of the metadata.
 	h.app.applyProjectTrust(p, false)
+	// The test changes trust directly rather than through the window's button; invalidate the
+	// frame explicitly so the assertion cannot read the last trusted paint.
+	h.app.invalidator.Invalidate()
 	h.settle()
 	if !p.git.safeMode || p.observe.metadata != nil || p.observe.watches != nil {
 		t.Fatalf("withdrawn trust kept Git running: git %+v, watching %v", p.git, p.observe.watches)
 	}
-	if !h.showsWrapped(i18n.Shared(language, "desktop.trust.gitSafeMode")) || h.shows("changed.txt") {
-		t.Fatal("the Commit window still lists the changes of an untrusted project")
+	safeModeShown := h.showsWrapped(i18n.Shared(language, "desktop.trust.gitSafeMode"))
+	changeShown := h.shows("changed.txt")
+	if !safeModeShown || changeShown {
+		t.Fatalf("after withdrawn trust safe mode shown %v, change shown %v", safeModeShown, changeShown)
 	}
 }
 
@@ -283,5 +328,85 @@ func TestTrustFolderLabelShortensHomeAndLongPaths(t *testing.T) {
 	got := []rune(trustFolderLabel(long, home))
 	if len(got) != trustFolderMaxRunes || string(got[:5]) != string([]rune(long)[:5]) || !strings.HasSuffix(string(got), "projects") || !strings.Contains(string(got), "…") {
 		t.Fatalf("long label = %q, want %d runes keeping its start and its own name", string(got), trustFolderMaxRunes)
+	}
+}
+
+func longTrustProject(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "Parent-"+strings.Repeat("中文目录", 10)+"-Backend", "project")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// trustCaption checks the rendered label against the dialog rather than the window clip.
+func trustCaption(t *testing.T, h *harness, caption string) gfx.Rect {
+	t.Helper()
+	frame := h.driver.Snapshot()
+	for _, label := range frame.Hits {
+		if !label.IsLabel || label.Label != caption {
+			continue
+		}
+		center := center(label.Bounds)
+		for _, surface := range frame.Hits {
+			r := surface.Bounds
+			if !surface.Block || surface.Scope != label.Scope || surface.Layer != label.Layer || center.Y < r.Y || center.Y >= r.Y+r.Height {
+				continue
+			}
+			var lines strings.Builder
+			for i, text := range frame.Texts {
+				b := text.Bounds
+				if b.X != label.Bounds.X || b.Y < label.Bounds.Y || b.Y >= label.Bounds.Y+label.Bounds.Height {
+					continue
+				}
+				if right := b.X + frame.TextWidths[i]; right > r.X+r.Width {
+					t.Fatalf("trust label ends at %.1f outside the dialog's right edge %.1f: %q", right, r.X+r.Width, text.Value)
+				}
+				lines.WriteString(text.Value)
+			}
+			if got := strings.Join(strings.Fields(lines.String()), ""); got != strings.Join(strings.Fields(caption), "") {
+				t.Fatalf("rendered trust label %q, want %q", got, caption)
+			}
+			return label.Bounds
+		}
+	}
+	t.Fatal("missing the checkbox label or its dialog")
+	return gfx.Rect{}
+}
+
+func TestTrustEllipsisShowsTheFullLocationAndKeepsCheckbox(t *testing.T) {
+	h := trustHarness(t)
+	dir := longTrustProject(t)
+	prompt := openAsking(t, h, dir)
+	full := i18n.SharedFormat(h.app.language(), "desktop.trust.location", map[string]string{"folder": filepath.Dir(dir)})
+	if prompt.checkFull != full || !strings.Contains(prompt.check, "…") {
+		t.Fatalf("the shortened trust label %q lost its full location %q", prompt.check, prompt.checkFull)
+	}
+	point := center(trustCaption(t, h, prompt.check))
+	if err := h.driver.Move(point.X, point.Y); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var tip strings.Builder
+	for _, label := range h.tooltips() {
+		tip.WriteString(label.Value)
+	}
+	if got := strings.Join(strings.Fields(tip.String()), ""); got != strings.Join(strings.Fields(full), "") {
+		t.Fatalf("trust tooltip %q, want %q", tip.String(), full)
+	}
+	h.click(point)
+	if !prompt.checked {
+		t.Fatal("the full-text hint intercepted the checkbox click")
+	}
+	h.clickLabeled(prompt.check)
+	if prompt.checked {
+		t.Fatal("clicking the checkbox again did not clear it")
+	}
+	h.key(gfx.KeySpace)
+	if !prompt.checked {
+		t.Fatal("Space did not toggle the focused checkbox")
 	}
 }

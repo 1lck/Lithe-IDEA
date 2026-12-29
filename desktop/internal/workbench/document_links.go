@@ -2,12 +2,13 @@ package workbench
 
 import (
 	"net/url"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -15,6 +16,11 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
+
+type linkHoverState struct {
+	view   *editorview.View
+	tokens []syntax.Token
+}
 
 // annotateDocumentLinks gives the view the document's links, each with its index as its ID.
 func (a *App) annotateDocumentLinks(d *document) {
@@ -31,45 +37,194 @@ func (a *App) annotateDocumentLinks(d *document) {
 	d.view.SetLinks(links)
 }
 
-// documentLinkPointer underlines the link under a pointer held with the link modifier, and opens it
-// on a modifier click. It reports handled only for a click that opened a link; a hover never takes
-// the pointer from the editor.
-func (a *App) documentLinkPointer(event gfx.PointerEvent, d *document) (gfx.EventResult, bool) {
-	if d == nil {
+// documentLinkPointer underlines the document link or navigable symbol under a pointer held with
+// the link modifier, and opens a document link on a modifier click. It reports handled only for a
+// click that opened a document link; a hover never takes the pointer from the editor.
+func (a *App) documentLinkPointer(event gfx.PointerEvent, p *project, d *document, view *editorview.View) (gfx.EventResult, bool) {
+	if d == nil || view == nil {
 		return gfx.EventResult{}, false
 	}
 	switch event.Kind {
 	case gfx.PointerMove:
-		if !linkModifierHeld(event.Modifiers) {
-			a.setHoveredLink(d, nil)
-			return gfx.EventResult{}, false
+		if !linkModifierHeld(event.Modifiers) || view.IsComposing() {
+			return gfx.EventResult{Repaint: a.clearHoveredLink()}, false
 		}
-		if link, ok := d.view.LinkAt(event.X, event.Y); ok {
-			a.setHoveredLink(d, &link)
-		} else {
-			a.setHoveredLink(d, nil)
+		if view == d.view {
+			if link, ok := d.view.LinkAt(event.X, event.Y); ok {
+				return gfx.EventResult{Repaint: a.applyHoveredLink(view, &link)}, false
+			}
 		}
+		if link, ok := a.navigableSymbolLinkAt(p, d, view, event.X, event.Y); ok {
+			return gfx.EventResult{Repaint: a.applyHoveredLink(view, &link)}, false
+		}
+		return gfx.EventResult{Repaint: a.clearHoveredLink()}, false
 	case gfx.PointerExit:
-		a.setHoveredLink(d, nil)
+		return gfx.EventResult{Repaint: a.clearHoveredLink()}, false
 	case gfx.PointerDown:
-		if event.Button != gfx.PointerButtonPrimary || !linkModifierHeld(event.Modifiers) {
-			return gfx.EventResult{}, false
+		if event.Button == gfx.PointerButtonPrimary && linkModifierHeld(event.Modifiers) && view == d.view {
+			if link, ok := d.view.LinkAt(event.X, event.Y); ok && link.ID >= 0 && link.ID < len(d.links) {
+				a.clearHoveredLink()
+				a.openDocumentLink(d, d.links[link.ID])
+				return gfx.EventResult{Handled: true, Repaint: true}, true
+			}
 		}
-		link, ok := d.view.LinkAt(event.X, event.Y)
-		if !ok || link.ID < 0 || link.ID >= len(d.links) {
-			return gfx.EventResult{}, false
-		}
-		a.openDocumentLink(d.links[link.ID])
-		return gfx.EventResult{Handled: true, Repaint: true}, true
+		return gfx.EventResult{Repaint: a.clearHoveredLink()}, false
 	}
 	return gfx.EventResult{}, false
 }
 
-// setHoveredLink moves the underline and wakes the window only when it changed.
-func (a *App) setHoveredLink(d *document, link *editorview.Link) {
-	if d.view.SetHoveredLink(link) {
+// applyHoveredLink sets the hovered link underline on view, clearing any previous view first,
+// and reports whether any view's underline changed.
+func (a *App) applyHoveredLink(view *editorview.View, link *editorview.Link) bool {
+	changed := false
+	if a.linkHover.view != nil && a.linkHover.view != view {
+		if a.linkHover.view.SetHoveredLink(nil) {
+			changed = true
+		}
+		a.linkHover.view = nil
+	}
+	if view == nil {
+		if changed {
+			a.invalidator.Invalidate()
+		}
+		return changed
+	}
+	if link == nil {
+		return a.clearHoveredLink() || changed
+	}
+	a.linkHover.view = view
+	if view.SetHoveredLink(link) {
+		changed = true
+	}
+	if changed {
 		a.invalidator.Invalidate()
 	}
+	return changed
+}
+
+// clearHoveredLink removes any active hovered link or symbol underline and reports whether it changed.
+func (a *App) clearHoveredLink() bool {
+	if a.linkHover.view == nil {
+		return false
+	}
+	changed := a.linkHover.view.SetHoveredLink(nil)
+	if changed {
+		a.invalidator.Invalidate()
+	}
+	a.linkHover.view = nil
+	return changed
+}
+
+func (a *App) isLinkHoverTarget(id gfx.ID) bool {
+	if _, d := a.pluginSemanticHit(id); d != nil {
+		return true
+	}
+	t, _, _ := a.diffEditorHit(id)
+	return t != nil
+}
+
+// trackLinkHoverPointer clears any hovered link underline when the pointer moves onto a
+// non-editor element or leaves the window, and reports whether any underline changed.
+func (a *App) trackLinkHoverPointer(event gfx.PointerEvent) bool {
+	switch event.Kind {
+	case gfx.PointerMove:
+		if !a.isLinkHoverTarget(event.Target) {
+			return a.clearHoveredLink()
+		}
+	case gfx.PointerExit:
+		return a.clearHoveredLink()
+	}
+	return false
+}
+
+func (a *App) canNavigateSymbol(p *project, d *document) bool {
+	if a.plugins == nil || p == nil || d == nil || a.project != p {
+		return false
+	}
+	if _, ok := a.semanticServer(d); ok {
+		return true
+	}
+	return !d.virtual && d.path != "" && a.plugins.HasDefinitionProvider(p.root, d.path, d.languageID)
+}
+
+func (a *App) navigableSymbolLinkAt(p *project, d *document, view *editorview.View, x, y float32) (editorview.Link, bool) {
+	if !a.canNavigateSymbol(p, d) {
+		return editorview.Link{}, false
+	}
+	if _, _, _, hit := view.LineIconAt(x, y); hit {
+		return editorview.Link{}, false
+	}
+	line, column, ok := view.CharAt(x, y)
+	if !ok {
+		return editorview.Link{}, false
+	}
+	link, tokens, ok := symbolLinkInView(view, a.linkHover.tokens[:0], line, column, x, y)
+	a.linkHover.tokens = tokens
+	return link, ok
+}
+
+func symbolLinkInView(view *editorview.View, scratch []syntax.Token, line, column int, x, y float32) (editorview.Link, []syntax.Token, bool) {
+	text := view.TextSnapshot()
+	if line < 0 || line >= text.LineCount() {
+		return editorview.Link{}, scratch, false
+	}
+	start, end, ok := navigableWordSpan(text.Line(line), column)
+	if !ok {
+		return editorview.Link{}, scratch, false
+	}
+	byteOffset, ok := view.ByteOffset(line, column)
+	if !ok {
+		return editorview.Link{}, scratch, false
+	}
+	colBytes := byteOffset - text.LineStart(line)
+	tokens := view.SyntaxLine(scratch, line)
+	if isNonNavigableToken(tokens, colBytes) {
+		return editorview.Link{}, tokens, false
+	}
+	return editorview.Link{ID: -1, StartLine: line, StartColumn: start, EndLine: line, EndColumn: end}, tokens, true
+}
+
+func navigableWordSpan(text string, column int) (int, int, bool) {
+	offset, start := 0, -1
+	var first rune
+	for _, r := range text {
+		if isHoverWordRune(r) {
+			if start < 0 {
+				start = offset
+				first = r
+			}
+		} else if start >= 0 {
+			if start <= column && column < offset {
+				return start, offset, !unicode.IsDigit(first)
+			}
+			start = -1
+		}
+		offset++
+		if r >= 0x10000 {
+			offset++
+		}
+	}
+	if start >= 0 && start <= column && column < offset {
+		return start, offset, !unicode.IsDigit(first)
+	}
+	return 0, 0, false
+}
+
+func isNonNavigableToken(tokens []syntax.Token, colBytes int) bool {
+	var name syntax.Name
+	for _, tok := range tokens {
+		if int(tok.Start) > colBytes {
+			break
+		}
+		name = tok.Name
+	}
+	if name == 0 {
+		return false
+	}
+	s := name.String()
+	return s == "comment" || strings.HasPrefix(s, "comment.") ||
+		s == "string" || strings.HasPrefix(s, "string.") ||
+		s == "regexp" || strings.HasPrefix(s, "regexp.")
 }
 
 // linkModifierHeld is the modifier that asks for a link: Command on macOS, Control elsewhere.
@@ -81,36 +236,35 @@ func linkModifierHeld(modifiers gfx.Modifiers) bool {
 	return modifiers&modifier != 0
 }
 
+func linkModifierKey(key gfx.Key) bool {
+	if runtime.GOOS == "darwin" {
+		return key == gfx.KeyMetaLeft || key == gfx.KeyMetaRight
+	}
+	return key == gfx.KeyControlLeft || key == gfx.KeyControlRight
+}
+
 // openDocumentLink follows one link: a file:// target opens in the editor, and http, https or mailto
-// go to the system. Any other scheme is not followed.
-func (a *App) openDocumentLink(link pluginservice.EditorLink) {
+// go to the system. Any other scheme is not followed. Core resolves a file target's path off the
+// window thread, because the host keeps no file URI rule of its own.
+func (a *App) openDocumentLink(d *document, link pluginservice.EditorLink) {
 	target, err := url.Parse(link.Target)
 	if err != nil {
 		return
 	}
 	switch strings.ToLower(target.Scheme) {
 	case "file":
-		p := a.project
-		if p == nil {
+		if a.project == nil || d == nil {
 			return
 		}
 		a.performed("editor.documentLink.open", surfaceButton)
-		a.openFileAtPosition(p, fileURIPath(target), 0, 0)
+		a.closePluginSemantics()
+		a.openPhysicalNavigationTarget(a.project, core.PluginSemanticLocation{URI: link.Target}, d.languageID, false)
 	case "http", "https", "mailto":
 		a.performed("editor.documentLink.open", surfaceButton)
 		if err := app.OpenURL(link.Target); err != nil {
 			a.notify(i18n.SharedFormat(a.language(), "desktop.editor.linkOpenFailed", map[string]string{"reason": err.Error()}))
 		}
 	}
-}
-
-// fileURIPath is the local path of a file URI. A Windows drive path keeps its drive letter.
-func fileURIPath(target *url.URL) string {
-	path := target.Path
-	if runtime.GOOS == "windows" && len(path) >= 3 && path[0] == '/' && path[2] == ':' {
-		path = path[1:]
-	}
-	return filepath.FromSlash(path)
 }
 
 // Links from the language server. A server that declares documentLinks is asked for them when the
@@ -140,7 +294,7 @@ type documentServerLinks struct {
 
 // linkSync asks for a shown document's server links when its text has settled since they were last
 // asked for, or when its language server became able to answer.
-func (a *App) linkSync(c ui.C, p *project, d *document) {
+func (a *App) linkSync(p *project, d *document) {
 	s := &d.serverLinks
 	if a.editorRequestWaiting(s.pending) {
 		return
@@ -157,7 +311,7 @@ func (a *App) linkSync(c ui.C, p *project, d *document) {
 	}
 	if s.revision >= 0 {
 		if wait := s.changedAt.Add(documentLinkDelay).Sub(now); wait > 0 {
-			c.Canvas().RequestFrameIn(wait)
+			ui.Canvas().RequestFrameIn(wait)
 			return
 		}
 	}

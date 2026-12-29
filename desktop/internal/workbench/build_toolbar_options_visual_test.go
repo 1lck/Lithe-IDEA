@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/vivaui/viva/app"
@@ -57,7 +58,7 @@ func TestVisualBuildToolbarToggleAndOptionPaths(t *testing.T) {
 			p := showTreeOptionsProject(t, h, root)
 			instance := p.selectedBuildInstance()
 			awaitStateWithin(t, h, 10*time.Second, "the toggle's icon", func() bool {
-				_, ok := h.app.pluginIcons.Lookup(instance.PluginID, pluginicons.Declaration{Path: "icons/offline.svg"})
+				_, ok := h.app.pluginIcons.Lookup(instance.PluginID, pluginicons.Declaration{Path: "icons/offline.svg", Mode: pluginicons.ModeTemplate})
 				return ok
 			})
 			h.app.post(func(a *App) { a.toggleBuildToolbarOption(p, instance.ID, "offline") })
@@ -123,7 +124,7 @@ func TestVisualBuildOptionsRuntimeAndDroppedOptions(t *testing.T) {
 			}
 			p := showTreeOptionsProject(t, h, root)
 			local := json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/opt/fixture-runtime-17"}}}}}`)
-			if err := h.app.storeBuildLocalOptions(p.root, local); err != nil {
+			if err := buildprefs.WriteLocal(context.Background(), h.app.buildPrefsStore(), p.root, local); err != nil {
 				t.Fatal(err)
 			}
 			h.app.requestBuildReload(p)
@@ -138,6 +139,7 @@ func TestVisualBuildOptionsRuntimeAndDroppedOptions(t *testing.T) {
 				return e.open && !e.loading && e.runtimesLoaded && len(e.dropped) == 1
 			})
 			h.settle()
+			h.scrollBuildOptionsToBottom()
 			if err := session.Screenshot(filepath.Join(out, "build-instance-runtime-"+name+".png")); err != nil {
 				t.Fatal(err)
 			}

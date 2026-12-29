@@ -137,7 +137,7 @@ func TestDebugStartRefusalsComeFromCore(t *testing.T) {
 		"a reserved configuration key": {"configuration": map[string]any{"__pending": true}},
 	} {
 		_, refusal := respond(t, service, debugStartFixturePlugin, "debug/start", debugStartParams(t, service, root, extra))
-		if refusal == nil || refusal.Code != "plugin.host.invalidParams" {
+		if refusal == nil || refusal.Code != CodeInvalidParams {
 			t.Fatalf("%s: %+v, want invalidParams carrying Core's code", name, refusal)
 		}
 	}

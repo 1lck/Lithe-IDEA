@@ -2,7 +2,10 @@
   "id": "run-console-soft-wrap",
   "area": "运行与调试",
   "group": "运行输出",
-  "capability": "运行控制台自动换行：右侧工具栏的“自动换行”开关让超出控制台宽度的行折成多行，关闭时长行在右边缘以省略号结尾",
+  "capability": "运行控制台可切换自动换行或横向滚动，以查看长行的完整内容。",
+  "owner": "Run",
+  "verification": "输出长行，切换自动换行并调整窗口宽度，检查折行、横向滚动、选区和复制；在其他运行标签检查开关一致。",
+  "notes": "开关在应用内共享，尚未持久化到设置。 工具栏换行开关与滚动/清空按钮已迁移至 Viva 原生 ui.SwitchBase / ui.ButtonBase（精确热区、焦点环、键盘 Space 切换）并在 ui.After 复核项目归属与空缓冲状态。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -11,8 +14,8 @@
       "desktop/internal/workbench/outputlinks_view.go",
       "desktop/internal/workbench/output_style.go",
       "desktop/internal/workbench/run_panels_test.go",
-      "desktop/internal/workbench/outputlinks_test.go",
-      "desktop/internal/workbench/run_console_wrap_visual_test.go"
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -23,11 +26,20 @@
       "desktop/internal/workbench/outputlinks_view.go",
       "desktop/internal/workbench/output_style.go",
       "desktop/internal/workbench/run_panels_test.go",
-      "desktop/internal/workbench/outputlinks_test.go",
-      "desktop/internal/workbench/run_console_wrap_visual_test.go"
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
-  "owner": "Run",
-  "verification": "运行一个会打印超长行的程序（例如带长编译参数的 make），确认默认状态下长行在控制台右边缘以“…”结尾，选中整行复制后得到完整内容；点击控制台右侧工具栏的“自动换行”开关，开关保持按下的背景，长行在空格处折成多行，ANSI 颜色和链接颜色跨行保留，点击折到下一行的链接仍能打开；拖动运行窗口的分隔条改变控制台宽度，折行随宽度重新排列；切换到另一个执行标签，开关状态相同；再次点击开关恢复省略号。读屏软件把开关读作开关并报告开/关状态。自动化：run_panels_test.go 的 TestRunConsoleWrapSwitchBreaksLongLinesInsteadOfCuttingThem，outputlinks_test.go 的 TestOutputBufferRevisionChangesWithEveryChangeItShows；Viva 无头截图由 run_console_wrap_visual_test.go 的 TestVisualRunConsoleWrap 生成（明暗主题 × 中英文 × 开关关/开）。",
-  "notes": "沿用 Git 控制台的做法：同一个 Viva textview，Wrap 由开关决定，未换行时 Ellipsis，Revision 取输出缓冲的修改计数，只在输出或宽度变化时重新折行；着色仍只走 textview 的 Spans。开关状态在整个应用内共用，退出前一直有效，不写入设置。测试窗口的失败输出不显示开关，保持省略号。和 Git 控制台一样不提供左右滚动，要看完整长行时打开自动换行。"
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/run_view.go",
+      "desktop/internal/workbench/outputlinks_view.go",
+      "desktop/internal/workbench/output_style.go",
+      "desktop/internal/workbench/run_panels_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
+    ]
+  }
 }

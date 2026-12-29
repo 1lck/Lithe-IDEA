@@ -7,12 +7,13 @@ import (
 
 // vimCard declares the Vim switch of the Editor page: the editor's Vim keys, off by default. The
 // switch hands its change to the settings owner at once.
-func (w *window) vimCard(c ui.C) {
+func (w *window) vimCard() {
 	language := w.marketLanguage()
 	title := i18n.Shared(language, "desktop.editor.vimMode")
 	vim := w.sess.values.VimMode
-	w.card(c, title, i18n.Shared(language, "desktop.editor.vimModeHelp"), func() {
-		if ui.Switch(c.Part("vim"), &vim, title).Changed() {
+	w.card(title, i18n.Shared(language, "desktop.editor.vimModeHelp"), func() {
+		ui.Part("vim")
+		if ui.Switch(&vim, title).Changed() {
 			w.setVimMode(vim, false)
 		}
 	})

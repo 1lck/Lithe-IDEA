@@ -86,6 +86,11 @@ func clangdHarness(t *testing.T) *harness {
 // re-checks on a short tick instead of waiting the deadline out.
 func awaitStateWithin(t *testing.T, h *harness, limit time.Duration, what string, condition func() bool) {
 	t.Helper()
+	awaitStateWithinDiag(t, h, limit, what, condition, nil)
+}
+
+func awaitStateWithinDiag(t *testing.T, h *harness, limit time.Duration, what string, condition func() bool, diag func() string) {
+	t.Helper()
 	deadline := time.NewTimer(limit)
 	defer deadline.Stop()
 	tick := time.NewTicker(20 * time.Millisecond)
@@ -98,6 +103,9 @@ func awaitStateWithin(t *testing.T, h *harness, limit time.Duration, what string
 			}
 		case <-tick.C:
 		case <-deadline.C:
+			if diag != nil {
+				t.Fatalf("%s did not happen before the deadline (%s)", what, diag())
+			}
 			t.Fatalf("%s did not happen before the deadline", what)
 		}
 	}

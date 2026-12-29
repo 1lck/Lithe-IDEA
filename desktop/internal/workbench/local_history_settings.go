@@ -75,7 +75,8 @@ func (s localHistorySettings) Clear(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
-	err := s.kernel.ClearHistory(ctx, storage)
+	run := reserveLocalHistoryWrite(storage)
+	err := run(ctx, func() error { return s.kernel.ClearHistory(ctx, storage) })
 	s.logFailure(ctx, "local_history_clear", err)
 	return err
 }

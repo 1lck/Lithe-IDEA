@@ -1,15 +1,16 @@
 #!/usr/bin/env node
-// Static gate for blocking primitives in test code.
+// Static gate for blocking or unsafe synchronization primitives in Rust and
+// desktop and bundled module Go test code.
 //
-// The gate is a ratchet: it fails only when a change introduces a blocking
+// The gate is a ratchet: it fails only when a change introduces a disallowed
 // pattern that did not exist before. A pattern counts as pre-existing when the
 // base revision already contains a line with the same rule, the same enclosing
-// test declaration, and the same statement text. Moving a test module between
-// files or re-indenting it therefore does not trip the gate, while adding a
-// second sleep to a test that already had one does.
+// test declaration, and the same statement text. Moving a test between files or
+// re-indenting it therefore does not trip the gate, while adding a second sleep
+// to a test that already had one does.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -18,45 +19,6 @@ export const REPOSITORY_ROOT = path.resolve(SCRIPT_DIRECTORY, "../../../..");
 const MINIMUM_REASON_LENGTH = 16;
 
 const RULES = {
-  swift: [
-    {
-      id: "swift-unbounded-wait",
-      pattern: /\.wait\s*\(\s*\)|\.wait\s*\([^)]*\.\s*distantFuture\b[^)]*\)/,
-      message: "Use a finite timeout and assert its result; bare waits and distantFuture can hang CI.",
-    },
-    {
-      id: "swift-real-sleep",
-      pattern: /\b(?:Task|Thread)\.sleep\s*\(|\busleep\s*\(/,
-      message: "Use an injected clock, event, or continuation instead of real-time sleep.",
-    },
-    {
-      id: "swift-process-wait",
-      pattern: /\.waitUntilExit\s*\(/,
-      message: "Wait for subprocesses through a watchdog that can terminate the process tree.",
-    },
-    {
-      id: "swift-run-loop-wait",
-      pattern: /RunLoop\.current\.run\s*\(/,
-      message: "Do not spin a run loop to synchronize a test; await an observable event.",
-    },
-  ],
-  typescript: [
-    {
-      id: "typescript-real-timer",
-      pattern: /\b(?:globalThis\.|window\.)?set(?:Timeout|Interval)\s*\(/,
-      message: "Inject a manual timer or scheduler instead of using a real timer in a test.",
-    },
-    {
-      id: "typescript-atomic-wait",
-      pattern: /\bAtomics\.wait\s*\(/,
-      message: "Atomics.wait blocks the test worker; use a deferred promise with owned cleanup.",
-    },
-    {
-      id: "typescript-infinite-loop",
-      pattern: /\bwhile\s*\(\s*true\s*\)/,
-      message: "Test polling loops require an explicit deadline and timeout diagnostic.",
-    },
-  ],
   rust: [
     {
       id: "rust-real-sleep",
@@ -69,6 +31,19 @@ const RULES = {
       message: "Use recv_timeout or another bounded receive in test synchronization.",
     },
   ],
+  go: [
+    {
+      id: "go-real-sleep",
+      pattern: /\btime\.Sleep\s*\(/,
+      message: "Use a channel, clock, or bounded wait instead of sleeping to coordinate a test.",
+    },
+    {
+      id: "go-fatal-in-goroutine",
+      goroutineOnly: true,
+      pattern: /\b(?:t|tb|b)\.(?:Fatal|Fatalf|FailNow)\s*\(/,
+      message: "Do not call t.Fatal/Fatalf/FailNow inside a goroutine; report the error to the main test goroutine.",
+    },
+  ],
 };
 
 // The nearest enclosing declaration names the test a pattern belongs to. It is
@@ -77,8 +52,7 @@ const RULES = {
 // test is new.
 const DECLARATIONS = {
   rust: /\bfn\s+([A-Za-z_]\w*)/,
-  swift: /\bfunc\s+([A-Za-z_]\w*)/,
-  typescript: /\b(?:test|it|describe)\s*\(\s*(["'`])((?:(?!\1).)*)\1/,
+  go: /\bfunc\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(/,
 };
 
 const SKIPPED_DIRECTORIES = new Set([".git", ".build", ".artifacts", "target", "node_modules"]);
@@ -87,34 +61,12 @@ function normalizePath(filePath) {
   return filePath.split(path.sep).join("/").replace(/^\.\//, "");
 }
 
-function languageFor(filePath) {
+// Active static rules cover Rust test regions and the Go test files of desktop/ and module/.
+export function classifySource(filePath) {
   const normalized = normalizePath(filePath);
-  if (
-    normalized.endsWith(".swift") &&
-    (normalized.includes("/Tests/") || normalized.startsWith("macos/Tests/"))
-  ) {
-    return "swift";
-  }
-  if (/\.(?:test|spec)\.tsx?$/.test(normalized)) return "typescript";
   if (normalized.endsWith(".rs")) return "rust";
+  if (/^(desktop|module)\//.test(normalized) && normalized.endsWith("_test.go")) return "go";
   return null;
-}
-
-function belongsToPlatform(filePath, platform) {
-  if (platform === "all") return true;
-  const normalized = normalizePath(filePath);
-  if (platform === "macos") {
-    return (
-      normalized.startsWith("macos/") ||
-      normalized.startsWith("Plugins/mac/") ||
-      normalized.startsWith("rust/")
-    );
-  }
-  return normalized.startsWith("windows/") || normalized.startsWith("rust/lithe-core/");
-}
-
-function isScanned(filePath, platform) {
-  return languageFor(filePath) !== null && belongsToPlatform(filePath, platform);
 }
 
 function stripStringsAndLineComments(line) {
@@ -140,6 +92,140 @@ function stripStringsAndLineComments(line) {
     result += character;
   }
   return result;
+}
+
+// Strips Go line comments, block comments, quoted strings, and multi-line raw
+// backtick strings so fixture snippets embedded in test code never trip rules
+// or corrupt brace depth.
+function stripGoLines(lines) {
+  const structural = [];
+  let inBlockComment = false;
+  let inRawString = false;
+
+  for (const line of lines) {
+    let result = "";
+    let quote = null;
+    let escaped = false;
+
+    for (let index = 0; index < line.length; index += 1) {
+      const ch = line[index];
+      const next = line[index + 1];
+
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          result += "  ";
+          index += 1;
+        } else {
+          result += " ";
+        }
+        continue;
+      }
+
+      if (inRawString) {
+        if (ch === "`") inRawString = false;
+        result += " ";
+        continue;
+      }
+
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === quote) quote = null;
+        result += " ";
+        continue;
+      }
+
+      if (ch === "/" && next === "/") break;
+      if (ch === "/" && next === "*") {
+        inBlockComment = true;
+        result += "  ";
+        index += 1;
+        continue;
+      }
+      if (ch === "`") {
+        inRawString = true;
+        result += " ";
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        result += " ";
+        continue;
+      }
+      result += ch;
+    }
+    structural.push(result);
+  }
+  return structural;
+}
+
+// Marks lines inside `go func(...) { ... }` literals in Go test files so
+// non-test-goroutine calls to `t.Fatal`/`t.Fatalf`/`t.FailNow` can be caught.
+function goGoroutineLineMask(structuralLines) {
+  const mask = structuralLines.map(() => false);
+  let depth = 0;
+  let goroutineState = null;
+  let paramParenDepth = 0;
+  const activeDepths = [];
+
+  for (let index = 0; index < structuralLines.length; index += 1) {
+    const line = structuralLines[index];
+    let hasInlineGoroutine = false;
+    const inGoroutineBeforeLine = activeDepths.length > 0;
+
+    // Scan token-by-token on this line so single-line `go func() { t.Fatalf(...) }()`
+    // is marked accurately without tripping on `struct{}` inside parameter lists.
+    let i = 0;
+    while (i < line.length) {
+      if (goroutineState === null && (i === 0 || !/\w/.test(line[i - 1]))) {
+        const match = line.slice(i).match(/^go\s+func\b/);
+        if (match) {
+          goroutineState = "await_params";
+          i += match[0].length;
+          continue;
+        }
+      }
+
+      const ch = line[i];
+      if (goroutineState === "await_params") {
+        if (ch === "(") {
+          goroutineState = "in_params";
+          paramParenDepth = 1;
+        } else if (!/\s/.test(ch)) {
+          goroutineState = null;
+        }
+      } else if (goroutineState === "in_params") {
+        if (ch === "(") paramParenDepth += 1;
+        else if (ch === ")") {
+          paramParenDepth -= 1;
+          if (paramParenDepth === 0) goroutineState = "await_body";
+        }
+      }
+
+      if (ch === "{") {
+        depth += 1;
+        if (goroutineState === "await_body") {
+          activeDepths.push(depth);
+          goroutineState = null;
+          hasInlineGoroutine = true;
+        }
+      } else if (ch === "}") {
+        depth -= 1;
+        while (activeDepths.length > 0 && depth < activeDepths[activeDepths.length - 1]) {
+          activeDepths.pop();
+        }
+      } else if (ch === ";" && goroutineState === "await_body") {
+        goroutineState = null;
+      }
+      i += 1;
+    }
+
+    if (inGoroutineBeforeLine || hasInlineGoroutine || activeDepths.length > 0) {
+      mask[index] = true;
+    }
+  }
+  return mask;
 }
 
 // Rust keeps tests next to production code, so only lines inside
@@ -205,14 +291,14 @@ function enclosingDeclaration(lines, lineIndex, language) {
   return "";
 }
 
-function violation(lines, lineIndex, rule, reason, language, reportIndex = lineIndex) {
+function violation(lines, lineIndex, rule, reason, language, reportIndex = lineIndex, declarationLines = lines) {
   return {
     file: null,
     line: reportIndex + 1,
     rule: rule.id,
     message: reason ? `Exception reason is too short. ${rule.message}` : rule.message,
     source: lines[reportIndex].trim(),
-    declaration: enclosingDeclaration(lines, lineIndex, language),
+    declaration: enclosingDeclaration(declarationLines, lineIndex, language),
   };
 }
 
@@ -220,139 +306,18 @@ function isAllowed(reason) {
   return reason !== null && reason.length >= MINIMUM_REASON_LENGTH;
 }
 
-// `.wait(` calls can span several lines, so the arguments are collected until
-// the parenthesis closes before deciding whether the wait is bounded.
-function swiftUnboundedWaitViolations(lines, selected) {
-  const violations = [];
-  const rule = RULES.swift.find((candidate) => candidate.id === "swift-unbounded-wait");
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const firstLine = stripStringsAndLineComments(lines[index]);
-    let searchOffset = 0;
-
-    while (searchOffset < firstLine.length) {
-      const match = firstLine.slice(searchOffset).match(/\.wait\s*\(/);
-      if (!match) break;
-
-      const waitColumn = searchOffset + match.index;
-      let depth = 0;
-      let callStarted = false;
-      let callClosed = false;
-      let callEnd = index;
-      let callText = "";
-
-      callLines: for (let callIndex = index; callIndex < lines.length; callIndex += 1) {
-        const structural = stripStringsAndLineComments(lines[callIndex]);
-        const columnStart = callIndex === index ? waitColumn : 0;
-
-        for (let column = columnStart; column < structural.length; column += 1) {
-          const character = structural[column];
-          callText += character;
-          if (character === "(") {
-            depth += 1;
-            callStarted = true;
-          } else if (character === ")" && callStarted) {
-            depth -= 1;
-            if (depth === 0) {
-              callEnd = callIndex;
-              callClosed = true;
-              break callLines;
-            }
-          }
-        }
-
-        callEnd = callIndex;
-        callText += "\n";
-      }
-
-      if (!callStarted || !callClosed) break;
-
-      const argumentsText = callText.slice(callText.indexOf("(") + 1, callText.lastIndexOf(")"));
-      const isUnbounded =
-        argumentsText.trim().length === 0 || /\.\s*distantFuture\b/.test(argumentsText);
-
-      if (isUnbounded) {
-        const selectedLines = selected
-          ? [...selected].filter((lineNumber) => lineNumber >= index + 1 && lineNumber <= callEnd + 1)
-          : [];
-
-        if (!selected || selectedLines.length > 0) {
-          const reportIndex = selected ? Math.min(...selectedLines) - 1 : index;
-          const reason = exceptionReason(lines, index, rule.id);
-          if (!isAllowed(reason)) {
-            violations.push(violation(lines, index, rule, reason, "swift", reportIndex));
-          }
-        }
-      }
-
-      searchOffset = waitColumn + match[0].length;
-    }
-  }
-
-  return violations;
-}
-
-const DETACHED_RULE = {
-  id: "swift-detached-blocking",
-  message: "Do not hide a blocking wait in Task.detached; use bounded asynchronous signaling.",
-};
-
-function swiftDetachedBlockingViolations(lines, selected) {
-  const violations = [];
-  for (let index = 0; index < lines.length; index += 1) {
-    const firstLine = stripStringsAndLineComments(lines[index]);
-    const detachedIndex = firstLine.search(/\bTask\.detached\b/);
-    if (detachedIndex < 0) continue;
-
-    let depth = 0;
-    let blockStarted = false;
-    let blockEnd = index;
-    let waitLine = null;
-    for (let blockIndex = index; blockIndex < lines.length; blockIndex += 1) {
-      let structural = stripStringsAndLineComments(lines[blockIndex]);
-      if (blockIndex === index) structural = structural.slice(detachedIndex);
-      if (!blockStarted) {
-        const openingBrace = structural.indexOf("{");
-        if (openingBrace < 0) continue;
-        structural = structural.slice(openingBrace);
-        blockStarted = true;
-      }
-      if (waitLine === null && /\bwait\w*\s*\(/.test(structural)) waitLine = blockIndex;
-      depth += (structural.match(/\{/g) ?? []).length;
-      depth -= (structural.match(/\}/g) ?? []).length;
-      blockEnd = blockIndex;
-      if (depth <= 0) break;
-    }
-    if (!blockStarted || waitLine === null) continue;
-
-    const selectedLines = selected
-      ? [...selected].filter((lineNumber) => lineNumber >= index + 1 && lineNumber <= blockEnd + 1)
-      : [];
-    if (selected && selectedLines.length === 0) continue;
-    const reportIndex = selected?.has(waitLine + 1)
-      ? waitLine
-      : selected
-        ? Math.min(...selectedLines) - 1
-        : waitLine;
-    const reason = exceptionReason(lines, waitLine, DETACHED_RULE.id);
-    if (isAllowed(reason)) continue;
-    violations.push(violation(lines, waitLine, DETACHED_RULE, reason, "swift", reportIndex));
-    index = blockEnd;
-  }
-  return violations;
-}
-
-/// Scans one file. `selectedLineNumbers` restricts the single-line rules to the
-/// given lines; multi-line Swift rules report a match when any of its lines is
-/// selected. Each violation carries the enclosing declaration so callers can
-/// match it against another revision.
+// Scans Rust test regions or Go test files. `selectedLineNumbers`
+// restricts matches to changed lines. `platform` remains a compatible call
+// argument, and shared sources use the same cross-platform rules.
 export function scanFile(filePath, content, selectedLineNumbers = null, platform = "all") {
   const normalized = normalizePath(filePath);
-  const language = languageFor(normalized);
-  if (!language || !belongsToPlatform(normalized, platform)) return [];
+  const language = classifySource(normalized);
+  if (!language || !RULES[language]) return [];
 
   const lines = content.split(/\r?\n/);
   const rustMask = language === "rust" ? rustTestLineMask(lines, normalized) : null;
+  const goStructural = language === "go" ? stripGoLines(lines) : null;
+  const goGoroutineMask = goStructural ? goGoroutineLineMask(goStructural) : null;
   const selected = selectedLineNumbers ? new Set(selectedLineNumbers) : null;
   const violations = [];
 
@@ -360,19 +325,23 @@ export function scanFile(filePath, content, selectedLineNumbers = null, platform
     if (selected && !selected.has(index + 1)) continue;
     if (rustMask && !rustMask[index]) continue;
 
+    const textToMatch = language === "go" ? goStructural[index] : stripStringsAndLineComments(lines[index]);
     for (const rule of RULES[language]) {
-      if (rule.id === "swift-unbounded-wait") continue;
-      if (!rule.pattern.test(lines[index])) continue;
+      if (rule.goroutineOnly && !(goGoroutineMask && goGoroutineMask[index])) continue;
+      if (!rule.pattern.test(textToMatch)) continue;
       const reason = exceptionReason(lines, index, rule.id);
       if (isAllowed(reason)) continue;
-      violations.push(violation(lines, index, rule, reason, language));
+      violations.push(violation(lines, index, rule, reason, language, index, goStructural ?? lines));
     }
   }
-  if (language === "swift") {
-    violations.push(...swiftUnboundedWaitViolations(lines, selected));
-    violations.push(...swiftDetachedBlockingViolations(lines, selected));
-  }
   return violations.map((entry) => ({ ...entry, file: normalized }));
+}
+
+function patchPath(line) {
+  // With core.quotePath=false Git still terminates paths containing spaces
+  // with a tab, and quotes special characters such as tabs and double quotes.
+  const value = line.slice(4).replace(/\t$/, "");
+  return value.startsWith('"') ? JSON.parse(value) : value;
 }
 
 /// Parses a unified diff with zero context into the added line numbers of each
@@ -381,15 +350,22 @@ export function parseDiff(diff) {
   const added = new Map();
   const basePaths = new Set();
   let currentPath = null;
-  let newLine = 0;
+  let newLine = null;
   for (const line of diff.split(/\r?\n/)) {
-    if (line.startsWith("--- ")) {
-      const value = line.slice(4);
+    if (line.startsWith("diff --git ")) {
+      currentPath = null;
+      newLine = null;
+      continue;
+    }
+    // Only the file header carries paths. A change inside a raw string
+    // can itself start with the patch's +++ or --- markers.
+    if (newLine === null && line.startsWith("--- ")) {
+      const value = patchPath(line);
       if (value !== "/dev/null") basePaths.add(normalizePath(value.replace(/^a\//, "")));
       continue;
     }
-    if (line.startsWith("+++ ")) {
-      const value = line.slice(4);
+    if (newLine === null && line.startsWith("+++ ")) {
+      const value = patchPath(line);
       currentPath = value === "/dev/null" ? null : normalizePath(value.replace(/^b\//, ""));
       continue;
     }
@@ -398,7 +374,7 @@ export function parseDiff(diff) {
       newLine = Number(hunk[1]);
       continue;
     }
-    if (!currentPath || line.startsWith("\\ No newline")) continue;
+    if (!currentPath || newLine === null || line.startsWith("\\ No newline")) continue;
     if (line.startsWith("+")) {
       if (!added.has(currentPath)) added.set(currentPath, new Set());
       added.get(currentPath).add(newLine);
@@ -480,19 +456,16 @@ function git(root, ...arguments_) {
   return execFileSync("git", ["-c", `safe.directory=${root}`, ...arguments_], {
     cwd: root,
     encoding: "utf8",
+    timeout: 15_000,
     maxBuffer: 64 * 1024 * 1024,
   });
 }
 
-// Reads a file as it is at `revision`, or from the working tree when
-// `revision` is null. Returns null for a path that does not exist there.
+// Only read paths listed for this side of the diff. An unreadable file
+// must fail the scan instead of being counted as an empty change.
 function fileAt(root, revision, file) {
-  try {
-    if (revision === null) return readFileSync(path.resolve(root, file), "utf8");
-    return git(root, "-c", "core.quotePath=false", "show", `${revision}:${file}`);
-  } catch {
-    return null;
-  }
+  if (revision === null) return readFileSync(path.resolve(root, file), "utf8");
+  return git(root, "cat-file", "blob", `${revision}:${file}`);
 }
 
 export function parseArguments(arguments_) {
@@ -518,17 +491,38 @@ export function parseArguments(arguments_) {
 /// Runs the gate. Without `--base` the working tree (including untracked
 /// files) is compared with HEAD; with `--base` the committed `--head` revision
 /// is compared with `--base`, so results do not depend on the working tree.
-export function run(options) {
+export function runWithCoverage(options) {
   const root = options.root ?? REPOSITORY_ROOT;
   const platform = options.platform ?? "all";
+  const coverage = { rustFiles: [], goFiles: [] };
+  const recordCoverage = (language, file, content) => {
+    const normalized = normalizePath(file);
+    if (language === "go") {
+      coverage.goFiles.push(normalized);
+      return;
+    }
+    // Go's data-only samples may contain #[test] for syntax highlighting. Keep
+    // scanning their patterns, but do not count them as executable Rust tests.
+    if (/^(desktop|module)\//.test(normalized) && normalized.split("/").includes("testdata")) return;
+    // Production-only Rust files do not prove that a test region was checked.
+    if (rustTestLineMask(content.split(/\r?\n/), file).some(Boolean)) coverage.rustFiles.push(normalized);
+  };
+  const report = (result) => {
+    coverage.rustFiles.sort();
+    coverage.goFiles.sort();
+    return { ...result, coverage };
+  };
 
   if (options.all) {
     const violations = [];
     for (const file of walk(root)) {
-      if (!isScanned(file, platform)) continue;
-      violations.push(...scanFile(file, fileAt(root, null, file) ?? "", null, platform));
+      const language = classifySource(file);
+      if (!language) continue;
+      const content = fileAt(root, null, file);
+      recordCoverage(language, file, content);
+      violations.push(...scanFile(file, content, null, platform));
     }
-    return { violations, moved: 0 };
+    return report({ violations, moved: 0 });
   }
 
   const baseRevision = options.base ?? "HEAD";
@@ -541,6 +535,8 @@ export function run(options) {
     "core.quotePath=false",
     "diff",
     "--unified=0",
+    "--no-ext-diff",
+    "--no-textconv",
     "--no-color",
     "--no-renames",
     "--src-prefix=a/",
@@ -548,41 +544,38 @@ export function run(options) {
   ];
   diffArguments.push(baseRevision);
   if (headRevision !== null) diffArguments.push(headRevision);
-  // Diff only languages this gate actually scans. Large unrelated source or
-  // generated-file deletions must not exhaust the bounded git output buffer;
-  // deleted test paths still participate in the moved-code ratchet.
-  diffArguments.push("--",
-    ":(glob)**/*.rs",
-    ":(glob)**/Tests/**/*.swift",
-    ":(glob)**/*.test.ts",
-    ":(glob)**/*.test.tsx",
-    ":(glob)**/*.spec.ts",
-    ":(glob)**/*.spec.tsx");
+  diffArguments.push("--", ":(glob)**/*.rs", ":(glob)desktop/**/*_test.go", ":(glob)module/**/*_test.go");
   const { added, basePaths } = parseDiff(git(root, ...diffArguments));
 
   if (headRevision === null) {
-    const untracked = git(root, "ls-files", "--others", "--exclude-standard")
-      .split(/\r?\n/)
+    const untracked = git(root, "ls-files", "-z", "--others", "--exclude-standard")
+      .split("\0")
       .filter(Boolean);
     for (const file of untracked) added.set(normalizePath(file), null);
   }
 
   const headFiles = new Map();
   for (const [file, addedLines] of added) {
-    if (!isScanned(file, platform)) continue;
+    const language = classifySource(file);
+    if (!language) continue;
     const content = fileAt(root, headRevision, file);
-    if (content === null) continue;
+    recordCoverage(language, file, content);
     headFiles.set(file, { content, addedLines });
   }
 
   const baseFiles = new Map();
   for (const file of basePaths) {
-    if (!isScanned(file, platform)) continue;
-    const content = fileAt(root, baseRevision, file);
-    if (content !== null) baseFiles.set(file, content);
+    if (!classifySource(file)) continue;
+    baseFiles.set(file, fileAt(root, baseRevision, file));
   }
 
-  return reconcile({ headFiles, baseFiles, platform });
+  return report(reconcile({ headFiles, baseFiles, platform }));
+}
+
+// Preserve the original programmatic result shape for existing callers.
+export function run(options) {
+  const { violations, moved } = runWithCoverage(options);
+  return { violations, moved };
 }
 
 function main() {
@@ -603,19 +596,28 @@ function main() {
         "the committed --head revision (default HEAD) with --base. Blocking patterns",
         "that already existed in the base revision under the same rule, enclosing",
         "test and statement text are treated as moved code and are not reported.",
-        "--all scans the whole tree and reports every pattern.",
+        "--all scans Rust test regions and the Go tests of desktop/ and module/ in the whole tree.",
+        "--platform labels the invocation; shared sources use the same classification.",
       ].join("\n"),
     );
     return;
   }
 
   const scope = options.all ? "full tree" : options.base ? `${options.base}..${options.head}` : "working tree";
-  const { violations, moved } = run(options);
+  const { violations, moved, coverage } = runWithCoverage(options);
   if (moved > 0) {
     console.log(`Ignored ${moved} pre-existing blocking pattern(s) that only moved.`);
   }
+  const totalChecked = coverage.rustFiles.length + coverage.goFiles.length;
   if (violations.length === 0) {
-    console.log(`Test stability check passed (${scope}, ${options.platform}).`);
+    if (totalChecked === 0) {
+      console.log(`Test stability static scan N/A: no applicable Rust or Go test files (${scope}, ${options.platform}).`);
+    } else {
+      const parts = [];
+      if (coverage.goFiles.length > 0) parts.push(`${coverage.goFiles.length} Go test file(s)`);
+      if (coverage.rustFiles.length > 0) parts.push(`${coverage.rustFiles.length} Rust source file(s)`);
+      console.log(`Test stability static check passed for ${parts.join(" and ")} (${scope}, ${options.platform}).`);
+    }
     return;
   }
 
@@ -630,4 +632,13 @@ function main() {
   process.exitCode = 1;
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) main();
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) main();

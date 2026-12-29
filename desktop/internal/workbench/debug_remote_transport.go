@@ -104,7 +104,7 @@ func (a *App) openRemoteDebugTransport(p *project, session *debugSession, prepar
 		process, err := buildprocess.StartRemoteBytes(ctx, ctx, a.kernel, remoteDebugProcessSpec(p, prepared, true), func(name string, data []byte) {
 			if name == "stderr" {
 				text := string(data)
-				a.post(func(a *App) { a.appendDebugOutput(p, session, text) })
+				a.deliverDebugProcessOutput(p, session, buildprocess.Stderr, text)
 				return
 			}
 			stream.enqueue(data, policy.Limits.BufferedBytes)

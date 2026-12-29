@@ -38,6 +38,29 @@ func ExtendRow(path string) RowAction { return RowAction{kind: "extend", path: p
 // ClearRows ends a batch: the marks and the anchor go and the selected row stays.
 func ClearRows() RowAction { return RowAction{kind: "clear"} }
 
+// Reads is what the action reads of the rows a host shows: the rows it looks up by path, and
+// with between every row from the first of them to the last as well. A host with many rows
+// sends ReduceRowSelection those rows, in the order it shows them, instead of all of them; the
+// answer is the same, since nothing else of the rows counts. A plain click looks up its row; a
+// Cmd or Ctrl click its row and the selected one; a Shift click its row, the anchor and the
+// selected one, and marks the rows between; the end of a batch reads none.
+func (a RowAction) Reads(selection RowSelection) (paths []string, between bool) {
+	switch a.kind {
+	case "choose":
+		return []string{a.path}, false
+	case "toggle", "extend":
+		paths = []string{a.path}
+		if a.kind == "extend" && selection.Anchor != "" {
+			paths = append(paths, selection.Anchor)
+		}
+		if selection.Selected != nil {
+			paths = append(paths, *selection.Selected)
+		}
+		return paths, a.kind == "extend"
+	}
+	return nil, false
+}
+
 // MarshalJSON encodes the action as the exact object of its kind.
 func (a RowAction) MarshalJSON() ([]byte, error) {
 	if a.kind == "clear" || a.kind == "" {
@@ -84,20 +107,35 @@ func (c *Client) ReduceRowSelection(ctx context.Context, rows []string, selectio
 
 // ProjectTreeNode is a project tree node the host loaded: its path, relative to the project
 // root with "/" separators and empty for the root, its depth, 0 for the root, and whether it is
-// a folder the user opened.
+// a folder the user opened. Folder, Listed and Alone only count for a compact query: the node
+// is a folder, the host listed what it holds, and it keeps a row of its own, sharing it with no
+// folder above or inside it, as a module root or a marked folder does.
 type ProjectTreeNode struct {
-	Path  string `json:"path"`
-	Depth int    `json:"depth"`
-	Open  bool   `json:"open,omitempty"`
+	Path   string `json:"path"`
+	Depth  int    `json:"depth"`
+	Open   bool   `json:"open,omitempty"`
+	Folder bool   `json:"folder,omitempty"`
+	Listed bool   `json:"listed,omitempty"`
+	Alone  bool   `json:"alone,omitempty"`
+}
+
+// ProjectTreeWithin scopes a layout to the head of a visible folder row. Level is
+// its indent in the previous layout, not necessarily its depth in the loaded tree.
+type ProjectTreeWithin struct {
+	Level int `json:"level"`
 }
 
 // ProjectTreeQuery is the shape of the project tree after a change.
 type ProjectTreeQuery struct {
-	// Nodes are the loaded nodes in preorder; the first is the root.
+	// Nodes are the loaded nodes in preorder, starting at the root unless Within is set.
+	Within    *ProjectTreeWithin
 	Nodes     []ProjectTreeNode
 	Selection RowSelection
 	// Top is the path of the row at the top of the view before the change, nil for none.
 	Top *string
+	// Compact has a listed folder other than the root that holds one folder and nothing else
+	// share the row of that folder, as IntelliJ IDEA and VS Code compact folder chains.
+	Compact bool
 }
 
 // ProjectTreeRows is the outcome of one workspace.projectTree.rows.
@@ -111,6 +149,13 @@ type ProjectTreeRows struct {
 	// TopRow is the row the query's Top is now, nil when it no longer shows.
 	TopRow  *int     `json:"topRow"`
 	Targets []string `json:"targets"`
+	// Heads, for a compact query, holds one position in the query's Nodes per row: the first
+	// folder of the chain the row ends, or the row itself. The head's Open decides whether the
+	// row is open.
+	Heads []int `json:"heads"`
+	// Depths holds how deep each row is indented: its node's Depth, less, for a compact query,
+	// the folders above it that share their row with the folder inside them.
+	Depths []int `json:"depths"`
 }
 
 // ProjectTreeRows has Core say which of the loaded nodes show as rows, keep the selection on a
@@ -118,15 +163,27 @@ type ProjectTreeRows struct {
 // Nothing reads the disk; hosts ask once per change of the tree's shape, never per paint.
 func (c *Client) ProjectTreeRows(ctx context.Context, query ProjectTreeQuery) (ProjectTreeRows, error) {
 	payload := struct {
-		Nodes     []ProjectTreeNode `json:"nodes"`
-		Selection RowSelection      `json:"selection"`
-		Top       *string           `json:"top,omitempty"`
-	}{nonNil(query.Nodes), query.Selection, query.Top}
+		Within    *ProjectTreeWithin `json:"within,omitempty"`
+		Nodes     []ProjectTreeNode  `json:"nodes"`
+		Selection RowSelection       `json:"selection"`
+		Top       *string            `json:"top,omitempty"`
+		Compact   bool               `json:"compact,omitempty"`
+	}{query.Within, nonNil(query.Nodes), query.Selection, query.Top, query.Compact}
 	var result ProjectTreeRows
 	if err := c.Execute(ctx, "workspace.projectTree.rows", payload, &result); err != nil {
 		return ProjectTreeRows{}, err
 	}
 	result.Rows, result.Targets = nonNil(result.Rows), nonNil(result.Targets)
 	result.Selection.Marked = nonNil(result.Selection.Marked)
+	if len(result.Heads) != len(result.Rows) || len(result.Depths) != len(result.Rows) {
+		// Without compact every row heads itself and is as deep as its node.
+		result.Heads = append([]int(nil), result.Rows...)
+		result.Depths = make([]int, len(result.Rows))
+		for i, at := range result.Rows {
+			if at >= 0 && at < len(query.Nodes) {
+				result.Depths[i] = query.Nodes[at].Depth
+			}
+		}
+	}
 	return result, nil
 }

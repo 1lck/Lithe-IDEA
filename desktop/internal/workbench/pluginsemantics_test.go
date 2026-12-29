@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
@@ -69,17 +70,25 @@ func newSemanticFixture(t *testing.T) *semanticFixture {
 
 func openSemanticFixture(t *testing.T, h *harness, kernel *semanticTestKernel) *semanticFixture {
 	t.Helper()
-	h.open(t.TempDir())
-	service, err := pluginservice.Open(kernel, h.store, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	return openSemanticFixtureText(t, h, kernel, "one\n")
+}
+
+// openSemanticFixtureText is openSemanticFixture with A.java holding text when it opens.
+func openSemanticFixtureText(t *testing.T, h *harness, kernel *semanticTestKernel, text string) *semanticFixture {
+	t.Helper()
+	if h.app.plugins == nil {
+		service, err := pluginservice.Open(kernel, h.store, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.app.plugins = service
 	}
-	h.app.plugins = service
-	p, d := openSyncDocument(t, h, h.app.project.root, "A.java")
+	h.open(t.TempDir())
+	p, d := openSyncDocumentText(t, h, h.app.project.root, "A.java", text)
 	d.languageID = "java"
 	uri := "file://" + filepath.ToSlash(d.path)
 	tracker := pluginlsp.New(&closeRecordKernel{}, "fake")
-	if _, err := tracker.Open(context.Background(), pluginlsp.Document{URI: uri, LanguageID: "java", Text: "one\n"}); err != nil {
+	if _, err := tracker.Open(context.Background(), pluginlsp.Document{URI: uri, LanguageID: "java", Text: text}); err != nil {
 		t.Fatal(err)
 	}
 	server := &pluginServer{
@@ -439,7 +448,10 @@ func (f *semanticFixture) placeCompletionCaret(t *testing.T, line int) gfx.Rect 
 	if err := os.WriteFile(f.d.path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.d.view.ShowContent(editorview.Prepare(content))
+	// The file changed on disk: Reload tells the language server, which ShowContent does not.
+	if !f.d.view.Reload(editorview.Prepare(content)) {
+		t.Fatal("the document did not take the file's new text")
+	}
 	f.h.settle()
 	f.d.view.GoToNavigation(line, 5, false)
 	f.h.app.invalidator.Invalidate()
@@ -482,6 +494,37 @@ func TestCompletionPopupStaysClearOfCaret(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.h.hitLabeled("candidate09")
+}
+
+func TestCompletionPopupAlignsWithCaretWhenLightbulbVisible(t *testing.T) {
+	f := newSemanticFixture(t)
+	if err := f.h.driver.Resize(900, 600); err != nil {
+		t.Fatal(err)
+	}
+	const caretLine = 5
+	f.server.features = map[string]bool{featureCodeActions: true}
+	f.h.app.storeRawPluginDiagnostics(f.server.session.PluginID, f.d.path, []core.PluginDiagnostic{{
+		Range: core.PluginDiagnosticRange{
+			Start: core.PluginDiagnosticPosition{Line: caretLine, UTF16Column: 0},
+			End:   core.PluginDiagnosticPosition{Line: caretLine, UTF16Column: 4},
+		},
+		Message: "syntax error",
+	}})
+	caret := f.placeCompletionCaret(t, caretLine)
+	f.requestCompletions(t,
+		core.PluginSemanticCompletionItem{Label: "append", Detail: "PrintStream.append(char c) : PrintStream"},
+		core.PluginSemanticCompletionItem{Label: "appendCodePoint", Detail: "PrintStream.appendCodePoint(int codePoint)"},
+	)
+	if _, ok := f.h.findPageHit(f.h.shared("desktop.semantics.codeActions")); !ok {
+		t.Fatal("expected code-action lightbulb hit on diagnostic caret line")
+	}
+	popup := f.h.hitLabeled(f.h.shared("desktop.semantics.completion"))
+	if popup.Y < caret.Bottom() || popup.Y > caret.Bottom()+8 {
+		t.Fatalf("completion popup %v misaligned vertically relative to caret %v", popup, caret)
+	}
+	if popup.X < caret.X-8 || popup.X > caret.X+8 {
+		t.Fatalf("completion popup %v misaligned horizontally relative to caret %v", popup, caret)
+	}
 }
 
 func TestCompletionPopupBoundsLongSignatureMeasurement(t *testing.T) {
@@ -610,6 +653,65 @@ func TestTypingIdentifierStartsDebouncedCompletion(t *testing.T) {
 	}
 }
 
+func TestAutoCompletionSettingKeepsManualCompletion(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.h.app.semantics.autoDelay = -1
+	f.h.app.setDisableAutoCompletion(true)
+	f.h.settle()
+	var saved settings
+	if found, err := f.h.store.Load(settingsFile, &saved); err != nil || !found || !saved.DisableAutoCompletion {
+		t.Fatalf("disabled setting was not saved: found=%v, disabled=%v, err=%v", found, saved.DisableAutoCompletion, err)
+	}
+	f.d.view.GoToNavigation(0, 3, false)
+	if err := f.h.driver.Type("x"); err != nil {
+		t.Fatal(err)
+	}
+	f.h.settle()
+	if f.kernel.requestCount() != 0 || f.h.app.semantics.autoCancel != nil || f.h.app.semantics.completion.open {
+		t.Fatal("typing scheduled completion with automatic completion disabled")
+	}
+
+	if err := f.h.driver.Key(gfx.KeySpace, gfx.ModifierControl); err != nil {
+		t.Fatal(err)
+	}
+	f.waitForRequests(t, 1)
+	items := completionResult(t, core.PluginSemanticCompletionItem{Label: "onex"})
+	f.deliver(t, "op-1", pluginMethodCompletion, items)
+	if !f.h.app.semantics.completion.open || f.h.app.semantics.completion.automatic {
+		t.Fatal("Ctrl+Space did not open manual completion")
+	}
+
+	f.h.app.setDisableAutoCompletion(false)
+	if err := f.h.driver.Type("y"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitForRequests(t, 2)
+	f.deliver(t, "op-2", pluginMethodCompletion, items)
+	if !f.h.app.semantics.completion.open || !f.h.app.semantics.completion.automatic {
+		t.Fatal("typing did not open automatic completion after re-enabling")
+	}
+	f.h.app.setDisableAutoCompletion(true)
+	if f.h.app.semantics.completion.open {
+		t.Fatal("disabling left the automatic completion popup open")
+	}
+}
+
+func TestAutoCompletionSettingDropsInFlightResult(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.h.app.semantics.autoDelay = -1
+	f.d.view.GoToNavigation(0, 3, false)
+	if err := f.h.driver.Type("x"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitForRequests(t, 1)
+	f.h.app.setDisableAutoCompletion(true)
+	f.h.app.setDisableAutoCompletion(false)
+	f.deliver(t, "op-1", pluginMethodCompletion, completionResult(t, core.PluginSemanticCompletionItem{Label: "onex"}))
+	if f.h.app.semantics.completion.open {
+		t.Fatal("an automatic request from before disabling reopened the popup")
+	}
+}
+
 func TestTypingMemberAccessSendsTriggerCharacter(t *testing.T) {
 	f := newSemanticFixture(t)
 	f.h.app.applyServerFeatures(f.server, core.BackendEvent{
@@ -699,6 +801,16 @@ func TestFindReferencesFillsTheReferencesPaneAndOpensChosen(t *testing.T) {
 	if s.symbol != "one" {
 		t.Fatalf("searched symbol = %q, want the name under the caret", s.symbol)
 	}
+	// The first usage is selected, and once classification allows the file the preview shows it
+	// with the usage selected.
+	f.h.await("the usage's preview", func() bool {
+		view := s.preview.view
+		if view == nil || !s.linesLoaded {
+			return false
+		}
+		anchor, active := view.SelectionOffsets()
+		return s.preview.path == target && anchor == len("zero\n    ") && active == len("zero\n    one")
+	})
 	f.h.settle()
 	if !f.h.shows("B.java") || !f.h.shows("one();") || !f.h.shows("1 个结果") {
 		t.Fatalf("pane rows missing: %v", f.h.driver.Snapshot().Labels)
@@ -709,15 +821,6 @@ func TestFindReferencesFillsTheReferencesPaneAndOpensChosen(t *testing.T) {
 	if got := s.lines[0]; got.Text != "one();" || len(got.Ranges) != 1 || got.Ranges[0] != (core.SearchNameRange{Start: 0, Length: 3}) {
 		t.Fatalf("usage line = %+v", got)
 	}
-	// The first usage is selected, and the preview shows its file with the usage selected.
-	f.h.await("the usage's preview", func() bool {
-		view := s.preview.view
-		if view == nil {
-			return false
-		}
-		anchor, active := view.SelectionOffsets()
-		return s.preview.path == target && anchor == len("zero\n    ") && active == len("zero\n    one")
-	})
 	f.h.app.openReference(s.targets[0])
 	awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(target) != nil })
 }
@@ -1082,4 +1185,589 @@ func TestRenameCancelClosesDialogWithoutRequest(t *testing.T) {
 	if f.h.app.semantics.rename.open || f.kernel.requestCount() != 0 {
 		t.Fatal("cancel left state or sent a request")
 	}
+}
+
+func TestImplementationShortcutAndModifierClickAndEmptyBanner(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.server.features = map[string]bool{featureImplementation: true}
+	implA := filepath.Join(f.p.root, "ImplA.java")
+	implB := filepath.Join(f.p.root, "ImplB.java")
+	for _, path := range []string{implA, implB} {
+		if err := os.WriteFile(path, []byte("class Impl {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f.d.view.GoToNavigation(0, 1, false)
+	f.h.settle()
+	handled, err := f.h.driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'b')
+	if err != nil || !handled {
+		t.Fatalf("implementation shortcut handled=%v err=%v", handled, err)
+	}
+	f.waitForRequests(t, 1)
+	if got := f.kernel.request(0); got.Operation != pluginSemanticImplementation {
+		t.Fatalf("operation = %q, want %q", got.Operation, pluginSemanticImplementation)
+	}
+	f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t,
+		locationAt(implA, 0, 0),
+		locationAt(implB, 0, 0),
+	))
+	if !f.h.app.semantics.definition.open || f.h.app.semantics.definition.kind != pluginSemanticImplementation {
+		t.Fatalf("implementation popup = %+v", f.h.app.semantics.definition)
+	}
+	if !f.h.shows("ImplA.java:1:1") || !f.h.shows("ImplB.java:1:1") {
+		t.Fatalf("implementation targets missing: %v", f.h.driver.Snapshot().Labels)
+	}
+	if err := f.h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(implA) != nil })
+
+	// An empty implementation result asks for the declaration; with none either, it announces
+	// noImplementations.
+	f.h.app.selectDocument(f.p, f.d.id)
+	f.d.view.GoToNavigation(0, 1, false)
+	f.h.settle()
+	if _, err := f.h.driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'b'); err != nil {
+		t.Fatal(err)
+	}
+	f.waitForRequests(t, 2)
+	f.deliver(t, "op-2", pluginMethodImplementation, locationsResult(t))
+	f.waitForRequests(t, 3)
+	if got := f.kernel.request(2); got.Operation != pluginSemanticDefinition {
+		t.Fatalf("fallback operation = %q, want %q", got.Operation, pluginSemanticDefinition)
+	}
+	f.deliver(t, "op-3", pluginMethodDefinition, locationsResult(t))
+	awaitDocumentState(t, f.h, func() bool { return f.h.shows(f.h.shared("desktop.semantics.noImplementations")) })
+
+	// Primary+Alt+Click asks for implementation; Primary+Click still asks for definition.
+	f.d.view.GoToNavigation(0, 2, false)
+	cell, ok := f.d.view.CaretRect()
+	if !ok {
+		t.Fatal("caret rect unavailable")
+	}
+	f.h.app.documentPointer(f.p, f.d, gfx.PointerEvent{
+		Kind:      gfx.PointerDown,
+		Button:    gfx.PointerButtonPrimary,
+		X:         cell.X + 1,
+		Y:         cell.Y + cell.Height/2,
+		Modifiers: primaryModifier() | gfx.ModifierAlt,
+	})
+	f.waitForRequests(t, 4)
+	if got := f.kernel.request(3); got.Operation != pluginSemanticImplementation {
+		t.Fatalf("Primary+Alt+Click operation = %q, want %q", got.Operation, pluginSemanticImplementation)
+	}
+	f.h.app.documentPointer(f.p, f.d, gfx.PointerEvent{
+		Kind:      gfx.PointerDown,
+		Button:    gfx.PointerButtonPrimary,
+		X:         cell.X + 1,
+		Y:         cell.Y + cell.Height/2,
+		Modifiers: primaryModifier(),
+	})
+	f.waitForRequests(t, 5)
+	if got := f.kernel.request(4); got.Operation != pluginSemanticDefinition {
+		t.Fatalf("Primary+Click operation = %q, want %q", got.Operation, pluginSemanticDefinition)
+	}
+}
+
+// Go to Implementation whose answer would leave the caret where it was opens the symbol's
+// declaration instead: a class nobody extends, or a supertype named in the header of its only
+// implementation (class AA extends A, on A).
+func TestImplementationWithoutOtherPlaceOpensDeclaration(t *testing.T) {
+	start := func(t *testing.T, column int) (*semanticFixture, string) {
+		t.Helper()
+		f := newSemanticFixture(t)
+		f.server.features = map[string]bool{featureImplementation: true}
+		declaration := filepath.Join(f.p.root, "Base.java")
+		if err := os.WriteFile(declaration, []byte("class Base {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.d.view.GoToNavigation(0, column, false)
+		f.h.settle()
+		handled, err := f.h.driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'b')
+		if err != nil || !handled {
+			t.Fatalf("implementation shortcut handled=%v err=%v", handled, err)
+		}
+		f.waitForRequests(t, 1)
+		return f, declaration
+	}
+	awaitFallback := func(t *testing.T, f *semanticFixture) {
+		t.Helper()
+		f.waitForRequests(t, 2)
+		got := f.kernel.request(1)
+		if got.Operation != pluginSemanticDefinition || got.Position == nil || *got.Position != *f.kernel.request(0).Position {
+			t.Fatalf("fallback request = %+v, want a definition request at the gesture", got)
+		}
+	}
+	noImplementations := func(f *semanticFixture) bool {
+		return f.h.shows(f.h.shared("desktop.semantics.noImplementations"))
+	}
+
+	t.Run("no implementations", func(t *testing.T) {
+		f, declaration := start(t, 1)
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t))
+		awaitFallback(t, f)
+		f.deliver(t, "op-2", pluginMethodDefinition, locationsResult(t, locationAt(declaration, 0, 6)))
+		awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(declaration) != nil })
+		if noImplementations(f) {
+			t.Fatal("the declaration opened and the empty notice was shown as well")
+		}
+	})
+	t.Run("supertype in the header of its only implementation", func(t *testing.T) {
+		f, declaration := start(t, 3)
+		// The implementing declaration's name ends before the caret on the same line.
+		implementation := locationAt(f.d.path, 0, 0)
+		implementation.Range.End.UTF16Column = 1
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t, implementation))
+		awaitFallback(t, f)
+		f.deliver(t, "op-2", pluginMethodDefinition, locationsResult(t, locationAt(declaration, 0, 6)))
+		awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(declaration) != nil })
+	})
+	t.Run("an implementation elsewhere is opened without asking again", func(t *testing.T) {
+		f, declaration := start(t, 2)
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t, locationAt(declaration, 0, 6)))
+		awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(declaration) != nil })
+		if got := f.kernel.requestCount(); got != 1 {
+			t.Fatalf("requests = %d, want only the implementation request", got)
+		}
+	})
+	t.Run("the declaration itself has nowhere to go", func(t *testing.T) {
+		f, _ := start(t, 1)
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t))
+		awaitFallback(t, f)
+		f.deliver(t, "op-2", pluginMethodDefinition, locationsResult(t, locationAt(f.d.path, 0, 1)))
+		awaitDocumentState(t, f.h, func() bool { return noImplementations(f) })
+		if got := f.kernel.requestCount(); got != 2 {
+			t.Fatalf("requests = %d, want no usages request after the fallback", got)
+		}
+	})
+	t.Run("a newer go to declaration is not replaced by the fallback", func(t *testing.T) {
+		f, _ := start(t, 1)
+		handled, err := f.h.driver.ShortcutChord(primaryModifier(), 'b')
+		if err != nil || !handled {
+			t.Fatalf("declaration shortcut handled=%v err=%v", handled, err)
+		}
+		f.waitForRequests(t, 2)
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t))
+		awaitDocumentState(t, f.h, func() bool { return noImplementations(f) })
+		if got := f.kernel.requestCount(); got != 2 {
+			t.Fatalf("requests = %d, want the user's declaration request left alone", got)
+		}
+	})
+	t.Run("a failed declaration request keeps the implementation answer", func(t *testing.T) {
+		f, _ := start(t, 1)
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t))
+		awaitFallback(t, f)
+		f.h.app.applyPluginSemanticEvent(f.server, core.BackendEvent{
+			Type:        pluginSemanticCompleted,
+			OperationID: "op-2",
+			Method:      pluginMethodDefinition,
+			Error:       json.RawMessage(`{"code":-32603}`),
+		})
+		f.h.app.invalidator.Invalidate()
+		if err := f.h.driver.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		awaitDocumentState(t, f.h, func() bool { return noImplementations(f) })
+		if f.h.shows(f.h.shared("desktop.semantics.operationFailed")) {
+			t.Fatal("the fallback's failure was reported as the gesture's")
+		}
+	})
+}
+
+func TestImplementationCancelsInFlightDefinition(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.server.features = map[string]bool{featureImplementation: true}
+	declaration := filepath.Join(f.p.root, "Base.java")
+	implementation := filepath.Join(f.p.root, "Impl.java")
+	for _, path := range []string{declaration, implementation} {
+		if err := os.WriteFile(path, []byte("class Type {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.d.view.GoToNavigation(0, 1, false)
+	f.h.settle()
+	handled, err := f.h.driver.ShortcutChord(primaryModifier(), 'b')
+	if err != nil || !handled {
+		t.Fatalf("declaration shortcut handled=%v err=%v", handled, err)
+	}
+	f.waitForRequests(t, 1)
+	if got := f.kernel.request(0).Operation; got != pluginSemanticDefinition {
+		t.Fatalf("first operation = %q, want %q", got, pluginSemanticDefinition)
+	}
+	handled, err = f.h.driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'b')
+	if err != nil || !handled {
+		t.Fatalf("implementation shortcut handled=%v err=%v", handled, err)
+	}
+	f.waitForRequests(t, 2)
+	if got := f.kernel.request(1).Operation; got != pluginSemanticImplementation {
+		t.Fatalf("second operation = %q, want %q", got, pluginSemanticImplementation)
+	}
+	for _, pending := range f.h.app.semantics.pending {
+		if pending.kind == pluginSemanticDefinition {
+			t.Fatalf("implementation left in-flight definition pending: %+v", pending)
+		}
+	}
+	// A stale definition response arriving after implementation was requested must not open.
+	f.deliver(t, "op-1", pluginMethodDefinition, locationsResult(t, locationAt(declaration, 0, 6)))
+	f.h.settle()
+	if f.p.docs.byPath(declaration) != nil {
+		t.Fatal("stale definition opened after implementation gesture")
+	}
+	f.deliver(t, "op-2", pluginMethodImplementation, locationsResult(t, locationAt(implementation, 0, 6)))
+	awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(implementation) != nil })
+}
+
+func TestImplementationFallbackToGutterAndSuperShortcutAndContextMenu(t *testing.T) {
+	collected := json.RawMessage(`{
+		"actions": [
+			{
+				"id": "line1-down",
+				"range": {"start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 8}},
+				"title": "Implemented by Impl",
+				"icon": "navigate-implemented",
+				"invoke": {"functionID": "nav.invoke", "params": {"target": "impl"}}
+			},
+			{
+				"id": "line1-up",
+				"range": {"start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 8}},
+				"title": "Implements Service",
+				"icon": "navigate-implementing",
+				"invoke": {"functionID": "nav.invoke", "params": {"target": "super"}}
+			},
+			{
+				"id": "line2-up",
+				"range": {"start": {"line": 2, "column": 1}, "end": {"line": 2, "column": 6}},
+				"title": "Overrides Base.step",
+				"icon": "navigate-overriding",
+				"invoke": {"functionID": "nav.invoke", "params": {"target": "super"}},
+				"alternatives": [
+					{"id": "line2-up-iface", "title": "Implements Service.step", "icon": "navigate-implementing", "invoke": {"functionID": "nav.invoke", "params": {"target": "impl"}}}
+				]
+			}
+		]
+	}`)
+	var implURI, superURI string
+	h, kernel := openNavActionHarness(t, collected, func(arg json.RawMessage) json.RawMessage {
+		var req struct {
+			Data struct {
+				Target string `json:"target"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(arg, &req)
+		uri := superURI
+		if req.Data.Target == "impl" {
+			uri = implURI
+		}
+		data, _ := json.Marshal(map[string]any{"reveal": map[string]any{"locations": []any{map[string]any{
+			"uri":   uri,
+			"range": map[string]any{"start": map[string]int{"line": 0, "character": 0}, "end": map[string]int{"line": 0, "character": 4}},
+		}}}})
+		return data
+	})
+	f := openSemanticFixture(t, h, kernel.semanticTestKernel)
+	implTarget := filepath.Join(f.p.root, "Impl.java")
+	superTarget := filepath.Join(f.p.root, "Service.java")
+	implURI = navActionFixtureURI(t, implTarget)
+	superURI = navActionFixtureURI(t, superTarget)
+	for _, path := range []string{implTarget, superTarget} {
+		if err := os.WriteFile(path, []byte("class T {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !f.d.view.ApplyEdit(editorview.Edit{StartLine: 0, StartColumn: 0, EndLine: 0, EndColumn: 3, Text: "line one\nline two\nline three"}, false) {
+		t.Fatal("could not prepare multiline document text")
+	}
+	f.h.settle()
+	installCollectedNavActions(t, f.h, kernel, f.p, f.d)
+
+	// Without featureImplementation, Primary+Alt+B falls back to navigate-down action on line 0.
+	f.server.features = map[string]bool{}
+	f.d.view.GoToNavigation(0, 1, false)
+	f.h.settle()
+	if _, err := f.h.driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'b'); err != nil {
+		t.Fatal(err)
+	}
+	f.h.await("implementation shortcut to open Impl.java", func() bool { return f.p.docs.byPath(implTarget) != nil })
+	for i := range f.kernel.requestCount() {
+		if f.kernel.request(i).Operation == pluginSemanticImplementation {
+			t.Fatal("unexpected LSP implementation request when server lacks capability")
+		}
+	}
+
+	// Primary+U on line 0 triggers single navigate-up action.
+	f.h.app.selectDocument(f.p, f.d.id)
+	f.d.view.GoToNavigation(0, 1, false)
+	f.h.settle()
+	handled, err := f.h.driver.ShortcutChord(primaryModifier(), 'u')
+	if err != nil || !handled {
+		t.Fatalf("super shortcut handled=%v err=%v", handled, err)
+	}
+	f.h.await("super declaration shortcut to open Service.java", func() bool { return f.p.docs.byPath(superTarget) != nil })
+
+	// Primary+U on line 1 (2 choices) opens the navigate-up lane menu.
+	f.h.app.selectDocument(f.p, f.d.id)
+	f.d.view.GoToNavigation(1, 1, false)
+	f.h.settle()
+	if _, err := f.h.driver.ShortcutChord(primaryModifier(), 'u'); err != nil {
+		t.Fatal(err)
+	}
+	f.h.settle()
+	if !f.d.actionPanel.menuOpen || f.d.actionPanel.menuLane != "navigate-up" || !f.h.shows("Overrides Base.step") || !f.h.shows("Implements Service.step") {
+		t.Fatalf("expected navigate-up lane menu, state=%+v labels=%v", f.d.actionPanel, f.h.driver.Snapshot().Labels)
+	}
+	_ = f.h.driver.Key(gfx.KeyEscape, 0)
+	f.h.settle()
+
+	// Line 2 has no navigation actions: shortcuts notify empty messages; context menu items stay disabled.
+	f.d.view.GoToNavigation(2, 1, false)
+	f.h.settle()
+	if _, err := f.h.driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'b'); err != nil {
+		t.Fatal(err)
+	}
+	awaitDocumentState(t, f.h, func() bool { return f.h.shows(f.h.shared("desktop.semantics.noImplementations")) })
+	if _, err := f.h.driver.ShortcutChord(primaryModifier(), 'u'); err != nil {
+		t.Fatal(err)
+	}
+	awaitDocumentState(t, f.h, func() bool { return f.h.shows(f.h.shared("desktop.semantics.noSuperDeclaration")) })
+
+	cell2, ok := f.d.view.CaretRect()
+	if !ok {
+		t.Fatal("caret rect unavailable on line 2")
+	}
+	if err := f.h.driver.ClickButton(cell2.X+1, cell2.Y+cell2.Height/2, gfx.PointerButtonSecondary); err != nil {
+		t.Fatal(err)
+	}
+	f.h.settle()
+	f.h.clickNamed(f.h.shared("desktop.contextMenu.goTo"))
+	if !f.h.shows(f.h.shared("desktop.contextMenu.goToImplementation")) || !f.h.shows(f.h.shared("desktop.contextMenu.goToSuper")) {
+		t.Fatalf("context menu missing navigation entries: %v", f.h.driver.Snapshot().Labels)
+	}
+	beforeCount := f.kernel.requestCount()
+	f.h.clickNamed(f.h.shared("desktop.contextMenu.goToImplementation"))
+	f.h.settle()
+	if f.kernel.requestCount() != beforeCount {
+		t.Fatal("disabled Go to Implementation menu item sent a request")
+	}
+	_ = f.h.driver.Key(gfx.KeyEscape, 0)
+	f.h.settle()
+
+	// With featureImplementation on line 0, clicking Go to Implementation via context menu sends LSP request.
+	f.server.features = map[string]bool{featureImplementation: true}
+	f.d.view.GoToNavigation(0, 1, false)
+	f.h.settle()
+	cell0, _ := f.d.view.CaretRect()
+	if err := f.h.driver.ClickButton(cell0.X+1, cell0.Y+cell0.Height/2, gfx.PointerButtonSecondary); err != nil {
+		t.Fatal(err)
+	}
+	f.h.settle()
+	f.h.clickNamed(f.h.shared("desktop.contextMenu.goTo"))
+	f.h.clickNamed(f.h.shared("desktop.contextMenu.goToImplementation"))
+	awaitDocumentState(t, f.h, func() bool {
+		for i := beforeCount; i < f.kernel.requestCount(); i++ {
+			if f.kernel.request(i).Operation == pluginSemanticImplementation {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+type semanticStartErrorKernel struct {
+	*semanticTestKernel
+	mu      sync.Mutex
+	reqErr  error
+	started chan core.PluginSemanticRequest
+	unblock chan struct{}
+	waitCtx bool
+}
+
+func (k *semanticStartErrorKernel) RequestPluginSemantics(ctx context.Context, request core.PluginSemanticRequest) (string, error) {
+	k.mu.Lock()
+	started := k.started
+	waitCtx := k.waitCtx
+	unblock := k.unblock
+	reqErr := k.reqErr
+	k.mu.Unlock()
+	if started != nil {
+		select {
+		case started <- request:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	if waitCtx {
+		select {
+		case <-ctx.Done():
+		case <-unblock:
+		}
+	}
+	if reqErr != nil {
+		return "", reqErr
+	}
+	return k.semanticTestKernel.RequestPluginSemantics(ctx, request)
+}
+
+func newSemanticStartErrorFixture(t *testing.T, waitCtx bool, reqErr error) (*semanticFixture, *semanticStartErrorKernel, *treeRecordingLog) {
+	t.Helper()
+	sem := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	sk := &semanticStartErrorKernel{
+		semanticTestKernel: sem,
+		reqErr:             reqErr,
+		started:            make(chan core.PluginSemanticRequest, 4),
+		unblock:            make(chan struct{}),
+		waitCtx:            waitCtx,
+	}
+	h := newHarnessWithLanguages(t, sk, []string{"en-US"})
+	t.Cleanup(func() { close(sk.unblock) })
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+	service, err := pluginservice.Open(sk, h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	f := openSemanticFixtureText(t, h, sem, "one\n")
+	f.server.features = map[string]bool{
+		featureSignatureHelp:  true,
+		featureImplementation: true,
+	}
+	return f, sk, logger
+}
+
+func TestSubmitSemanticAndSignatureHelpStartFailures(t *testing.T) {
+	assertHasOp := func(t *testing.T, events []core.LogEvent, wantOp string) {
+		t.Helper()
+		for _, event := range events {
+			if event.Fields["operation"] == wantOp {
+				return
+			}
+		}
+		t.Fatalf("events = %+v, want operation %q", events, wantOp)
+	}
+	assertNoOp := func(t *testing.T, events []core.LogEvent, unexpectedOp string) {
+		t.Helper()
+		for _, event := range events {
+			if event.Fields["operation"] == unexpectedOp {
+				t.Fatalf("unexpected event for %s: %+v", unexpectedOp, event)
+			}
+		}
+	}
+
+	t.Run("told-to-user-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, false, errors.New("session down"))
+		f.d.view.GoToNavigation(0, 1, false)
+		if !f.h.app.pluginEditShortcut(formatShortcut(f)).Handled {
+			t.Fatal("format shortcut was not handled")
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "formatting start")
+		f.h.settle()
+		if len(f.h.app.semantics.pending) != 0 {
+			t.Fatalf("failed format left pending entries: %+v", f.h.app.semantics.pending)
+		}
+		assertHasOp(t, loggedEvents(logger, operationFailedEvent), "plugin_semantics")
+		assertNoOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		if !f.h.shows(f.h.shared("desktop.semantics.operationFailed")) {
+			t.Fatalf("expected semantic operationFailed toast, labels=%v", f.h.driver.Snapshot().Labels)
+		}
+	})
+
+	t.Run("background-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, false, errors.New("session down"))
+		f.d.view.GoToNavigation(0, 1, false)
+		if err := f.h.driver.Key(gfx.KeyF12, 0); err != nil {
+			t.Fatal(err)
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "definition start")
+		f.h.settle()
+		if len(f.h.app.semantics.pending) != 0 {
+			t.Fatalf("failed definition left pending entries: %+v", f.h.app.semantics.pending)
+		}
+		assertHasOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		assertNoOp(t, loggedEvents(logger, operationFailedEvent), "plugin_semantics")
+		if f.h.app.notice != "" {
+			t.Fatalf("unexpected notice = %q", f.h.app.notice)
+		}
+	})
+
+	t.Run("implementation-fallback-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, false, nil)
+		f.d.view.GoToNavigation(0, 1, false)
+		handled, err := f.h.driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'b')
+		if err != nil || !handled {
+			t.Fatalf("implementation shortcut handled=%v err=%v", handled, err)
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "implementation start")
+		f.waitForRequests(t, 1)
+		sk.mu.Lock()
+		sk.reqErr = errors.New("fallback session down")
+		sk.mu.Unlock()
+		f.deliver(t, "op-1", pluginMethodImplementation, locationsResult(t))
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "fallback definition start")
+		f.h.settle()
+		assertHasOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		if !f.h.shows(f.h.shared("desktop.semantics.noImplementations")) {
+			t.Fatalf("expected implementation answer fallback notice, labels=%v", f.h.driver.Snapshot().Labels)
+		}
+		if f.h.shows(f.h.shared("desktop.semantics.operationFailed")) {
+			t.Fatal("fallback definition failure surfaced as user operation failure")
+		}
+	})
+
+	t.Run("signature-help-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, false, errors.New("signature start failed"))
+		key := gfx.KeyEvent{Text: "p", Modifiers: primaryModifier(), Target: f.d.hit}
+		if !f.h.app.pluginSemanticsShortcut(key).Handled {
+			t.Fatal("signature help shortcut was not handled")
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "signature help start")
+		f.h.settle()
+		if len(f.h.app.semantics.pending) != 0 {
+			t.Fatalf("failed signature help left pending entries: %+v", f.h.app.semantics.pending)
+		}
+		assertHasOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		assertNoOp(t, loggedEvents(logger, operationFailedEvent), "plugin_semantics")
+		if f.h.app.notice != "" {
+			t.Fatalf("unexpected notice = %q", f.h.app.notice)
+		}
+	})
+
+	t.Run("submit-semantic-real-cancel-suppresses-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, true, errors.New("aborted after cancel"))
+		f.d.view.GoToNavigation(0, 1, false)
+		if !f.h.app.pluginEditShortcut(formatShortcut(f)).Handled {
+			t.Fatal("format shortcut was not handled")
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "formatting start")
+		f.p.cancel()
+		f.h.settle()
+		if len(f.h.app.semantics.pending) != 0 {
+			t.Fatalf("canceled format left pending entries: %+v", f.h.app.semantics.pending)
+		}
+		assertNoOp(t, loggedEvents(logger, operationFailedEvent), "plugin_semantics")
+		assertNoOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		if f.h.app.notice != "" {
+			t.Fatalf("real cancellation showed notice = %q", f.h.app.notice)
+		}
+	})
+
+	t.Run("signature-help-real-cancel-suppresses-error", func(t *testing.T) {
+		f, sk, logger := newSemanticStartErrorFixture(t, true, errors.New("aborted after cancel"))
+		key := gfx.KeyEvent{Text: "p", Modifiers: primaryModifier(), Target: f.d.hit}
+		if !f.h.app.pluginSemanticsShortcut(key).Handled {
+			t.Fatal("signature help shortcut was not handled")
+		}
+		awaitValueWithin(t, f.h, 3*time.Second, sk.started, "signature help start")
+		f.p.cancel()
+		f.h.settle()
+		if len(f.h.app.semantics.pending) != 0 {
+			t.Fatalf("canceled signature help left pending entries: %+v", f.h.app.semantics.pending)
+		}
+		assertNoOp(t, loggedEvents(logger, operationFailedEvent), "plugin_semantics")
+		assertNoOp(t, loggedEvents(logger, backgroundFailedEvent), "plugin_semantics")
+		if f.h.app.notice != "" {
+			t.Fatalf("real cancellation showed notice = %q", f.h.app.notice)
+		}
+	})
 }

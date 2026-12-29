@@ -59,6 +59,10 @@ type ChromeItem struct {
 	// to the title bar. On a stripe the item still opens no panel and cannot be hidden. Only
 	// title bar items may set it.
 	AlsoOnToolStripes bool `json:"alsoOnToolStripes,omitempty"`
+	// HiddenByDefault starts the button hidden, as a secondary tool window whose way in is the
+	// list of hidden buttons. A layout keeps the user showing it in ChromeLayout.Shown. Only tool
+	// stripe items may set it.
+	HiddenByDefault bool `json:"hiddenByDefault,omitempty"`
 }
 
 // Placement is the zone of one item. The order of the placements that share a zone is the
@@ -75,7 +79,8 @@ type Placement struct {
 //
 // A layout returned by ReduceChromeLayout lists every catalog item exactly once, zone by zone in
 // the order of the Zone constants, Open names at most one panel item per zone, also in zone
-// order, and Hidden lists the hidden tool stripe items in the order of Placements.
+// order, Hidden lists the hidden tool stripe items in the order of Placements, and Shown lists
+// the items hidden by default that Hidden does not, in the same order.
 type ChromeLayout struct {
 	// Placements is every item with its zone. A hidden item keeps its placement, so showing it
 	// again puts it back where it was.
@@ -83,8 +88,13 @@ type ChromeLayout struct {
 	// Open lists the panel items whose panel is shown. A hidden item's panel can be open: a
 	// shortcut or command opens it without showing the button.
 	Open []string `json:"open"`
-	// Hidden lists the tool stripe items whose button the user hid from the stripe.
+	// Hidden lists the tool stripe items whose button is off the stripe, because the user hid
+	// it or it is hidden by default.
 	Hidden []string `json:"hidden"`
+	// Shown lists the items hidden by default whose button the user put back on the stripe. An
+	// item hidden by default that it does not name is hidden, also in a layout saved before the
+	// catalog marked it.
+	Shown []string `json:"shown"`
 }
 
 // MarshalJSON encodes the layout with empty lists as [] instead of null, because the kernel
@@ -94,8 +104,9 @@ func (l ChromeLayout) MarshalJSON() ([]byte, error) {
 		Placements []Placement `json:"placements"`
 		Open       []string    `json:"open"`
 		Hidden     []string    `json:"hidden"`
+		Shown      []string    `json:"shown"`
 	}
-	return json.Marshal(wire{Placements: nonNil(l.Placements), Open: nonNil(l.Open), Hidden: nonNil(l.Hidden)})
+	return json.Marshal(wire{Placements: nonNil(l.Placements), Open: nonNil(l.Open), Hidden: nonNil(l.Hidden), Shown: nonNil(l.Shown)})
 }
 
 // chromeKind names the variants of a ChromeAction. The values are the "kind" tags of the Rust
@@ -238,7 +249,7 @@ type chromeLayoutResponse struct {
 //
 // The kernel answers CodeInvalidRequest for a malformed catalog (an empty or repeated id, a
 // panel outside the tool stripes, a default-open item that is not a panel, AlsoOnToolStripes on
-// an item outside the title bar) and for an action that names an unknown item, moves an item to
+// an item outside the title bar, HiddenByDefault on an item outside the tool stripes) and for an action that names an unknown item, moves an item to
 // a zone it may not sit in, opens an item that is not a panel or hides an item whose default
 // zone is not on a tool stripe.
 //
@@ -257,5 +268,6 @@ func (c *Client) ReduceChromeLayout(ctx context.Context, catalog []ChromeItem, s
 		Placements: nonNil(response.State.Placements),
 		Open:       nonNil(response.State.Open),
 		Hidden:     nonNil(response.State.Hidden),
+		Shown:      nonNil(response.State.Shown),
 	}, response.Changed, nil
 }

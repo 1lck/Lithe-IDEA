@@ -4,13 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"path/filepath"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
 // outputLinkResolveTimeout bounds a matcher's resolve function. The user is
@@ -24,30 +21,20 @@ const outputLinkResolveTimeout = 10 * time.Second
 // only data to hand back. A plugin that declares no matcher is left out, and a
 // broken manifest is reported without hiding the others.
 func (s *Service) OutputLinkSources(ctx context.Context, entries []pluginmanager.Entry) ([]core.OutputLinkSource, error) {
+	snapshot, readErr := s.ReadInstalled(ctx, entries)
+	contributions, err := snapshot.OutputLinkSources()
+	return contributions, errors.Join(readErr, err)
+}
+
+// OutputLinkSources lists the output link matchers Core's catalog read from each manifest.
+func (snapshot InstalledSnapshot) OutputLinkSources() ([]core.OutputLinkSource, error) {
 	var sources []core.OutputLinkSource
-	var failures []error
-	selected, selectionErr := s.selectInstalled(ctx, entries, false)
-	if selectionErr != nil {
-		failures = append(failures, selectionErr)
-	}
-	for _, entry := range selected {
-		manifest, err := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
-		}
-		var declared struct {
-			Matchers []core.OutputLinkMatcher `json:"outputLinkMatchers"`
-		}
-		if err := json.Unmarshal(manifest, &declared); err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
-		}
-		if len(declared.Matchers) > 0 {
-			sources = append(sources, core.OutputLinkSource{PluginID: entry.Installed.ID, Matchers: declared.Matchers})
+	for index, installed := range snapshot.manifests {
+		if matchers := snapshot.contributions(index).OutputLinkMatchers; len(matchers) > 0 {
+			sources = append(sources, core.OutputLinkSource{PluginID: installed.entry.Installed.ID, Matchers: matchers})
 		}
 	}
-	return sources, errors.Join(failures...)
+	return sources, snapshot.catalogErr
 }
 
 // ResolveOutputLink asks the plugin's backend function a matcher names to turn

@@ -15,8 +15,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
@@ -57,11 +58,7 @@ type Installation struct {
 // Progress runs on the I/O worker. A consumer must publish a bounded UI snapshot
 // without blocking. Cause is present only when an earlier cache needs repair;
 // the owning host boundary records that recovery in its structured log.
-type Progress struct {
-	ID, Phase       string
-	Received, Total int64
-	Cause           error
-}
+type Progress = commandinstall.Progress
 
 // Manager owns no background worker. Root and Downloader must be configured
 // before use; multiple managers and processes safely share Root. Generations
@@ -70,6 +67,7 @@ type Progress struct {
 type Manager struct {
 	Root       string
 	Downloader *marketplace.ArchiveDownloader
+	hooks      *fsHooks
 }
 
 type inventoryEntry struct {
@@ -171,21 +169,18 @@ func (m *Manager) Prepare(ctx context.Context, artifact Artifact, validate func(
 	if err != nil {
 		return result, err
 	}
-	lockCtx, cancelLock := context.WithTimeoutCause(ctx, 5*time.Minute, ErrBusy)
-	unlock, err := filelock.Acquire(lockCtx, filepath.Join(base, ".lock"))
-	lockCause := context.Cause(lockCtx)
-	cancelLock()
+	unlock, err := filelock.Acquire(ctx, filepath.Join(base, ".lock"))
 	if err != nil {
-		if errors.Is(lockCause, ErrBusy) && errors.Is(err, context.DeadlineExceeded) {
-			err = errors.Join(ErrBusy, err)
-		}
-		if errors.Is(err, filelock.ErrInvalidFile) {
-			err = errors.Join(ErrArtifact, err)
+		switch {
+		case errors.Is(err, filelock.ErrInvalid):
+			err = fmt.Errorf("%w: %w", ErrArtifact, err)
+		case errors.Is(err, filelock.ErrBusy):
+			err = fmt.Errorf("%w: %w", ErrBusy, err)
 		}
 		return result, err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	if err := removeAbandoned(ctx, base); err != nil {
+	if err := m.removeAbandoned(ctx, base, report); err != nil {
 		return result, err
 	}
 	previous, found, checkErr := m.Verify(ctx, artifact)
@@ -216,7 +211,7 @@ func (m *Manager) Prepare(ctx context.Context, artifact Artifact, validate func(
 	}
 	defer func() {
 		if staging != "" {
-			err = errors.Join(err, os.RemoveAll(staging))
+			err = errors.Join(err, m.removeCleanup(ctx, staging))
 		}
 	}()
 	report("extracting", nil)
@@ -241,8 +236,14 @@ func (m *Manager) Prepare(ctx context.Context, artifact Artifact, validate func(
 	}
 	generation := "install-" + strings.TrimPrefix(filepath.Base(staging), ".staging-")
 	finalDirectory := filepath.Join(base, generation)
-	if err := os.Rename(staging, finalDirectory); err != nil {
-		return result, err
+	// Note: Windows 杀毒软件扫描刚解压的嵌套归档会短暂锁定暂存目录，重试策略见
+	// .agents/notes/implemented/bug-fix/2026-12-20-windows-runtime-staging-rename-retry.md。
+	attempts, recoveredErr, renameErr := m.renameStaging(ctx, staging, finalDirectory)
+	if renameErr != nil {
+		return result, renameErr
+	}
+	if attempts > 1 && recoveredErr != nil {
+		report("verifying", fmt.Errorf("published runtime staging after %d attempts: %w", attempts, recoveredErr))
 	}
 	staging = finalDirectory // Unpublished generation is still this attempt's to remove.
 	encoded, err := json.Marshal(receipt{artifact.CacheKey, artifact.SHA256, generation, entries})
@@ -346,18 +347,29 @@ func installation(directory string, artifact Artifact) (result Installation, err
 	return result, nil
 }
 
-func removeAbandoned(ctx context.Context, base string) error {
+func (m *Manager) removeAbandoned(ctx context.Context, base string, report func(string, error)) error {
 	entries, err := os.ReadDir(base)
 	if err != nil {
 		return err
 	}
+	remaining := m.removeBudget()
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if strings.HasPrefix(entry.Name(), ".staging-") || strings.HasPrefix(entry.Name(), ".archive-") {
-			if err := os.RemoveAll(filepath.Join(base, entry.Name())); err != nil {
-				return err
+		if strings.HasPrefix(entry.Name(), ".staging-") || strings.HasPrefix(entry.Name(), ".archive.") || strings.HasPrefix(entry.Name(), ".archive-") {
+			attempts, recoveredErr, spent, removeErr := m.removeStagingWithBudget(ctx, filepath.Join(base, entry.Name()), remaining)
+			remaining = max(0, remaining-spent)
+			if removeErr == nil && attempts > 1 && recoveredErr != nil {
+				report("checking", fmt.Errorf("removed abandoned runtime entry %s after %d attempts: %w", entry.Name(), attempts, recoveredErr))
+				continue
+			}
+			if removeErr != nil {
+				if ctx.Err() == nil && m.isTransientRemoveErr(removeErr) {
+					report("checking", fmt.Errorf("deferred cleanup of locked abandoned runtime entry %s: %w", entry.Name(), removeErr))
+					continue
+				}
+				return removeErr
 			}
 		}
 	}
@@ -394,33 +406,12 @@ func (m *Manager) archive(ctx context.Context, artifact Artifact, base string, p
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	temporary, err := os.CreateTemp(base, ".archive-")
-	if err != nil {
-		return nil, err
-	}
-	temporaryName := temporary.Name()
-	defer func() {
-		if temporary != nil {
-			err = errors.Join(err, temporary.Close())
+	if err := atomicfile.WriteWithCheck(path, 0o600, func(w io.Writer) error {
+		if _, err := io.Copy(w, contextReader{ctx, source}); err != nil {
+			return err
 		}
-		if cleanup := os.Remove(temporaryName); cleanup != nil && !errors.Is(cleanup, os.ErrNotExist) {
-			err = errors.Join(err, cleanup)
-		}
-	}()
-	if _, err := io.Copy(temporary, contextReader{ctx, source}); err != nil {
-		return nil, err
-	}
-	if err := temporary.Sync(); err != nil {
-		return nil, err
-	}
-	if err := temporary.Close(); err != nil {
-		return nil, err
-	}
-	temporary = nil
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(temporaryName, path); err != nil {
+		return ctx.Err()
+	}, ctx.Err); err != nil {
 		return nil, err
 	}
 	return openVerified(ctx, path, artifact.SHA256)

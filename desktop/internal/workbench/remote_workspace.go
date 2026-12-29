@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"path"
+	"sync/atomic"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteconn"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteplaceholder"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteserver"
 )
@@ -83,6 +85,11 @@ type remoteProject struct {
 	// session is the session the binding is attached to, "" while there is none.
 	session  string
 	platform core.RemotePlatform
+	// trustRevision invalidates asynchronous trust reads and grants when the window reloads
+	// settings or loses the session. It belongs to the window thread.
+	trustRevision uint64
+	// logNeedsReload marks a lost connection until the window can reload a nested or merged Git Log.
+	logNeedsReload bool
 	// resume is what connecting again presents to attach to the same host session, nil when the
 	// host issued no token. It is a secret: it stays in memory and is never logged.
 	resume *core.RemoteResume
@@ -110,7 +117,7 @@ type remoteProject struct {
 	lost         uint64
 	// failure is why connecting again failed, nil while it has not.
 	failure *remoteProbeOutcome
-	// menuOpen is the status bar's menu of the connection.
+	// menuOpen is the title bar's menu of the connection and available hosts.
 	menuOpen bool
 	// watch is the host watch of the folder over the session (remote_watch.go), nil while none
 	// runs; watchWait is what it waits for then. watchNotified is set once the user was told the
@@ -122,8 +129,24 @@ type remoteProject struct {
 	ports remotePorts
 	// hostFiles is Open File on Host's state (remote_host_files.go).
 	hostFiles remoteHostFiles
+	// live is session with its host session (remoteSessionRef), nil while there is none; runs
+	// read it off the window thread (remoteProject.current).
+	live atomic.Pointer[remoteSessionRef]
+	// rejoins are the runs waiting, after their connection was lost, for the session that
+	// replaces it; abandoned are the host processes of runs that ended meanwhile (remote_run.go).
+	rejoins   []chan<- remoteSessionRef
+	abandoned []remoteAbandoned
 	// closed is set once the project closes; nothing of the workspace runs afterwards.
 	closed bool
+}
+
+// current is the workspace's session with its host session, safe from any goroutine; the zero
+// value while there is none.
+func (r *remoteProject) current() remoteSessionRef {
+	if live := r.live.Load(); live != nil {
+		return *live
+	}
+	return remoteSessionRef{}
 }
 
 // remoteTarget is a host folder to open as a workspace over a connected session.
@@ -258,11 +281,23 @@ func remoteConnectFailure(result core.RemoteConnectResult, err error) error {
 // releaseRemoteSession ends the session id in the background; a session Core no longer knows is
 // already gone.
 func (a *App) releaseRemoteSession(id string) {
-	if id == "" {
+	a.releaseRemoteSessionAfter(id, nil)
+}
+
+func (a *App) releaseRemoteSessionAfter(id string, beforeDisconnect func(context.Context)) {
+	if id == "" && beforeDisconnect == nil {
 		return
 	}
 	kernel := a.kernel
-	a.background(nil, remoteDisconnectTimeout, func(ctx context.Context) func(*App) {
+	a.background(nil, 0, func(ctx context.Context) func(*App) {
+		if beforeDisconnect != nil {
+			beforeDisconnect(ctx)
+		}
+		if id == "" {
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(ctx, remoteDisconnectTimeout)
+		defer cancel()
 		_, err := kernel.RemoteDisconnect(ctx, id, core.RemoteCloseEnd)
 		if err == nil {
 			return nil
@@ -319,6 +354,11 @@ func (a *App) attachRemote(p *project, session core.RemoteSession, platform *cor
 	r.session, r.link, r.attempt, r.misses, r.failure = session.ID, remoteConnected, 0, 0, nil
 	r.resume = session.Resume()
 	r.binding.Attach(session.ID)
+	key := ""
+	if r.resume != nil {
+		key = r.resume.Key
+	}
+	r.live.Store(&remoteSessionRef{id: session.ID, key: key})
 	if a.plugins != nil {
 		a.sweepRemoteDeployments(p)
 	}
@@ -336,6 +376,7 @@ func (a *App) attachRemote(p *project, session core.RemoteSession, platform *cor
 	// The Ports window reads its records and restores the forwards left running.
 	r.ports.recordsAttach = true
 	a.syncRemotePorts(p)
+	a.rejoinRemoteRuns(p)
 	if a.project == p {
 		if a.plugins != nil {
 			a.loadBuildSystems(p)
@@ -361,6 +402,12 @@ func (a *App) sweepRemoteDeployments(p *project) {
 			a.backgroundFailed("remote_plugin_deployment_sweep", remoteLogError(err))
 		}
 	})
+}
+
+// awaitsRemoteLogRoots reports whether the open log needs the trusted replacement session's repository list.
+func (p *project) awaitsRemoteLogRoots() bool {
+	return p.remote != nil && p.remote.logNeedsReload && p.remote.session != "" && !p.safeMode() &&
+		p.log.started && (p.walksSeveral() || p.nested.logRepo != "")
 }
 
 // beatRemote asks the server of the workspace's session what still runs, and schedules the next
@@ -416,16 +463,24 @@ func (a *App) loseRemote(p *project, session string, err error) {
 	a.backgroundFailed("remote_session_lost", remoteLogError(err))
 	a.stopRemoteWatch(p)
 	a.closeGitObservation(p)
+	a.stopAutoFetch(p)
+	r.logNeedsReload = true
+	p.log.stopLogPublication()
+	logOwner, cursors := a.takeOwnedLogCursors(p)
+	a.queueLogCursorClose(p, logOwner, cursors)
 	// Core stops the session's forwards with it.
 	r.ports.reset()
 	r.session, r.misses = "", 0
 	r.binding.Detach()
+	r.live.Store(nil)
+	r.trustRevision++
+	a.applyProjectTrust(p, false)
 	// A Run or Debug press waiting for model or configuration data belongs to the lost attachment.
 	p.runConfigs.pending = titleActionNone
 	p.runConfigs.start, p.runConfigs.startAction = "", titleActionNone
 	a.invalidateVcs(p)
 	if a.project == p {
-		a.invalidateBuild(p)
+		a.invalidateDisconnectedBuild(p)
 		a.stopLanguageServers()
 	}
 	r.stopRemoteTimer()
@@ -482,16 +537,26 @@ func (a *App) reconnectRemote(p *project, userStarted bool) {
 	r.stopRemoteTimer()
 	r.link, r.failure = remoteReconnecting, nil
 	ctx, cancel := context.WithTimeout(a.operationContext(p.ctx), remoteProbeTimeout)
-	if userStarted {
-		ctx = a.gitAuthentication(ctx)
-	}
+	// An automatic attempt sends only what the connection remembers (remote_answers.go).
+	answers := a.remoteAnswersFor(r.connectionID, r.host)
+	ctx = a.remoteAuthentication(ctx, answers, userStarted)
 	attempt := &remoteProbe{cancel: cancel}
 	r.reconnecting = attempt
-	kernel, root, host, resume := a.kernel, a.globalToolchainRoot(), r.host, r.resume
+	kernel, root, host, resume, trustRevision := a.kernel, a.globalToolchainRoot(), r.host, r.resume, r.trustRevision
 	a.background(nil, 0, func(context.Context) func(*App) {
 		defer cancel()
 		result, err := a.connectRemoteHost(ctx, kernel, root, host, resume)
+		trusted := false
+		var trustErr error
+		if err == nil && result.Status == core.RemoteProbeConnected && result.Session != nil {
+			trustCtx, trustCancel := context.WithTimeout(ctx, workspaceTrustTimeout)
+			trust, readErr := remoteconn.ReadTrust(trustCtx, kernel, root, result.Session.ID, r.binding.RemoteRoot())
+			trustCancel()
+			trusted, trustErr = remoteTrusted(trust.State), readErr
+		}
+		settled := answers.settle(result.Status, err)
 		return func(a *App) {
+			a.remoteAnswersSettled(settled, userStarted)
 			if a.project != p || r.closed || r.reconnecting != attempt {
 				if result.Session != nil {
 					a.releaseRemoteSession(result.Session.ID)
@@ -501,9 +566,17 @@ func (a *App) reconnectRemote(p *project, userStarted bool) {
 			}
 			r.reconnecting = nil
 			if err == nil && result.Status == core.RemoteProbeConnected && result.Session != nil {
+				if trustErr != nil {
+					a.backgroundFailed("remote_trust_read", documentLogError(trustErr))
+				}
+				// No code-bearing work starts until trust has been resolved on this session.
+				p.trust.codeAllowed.Store(trusted && trustErr == nil && r.trustRevision == trustRevision)
 				// The programs a resumed session still runs are the workspace's own, which closing
 				// it lists; nothing asks about them now.
 				a.attachRemote(p, *result.Session, result.Host.PluginPlatform())
+				if r.trustRevision != trustRevision {
+					a.reloadRemoteTrust(p)
+				}
 				a.refreshRemoteTree(p)
 				a.recheckRemoteDocuments(p)
 				return
@@ -548,7 +621,7 @@ func (a *App) refreshRemoteTree(p *project) {
 	a.resyncTreeListings(p)
 }
 
-// reconnectRemoteByUser is Reconnect in the status bar.
+// reconnectRemoteByUser is Reconnect in the connection menu.
 func (a *App) reconnectRemoteByUser(surface actionSurface) {
 	p := a.project
 	if p == nil || p.remote == nil || p.remote.session != "" || p.remote.reconnecting != nil || p.remote.leaving {
@@ -566,6 +639,9 @@ func (a *App) closeRemoteWorkspace(p *project) {
 		return
 	}
 	r.closed = true
+	if r.menuOpen {
+		a.closeRemoteHostMenu()
+	}
 	r.stopRemoteTimer()
 	r.ports.reset()
 	p.closeRemoteHostFiles()
@@ -574,8 +650,11 @@ func (a *App) closeRemoteWorkspace(p *project) {
 		r.reconnecting.cancel()
 		r.reconnecting = nil
 	}
+	closeLog := a.prepareLogClose(p, remoteLogCloseTimeout)
 	r.binding.Detach()
-	a.releaseRemoteSession(r.session)
+	r.live.Store(nil)
+	r.closeRemoteRuns()
+	a.releaseRemoteSessionAfter(r.session, closeLog)
 	r.session, r.resume, r.menuOpen = "", nil, false
 }
 
@@ -617,7 +696,16 @@ func (a *App) openRemoteProject(target remoteTarget) {
 	a.searchView.reset()
 	// Its first terminal runs on the host once it is shown, over the session attached below.
 	a.openTerminals(p)
+	wasNotificationsVisible := a.notificationsToolVisible()
 	a.project = p
+	if !wasNotificationsVisible && a.notificationsToolVisible() {
+		a.markNotificationsRead()
+	}
+	if a.sessions != nil {
+		a.sessions.noteProjectOpened(a)
+	}
+	a.gitProject.Store(&gitSettingsProject{root: target.root, remote: true, allowed: p.trust.allowed})
+	a.recordRemoteRecent(target)
 	// The tool windows of a remote workspace, such as Ports, are shown while it is open.
 	a.chrome.setRemote(true)
 	a.notice = ""

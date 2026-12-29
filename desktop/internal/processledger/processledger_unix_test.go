@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	ossignal "os/signal"
+	"path/filepath"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -16,11 +18,17 @@ import (
 
 // helperMode names, in the environment, what TestLedgerHelper does when the tests start this
 // test binary as a leftover process.
-const helperMode = "LITHE_TEST_PROCESS_LEDGER"
+const (
+	helperMode          = "LITHE_TEST_PROCESS_LEDGER"
+	helperLedgerDirEnv  = "LITHE_TEST_LEDGER_DIR"
+	helperLedgerPIDEnv  = "LITHE_TEST_LEDGER_PID"
+	helperLedgerKindEnv = "LITHE_TEST_LEDGER_KIND"
+)
 
 // TestLedgerHelper is the leftover process the tests end. "trap-term" exits as soon as it is
-// asked to stop; "ignore-term" ignores the request and runs until it is killed. Each prints a
-// line once it handles the request as it should, so the test knows when to send it.
+// asked to stop; "ignore-term" ignores the request and runs until it is killed; "record-and-wait"
+// records the target PID into the test ledger as its own owned child and stays alive until stopped.
+// Each prints a line once it is ready, so the test knows when to proceed.
 func TestLedgerHelper(t *testing.T) {
 	mode := os.Getenv(helperMode)
 	if mode == "" {
@@ -42,6 +50,27 @@ func TestLedgerHelper(t *testing.T) {
 		os.Stdout.WriteString("ready\n")
 		time.Sleep(30 * time.Second)
 		os.Exit(2)
+	case "record-and-wait":
+		targetPID, err := strconv.Atoi(os.Getenv(helperLedgerPIDEnv))
+		if err != nil || targetPID <= 0 {
+			os.Exit(3)
+		}
+		kind := os.Getenv(helperLedgerKindEnv)
+		if kind == "" {
+			kind = KindTerminal
+		}
+		if err := Open(os.Getenv(helperLedgerDirEnv)).AddKind(kind, targetPID); err != nil {
+			os.Exit(4)
+		}
+		stop := make(chan os.Signal, 1)
+		ossignal.Notify(stop, syscall.SIGTERM)
+		os.Stdout.WriteString("ready\n")
+		select {
+		case <-stop:
+			os.Exit(0)
+		case <-time.After(30 * time.Second):
+			os.Exit(2)
+		}
 	}
 }
 
@@ -53,44 +82,25 @@ type leftover struct {
 	done chan struct{}
 }
 
-// startLeftover starts the helper in mode, waits until it is ready and records it. The process
-// is killed when the test ends, whatever the test did with it.
+// startLeftover starts the helper in mode, waits until it is ready and records it as a
+// leftover from an earlier crashed Lithe process (whose PID no longer holds that start time).
+// The process is killed when the test ends, whatever the test did with it.
 func startLeftover(t *testing.T, mode string) *leftover {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestLedgerHelper$")
-	cmd.Env = append(os.Environ(), helperMode+"="+mode)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	l := &leftover{ledger: Open(t.TempDir()), cmd: cmd, done: make(chan struct{})}
-	ready := make(chan bool, 1)
-	go func() {
-		line, _ := bufio.NewReader(stdout).ReadString('\n')
-		ready <- line == "ready\n"
-		_ = cmd.Wait()
-		close(l.done)
-	}()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		select {
-		case <-l.done:
-		case <-time.After(5 * time.Second):
-			t.Error("the leftover process was not reaped")
-		}
-	})
-	select {
-	case ok := <-ready:
-		if !ok {
-			t.Fatal("the leftover process did not get ready")
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the leftover process did not get ready within 10s")
-	}
+	cmd, done := startHelperProcess(t, mode)
+	l := &leftover{ledger: Open(t.TempDir()), cmd: cmd, done: done}
 	if err := l.ledger.AddKind(KindRun, cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	records, err := l.ledger.read()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("recorded entries = %+v, %v", records, err)
+	}
+	if records[0].OwnerPID != os.Getpid() || records[0].OwnerStarted == "" || records[0].OwnerCommand == "" {
+		t.Fatalf("missing owner identity on recorded entry: %+v", records[0])
+	}
+	records[0].OwnerStarted = "Mon Jan  1 00:00:00 2001"
+	if err := l.ledger.write(records); err != nil {
 		t.Fatal(err)
 	}
 	return l
@@ -202,5 +212,252 @@ func TestSettleStopsWaitingWhenItsContextEnds(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed >= 10*time.Second {
 		t.Fatalf("a cancelled settlement waited %v", elapsed)
+	}
+}
+
+func startHelperProcess(t *testing.T, mode string, extraEnv ...string) (*exec.Cmd, chan struct{}) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLedgerHelper$")
+	env := append(os.Environ(), helperMode+"="+mode)
+	cmd.Env = append(env, extraEnv...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	ready := make(chan bool, 1)
+	go func() {
+		line, _ := bufio.NewReader(stdout).ReadString('\n')
+		ready <- line == "ready\n"
+		_ = cmd.Wait()
+		close(done)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("the helper process was not reaped")
+		}
+	})
+	select {
+	case ok := <-ready:
+		if !ok {
+			t.Fatalf("the helper process (%s) did not get ready", mode)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the helper process (%s) did not get ready within 10s", mode)
+	}
+	return cmd, done
+}
+
+// TestLeftoversSkipsProcessesOwnedByLiveOwner reproduces opening a second window while another
+// live Lithe window still owns a running terminal in the shared ledger: the live owner's process
+// must not be reported as a leftover until that owner process has exited.
+func TestLeftoversSkipsProcessesOwnedByLiveOwner(t *testing.T) {
+	dir := t.TempDir()
+	childCmd, childDone := startHelperProcess(t, "trap-term")
+	ownerCmd, ownerDone := startHelperProcess(t, "record-and-wait",
+		helperLedgerDirEnv+"="+dir,
+		helperLedgerPIDEnv+"="+strconv.Itoa(childCmd.Process.Pid),
+		helperLedgerKindEnv+"="+KindTerminal,
+	)
+
+	ledger := Open(dir)
+	records, err := ledger.Leftovers()
+	if err != nil {
+		t.Fatalf("leftovers while owner is live: %v", err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("live owner's child reported as leftover: %+v", records)
+	}
+
+	if err := ownerCmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ownerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the owner process was not reaped")
+	}
+
+	records, err = ledger.Leftovers()
+	if err != nil || len(records) != 1 || records[0].PID != childCmd.Process.Pid || records[0].Kind != KindTerminal {
+		t.Fatalf("leftovers after owner died = %+v, %v; want child terminal %d", records, err, childCmd.Process.Pid)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	count, err := ledger.Settle(ctx, records, true, 20*time.Second)
+	if err != nil || count != 1 {
+		t.Fatalf("settled %d, %v", count, err)
+	}
+	select {
+	case <-childDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the child process did not exit after settle")
+	}
+}
+
+// TestLeftoversTreatsReusedOwnerPIDAsDeadOwner checks that when an earlier Lithe process died
+// and its PID was later reused by a live process with a different start time, its recorded child
+// is still reported as a leftover.
+func TestLeftoversTreatsReusedOwnerPIDAsDeadOwner(t *testing.T) {
+	childCmd, _ := startHelperProcess(t, "trap-term")
+	ledger := Open(t.TempDir())
+	if err := ledger.AddKind(KindTerminal, childCmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	records, err := ledger.read()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records = %+v, %v", records, err)
+	}
+	records[0].OwnerStarted = "Mon Jan  1 00:00:00 2001"
+	if err := ledger.write(records); err != nil {
+		t.Fatal(err)
+	}
+	leftovers, err := ledger.Leftovers()
+	if err != nil || len(leftovers) != 1 || leftovers[0].PID != childCmd.Process.Pid {
+		t.Fatalf("leftovers = %+v, %v; want child %d", leftovers, err, childCmd.Process.Pid)
+	}
+}
+
+// TestLeftoversIncludesLegacyUnownedRecords ensures records written before owner fields existed
+// continue to be surfaced as leftovers.
+func TestLeftoversIncludesLegacyUnownedRecords(t *testing.T) {
+	childCmd, _ := startHelperProcess(t, "trap-term")
+	ledger := Open(t.TempDir())
+	if err := ledger.AddKind(KindRun, childCmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	records, err := ledger.read()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records = %+v, %v", records, err)
+	}
+	records[0].OwnerPID = 0
+	records[0].OwnerStarted = ""
+	records[0].OwnerCommand = ""
+	if err := ledger.write(records); err != nil {
+		t.Fatal(err)
+	}
+	leftovers, err := ledger.Leftovers()
+	if err != nil || len(leftovers) != 1 || leftovers[0].PID != childCmd.Process.Pid {
+		t.Fatalf("leftovers = %+v, %v; want legacy child %d", leftovers, err, childCmd.Process.Pid)
+	}
+}
+
+// TestSettleOnlyEndsRecordsStillPresentInLedger checks that a concurrent second Settle cannot
+// terminate a leftover that another startup already settled as kept.
+func TestSettleOnlyEndsRecordsStillPresentInLedger(t *testing.T) {
+	l := startLeftover(t, "trap-term")
+	leftovers := l.recorded(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if count, err := l.ledger.Settle(ctx, leftovers, false, time.Minute); err != nil || count != 0 {
+		t.Fatalf("first settle = %d, %v", count, err)
+	}
+	if count, err := l.ledger.Settle(ctx, leftovers, true, 20*time.Second); err != nil || count != 0 {
+		t.Fatalf("second settle with stale records = %d, %v", count, err)
+	}
+	if l.exited(200 * time.Millisecond) {
+		t.Fatal("stale second settle ended a process already kept")
+	}
+}
+
+// TestTrackUntrackRemovesOnlyItsExactRecord checks that Track records owner identity and its
+// returned cleanup removes only the exact tracked record without removing another record sharing
+// the same PID.
+func TestTrackUntrackRemovesOnlyItsExactRecord(t *testing.T) {
+	t.Cleanup(func() { Activate("") })
+	ledger := Activate(t.TempDir())
+	childCmd, _ := startHelperProcess(t, "trap-term")
+
+	untrack := Track(KindBuild, childCmd.Process.Pid)
+	if leftovers, err := ledger.Leftovers(); err != nil || len(leftovers) != 0 {
+		t.Fatalf("owned tracked child reported as leftover: %+v, %v", leftovers, err)
+	}
+	records, err := ledger.read()
+	if err != nil || len(records) != 1 || records[0].OwnerPID != os.Getpid() || records[0].OwnerStarted == "" || records[0].OwnerCommand == "" {
+		t.Fatalf("tracked record = %+v, %v", records, err)
+	}
+
+	other := Record{
+		PID:          childCmd.Process.Pid,
+		Started:      "Mon Jan  1 00:00:00 2001",
+		Command:      records[0].Command,
+		Kind:         KindRun,
+		OwnerPID:     os.Getpid(),
+		OwnerStarted: "Mon Jan  1 00:00:00 2001",
+		OwnerCommand: records[0].OwnerCommand,
+	}
+	if err := ledger.write(append(records, other)); err != nil {
+		t.Fatal(err)
+	}
+
+	untrack()
+	remaining, err := ledger.read()
+	if err != nil || len(remaining) != 1 || remaining[0] != other {
+		t.Fatalf("remaining records = %+v, %v; want only %+v", remaining, err, other)
+	}
+}
+
+func TestSettleNilContextEndsLeftover(t *testing.T) {
+	l := startLeftover(t, "ignore-term")
+	grace := 200 * time.Millisecond
+	count, err := l.ledger.Settle(nil, l.recorded(t), true, grace)
+	if err != nil || count != 1 {
+		t.Fatalf("settled %d, %v", count, err)
+	}
+	if !l.exited(5 * time.Second) {
+		t.Fatal("the process outlived the kill")
+	}
+}
+
+func TestLeftoversMissingLedgerCreatesNoLockFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+	leftovers, err := Open(dir).Leftovers()
+	if err != nil || len(leftovers) != 0 {
+		t.Fatalf("leftovers = %+v, %v; want nil, nil", leftovers, err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stat %s = %v, want not exist", dir, err)
+	}
+}
+
+func TestTrackReportsRecordAndCleanupFailures(t *testing.T) {
+	t.Cleanup(func() { Activate("") })
+	var reported []error
+	SetTrackFailed(func(err error) { reported = append(reported, err) })
+
+	// Fail initial Track by placing a directory at the ledger file path.
+	badLedger := Activate(t.TempDir())
+	if err := os.Mkdir(badLedger.path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	noop := Track(KindBuild, os.Getpid())
+	noop()
+	if len(reported) != 1 {
+		t.Fatalf("reported errors on add failure = %v, want 1", reported)
+	}
+
+	// Succeed on Track, then fail the cleanup closure by replacing the ledger file with a non-empty directory.
+	reported = nil
+	goodLedger := Activate(t.TempDir())
+	childCmd, _ := startHelperProcess(t, "trap-term")
+	untrack := Track(KindBuild, childCmd.Process.Pid)
+	if err := os.Remove(goodLedger.path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(goodLedger.path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(goodLedger.path, "blocker"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	untrack()
+	if len(reported) != 1 {
+		t.Fatalf("reported errors on cleanup failure = %v, want 1", reported)
 	}
 }

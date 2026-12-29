@@ -2,10 +2,14 @@ package workbench
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/ui"
 )
 
 func symbolsResult(t *testing.T, symbols ...core.DocumentSymbol) json.RawMessage {
@@ -25,6 +29,43 @@ func symbolAt(name string, kind, startLine, endLine int, children ...core.Docume
 		End:   core.PluginDocumentPosition{Line: endLine, UTF16Column: 1},
 	}
 	return core.DocumentSymbol{Name: name, Kind: kind, Range: rng, SelectionRange: rng, Children: children}
+}
+
+func TestOutlineNameHoverPreview(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.server.features = map[string]bool{featureDocumentSymbols: true}
+	f.h.app.reduceChrome(core.SetChromeOpen(itemStructure, true))
+	f.h.settle()
+	f.waitForRequests(t, 1)
+	name := strings.Repeat("宽", 45)
+	f.deliver(t, "op-1", pluginMethodDocumentSymbols, symbolsResult(t, symbolAt(name, 5, 0, 9)))
+	s := &f.h.app.editor.outline
+	row := f.h.hit(s.view.RowID(0))
+	selected := s.selected
+	edge := func() float32 {
+		for _, label := range f.h.driver.Snapshot().Texts {
+			if label.Layer == uint16(ui.LayerPaneChrome) && label.Value == name {
+				return label.ClipOf.Right()
+			}
+		}
+		return 0
+	}
+	if err := f.h.driver.Move(row.X+85, row.Y+row.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	start := edge()
+	if err := f.h.driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if end := edge(); start == 0 || end <= start || end <= row.Right() {
+		t.Fatalf("outline preview clip %v -> %v, row right %v", start, end, row.Right())
+	}
+	if err := f.h.driver.Move(row.Right()+8, row.Y); err != nil {
+		t.Fatal(err)
+	}
+	if edge() != 0 || s.selected != selected {
+		t.Fatalf("after leaving: preview edge %v, selection %d (was %d)", edge(), s.selected, selected)
+	}
 }
 
 func TestOutlineAsksOnceAndFollowsCaret(t *testing.T) {
@@ -64,6 +105,39 @@ func TestOutlineAsksOnceAndFollowsCaret(t *testing.T) {
 	if got := f.kernel.requestCount(); got != 1 {
 		t.Fatalf("requests = %d, want 1", got)
 	}
+}
+
+// The Structure tree shares Viva's virtualized List implementation. A single
+// ScrollTo request must paint a distant symbol row without another pointer
+// event or a second redraw (#1820).
+func TestOutlineScrollToOffscreenSymbolPaintsOnTheFirstFrame(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.server.features = map[string]bool{featureDocumentSymbols: true}
+	f.h.app.reduceChrome(core.SetChromeOpen(itemStructure, true))
+	f.h.settle()
+	f.waitForRequests(t, 1)
+	outline := &f.h.app.editor.outline
+	// Freeze automatic caret-follow so the test owns the exact scroll request.
+	outline.still = true
+	symbols := make([]core.DocumentSymbol, 100)
+	for i := range symbols {
+		symbols[i] = symbolAt(fmt.Sprintf("entry-%03d", i), 5, 0, 1)
+	}
+	f.deliver(t, "op-1", pluginMethodDocumentSymbols, symbolsResult(t, symbols...))
+	if len(outline.rows) != len(symbols) {
+		t.Fatalf("outline has %d rows, want %d", len(outline.rows), len(symbols))
+	}
+	outline.view.ScrollTo(95, ui.ListCenter)
+	f.h.app.invalidator.Invalidate()
+	if err := f.h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	for _, hit := range f.h.driver.Snapshot().Hits {
+		if hit.Label == "entry-095" && hit.Bounds.Height > 0 {
+			return
+		}
+	}
+	t.Fatal("ScrollTo did not paint the distant symbol on its requested frame")
 }
 
 func TestOutlineRowsSortAndFold(t *testing.T) {

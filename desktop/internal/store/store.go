@@ -13,6 +13,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,9 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
 )
 
 // Directory is the name of the client's folder inside the user configuration directory.
@@ -57,6 +61,20 @@ func Open() (*Store, error) {
 // At returns a store in dir; tests use it with a temporary directory.
 func At(dir string) *Store {
 	return &Store{dir: dir, now: time.Now}
+}
+
+// LockSettings serializes settings writes and the theme file operations
+// that depend on the latest selection. The lock stays in the preference
+// directory, so an application and its command-line tools share one inode.
+// Call only for an explicit edit, never for read-only discovery.
+func (store *Store) LockSettings(ctx context.Context) (func() error, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(store.dir, 0o700); err != nil {
+		return nil, err
+	}
+	return filelock.Acquire(ctx, filepath.Join(store.dir, ".settings.lock"))
 }
 
 // Dir is the directory the store reads and writes.
@@ -263,28 +281,11 @@ func (store *Store) Remove(name string) error {
 	return nil
 }
 
-// WriteFile replaces the file name with data atomically, as Save does for JSON. It keeps a
-// file the client owns that is not JSON, such as the workbench background image.
+// WriteFile replaces the file name with data atomically, as Save does for JSON.
+// It keeps a file the client owns that is not JSON, such as a background image.
 func (store *Store) WriteFile(name string, data []byte) error {
 	if err := os.MkdirAll(store.dir, 0o755); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(store.dir, "."+name+".*.tmp")
-	if err != nil {
-		return err
-	}
-	temporary := file.Name()
-	defer os.Remove(temporary) // no-op once the rename succeeded
-	if _, err := file.Write(data); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temporary, filepath.Join(store.dir, name))
+	return atomicfile.Write(filepath.Join(store.dir, name), data, 0o600)
 }

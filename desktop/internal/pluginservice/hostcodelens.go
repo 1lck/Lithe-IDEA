@@ -1,6 +1,7 @@
 package pluginservice
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +11,7 @@ import (
 
 // PluginCodeLenses asks the document's code lens provider for its lenses. Each lens becomes an editor action
 // without an icon: its title is shown at its line, and its invoke calls the same plugin function a click on
-// an action would. The answer is Core's normalised {lenses}, with zero-based LSP ranges.
+// an action would. The answer is Core's normalised {lenses}, with zero-based LSP ranges and LSP commands.
 func (s *Service) PluginCodeLenses(ctx context.Context, root, path, languageID, documentID string, version int) ([]EditorAction, error) {
 	if s == nil || s.providers2 == nil {
 		return nil, nil
@@ -56,11 +57,11 @@ func (s *Service) PluginCodeLenses(ctx context.Context, root, path, languageID, 
 					Start struct{ Line, Character int } `json:"start"`
 					End   struct{ Line, Character int } `json:"end"`
 				} `json:"range"`
-				Title  string `json:"title"`
-				Invoke struct {
-					FunctionID string          `json:"functionID"`
-					Params     json.RawMessage `json:"params"`
-				} `json:"invoke"`
+				Command struct {
+					Title     string            `json:"title"`
+					Command   string            `json:"command"`
+					Arguments []json.RawMessage `json:"arguments"`
+				} `json:"command"`
 			} `json:"lenses"`
 		} `json:"result"`
 	}
@@ -69,15 +70,22 @@ func (s *Service) PluginCodeLenses(ctx context.Context, root, path, languageID, 
 	}
 	actions := make([]EditorAction, 0, len(result.Result.Lenses))
 	for index, lens := range result.Result.Lenses {
-		if lens.Title == "" || !validFunctionID(lens.Invoke.FunctionID) {
+		// Core's code lens decoding has already refused blank titles and malformed function IDs.
+		if lens.Command.Title == "" || lens.Command.Command == "" {
 			continue
+		}
+		params := json.RawMessage("{}")
+		if len(lens.Command.Arguments) > 0 {
+			if trimmed := bytes.TrimSpace(lens.Command.Arguments[0]); len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+				params = trimmed
+			}
 		}
 		actions = append(actions, EditorAction{
 			ID:       "lens-" + strconv.Itoa(index),
-			Title:    lens.Title,
+			Title:    lens.Command.Title,
 			Range:    EditorActionRange{StartLine: lens.Range.Start.Line + 1, StartColumn: lens.Range.Start.Character + 1, EndLine: lens.Range.End.Line + 1, EndColumn: lens.Range.End.Character + 1},
 			pluginID: binding.pluginID, sessionID: binding.sessionID, reference: binding.reference,
-			invoke:     editorActionInvoke{function: lens.Invoke.FunctionID, params: lens.Invoke.Params},
+			invoke:     editorActionInvoke{function: lens.Command.Command, params: params},
 			documentID: documentID, version: version,
 		})
 	}

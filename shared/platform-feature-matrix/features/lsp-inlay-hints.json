@@ -2,7 +2,10 @@
   "id": "lsp-inlay-hints",
   "area": "编辑器",
   "group": "语言服务",
-  "capability": "内联提示",
+  "capability": "在代码中显示语言服务提供的参数名等内联提示",
+  "owner": "Editor / Language Tooling",
+  "verification": "用合成语言服务检查滚动、悬停和失败后的有界重试。插入、删除及撤销时，未受影响的提示随文本移动，直到新布局就绪再替换。过期提示不可解析或应用文本编辑，关闭设置、服务或文档后清除提示。",
+  "notes": "按视口及有限预取请求，单视口最多保留五百一十二条；内容取决于语言服务能力。#2919 保留编辑后等待服务器结果期间仍适用的提示。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -10,7 +13,8 @@
       "desktop/internal/workbench/inlay_hints.go",
       "desktop/internal/workbench/lsp_actions_test.go",
       "desktop/internal/core/plugin_semantics.go",
-      "desktop/internal/editorview/inlayhints.go"
+      "desktop/internal/editorview/inlayhints.go",
+      "desktop/internal/editorview/inlayhints_test.go"
     ]
   },
   "windows": {
@@ -20,10 +24,19 @@
       "desktop/internal/workbench/inlay_hints.go",
       "desktop/internal/workbench/lsp_actions_test.go",
       "desktop/internal/core/plugin_semantics.go",
-      "desktop/internal/editorview/inlayhints.go"
+      "desktop/internal/editorview/inlayhints.go",
+      "desktop/internal/editorview/inlayhints_test.go"
     ]
   },
-  "owner": "Editor / Language Tooling",
-  "verification": "以声明该能力的合成语言服务器验证可见行请求、编辑与服务刷新、失败后的单次重试及恢复、折行和选区几何、设置禁用后清理。",
-  "notes": "Viva 在 macOS 和 Windows 共享实现。原生平台验证待补。"
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/inlay_hints.go",
+      "desktop/internal/workbench/lsp_actions_test.go",
+      "desktop/internal/core/plugin_semantics.go",
+      "desktop/internal/editorview/inlayhints.go",
+      "desktop/internal/editorview/inlayhints_test.go"
+    ]
+  }
 }

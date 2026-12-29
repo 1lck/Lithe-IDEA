@@ -19,7 +19,7 @@ Microsoft 在 NuGet 包 `Microsoft.Windows.Console.ConPTY` 中发布的 ConPTY �
 ## 决策
 
 - **文件进 Git，只有一份来源。** `desktop/internal/localshell/conpty/` 存放未修改的二进制、`LICENSE.txt` 和 `NOTICE.md`。`NOTICE.md` 写明包版本、每个文件的 SHA-256 和来源路径；`TestTheConPTYFolderMatchesItsNotice` 核对哈希、PE 机器类型，并拒绝表中没有的文件。
-- **编译进 Windows amd64 和 arm64 可执行文件。** `files_windows_amd64.go`、`files_windows_arm64.go` 用 `go:embed` 嵌入本架构的 `conpty.dll`，以及按内核架构选择的 `OpenConsole.exe`（x64 程序还要带 arm64 宿主，供 Windows on ARM 上运行的 x64 Lithe 使用）。其他平台和 386 不嵌入，`Install` 返回 `ErrUnavailable`。这不算降级，不记日志。
+- **编译进 Windows amd64 可执行文件。** `files_windows_amd64.go` 用 `go:embed` 嵌入 x64 的 `conpty.dll`，以及 x64 和 arm64 两个 `OpenConsole.exe`。控制台宿主跟随系统内核，arm64 那份供 Windows on ARM 上运行的 x64 Lithe 使用。Lithe 没有 Windows arm64 版本，其他目标不嵌入，`Install` 返回 `ErrUnavailable`。这不算降级，不记日志。
 - **运行时写到用户缓存，不写安装目录。** `conpty.Install` 把整组文件写到 `%LocalAppData%\Lithe\conpty\<digest>\`。`<digest>` 由每个文件的路径、长度和内容算出，所以不同版本的文件组写进不同文件夹，互不覆盖。已经是正确字节的文件不重写；缺失或内容不对的文件经同目录临时文件再改名原子替换，DLL 加载位置上不会出现写了一半的文件。
 - **加载失败就回落，并记录原因。** `localshell/conpty_windows.go` 用 `LoadLibraryEx` 只在 DLL 所在目录和 System32 中查找依赖。安装、加载或创建控制台任一步失败时，改用系统 ConPTY 启动 Shell，并通过 `Config.Degraded` 把原因交给 termview。日志事件为 `app.background.operation_failed`，`operation=terminal_conpty`，级别 WARN。回落时 Shell 照常运行，日志是唯一能看出“正在降级运行”的地方。
 - **每个进程只安装一次。** `bundledConPTY` 用 `sync.Once` 包住安装和加载，之后的终端直接复用同一个已加载的 DLL。
@@ -60,7 +60,7 @@ Motty d61d1910 把这组文件放在程序旁边，再由安装器、便携 zip 
 ## 后果
 
 - 收益：Windows 本地终端能收到颜色查询回应，同步更新只绘制一次，鼠标上报和增强键盘协议能送达程序；安装目录、代码签名和增量更新基线不变；测试和发行版走同一条加载路径。
-- 代价：Windows amd64 可执行文件约增加 2.4 MB，arm64 约增加 1.3 MB。每个版本的文件组会在 `%LocalAppData%\Lithe\conpty\` 留下一个文件夹，旧文件夹不会自动清理，直到用户清理缓存。
+- 代价：Windows 可执行文件约增加 2.4 MB。每个版本的文件组会在 `%LocalAppData%\Lithe\conpty\` 留下一个文件夹，旧文件夹不会自动清理，直到用户清理缓存。
 - 风险：AppLocker 或 WDAC（Windows 的应用白名单策略）可能禁止从 `%LocalAppData%` 加载 DLL 或启动程序，这时终端会回落到系统 ConPTY，只能从 WARN 日志看出原因。首次安装要计算并比较约 2.4 MB 的内容；`localshell.Start` 由 termview 放在后台 goroutine 上调用，这段工作不阻塞 UI 线程，期间键入的内容排队等 Shell 就绪（#1988）。
 - 重新评估的触发条件：Windows 自带的 ConPTY 修复了上述行为；Viva 打包原生支持附带文件且 Lithe 已升级到包含该支持的固定版本；或者企业环境的回落日志明显增多。
 

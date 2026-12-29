@@ -12,24 +12,31 @@ type Colors struct {
 	Set  [16]bool
 }
 
-var (
+type ansiCache struct {
 	once   sync.Once
 	cached *Colors
-)
+	read   func() (Colors, bool)
+}
 
-// ANSI is the default profile's colors, read once; nil when there is no profile or it sets none.
-func ANSI() *Colors {
-	once.Do(func() {
-		colors, ok := read()
+func (c *ansiCache) get() *Colors {
+	c.once.Do(func() {
+		colors, ok := c.read()
 		if !ok {
 			return
 		}
 		for _, set := range colors.Set {
 			if set {
-				cached = &colors
+				c.cached = &colors
 				return
 			}
 		}
 	})
-	return cached
+	return c.cached
+}
+
+var defaultCache = ansiCache{read: read}
+
+// ANSI is the default profile's colors, read once; nil when there is no profile or it sets none.
+func ANSI() *Colors {
+	return defaultCache.get()
 }

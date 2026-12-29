@@ -45,14 +45,14 @@ func nativeFormSource(t *testing.T, adjust ...func(*core.SourceSettingsSnapshot)
 
 // moduleFormSource is the module structure fixture: a sidebar of nested modules
 // with tabs, entry lists and a read-only module.
-func moduleFormSource(t *testing.T, adjust ...func(*core.SourceSettingsSnapshot)) *nativeFormFixture {
+func moduleFormSource(t testing.TB, adjust ...func(*core.SourceSettingsSnapshot)) *nativeFormFixture {
 	t.Helper()
 	return sourceFormFixture(t, "plugins/settings-sources-modules.json", map[string]string{"app/tool.xml": "<app/>", "core/build.file": "core"}, adjust...)
 }
 
 // sourceFormFixture captures a Core fixture snapshot over a workspace holding
 // files, each source's revision set to the bytes written for it.
-func sourceFormFixture(t *testing.T, name string, files map[string]string, adjust ...func(*core.SourceSettingsSnapshot)) *nativeFormFixture {
+func sourceFormFixture(t testing.TB, name string, files map[string]string, adjust ...func(*core.SourceSettingsSnapshot)) *nativeFormFixture {
 	t.Helper()
 	manifest, err := os.ReadFile(contractfixture.Path("fixtures/settings/source-editor.plugin.json"))
 	if err != nil {
@@ -101,7 +101,7 @@ func sourceFormFixture(t *testing.T, name string, files map[string]string, adjus
 	}
 	return &nativeFormFixture{settingsFormSource: settingsFormSource{store: pluginsettings.New(core.NewClient(), t.TempDir()), manifest: manifest, workspace: root}, native: native, saves: make(chan []core.SourceSettingsEdits, 2)}
 }
-func nativeFormWindow(t *testing.T, source *nativeFormFixture, language i18n.Language, theme string) *window {
+func nativeFormWindow(t testing.TB, source *nativeFormFixture, language i18n.Language, theme string) *window {
 	t.Helper()
 	fetch := func(context.Context) (marketplace.Snapshot, error) {
 		return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: "dev.lithe.test.source-settings", Name: "Fictional Compiler", LatestVersion: "1.0.0"}}}}, nil

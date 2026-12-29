@@ -44,7 +44,7 @@ func commandDownloadManifest(t *testing.T, digest string, timeoutSeconds int) st
 	var artifacts []map[string]any
 	for _, system := range []string{"macos", "linux", "windows"} {
 		for _, arch := range []string{"arm64", "x86_64"} {
-			name := fmt.Sprintf("lithe-fixture-lldb-%s-%s.zip", system, arch)
+			name := fmt.Sprintf("lithe-fixture-lldb-%s-%s.vsix", system, arch)
 			artifacts = append(artifacts, map[string]any{
 				"os": system, "arch": arch,
 				"url":     "https://downloads.example.org/lldb/1.2.3/" + name,
@@ -195,7 +195,7 @@ func commandDownloadHarness(t *testing.T, digest string, timeoutSeconds int, ser
 // hostArchiveName is the file name of the fixture archive for this machine's platform.
 func hostArchiveName() string {
 	platform := pluginservice.ArchivePlatform()
-	return fmt.Sprintf("lithe-fixture-lldb-%s-%s.zip", platform.OS, platform.Arch)
+	return fmt.Sprintf("lithe-fixture-lldb-%s-%s.vsix", platform.OS, platform.Arch)
 }
 
 func TestCommandDownloadOfferShowsTheArchiveWithoutFetchingIt(t *testing.T) {
@@ -448,5 +448,42 @@ func TestCommandDownloadEndsAtItsTimeout(t *testing.T) {
 	}
 	if installations := h.app.plugins.Commands.Installations(commandDownloadPluginID); len(installations) != 0 {
 		t.Fatalf("a timed-out installation was recorded: %+v", installations)
+	}
+}
+
+func TestCommandDownloadRecordsRuntimeRepairIssueInLogs(t *testing.T) {
+	archive := adapterArchive(t)
+	server := &archiveServer{body: archive}
+	h, _ := commandDownloadHarness(t, sha256Hex(archive), 900, server)
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	installs := settingsCommandInstalls{app: h.app}
+	ctx := commandInstallContext(t)
+
+	directory, err := installs.Install(ctx, commandDownloadPluginID, "fixture-lldb", core.CommandInstallManaged, func(string) {}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commandPath, err := pluginhost.CommandInDirectory(directory, commandDownloadCommand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Corrupt the installed command so the next Prepare repairs it and reports Progress.Cause.
+	if err := os.WriteFile(commandPath, []byte("corrupted"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repaired, err := installs.Install(ctx, commandDownloadPluginID, "fixture-lldb", core.CommandInstallManaged, func(string) {}, nil)
+	if err != nil {
+		t.Fatalf("repair install failed: %v", err)
+	}
+	if repaired == directory {
+		t.Fatalf("repair reused corrupted directory %q", directory)
+	}
+	events := loggedEvents(logger, "app.storage.maintenance_failed")
+	if len(events) == 0 {
+		t.Fatal("command download repair dropped Progress.Cause instead of logging app.storage.maintenance_failed")
+	}
+	if events[0].Level != core.LevelWarn || events[0].Fields["stage"] != "plugin_runtime_repair" {
+		t.Fatalf("unexpected repair log event: %+v", events[0])
 	}
 }

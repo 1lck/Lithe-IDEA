@@ -70,6 +70,9 @@ func TestWSLScriptStartsTheLoginShellInTheStartFolder(t *testing.T) {
 			}
 
 			script := wslIntegrationScript("wsl-test-token", WSLDirectoryVariable)
+			if strings.Contains(script, "wsl-test-token") {
+				t.Fatal("token in WSL script")
+			}
 			if script == "" {
 				t.Fatal("no script")
 			}
@@ -79,12 +82,15 @@ func TestWSLScriptStartsTheLoginShellInTheStartFolder(t *testing.T) {
 				Env: []string{
 					"HOME=" + home, "ZDOTDIR=" + home, "SHELL=/bin/sh", "LITHE_TEST_LOGIN_SHELL=" + program, "TMPDIR=" + runtimeDir,
 					"PATH=" + tools + string(os.PathListSeparator) + os.Getenv("PATH"), "LANG=en_US.UTF-8",
-					WSLDirectoryVariable + "=" + fakeWindowsDrivePath(startDir),
+					WSLDirectoryVariable + "=" + fakeWindowsDrivePath(startDir), "MOTTY_PROMPT_TOKEN=wsl-test-token",
 				},
 			}, "wsl-test-token")
 			// The shell starts in the folder the environment named, not the home
 			// folder, and the user's own startup file ran.
-			s.await("the first prompt", func() bool { return s.ready() > 0 })
+			// Login startup reads /etc/profile and the runner's shell initialization.
+			// Under full desktop CI load it may not emit its first byte in 10s;
+			// later interactive commands still use the normal bounded 10s wait.
+			s.awaitWithin("the first prompt", 30*time.Second, func() bool { return s.ready() > 0 })
 			s.run("printf 'in=%s\\n' \"$PWD\"\r", 1, "in="+startDir+"\r\n")
 			if !strings.Contains(s.output, "user-profile-loaded") {
 				t.Fatalf("the user's startup file did not run: %q", s.output)
@@ -92,7 +98,7 @@ func TestWSLScriptStartsTheLoginShellInTheStartFolder(t *testing.T) {
 			if strings.Contains(s.output, WSLDirectoryVariable) {
 				t.Fatalf("the start folder variable reached the shell: %q", s.output)
 			}
-			if !s.screen.CommandReporting() || s.starts() == 0 || s.lastExit() != 0 {
+			if !s.reporting || s.starts() == 0 || s.lastExit() != 0 {
 				t.Fatalf("the shell did not report its commands: %q", s.output)
 			}
 

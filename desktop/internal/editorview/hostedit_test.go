@@ -9,8 +9,8 @@ func TestApplyEditsIsOneUndoStepAndReportsOneChange(t *testing.T) {
 	v := newTestView(t, "alpha\nbeta\ngamma\n")
 	var reported []Edit
 	v.cfg.OnEdit = func(e Edit) { reported = append(reported, e) }
-	a, _ := v.OffsetOf(0, 0)
-	b, _ := v.OffsetOf(2, 5)
+	a, _ := OffsetOfSnapshot(v.text, 0, 0)
+	b, _ := OffsetOfSnapshot(v.text, 2, 5)
 	if err := v.ApplyEdits([]TextEdit{{Range{a, a + 5}, "ALPHA"}, {Range{b, b}, "!"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -38,18 +38,18 @@ func TestApplyEditsRefusesBadRanges(t *testing.T) {
 	}
 }
 
-func TestOffsetOfRefusesWhatByteOffsetClamps(t *testing.T) {
+func TestOffsetOfSnapshotRefusesWhatByteOffsetClamps(t *testing.T) {
 	v := newTestView(t, "a😀b\r\nxy")
-	if off, err := v.OffsetOf(0, 3); err != nil || off != 5 {
-		t.Fatalf("OffsetOf(0,3) = %d %v", off, err)
+	if off, err := OffsetOfSnapshot(v.text, 0, 3); err != nil || off != 5 {
+		t.Fatalf("OffsetOfSnapshot(0,3) = %d %v", off, err)
 	}
-	if _, err := v.OffsetOf(0, 2); !errors.Is(err, ErrPosition) {
+	if _, err := OffsetOfSnapshot(v.text, 0, 2); !errors.Is(err, ErrPosition) {
 		t.Fatalf("inside a surrogate pair = %v", err)
 	}
-	if _, err := v.OffsetOf(0, 5); !errors.Is(err, ErrPosition) {
+	if _, err := OffsetOfSnapshot(v.text, 0, 5); !errors.Is(err, ErrPosition) {
 		t.Fatalf("past the line, into its CRLF = %v", err)
 	}
-	if _, err := v.OffsetOf(2, 0); !errors.Is(err, ErrPosition) {
+	if _, err := OffsetOfSnapshot(v.text, 2, 0); !errors.Is(err, ErrPosition) {
 		t.Fatalf("past the last line = %v", err)
 	}
 	if v.LineEnding() != "crlf" {

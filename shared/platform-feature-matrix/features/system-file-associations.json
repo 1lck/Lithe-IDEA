@@ -1,0 +1,43 @@
+{
+  "id": "system-file-associations",
+  "area": "应用与设置",
+  "group": "通用",
+  "capability": "在设置选择文本格式的系统关联，回读默认应用并独立打开文件",
+  "owner": "Desktop",
+  "verification": "在文件关联设置检查候选应用与当前默认应用，选择少量格式确认申请，返回应用后核对回读；从系统打开文件检查独立编辑窗口。Linux 检查设置报告关联申请不可用。",
+  "notes": "macOS 和 Windows 提供系统关联适配器，实际默认值由系统确认；Linux 安装包声明文件类型和启动入口，但设置中的默认关联申请返回不支持，不能视为完整关联管理。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/fileassociations/registration.go",
+      "desktop/internal/fileassociations/registration_darwin.go",
+      "desktop/internal/settingswindow/file_associations_view.go",
+      "desktop/internal/workbench/system_document.go",
+      "desktop/viva.toml"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/fileassociations/registration.go",
+      "desktop/internal/fileassociations/registration_windows.go",
+      "desktop/internal/settingswindow/file_associations_view.go",
+      "desktop/internal/workbench/system_document.go",
+      "desktop/viva.toml"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/fileassociations/registration_other.go",
+      "desktop/internal/settingswindow/file_associations_view.go",
+      "desktop/viva.toml",
+      "scripts/desktop/package-desktop.sh",
+      "scripts/install/linux.sh",
+      "desktop/internal/workbench/system_document.go"
+    ]
+  }
+}

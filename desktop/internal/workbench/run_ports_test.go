@@ -145,3 +145,30 @@ func TestRunPortSamplingExcludesDebugPort(t *testing.T) {
 		t.Fatalf("excluded debug port %s shown in Run window", dbgLabel)
 	}
 }
+
+// Two services of one build system run in one tab, and both listen: their nodes start expanded
+// and each shows its own port pills, which must not share names across the nodes.
+func TestRunTreeShowsPortsOfEveryGroupedService(t *testing.T) {
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	h.open(t.TempDir())
+	p := h.app.project
+
+	h.app.post(func(a *App) {
+		for index, name := range []string{"gateway", "orders"} {
+			op := a.beginRunOperation(p, name, name, configurationRunKey(name), nil)
+			op.session.processRunning = true
+			op.session.setRunGroup("build:maven", "Maven")
+			port := uint16(8080 + index)
+			label := ":" + strconv.Itoa(int(port))
+			op.session.ports = []core.ListeningPort{{Port: port, Address: "127.0.0.1", Label: label, URL: "http://localhost" + label, ProcessID: int64(1000 + index)}}
+		}
+		a.reduceChrome(core.SetChromeOpen(itemRun, true))
+	})
+	h.settle()
+
+	h.await("both services' port pills in one Run tab", func() bool {
+		_, first := h.findPageHit("http://localhost:8080")
+		_, second := h.findPageHit("http://localhost:8081")
+		return first && second
+	})
+}

@@ -39,6 +39,12 @@ const (
 // remoteState is the window's state.
 type remoteState struct {
 	open bool
+	// hostsOnly presents the same source and discovered hosts in the title bar's dropdown,
+	// without showing the connection window until a host or action is chosen.
+	hostsOnly bool
+	// hostReads cancels discovery started by the dropdown when it closes, rather than leaving
+	// WSL/container processes running until their deadlines. A promoted window keeps ownership.
+	hostReads []context.CancelFunc
 	// generation counts the openings and closings, so that a result arriving after the window
 	// closed is dropped.
 	generation uint64
@@ -190,6 +196,13 @@ var remoteAuthentications = []string{
 func (a *App) openRemote(surface actionSurface) {
 	r := &a.remote
 	if r.open {
+		if r.hostsOnly {
+			r.hostsOnly = false
+			a.performed("remote.connections.open", surface)
+			if r.loaded && r.readErr == "" {
+				a.loadRemoteImportCounts()
+			}
+		}
 		return
 	}
 	r.generation++
@@ -205,6 +218,13 @@ func (a *App) openRemote(surface actionSurface) {
 // folder was being chosen over. What was typed and not saved is dropped.
 func (a *App) closeRemote() {
 	r := &a.remote
+	if r.containers.cancel != nil {
+		r.containers.cancel()
+	}
+	for _, cancel := range r.hostReads {
+		cancel()
+	}
+	r.hostReads = nil
 	r.stopProbe()
 	r.stopConnect()
 	a.leaveRemoteBrowser()
@@ -232,7 +252,7 @@ func (a *App) loadRemote(how remoteLoad, id string) {
 	r := &a.remote
 	r.loading = true
 	generation, kernel, root := r.generation, a.kernel, a.globalToolchainRoot()
-	a.background(nil, remoteReadTimeout, func(ctx context.Context) func(*App) {
+	cancel := a.background(nil, remoteReadTimeout, func(ctx context.Context) func(*App) {
 		source, err := remoteconn.Read(ctx, kernel, root)
 		return func(a *App) {
 			r := &a.remote
@@ -245,7 +265,7 @@ func (a *App) loadRemote(how remoteLoad, id string) {
 			if err != nil {
 				a.operationFailed("remote_connections_read", documentLogError(err))
 				r.readErr = remoteReadFailure(a.language(), source, err)
-			} else {
+			} else if !r.hostsOnly {
 				// The counts leave out the hosts already saved, so they follow every reread.
 				a.loadRemoteImportCounts()
 			}
@@ -264,10 +284,19 @@ func (a *App) loadRemote(how remoteLoad, id string) {
 					a.connectRemoteReopen(reopen)
 					return
 				}
+				// Discovery can finish before this read. Keep the host the user already chose,
+				// including its running connection, rather than selecting the first SSH entry.
+				if r.wsl.selected != "" || r.containers.selected != nil {
+					r.syncListSelection()
+					return
+				}
 				r.selectFirst()
 			}
 		}
 	})
+	if r.hostsOnly {
+		r.hostReads = append(r.hostReads, cancel)
+	}
 }
 
 // remoteReadFailure is the window's text for a list that could not be read.
@@ -628,6 +657,16 @@ func (a *App) removeRemote() {
 	a.editRemote("remote_connection_remove", core.RemoteConnectionEdit{Remove: &core.RemoteConnectionID{ID: r.selected}})
 }
 
+// forgetRemovedRemote forgets the answers the deleted connection id remembered, which no
+// connection can use any more.
+func (a *App) forgetRemovedRemote(id string) {
+	secrets := a.remoteSecrets()
+	a.background(nil, remoteReadTimeout, func(ctx context.Context) func(*App) {
+		err := remoteconn.ForgetAnswers(ctx, secrets, id)
+		return func(a *App) { a.remoteAnswersSettled(err, true) }
+	})
+}
+
 // editRemote applies edit to the list as it was read, in the background. site names the
 // operation in the log.
 func (a *App) editRemote(site string, edit core.RemoteConnectionEdit) {
@@ -685,6 +724,7 @@ func (a *App) editRemote(site string, edit core.RemoteConnectionEdit) {
 			r.setSource(after)
 			a.loadRemoteImportCounts()
 			if edit.Remove != nil {
+				a.forgetRemovedRemote(edit.Remove.ID)
 				r.selectFirst()
 				return
 			}
@@ -741,15 +781,20 @@ func (a *App) testRemote() {
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), remoteProbeTimeout)
 	probe := &remoteProbe{cancel: cancel}
 	r.probe = probe
+	// A saved connection's test remembers its answers as connecting does, under the questions of
+	// the login the form holds.
+	answers := a.remoteAnswersFor(r.selected, remoteHost{ssh: connection})
 	generation, kernel, root := r.generation, a.kernel, a.globalToolchainRoot()
 	a.background(nil, 0, func(context.Context) func(*App) {
 		defer cancel()
 		var result core.RemoteProbeResult
 		preferences, err := remotePreferencesDocument(ctx, kernel, root)
 		if err == nil {
-			result, err = kernel.RemoteProbe(a.gitAuthentication(ctx), connection, preferences)
+			result, err = kernel.RemoteProbe(a.remoteAuthentication(ctx, answers, true), connection, preferences)
 		}
+		settled := answers.settle(result.Status, err)
 		return func(a *App) {
+			a.remoteAnswersSettled(settled, true)
 			r := &a.remote
 			if !r.open || r.generation != generation || r.probe != probe {
 				// log-exempt: 用户取消：测试已停止、换了连接或窗口已关闭，不再应用结果。

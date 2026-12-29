@@ -5,7 +5,7 @@
 #
 # AutoBuild builds and publishes without running application tests. It checks the macOS bundle
 # signature before publication; fuller checks belong to Desktop Release. The version is
-# the one in desktop/viva.toml. The packages are built for the AutoBuild update channel
+# the common prerelease identity from the prepare job. The packages are built for the AutoBuild update channel
 # (package-desktop.sh --autobuild), with the build time, commit and feed keys the workflow
 # passes in LITHE_BUILD_TIME, LITHE_BUILD_COMMIT and LITHE_UPDATE_PUBLIC_KEYS. Signing follows
 # the release: a complete certificate configuration signs, none uses an ad hoc macOS signature
@@ -27,11 +27,7 @@ case "$ARCH" in
     *) printf '%s\n' "The architecture must be arm64 or amd64, not $ARCH." >&2; exit 2 ;;
 esac
 
-VERSION="$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' "$ROOT_DIR/desktop/viva.toml")"
-if [[ -z "$VERSION" ]]; then
-    printf '%s\n' 'desktop/viva.toml has no [app] version.' >&2
-    exit 1
-fi
+VERSION="${LITHE_AUTOBUILD_VERSION:?the prepare job must supply the AutoBuild version}"
 GOOS="$(go env GOOS)"
 
 PACKAGE_CONTRACT="$ROOT_DIR/scripts/ci/common/desktop-packages.mjs"
@@ -75,8 +71,42 @@ esac
 
 PACKAGE_DIR="$ROOT_DIR/dist/desktop/$GOOS-$ARCH"
 OUT_DIR="$ROOT_DIR/dist/autobuild"
-"$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$PACKAGE_DIR" --autobuild \
-    "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
+if [[ "$GOOS" == linux && -n "${LITHE_LINUX_BUILD_ENV:-}" ]]; then
+    "$LITHE_LINUX_BUILD_ENV" exec "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$PACKAGE_DIR" --autobuild \
+        "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
+else
+    "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$PACKAGE_DIR" --autobuild \
+        "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
+fi
+
+if [[ "$GOOS" == linux && -n "${LITHE_LINUX_MAX_GLIBC:-}" ]]; then
+    STEM="lithe-$VERSION-linux-$ARCH"
+    TARBALL="$PACKAGE_DIR/$STEM.tar.gz"
+    if [[ ! -s "$TARBALL" ]]; then
+        printf '%s\n' "viva package did not produce $TARBALL." >&2
+        exit 1
+    fi
+    VERIFY_DIR="$(mktemp -d "$PACKAGE_DIR/.lithe-verify.XXXXXX")"
+    trap 'rm -rf -- "$VERIFY_DIR"' EXIT
+    EXTRACTED_PROGRAM="$VERIFY_DIR/lithe"
+    tar -xOzf "$TARBALL" "$STEM/lithe" > "$EXTRACTED_PROGRAM"
+    if [[ ! -s "$EXTRACTED_PROGRAM" ]]; then
+        printf '%s\n' "The extracted Linux program from $TARBALL is empty." >&2
+        exit 1
+    fi
+    if [[ "$ARCH" == amd64 ]]; then
+        RUST_TARGET="x86_64-unknown-linux-gnu"
+    else
+        RUST_TARGET="aarch64-unknown-linux-gnu"
+    fi
+    GLIBC_CHECK_TARGETS=("$EXTRACTED_PROGRAM")
+    STAGED_HELPER="$ROOT_DIR/.artifacts/desktop/lithe-core/$RUST_TARGET/release/bin/lithe-mcp"
+    if [[ -f "$STAGED_HELPER" ]]; then
+        GLIBC_CHECK_TARGETS+=("$STAGED_HELPER")
+    fi
+    node "$ROOT_DIR/scripts/desktop/verify/verify-linux-glibc.mjs" \
+        --max "$LITHE_LINUX_MAX_GLIBC" --arch "$ARCH" "${GLIBC_CHECK_TARGETS[@]}"
+fi
 
 # Even without a Developer ID, the assembled bundle must have a valid resource seal.
 # The linker's executable-only signature does not cover Info.plist or bundle resources.

@@ -49,6 +49,7 @@ type PluginSemanticCompletionItem struct {
 	AdditionalTextEdits []PluginTextEdit `json:"additionalTextEdits"`
 	Data                json.RawMessage  `json:"data"`
 	LabelDetails        json.RawMessage  `json:"labelDetails"`
+	ResolvePayload      json.RawMessage  `json:"resolvePayload,omitempty"`
 }
 
 // PluginSemanticLocations decodes a completed definition, declaration,
@@ -61,6 +62,24 @@ func PluginSemanticLocations(event BackendEvent) ([]PluginSemanticLocation, erro
 		return nil, err
 	}
 	return payload.Locations, nil
+}
+
+// PluginDocumentHighlight preserves the upstream Text/Read/Write kind alongside its range.
+type PluginDocumentHighlight struct {
+	PluginDocumentRange
+	Kind *int `json:"kind,omitempty"`
+}
+
+// PluginHighlightResult reports whether Core bounded a larger server answer.
+type PluginHighlightResult struct {
+	Ranges    []PluginDocumentHighlight `json:"ranges"`
+	Truncated bool                      `json:"truncated"`
+}
+
+func PluginSemanticHighlightRanges(event BackendEvent) (PluginHighlightResult, error) {
+	var payload PluginHighlightResult
+	err := decodePluginSemanticResult(event, &payload)
+	return payload, err
 }
 
 // PluginSemanticHoverFromEvent decodes a completed hover event. A nil hover is
@@ -85,6 +104,17 @@ func PluginSemanticCompletions(event BackendEvent) ([]PluginSemanticCompletionIt
 		return nil, false, err
 	}
 	return payload.Items, payload.IsIncomplete, nil
+}
+
+// PluginSemanticResolvedCompletion decodes the selected server item, including import edits.
+func PluginSemanticResolvedCompletion(event BackendEvent) (*PluginSemanticCompletionItem, error) {
+	var payload struct {
+		Item *PluginSemanticCompletionItem `json:"item"`
+	}
+	if err := decodePluginSemanticResult(event, &payload); err != nil {
+		return nil, err
+	}
+	return payload.Item, nil
 }
 
 func decodePluginSemanticResult(event BackendEvent, target any) error {

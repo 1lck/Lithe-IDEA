@@ -8,33 +8,28 @@ description: Write and review deterministic, bounded Lithe tests and test infras
 Apply this Skill after `develop-lithe`. Its purpose is to make a broken test
 fail locally with a useful diagnostic instead of waiting for a CI job timeout.
 
+## Local verification ownership
+
+Follow [develop-lithe](../develop-lithe/SKILL.md#本地定向验证与-desktop-ci): run only affected packages and cases locally. The lead coordinates builds, including timing, screenshot and benchmark runners. Delegates return suggested commands unless assigned a specific check. Leave full-suite coverage to Desktop CI.
+
 ## Toolchain boundaries
 
-- Viva desktop timing uses Go, Node.js and the existing Core build wrapper;
-  macOS also uses `zsh`, while Windows uses PowerShell and Git Bash. Reuse an
-  existing matching Core build instead of repeatedly performing cold builds.
-- The old Swift and Tauri clients are absent on this branch. Their legacy timing
-  scripts and historical reports do not prove Viva behavior or current CI coverage.
-- Local Windows verification uses the local VM under
-  [debug-windows-on-parallels](../debug-windows-on-parallels/SKILL.md). The former
-  standalone cloud server is retired; existing GitHub Actions Windows CI stays.
-- `DesktopGo` is the current Windows desktop timing scope. Legacy `Frontend`,
-  `WindowsRust`, `SharedRust*` and `All` paths can refer to removed client or
-  in-repository Core directories; do not use them as current validation.
-  Run Rust checks in the linked external Core checkout under its own rules.
+- Viva desktop timing uses Go, Node.js and `scripts/desktop/desktop-go.sh`
+  (macOS: `zsh`; Windows: PowerShell + Git Bash). Reuse an existing matching
+  Core build instead of triggering cold builds.
+- Local Windows verification runs in the local Parallels VM under
+  [debug-windows-on-parallels](../debug-windows-on-parallels/SKILL.md).
+- `DesktopGo` is the only supported Windows timing scope. Run Rust tests in the
+  linked external Core checkout under its own rules.
 
 ## Read the platform guidance
 
-- For current Windows desktop Go and Core Rust tests, read
+- Windows desktop Go and Core Rust details:
   [references/windows-and-rust.md](references/windows-and-rust.md).
-- Current macOS desktop Go uses the workflow below. Load
-  [references/macos-swift.md](references/macos-swift.md) only when explicitly
-  investigating the retired Swift client's history.
-- For HTML/JUnit output, performance budgets, or CI artifacts, read
+- HTML/JUnit reports, performance budgets and CI artifacts:
   [references/test-reporting.md](references/test-reporting.md).
-- For UI changes, follow `develop-lithe` section 五: execute headless scenarios,
-  inspect the generated screenshots and attach them to the PR. Test timing
-  reports alone are not UI evidence.
+- UI changes: follow `develop-lithe` section 五 (headless scenarios + attached
+  PNG screenshots). Timing reports alone are not UI evidence.
 
 ## Preserve these invariants
 
@@ -56,6 +51,18 @@ fail locally with a useful diagnostic instead of waiting for a CI job timeout.
   dependencies in an explicitly identified integration test.
 - Assert observable behavior. Do not weaken production behavior, expose private
   state solely for a test, or delete a test to satisfy the stability gate.
+
+## Viva Go test pitfalls
+
+- Run UI/widget tests with `-tags dev` so Viva's strict attribute and nameless-leaf
+  checks fire instead of silently passing until dev/runtime panic.
+- Wait for the specific operation boundary (`settleUntil` / busy-clear / modal layout
+  ready), not an unbounded `settle()` over unrelated background tasks; before clicking
+  inside a centered modal, wait for async content that changes its geometry.
+- Never call `t.Fatalf` / `t.FailNow` inside a background goroutine or async callback;
+  record the error and assert on the main test goroutine.
+- Exercise real UI input (`driver.Type`, `driver.Key`, `sendClick`) rather than
+  bypassing widget/shortcut/overlay routing by calling internal handlers directly.
 
 ## Plugins in host tests
 
@@ -86,7 +93,7 @@ states what that means for writing a test.
 2. Choose deterministic synchronization before writing assertions. For a race
    regression, write the intended event sequence explicitly in the test or its
    test-double names.
-3. Run the fast static gate before the test suite:
+3. Run the fast static gate and inspect its coverage before the test suite:
 
    ```bash
    ./.agents/skills/write-stable-tests/scripts/verify-test-stability.sh
@@ -102,7 +109,10 @@ states what that means for writing a test.
 
    Without `--base` the gate compares the working tree with `HEAD`; with
    `--base` it compares the committed `HEAD` (or `--head`) with that revision,
-   which is what CI runs with the pull request base. The gate is a ratchet on
+   so use the reviewed revisions for local validation. Desktop CI checks the
+   PR base against the tested merge commit, or the previous and current
+   `main` revisions on push. A manual run has no event baseline.
+   The gate is a ratchet on
    blocking patterns in test code: a pattern is new when the base revision has
    no line with the same rule, enclosing test declaration, and statement text.
    Moving a test between files or re-indenting it is therefore not a violation,
@@ -111,31 +121,47 @@ states what that means for writing a test.
 
    ```bash
    node .agents/skills/write-stable-tests/scripts/test-verify-test-stability.mjs
+   node --test --test-timeout=60000 --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-go-timing.mjs .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs
    ```
 
-   The current static scanner covers Swift, TypeScript and Rust, not Go.
-   Passing it does not establish Go test stability: manually inspect Go waits,
-   cancellation and cleanup, and run the Go timing and race checks below.
+   The static scanner enforces ratchet rules on `desktop/**/*_test.go`, `module/**/*_test.go`
+   (`go-real-sleep`, `go-fatal-in-goroutine`) and `**/*.rs` (`rust-real-sleep`,
+   `rust-unbounded-receive`), ignoring comments and string literals. A scope with
+   no applicable Go or Rust test files prints `N/A` rather than a passed check.
+   Static scanning complements — and does not replace — manual review of waits,
+   cancellation, cleanup, `-tags dev`, `-race`, and the timing runners below.
 
-4. Run the platform timing harness. A changed test is not verified until its
-   individual duration appears in the generated HTML and JUnit reports:
+4. Select the runner for the changed tests. Use the linked Core checkout for
+   Rust. For repository Node tests, use `node --test --test-timeout=60000 <files>`
+   and inspect the executed cases and skips. For desktop Go, run the applicable
+   platform harness and confirm the changed tests ran in its HTML and JUnit reports.
 
    ```bash
-   ./.agents/skills/write-stable-tests/scripts/test-stability-macos.sh --package ./internal/workbench -- --filter '<focused-test>'
-   ./.agents/skills/write-stable-tests/scripts/test-stability-windows.ps1 -Scope DesktopGo -GoPackages ./internal/workbench -GoTestPattern '<focused-test>'
+   ./.agents/skills/write-stable-tests/scripts/test-stability-macos.sh --package ./internal/workbench --filter '^TestName$'
    ```
 
-   Go runs serially with `-count=1` and records Go's own per-test elapsed time;
-   zero matching tests, unfinished tests, failures and budget overruns fail the
-   runner. A suite deadline stops the process tree; individual durations are
-   checked after Go reports them, rather than interrupting a buffered result.
-   Parent and subtest durations overlap, so totals are not wall time.
-   The former Swift/Frontend/WindowsRust scopes remain historical and cannot
-   verify the removed clients; do not report their absence as a passing lane.
+   ```powershell
+   ./.agents/skills/write-stable-tests/scripts/test-stability-windows.ps1 -Scope DesktopGo -GoPackages ./internal/workbench -GoTestPattern '^TestName$'
+   ```
 
-5. Run the broader affected validation required by `develop-lithe`. Report the
-   HTML report path, slowest changed tests, exact commands, and any suite that
-   could not run on the current platform. Open
+   Always pass explicit affected packages (`--package` on macOS, `-GoPackages`
+   on Windows). A test name alone does not limit compilation to one package.
+   Replace `TestName` with a real test name. Both wrappers pass `-tags=dev` for
+   Viva attribute validation. Desktop CI runs the full package checks, including
+   default-tag packages and both buildinfo modes. Do not repeat them locally.
+   Local timing runs serially with `-count=1` and records each test's duration.
+   Zero matches, an entirely skipped selection, unfinished tests, failures and
+   budget overruns fail the runner. A suite deadline stops the process tree;
+   individual durations are checked after Go reports them, rather than
+   interrupting a buffered result.
+   Parent and subtest durations overlap, so totals are not wall time.
+   Unsupported scopes or missing desktop sources fail fast instead of passing
+   as an empty lane.
+
+5. Run the remaining targeted checks required by `develop-lithe`. Report local
+   commands and executed cases separately from CI results for the current head.
+   Identify missing coverage, including skipped platforms. For timed suites, report the HTML
+   path and slowest changed tests. Open
    `.artifacts/test-stability/index.html` to review failures, module health, and
    performance warnings before handoff.
 

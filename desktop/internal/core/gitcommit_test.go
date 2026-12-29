@@ -24,6 +24,39 @@ func TestGitWriteFailure(t *testing.T) {
 	if failure := requireCode(t, err, CodeInvalidRequest); failure.Message != "refused" || failure.Command != "git.write" {
 		t.Fatalf("failure = %+v, want the kernel's operation error", failure)
 	}
+	if err := (gitWriteResponse{
+		ExitCode:     1,
+		PushUpdate:   &gitPushUpdateResponse{Outcome: "unresolvedConflicts"},
+		StashRestore: &gitStashRestore{StashReference: "stash@{0}", ConflictedPaths: []string{"a.txt"}},
+	}).failure(); err != nil {
+		t.Fatalf("pushUpdate answer with kept stash unexpectedly failed: %v", err)
+	}
+	err = (gitWriteResponse{
+		OperationError: &wireError{Code: CodeInvalidRequest, Message: "rejected"},
+		StashRestore:   &gitStashRestore{StashReference: "stash@{2}", ConflictedPaths: []string{"c.txt"}},
+	}).failure()
+	if failure := requireCode(t, err, CodeInvalidRequest); failure.Message != "rejected" {
+		t.Fatalf("operationError wrapped failure = %+v", failure)
+	}
+	if StashRestoreReferenceOf(err) != "stash@{2}" || !slices.Equal(StashRestoreConflictsOf(err), []string{"c.txt"}) {
+		t.Fatalf("StashRestore metadata = (%q, %v)", StashRestoreReferenceOf(err), StashRestoreConflictsOf(err))
+	}
+	err = (gitWriteResponse{
+		ExitCode:     0,
+		Output:       "stash@{0}\n",
+		Invocations:  []gitCommandInvocation{{ExitCode: 1, Stderr: "\nCONFLICT (content): Merge conflict in b.txt\n"}},
+		StashRestore: &gitStashRestore{StashReference: "stash@{0}", ConflictedPaths: []string{"b.txt"}},
+	}).failure()
+	if failure := requireCode(t, err, CodeProcessFailed); failure.Message != "CONFLICT (content): Merge conflict in b.txt" {
+		t.Fatalf("invocation message = %q", failure.Message)
+	}
+	err = (gitWriteResponse{
+		ExitCode:     0,
+		StashRestore: &gitStashRestore{StashReference: "stash@{0}", ConflictedPaths: []string{"b.txt"}},
+	}).failure()
+	if failure := requireCode(t, err, CodeProcessFailed); failure.Message == "" {
+		t.Fatalf("fallback message was empty: %+v", failure)
+	}
 }
 
 func TestStagingPathsKeepBothSidesOfARename(t *testing.T) {

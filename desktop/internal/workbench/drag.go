@@ -32,11 +32,6 @@ const (
 	// dragGhostBorderWidth is the stroke used by the legacy title and status ghosts and by
 	// the snapped stripe ghost.
 	dragGhostBorderWidth = 1
-	// dragSnappedGhostSize is the side of the stripe ghost, which fits the activity button
-	// column without leaving its stripe.
-	dragSnappedGhostSize = chromeToolButton
-	// dragSnappedGhostIconInset centers the usual stripe icon inside its snapped button.
-	dragSnappedGhostIconInset = (dragSnappedGhostSize - chromeToolIcon) / 2
 	// dragFloatingGhostSize, dragFloatingGhostRadius, and dragFloatingGhostBorderWidth size
 	// the detached image to match the previous client's floating tool button.
 	dragFloatingGhostSize        = 30
@@ -105,6 +100,11 @@ type dragDrop struct {
 	tool, tab ui.DragState
 	// tree drags a project tree row onto a folder, which moves it (filetree_dnd.go).
 	tree ui.DragState
+	// run drags a Run tree session row up to the Run tab bar to detach it, or drags a Run tab
+	// to reorder it or merge it back into its plugin group (run_drag.go).
+	run       ui.DragState
+	runDrag   runDragState
+	runPlaces runDragPlaces
 }
 
 // toolAccept is the tool button target's accept callback: it follows the pointer of the drag
@@ -138,8 +138,8 @@ func (a *App) toolAccept(source, _ gfx.ID) bool {
 		}
 	}
 	d.x, d.y, d.viewport = point.X, point.Y, a.viewport()
-	if a.chrome.allowed(d.item, zoneLeftTop) {
-		d.phase, d.snappedStripe = dragPhaseAt(d.phase, d.snappedStripe, point, dragStripeRects(gfx.Rect{
+	if a.dragAllowed(d.item, zoneLeftTop) {
+		d.phase, d.snappedStripe = dragPhaseAt(d.phase, d.snappedStripe, point, a.chromeMetrics().dragStripeRects(gfx.Rect{
 			Width: d.viewport.Width, Height: d.viewport.Height,
 		}))
 	}
@@ -170,12 +170,24 @@ func (a *App) endDrags() {
 	if !a.dnd.tab.Dragging() {
 		a.term.drag = tabDrag{}
 	}
+	if !a.dnd.run.Dragging() {
+		a.dnd.runDrag = runDragState{}
+	}
+}
+
+// dragAllowed reports whether catalog item index may be dragged to zone z right now.
+// Hidden tool stripes reject drops so buttons cannot disappear into an invisible bar.
+func (a *App) dragAllowed(index int, z zone) bool {
+	if z.surface() == surfaceStripes && !a.toolStripesShown() {
+		return false
+	}
+	return a.chrome.allowed(index, z)
 }
 
 // draggingToolButton reports that a button that may sit on the tool stripes is being dragged,
 // which is when the stripes show every zone as a place to drop it (see stripe).
 func (a *App) draggingToolButton() bool {
-	return a.dnd.tool.Dragging() && a.drag.active && a.chrome.allowed(a.drag.item, zoneLeftTop)
+	return a.dnd.tool.Dragging() && a.drag.active && a.dragAllowed(a.drag.item, zoneLeftTop)
 }
 
 // dragLocate finds where dropping item at point would put it. Tool buttons use their
@@ -189,15 +201,15 @@ func (a *App) dragLocate(item int, source zone, point gfx.Point, viewport gfx.Si
 		return target, false
 	}
 	surface := source.surface()
-	if a.chrome.catalog[item].stripes {
+	if a.chrome.catalog[item].stripes && a.toolStripesShown() {
 		surface = surfaceStripes
-		if point.Y < titleBarHeight {
+		if point.Y < a.chromeMetrics().titleHeight {
 			surface = surfaceTitle
 		}
 	}
 	switch surface {
 	case surfaceTitle:
-		if point.Y >= titleBarHeight {
+		if point.Y >= a.chromeMetrics().titleHeight {
 			return target, false
 		}
 		target.zone = zoneTitle
@@ -207,9 +219,12 @@ func (a *App) dragLocate(item int, source zone, point gfx.Point, viewport gfx.Si
 		}
 		target.zone = zoneStatus
 	default:
+		if !a.toolStripesShown() {
+			return target, false
+		}
 		if phase == dragSnapped {
 			zones := stripeZones(snapped)
-			stripes := dragStripeRects(gfx.Rect{Width: viewport.Width, Height: viewport.Height})
+			stripes := a.chromeMetrics().dragStripeRects(gfx.Rect{Width: viewport.Width, Height: viewport.Height})
 			z, ok := dragStripeZoneAt(point, stripes[snapped], snapped,
 				a.chrome.zoneRects[zones[0]], a.chrome.zoneRects[zones[1]], a.chrome.zoneRects[zones[2]])
 			if !ok {
@@ -301,7 +316,7 @@ func (a *App) paintDrag(canvas *gfx.Canvas) {
 	canvas.PushLayer(dragLayer)
 	defer canvas.PopLayer()
 	for z := range a.chrome.zoneRects {
-		if !a.chrome.allowed(d.item, zone(z)) {
+		if !a.dragAllowed(d.item, zone(z)) {
 			continue
 		}
 		tint := float32(dragZoneTint)
@@ -319,8 +334,8 @@ func (a *App) paintDrag(canvas *gfx.Canvas) {
 		canvas.Rounded(d.target.mark, dragMark/2, a.colors.Accent)
 	}
 
-	overTitle := a.chrome.catalog[d.item].stripes && d.y < titleBarHeight
-	if a.chrome.allowed(d.item, zoneLeftTop) && !overTitle {
+	overTitle := a.chrome.catalog[d.item].stripes && d.y < a.chromeMetrics().titleHeight
+	if a.dragAllowed(d.item, zoneLeftTop) && !overTitle {
 		if d.phase == dragDetached {
 			a.paintDetachedToolGhost(canvas, d)
 		} else {
@@ -335,13 +350,14 @@ func (a *App) paintDrag(canvas *gfx.Canvas) {
 // inside the icon as the pointer moves vertically.
 func (a *App) paintSnappedToolGhost(canvas *gfx.Canvas, d *dragState) {
 	column := a.dragStripeColumn(d.snappedStripe)
-	ghost := snappedToolGhostRect(
+	m := a.chromeMetrics()
+	ghost := m.snappedToolGhostRect(
 		gfx.Point{X: d.x, Y: d.y}, d.grab, column,
 		gfx.Rect{Width: d.viewport.Width, Height: d.viewport.Height},
 	)
 	canvas.RoundedBorder(ghost, dragGhostRadius, dragGhostBorderWidth, a.colors.Accent, a.colors.Ground)
-	if icon := a.chrome.catalog[d.item].icon; icon != nil {
-		canvas.DrawIcon(*icon, ghost.Inset(gfx.All(dragSnappedGhostIconInset)), a.colors.Text)
+	if icon := a.chromeItemIcon(d.item); icon != nil {
+		canvas.DrawIcon(*icon, ghost.Inset(gfx.All((m.stripeButton-m.stripeIcon)/2)), a.colors.Text)
 	}
 }
 
@@ -353,7 +369,7 @@ func (a *App) dragStripeColumn(side stripeSide) gfx.Rect {
 			return column
 		}
 	}
-	return dragStripeRects(gfx.Rect{Width: a.drag.viewport.Width, Height: a.drag.viewport.Height})[side]
+	return a.chromeMetrics().dragStripeRects(gfx.Rect{Width: a.drag.viewport.Width, Height: a.drag.viewport.Height})[side]
 }
 
 // paintDetachedToolGhost draws the detached icon in the previous client's rounded square
@@ -366,7 +382,7 @@ func (a *App) paintDetachedToolGhost(canvas *gfx.Canvas, d *dragState) {
 	}
 	color = color.WithAlpha(dragFloatingGhostOpacity)
 	canvas.RoundedBorder(ghost, dragFloatingGhostRadius, dragFloatingGhostBorderWidth, color, color)
-	if icon := a.chrome.catalog[d.item].icon; icon != nil {
+	if icon := a.chromeItemIcon(d.item); icon != nil {
 		canvas.DrawIcon(*icon, ghost.Inset(gfx.All(dragFloatingGhostIconInset)), a.colors.Text.WithAlpha(dragFloatingGhostOpacity))
 	}
 }
@@ -407,7 +423,7 @@ func (a *App) paintDetachedDropPreview(canvas *gfx.Canvas, target dragTarget) {
 // because those bars do not detach into the workbench. A title bar button that may also sit
 // on the stripes takes it while the pointer is over the title bar.
 func (a *App) paintLegacyDragGhost(canvas *gfx.Canvas, d *dragState) {
-	icon := a.chrome.catalog[d.item].icon
+	icon := a.chromeItemIcon(d.item)
 	text := a.dragGhostText(d.item)
 	ghost := gfx.Rect{X: d.x + dragGhostOffset, Y: d.y + dragGhostOffset, Width: dragGhostSize, Height: dragGhostSize}
 	if text != "" {

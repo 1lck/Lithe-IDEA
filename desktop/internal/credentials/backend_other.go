@@ -14,10 +14,6 @@ type keyringBackend struct{}
 
 func platformBackend() Backend { return keyringBackend{} }
 
-// platformLegacy is nil: the older Windows client stored no plugin credentials
-// (its backend service was never advertised), and Linux has no older client.
-func platformLegacy() Legacy { return nil }
-
 func (keyringBackend) Get(service, account string) (string, error) {
 	secret, err := keyring.Get(service, account)
 	return secret, mapKeyringError(err)

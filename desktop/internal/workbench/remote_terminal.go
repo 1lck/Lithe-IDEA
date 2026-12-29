@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -117,15 +116,21 @@ func (h remoteTerminalHost) start(cols, rows int) (*remoteShell, error) {
 		done:    make(chan struct{}),
 	}
 	open := h.open
-	open.Env = maps.Clone(h.open.Env)
 	open.Columns, open.Rows = remoteCells(cols), remoteCells(rows)
 	go s.run(open)
 	select {
 	case <-s.started:
 	case <-s.done:
 		if !s.hasStarted() {
+			cause := s.err
+			if cause == nil {
+				cause = ctx.Err()
+			}
 			cancel()
-			return nil, h.startError(s.err)
+			if cause == nil {
+				cause = errRemoteSessionClosed
+			}
+			return nil, h.startError(cause)
 		}
 		// It started and ended at once; the view shows its output and its end.
 	}
@@ -178,6 +183,8 @@ type remoteShell struct {
 	cols, rows uint16
 	resized    bool
 	inputLost  bool
+	writeErr   error
+	blocked    bool
 	ended      bool
 	// err is why the program ended, set before done is closed.
 	err error
@@ -282,7 +289,10 @@ func (s *remoteShell) Write(p []byte) bool {
 		return true
 	}
 	s.mu.Lock()
-	ok := !s.ended && len(s.input)+len(p) <= remoteTerminalInputLimit
+	ok := !s.ended && s.writeErr == nil && len(s.input)+len(p) <= remoteTerminalInputLimit
+	if !ok {
+		s.blocked = true
+	}
 	if ok {
 		s.input = append(s.input, p...)
 	}
@@ -315,6 +325,13 @@ func (s *remoteShell) Err() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.err
+}
+
+// StreamError distinguishes a permanent refusal from temporary queue pressure.
+func (s *remoteShell) StreamError() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writeErr
 }
 
 // Busy is false: the server does not report what the host shell runs.
@@ -379,14 +396,24 @@ func (s *remoteShell) sendNext() bool {
 			continue
 		}
 		s.mu.Lock()
-		if err == nil {
-			s.input = s.input[:copy(s.input, s.input[len(chunk):])]
-		} else {
-			s.input = nil
+		// The terminal stream can clear the queue before a write is acknowledged.
+		ended = s.ended
+		wake := !ended && (s.blocked || err != nil)
+		s.blocked = false
+		if !ended {
+			if err == nil {
+				s.input = s.input[:copy(s.input, s.input[len(chunk):])]
+			} else {
+				s.input = nil
+				s.writeErr = err
+			}
 		}
 		s.mu.Unlock()
+		if wake {
+			s.host.notify()
+		}
 		s.refused(err, true)
-		return true
+		return !ended
 	}
 }
 
@@ -441,9 +468,9 @@ func (s *remoteShell) wait(d time.Duration) bool {
 }
 
 // remoteTerminalConfig makes config start terminal t of the remote workspace p on the host, in
-// dir, with env added to the server's environment. It returns what cancels the terminal's
+// dir, with config's environment added to the server's. It returns what cancels the terminal's
 // requests when its tab closes.
-func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Config, options terminalOptions) context.CancelFunc {
+func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Config, dir string, options terminalOptions) context.CancelFunc {
 	r := p.remote
 	parent := p.ctx
 	if options.remoteStartContext != nil {
@@ -456,8 +483,7 @@ func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Con
 		connection: options.remoteConnection,
 		ctx:        ctx,
 		open: core.RemoteTerminalOpen{
-			Cwd:   p.remoteTerminalDir(config.Dir),
-			Env:   environmentMap(config.Env),
+			Cwd:   p.remoteTerminalDir(dir),
 			Label: core.NewRemoteResourceLabel("terminal", a.terminalTitle(t)),
 		},
 		notify:       a.invalidator.Invalidate,
@@ -485,13 +511,19 @@ func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Con
 	}
 	terminalUnavailable := i18n.Shared(a.language(), "desktop.debug.terminalUnavailable")
 	untrusted := a.launchFailureText(remoteDebugUntrusted())
-	config.Open = func(cols, rows int) (termview.Shell, error) {
+	config.Context = ctx
+	config.OpenStream = func(generation context.Context, cols, rows int, env []string, ready func()) (termview.Stream, error) {
+		current := host
+		current.ctx, current.notify = generation, ready
+		if options.remoteStarted == nil {
+			current.open.Env = environmentMap(env)
+		}
 		var shell *remoteShell
 		var err error
 		if options.remoteStarted != nil && !p.trust.allowed() {
 			err = &remoteTerminalStartError{reason: untrusted, cause: remoteDebugUntrusted()}
 		} else {
-			shell, err = host.start(cols, rows)
+			shell, err = current.start(cols, rows)
 		}
 		if options.remoteStarted != nil {
 			var pid int64

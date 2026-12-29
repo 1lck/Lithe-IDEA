@@ -4,9 +4,7 @@
 
 ## 先说结论
 
-测试稳定性门禁只读取它会分析的 Rust、Swift 测试及 TypeScript 测试文件的差异。
-被删除的大量无关文件不再撑满 Git 输出缓冲；被删除的测试文件仍参与迁移代码的
-既有违规匹配，不改变扫描规则或放宽门禁。
+静态门禁只取 Rust 源码和桌面 Go 测试的差异，两种语言都检查新增违规。显示 `N/A` 表示没有适用的文件。它不能证明所有等待和清理都正确，计时、竞态与原生验证仍需分别执行。
 
 ## 问题
 
@@ -15,8 +13,9 @@ Viva 迁移相对旧基线删除了大量客户端和内核源文件。此前门
 
 ## 决策
 
-在 Git 差异阶段使用与语言识别一致的路径过滤；仍保留删除文件，保证已移动
-测试的旧违规只能按原有规则抵扣，新增违规不能被误认作存量。
+把路径过滤放在 Git 差异阶段，只取 `**/*.rs` 和 `desktop/**/*_test.go`。Rust 测试查真实休眠和无界 `recv()`，Go 测试查 `time.Sleep` 及在 goroutine 中直接调用 `Fatal`、`Fatalf` 或 `FailNow`。旧客户端的 Swift 和 TypeScript 规则已经退役。
+
+保留删除的文件参与基线。按规则、所在声明和归一化后的语句计数，未修改的行先消耗基线次数，剩余次数才用于匹配迁移的代码。同一问题移动后不重复报错，复制一份产生的新违规仍会阻塞。
 
 ## 考虑过的备选方案
 
@@ -30,8 +29,8 @@ Viva 迁移相对旧基线删除了大量客户端和内核源文件。此前门
 
 ## 验证
 
-- `./.agents/skills/write-stable-tests/scripts/verify-test-stability.sh --base origin/main`：只读取 Rust、Swift 与 TypeScript 测试文件的差异；相对基线的相关差异仍在原有有界缓冲内。
-- 工具自检覆盖超过 64 MiB 的无关差异和 Rust 测试移动夹具，用真实 Git 仓库验证过滤。自检不依赖任何具体 CI 工作流文件。
+- `./.agents/skills/write-stable-tests/scripts/verify-test-stability.sh` 比较工作区与 HEAD，包括未跟踪的测试。加 `--base origin/main --head HEAD` 时只检查已提交差异。
+- `node .agents/skills/write-stable-tests/scripts/test-verify-test-stability.mjs` 使用真实 Git 仓库夹具覆盖大体积无关差异、新增违规与文件移动。
 
 ## 适用范围
 

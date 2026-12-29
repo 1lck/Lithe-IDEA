@@ -3,6 +3,8 @@
 package settingswindow
 
 import (
+	"context"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,6 +30,8 @@ func TestVisualSettingsGroups(t *testing.T) {
 		name string
 		page pageID
 	}{
+		{"fonts", pageFonts},
+		{"build-tree", pageBuild},
 		{"version-control", pageVersionControl},
 		{"git", pageGit},
 		{"build", pageBuild},
@@ -43,13 +47,24 @@ func TestVisualSettingsGroups(t *testing.T) {
 				language := look.language
 				loader := &fakeLocationsLoader{}
 				loader.set("/Users/example/Projects")
-				w := newWindow(NewController(Options{
+				opts := Options{
 					Text: func() *i18n.Messages { return i18n.For(language) }, Language: func() i18n.Language { return language },
 					SystemLanguage: language, SystemDark: func() bool { return look.theme == "dark" },
 					Toolchains: loader,
-				}), Values{Theme: look.theme, Language: language.Code()})
+				}
+				if scene.name == "build-tree" {
+					client := core.NewClient()
+					contributions := buildPageContributions(t, 3)
+					opts.PluginSettings = newBuildFormSource(t, client, contributions)
+					opts.SettingsNavigation = client.SettingsNavigation
+					opts.SettingsPages = func(ctx context.Context, _ i18n.Language) ([]core.SettingsPage, error) {
+						return client.SettingsPages(ctx, contributions, "")
+					}
+				}
+				w := newWindow(NewController(opts), Values{Theme: look.theme, Language: language.Code()})
 				w.sess.page = scene.page
 				w.sess.open[pageAppearance] = false
+				w.sess.open[pageEditor] = scene.page == pageFonts
 				w.sess.open[pageVersionControl] = true
 				w.sess.open[pageBuild] = true
 				w.sess.open[pageTools] = true
@@ -59,6 +74,13 @@ func TestVisualSettingsGroups(t *testing.T) {
 				}
 				t.Cleanup(session.Close)
 				d := &windowDriver{t: t, w: w, driver: session.Driver()}
+				if scene.name == "build-tree" {
+					d.until("build tools", func() bool { return len(buildRows(w)) == 1 })
+					d.clickHit(d.sidebarHit(kindTitle(language, "buildSystem")))
+					d.until("expanded tools", func() bool { return len(buildRows(w)) == 4 })
+					d.clickHit(d.sidebarHit(w.dynamic.pages[1].Title))
+					d.until("selected tool settings", func() bool { return w.dynamicPage == w.dynamic.pages[1].Key && d.wrapped("Parallel jobs") })
+				}
 				if scene.page == pageTrustedLocations {
 					l := w.toolchains.locations
 					d.until("the trusted folders to load", func() bool { return l.loaded && !l.busy() })

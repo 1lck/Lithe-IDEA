@@ -80,6 +80,11 @@ type ThemeOptions struct {
 	Foreground string
 	// Custom is an imported or user-defined theme, which overrides the rest.
 	Custom *CustomTheme
+	// Semantic styles apply only to spans delivered by a semantic provider.
+	Semantic map[string]CustomTokenStyle
+	// ChangedRoles also reach the more specific tokens in Monaco's base
+	// scheme. Only explicit editor preferences supersede imported rules.
+	ChangedRoles, EditorRoles map[string]string
 }
 
 // CustomTheme is a theme the user imported or defined.
@@ -256,10 +261,60 @@ func BuildTheme(opts ThemeOptions, palette Palette) *Theme {
 		ThemeRule{Token: "comment", FontStyle: comments, SetsFontStyle: true},
 		ThemeRule{Token: "documentationComment", FontStyle: comments, SetsFontStyle: true})
 	rules = append(rules, styleRules(opts.ItalicComments)...)
+	applyRoleColors(rules, opts.ChangedRoles)
 	if opts.Custom != nil && opts.Custom.Tokens != nil {
 		rules = append(rules, customRules(opts.Custom.Tokens, tokens)...)
 	}
-	return NewTheme(rules)
+	applyRoleColors(rules, opts.EditorRoles)
+	theme := NewTheme(rules)
+	if len(opts.Semantic) != 0 {
+		// These selectors already use Core's normalized token names. Appending
+		// direct rules retains explicit modifiers and inherited font styles.
+		for name, style := range opts.Semantic {
+			rules = append(rules, ThemeRule{Token: name, Foreground: style.Foreground, FontStyle: style.FontStyle, SetsFontStyle: style.SetsFontStyle})
+		}
+		applyRoleColors(rules, opts.EditorRoles)
+		theme.semantic = NewTheme(rules)
+	}
+	return theme
+}
+
+// The token table already maps both lexical and semantic names to roles.
+// A few native roles distinguish more than a scheme's general mapping.
+// Leave the compatibility palette untouched for roles the user did not set.
+func applyRoleColors(rules []ThemeRule, changed map[string]string) {
+	if len(changed) == 0 {
+		return
+	}
+	roles := make(map[string]string, len(tokenRoles))
+	for _, entry := range tokenRoles {
+		role := entry[1]
+		if native, ok := paletteRoles[role]; ok {
+			role = native
+		}
+		roles[entry[0]] = role
+	}
+	for key, role := range map[string]string{
+		"comment.documentation": "documentationComment",
+		"function.call":         "functionCall", "function.method.call": "functionCall",
+		"method.declaration": "functionDeclaration", "function.declaration": "functionDeclaration",
+	} {
+		if changed[role] != "" {
+			roles[key] = role
+		}
+	}
+	for i, rule := range rules {
+		for token := rule.Token; token != ""; token = token[:max(0, strings.LastIndexByte(token, '.'))] {
+			value := changed[token]
+			if value == "" {
+				value = changed[roles[token]]
+			}
+			if value != "" {
+				rules[i].Foreground = value
+				break
+			}
+		}
+	}
 }
 
 // ideaOverrides resolves the IntelliJ IDEA scheme's colors for the tokens Monaco's base rules

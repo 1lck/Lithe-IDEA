@@ -88,6 +88,32 @@ func TestDecodeReadsEveryFieldOfTheContractViews(t *testing.T) {
 	}
 }
 
+func TestDecodeReadsOptionalAgentFieldsStrictly(t *testing.T) {
+	nodes := strictNodes(t, json.RawMessage(`[
+		{"type":"agentPair","id":"team","label":"Writer","peerLabel":"Reader"},
+		{"type":"button","id":"draft","text":"Draft","agentDraft":{"thread":"t","recipient":"r1","text":"Check"}},
+		{"type":"button","id":"relay","text":"Relay","agentRelay":{"scope":"workspace","run":"r","step":1,"documentID":"doc-1","version":3,"text":"Check"}},
+		{"type":"button","id":"preview","text":"Preview","agentPreview":"relay"}
+	]`))
+	if len(nodes) != 4 {
+		t.Fatalf("got %d nodes, want 4", len(nodes))
+	}
+	if nodes[0].PeerLabel != "Reader" {
+		t.Fatalf("peerLabel = %q, want Reader", nodes[0].PeerLabel)
+	}
+	draft := nodes[1].AgentDraft
+	if draft == nil || draft.Thread != "t" || draft.Recipient != "r1" || draft.Text != "Check" {
+		t.Fatalf("agentDraft = %+v", draft)
+	}
+	relay := nodes[2].AgentRelay
+	if relay == nil || relay.Scope != "workspace" || relay.Run != "r" || relay.Step != 1 || relay.DocumentID != "doc-1" || relay.Version != 3 || relay.Text != "Check" {
+		t.Fatalf("agentRelay = %+v", relay)
+	}
+	if nodes[3].AgentPreview != "relay" {
+		t.Fatalf("agentPreview = %q, want relay", nodes[3].AgentPreview)
+	}
+}
+
 func TestDecodeRefusesWhatIsNotANodeList(t *testing.T) {
 	for _, view := range []string{"", `{"type":"label"}`, `"label"`, `[{"type":1}]`} {
 		if _, err := Decode(json.RawMessage(view)); err == nil {

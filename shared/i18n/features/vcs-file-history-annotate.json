@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.vcs.fileHistoryScope",
+      "description": "Banner label in the VCS History tab showing which file's history is displayed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "path": "string"
+      }
+    },
+    {
+      "id": "desktop.vcs.showAllHistory",
+      "description": "Tooltip and button label to clear the file history filter and show all repository revisions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.vcs.closeFileHistory",
+      "description": "Tooltip and button label to close the file history view when full working-copy history is unsupported",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.vcs.annotate.empty",
+      "description": "Notice shown when a file has no line annotations returned by the VCS provider",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.vcs.fileHistoryScope": "File history: {path}",
+      "desktop.vcs.showAllHistory": "Show All History",
+      "desktop.vcs.closeFileHistory": "Close File History",
+      "desktop.vcs.annotate.empty": "No annotations available for this file."
+    },
+    "zh-CN": {
+      "desktop.vcs.fileHistoryScope": "文件历史：{path}",
+      "desktop.vcs.showAllHistory": "显示全部历史",
+      "desktop.vcs.closeFileHistory": "关闭文件历史",
+      "desktop.vcs.annotate.empty": "此文件没有可用的行标注。"
+    }
+  }
+}

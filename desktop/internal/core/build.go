@@ -15,6 +15,7 @@ type BuildInstance struct {
 	Root              string                     `json:"root"`
 	Markers           []string                   `json:"markers"`
 	ModelSource       string                     `json:"modelSource"`
+	Linked            bool                       `json:"linked,omitempty"`
 	Options           map[string]json.RawMessage `json:"options"`
 	DroppedOptions    []string                   `json:"droppedOptions"`
 	OptionFingerprint string                     `json:"optionFingerprint"`
@@ -35,12 +36,40 @@ type BuildShadowed struct {
 	By            string `json:"by"`
 }
 
+// BuildPluginIgnoredPaths names the plugin defaults that apply to one build system.
+type BuildPluginIgnoredPaths struct {
+	PluginID      string   `json:"pluginID"`
+	BuildSystemID string   `json:"buildSystemID"`
+	DisplayName   string   `json:"displayName"`
+	Patterns      []string `json:"patterns"`
+}
+
+// BuildSystemSummary describes one winning enabled build system and the marker file names it recognizes.
+type BuildSystemSummary struct {
+	PluginID      string   `json:"pluginID"`
+	BuildSystemID string   `json:"buildSystemID"`
+	DisplayName   string   `json:"displayName"`
+	Markers       []string `json:"markers"`
+}
+
+// BuildBackendActivation names one winning enabled plugin whose backend should
+// start on demand because workspace build detection matched at least one of its
+// build systems.
+type BuildBackendActivation struct {
+	Index          int      `json:"index"`
+	PluginID       string   `json:"pluginID"`
+	BuildSystemIDs []string `json:"buildSystemIDs"`
+}
+
 // BuildDetection is Core's complete answer to build.detect. Invalid manifests
 // are reported per entry rather than failing the whole detection.
 type BuildDetection struct {
-	Instances []BuildInstance           `json:"instances"`
-	Rejected  []BuildDetectionRejection `json:"rejected"`
-	Shadowed  []BuildShadowed           `json:"shadowed"`
+	PluginIgnoredPaths []BuildPluginIgnoredPaths `json:"pluginIgnoredPaths"`
+	Instances          []BuildInstance           `json:"instances"`
+	Systems            []BuildSystemSummary      `json:"systems"`
+	Rejected           []BuildDetectionRejection `json:"rejected"`
+	Shadowed           []BuildShadowed           `json:"shadowed"`
+	BackendActivations []BuildBackendActivation  `json:"backendActivations"`
 }
 
 // BuildSelection is one project, target, or model task selected from a decoded
@@ -129,6 +158,8 @@ type BuildPlanRequest struct {
 	LaunchOptions *RunLaunchOptions `json:"launchOptions,omitempty"`
 	// File is the workspace-relative source file build.runEntrypointsPlan asks about.
 	File string `json:"file,omitempty"`
+	// ModelInputs is the Core-resolved read-only snapshot from build.resolveModelInputs.
+	ModelInputs json.RawMessage `json:"modelInputs,omitempty"`
 	// ProjectCodeAllowed is the workspace's trust; without it Core refuses a plan that runs
 	// project code with BuildUntrustedWorkspace.
 	ProjectCodeAllowed bool `json:"projectCodeAllowed,omitempty"`
@@ -147,6 +178,10 @@ type BuildProviderRequest struct {
 // BuildPlan is either a command plan or a provider request. A provider plan has
 // no Arguments; the plugin owns the build semantics.
 type BuildPlan struct {
+	RuntimeVersion string               `json:"runtimeVersion,omitempty"`
+	Launcher       *ApplicationLauncher `json:"launcher,omitempty"`
+	RunType        *RunTypeKey          `json:"runType,omitempty"`
+	Values         json.RawMessage      `json:"values,omitempty"`
 	// RequiredPackagePaths is the preflight response for a remote model
 	// command with package inputs and no deployed plugin directory yet.
 	RequiredPackagePaths []string              `json:"requiredPackagePaths,omitempty"`
@@ -225,22 +260,34 @@ type BuildModel struct {
 	OptionDefaults        map[string][]string        `json:"optionDefaults,omitempty"`
 	OptionExcludePrefixes map[string]string          `json:"optionExcludePrefixes,omitempty"`
 	OptionSelection       *BuildModelOptionSelection `json:"optionSelection,omitempty"`
+	Truncated             bool                       `json:"truncated,omitempty"`
 	Run                   []BuildRunEntry            `json:"run"`
 }
 
 // BuildModelOptionSelection contains choices observed by the tool for one build configuration.
 type BuildModelOptionSelection struct {
-	Fingerprint   string              `json:"fingerprint"`
-	ActiveChoices map[string][]string `json:"activeChoices"`
+	Fingerprint       string              `json:"fingerprint"`
+	ActiveChoices     map[string][]string `json:"activeChoices"`
+	InvocationChoices map[string][]string `json:"invocationChoices,omitempty"`
 }
 
-// BuildRunEntry is a command Run entry Core derived from a decoded model: one
-// command run declaration applied to a model target or task, with its command
-// line expanded at the options the model was read with. Provider runs have no
-// entry; they are prepared on demand.
+// RunTypeReference identifies a declared run configuration type together with
+// its field values, as emitted by build.decodeModel (`runConfigurationTypes` 0)
+// and stored under `extensions.build` on `build.run-type` configurations.
+type RunTypeReference struct {
+	PluginID      string                     `json:"pluginID"`
+	BuildSystemID string                     `json:"buildSystemID"`
+	Type          string                     `json:"type"`
+	Values        map[string]json.RawMessage `json:"values,omitempty"`
+}
+
+// BuildRunEntry is a Run entry Core derived from a decoded model: either a
+// command entry with expanded Arguments, or a generated `build.run-type` entry
+// carrying RunType. Provider runs have no entry; they are prepared on demand.
 type BuildRunEntry struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
+	Provider  string `json:"provider,omitempty"`
 	Execution string `json:"execution"`
 	// Arguments follow the build tool, which the host resolves as for a task.
 	Arguments []string `json:"args"`
@@ -248,6 +295,8 @@ type BuildRunEntry struct {
 	WorkingDirectory string               `json:"cwd"`
 	Environment      map[string]string    `json:"env"`
 	BuildSystem      BuildRunEntryBinding `json:"buildSystem"`
+	// RunType is populated when a run declaration targets a runConfigurationType.
+	RunType *RunTypeReference `json:"runType,omitempty"`
 }
 
 // BuildRunEntryBinding names the model item a Run entry was derived from:
@@ -298,6 +347,8 @@ type buildOutcome struct {
 	Version     *BuildToolVersion      `json:"version"`
 	// Dependencies is the answer of build.decodeDependencies.
 	Dependencies *BuildDependencyTree `json:"dependencies"`
+	// Diagnostics answers build.decodeDiagnostics.
+	Diagnostics []BuildDiagnostic `json:"diagnostics"`
 	// Storage and Edit answer build.resolveStoredOptions and build.editStoredOption; build.editIgnoredPaths
 	// decodes its own edit, and Options answers build.resolveOptions.
 	Storage *BuildStoredOptions   `json:"storage"`
@@ -309,6 +360,8 @@ type buildOutcome struct {
 	Tree *BuildModelTree `json:"tree"`
 	// Entrypoints answers build.decodeRunEntrypoints.
 	Entrypoints *BuildRunEntrypoints `json:"entrypoints"`
+	// Sync answers build.syncFingerprint.
+	Sync *BuildSyncFingerprint `json:"sync"`
 }
 
 func (o buildOutcome) failure(command string) error {
@@ -348,7 +401,8 @@ func (c *Client) DetectBuildSystemsWithOptions(ctx context.Context, workspaceRoo
 		InstanceDefaults map[string]map[string]json.RawMessage            `json:"instanceDefaults,omitempty"`
 		EmptySelections  map[string]map[string][]string                   `json:"emptySelections,omitempty"`
 		IgnoredPaths     []string                                         `json:"ignoredPaths"`
-	}{workspaceRoot, plugins, options.Options, options.InstanceOptions, options.InstanceDefaults, options.EmptySelections, options.IgnoredPaths}, &result); err != nil {
+		LinkedRoots      map[string][]string                              `json:"linkedRoots,omitempty"`
+	}{workspaceRoot, plugins, options.Options, options.InstanceOptions, options.InstanceDefaults, options.EmptySelections, options.IgnoredPaths, options.LinkedRoots}, &result); err != nil {
 		return BuildDetection{}, err
 	}
 	if err := result.failure(command); err != nil {
@@ -496,8 +550,9 @@ func (c *Client) planBuild(ctx context.Context, command string, manifest json.Ra
 // RunTypeInstance is one detected instance of a build system as
 // `build.runConfigurationPlan` takes it: its workspace-relative root and stored options.
 type RunTypeInstance struct {
-	Root    string                     `json:"root"`
-	Options map[string]json.RawMessage `json:"options,omitempty"`
+	Root        string                     `json:"root"`
+	Options     map[string]json.RawMessage `json:"options,omitempty"`
+	ModelInputs json.RawMessage            `json:"modelInputs,omitempty"`
 }
 
 // RunConfigurationPlanRequest asks for the launch of saved configuration

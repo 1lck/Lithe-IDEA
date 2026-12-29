@@ -4,22 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"path/filepath"
+	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
 // DebugPlugin is one enabled plugin's debug-adapter declaration catalog.
 // Core validates the manifest; this is only the presentation and launch data
 // the host needs to start the declared adapter process.
 type DebugPlugin struct {
-	PluginID  string
-	Version   string
-	Directory string
-	Manifest  json.RawMessage
-	Adapters  []DebugAdapterDeclaration
+	DisplayName string
+	PluginID    string
+	Version     string
+	Directory   string
+	Manifest    json.RawMessage
+	Adapters    []DebugAdapterDeclaration
 }
 
 // DebugAdapterDeclaration is the subset of one `debugAdapters` entry the host
@@ -56,117 +55,56 @@ type DebugAdapterEndpoint struct {
 	Command    string
 }
 
-// Serves reports whether the adapter serves a DAP request. An adapter that names
-// no request serves launch, as the contract defaults.
+// Serves reports whether the adapter serves a DAP request. Core already applied the contract
+// default, launch, to an adapter that names none.
 func (d DebugAdapterDeclaration) Serves(request string) bool {
-	if len(d.Requests) == 0 {
-		return request == "launch"
-	}
-	for _, served := range d.Requests {
-		if served == request {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(d.Requests, request)
 }
 
 // DebugPlugins reads the newest enabled version of every plugin that declares
 // debug adapters.
 func (s *Service) DebugPlugins(ctx context.Context, entries []pluginmanager.Entry) ([]DebugPlugin, error) {
+	snapshot, readErr := s.ReadInstalled(ctx, entries)
+	contributions, err := snapshot.DebugPlugins()
+	return contributions, errors.Join(readErr, err)
+}
+
+// DebugPlugins lists the plugins whose debug adapters Core's contribution catalog holds.
+func (snapshot InstalledSnapshot) DebugPlugins() ([]DebugPlugin, error) {
 	var plugins []DebugPlugin
-	var failures []error
-	selected, selectionErr := s.selectInstalled(ctx, entries, false)
-	if selectionErr != nil {
-		failures = append(failures, selectionErr)
-	}
-	for _, entry := range selected {
-		manifest, err := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
+	for index, installed := range snapshot.manifests {
+		declared := snapshot.contributions(index).DebugAdapters
+		if len(declared) == 0 {
 			continue
 		}
-		adapters, err := parseDebugAdapters(manifest)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
+		adapters := make([]DebugAdapterDeclaration, 0, len(declared))
+		for _, adapter := range declared {
+			declaration := DebugAdapterDeclaration{
+				ID:                 adapter.ID,
+				DisplayName:        adapter.DisplayName,
+				AdapterID:          adapter.AdapterID,
+				Transport:          adapter.Transport,
+				LaunchKind:         adapter.LaunchKind,
+				Requests:           adapter.Requests,
+				ConfigurationTypes: adapter.ConfigurationTypes,
+				AcceptsConnection:  adapter.AcceptsConnection,
+				Features:           adapter.Features,
+				Defaults:           adapter.Defaults,
+			}
+			if endpoint := adapter.Endpoint; endpoint != nil {
+				declaration.Endpoint = DebugAdapterEndpoint(*endpoint)
+			}
+			adapters = append(adapters, declaration)
 		}
-		if len(adapters) == 0 {
-			continue
-		}
+		entry := installed.entry
 		plugins = append(plugins, DebugPlugin{
-			PluginID:  entry.Installed.ID,
-			Version:   entry.Installed.Version,
-			Directory: entry.Installed.Path,
-			Manifest:  manifest,
-			Adapters:  adapters,
+			DisplayName: snapshot.contributions(index).Identity.DisplayName,
+			PluginID:    entry.Installed.ID,
+			Version:     entry.Installed.Version,
+			Directory:   entry.Installed.Path,
+			Manifest:    installed.manifest,
+			Adapters:    adapters,
 		})
 	}
-	return plugins, errors.Join(failures...)
-}
-
-type rawDebugManifest struct {
-	DebugAdapters []struct {
-		ID                 string          `json:"id"`
-		DisplayName        string          `json:"displayName"`
-		AdapterID          string          `json:"adapterID"`
-		Requests           []string        `json:"requests"`
-		ConfigurationTypes []string        `json:"configurationTypes"`
-		Features           json.RawMessage `json:"features"`
-		Defaults           json.RawMessage `json:"defaults"`
-		Configurations     struct {
-			Attach *struct {
-				TargetBindings struct {
-					Connection json.RawMessage `json:"connection"`
-				} `json:"targetBindings"`
-			} `json:"attach"`
-		} `json:"configurations"`
-		Launch struct {
-			Transport string `json:"transport"`
-			Endpoint  *struct {
-				LanguageID string `json:"languageID"`
-				Command    string `json:"command"`
-			} `json:"endpoint"`
-			Process *struct {
-				Launch struct {
-					Kind string `json:"kind"`
-				} `json:"launch"`
-			} `json:"process"`
-		} `json:"launch"`
-	} `json:"debugAdapters"`
-}
-
-func parseDebugAdapters(manifest json.RawMessage) ([]DebugAdapterDeclaration, error) {
-	var decoded rawDebugManifest
-	if err := json.Unmarshal(manifest, &decoded); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrPackageRead, err)
-	}
-	adapters := make([]DebugAdapterDeclaration, 0, len(decoded.DebugAdapters))
-	for _, raw := range decoded.DebugAdapters {
-		hosted := raw.Launch.Process == nil && raw.Launch.Transport == "tcpLanguageServer" && raw.Launch.Endpoint != nil
-		if raw.ID == "" || (raw.Launch.Process == nil && !hosted) {
-			continue
-		}
-		declaration := DebugAdapterDeclaration{
-			ID:                 raw.ID,
-			DisplayName:        raw.DisplayName,
-			AdapterID:          raw.AdapterID,
-			Transport:          raw.Launch.Transport,
-			Requests:           raw.Requests,
-			ConfigurationTypes: raw.ConfigurationTypes,
-			AcceptsConnection:  raw.Configurations.Attach != nil && len(raw.Configurations.Attach.TargetBindings.Connection) > 0,
-			Features:           raw.Features,
-			Defaults:           raw.Defaults,
-		}
-		if raw.Launch.Process != nil {
-			declaration.LaunchKind = raw.Launch.Process.Launch.Kind
-		}
-		if hosted {
-			declaration.Endpoint = DebugAdapterEndpoint{LanguageID: raw.Launch.Endpoint.LanguageID, Command: raw.Launch.Endpoint.Command}
-		}
-		if declaration.AdapterID == "" {
-			declaration.AdapterID = declaration.ID
-		}
-		adapters = append(adapters, declaration)
-	}
-	return adapters, nil
+	return plugins, snapshot.catalogErr
 }

@@ -23,7 +23,7 @@ type workspaceWatchBatch struct {
 	rescan     bool
 }
 
-type workspaceWatch struct {
+type remoteWorkspaceWatch struct {
 	workspace *core.RemoteWorkspace
 	request   core.PluginWatchChangesRequest
 	wake      chan struct{}
@@ -32,7 +32,7 @@ type workspaceWatch struct {
 	pending workspaceWatchBatch
 }
 
-func (s *Service) handleWorkspaceWatch(ctx context.Context, raw json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+func (s *Service) handleRemoteWorkspaceWatch(ctx context.Context, raw json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 	var request struct {
 		Context   ContextRef      `json:"context"`
 		Resource  json.RawMessage `json:"resource"`
@@ -60,7 +60,7 @@ func (s *Service) handleWorkspaceWatch(ctx context.Context, raw json.RawMessage)
 	if err := json.Unmarshal(result, &target); err != nil || target.Path == nil {
 		return nil, failure(pluginhost.CodeHostFailure, "The workspace watch target could not be resolved.")
 	}
-	watch := &workspaceWatch{
+	watch := &remoteWorkspaceWatch{
 		workspace: workspace.remote.binding,
 		request: core.PluginWatchChangesRequest{
 			RootID: resource.RootID, HostRoot: workspace.remote.binding.RemoteRoot(), Path: *target.Path,
@@ -107,7 +107,7 @@ func (s *Service) PublishRemoteWorkspaceChanges(workspace *core.RemoteWorkspace,
 	}
 }
 
-func (w *workspaceWatch) offer(connection *core.RemoteWorkspaceConnection, paths []string, rescan bool) {
+func (w *remoteWorkspaceWatch) offer(connection *core.RemoteWorkspaceConnection, paths []string, rescan bool) {
 	w.mu.Lock()
 	pending := &w.pending
 	if pending.connection != nil && !pending.connection.SameAttachment(connection) {
@@ -137,7 +137,7 @@ func (w *workspaceWatch) offer(connection *core.RemoteWorkspaceConnection, paths
 	}
 }
 
-func (s *Service) serveWorkspaceWatch(lifetime context.Context, caller pluginhost.Caller, id string, watch *workspaceWatch) {
+func (s *Service) serveWorkspaceWatch(lifetime context.Context, caller pluginhost.Caller, id string, watch *remoteWorkspaceWatch) {
 	defer s.resources.dispose(caller, id)
 	var sequence uint64
 	for {

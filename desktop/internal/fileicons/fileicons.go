@@ -1,5 +1,5 @@
-// Package fileicons provides file, folder, symbol, and debugger breakpoint icons for the desktop
-// client. File and folder names follow the classification rules of the previous macOS client.
+// Package fileicons provides file, folder, Build tool window, and debugger breakpoint icons for the
+// desktop client. File and folder names follow the classification rules of the previous macOS client.
 // icons.go and icons_tree.go are generated from svg/ by
 // scripts/desktop/generate-desktop-file-icons.sh; see NOTICE.
 package fileicons
@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"unicode"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -119,10 +120,6 @@ const (
 	kindImage
 	// kindBinary identifies an archive or binary file.
 	kindBinary
-	// kindTypeSymbol identifies a type symbol in outline and symbol-search lists.
-	kindTypeSymbol
-	// kindSymbol identifies a non-type symbol in outline and symbol-search lists.
-	kindSymbol
 	// kindSourceFolder identifies a directory explicitly marked as a source root.
 	kindSourceFolder
 	// kindResourceFolder identifies a directory explicitly marked as a resource root.
@@ -188,8 +185,6 @@ var kindIcons = [kindCount][2]*gfx.Icon{
 	kindDocument:       {&Custom, &CustomDark},
 	kindImage:          {&Image, &ImageDark},
 	kindBinary:         {&Archive, &ArchiveDark},
-	kindTypeSymbol:     {&Class, &ClassDark},
-	kindSymbol:         {&Variable, nil},
 	kindSourceFolder:   {&SourceRoot, &SourceRootDark},
 	kindResourceFolder: {&ResourcesRoot, &ResourcesRootDark},
 	kindModuleFolder:   {&ModuleJava, &ModuleJavaDark},
@@ -251,6 +246,38 @@ func ForDirectoryMark(mark DirectoryMark, dark bool) gfx.Icon {
 	return iconForKind(iconKind, dark)
 }
 
+// ForDirectoryIconName returns the vector icon for a Core-resolved directory icon name: a
+// directory role's own folder icon, or the glyph of one of the icons a custom directory type
+// can choose. An unknown name is the ordinary folder icon.
+func ForDirectoryIconName(name string, dark bool) gfx.Icon {
+	switch name {
+	case "sources":
+		return ForDirectoryMark(MarkSources, dark)
+	case "resources":
+		return ForDirectoryMark(MarkResources, dark)
+	case "excluded":
+		return ForDirectoryMark(MarkExcluded, dark)
+	case "module":
+		return ForDirectoryMark(MarkModule, dark)
+	case "package":
+		return ForDirectoryMark(MarkPackage, dark)
+	case "tests":
+		return icons.Bug
+	case "generated", "gear":
+		return icons.Settings
+	case "star":
+		return icons.Sparkles
+	case "book":
+		return icons.FileText
+	case "archive":
+		return icons.Archive
+	case "database":
+		return icons.Server
+	default:
+		return iconForKind(kindFolder, dark)
+	}
+}
+
 // ForSourceDirectory returns a package icon for a valid segment inside a known source root,
 // unless the directory name identifies an excluded directory.
 func ForSourceDirectory(name string, dark bool) gfx.Icon {
@@ -275,16 +302,6 @@ func IsPackageSegmentName(name string) bool {
 		}
 	}
 	return !first
-}
-
-// ForType returns the icon for a type symbol in outline and symbol-search lists.
-func ForType(dark bool) gfx.Icon {
-	return iconForKind(kindTypeSymbol, dark)
-}
-
-// ForSymbol returns the icon for a non-type symbol, using the light asset because no dark variant exists.
-func ForSymbol(dark bool) gfx.Icon {
-	return iconForKind(kindSymbol, dark)
 }
 
 // ForBreakpoint returns a debugger gutter icon, preferring muted, disabled, verified, then set state.
@@ -346,6 +363,46 @@ func ForBuildNode(node BuildNode, dark bool) gfx.Icon {
 	}
 	variants := buildNodeIcons[node]
 	return iconForVariant(variants[0], variants[1], dark)
+}
+
+// symbolKindLimit is one past the largest SymbolKind of the Language Server Protocol, whose
+// kinds are numbered 1 (File) through 26 (TypeParameter).
+const symbolKindLimit = 27
+
+// symbolKindIcons stores the light and dark IntelliJ New UI node icon of each LSP SymbolKind
+// that has one, indexed by the protocol's number. The New UI set has no enum member glyph, so an
+// enum member, a named constant value, draws the constant icon; modules, namespaces and packages
+// all draw the package icon. Kinds the set has no glyph for, such as File, Struct, String,
+// Number, Operator and TypeParameter, have no entry.
+var symbolKindIcons = [symbolKindLimit][2]*gfx.Icon{
+	2:  {&Package, &PackageDark},         // Module
+	3:  {&Package, &PackageDark},         // Namespace
+	4:  {&Package, &PackageDark},         // Package
+	5:  {&Class, &ClassDark},             // Class
+	6:  {&Method, &MethodDark},           // Method
+	7:  {&Property, &PropertyDark},       // Property
+	8:  {&Field, &FieldDark},             // Field
+	9:  {&Constructor, &ConstructorDark}, // Constructor
+	10: {&Enum, &EnumDark},               // Enum
+	11: {&Interface, &InterfaceDark},     // Interface
+	12: {&Function, &FunctionDark},       // Function
+	13: {&Variable, &VariableDark},       // Variable
+	14: {&Constant, &ConstantDark},       // Constant
+	22: {&Constant, &ConstantDark},       // EnumMember
+}
+
+// ForSymbolKind returns the icon of a language server symbol of the given LSP SymbolKind, using
+// its dark variant when dark is set. It reports false for a kind that has no icon, including a
+// number outside the protocol's range; the caller then draws its own fallback.
+func ForSymbolKind(symbolKind int, dark bool) (gfx.Icon, bool) {
+	if symbolKind <= 0 || symbolKind >= symbolKindLimit {
+		return gfx.Icon{}, false
+	}
+	variants := symbolKindIcons[symbolKind]
+	if variants[0] == nil {
+		return gfx.Icon{}, false
+	}
+	return iconForVariant(variants[0], variants[1], dark), true
 }
 
 // fileKind selects the icon family for a file basename.

@@ -32,6 +32,7 @@ const (
 // commitState is what a project's Commit tool window holds: the message being typed, the
 // review that is open, and the results of the last run.
 type commitState struct {
+	files commitFiles
 	// editor holds the commit message; message is the text area's handle on it, bound once
 	// so the page edits the editor the project reads.
 	editor       *text.Editor
@@ -42,13 +43,17 @@ type commitState struct {
 	author ui.Field
 	// signOff adds a Signed-off-by trailer to the commits; it stays on until turned off.
 	signOff bool
-	// optionsOpen is whether the commit options popover is open.
-	optionsOpen bool
 	// parents also records, in a parent repository, the new commits of the submodules
 	// committed with it; it starts on, as on macOS.
 	parents bool
-	// busy is set while the kernel prepares, runs or stages; the actions wait for it.
+	// busy is set while the kernel prepares or runs a commit; commit and staging actions wait for it.
 	busy bool
+	// stagingRunning, stagingCurrent and stagingQueue serialize Git stage/unstage writes so
+	// rapid checkbox clicks never contend on .git/index.lock while the UI updates optimistically.
+	stagingRunning  bool
+	stagingCurrent  *stagingOp
+	stagingQueue    []stagingOp
+	stagingRevision uint64
 	// review is the plan the user is asked to confirm, nil when no review is open.
 	review *commitReview
 	// attempt is the session of the last run, kept while its results are shown; nil when
@@ -57,8 +62,12 @@ type commitState struct {
 	// pushAfter is set by Commit and Push while its commit runs or waits for a retry: once the
 	// commit succeeds, the Push Commits dialog opens on the repositories it committed.
 	pushAfter bool
-	// ai is the AI message generation of the commit area (aicommit.go).
-	ai aiCommitState
+	// action is the plugins' commit actions of the commit area (plugin_commit_actions.go).
+	action commitActionState
+	// preCommitCheckState tracks the commit options popover, async checking and findings dialog.
+	preCommitCheckState
+	// history is the commit message history of the commit area (commit_checks.go).
+	history commitHistory
 }
 
 // commitReview is an open review: the kernel's plan, and the destination the user picked for
@@ -206,13 +215,56 @@ func (p *project) canCommit() bool {
 		(p.activeStagedCount() > 0 || p.nestedStagedCount() > 0) && !p.otherStaged() && c.message() != ""
 }
 
-// idle reports that no commit work is under way or waiting for the user: nothing runs, no
-// review is open and the last run does not wait for a retry.
-func (c *commitState) idle() bool { return !c.busy && c.review == nil && !c.retryable() }
+// stagingOp is one queued Git stage/unstage write for a repository root.
+type stagingOp struct {
+	root  string
+	stage bool
+	all   bool
+	paths []string
+	// ownStatusRoot is the project's alternate spelling of root, confirmed by the file menu.
+	ownStatusRoot string
+}
+
+func (c *commitState) stagingActive() bool {
+	return c.stagingRunning || len(c.stagingQueue) > 0
+}
+
+// idle reports that no commit or staging work is under way or waiting for the user: nothing
+// runs, no review or dialog of the checks is open and the last run does not wait for a retry.
+func (c *commitState) idle() bool {
+	return !c.busy && !c.stagingActive() && c.review == nil && c.checks == nil && !c.retryable()
+}
 
 // retryable reports that the last run stopped part of the way and can be continued.
 func (c *commitState) retryable() bool {
 	return c.attempt != nil && !c.attempt.Succeeded && c.attempt.CanRetry
+}
+
+// openCommit opens the Commit tool window on its Changes tab and focuses the commit
+// message field so the user can review changes and write a message.
+func (a *App) openCommit() {
+	a.showChanges()
+	a.commitView.focus = true
+	a.invalidator.Invalidate()
+}
+
+// commitPushOrOpen starts Commit and Push when the Commit tool window is already open on
+// its Changes tab with a message; otherwise it opens the Commit tool window and focuses the
+// message field instead of rejecting an unopened commit panel.
+func (a *App) commitPushOrOpen(p *project, surface actionSurface) {
+	if !a.chrome.isOpen(catalogIndex[itemCommit]) || a.layout.commitTab != commitTabChanges {
+		a.performed("git.showChanges", surface)
+		a.openCommit()
+		return
+	}
+	if p.commit.message() == "" {
+		a.performed("git.commitAndPush", surface)
+		a.commitView.focus = true
+		a.invalidator.Invalidate()
+		a.notify(a.text.Commit.EnterMessage)
+		return
+	}
+	a.startCommit(p, true, surface)
 }
 
 // startCommit plans a commit of the project's staged changes and runs it, through the review
@@ -224,7 +276,7 @@ func (a *App) startCommit(p *project, push bool, surface actionSurface) {
 // startCommitIn is startCommit in the checkout of t.
 func (a *App) startCommitIn(p *project, t commitTarget, push bool, surface actionSurface) {
 	c := t.state
-	if c.busy || c.review != nil {
+	if c.busy || c.stagingActive() || c.review != nil || c.checks != nil {
 		return
 	}
 	action := "git.commit"
@@ -243,13 +295,18 @@ func (a *App) startCommitIn(p *project, t commitTarget, push bool, surface actio
 		a.notify(a.text.Commit.EnterMessage)
 		return
 	}
+	// The message is settled: an action still writing one would put it into the next commit.
+	c.action.stop()
+	if a.checkCommit(p, t, request, push && !dialog) {
+		return
+	}
 	a.prepareCommit(p, t, request, push && !dialog)
 }
 
 // retryCommit plans the rest of the last run in the checkout of t and shows it for review.
 func (a *App) retryCommit(p *project, t commitTarget) {
 	c := t.state
-	if c.busy || !c.retryable() {
+	if c.busy || c.stagingActive() || !c.retryable() {
 		return
 	}
 	a.performed("git.commitRetry", surfaceButton)
@@ -292,7 +349,7 @@ func (a *App) prepareCommit(p *project, t commitTarget, request core.WorkspaceCo
 func (a *App) confirmReview(p *project, t commitTarget) {
 	c := t.state
 	r := c.review
-	if r == nil || c.busy {
+	if r == nil || c.busy || c.stagingActive() {
 		return
 	}
 	if !r.answered() {
@@ -339,7 +396,12 @@ func (a *App) confirmReview(p *project, t commitTarget) {
 }
 
 // cancelReview closes the review of c without running anything.
-func (a *App) cancelReview(c *commitState) { c.review, c.pushAfter = nil, false }
+func (a *App) cancelReview(c *commitState) {
+	if c.busy {
+		return
+	}
+	c.review, c.pushAfter = nil, false
+}
 
 // runCommit steps session until it finishes, then reads the checkout again and reports how
 // the run ended. The steps run one after another in one background task: each is a commit or
@@ -414,6 +476,7 @@ func (a *App) commitFinished(c *commitState, session core.WorkspaceCommitSession
 	}
 	if session.Succeeded {
 		c.resetMessage()
+		c.prefillTemplate()
 		c.amend = false
 		c.author.SetText("")
 		c.attempt = nil
@@ -440,7 +503,12 @@ func incompleteRun(session core.WorkspaceCommitSession) error {
 }
 
 // dismissResults forgets the results of the last run of c.
-func (a *App) dismissResults(c *commitState) { c.attempt, c.pushAfter = nil, false }
+func (a *App) dismissResults(c *commitState) {
+	if c.busy {
+		return
+	}
+	c.attempt, c.pushAfter = nil, false
+}
 
 // commitFailed reports a commit the kernel refused or could not run.
 func (a *App) commitFailed(err error) {
@@ -594,11 +662,10 @@ func (a *App) stageAll(p *project, surface actionSurface) {
 		return
 	}
 	a.performed("git.stageAll", surface)
-	p.commit.busy = true
-	kernel, root := a.kernel, p.git.repositoryRoot(p.root)
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		err := kernel.GitStageAll(ctx, root)
-		return func(a *App) { a.stagingDone(p, true, err) }
+	a.enqueueStaging(p, stagingOp{
+		root:  p.git.repositoryRoot(p.root),
+		stage: true,
+		all:   true,
 	})
 }
 
@@ -606,6 +673,10 @@ func (a *App) stageAll(p *project, surface actionSurface) {
 // as the checkbox of a ChangeList section does.
 func (a *App) stageChanges(p *project, changes []core.GitChange, surface actionSurface) {
 	if p.commit.busy || !p.listsReady() {
+		return
+	}
+	changes, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), changes)
+	if !ok || len(changes) == 0 {
 		return
 	}
 	if allStaged(changes) {
@@ -652,27 +723,167 @@ func stagedPaths(changes []core.GitChange) []string {
 	return paths
 }
 
-// writeStaging stages or unstages paths and reads the status again.
+// writeStaging queues staging or unstaging paths with an immediate optimistic UI update.
 func (a *App) writeStaging(p *project, stage bool, paths []string) {
-	p.commit.busy = true
-	kernel, root := a.kernel, p.git.repositoryRoot(p.root)
-	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		var err error
-		if stage {
-			err = kernel.GitStage(ctx, root, paths)
-		} else {
-			err = kernel.GitUnstage(ctx, root, paths)
-		}
-		return func(a *App) { a.stagingDone(p, stage, err) }
+	a.enqueueStaging(p, stagingOp{
+		root:  p.git.repositoryRoot(p.root),
+		stage: stage,
+		paths: append([]string(nil), paths...),
 	})
 }
 
-// stagingDone reports a staging change that failed and reads the status again either way.
-func (a *App) stagingDone(p *project, stage bool, err error) {
-	p.commit.busy = false
-	a.reloadGit(p)
-	if err != nil {
-		a.stagingFailed(stage, err)
+// enqueueStaging updates the displayed staging flags optimistically, coalesces consecutive
+// same-direction writes on the same repository, and drains the queue serially before doing
+// one Git status reload at the end.
+func (a *App) enqueueStaging(p *project, op stagingOp) {
+	p.applyOptimisticStaging(op)
+	p.commit.files.invalidate()
+	p.commit.stagingRevision++
+	q := p.commit.stagingQueue
+	if n := len(q); n > 0 && !op.all && !q[n-1].all && q[n-1].root == op.root &&
+		q[n-1].ownStatusRoot == op.ownStatusRoot && q[n-1].stage == op.stage {
+		q[n-1].paths = append(q[n-1].paths, op.paths...)
+		p.commit.stagingQueue = q
+	} else {
+		p.commit.stagingQueue = append(q, op)
+	}
+	if !p.commit.stagingRunning {
+		a.drainStaging(p)
+	}
+	a.refreshFileGitMenuIfOpen(p)
+}
+
+// drainStaging runs the next queued staging operation in the background. When the queue
+// finishes draining, it reloads Git status once to reconcile with the repository.
+func (a *App) drainStaging(p *project) {
+	if p.commit.stagingRunning || len(p.commit.stagingQueue) == 0 {
+		return
+	}
+	op := p.commit.stagingQueue[0]
+	p.commit.stagingQueue = p.commit.stagingQueue[1:]
+	p.commit.stagingRunning = true
+	p.commit.stagingCurrent = &op
+	kernel := a.kernel
+	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		var err error
+		switch {
+		case op.all:
+			err = kernel.GitStageAll(ctx, op.root)
+		case op.stage:
+			err = kernel.GitStage(ctx, op.root, op.paths)
+		default:
+			err = kernel.GitUnstage(ctx, op.root, op.paths)
+		}
+		return func(a *App) {
+			p.commit.stagingRunning = false
+			p.commit.stagingCurrent = nil
+			p.commit.stagingRevision++
+			if err != nil {
+				a.stagingFailed(op.stage, err)
+			}
+			if len(p.commit.stagingQueue) > 0 {
+				a.drainStaging(p)
+				a.refreshFileGitMenuIfOpen(p)
+				return
+			}
+			a.reloadGit(p)
+			a.refreshFileGitMenuIfOpen(p)
+		}
+	})
+}
+
+// applyOptimisticStaging updates in-memory Staged/Worktree flags for op so checkboxes
+// respond immediately while the background Git write runs.
+func (p *project) applyOptimisticStaging(op stagingOp) {
+	if root := p.git.repositoryRoot(p.root); p.git.isRepository() && (root == op.root || root == op.ownStatusRoot) {
+		applyStagingToChanges(p.git.status.Changes, op)
+	}
+	for i := range p.nested.repos {
+		if p.nested.repos[i].root == op.root {
+			applyStagingToChanges(p.nested.repos[i].changes, op)
+		}
+	}
+	if p.workspaceMode() && p.nested.grouped {
+		allWorkspaceStaged := len(p.nested.groups.Groups) > 0
+		for i := range p.nested.groups.Groups {
+			g := &p.nested.groups.Groups[i]
+			g.AllStaged = allStaged(p.changesOf(g.ID))
+			if !g.AllStaged {
+				allWorkspaceStaged = false
+			}
+		}
+		p.nested.groups.AllStaged = allWorkspaceStaged
+	}
+}
+
+// reapplyPendingStaging re-applies any in-flight or queued staging ops onto p.git.status
+// after an intervening status read so optimistic checkboxes do not flicker back before
+// the staging queue finishes.
+func (p *project) reapplyPendingStaging() {
+	if p.commit.stagingCurrent != nil {
+		p.applyOptimisticStaging(*p.commit.stagingCurrent)
+	}
+	for _, op := range p.commit.stagingQueue {
+		p.applyOptimisticStaging(op)
+	}
+}
+
+func (p *project) pendingGitStaging() []core.GitPendingStaging {
+	count := len(p.commit.stagingQueue)
+	if p.commit.stagingCurrent != nil {
+		count++
+	}
+	if count == 0 {
+		return nil
+	}
+	pending := make([]core.GitPendingStaging, 0, count)
+	appendOp := func(op stagingOp) {
+		entry := core.GitPendingStaging{
+			Root:  op.root,
+			Stage: op.stage,
+			All:   op.all,
+		}
+		if !op.all {
+			entry.Paths = append([]string(nil), op.paths...)
+		}
+		pending = append(pending, entry)
+	}
+	if p.commit.stagingCurrent != nil {
+		appendOp(*p.commit.stagingCurrent)
+	}
+	for _, op := range p.commit.stagingQueue {
+		appendOp(op)
+	}
+	return pending
+}
+
+func applyStagingToChanges(changes []core.GitChange, op stagingOp) {
+	var pathSet map[string]struct{}
+	if !op.all {
+		pathSet = make(map[string]struct{}, len(op.paths))
+		for _, path := range op.paths {
+			pathSet[path] = struct{}{}
+		}
+	}
+	for i := range changes {
+		c := &changes[i]
+		if !c.CanToggleStaging {
+			continue
+		}
+		if !op.all {
+			matched := false
+			for _, sp := range c.StagingPaths() {
+				if _, ok := pathSet[sp]; ok {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+		c.Staged = op.stage
+		c.Worktree = !op.stage
 	}
 }
 
@@ -687,8 +898,16 @@ func (a *App) stagingFailed(stage bool, err error) {
 	a.operationFailed("git_unstage", err)
 }
 
-// refreshChanges reads the project's status again.
+// refreshChanges reads the project's status again and re-discovers workspace repositories.
 func (a *App) refreshChanges(p *project) {
 	a.performed("git.refreshChanges", surfaceButton)
+	p.nested.invalidateDiscovery()
 	a.reloadGit(p)
+}
+
+// setMessage replaces the commit message with value and puts the cursor after it.
+func (c *commitState) setMessage(value string) {
+	c.editor = text.NewEditor(value)
+	c.messageField = ui.Field{}
+	c.messageField.Bind(c.editor)
 }

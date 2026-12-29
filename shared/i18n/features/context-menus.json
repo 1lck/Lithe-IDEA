@@ -1,0 +1,616 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.contextMenu.docComments",
+      "description": "Editor context menu: submenu of the rendered documentation comment actions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.copyPasteSpecial",
+      "description": "Editor context menu: submenu of the special copy and paste actions, such as copying a reference",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.select",
+      "description": "Editor context menu: submenu of the selection actions (Select All and the occurrence selections)",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.goTo",
+      "description": "Editor context menu: submenu of the navigation actions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.goToDefinition",
+      "description": "Editor context menu, Go To submenu: jump to the definition of the symbol at the caret",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.goToImplementation",
+      "description": "Editor context menu, Go To submenu: jump to the implementations of the symbol at the caret",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.goToSuper",
+      "description": "Editor context menu, Go To submenu: jump to the declaration the symbol at the caret overrides",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.goToLine",
+      "description": "Editor context menu, Go To submenu: open the Go to Line dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.folding",
+      "description": "Editor context menu: submenu of the code folding actions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.code",
+      "description": "Editor context menu: submenu of the code actions, such as reformatting and commenting",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.runFile",
+      "description": "Editor and tab context menus: run the current file. {name} is the file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.debugFile",
+      "description": "Editor and tab context menus: debug the current file. {name} is the file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.moreRunDebug",
+      "description": "Editor context menu: submenu of the other run and debug actions of the file and its configurations",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.copyFileName",
+      "description": "Copy Path / Reference submenu: copy the name of the file or directory",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.gitChange",
+      "description": "Gutter and editor Git submenu: submenu of the actions on the changed lines at the caret",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.showGitChange",
+      "description": "Changed lines submenu: show the difference of the changed lines at the caret",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.copyPaths",
+      "description": "Project tree batch menu: copy the absolute paths of the marked items, one per line. {count} is how many.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.copyRelativePaths",
+      "description": "Project tree batch menu: copy the project-relative paths of the marked items, one per line. {count} is how many.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.moreClose",
+      "description": "Editor tab context menu: submenu of the less common ways to close tabs (left, right, unmodified, all but pinned)",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.split",
+      "description": "Editor tab context menu: submenu that moves the tab into a new split",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.splitMoveRight",
+      "description": "Editor tab context menu, Split submenu: move the tab into a new split on the right",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.splitMoveDown",
+      "description": "Editor tab context menu, Split submenu: move the tab into a new split below",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.moveToRightGroup",
+      "description": "Editor tab context menu, Split submenu: move the tab into the existing group to the right",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.openInRightSplit",
+      "description": "Project tree, Problems, and Find Usages context menus: open the file or location in the editor group to the right, splitting right when none exists",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.checkoutRevision",
+      "description": "Git log commit menu: check out the commit, detached from any branch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.editHistory",
+      "description": "Git log commit menu: submenu of the history rewrites (undo, edit message, squash, delete, rebase from here)",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.showLineNumbers",
+      "description": "Editor gutter context menu: toggle whether line numbers are shown in editors",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.showChangeMarkers",
+      "description": "Editor gutter context menu: toggle whether version control change markers are shown in plugin VCS working copies",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.findInSelectedScope",
+      "description": "Project tree batch context menu: open Find in Files scoped to the selected files and directories",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.commitFile",
+      "description": "Project tree batch Git submenu when 1 committable file is covered: stage any unstaged change and open the Commit tool window",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.commitFiles",
+      "description": "Project tree batch Git submenu when multiple committable files are covered: stage any unstaged changes and open the Commit tool window. {count} is how many files.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.createLocalHistoryEntry",
+      "description": "Local History submenu in editor, tab, and project tree context menus: create a manual local history snapshot with an optional label",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.otherBranches",
+      "description": "Git Compare with Branch submenu: open a searchable branch picker when the repository has more local branches than the submenu shows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.searchBranches",
+      "description": "Compare with Branch picker modal: search field label and placeholder for filtering local branches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareBranchAction",
+      "description": "Compare with Branch picker modal: primary action button that starts comparing with the selected branch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.branchSearchFailed",
+      "description": "Compare with Branch picker modal: inline error message when Core branch ranking fails. {reason} is the failure reason.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.excludeFromResults",
+      "description": "Results panel context menu (Find Usages and Find in Files): exclude a match or file group from the current results list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWithClipboard",
+      "description": "Editor and project tree single-file context menus: compare the file or selection with the clipboard text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWith",
+      "description": "Editor and project tree single-file context menus: choose another file from the system file picker to compare with",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareFiles",
+      "description": "Project tree batch context menu when 2 files are selected: compare the two selected files",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWithDialogTitle",
+      "description": "System file picker dialog title when choosing a file to compare with",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareSideClipboard",
+      "description": "Diff tab side header label for clipboard text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareSideEditor",
+      "description": "Diff tab side header label for the active editor buffer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareSideSelection",
+      "description": "Diff tab side header label for the editor selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareSideFile",
+      "description": "Diff tab side header label for a file",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWithClipboardTitle",
+      "description": "Diff tab title when comparing a file with the clipboard. {name} is the file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.compareSelectionWithClipboardTitle",
+      "description": "Diff tab title when comparing an editor selection with the clipboard. {name} is the file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.compareFilesTitle",
+      "description": "Diff tab title when comparing two files. {left} is the left file name and {right} is the right file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "left": "string",
+        "right": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.compareFailed",
+      "description": "Error notification when comparing texts or reading the clipboard fails. {reason} is the error message.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.compareReadFailed",
+      "description": "Error notification when a file cannot be read for comparison. {name} is the file name and {reason} is the failure reason.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.contextMenu.refactor",
+      "description": "Editor context menu: submenu of refactoring code actions at the caret or selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.refactorFetching",
+      "description": "Editor context menu, Refactor submenu: disabled placeholder shown while refactoring actions are being fetched from the language server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.refactorEmpty",
+      "description": "Editor context menu, Refactor submenu: disabled placeholder shown when no refactoring actions are available at the caret or selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWithLocal",
+      "description": "Git log commit context menu: compare the selected commit with the local working tree",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.showSelectionHistory",
+      "description": "Editor Local History submenu item and command palette title: show local history filtered to the selected lines",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.titleForSelection",
+      "description": "Modal title for selection-scoped Local History. {file} is the file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.history.selectionLine",
+      "description": "Modal subtitle for single-line selection Local History. {file} is the relative path and {line} is the 1-based line number.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string",
+        "line": "string"
+      }
+    },
+    {
+      "id": "desktop.history.selectionLines",
+      "description": "Modal subtitle for multi-line selection Local History. {file} is the relative path, {start} and {end} are the 1-based inclusive line numbers.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string",
+        "start": "string",
+        "end": "string"
+      }
+    },
+    {
+      "id": "desktop.history.selectionIdentical",
+      "description": "Banner in selection-scoped Local History when the selected lines match the current text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.restoreSelection",
+      "description": "Primary button in selection-scoped Local History that restores only the selected lines",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.selectionChanged",
+      "description": "Error message in selection-scoped Local History when the document lines changed before restoring",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.selectionOutOfRange",
+      "description": "Error message in selection-scoped Local History when the selected line range is no longer present in the file",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.contextMenu.docComments": "Doc Comments",
+      "desktop.contextMenu.copyPasteSpecial": "Copy / Paste Special",
+      "desktop.contextMenu.select": "Select",
+      "desktop.contextMenu.goTo": "Go To",
+      "desktop.contextMenu.goToDefinition": "Definition",
+      "desktop.contextMenu.goToImplementation": "Implementations",
+      "desktop.contextMenu.goToSuper": "Super Declaration",
+      "desktop.contextMenu.goToLine": "Line…",
+      "desktop.contextMenu.folding": "Folding",
+      "desktop.contextMenu.code": "Code",
+      "desktop.contextMenu.runFile": "Run '{name}'",
+      "desktop.contextMenu.debugFile": "Debug '{name}'",
+      "desktop.contextMenu.moreRunDebug": "More Run/Debug",
+      "desktop.contextMenu.copyFileName": "Copy File Name",
+      "desktop.contextMenu.gitChange": "Change",
+      "desktop.contextMenu.showGitChange": "Show Change",
+      "desktop.contextMenu.copyPaths": "Copy Paths ({count})",
+      "desktop.contextMenu.copyRelativePaths": "Copy Relative Paths ({count})",
+      "desktop.contextMenu.moreClose": "More Close Actions",
+      "desktop.contextMenu.split": "Split",
+      "desktop.contextMenu.splitMoveRight": "Split and Move Right",
+      "desktop.contextMenu.splitMoveDown": "Split and Move Down",
+      "desktop.contextMenu.moveToRightGroup": "Move to Right Group",
+      "desktop.contextMenu.openInRightSplit": "Open in Right Split",
+      "desktop.contextMenu.checkoutRevision": "Checkout Revision",
+      "desktop.contextMenu.editHistory": "Edit History",
+      "desktop.contextMenu.showLineNumbers": "Show Line Numbers",
+      "desktop.contextMenu.showChangeMarkers": "Show Change Markers",
+      "desktop.contextMenu.findInSelectedScope": "Find in Selected Scope…",
+      "desktop.contextMenu.commitFile": "Commit 1 File…",
+      "desktop.contextMenu.commitFiles": "Commit {count} Files…",
+      "desktop.contextMenu.createLocalHistoryEntry": "Create Local History Entry…",
+      "desktop.contextMenu.otherBranches": "Other Branches…",
+      "desktop.contextMenu.searchBranches": "Search branches",
+      "desktop.contextMenu.compareBranchAction": "Compare",
+      "desktop.contextMenu.branchSearchFailed": "Failed to search branches: {reason}",
+      "desktop.contextMenu.excludeFromResults": "Exclude from Results",
+      "desktop.contextMenu.compareWithClipboard": "Compare with Clipboard",
+      "desktop.contextMenu.compareWith": "Compare With…",
+      "desktop.contextMenu.compareFiles": "Compare Files",
+      "desktop.contextMenu.compareWithDialogTitle": "Select File to Compare With",
+      "desktop.contextMenu.compareSideClipboard": "Clipboard",
+      "desktop.contextMenu.compareSideEditor": "Editor",
+      "desktop.contextMenu.compareSideSelection": "Selection",
+      "desktop.contextMenu.compareSideFile": "File",
+      "desktop.contextMenu.compareWithClipboardTitle": "{name} ↔ Clipboard",
+      "desktop.contextMenu.compareSelectionWithClipboardTitle": "{name} (Selection) ↔ Clipboard",
+      "desktop.contextMenu.compareFilesTitle": "{left} ↔ {right}",
+      "desktop.contextMenu.compareFailed": "Could not compare: {reason}",
+      "desktop.contextMenu.compareReadFailed": "Could not read {name} for comparison: {reason}",
+      "desktop.contextMenu.refactor": "Refactor",
+      "desktop.contextMenu.refactorFetching": "Fetching…",
+      "desktop.contextMenu.refactorEmpty": "No refactorings available",
+      "desktop.contextMenu.compareWithLocal": "Compare with Local",
+      "desktop.contextMenu.showSelectionHistory": "Show History for Selection",
+      "desktop.history.titleForSelection": "Local History (Selection): {file}",
+      "desktop.history.selectionLine": "{file} · Line {line}",
+      "desktop.history.selectionLines": "{file} · Lines {start}–{end}",
+      "desktop.history.selectionIdentical": "Selected lines match the current text",
+      "desktop.history.restoreSelection": "Restore Selection",
+      "desktop.history.selectionChanged": "The file changed while Local History was open; refreshed the selection comparison.",
+      "desktop.history.selectionOutOfRange": "The selected line range no longer exists in the current file."
+    },
+    "zh-CN": {
+      "desktop.contextMenu.docComments": "文档注释",
+      "desktop.contextMenu.copyPasteSpecial": "复制/粘贴特殊",
+      "desktop.contextMenu.select": "选择",
+      "desktop.contextMenu.goTo": "转到",
+      "desktop.contextMenu.goToDefinition": "定义",
+      "desktop.contextMenu.goToImplementation": "实现",
+      "desktop.contextMenu.goToSuper": "父声明",
+      "desktop.contextMenu.goToLine": "行…",
+      "desktop.contextMenu.folding": "折叠",
+      "desktop.contextMenu.code": "代码",
+      "desktop.contextMenu.runFile": "运行“{name}”",
+      "desktop.contextMenu.debugFile": "调试“{name}”",
+      "desktop.contextMenu.moreRunDebug": "更多运行/调试",
+      "desktop.contextMenu.copyFileName": "复制文件名",
+      "desktop.contextMenu.gitChange": "修改块",
+      "desktop.contextMenu.showGitChange": "显示修改",
+      "desktop.contextMenu.copyPaths": "复制 {count} 个路径",
+      "desktop.contextMenu.copyRelativePaths": "复制 {count} 个相对路径",
+      "desktop.contextMenu.moreClose": "更多关闭方式",
+      "desktop.contextMenu.split": "拆分",
+      "desktop.contextMenu.splitMoveRight": "拆分并向右移动",
+      "desktop.contextMenu.splitMoveDown": "拆分并向下移动",
+      "desktop.contextMenu.moveToRightGroup": "移到右侧组",
+      "desktop.contextMenu.openInRightSplit": "在右侧拆分打开",
+      "desktop.contextMenu.checkoutRevision": "检出修订",
+      "desktop.contextMenu.editHistory": "编辑历史",
+      "desktop.contextMenu.showLineNumbers": "显示行号",
+      "desktop.contextMenu.showChangeMarkers": "显示变更标记",
+      "desktop.contextMenu.findInSelectedScope": "在所选范围中查找…",
+      "desktop.contextMenu.commitFile": "提交 1 个文件…",
+      "desktop.contextMenu.commitFiles": "提交 {count} 个文件…",
+      "desktop.contextMenu.createLocalHistoryEntry": "创建本地历史记录…",
+      "desktop.contextMenu.otherBranches": "其他分支…",
+      "desktop.contextMenu.searchBranches": "搜索分支",
+      "desktop.contextMenu.compareBranchAction": "比较",
+      "desktop.contextMenu.branchSearchFailed": "搜索分支失败：{reason}",
+      "desktop.contextMenu.excludeFromResults": "从结果中排除",
+      "desktop.contextMenu.compareWithClipboard": "与剪贴板比较",
+      "desktop.contextMenu.compareWith": "比较对象…",
+      "desktop.contextMenu.compareFiles": "互相比较",
+      "desktop.contextMenu.compareWithDialogTitle": "选择要比较的文件",
+      "desktop.contextMenu.compareSideClipboard": "剪贴板",
+      "desktop.contextMenu.compareSideEditor": "编辑器",
+      "desktop.contextMenu.compareSideSelection": "选区",
+      "desktop.contextMenu.compareSideFile": "文件",
+      "desktop.contextMenu.compareWithClipboardTitle": "{name} ↔ 剪贴板",
+      "desktop.contextMenu.compareSelectionWithClipboardTitle": "{name}（选区） ↔ 剪贴板",
+      "desktop.contextMenu.compareFilesTitle": "{left} ↔ {right}",
+      "desktop.contextMenu.compareFailed": "无法比较：{reason}",
+      "desktop.contextMenu.compareReadFailed": "无法读取用于比较的 {name}：{reason}",
+      "desktop.contextMenu.refactor": "重构",
+      "desktop.contextMenu.refactorFetching": "正在获取…",
+      "desktop.contextMenu.refactorEmpty": "暂无可用重构",
+      "desktop.contextMenu.compareWithLocal": "与本地比较",
+      "desktop.contextMenu.showSelectionHistory": "显示选区历史",
+      "desktop.history.titleForSelection": "选区本地历史：{file}",
+      "desktop.history.selectionLine": "{file} · 第 {line} 行",
+      "desktop.history.selectionLines": "{file} · 第 {start}–{end} 行",
+      "desktop.history.selectionIdentical": "所选行与当前文本内容相同",
+      "desktop.history.restoreSelection": "恢复选区",
+      "desktop.history.selectionChanged": "打开本地历史期间文件已变化，已刷新选区比较。",
+      "desktop.history.selectionOutOfRange": "当前文件中已不存在所选行范围。"
+    }
+  }
+}

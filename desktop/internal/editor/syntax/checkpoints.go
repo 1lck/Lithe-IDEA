@@ -1,7 +1,5 @@
 package syntax
 
-import "github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate"
-
 // segmentLines is how many lines apart the highlighter keeps tokenizer states. Lines between
 // two checkpoints are a segment: a line's tokens are recomputed from the checkpoint before it,
 // so a document keeps one state per segmentLines lines instead of one per line.
@@ -18,7 +16,7 @@ const segmentLines = 32
 // it is dirty; after the first dirty segment, states are the most likely ones but unconfirmed.
 type checkpoints struct {
 	lines  []int32
-	states []*textmate.StateStack
+	states []lexState
 	dirty  []bool
 	// firstDirty is the index of the first dirty segment, or len(lines) when none is.
 	firstDirty int
@@ -29,7 +27,7 @@ type checkpoints struct {
 func (c *checkpoints) reset() {
 	clear(c.states)
 	c.lines = append(c.lines[:0], 0)
-	c.states = append(c.states[:0], nil)
+	c.states = append(c.states[:0], lexState{})
 	c.dirty = append(c.dirty[:0], true)
 	c.firstDirty = 0
 }
@@ -87,12 +85,12 @@ func (c *checkpoints) edit(startLine, endLine, delta int) {
 }
 
 // insert adds a checkpoint after segment i, at line, with state.
-func (c *checkpoints) insert(i, line int, state *textmate.StateStack, dirty bool) {
+func (c *checkpoints) insert(i, line int, state lexState, dirty bool) {
 	at := i + 1
 	c.lines = append(c.lines, 0)
 	copy(c.lines[at+1:], c.lines[at:])
 	c.lines[at] = int32(line)
-	c.states = append(c.states, nil)
+	c.states = append(c.states, lexState{})
 	copy(c.states[at+1:], c.states[at:])
 	c.states[at] = state
 	c.dirty = append(c.dirty, false)

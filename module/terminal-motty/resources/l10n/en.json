@@ -1,0 +1,8 @@
+{
+  "displayName": "terminal-motty",
+  "terminalProviders": {
+    "dev.lithe.terminal.motty": {
+      "title": "terminal-motty"
+    }
+  }
+}

@@ -29,6 +29,7 @@ func TestBuildRowMenusRunTargetsAndOpenTheBuildFile(t *testing.T) {
 	// The build root is a directory of the workspace and the project's path is relative to it,
 	// so the build file is found under both.
 	instance := runConfigInstance("app")
+	instance.System.Markers = []string{"engine.build"}
 	instance.Manifest = buildTestManifest(&instance)
 	h.app.post(func(a *App) {
 		setDetected(p, []buildInstance{instance})

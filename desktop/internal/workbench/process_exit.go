@@ -134,6 +134,10 @@ func (a *App) runningExitRecords(p *project) []exitRecord {
 // runs at once. A plan that cannot be had is not a reason to trap the user in
 // the window, so proceed runs and the error is logged.
 func (a *App) confirmProcessExit(p *project, lifecycleContext string, proceed func()) {
+	a.confirmProcessExitWithCancel(p, lifecycleContext, proceed, nil)
+}
+
+func (a *App) confirmProcessExitWithCancel(p *project, lifecycleContext string, proceed, cancelled func()) {
 	records := a.runningExitRecords(p)
 	terminals := a.exitTerminals(p)
 	if len(records) == 0 && len(terminals) == 0 {
@@ -173,6 +177,8 @@ func (a *App) confirmProcessExit(p *project, lifecycleContext string, proceed fu
 				onAnswer: func(choice *int) {
 					if choice != nil && *choice == 1 {
 						proceed()
+					} else if cancelled != nil {
+						cancelled()
 					}
 				},
 			})

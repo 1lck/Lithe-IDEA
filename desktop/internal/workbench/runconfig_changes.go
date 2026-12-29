@@ -206,7 +206,7 @@ func (a *App) runConfigPlugins(ctx context.Context) []core.RunInstalledPlugin {
 	if a.plugins == nil {
 		return nil
 	}
-	manifests, err := a.toolchainManifests(ctx)
+	manifests, err := a.toolchainManifests(core.WithoutRemoteWorkspace(ctx))
 	if err != nil {
 		a.backgroundFailedIn(ctx, "run_config_plugins", err)
 	}

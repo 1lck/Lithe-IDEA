@@ -9,22 +9,35 @@ import (
 // command catalog turn on and off, the Vim chords that the workbench must not take while an editor
 // with the Vim keys has the keyboard, and the status bar item that shows the mode.
 
-// setVimMode stores the Vim switch. Every open editor takes it on its next paint (see documentInput).
+// The status bar reads the selected view before documentInput paints it.
 func (a *App) setVimMode(on bool) {
 	if a.settings.VimMode == on {
 		return
 	}
 	a.settings.VimMode = on
+	if p := a.project; p != nil {
+		p.applyVimMode(on)
+	}
+	a.invalidator.Invalidate()
 	a.saveSettings()
+}
+
+// Local and published changes also reach hidden views, which may not
+// paint until their tab is selected.
+func (p *project) applyVimMode(on bool) {
+	for _, d := range p.docs.list {
+		d.view.SetVimMode(on)
+	}
 }
 
 // vimOwnsChord reports whether a Control chord belongs to the Vim mode: with the Vim keys on and an
 // editor focused, Ctrl+R, Ctrl+B, Ctrl+F, Ctrl+W and Ctrl+T are the editor's, not the workbench's.
-func (a *App) vimOwnsChord(c ui.C, mods gfx.Modifiers, name string) bool {
+func (a *App) vimOwnsChord(mods gfx.Modifiers, name string) bool {
+	return a.editorVimOwnsChord(mods, name) && a.focusedDocument(ui.Canvas().Focused()) != nil
+}
+
+func (a *App) editorVimOwnsChord(mods gfx.Modifiers, name string) bool {
 	if !a.settings.VimMode || mods != gfx.ModifierControl {
-		return false
-	}
-	if a.focusedDocument(c.Canvas().Focused()) == nil {
 		return false
 	}
 	switch name {

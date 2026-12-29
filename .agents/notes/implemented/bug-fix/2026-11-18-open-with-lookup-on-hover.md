@@ -4,13 +4,13 @@
 
 ## 先说结论
 
-项目树右键“打开于 › 打开方式”有时一直显示“正在查找应用…”，永远不列出应用。原因是查询用 `ui.C.After`（Viva 的“绘制结束后再执行”）推迟启动，而鼠标停留打开子菜单的那一帧不是点击，Viva 会丢掉推迟的回调，查询从未开始。现在查询在声明子菜单的那一帧里直接启动；凡是“子菜单或面板一打开就要做的事”，都不要交给 `ui.C.After`。
+项目树右键“打开于 › 打开方式”有时一直显示“正在查找应用…”，永远不列出应用。原因是查询用 `ui.After`（Viva 的“绘制结束后再执行”）推迟启动，而鼠标停留打开子菜单的那一帧不是点击，Viva 会丢掉推迟的回调，查询从未开始。现在查询在声明子菜单的那一帧里直接启动；凡是“子菜单或面板一打开就要做的事”，都不要交给 `ui.After`。
 
 ## 问题
 
 用户把鼠标移到“打开于”上停一下，子菜单就会展开，这是最常见的打开方式。Viva 的子菜单在指针停留 100 ms（`submenuDelay`）后，通过一次普通的重绘展开；这次重绘没有送达任何点击或指针事件。
 
-`ui.C.After` 的约定是：只在送达点击或指针事件的那次绘制之后运行回调（`gfx.Canvas.AfterPaint` 只在 `eventPass || hasPointer` 时登记），其他绘制里直接丢弃。旧代码 `askTreeApps` 在子菜单刚出现时调用 `c.After(func() { a.findTreeApps(file) })`：
+`ui.After` 的约定是：只在送达点击或指针事件的那次绘制之后运行回调（`gfx.Canvas.AfterPaint` 只在 `eventPass || hasPointer` 时登记），其他绘制里直接丢弃。旧代码 `askTreeApps` 在子菜单刚出现时推迟查询，按现有 API 表示为 `ui.After(func() { a.findTreeApps(file) })`：
 
 1. 悬停展开的那一帧里，回调被丢弃，查询没有开始。
 2. 这一帧结束时，`treeApps.endFrame` 已把“子菜单正在显示”记为真。
@@ -31,13 +31,13 @@ if !m.shown || m.file != file {
 }
 ```
 
-不要这样做：用 `c.After` 推迟这类工作。`c.After` 只适合点击、选择变化这类事件处理里的后续动作；放在“打开即执行”的位置，悬停、键盘或程序触发的展开都会悄悄丢掉它，界面停在加载状态。
+不要这样做：用 `ui.After` 推迟这类工作。`ui.After` 只适合点击、选择变化这类事件处理里的后续动作；放在“打开即执行”的位置，悬停、键盘或程序触发的展开都会悄悄丢掉它，界面停在加载状态。
 
 ## 考虑过的备选方案
 
 - 改用 `a.post` 推迟到下一次唤醒：同样能避开丢弃，但多绕一次唤醒，而 `findTreeApps` 本来就不阻塞绘制，没有必要。
-- 改写成 Viva 的副作用钩子（`ui.Effect`，按声明的键启动后台工作，键变化时取消旧的；工作台的 `keyedEffect` 封装了它）：同样不经过 `c.After`。但它对同一个键只运行一次，而“打开方式”每次重新打开菜单都要重新询问系统，以便反映用户刚修改的关联；改用它还要另写菜单关闭时的复位和失败日志，改动面比修复本身大，这次不做。
-- 在 Viva 里让 `ui.C.After` 在普通绘制中也运行：Viva 的文档写明它只服务于点击和指针事件的后续处理，这是有意的约定，不是缺陷，不应改动。
+- 改写成 Viva 的副作用钩子（`ui.Effect`，按声明的键启动后台工作，键变化时取消旧的；工作台的 `keyedEffect` 封装了它）：同样不经过 `ui.After`。但它对同一个键只运行一次，而“打开方式”每次重新打开菜单都要重新询问系统，以便反映用户刚修改的关联；改用它还要另写菜单关闭时的复位和失败日志，改动面比修复本身大，这次不做。
+- 在 Viva 里让 `ui.After` 在普通绘制中也运行：Viva 的文档写明它只服务于点击和指针事件的后续处理，这是有意的约定，不是缺陷，不应改动。
 
 ## 后果
 
@@ -48,7 +48,7 @@ if !m.shown || m.file != file {
 
 ## 验证
 
-- `../scripts/desktop/desktop-go.sh test ./internal/workbench -run 'TestProjectTreeOpen' -count=1 -v`（在 `desktop/` 下运行）：包含悬停打开的回归测试和原有的点击用例。
+- `../scripts/desktop/desktop-go.sh test -tags dev ./internal/workbench -run 'TestProjectTreeOpen' -count=1 -v`（在 `desktop/` 下运行）：包含悬停打开的回归测试和原有的点击用例。
 - 手工验证：在项目树里右键一个文件，把鼠标移到“打开于”上停住，再移到“打开方式”，应列出系统应用，而不是一直显示“正在查找应用…”。
 
 ## 适用范围
@@ -56,4 +56,4 @@ if !m.shown || m.file != file {
 - `desktop/internal/workbench/filetree_openin.go`
 - `desktop/internal/workbench/filetree_openin_test.go`
 - `shared/platform-feature-matrix/features/file-open-with.json`
-- 工作台里所有“打开即启动”的后台工作；点击和选择变化后的 `c.After` 不受影响。
+- 工作台里所有“打开即启动”的后台工作；点击和选择变化后的 `ui.After` 不受影响。

@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -78,7 +79,8 @@ func TestGitStatusLatestRequestWins(t *testing.T) {
 			p := h.app.project
 			h.app.loadGit(p)
 			older := k.next(t)
-			h.app.loadGit(p)
+			// An automatic read waits for the one that runs; a reload starts at once.
+			h.app.reloadGit(p)
 			newer := k.next(t)
 			newer <- gitStatusAnswer{status: gitOrderStatus(p, "new", 2)}
 			h.await("new status", func() bool { return p.git.branch() == "new" })
@@ -93,12 +95,52 @@ func TestGitStatusLatestRequestWins(t *testing.T) {
 	}
 }
 
+// A status read the window starts on its own, such as the first one after a project opens,
+// fails as background work. A read the user asked for, a refresh or the reload after a Git
+// operation, fails as the user's operation (#3067).
+func TestGitStatusFailureNamesWhoAskedForTheRead(t *testing.T) {
+	for _, userAsked := range []bool{false, true} {
+		name := "automatic"
+		if userAsked {
+			name = "user"
+		}
+		t.Run(name, func(t *testing.T) {
+			h, k := gitOrderHarness(t)
+			logger := &treeRecordingLog{}
+			h.app.logSink = logger
+			p := h.app.project
+			if userAsked {
+				h.app.reloadGit(p)
+			} else {
+				h.app.loadGit(p)
+			}
+			k.next(t) <- gitStatusAnswer{err: errors.New("status failed")}
+			h.await("failed status", func() bool { return p.git.err != nil })
+			want, other := backgroundFailedEvent, operationFailedEvent
+			if userAsked {
+				want, other = other, want
+			}
+			logger.mu.Lock()
+			defer logger.mu.Unlock()
+			counts := map[string]int{}
+			for _, event := range logger.events {
+				if event.Fields["operation"] == "git_status" {
+					counts[event.Event]++
+				}
+			}
+			if counts[want] != 1 || counts[other] != 0 {
+				t.Fatalf("git_status failures = %v, want one %s and no %s", counts, want, other)
+			}
+		})
+	}
+}
+
 func TestGitStatusLatestFailureIsNotReplacedByOlderSuccess(t *testing.T) {
 	h, k := gitOrderHarness(t)
 	p := h.app.project
 	h.app.loadGit(p)
 	older := k.next(t)
-	h.app.loadGit(p)
+	h.app.reloadGit(p)
 	newer := k.next(t)
 	failure := errors.New("latest status failed")
 	newer <- gitStatusAnswer{err: failure}
@@ -107,6 +149,89 @@ func TestGitStatusLatestFailureIsNotReplacedByOlderSuccess(t *testing.T) {
 	h.settle()
 	if p.git.err != failure || !p.git.loaded {
 		t.Fatalf("latest failure was replaced: %+v", p.git)
+	}
+}
+
+// gitStatusContexts is gitStatusGate that also hands the test the context of each status read,
+// so it can see whether a read was stopped.
+type gitStatusContexts struct {
+	*gitStatusGate
+	contexts chan context.Context
+}
+
+func (k gitStatusContexts) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	k.contexts <- ctx
+	return k.gitStatusGate.GitStatus(ctx, root)
+}
+
+// runningGitStatus starts an automatic status read of the project and returns its answer and
+// the channel its context closes when the read is stopped.
+func runningGitStatus(t *testing.T) (*harness, *gitStatusGate, *project, chan gitStatusAnswer, <-chan struct{}) {
+	t.Helper()
+	h, k := gitOrderHarness(t)
+	contexts := make(chan context.Context, 4)
+	h.app.kernel = gitStatusContexts{k, contexts}
+	p := h.app.project
+	h.app.loadGit(p)
+	answer := k.next(t)
+	return h, k, p, answer, (<-contexts).Done()
+}
+
+func assertGitStatusStopped(t *testing.T, stopped <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("the running status read was not stopped")
+	}
+}
+
+// Reads the observation asks for while one runs wait for it: its answer is published, and one
+// read follows for what changed meanwhile. Starting a read for each change would drop every
+// answer while changes keep coming faster than a read takes (#2864).
+func TestGitStatusObservationReadsWaitForTheRunningRead(t *testing.T) {
+	h, k := gitOrderHarness(t)
+	p := h.app.project
+	h.app.loadGit(p)
+	running := k.next(t)
+	h.app.loadGit(p)
+	h.app.loadGit(p)
+	running <- gitStatusAnswer{status: gitOrderStatus(p, "running", 1)}
+	h.await("the running read's status", func() bool { return p.git.branch() == "running" })
+	following := k.next(t)
+	following <- gitStatusAnswer{status: gitOrderStatus(p, "following", 2)}
+	h.await("the following read's status", func() bool { return p.git.branch() == "following" })
+	select {
+	case <-k.requests:
+		t.Fatal("more than one read followed the running one")
+	default:
+	}
+	h.settle()
+	assertGitOrder(t, p, "following", 2)
+}
+
+// A refresh the user asks for starts at once and stops the read that runs, whose answer it
+// replaces, instead of leaving its Git to run on.
+func TestGitStatusReloadStopsTheRunningRead(t *testing.T) {
+	h, k, p, running, stopped := runningGitStatus(t)
+	h.app.reloadGit(p)
+	reload := k.next(t)
+	assertGitStatusStopped(t, stopped)
+	reload <- gitStatusAnswer{status: gitOrderStatus(p, "reload", 2)}
+	running <- gitStatusAnswer{status: gitOrderStatus(p, "running", 1)}
+	h.settle()
+	assertGitOrder(t, p, "reload", 2)
+}
+
+// Entering safe mode while a read runs shows safe mode at once and stops that read's Git.
+func TestGitStatusSafeModeStopsTheRunningRead(t *testing.T) {
+	h, _, p, running, stopped := runningGitStatus(t)
+	h.app.applyProjectTrust(p, false)
+	assertGitStatusStopped(t, stopped)
+	running <- gitStatusAnswer{status: gitOrderStatus(p, "running", 1)}
+	h.settle()
+	if !p.git.safeMode {
+		t.Fatalf("Git status = %+v, want safe mode", p.git)
 	}
 }
 
@@ -123,11 +248,20 @@ func TestGitStatusOperationResultInvalidatesPendingRead(t *testing.T) {
 }
 
 // gitDiscoveryGate is gitStatusGate with a kernel that lists the workspace's repositories, so the
-// nested repository read a published status starts can be seen.
-type gitDiscoveryGate struct{ *gitStatusGate }
+// nested repository status refresh a published status starts can be seen without blocking on it.
+type gitDiscoveryGate struct {
+	*gitStatusGate
+	nestedRoot string
+}
 
-func (gitDiscoveryGate) DiscoverWorkspaceRepositories(context.Context, string) ([]core.WorkspaceRepository, error) {
-	return nil, nil
+func (k gitDiscoveryGate) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	if k.nestedRoot != "" && root == k.nestedRoot {
+		return core.GitStatus{RepositoryRoot: root, Branch: "main"}, nil
+	}
+	return k.gitStatusGate.GitStatus(ctx, root)
+}
+func (gitDiscoveryGate) DiscoverWorkspaceRepositories(context.Context, string) (core.WorkspaceRepositoriesResult, error) {
+	return core.WorkspaceRepositoriesResult{}, nil
 }
 func (gitDiscoveryGate) SelectWorkspaceRepository(context.Context, []core.WorkspaceRepository, string) (core.WorkspaceRepositorySelection, error) {
 	return core.WorkspaceRepositorySelection{}, nil
@@ -135,16 +269,27 @@ func (gitDiscoveryGate) SelectWorkspaceRepository(context.Context, []core.Worksp
 func (gitDiscoveryGate) GroupWorkspaceChanges(context.Context, []core.WorkspaceRepositoryChanges) (core.WorkspaceChangeGroups, error) {
 	return core.WorkspaceChangeGroups{}, nil
 }
+func (gitDiscoveryGate) MergeWorkspaceStatuses(ctx context.Context, roots, previousRoots []string, outcomes []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+	return core.NewClient().MergeWorkspaceStatuses(ctx, roots, previousRoots, outcomes)
+}
 
 func TestGitStatusBranchAndSyncInvalidatePendingRead(t *testing.T) {
 	for _, operation := range []string{"branch", "sync"} {
 		t.Run(operation, func(t *testing.T) {
 			h, k := gitOrderHarness(t)
-			h.app.kernel = gitDiscoveryGate{k}
+			h.settleChain()
 			p := h.app.project
+			nestedRoot := filepath.Join(p.root, "nested")
+			h.app.kernel = gitDiscoveryGate{gitStatusGate: k, nestedRoot: nestedRoot}
 			// A branch write publishes its status only for a project already known to be a repository.
 			h.app.setGit(p, gitState{loaded: true, status: gitOrderStatus(p, "last-known", 2)}, p.gitStatusGeneration.Add(1))
-			h.settle()
+			h.settleChain()
+			p.nested.discovered = []core.WorkspaceRepository{
+				{Path: filepath.ToSlash(p.root), ID: ".", Name: p.name, Role: core.RepositoryWorkspace},
+				{Path: filepath.ToSlash(nestedRoot), ID: "nested", Name: "nested", Role: core.RepositoryNested},
+			}
+			p.nested.discoveredOnce = true
+			p.nested.repos = []nestedRepo{{id: "nested", name: "nested", root: nestedRoot}}
 			h.app.loadGit(p)
 			older := k.next(t)
 			if operation == "branch" {
@@ -155,13 +300,17 @@ func TestGitStatusBranchAndSyncInvalidatePendingRead(t *testing.T) {
 					func(context.Context, Kernel, string) (func(*App), error) { return nil, nil })
 			}
 			afterWrite := k.next(t)
-			readings := p.nested.gen
+			discoverReadings := p.nested.gen
+			statusReadings := p.nested.statusGen
 			afterWrite <- gitStatusAnswer{status: gitOrderStatus(p, "operation", 3)}
 			h.await("operation status", func() bool { return p.git.branch() == "operation" })
-			// The dropped read would have refreshed the markers, the nested repositories and the
-			// operation state; the status that superseded it does instead.
-			if p.nested.gen == readings {
-				t.Fatal("the operation's status did not read the nested repositories again")
+			// The dropped read would have refreshed the markers, the nested repository statuses, and the
+			// operation state; the status that superseded it does instead without re-running discovery.
+			if p.nested.statusGen == statusReadings {
+				t.Fatal("the operation's status did not refresh the nested repository statuses")
+			}
+			if p.nested.gen != discoverReadings {
+				t.Fatal("the operation's status unexpectedly re-ran repository discovery")
 			}
 			older <- gitStatusAnswer{status: gitOrderStatus(p, "old", 1)}
 			h.settle()
@@ -213,7 +362,7 @@ func TestGitStatusNewReadAfterOperationReadWins(t *testing.T) {
 					operationRead <- gitStatusAnswer{status: gitOrderStatus(p, "old-operation", 1)}
 				} else {
 					operationRead <- gitStatusAnswer{status: gitOrderStatus(p, "old-operation", 1)}
-					h.await("operation completion", func() bool { return !h.app.branch.busy && !p.log.sync.busy })
+					h.await("operation completion", func() bool { return !h.app.branch.busy && !p.log.sync.active() })
 					latestRead <- gitStatusAnswer{status: gitOrderStatus(p, "latest", 4)}
 				}
 				h.settle()
@@ -255,7 +404,7 @@ func TestGitStatusOperationReadFailureKeepsLastPublishedState(t *testing.T) {
 			}
 			afterWrite := k.next(t)
 			afterWrite <- gitStatusAnswer{err: errors.New("post-write status failed")}
-			h.await("operation read failure", func() bool { return !h.app.branch.busy && !p.log.sync.busy })
+			h.await("operation read failure", func() bool { return !h.app.branch.busy && !p.log.sync.active() })
 			// Preserve the existing operation outcome: branch requires the status to finish;
 			// sync's successful work still calls done even when its refresh failed.
 			if done != (operation == "sync") {

@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.branch.updateProject",
+      "description": "Multi-repository branch popup action that fetches and updates the current branch across all repositories",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sync.updatingProject",
+      "description": "Status bar label while updating all repositories in a multi-repository workspace",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sync.workspaceFetched",
+      "description": "Success notification after fetching remotes for all repositories in a multi-repository workspace",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sync.workspaceFetchFailed",
+      "description": "Error notification listing repositories whose fetch failed during a workspace-wide fetch",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repositories": "string"
+      }
+    },
+    {
+      "id": "desktop.sync.workspaceUpdated",
+      "description": "Success notification listing repositories updated during Update Project",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repositories": "string"
+      }
+    },
+    {
+      "id": "desktop.sync.workspaceUpToDate",
+      "description": "Info notification when Update Project finds all repositories already up to date",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.sync.workspaceUpdateDiverged",
+      "description": "Notification when Update Project skipped repositories whose checked-out branches diverged from upstream",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repositories": "string"
+      }
+    },
+    {
+      "id": "desktop.sync.workspaceUpdateFailed",
+      "description": "Error notification listing repositories that failed during Update Project",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repositories": "string"
+      }
+    },
+    {
+      "id": "desktop.sync.workspaceUpdateMixed",
+      "description": "Error notification when Update Project had both failed repositories and diverged repositories",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "failed": "string",
+        "diverged": "string"
+      }
+    },
+    {
+      "id": "desktop.sync.workspaceRepositoryFailure",
+      "description": "One repository name paired with its failure reason in a workspace sync summary",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "repository": "string",
+        "reason": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.branch.updateProject": "Update Project…",
+      "desktop.sync.updatingProject": "Updating project…",
+      "desktop.sync.workspaceFetched": "Fetched all repositories",
+      "desktop.sync.workspaceFetchFailed": "Fetch failed for {repositories}",
+      "desktop.sync.workspaceUpdated": "Updated {repositories}",
+      "desktop.sync.workspaceUpToDate": "All repositories are up to date",
+      "desktop.sync.workspaceUpdateDiverged": "Update skipped diverged branches in {repositories}. Update each repository individually to merge or rebase.",
+      "desktop.sync.workspaceUpdateFailed": "Update failed for {repositories}",
+      "desktop.sync.workspaceUpdateMixed": "Update failed for {failed}; diverged branches need manual update in {diverged}.",
+      "desktop.sync.workspaceRepositoryFailure": "{repository} ({reason})"
+    },
+    "zh-CN": {
+      "desktop.branch.updateProject": "更新项目…",
+      "desktop.sync.updatingProject": "正在更新项目…",
+      "desktop.sync.workspaceFetched": "已获取所有仓库的远程更新",
+      "desktop.sync.workspaceFetchFailed": "以下仓库获取失败：{repositories}",
+      "desktop.sync.workspaceUpdated": "已更新：{repositories}",
+      "desktop.sync.workspaceUpToDate": "所有仓库均已是最新",
+      "desktop.sync.workspaceUpdateDiverged": "{repositories} 的当前分支与远程已分叉，请单独更新这些仓库以选择合并或变基。",
+      "desktop.sync.workspaceUpdateFailed": "以下仓库更新失败：{repositories}",
+      "desktop.sync.workspaceUpdateMixed": "以下仓库更新失败：{failed}；以下仓库分支已分叉需手动更新：{diverged}。",
+      "desktop.sync.workspaceRepositoryFailure": "{repository}（{reason}）"
+    }
+  }
+}

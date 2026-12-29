@@ -16,11 +16,11 @@ func (s settingsToolchains) Inspect(ctx context.Context, snapshot toolchain.Snap
 	ctx = s.app.performedIn(ctx, "toolchain.inspectDirectory", surfaceButton)
 	defer func() { s.recordFailure(ctx, "toolchain_settings_inspect", err) }()
 	if snapshot.Global {
-		manifests, readErr := s.app.toolchainManifests(ctx)
+		manifests, _, readErr := s.app.usableToolchainManifests(ctx, "toolchain_settings_discovery")
 		if readErr != nil {
 			return selection, readErr
 		}
-		return toolchain.Resolve(ctx, s.app.kernel, "", ".", tool, "", &toolchain.Fixed{Home: home}, manifests, s.app.toolchainOptions(ctx, "", manifests))
+		return toolchain.Resolve(ctx, s.app.kernel, "", ".", tool, "", &toolchain.Fixed{Home: home}, manifests, s.app.toolchainOptions(""))
 	}
 	root := s.app.toolchainRoot.Load()
 	if root == nil || snapshot.Root == "" {
@@ -29,11 +29,11 @@ func (s settingsToolchains) Inspect(ctx context.Context, snapshot toolchain.Snap
 	if err := snapshot.CheckWorkspace(ctx, *root); err != nil {
 		return selection, errors.Join(toolchain.ErrPinConflict, err)
 	}
-	manifests, err := s.app.toolchainManifests(ctx)
+	manifests, _, err := s.app.usableToolchainManifests(ctx, "toolchain_settings_discovery")
 	if err != nil {
 		return selection, err
 	}
-	selection, err = toolchain.Resolve(ctx, s.app.kernel, snapshot.Root, snapshot.Directory, tool, "", &toolchain.Fixed{Home: home}, manifests, s.app.toolchainOptions(ctx, snapshot.Root, manifests))
+	selection, err = toolchain.Resolve(ctx, s.app.kernel, snapshot.Root, snapshot.Directory, tool, "", &toolchain.Fixed{Home: home}, manifests, s.app.toolchainOptions(snapshot.Root))
 	if err != nil {
 		return selection, err
 	}
@@ -62,10 +62,11 @@ func (s settingsToolchains) SetWorkspaceTrust(ctx context.Context, snapshot tool
 	if _, err := snapshot.SaveWorkspaceTrust(ctx, s.app.kernel, trusted); err != nil {
 		return snapshot, err
 	}
-	// The open project leaves or enters safe mode with the decision.
+	// The open project leaves or enters safe mode with the decision;
+	// applyProjectTrust retries failed language servers only when leaving safe mode.
 	s.app.post(func(a *App) {
-		a.retryFailedPluginServers()
 		a.reloadProjectTrust(a.project)
+		a.refreshOpenBuildOptionsRuntimes(snapshot.Root)
 	})
 	updated, err = s.loadAt(ctx, snapshot.Root)
 	if err != nil {
@@ -95,8 +96,8 @@ func (s settingsToolchains) SaveTrustedLocations(ctx context.Context, locations 
 		return locations, err
 	}
 	s.app.post(func(a *App) {
-		a.retryFailedPluginServers()
 		a.reloadProjectTrust(a.project)
+		a.refreshOpenBuildOptionsRuntimes("")
 	})
 	updated, err = toolchain.ReadTrustedLocations(ctx, s.app.kernel, s.app.globalToolchainRoot())
 	if err != nil {
@@ -181,19 +182,23 @@ func (s settingsToolchains) LoadScope(ctx context.Context, scope string) (snapsh
 		return s.Load(ctx)
 	}
 	defer func() { s.recordFailure(ctx, "toolchain_settings_load", err) }()
-	manifests, err := s.app.toolchainManifests(ctx)
+	manifests, incomplete, err := s.app.usableToolchainManifests(ctx, "toolchain_settings_discovery")
 	if err != nil {
 		return snapshot, err
 	}
-	return toolchain.Load(ctx, s.app.kernel, "", ".", manifests, s.app.toolchainOptions(ctx, "", manifests))
+	snapshot, err = toolchain.Load(ctx, s.app.kernel, "", ".", manifests, s.app.toolchainOptionsWithDownloads("", make(map[string][]toolchain.Download)))
+	snapshot.DiscoveryIncomplete = incomplete
+	return snapshot, err
 }
 
 func (s settingsToolchains) loadAt(ctx context.Context, root string) (toolchain.Snapshot, error) {
-	manifests, err := s.app.toolchainManifests(ctx)
-	if err != nil && len(manifests) == 0 {
+	manifests, incomplete, err := s.app.usableToolchainManifests(ctx, "toolchain_settings_discovery")
+	if err != nil {
 		return toolchain.Snapshot{}, err
 	}
-	return toolchain.Load(ctx, s.app.kernel, root, ".", manifests, s.app.toolchainOptions(ctx, root, manifests))
+	snapshot, err := toolchain.Load(ctx, s.app.kernel, root, ".", manifests, s.app.toolchainOptionsWithDownloads(root, make(map[string][]toolchain.Download)))
+	snapshot.DiscoveryIncomplete = incomplete
+	return snapshot, err
 }
 
 // Save applies all draft changes in one Core edit, against the exact
@@ -204,7 +209,10 @@ func (s settingsToolchains) Save(ctx context.Context, snapshot toolchain.Snapsho
 		if _, err := snapshot.SaveCatalog(ctx, s.app.kernel, edits); err != nil {
 			return snapshot, err
 		}
-		s.app.post(func(a *App) { a.retryFailedPluginServers() })
+		s.app.post(func(a *App) {
+			a.retryFailedPluginServers()
+			a.refreshOpenBuildOptionsRuntimes("")
+		})
 		updated, err = s.LoadScope(ctx, "global")
 		if err != nil {
 			return snapshot, errors.Join(toolchain.ErrPinCommitted, err)
@@ -221,7 +229,10 @@ func (s settingsToolchains) Save(ctx context.Context, snapshot toolchain.Snapsho
 	if _, _, err := snapshot.SavePins(ctx, s.app.kernel, edits); err != nil {
 		return snapshot, err
 	}
-	s.app.post(func(a *App) { a.retryFailedPluginServers() })
+	s.app.post(func(a *App) {
+		a.retryFailedPluginServers()
+		a.refreshOpenBuildOptionsRuntimes(snapshot.Root)
+	})
 	// A project switch during an already confirmed save must not retarget its
 	// reread. The settings page continues to describe the captured source.
 	updated, err = s.loadAt(ctx, snapshot.Root)
@@ -238,18 +249,36 @@ func (s settingsToolchains) SettingsView(ctx context.Context, request core.Toolc
 	return s.app.kernel.ToolchainSettingsViewOf(ctx, request)
 }
 
-// PrepareRuntime downloads or repairs the declared managed runtimes for tool's plugin,
-// retries failed language servers, and reloads the requested scope's toolchain snapshot.
-func (s settingsToolchains) PrepareRuntime(ctx context.Context, scope string, snapshot toolchain.Snapshot, tool toolchain.Tool, progress func(pluginruntime.Progress)) (updated toolchain.Snapshot, err error) {
+// PrepareRuntime reloads the original scope after one confirmed tool download
+// or a server dependency repair. Only the latter retries language servers.
+func (s settingsToolchains) PrepareRuntime(ctx context.Context, scope string, snapshot toolchain.Snapshot, tool toolchain.Tool, choice *toolchain.Download, progress func(pluginruntime.Progress)) (updated toolchain.Snapshot, err error) {
 	ctx = s.app.performedIn(ctx, "toolchain.prepareRuntime", surfaceButton)
 	defer func() { s.recordFailure(ctx, "toolchain_prepare_runtime", err) }()
 	if s.app.plugins == nil {
 		return snapshot, errors.New("the plugin host is not available")
 	}
-	if err := s.app.plugins.PreparePluginRuntimes(ctx, tool.PluginID, progress); err != nil {
-		return snapshot, err
+	targetRoot := snapshot.Root
+	if scope == "global" {
+		targetRoot = ""
 	}
-	s.app.post(func(a *App) { a.retryFailedPluginServers() })
+	if choice != nil {
+		if err := s.app.plugins.PrepareToolDownload(ctx, *choice, progress); err != nil {
+			return snapshot, err
+		}
+		s.app.post(func(a *App) { a.refreshOpenBuildOptionsRuntimes(targetRoot) })
+	} else {
+		pluginID := tool.ManagedRuntimePluginID
+		if pluginID == "" {
+			pluginID = tool.PluginID
+		}
+		if err := s.app.plugins.PreparePluginRuntimes(ctx, pluginID, progress); err != nil {
+			return snapshot, err
+		}
+		s.app.post(func(a *App) {
+			a.retryFailedPluginServers()
+			a.refreshOpenBuildOptionsRuntimes(targetRoot)
+		})
+	}
 	if scope == "global" {
 		return s.LoadScope(ctx, "global")
 	}

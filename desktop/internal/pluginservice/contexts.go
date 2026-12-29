@@ -34,6 +34,7 @@ type WorkspaceContext struct {
 	// opaque placeholder used by the workbench and state store.
 	Path        string
 	remote      remoteWorkspaceContext
+	Trusted     bool
 	codeAllowed func() bool
 	lifetime    context.Context
 	cancel      context.CancelFunc
@@ -63,10 +64,11 @@ func (w WorkspaceContext) authorityKind() string {
 // so state a backend keyed by the ID never carries over to a different
 // workspace. The client has one window, so there is normally at most one.
 type WorkspaceContexts struct {
-	mu       sync.Mutex
-	revision uint64
-	byPath   map[string]*WorkspaceContext
-	secret   []byte
+	mu        sync.Mutex
+	revision  uint64
+	byPath    map[string]*WorkspaceContext
+	secret    []byte
+	secretErr error
 	// stateRoot holds the plugin storage; per-workspace state lives below it.
 	stateRoot string
 	onChange  func()
@@ -138,10 +140,21 @@ func newWorkspaceContexts(stateRoot string) *WorkspaceContexts {
 		panic("pluginservice: no randomness for the host secret: " + err.Error())
 	}
 	contexts.secret = secret
-	if os.MkdirAll(stateRoot, 0o700) == nil {
-		_ = os.WriteFile(path, secret, 0o600)
+	if err := os.MkdirAll(stateRoot, 0o700); err != nil {
+		contexts.secretErr = err
+	} else if err := os.WriteFile(path, secret, 0o600); err != nil {
+		contexts.secretErr = err
 	}
 	return contexts
+}
+
+// HostSecretError returns any failure persisting the workspace context host
+// secret during Open.
+func (s *Service) HostSecretError() error {
+	if s == nil || s.Contexts == nil {
+		return nil
+	}
+	return s.Contexts.secretErr
 }
 
 // SetObserver installs the function called after the set of contexts changed.
@@ -160,25 +173,56 @@ func (c *WorkspaceContexts) SetClosedObserver(onClosed func(ContextRef)) {
 	c.mu.Unlock()
 }
 
-// Open returns the context of a workspace root, creating it when the workspace
-// is not open yet.
+// Open returns the context of a workspace root, creating it without trust when
+// the workspace is not open yet.
 func (c *WorkspaceContexts) Open(path string) WorkspaceContext {
+	return c.open(path, false)
+}
+
+// OpenWithTrust is Open for a workspace whose trust the caller knows, so no
+// backend sees the new context without it.
+func (c *WorkspaceContexts) OpenWithTrust(path string, trusted bool) WorkspaceContext {
+	opened := c.open(path, trusted)
+	c.SetTrusted(path, trusted)
+	opened.Trusted = trusted
+	return opened
+}
+
+// SetTrusted records the user's decision about an open workspace. The context
+// stays the same one, so its generation does not change.
+func (c *WorkspaceContexts) SetTrusted(path string, trusted bool) {
+	c.mu.Lock()
+	existing, ok := c.byPath[filepath.Clean(path)]
+	if !ok || existing.Trusted == trusted {
+		c.mu.Unlock()
+		return
+	}
+	existing.Trusted = trusted
+	c.revision++
+	observer := c.onChange
+	c.mu.Unlock()
+	if observer != nil {
+		observer()
+	}
+}
+
+func (c *WorkspaceContexts) open(path string, trusted bool) WorkspaceContext {
 	path = filepath.Clean(path)
-	return c.open(WorkspaceContext{Path: path, Name: filepath.Base(path)})
+	return c.openContext(WorkspaceContext{Path: path, Name: filepath.Base(path), Trusted: trusted})
 }
 
 // OpenRemote updates the host metadata without adding its placeholder to native tool discovery.
 // Reconnecting to the same authority preserves the context reference.
 func (c *WorkspaceContexts) OpenRemote(binding *core.RemoteWorkspace, name, connectionID string, platform core.RemotePlatform, codeAllowed func() bool) WorkspaceContext {
-	return c.open(WorkspaceContext{
-		Path: filepath.Clean(binding.LocalRoot()), Name: name, codeAllowed: codeAllowed,
+	return c.openContext(WorkspaceContext{
+		Path: filepath.Clean(binding.LocalRoot()), Name: name, codeAllowed: codeAllowed, Trusted: codeAllowed != nil && codeAllowed(),
 		remote: remoteWorkspaceContext{
 			connectionID: connectionID, hostPath: binding.RemoteRoot(), platform: platform, binding: binding,
 		},
 	})
 }
 
-func (c *WorkspaceContexts) open(workspace WorkspaceContext) WorkspaceContext {
+func (c *WorkspaceContexts) openContext(workspace WorkspaceContext) WorkspaceContext {
 	c.mu.Lock()
 	previous := c.byPath[workspace.Path]
 	if previous == nil {

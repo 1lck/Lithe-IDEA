@@ -51,26 +51,35 @@ func (s *Service) CallView(ctx context.Context, call ViewCall) (json.RawMessage,
 	if s == nil || s.Host == nil || s.kernel == nil {
 		return nil, false, ErrBackendUnavailable
 	}
-	if !validFunctionID(call.Function) {
-		return nil, false, errors.New("invalid view function")
-	}
 	session := s.Host.Running(call.PluginID)
 	if session == nil {
 		if call.Close {
 			return nil, false, nil
 		}
-		if !declaresBackend(call.Manifest) || (call.Activation != "" && !declaredActivation(call.Manifest, call.Activation)) {
+		declared, err := s.declaration(ctx, call.PluginID, call.Manifest)
+		if err != nil {
+			return nil, false, err
+		}
+		if !activates(declared, call.Activation) {
 			return nil, false, ErrViewNotActivating
 		}
-		var err error
 		if session, err = s.Host.EnsureBackend(ctx, call.PluginID); err != nil {
 			return nil, false, err
 		}
 	}
 	var reference json.RawMessage
+	contextID := ""
 	if workspace, ok := s.Contexts.ByPath(call.Workspace); ok && call.Workspace != "" {
 		reference = mustMarshal(workspace.ContextRef)
+		contextID = workspace.ContextID
 	}
+	var identity struct {
+		Instance string `json:"instance"`
+	}
+	if err := json.Unmarshal(call.Event, &identity); err != nil {
+		return nil, false, err
+	}
+	s.bindView(call.PluginID, session.Session.ID, contextID, identity.Instance)
 	event, err := s.viewEvent(ctx, call)
 	if err != nil {
 		return nil, false, err

@@ -51,7 +51,7 @@ func TestVisualGitStatusRequestOrder(t *testing.T) {
 				t.Cleanup(p.cancel)
 				h.app.loadGit(p)
 				older := k.next(t)
-				h.app.loadGit(p)
+				h.app.reloadGit(p)
 				newer := k.next(t)
 				newer <- gitStatusAnswer{status: gitOrderStatus(p, "latest-branch", 2)}
 				h.await("latest branch", func() bool { return p.git.branch() == "latest-branch" })

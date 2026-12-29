@@ -25,8 +25,6 @@
     <img src="https://img.shields.io/badge/macOS-13%2B-111827?style=flat&logo=apple&logoColor=white" alt="macOS 13+">
     <img src="https://img.shields.io/badge/Windows-x64-0078D4?style=flat&logo=windows&logoColor=white" alt="Windows x64">
     <img src="https://img.shields.io/badge/Linux-x64-FCC624?style=flat&logo=linux&logoColor=black" alt="Linux x64">
-    <a href="#download-and-install"><img src="https://img.shields.io/badge/Homebrew-Install-FBB040?style=flat&logo=homebrew&logoColor=black" alt="Install with Homebrew"></a>
-    <a href="./LICENSE"><img src="https://img.shields.io/github/license/1lck/Lithe-IDEA?style=flat&label=license" alt="Apache License 2.0"></a>
   </p>
 </div>
 
@@ -43,8 +41,8 @@ Join the Lithe community to share feedback, discuss performance and plugins, and
     <th>WeChat group</th>
   </tr>
   <tr>
-    <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="./docs/assets/contact/qq-group-qr.png" width="280" alt="QR code for the Lithe QQ group"></a></td>
-    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="./docs/assets/contact/wechat-group-qr.png" width="280" alt="QR code for the Lithe WeChat group"></a></td>
+    <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/qq-group-qr.png" width="280" alt="QR code for the Lithe QQ group"></a></td>
+    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr-2026-12-22.png" width="280" alt="QR code for the Lithe WeChat group"></a></td>
   </tr>
 </table>
 </div>
@@ -120,7 +118,15 @@ Starting from `0.8.1`, releases ship the unified Viva + Rust Core client as `Lit
   </details>
 
 - **macOS manual download:** Grab the `.dmg` from [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest) (`arm64` for Apple Silicon, `amd64` for Intel).
-- **Windows x64:** Download the Windows `.exe` installer from [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest).
+- **Windows x64** users can download the installer ending in `-windows-amd64-setup.exe` from [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest). To run Lithe without installing it, download the file ending in `-windows-amd64.zip`, extract the entire archive, and run `lithe.exe`.
+- **Linux x64 / arm64:** Install for your user with one command (no `sudo`). It downloads the release from the update feed, checks its SHA-256, puts `lithe` in `~/.local/bin` and adds Lithe to the application menu; Lithe then updates itself with incremental patches:
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh | sh -s -- uninstall
+  ```
+
+  `.deb` and `.rpm` packages are no longer published after 0.8.38. If you installed one, run the command above: it tells you how to remove the old package first, and your settings stay. To install by hand, unpack the `.tar.gz` from [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases) and run `./install.sh`.
 - **Build from source / Pre-releases:** Check the [Releases](https://github.com/1lck/Lithe-IDEA/releases) notes, or follow [Develop Lithe](#develop-lithe) below.
 
 <details>
@@ -129,7 +135,7 @@ Starting from `0.8.1`, releases ship the unified Viva + Rust Core client as `Lit
 Manually downloaded packages or ad-hoc signed AutoBuild builds without Apple notarization may be blocked on first launch. Confirm the download came from official [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases), then use one of these options:
 
 <p align="center">
-  <img src="./docs/assets/screenshots/macos-app-verification-warning.png" width="492" alt="macOS warning that Lithe cannot be opened">
+  <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/macos-app-verification-warning.png" width="492" alt="macOS warning that Lithe cannot be opened">
 </p>
 
 1. In **Applications**, Control-click `Lithe Desktop.app` (or legacy `Lithe.app`), choose **Open**, and click **Open** again in the confirmation dialog.
@@ -153,7 +159,7 @@ The screenshots below illustrate Lithe's core workflows (some captures are from 
 Switch projects in one window, review diffs, prepare commits, and inspect and manage Git worktrees.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/git-diff-worktrees.png"><img src="./docs/assets/screenshots/git-diff-worktrees.png" width="100%" alt="Git, diffs, and worktrees"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-diff-worktrees.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-diff-worktrees.png" width="100%" alt="Git, diffs, and worktrees"></a>
 </p>
 
 ### Search Everywhere and Markdown Preview
@@ -161,7 +167,7 @@ Switch projects in one window, review diffs, prepare commits, and inspect and ma
 Double-Shift searches files, symbols, and actions. Edit Markdown alongside its preview and navigate with the table of contents.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/search-everywhere-markdown.png"><img src="./docs/assets/screenshots/search-everywhere-markdown.png" width="100%" alt="Search Everywhere and Markdown preview"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/search-everywhere-markdown.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/search-everywhere-markdown.png" width="100%" alt="Search Everywhere and Markdown preview"></a>
 </p>
 
 <details>
@@ -172,7 +178,7 @@ Double-Shift searches files, symbols, and actions. Edit Markdown alongside its p
 Browse Git history with a branch list, commit graph, filters, and changed files.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/git-history-markdown.png"><img src="./docs/assets/screenshots/git-history-markdown.png" width="100%" alt="Git history and branches"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-history-markdown.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-history-markdown.png" width="100%" alt="Git history and branches"></a>
 </p>
 
 ### HTML Preview and Run Services
@@ -180,7 +186,7 @@ Browse Git history with a branch list, commit graph, filters, and changed files.
 Edit HTML alongside its preview and browse project entry points and service configurations in the Run panel.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/html-preview-run-services.png"><img src="./docs/assets/screenshots/html-preview-run-services.png" width="100%" alt="HTML preview and run services"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/html-preview-run-services.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/html-preview-run-services.png" width="100%" alt="HTML preview and run services"></a>
 </p>
 
 ### Plugin Management and Native Debugging
@@ -188,7 +194,7 @@ Edit HTML alongside its preview and browse project entry points and service conf
 Manage language, build, and debugger plugins. The screenshot also shows LLDB disassembly and registers.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/plugins-native-debugging.png"><img src="./docs/assets/screenshots/plugins-native-debugging.png" width="100%" alt="Plugin management and native debugging"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/plugins-native-debugging.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/plugins-native-debugging.png" width="100%" alt="Plugin management and native debugging"></a>
 </p>
 
 ### AI Chat and Context
@@ -196,7 +202,7 @@ Manage language, build, and debugger plugins. The screenshot also shows LLDB dis
 Chat with an agent in the editor area, expand command output, and inspect context usage, file changes, and session statistics.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/agent-chat-context.png"><img src="./docs/assets/screenshots/agent-chat-context.png" width="100%" alt="AI chat and context"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-chat-context.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-chat-context.png" width="100%" alt="AI chat and context"></a>
 </p>
 
 ### Agent Resources and MCP Configuration
@@ -204,7 +210,7 @@ Chat with an agent in the editor area, expand command output, and inspect contex
 Manage agent instructions, skills, hooks, and MCP configuration, and inspect runtime and token usage in chat.
 
 <p align="center">
-  <a href="./docs/assets/screenshots/agent-mcp-settings.png"><img src="./docs/assets/screenshots/agent-mcp-settings.png" width="100%" alt="Agent resources and MCP configuration"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-mcp-settings.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-mcp-settings.png" width="100%" alt="Agent resources and MCP configuration"></a>
 </p>
 
 </details>
@@ -263,10 +269,10 @@ Package the native installer (outputs to `dist/desktop/<os>-<arch>/` by default)
 ./scripts/desktop/package-desktop.sh
 ```
 
-Validate the desktop client and repository checks:
+Run [focused checks](./docs/development/desktop-getting-started.md#九提交前检查) locally (replace `./internal/i18n` with the affected package). [Desktop CI](./.github/workflows/desktop-ci.yml) runs the full suite.
 
 ```bash
-./scripts/desktop/check.sh
+./scripts/desktop/desktop-go.sh test ./internal/i18n
 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh
 node scripts/i18n/verify-app-language-localization.mjs
 node scripts/i18n/generate-i18n.mjs --check
@@ -274,7 +280,7 @@ node scripts/i18n/generate-i18n.mjs --check
 ```
 
 - Validate plugin contract and SDK changes in [Lithe-core-rust](https://github.com/Lithe-IDEA/Lithe-core-rust), and plugin tests in their own repositories.
-- Read [AGENTS.md](./AGENTS.md) and its development rules before contributing, and include your verification scope and platform status in PRs.
+- See [Contributing](./CONTRIBUTING.md) for PR evidence, independent review and merge checks. [AGENTS.md](./AGENTS.md) directs coding agents to the relevant development rules.
 
 </details>
 
@@ -286,7 +292,7 @@ node scripts/i18n/generate-i18n.mjs --check
 
 <p align="center">
   <a href="https://www.fastaitoken.com/">
-    <img src="./docs/assets/sponsors/fastai-qrcode.png" width="720" alt="FastAI Token community chat group QR code">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/fastai-qrcode.png" width="720" alt="FastAI Token community chat group QR code">
   </a>
 </p>
 <p align="center">
@@ -296,7 +302,7 @@ node scripts/i18n/generate-i18n.mjs --check
 
 <p align="center">
   <a href="https://pateway.ai/?ch=68i69k">
-    <img src="./docs/assets/sponsors/patewayai-banner-en.png" width="720" alt="PatewayAI">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/patewayai-banner-en.png" width="720" alt="PatewayAI">
   </a>
 </p>
 <p align="center">
@@ -305,24 +311,13 @@ node scripts/i18n/generate-i18n.mjs --check
   Economy mode rates are as low as 5% of official pricing. <a href="https://pateway.ai/?ch=68i69k">Sign up for trial credits</a>, earn free credits in periodic campaigns, and receive mutual referral bonuses of up to $150 USD.
 </p>
 
-<p align="center">
-  <a href="https://apinebula.ai/ref/8dhC67x0">
-    <img src="./docs/assets/sponsors/apinebula-banner.jpg" width="720" alt="APINEBULA">
-  </a>
-</p>
-<p align="center">
-  Thanks to APINEBULA for sponsoring this project!<br>
-  APINEBULA, an enterprise AI platform under Galaxy Video Bureau, provides access to Claude, GPT, Gemini, and other leading models through one API, with prices starting at 10% of standard rates. It supports high concurrency, formal contracts, corporate bank transfers, and invoicing for AI coding, agent development, and business integrations.<br>
-  <a href="https://apinebula.ai/ref/8dhC67x0">Register through this link</a> and enter promo code <strong>Lithe</strong> on your first top-up to get 10% off.
-</p>
-
 <a href="mailto:2188718831@qq.com">Want to be featured below?</a>
 
 <table>
   <tr>
     <td width="112" align="center">
       <a href="https://timicc.com">
-        <img src="./docs/assets/sponsors/timicc.png" width="64" alt="TIMI CC">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/timicc.png" width="64" alt="TIMI CC">
       </a>
     </td>
     <td>
@@ -331,52 +326,32 @@ node scripts/i18n/generate-i18n.mjs --check
   </tr>
   <tr>
     <td width="112" align="center">
-      <a href="https://torchai.ai/sign-up?aff=FdkE">
-        <img src="./docs/assets/sponsors/torchai.jpg" width="64" alt="TorchAI">
+      <a href="https://www.deepsiderapi.com/?utm_source=lithe">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/deepsider-api.jpg" width="112" alt="DeepSider API">
       </a>
     </td>
     <td>
-      <a href="https://torchai.ai/sign-up?aff=FdkE"><strong>TorchAI</strong></a> provides convenient large language model relay access for coding, content, and automation. Thank you to TorchAI for supporting Lithe!
+      <a href="https://www.deepsiderapi.com/?utm_source=lithe"><strong>DeepSider API</strong></a> is a unified LLM API gateway for GPT, Claude, Gemini, and DeepSeek via official channels, starting at 29% of official pricing with transparent billing.
     </td>
   </tr>
   <tr>
     <td width="112" align="center">
       <a href="https://zeusnorun.com/register?ref=AZD4UMG9">
-        <img src="./docs/assets/sponsors/zeus.png" width="64" alt="Zeus">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/zeus.png" width="64" alt="Zeus">
       </a>
     </td>
     <td>
-      <a href="https://zeusnorun.com/register?ref=AZD4UMG9"><strong>Zeus</strong></a> provides GPT, Claude, Grok, and GPT Image relay access at rates as low as 0.08×, with invoicing and corporate payment support.
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
-      <a href="https://dash.clidex.dev">
-        <img src="./docs/assets/sponsors/clidex.svg" width="64" alt="Clidex">
-      </a>
-    </td>
-    <td>
-      <a href="https://dash.clidex.dev"><strong>Clidex</strong></a> provides AI infrastructure and API access for native AI command-line tools at just 0.8% of official pricing. Thank you to Clidex for supporting Lithe!
+      <a href="https://zeusnorun.com/register?ref=AZD4UMG9"><strong>Zeus</strong></a> provides GPT, Claude, Grok, and GPT Image relay access at rates as low as 0.08×, with invoicing, corporate payment support, and free Fast mode enabled across all GPT models!
     </td>
   </tr>
   <tr>
     <td width="112" align="center">
       <a href="https://www.atlascloud.ai/zh">
-        <img src="./docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
       </a>
     </td>
     <td>
       <a href="https://www.atlascloud.ai/zh"><strong>Atlas Cloud</strong></a> provides AI model relay services with access to <strong>over 400 models</strong>, giving developers more options through one platform. Thank you to Atlas Cloud for supporting Lithe!
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
-      <a href="https://www.compshare.cn?ytag=GPU_YY_YX_git_litheidea">
-        <img src="./docs/assets/sponsors/compshare.png" width="64" alt="优云智算 Compshare">
-      </a>
-    </td>
-    <td>
-      <a href="https://www.compshare.cn?ytag=GPU_YY_YX_git_litheidea"><strong>优云智算 Compshare</strong></a> UCloud’s AI cloud platform provides GPU computing and monthly or pay-per-use Coding Plans for Chinese AI models, with Claude Code, Codex, and API access. Its H3 video generation plans support up to 2K resolution and 30-second videos, starting at ¥0.08 per second. Enterprise concurrency, 24/7 technical support, and self-service invoicing are available.
     </td>
   </tr>
   <tr>
@@ -389,13 +364,27 @@ node scripts/i18n/generate-i18n.mjs --check
       <a href="https://codezsy.com/register?aff=fDyA"><strong>CodeZ</strong></a> provides stable relay access to GPT-family models for integrating model APIs into tools and projects. Thank you to CodeZ for supporting Lithe!
     </td>
   </tr>
+  <tr>
+    <td width="112" align="center">
+      <a href="https://www.qiniu.com/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-light.png">
+          <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-light.png" width="64" alt="Qiniu Cloud">
+        </picture>
+      </a>
+    </td>
+    <td>
+      <a href="https://www.qiniu.com/"><strong>Qiniu Cloud</strong></a> offers cloud storage, CDN, and LLM inference, supporting Lithe via its <a href="https://www.qiniu.com/ai-open-source-support">AI Open Source Support Program</a>. Thank you to Qiniu Cloud for supporting Lithe!
+    </td>
+  </tr>
 </table>
 
 ### ⭐ Special Thanks
 
 <p align="center">
   <a href="https://linux.do/">
-    <img src="./docs/assets/special-thanks/linux-do.png" width="42%" alt="LINUX DO">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/special-thanks/linux-do.png" width="42%" alt="LINUX DO">
   </a>
 </p>
 

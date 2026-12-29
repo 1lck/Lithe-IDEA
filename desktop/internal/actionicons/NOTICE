@@ -1,0 +1,27 @@
+Action icons of the Lithe desktop client's context menus.
+
+The SVGs in svg/ are the IntelliJ action icons the previous Lithe macOS client shipped in
+macos/Resources/IDEAIcons/, restored byte for byte from commit 0faecba49^ of this repository
+and renamed <name>_light.svg and <name>_dark.svg. They come from the JetBrains IntelliJ
+Platform Community repository (https://github.com/JetBrains/intellij-community), under
+platform/icons/src/. Each file keeps its JetBrains s.r.o. and contributors copyright header
+(2000-2022 to 2000-2025); distributed under the Apache License 2.0, see
+../fileicons/LICENSE-APACHE-2.0.txt. The previous client's
+NOTICE.txt records their source revisions:
+
+- cut, copy, paste, softWrap, delete, open, history, vcs, undo, reset and close:
+  expui/general/; reformatCode and newFolder: expui/actions/; run, debug and stop: expui/run/;
+  commit: expui/vcs/. Revision c7f91397daa3a961b4e78bc634fe467a0a7d9ade.
+- search and settings: expui/general/; replace: expui/actions/. Revision
+  233ba81d5f6ec3f90ebd3be3159f425ecc3073ff.
+- edit: expui/general/. Revision 915c3c26029bd2f8d35907d6faf43c4a3264c5f7.
+- refresh, locate, expandAll and collapseAll: expui/general/. Revision
+  e74205a077adefec3b3500499be794f8fafb8e2c.
+- intentionBulb: expui/codeInsight/. Revision idea/262.9437.185
+  (b75ab523e6adbe1d26112219729eacbcfd24daa0).
+- add: expui/general/; diff and revert: expui/vcs/; evaluateExpression: debugger/ (the classic
+  debugger icon, which the New UI set has no counterpart of). The previous NOTICE.txt did not
+  record their source revision.
+
+Both variants of each icon are kept with their own colors: the menus draw the light variant on
+a light theme and the dark one on a dark theme.

@@ -1,0 +1,42 @@
+{
+  "id": "plugin-recent-projects-import",
+  "area": "扩展",
+  "group": "插件宿主能力",
+  "capability": "插件按读写授权查询、批量修改最近项目列表，并调整保留上限。",
+  "owner": "Extensions",
+  "verification": "用合成后端分别授予读取和写入权限，核对列表查询、批量修改预览、保存和容量；打开另一窗口确认同步，未授权修改应拒绝。",
+  "notes": "来源格式解析属于插件；宿主统一处理合并、去重、容量与持久化，远程条目仅按公开投影返回。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hostrecentprojects.go",
+      "desktop/internal/pluginservice/hostmethods.go",
+      "desktop/internal/workbench/pluginworkbench.go",
+      "desktop/internal/workbench/recent_store.go",
+      "desktop/internal/pluginservice/hostrecentprojects_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hostrecentprojects.go",
+      "desktop/internal/pluginservice/hostmethods.go",
+      "desktop/internal/workbench/pluginworkbench.go",
+      "desktop/internal/workbench/recent_store.go",
+      "desktop/internal/pluginservice/hostrecentprojects_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hostrecentprojects.go",
+      "desktop/internal/pluginservice/hostmethods.go",
+      "desktop/internal/workbench/pluginworkbench.go",
+      "desktop/internal/workbench/recent_store.go",
+      "desktop/internal/pluginservice/hostrecentprojects_test.go"
+    ]
+  }
+}

@@ -1,7 +1,9 @@
 package workbench
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/gfx"
@@ -77,6 +79,74 @@ func TestRunConsoleDragSelectsAcrossLinesAndCopies(t *testing.T) {
 	h.settle()
 	if run.console.Has() {
 		t.Fatalf("Escape left %q selected", run.console.Text())
+	}
+}
+
+// Dragging a selection past the Run console's right edge when soft-wrap is off scrolls
+// sideways and extends the selection into text that started off-screen (#2731).
+func TestRunConsoleDragPastRightEdgeScrollsSidewaysAndCopies(t *testing.T) {
+	prefix := strings.Repeat("log-segment-", 25)
+	suffix := "OFFSCREEN_TAIL_TOKEN"
+	line := prefix + suffix + "\n"
+	h, run := showRunConsole(t, line)
+	if h.app.runWrap {
+		t.Fatal("expected runWrap to be false by default")
+	}
+
+	start := consolePoint(t, run, 0, len("log-"))
+	bounds := h.hitLabeled(h.app.text.Build.Output)
+	rightEdge := bounds.X + bounds.Width + 16
+	if err := h.driver.Press(start.X, start.Y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Move(rightEdge, start.Y); err != nil {
+		t.Fatal(err)
+	}
+	for range 80 {
+		if err := h.driver.Advance(50 * time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(run.console.Text(), suffix) {
+			break
+		}
+	}
+	if err := h.driver.Release(rightEdge, start.Y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+
+	got := h.copyShortcut()
+	if !strings.HasSuffix(got, suffix) {
+		t.Fatalf("dragging past the right edge copied %q (len %d), want suffix %q", got, len(got), suffix)
+	}
+	if !strings.HasPrefix(got, "segment-") {
+		t.Fatalf("dragging past the right edge copied %q, want prefix %q", got, "segment-")
+	}
+
+	// Now drag back past the left edge: the console must scroll back left and include the
+	// start of the line.
+	end := consolePoint(t, run, 0, len(line)-2)
+	leftEdge := bounds.X - 16
+	if err := h.driver.Press(end.X, end.Y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Move(leftEdge, end.Y); err != nil {
+		t.Fatal(err)
+	}
+	for range 80 {
+		if err := h.driver.Advance(50 * time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(run.console.Text(), "log-segment-") {
+			break
+		}
+	}
+	if err := h.driver.Release(leftEdge, end.Y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if got := h.copyShortcut(); !strings.HasPrefix(got, "log-segment-") {
+		t.Fatalf("dragging past the left edge copied %q, want prefix %q", got, "log-segment-")
 	}
 }
 

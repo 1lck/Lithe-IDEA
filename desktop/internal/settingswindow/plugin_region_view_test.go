@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,6 +19,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
+	"github.com/vivaui/viva/gfx"
 )
 
 // regionPlugin is the synthetic plugin whose settings page carries a region view.
@@ -284,6 +287,165 @@ func regionSettingsParam(t *testing.T, call regionCall) (effective, draft map[st
 	return effective, draft
 }
 
+// A region can refer to a setting or tool the current page cannot draw. These
+// synthetic nodes exercise the real settings host, including missing bindings
+// and bindings of the wrong kind; the following label must keep drawing.
+func TestRegionViewSkipsUnavailableNodesWithoutRenamingTheirNeighbors(t *testing.T) {
+	for _, node := range []string{
+		`{"type":"setting","setting":"missing"}`,
+		`{"type":"tool","tool":"missing"}`,
+		`{"type":"textField","id":"missing","setting":"missing"}`,
+		`{"type":"select","id":"missing","setting":"name"}`,
+		`{"type":"segmented","id":"missing","setting":"name"}`,
+		`{"type":"toggle","id":"missing","setting":"name"}`,
+	} {
+		var kind struct{ Type string }
+		if err := json.Unmarshal([]byte(node), &kind); err != nil {
+			t.Fatal(err)
+		}
+		t.Run(kind.Type, func(t *testing.T) {
+			source := &regionSource{calls: make(chan regionCall, 32), view: json.RawMessage(`[` + node + `,
+				{"type":"label","text":"Region is available"},
+				{"type":"label","text":"Available controls follow"},
+				{"type":"button","id":"probe","text":"Probe"}]`)}
+			fetch := func(context.Context) (marketplace.Snapshot, error) {
+				return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: regionPlugin, Name: "Region Fixture", LatestVersion: "1.0.0"}}}}, nil
+			}
+			w := newWindow(NewController(Options{
+				Text:        func() *i18n.Messages { return i18n.For(i18n.English) },
+				Marketplace: fetch, MarketplaceInstalled: fetch, PluginSettings: source,
+				PluginState: func(string) PluginState { return PluginState{Installed: true, Enabled: true, Version: "1.0.0"} },
+				InstalledPlugins: func() []PluginFacts {
+					return []PluginFacts{{ID: regionPlugin, Name: "Region Fixture", Version: "1.0.0", Settings: len(regionEditor().Snapshot.State.Rows)}}
+				},
+			}), Values{Theme: "dark"})
+			w.sess.page = pagePlugins
+			w.installed.tab = installedSettings
+			d := openWindow(t, w)
+			d.until("the region after its unavailable node", func() bool { return d.text("Region is available") && d.has("Probe") })
+			probe := d.hit("Probe").ID
+			if event := source.next(t); event.params["event"] != "open" {
+				t.Fatalf("the region opened with %v", event.params)
+			}
+			d.click("Probe")
+			if got := d.hit("Probe").ID; got != probe {
+				t.Fatalf("the neighboring button changed identity: %v -> %v", probe, got)
+			}
+			if event := source.next(t); event.params["event"] != "click" || event.params["node"] != "probe" {
+				t.Fatalf("the neighboring button sent %v, want its click", event.params)
+			}
+		})
+	}
+}
+
+// regionOnlySource is a plugin whose region is all it has on its Settings tab.
+type regionOnlySource struct{ regionSource }
+
+func (s *regionOnlySource) Load(context.Context, string, i18n.Language) (pluginservice.SettingsEditor, error) {
+	editor := regionEditor()
+	state := &editor.Snapshot.State
+	state.Rows, state.Editors = nil, core.PluginSettingsEditors{}
+	return editor, nil
+}
+
+func regionOnlyLanguagePage(t *testing.T, view string) (*windowDriver, *regionOnlySource) {
+	t.Helper()
+	source := &regionOnlySource{regionSource{calls: make(chan regionCall, 32), view: json.RawMessage(view)}}
+	w, d := contributedWindow(t, func(opts *Options) {
+		opts.PluginSettings = source
+		opts.SettingsPages = func(context.Context, i18n.Language) ([]core.SettingsPage, error) {
+			return []core.SettingsPage{{Key: "language:fixture", ID: "fixture", Kind: "language", Title: "Fixture",
+				Contributors: []core.SettingsPageContribution{{PluginID: regionPlugin, Title: "Fixture", Region: regionEditor().Snapshot.State.Region}},
+			}}, nil
+		}
+	}, nil, 1)
+	w.selectSettingsPage(pageLanguages, w.dynamic.pages[0].Key)
+	return d, source
+}
+
+func TestRegionOnlyLanguagePageKeepsScopeForToolPickers(t *testing.T) {
+	d, _ := regionOnlyLanguagePage(t, `[{"type":"section","title":"Tools","children":[
+		{"type":"tool","tool":"fixture","choose":true},{"type":"button","id":"probe","text":"Probe"}]}]`)
+	d.until("a scope for the tool picker", func() bool {
+		return d.has("Probe") && d.has(i18n.Shared(i18n.English, "desktop.pluginSettings.scope"))
+	})
+}
+
+func TestRegionOnlyLanguagePageLaysOutSettingsGroups(t *testing.T) {
+	d, source := regionOnlyLanguagePage(t, `[
+		{"type":"section","title":"Defaults","children":[{"type":"row","children":[
+			{"type":"toggle","id":"scan","label":"Scan on open","value":true},
+			{"type":"toggle","id":"clean","label":"Clean on close","value":false}]}]},
+		{"type":"row","children":[
+			{"type":"section","title":"Files","children":[
+				{"type":"toggle","id":"watch","label":"Watch","value":true},
+				{"type":"toggle","id":"reload","label":"Reload on change","value":false}]},
+			{"type":"section","title":"Formatting","children":[
+				{"type":"toggle","id":"trim","label":"Trim spaces","value":false}]}
+		]}
+	]`)
+	d.until("the settings groups", func() bool { return d.has("Trim spaces") })
+	if call := source.next(t); call.params["event"] != "open" {
+		t.Fatalf("first event = %v", call.params)
+	}
+	for _, key := range []string{"scope", "save", "reload", "openProject", "title"} {
+		label := i18n.Shared(i18n.English, "desktop.pluginSettings."+key)
+		if d.has(label) || d.text(label) {
+			t.Errorf("standalone page shows %q", label)
+		}
+	}
+	left, right := d.hit("Scan on open").Bounds, d.hit("Clean on close").Bounds
+	first, second, other := d.hit("Watch").Bounds, d.hit("Reload on change").Bounds, d.hit("Trim spaces").Bounds
+	if left.Y != right.Y || left.X >= right.X || right.X != other.X {
+		t.Errorf("expected one row aligned with the groups, got %v, %v and %v", left, right, other)
+	}
+	if first.X != second.X || first.Y >= second.Y || first.X >= other.X || first.Y != other.Y {
+		t.Errorf("expected aligned switches in two groups, got %v, %v, %v", first, second, other)
+	}
+	if err := d.driver.Resize(740, 900); err != nil {
+		t.Fatal(err)
+	}
+	d.pump()
+	second, other = d.hit("Reload on change").Bounds, d.hit("Trim spaces").Bounds
+	if other.Y <= second.Y || other.X != second.X {
+		t.Errorf("expected groups stacked in a narrow view, got %v, %v", second, other)
+	}
+	d.click("Trim spaces")
+	if call := source.next(t); call.params["event"] != "change" || call.params["node"] != "trim" || call.params["value"] != true {
+		t.Fatalf("toggle after reflow = %v", call.params)
+	}
+}
+
+// A plugin that declares no setting still shows the region it draws, without the parts of the page
+// that only settings need.
+func TestAPluginWithoutSettingsShowsItsRegion(t *testing.T) {
+	source := &regionOnlySource{regionSource{calls: make(chan regionCall, 32)}}
+	fetch := func(context.Context) (marketplace.Snapshot, error) {
+		return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: regionPlugin, Name: "Region Fixture", LatestVersion: "1.0.0"}}}}, nil
+	}
+	w := newWindow(NewController(Options{
+		Text:        func() *i18n.Messages { return i18n.For(i18n.English) },
+		Marketplace: fetch, MarketplaceInstalled: fetch, PluginSettings: source,
+		PluginState: func(string) PluginState { return PluginState{Installed: true, Enabled: true, Version: "1.0.0"} },
+		InstalledPlugins: func() []PluginFacts {
+			return []PluginFacts{{ID: regionPlugin, Name: "Region Fixture", Version: "1.0.0", Interfaces: []string{PluginInterfaceView}}}
+		},
+	}), Values{Theme: "dark"})
+	w.sess.page = pagePlugins
+	w.installed.tab = installedSettings
+	d := openWindow(t, w)
+	d.until("the region", func() bool { return d.has("Probe") })
+	// The marketplace gear has this accessible name even without a form title.
+	if d.text(i18n.Shared(i18n.English, "desktop.pluginSettings.title")) {
+		t.Error("the region repeats the settings tab heading")
+	}
+	for _, key := range []string{"scope", "save", "reload"} {
+		if label := i18n.Shared(i18n.English, "desktop.pluginSettings."+key); d.has(label) {
+			t.Errorf("the page offers %q for no setting", label)
+		}
+	}
+}
+
 // A region opens with the plugin's own Settings tab and carries the page's settings, a
 // changed draft rides on the next event, and the view closes when the tab is left or the
 // language changes, opening anew when it shows again.
@@ -407,4 +569,227 @@ func TestSearchFindsAPluginPageByItsRegionKeywords(t *testing.T) {
 	d.until("the page the region's keyword finds", listed)
 	w.searchField.SetText("no such words")
 	d.until("a search no region matches", func() bool { return w.query == foldQuery("no such words") && !listed() })
+}
+
+// regionToolWindow opens the synthetic plugin's Settings tab, its region one row of the fixture
+// tool the loader serves, the tool's picker with choose, and waits for the row.
+func regionToolWindow(t *testing.T, loader ToolchainLoader, choose bool) (*window, *windowDriver) {
+	t.Helper()
+	view, _ := json.Marshal([]map[string]any{{"type": "tool", "tool": fixtureTool, "choose": choose}})
+	source := &regionSource{calls: make(chan regionCall, 32), view: view}
+	w, d := installedRegionWindow(t, source, loader)
+	d.until("the region's tool row", func() bool { return d.has("Compiler") })
+	d.pump()
+	return w, d
+}
+
+func installedRegionWindow(t *testing.T, source PluginSettingsLoader, loader ToolchainLoader) (*window, *windowDriver) {
+	t.Helper()
+	fetch := func(context.Context) (marketplace.Snapshot, error) {
+		return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: regionPlugin, Name: "Region Fixture", LatestVersion: "1.0.0"}}}}, nil
+	}
+	w := newWindow(NewController(Options{
+		Marketplace: fetch, MarketplaceInstalled: fetch, PluginSettings: source, Toolchains: loader,
+		PluginState: func(string) PluginState { return PluginState{Installed: true, Enabled: true, Version: "1.0.0"} },
+		InstalledPlugins: func() []PluginFacts {
+			return []PluginFacts{{ID: regionPlugin, Name: "Region Fixture", Version: "1.0.0", Settings: len(regionEditor().Snapshot.State.Rows)}}
+		},
+	}), Values{})
+	w.sess.page = pagePlugins
+	w.installed.tab = installedSettings
+	return w, openWindow(t, w)
+}
+
+func TestNarrowInstalledRegionKeepsChoiceCaptionAndOptions(t *testing.T) {
+	source := &regionOnlySource{regionSource{calls: make(chan regionCall, 32), view: json.RawMessage(`[
+		{"type":"section","title":"File checks","children":[
+			{"type":"segmented","id":"checks","label":"Default check level","value":"quick","options":[
+				{"value":"quick","label":"Quick"},{"value":"regular","label":"Regular"},{"value":"complete","label":"Complete"}]}
+		]}
+	]`)}}
+	w, d := installedRegionWindow(t, source, nil)
+	// A wide saved list must leave room for all the options on a narrow screen.
+	w.marketPreferred = marketMaxWidth
+	if err := d.driver.Resize(900, 900); err != nil {
+		t.Fatal(err)
+	}
+	d.until("the check level", func() bool { return d.text("File checks") || d.has("Quick") })
+	d.pump()
+	if call := source.next(t); call.params["event"] != "open" {
+		t.Fatalf("first event = %v", call.params)
+	}
+	if !d.text("Default check level") {
+		t.Error("narrow form cut off the choice caption")
+	}
+	for _, option := range []string{"Regular", "Complete", "Quick"} {
+		if bounds := d.hit(option).Bounds; bounds.X+bounds.Width > 900 {
+			t.Fatalf("option %q outside the window: %v", option, bounds)
+		}
+		d.click(option)
+		d.pump()
+		call := source.next(t)
+		if call.params["event"] != "change" || call.params["node"] != "checks" || call.params["value"] != strings.ToLower(option) {
+			t.Fatalf("selecting %q sent %v", option, call.params)
+		}
+	}
+	if err := d.driver.Resize(1270, 900); err != nil {
+		t.Fatal(err)
+	}
+	if w.marketApplied != marketMaxWidth {
+		t.Fatalf("widening the window should restore the saved list width, got %v", w.marketApplied)
+	}
+}
+
+func TestNarrowInstalledRegionKeepsReadOnlyFieldActionClickable(t *testing.T) {
+	source := &regionSource{calls: make(chan regionCall, 32), view: json.RawMessage(`[{"type":"row","children":[
+		{"type":"textField","id":"location","label":"Location","value":"Selected location","enabled":false,"width":"fill"},
+		{"type":"button","id":"check","text":"Check"}]}]`)}
+	w, d := installedRegionWindow(t, source, nil)
+	d.until("the settings action", func() bool { return d.has("Check") })
+	if got := source.next(t).params["event"]; got != "open" {
+		t.Fatalf("initial event = %v", got)
+	}
+	if err := d.driver.Resize(760, 900); err != nil {
+		t.Fatal(err)
+	}
+	handle := d.hit(i18n.Shared(w.marketLanguage(), "settings.resizePlugins")).Bounds
+	x, y := handle.X+handle.Width/2, handle.Y+handle.Height/2
+	if err := d.driver.Press(x, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Move(750, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Release(750, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	d.until("the narrow detail pane", func() bool {
+		return w.region != nil && w.region.session.Width() > 0 && w.region.session.Width() <= marketMinDetail
+	})
+	d.pump()
+	if button := d.hit("Check").Bounds; button.X+button.Width > 760 {
+		t.Fatalf("action extends beyond the window: %+v", button)
+	}
+	d.click("Check")
+	if call := source.next(t); call.params["event"] != "click" || call.params["node"] != "check" {
+		t.Fatalf("action sent %v", call.params)
+	}
+}
+
+// A tool row with choose opens the tool's choices under it in the plugin page's scope; a
+// choice is a draft of that scope that closes the choices and waits for the footer's Apply.
+func TestRegionToolPickerChoosesIntoTheToolchainDraft(t *testing.T) {
+	loader := &scopedToolchainLoader{fakeToolchainLoader{snapshot: fixtureSnapshot(), saved: make(chan []toolchain.Edit, 1)}}
+	w, d := regionToolWindow(t, loader, true)
+	manage := en("desktop.pluginView.toolPickerToolchains")
+	if d.has(manage) || d.has("/fixture/compiler") {
+		t.Fatal("the tool's choices show before the row is pressed")
+	}
+	// The plugin page shows the global settings, and the project scope is the one the
+	// Toolchains page shows; the picker follows the plugin page.
+	w.toolchains.setScope(scopeProject)
+	d.click("Compiler")
+	d.until("the tool's choices", func() bool { return d.has(manage) && d.has("/fixture/compiler") })
+	if w.toolchains.scope != scopeGlobal {
+		t.Fatalf("the picker opened with the Toolchains page in the %s scope, want the plugin page's", w.toolchains.scope)
+	}
+	d.click("/fixture/compiler")
+	d.pump()
+	global := w.toolchains.scopes[scopeGlobal]
+	if global.draft[fixtureTool] != "/fixture/compiler" || w.toolchains.drafts(scopeProject) != 0 {
+		t.Fatalf("the choice drafted %v globally and %d in the project, want the installation globally", global.draft, w.toolchains.drafts(scopeProject))
+	}
+	if d.has(manage) || w.region.picker != "" {
+		t.Fatal("the choices stayed open after a choice")
+	}
+	select {
+	case edits := <-loader.saved:
+		t.Fatalf("choosing wrote %+v before Apply", edits)
+	default:
+	}
+	d.applyBuild()
+	select {
+	case edits := <-loader.saved:
+		if len(edits) != 1 || edits[0].Tool != fixtureTool || edits[0].Pin == nil || edits[0].Pin.Home != "/fixture/compiler" {
+			t.Fatalf("Apply wrote %+v, want the chosen installation pinned", edits)
+		}
+	default:
+		t.Fatal("Apply did not write the choice")
+	}
+	if len(global.draft) != 0 {
+		t.Fatalf("the applied choice is still a draft: %v", global.draft)
+	}
+}
+
+// The picker's way to the Toolchains page, and a press on a row without choose, open the page
+// in the plugin page's scope with the tool chosen.
+func TestRegionToolRowOpensTheToolchainsPage(t *testing.T) {
+	for _, choose := range []bool{true, false} {
+		w, d := regionToolWindow(t, &scopedToolchainLoader{fakeToolchainLoader{snapshot: fixtureSnapshot()}}, choose)
+		w.toolchains.setScope(scopeProject)
+		d.click("Compiler")
+		if choose {
+			manage := en("desktop.pluginView.toolPickerToolchains")
+			d.until("the tool's choices", func() bool { return d.has(manage) })
+			d.click(manage)
+		}
+		d.until("the Toolchains page", func() bool { return w.sess.page == pageToolchains })
+		if w.toolchains.scope != scopeGlobal || w.toolchains.selected != fixtureTool {
+			t.Fatalf("choose %v: the Toolchains page opened in the %s scope on %q, want the global scope on the tool", choose, w.toolchains.scope, w.toolchains.selected)
+		}
+		if w.region != nil && w.region.picker != "" {
+			t.Fatalf("choose %v: the picker stayed open after leaving for the Toolchains page", choose)
+		}
+	}
+}
+
+func TestRegionViewSettingsHashTracksStateAndDraftChanges(t *testing.T) {
+	p := regionForm()
+	base := p.viewSettingsHash()
+	if again := p.viewSettingsHash(); again != base {
+		t.Fatalf("viewSettingsHash was not deterministic: %d != %d", again, base)
+	}
+	if allocs := testing.AllocsPerRun(50, func() { _ = p.viewSettingsHash() }); allocs != 0 {
+		t.Fatalf("viewSettingsHash allocated %.1f times per call, want 0", allocs)
+	}
+
+	p.controls[0][regionName].text = "app"
+	if p.viewSettingsHash() == base {
+		t.Fatal("viewSettingsHash did not change on text draft edit")
+	}
+	p.controls[0][regionName].text = "core"
+
+	p.controls[0][regionWatch].input.On = false
+	if p.viewSettingsHash() == base {
+		t.Fatal("viewSettingsHash did not change on boolean draft edit")
+	}
+	p.controls[0][regionWatch].input.On = true
+
+	p.controls[0][regionMode].input.Selected = 1
+	if p.viewSettingsHash() == base {
+		t.Fatal("viewSettingsHash did not change on enum draft edit")
+	}
+	p.controls[0][regionMode].input.Selected = 0
+
+	p.controls[0][regionChecks].input.Checks[1] = true
+	if p.viewSettingsHash() == base {
+		t.Fatal("viewSettingsHash did not change on multiSelect draft edit")
+	}
+	p.controls[0][regionChecks].input.Checks[1] = false
+
+	p.controls[0][regionThreads].reset = true
+	if p.viewSettingsHash() == base {
+		t.Fatal("viewSettingsHash did not change on reset flag change")
+	}
+	p.controls[0][regionThreads].reset = false
+
+	p.scope = 1
+	if p.viewSettingsHash() == base {
+		t.Fatal("viewSettingsHash did not change on scope switch")
+	}
+	p.scope = 0
+
+	if restored := p.viewSettingsHash(); restored != base {
+		t.Fatalf("viewSettingsHash after restoring state = %d, want %d", restored, base)
+	}
 }

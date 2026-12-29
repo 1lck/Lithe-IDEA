@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {"id": "desktop.keymap.mouseMiddle", "description": "Keycap of the middle mouse button in a shortcut, shown after any modifier keys", "platforms": ["desktop"]},
+    {"id": "desktop.keymap.mouseBack", "description": "Keycap of the mouse's back side button in a shortcut, shown after any modifier keys", "platforms": ["desktop"]},
+    {"id": "desktop.keymap.mouseForward", "description": "Keycap of the mouse's forward side button in a shortcut, shown after any modifier keys", "platforms": ["desktop"]},
+    {"id": "desktop.keymap.gestureMiddleClickTab", "description": "Fixed gesture of the Close Tab action on the Keymap page: a middle click on a tab closes it", "platforms": ["desktop"]},
+    {"id": "desktop.keymap.mouseNeedsModifier", "description": "Keymap recorder message when the middle or a side mouse button is pressed without a modifier key, which stays reserved for the built-in behaviour", "platforms": ["desktop"]}
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.keymap.mouseMiddle": "Middle Click",
+      "desktop.keymap.mouseBack": "Mouse Back",
+      "desktop.keymap.mouseForward": "Mouse Forward",
+      "desktop.keymap.gestureMiddleClickTab": "Middle-click a tab",
+      "desktop.keymap.mouseNeedsModifier": "The middle and side mouse buttons need Command, Control, Option or Shift; on their own they close tabs and go back or forward."
+    },
+    "zh-CN": {
+      "desktop.keymap.mouseMiddle": "鼠标中键",
+      "desktop.keymap.mouseBack": "鼠标后退键",
+      "desktop.keymap.mouseForward": "鼠标前进键",
+      "desktop.keymap.gestureMiddleClickTab": "在标签页上按鼠标中键",
+      "desktop.keymap.mouseNeedsModifier": "鼠标中键和侧键需要配合 Command、Control、Option 或 Shift；单独按下时用于关闭标签页和后退、前进。"
+    }
+  }
+}

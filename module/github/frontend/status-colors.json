@@ -1,0 +1,13 @@
+{
+  "reviewRequested":    { "icon": "#DF394C", "foreground": "#BA1E34", "background": "#FFE1E5" },
+  "reReviewRequested":  { "icon": "#D56813", "foreground": "#A13D00", "background": "#FFE5CF" },
+  "waitingForAuthor":   { "icon": "#B38A00", "foreground": "#795600", "background": "#FFF0BD" },
+  "updatedSinceReview": { "icon": "#9261EB", "foreground": "#6532B9", "background": "#EEE4FF" },
+  "reviewed":           { "icon": "#427CEE", "foreground": "#174EB0", "background": "#DEEAFF" },
+  "draft":              { "icon": "#808591", "foreground": "#505561", "background": "#E1E4EA" },
+  "unknown":            { "icon": "#708697", "foreground": "#3C5264", "background": "#DFEAF0" },
+  "ready":              { "icon": "#25934C", "foreground": "#156531", "background": "#D9F4E3" },
+  "issueOpen":          { "icon": "#25934C", "foreground": "#A64300", "background": "#FFE4CE" },
+  "closed":             { "icon": "#DD4657", "foreground": "#A82336", "background": "#FFE1E5" },
+  "merged":             { "icon": "#9562D8", "foreground": "#6532B9", "background": "#EEE4FF" }
+}

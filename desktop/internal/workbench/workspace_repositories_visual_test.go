@@ -18,7 +18,8 @@ import (
 // holds three: the branch popup listing them with one's panel open beside its row, the Git log
 // with the color strip of the repository it walks and each repository's own sections in the
 // reference pane, the Paths filter's Roots, the repository list behind the name after the filter
-// chips, the log of two repositories merged by date, the Commit window's groups, the Push Commits
+// chips, the log of two repositories merged by date, the same log with its root column widened to
+// name each run of a repository's commits, the Commit window's groups, the Push Commits
 // dialog Commit and Push opens on the three repositories, the branches all three have under the
 // repositories of the popup, and the rollback IDEA offers when a checkout of one of them fails in a
 // repository after it switched another.
@@ -31,7 +32,7 @@ func TestVisualWorkspaceRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
-		for _, scene := range []string{"branch-popup", "git-log", "log-roots", "log-choose", "log-merged", "log-more", "commit-groups", "push-commits", "branch-common", "branch-rollback"} {
+		for _, scene := range []string{"branch-popup", "git-log", "log-roots", "log-choose", "log-merged", "log-root-names", "log-more", "commit-groups", "push-commits", "branch-common", "branch-rollback"} {
 			t.Run(scene+"-"+look.theme, func(t *testing.T) {
 				// Fixed dates, so the merged log interleaves the two repositories the same way
 				// on every run.
@@ -55,6 +56,12 @@ func TestVisualWorkspaceRepositories(t *testing.T) {
 				gitRun(t, frontend, "switch", "-c", "develop")
 				commit(frontend, "Lay out the dashboard", "2026-11-10T14:00:00")
 				commit(frontend, "Tune the dark palette", "2026-11-12T11:20:00")
+				if scene == "log-root-names" {
+					// Runs of more than one commit: backend's three newest, then frontend's two.
+					commit(backend, "Expire idle sessions", "2026-11-12T17:30:00")
+					commit(backend, "Log failed sign-ins", "2026-11-12T18:05:00")
+					commit(frontend, "Polish the chart tooltips", "2026-11-12T12:00:00")
+				}
 				var kernel Kernel = gitKernel{core.NewClient()}
 				if scene == "branch-common" || scene == "branch-rollback" {
 					// develop and feature/login are in all three repositories; frontend is on
@@ -97,32 +104,43 @@ func TestVisualWorkspaceRepositories(t *testing.T) {
 						h.clickNamed(h.app.text.Branch.Checkout)
 						h.settleUntil("the rollback dialog", func() bool { return h.app.branch.dialog == branchDialogRollback })
 					}
-				case "git-log", "log-roots", "log-choose", "log-merged", "log-more":
+				case "git-log", "log-roots", "log-choose", "log-merged", "log-root-names", "log-more":
 					h.app.layout.gitTab = gitTabLog
 					if !h.app.chrome.isOpen(catalogIndex[itemGit]) {
 						h.click(center(h.button(itemGit)))
 					}
-					backendID := repositoryID(t, p, "backend")
-					h.settleUntil("backend's history", func() bool { return p.logRepoID() == backendID && !p.log.loading && len(p.log.graph.Rows) == 4 })
+					backendID, backendRows, mergedRows := repositoryID(t, p, "backend"), 4, 7
+					if scene == "log-root-names" {
+						backendRows, mergedRows = 6, 10
+					}
+					h.settleUntil("backend's history", func() bool {
+						return p.logRepoID() == backendID && !p.log.loading && len(p.log.graph.Rows) == backendRows
+					})
 					h.relayLogBar()
 					switch scene {
 					case "log-roots":
 						h.click(center(h.hitLabeled(h.app.text.Git.FilterPaths)))
 					case "log-choose":
 						h.click(center(h.hitLabeled(h.app.text.Git.Repositories.Choose)))
-					case "log-merged":
+					case "log-merged", "log-root-names":
 						choose := h.app.text.Git.Repositories.Choose
 						h.click(center(h.hitLabeled(choose)))
 						label := i18n.SharedFormat(h.app.language(), "desktop.nested.rootToggle", map[string]string{"name": "frontend"})
 						h.click(center(h.hitLabeled(label)))
 						h.settleUntil("backend's and frontend's histories in one list", func() bool {
-							return p.walksSeveral() && !p.log.loading && len(p.log.graph.Rows) == 7
+							return p.walksSeveral() && !p.log.loading && len(p.log.graph.Rows) == mergedRows
 						})
 						h.click(center(h.hitLabeled(choose)))
 						if p.log.popover != logPopoverNone {
 							t.Fatalf("popover %v after clicking the repository name again", p.log.popover)
 						}
 						h.relayLogBar()
+						if scene == "log-root-names" {
+							h.click(center(h.hitLabeled(i18n.SharedFormat(h.app.language(), "desktop.git.graph.showRootNames", map[string]string{"name": "backend"}))))
+							if !p.log.rootNames {
+								t.Fatal("a click on backend's strip does not widen the root column")
+							}
+						}
 					case "log-more":
 						h.click(center(h.hitLabeled(i18n.Shared(h.app.language(), "git.log.toolbar.moreActions"))))
 					}

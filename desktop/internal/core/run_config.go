@@ -20,12 +20,18 @@ type RunProviderReference struct {
 	UserArguments []string `json:"userArguments"`
 }
 
-// RunProviderRun is one entry of the providerRuns snapshot: a run the current
-// build models offer, under the workspace-relative project path that owns it.
+// RunProviderRun is one entry of the providerRuns snapshot: either a build
+// provider selector (Reference) or a generated run-configuration-type entry
+// (RunType, CWD, Execution, Selector), under the workspace-relative project
+// path that owns it.
 type RunProviderRun struct {
-	ProjectPath string               `json:"projectPath"`
-	Name        string               `json:"name"`
-	Reference   RunProviderReference `json:"reference"`
+	ProjectPath string                `json:"projectPath"`
+	Name        string                `json:"name"`
+	Reference   *RunProviderReference `json:"reference,omitempty"`
+	CWD         string                `json:"cwd,omitempty"`
+	Execution   string                `json:"execution,omitempty"`
+	Selector    string                `json:"selector,omitempty"`
+	RunType     *RunTypeReference     `json:"runType,omitempty"`
 }
 
 // RunConfiguration is one effective run configuration after Core merged the
@@ -177,17 +183,9 @@ func (r RunConfiguration) RunTypeReference() (RunTypeKey, bool) {
 // RunConfigResolution is what `runConfig.resolve` returns: the effective
 // configurations, Core's findings about them and the default one.
 type RunConfigResolution struct {
-	Configurations []RunConfiguration `json:"configurations"`
-	Diagnostics    []struct {
-		ID   string `json:"id,omitempty"`
-		Code string `json:"code"`
-		// Path is the workspace-relative file a diagnostic about a whole saved document
-		// names, such as a plugin's TOML document that cannot be read; Core left the
-		// configurations it holds out.
-		Path    string `json:"path,omitempty"`
-		Message string `json:"message"`
-	} `json:"diagnostics"`
-	DefaultRunConfiguration *string `json:"defaultRunConfiguration"`
+	Configurations          []RunConfiguration    `json:"configurations"`
+	Diagnostics             []RunConfigDiagnostic `json:"diagnostics"`
+	DefaultRunConfiguration *string               `json:"defaultRunConfiguration"`
 	// SortAlphabetically says Configurations are listed by name; otherwise they come in
 	// the order the user placed them on this machine.
 	SortAlphabetically bool `json:"sortAlphabetically"`
@@ -289,6 +287,7 @@ type RunProviderLaunchInputs struct {
 	ProjectPath     string                     `json:"projectPath"`
 	LaunchOptions   RunLaunchOptions           `json:"launchOptions"`
 	OptionOverrides map[string]json.RawMessage `json:"optionOverrides"`
+	Tools           map[string]ToolchainFixed  `json:"tools,omitempty"`
 	Reference       RunProviderReference       `json:"reference"`
 }
 
@@ -332,10 +331,11 @@ type RunOptionsEdit struct {
 // the tool choices by qualified tool ID. A tool choice is {home} or {executable}; a nil
 // entry clears an inherited choice.
 type ProviderRunOptionsSnapshot struct {
-	RuntimeArguments []string                     `json:"runtimeArguments"`
-	Entrypoint       string                       `json:"entrypoint"`
-	Options          map[string]json.RawMessage   `json:"options"`
-	Tools            map[string]map[string]string `json:"tools"`
+	RuntimeArguments    []string                     `json:"runtimeArguments,omitempty"`
+	RuntimeArgumentText *string                      `json:"runtimeArgumentText,omitempty"`
+	Entrypoint          string                       `json:"entrypoint"`
+	Options             map[string]json.RawMessage   `json:"options"`
+	Tools               map[string]map[string]string `json:"tools"`
 }
 
 // UpdateRunConfigurationOptions returns the file changes that apply the edit.
@@ -346,6 +346,18 @@ func (c *Client) UpdateRunConfigurationOptions(ctx context.Context, edit RunOpti
 	}
 	err := c.Execute(ctx, "runConfig.updateOptions", edit, &result)
 	return result.Changes, err
+}
+
+// SaveProviderCopy stages a local configuration and its edited settings
+// together. A runtime without localCopy support must reject the request.
+func (c *Client) SaveProviderCopy(ctx context.Context, edit RunOptionsEdit, name string) (string, []RunConfigChange, error) {
+	edit.Scope = "localCopy"
+	var saved RunConfigurationSaved
+	err := c.Execute(ctx, "runConfig.updateOptions", struct {
+		RunOptionsEdit
+		Name string `json:"copyName"`
+	}{edit, name}, &saved)
+	return saved.ID, saved.Changes, err
 }
 
 // RunArgumentText formats each argument vector as the editor text that

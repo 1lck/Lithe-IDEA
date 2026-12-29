@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeTestReportArtifacts } from "./generate-test-report.mjs";
-import { positiveInteger, runProcess } from "./test-timing-lib.mjs";
+import { isMainModule, positiveInteger, runProcess } from "./test-timing-lib.mjs";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(scriptDirectory, "../../../..");
@@ -115,9 +115,10 @@ export async function run(options, { runProcessImpl = runProcess, outputLimitByt
         details: "The package failed without an individual test failure; inspect the raw log." });
     }
   }
-  if (records.length === 0 || malformed || result.timedOut || overflow || result.code !== 0 || !result.terminationConfirmed) {
+  const allSkipped = records.length > 0 && records.every((record) => record.status === "skipped");
+  if (records.length === 0 || allSkipped || malformed || result.timedOut || overflow || result.code !== 0 || !result.terminationConfirmed) {
     records.push({ name: "Go test runner", suite: "Go test runner", status: "error", durationMs: 0,
-      details: `exit=${result.code} signal=${result.signal} timeout=${result.timedOut} outputLimit=${overflow} malformed=${malformed} terminationConfirmed=${result.terminationConfirmed}` });
+      details: `exit=${result.code} signal=${result.signal} timeout=${result.timedOut} outputLimit=${overflow} malformed=${malformed} allSkipped=${allSkipped} terminationConfirmed=${result.terminationConfirmed}` });
   }
   const report = { schemaVersion: 1, runner: "go", platform: process.platform, startedAt,
     command: [options.command, ...options.commandArguments], warnMs: options.warnMs, maxMs: options.maxMs,
@@ -139,4 +140,4 @@ async function main() {
   try { await run(parseArguments(process.argv.slice(2))); }
   catch (error) { console.error(`Go test timing failed: ${error.message}`); process.exitCode = 1; }
 }
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) await main();
+if (isMainModule(import.meta.url)) await main();

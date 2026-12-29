@@ -25,8 +25,6 @@
     <img src="https://img.shields.io/badge/macOS-13%2B-111827?style=flat&logo=apple&logoColor=white" alt="macOS 13+">
     <img src="https://img.shields.io/badge/Windows-x64-0078D4?style=flat&logo=windows&logoColor=white" alt="Windows x64">
     <img src="https://img.shields.io/badge/Linux-x64-FCC624?style=flat&logo=linux&logoColor=black" alt="Linux x64">
-    <a href="#下载与安装"><img src="https://img.shields.io/badge/Homebrew-Install-FBB040?style=flat&logo=homebrew&logoColor=black" alt="通过 Homebrew 安装"></a>
-    <a href="./LICENSE"><img src="https://img.shields.io/github/license/1lck/Lithe-IDEA?style=flat&label=license" alt="Apache License 2.0"></a>
   </p>
 </div>
 
@@ -43,8 +41,8 @@ https://github.com/user-attachments/assets/17e2325b-afed-4bbb-9926-a962f777269b
     <th>微信群</th>
   </tr>
   <tr>
-    <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="./docs/assets/contact/qq-group-qr.png" width="280" alt="Lithe QQ 群二维码"></a></td>
-    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="./docs/assets/contact/wechat-group-qr.png" width="280" alt="Lithe 微信群二维码"></a></td>
+    <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/qq-group-qr.png" width="280" alt="Lithe QQ 群二维码"></a></td>
+    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr-2026-12-22.png" width="280" alt="Lithe 微信群二维码"></a></td>
   </tr>
 </table>
 </div>
@@ -120,7 +118,15 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
   </details>
 
 - **macOS 手动安装：** 前往 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest) 下载 `.dmg`（Apple Silicon 选 `arm64`，Intel 选 `amd64`）。
-- **Windows x64：** 前往 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest) 下载 Windows `.exe` 安装包。
+- **Windows x64** 用户可在 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest) 下载以 `-windows-amd64-setup.exe` 结尾的安装程序。如需免安装使用，下载以 `-windows-amd64.zip` 结尾的压缩包，完整解压后运行 `lithe.exe`。
+- **Linux x64 / arm64：** 一行命令为当前用户安装（不用 `sudo`）。脚本从更新源下载发行包并校验 SHA-256，把 `lithe` 放进 `~/.local/bin`，并加入应用程序菜单；之后 Lithe 会自动增量更新：
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh | sh
+  curl -fsSL https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh | sh -s -- uninstall
+  ```
+
+  0.8.38 之后不再提供 `.deb` 和 `.rpm`。装过旧包的用户运行上面的安装命令，脚本会提示先卸载旧包，设置会保留。也可以从 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases) 下载 `.tar.gz`，解压后运行其中的 `./install.sh`。
 - **源码运行 / 预发布构建：** 查看 [Releases](https://github.com/1lck/Lithe-IDEA/releases) 中的版本说明，或通过下方 [如何开发](#如何开发) 直接从源码构建运行。
 
 <details>
@@ -129,7 +135,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 手动下载或临时签名（ad hoc）的 AutoBuild 安装包尚未经过 Apple 公证时，macOS 可能会拦截首次启动。请先确认安装包来自官方 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases)，然后任选以下一种方式放行：
 
 <p align="center">
-  <img src="./docs/assets/screenshots/macos-app-verification-warning.png" width="492" alt="macOS 提示无法打开 Lithe">
+  <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/macos-app-verification-warning.png" width="492" alt="macOS 提示无法打开 Lithe">
 </p>
 
 1. 在“应用程序”中按住 `Control` 键点按 `Lithe Desktop.app`（或旧版 `Lithe.app`），选择 **打开**，在确认弹窗中再次点击 **打开**。
@@ -153,7 +159,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 在同一窗口切换项目、审查 Diff、编写提交信息，并直观管理多个 Git Worktree。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/git-diff-worktrees.png"><img src="./docs/assets/screenshots/git-diff-worktrees.png" width="100%" alt="Git、Diff 与工作树"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-diff-worktrees.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-diff-worktrees.png" width="100%" alt="Git、Diff 与工作树"></a>
 </p>
 
 ### 全局搜索与 Markdown 预览
@@ -161,7 +167,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 双击 `Shift` 搜索文件、符号与操作；Markdown 支持双栏编辑、实时预览与大纲导航。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/search-everywhere-markdown.png"><img src="./docs/assets/screenshots/search-everywhere-markdown.png" width="100%" alt="全局搜索与 Markdown 预览"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/search-everywhere-markdown.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/search-everywhere-markdown.png" width="100%" alt="全局搜索与 Markdown 预览"></a>
 </p>
 
 <details>
@@ -172,7 +178,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 结合分支列表、提交图、筛选器和变更文件浏览 Git 历史。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/git-history-markdown.png"><img src="./docs/assets/screenshots/git-history-markdown.png" width="100%" alt="Git 历史与分支浏览"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-history-markdown.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/git-history-markdown.png" width="100%" alt="Git 历史与分支浏览"></a>
 </p>
 
 ### HTML 预览与运行服务
@@ -180,7 +186,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 并排编辑和预览 HTML，在运行面板中查看项目入口与服务配置。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/html-preview-run-services.png"><img src="./docs/assets/screenshots/html-preview-run-services.png" width="100%" alt="HTML 预览与运行服务"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/html-preview-run-services.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/html-preview-run-services.png" width="100%" alt="HTML 预览与运行服务"></a>
 </p>
 
 ### 插件管理与原生调试
@@ -188,7 +194,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 管理语言服务、构建和调试插件；图中同时展示 LLDB 反汇编与寄存器视图。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/plugins-native-debugging.png"><img src="./docs/assets/screenshots/plugins-native-debugging.png" width="100%" alt="插件管理与原生调试"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/plugins-native-debugging.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/plugins-native-debugging.png" width="100%" alt="插件管理与原生调试"></a>
 </p>
 
 ### AI 对话与上下文
@@ -196,7 +202,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 在编辑区中与 Agent 对话，展开命令执行记录，查看上下文用量、文件更改和会话统计。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/agent-chat-context.png"><img src="./docs/assets/screenshots/agent-chat-context.png" width="100%" alt="AI 对话与上下文"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-chat-context.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-chat-context.png" width="100%" alt="AI 对话与上下文"></a>
 </p>
 
 ### Agent 资源与 MCP 配置
@@ -204,7 +210,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
 集中管理 Agent 的指令、技能、Hooks 和 MCP 配置，在对话中查看运行耗时与 Token 用量。
 
 <p align="center">
-  <a href="./docs/assets/screenshots/agent-mcp-settings.png"><img src="./docs/assets/screenshots/agent-mcp-settings.png" width="100%" alt="Agent 资源与 MCP 配置"></a>
+  <a href="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-mcp-settings.png"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/screenshots/agent-mcp-settings.png" width="100%" alt="Agent 资源与 MCP 配置"></a>
 </p>
 
 </details>
@@ -263,10 +269,10 @@ flowchart TB
 ./scripts/desktop/package-desktop.sh
 ```
 
-运行桌面客户端与仓库校验：
+本地按改动做[定向检查](./docs/development/desktop-getting-started.md#九提交前检查)（将示例中的 `./internal/i18n` 换成受影响的包），全量测试交给 [Desktop CI](./.github/workflows/desktop-ci.yml)。
 
 ```bash
-./scripts/desktop/check.sh
+./scripts/desktop/desktop-go.sh test ./internal/i18n
 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh
 node scripts/i18n/verify-app-language-localization.mjs
 node scripts/i18n/generate-i18n.mjs --check
@@ -274,7 +280,7 @@ node scripts/i18n/generate-i18n.mjs --check
 ```
 
 - 插件契约与 SDK 改动请在 [Lithe-core-rust](https://github.com/Lithe-IDEA/Lithe-core-rust) 仓库验证；插件业务与测试请在对应插件仓库运行。
-- 贡献代码前请先阅读 [AGENTS.md](./AGENTS.md) 与其中的开发规范，并在 PR 中说明验证范围与平台状态。
+- 提交、评审或合入 PR 前请阅读[贡献流程](./CONTRIBUTING.md)。Agent 的开发规范从 [AGENTS.md](./AGENTS.md) 进入。
 
 </details>
 
@@ -286,7 +292,7 @@ node scripts/i18n/generate-i18n.mjs --check
 
 <p align="center">
   <a href="https://www.fastaitoken.com/">
-    <img src="./docs/assets/sponsors/fastai-qrcode.png" width="720" alt="FastAI Token 交流群二维码">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/fastai-qrcode.png" width="720" alt="FastAI Token 交流群二维码">
   </a>
 </p>
 <p align="center">
@@ -296,7 +302,7 @@ node scripts/i18n/generate-i18n.mjs --check
 
 <p align="center">
   <a href="https://pateway.ai/?ch=68i69k">
-    <img src="./docs/assets/sponsors/patewayai-banner-zh-CN.png" width="720" alt="PatewayAI">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/patewayai-banner-zh-CN.png" width="720" alt="PatewayAI">
   </a>
 </p>
 <p align="center">
@@ -305,24 +311,13 @@ node scripts/i18n/generate-i18n.mjs --check
   经济模式低至 0.5 折！<a href="https://pateway.ai/?ch=68i69k">通过此链接注册可获试用额度</a>，还可参与不定时活动领取免费额度，双向推荐奖励最高达 150 美元。
 </p>
 
-<p align="center">
-  <a href="https://apinebula.ai/ref/8dhC67x0">
-    <img src="./docs/assets/sponsors/apinebula-banner.jpg" width="720" alt="APINEBULA">
-  </a>
-</p>
-<p align="center">
-  感谢 APINEBULA 赞助本项目！<br>
-  APINEBULA 是银河录像局旗下的企业级 AI 聚合平台，通过一个 API 接入 Claude、GPT、Gemini 等主流模型，价格低至 1 折，支持高并发、正式合同、对公打款与开票，适用于 AI 编程、Agent 开发和业务系统集成。<br>
-  <a href="https://apinebula.ai/ref/8dhC67x0">通过此链接注册</a>，首次充值时填写优惠码 <strong>Lithe</strong>，可享九折优惠。
-</p>
-
 <a href="mailto:2188718831@qq.com">想显示在下方？</a>
 
 <table>
   <tr>
     <td width="112" align="center">
       <a href="https://timicc.com">
-        <img src="./docs/assets/sponsors/timicc.png" width="64" alt="TIMI CC">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/timicc.png" width="64" alt="TIMI CC">
       </a>
     </td>
     <td>
@@ -331,52 +326,32 @@ node scripts/i18n/generate-i18n.mjs --check
   </tr>
   <tr>
     <td width="112" align="center">
-      <a href="https://torchai.ai/sign-up?aff=FdkE">
-        <img src="./docs/assets/sponsors/torchai.jpg" width="64" alt="TorchAI">
+      <a href="https://www.deepsiderapi.com/?utm_source=lithe">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/deepsider-api.jpg" width="112" alt="DeepSider API">
       </a>
     </td>
     <td>
-      <a href="https://torchai.ai/sign-up?aff=FdkE"><strong>TorchAI</strong></a> 提供便捷的大模型中转服务，覆盖编程、内容生成和自动化等场景。感谢 TorchAI 对 Lithe 的支持！
+      <a href="https://www.deepsiderapi.com/?utm_source=lithe"><strong>DeepSider API</strong></a> 一站式接入 GPT、Claude、Gemini、DeepSeek 等主流模型，采用官方渠道，低至官方定价 2.9 折，实时监控、透明计费。
     </td>
   </tr>
   <tr>
     <td width="112" align="center">
       <a href="https://zeusnorun.com/register?ref=AZD4UMG9">
-        <img src="./docs/assets/sponsors/zeus.png" width="64" alt="Zeus 宙斯中转站">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/zeus.png" width="64" alt="Zeus 宙斯中转站">
       </a>
     </td>
     <td>
-      <a href="https://zeusnorun.com/register?ref=AZD4UMG9"><strong>Zeus 宙斯中转站</strong></a> 提供 GPT、Claude、Grok 及 GPT Image 中转服务，最低 0.08 倍率，支持开票与对公付款。
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
-      <a href="https://dash.clidex.dev">
-        <img src="./docs/assets/sponsors/clidex.svg" width="64" alt="Clidex">
-      </a>
-    </td>
-    <td>
-      <a href="https://dash.clidex.dev"><strong>Clidex</strong></a> 提供 AI 基础设施和原生 AI 命令行工具 API 接入，价格低至官方 API 的 0.08 折。感谢 Clidex 对 Lithe 的支持！
+      <a href="https://zeusnorun.com/register?ref=AZD4UMG9"><strong>Zeus 宙斯中转站</strong></a> 提供 GPT、Claude、Grok 及 GPT Image 中转服务，最低 0.08 倍率，支持开票与对公付款，全站 GPT 模型开启免费 Fast！
     </td>
   </tr>
   <tr>
     <td width="112" align="center">
       <a href="https://www.atlascloud.ai/zh">
-        <img src="./docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
+        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
       </a>
     </td>
     <td>
       <a href="https://www.atlascloud.ai/zh"><strong>Atlas Cloud</strong></a> 提供 <strong>400 多种模型</strong>的 AI 中转服务，开发者可以在同一平台探索和比较模型。感谢 Atlas Cloud 对 Lithe 的支持！
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
-      <a href="https://www.compshare.cn?ytag=GPU_YY_YX_git_litheidea">
-        <img src="./docs/assets/sponsors/compshare.png" width="64" alt="优云智算 Compshare">
-      </a>
-    </td>
-    <td>
-      <a href="https://www.compshare.cn?ytag=GPU_YY_YX_git_litheidea"><strong>优云智算 Compshare</strong></a> UCloud 旗下 AI 云平台，提供 GPU 算力及包月、按次的国模 Coding Plan，支持 Claude Code、Codex 和 API 接入。H3 视频生成套餐低至 0.08 元/秒，支持 2K 分辨率及最长 30 秒视频；支持企业高并发、7×24 技术支持和自助开票。
     </td>
   </tr>
   <tr>
@@ -389,13 +364,27 @@ node scripts/i18n/generate-i18n.mjs --check
       <a href="https://codezsy.com/register?aff=fDyA"><strong>CodeZ</strong></a> 专注于 GPT 系列模型的稳定中转，为开发者集成模型 API 提供直接选择。感谢 CodeZ 对 Lithe 的支持！
     </td>
   </tr>
+  <tr>
+    <td width="112" align="center">
+      <a href="https://www.qiniu.com/">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-dark.png">
+          <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-light.png">
+          <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/qiniu-light.png" width="64" alt="七牛云">
+        </picture>
+      </a>
+    </td>
+    <td>
+      <a href="https://www.qiniu.com/"><strong>七牛云</strong></a> 提供对象存储、CDN 加速与大模型推理服务，并通过「<a href="https://www.qiniu.com/ai-open-source-support">AI 开源项目扶持计划</a>」支持 Lithe 的开发与国内分发。感谢七牛云对 Lithe 的支持！
+    </td>
+  </tr>
 </table>
 
 ### ⭐ 特别鸣谢
 
 <p align="center">
   <a href="https://linux.do/">
-    <img src="./docs/assets/special-thanks/linux-do.png" width="42%" alt="LINUX DO">
+    <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/special-thanks/linux-do.png" width="42%" alt="LINUX DO">
   </a>
 </p>
 

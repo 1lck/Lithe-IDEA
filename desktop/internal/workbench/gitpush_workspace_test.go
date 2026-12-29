@@ -3,6 +3,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -46,7 +47,7 @@ func remoteHead(t *testing.T, remote string) string {
 func (h *harness) awaitWorkspacePush(p *project) *workspacePushState {
 	h.t.Helper()
 	s := &p.review.workspacePush
-	h.await("the Push Commits review", func() bool { return s.open && s.reviewed && !s.loading && !s.busy })
+	h.awaitWithin(reviewTimeout, "the Push Commits review", func() bool { return s.open && s.reviewed && !s.loading && !s.busy })
 	return s
 }
 
@@ -67,7 +68,7 @@ func TestCommitAndPushCommitsThenOpensThePushCommitsDialog(t *testing.T) {
 	h.settle()
 	before := remoteHead(t, remote)
 
-	h.clickNamed(h.app.text.Commit.CommitAndPush)
+	h.sendNamed(h.app.text.Commit.CommitAndPush)
 	s := h.awaitWorkspacePush(p)
 	if got := gitRun(t, dir, "log", "-1", "--format=%s"); got != "Publish the change" {
 		t.Fatalf("last commit = %q, want the commit to run before the push is asked", got)
@@ -89,8 +90,8 @@ func TestCommitAndPushCommitsThenOpensThePushCommitsDialog(t *testing.T) {
 		t.Fatal("the Push Commits dialog does not list the selected commit's file")
 	}
 
-	h.clickNamed(i18n.Shared(lang, "desktop.git.pushAll.push"))
-	h.await("the push", func() bool { return !s.busy && !s.open })
+	h.sendNamed(i18n.Shared(lang, "desktop.git.pushAll.push"))
+	h.awaitWithin(reviewTimeout, "the push", func() bool { return !s.busy && !s.open })
 	if got, want := remoteHead(t, remote), gitRun(t, dir, "rev-parse", "HEAD"); got != want {
 		t.Fatalf("remote main = %s, want the pushed %s", got, want)
 	}
@@ -146,8 +147,8 @@ func TestPushCommitsDialogPushesInOrderAndSkipsWhatAFailedSubmoduleBlocks(t *tes
 	if err := os.Rename(childRemote, moved); err != nil {
 		t.Fatal(err)
 	}
-	h.clickNamed(i18n.Shared(lang, "desktop.git.pushAll.push"))
-	h.await("the failed push", func() bool { return len(s.outcomes) == 2 && !s.busy })
+	h.sendNamed(i18n.Shared(lang, "desktop.git.pushAll.push"))
+	h.awaitWithin(reviewTimeout, "the failed push", func() bool { return len(s.outcomes) == 2 && !s.busy })
 	if outcome := s.outcomes["child"]; outcome.pushed || outcome.err == "" {
 		t.Fatalf("child outcome = %+v, want its push to fail", outcome)
 	}
@@ -157,17 +158,61 @@ func TestPushCommitsDialogPushesInOrderAndSkipsWhatAFailedSubmoduleBlocks(t *tes
 	if remoteHead(t, parentRemote) != parentBefore {
 		t.Fatal("the parent was pushed although the child it records was not")
 	}
-	if !s.open || h.app.notice != i18n.Shared(lang, "desktop.git.pushAll.someFailed") {
-		t.Fatalf("open %v, notice %q: want the dialog kept open with the failure noted", s.open, h.app.notice)
+	// The dialog closed when the push started; the failure is a notification whose action
+	// reopens the dialog with each repository's outcome.
+	failed := slices.IndexFunc(h.app.notifications.list, func(n *notification) bool {
+		return n.text == i18n.Shared(lang, "desktop.git.pushAll.someFailed") && n.act != nil
+	})
+	if s.open || failed < 0 {
+		t.Fatalf("open %v, notice %q: want the dialog closed and the failure notified with a way back", s.open, h.app.notice)
 	}
 
 	if err := os.Rename(moved, childRemote); err != nil {
 		t.Fatal(err)
 	}
+	h.app.notifications.list[failed].act(h.app)
 	s = h.awaitWorkspacePush(p)
-	h.clickNamed(i18n.Shared(lang, "desktop.git.pushAll.push"))
-	h.await("the push", func() bool { return !s.busy && !s.open })
+	if outcome := s.outcomes["child"]; outcome.pushed || outcome.err == "" {
+		t.Fatalf("reopened child outcome = %+v, want the failed push shown", outcome)
+	}
+	h.sendNamed(i18n.Shared(lang, "desktop.git.pushAll.push"))
+	h.awaitWithin(reviewTimeout, "the push", func() bool { return !s.busy && !s.open })
 	if remoteHead(t, childRemote) == childBefore || remoteHead(t, parentRemote) == parentBefore {
 		t.Fatal("the second push did not send both repositories")
 	}
+}
+
+// A commit can wait in two repositories of the workspace, such as two worktrees of one repository.
+// Each repository's commits are named among that repository's rows, so the same commit listed
+// under both keeps a row under each and the dialog keeps painting.
+func TestPushCommitsDialogListsTheSameCommitUnderTwoRepositories(t *testing.T) {
+	h := newHarness(t, gitKernel{core.NewClient()})
+	h.app.openProject(t.TempDir())
+	h.settle()
+	commit := showSharedCommitPush(h)
+
+	rows := 0
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Label == commit.Subject && !hit.IsLabel {
+			rows++
+		}
+	}
+	if rows != 2 {
+		t.Fatalf("rows of the shared commit = %d, want one under each repository", rows)
+	}
+}
+
+// showSharedCommitPush opens the Push Commits dialog of the open project on two repositories
+// that wait to push the same commit, as two worktrees of one repository can, and returns it.
+func showSharedCommitPush(h *harness) core.GitCommit {
+	commit := core.GitCommit{Hash: "0123456789abcdef0123456789abcdef01234567", ShortHash: "0123456", Subject: "Shared fixture commit"}
+	s := &h.app.project.review.workspacePush
+	s.open, s.reviewed = true, true
+	s.repos = []core.WorkspacePushRepository{
+		{ID: "first", State: core.WorkspacePushReady, Branch: "main", Preview: &core.GitPushPreview{Commits: []core.GitCommit{commit}}},
+		{ID: "second", State: core.WorkspacePushReady, Branch: "main", Preview: &core.GitPushPreview{Commits: []core.GitCommit{commit}}},
+	}
+	h.app.invalidator.Invalidate()
+	h.settle()
+	return commit
 }

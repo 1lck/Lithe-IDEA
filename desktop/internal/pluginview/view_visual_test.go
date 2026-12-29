@@ -6,13 +6,17 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // visualView is a tool window view that uses every host control and a canvas with clickable,
@@ -103,12 +107,15 @@ func TestVisualPluginView(t *testing.T) {
 			invalidator := &app.Invalidator{}
 			host := &Host{Palette: visualPalette(theme, dark), Language: i18n.English, Icon: HostIcon}
 			page := ui.NewPage(ui.PageConfig{
-				View: func(c ui.C) {
-					ui.Column(c.Key("body")).Fill().Background(theme.Background).Children(func() { Draw(c, s, host, true) })
+				View: func() {
+					ui.Key("body")
+					ui.Column().Fill().Background(theme.Background).Children(func() { Draw(s, host, true) })
 				},
 				Theme: &theme, Background: &background, Invalidator: invalidator,
+				// Every client window the view is drawn in turns these on.
+				EllipsisTooltips: true,
 			})
-			session, err := headless.Open(ui.Configure(page, app.Config{Width: 480, Height: 860, Invalidator: invalidator}), nil, headless.Options{})
+			session, err := headless.Open(desktop.Configure(page, app.Config{Width: 480, Height: 860, Invalidator: invalidator}), nil, headless.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,5 +133,185 @@ func TestVisualPluginView(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// This synthetic view exercises the host canvas without installing a plugin.
+func TestVisualCanvasEllipsis(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	const full = "完整文件名称-with-a-long-extension.txt · additional information"
+	const view = `[{"type":"canvas","id":"graph","label":"Graph","height":180,"viewBox":[0,0,440,180],"nodes":[
+		{"type":"group","id":"item","x":20,"y":20,"w":200,"h":80,"on":["click"],"label":"Open item","tooltip":"Group details","children":[
+			{"type":"rect","x":0,"y":0,"w":200,"h":80,"radius":6,"fill":"$surface","stroke":"$line"},
+			{"type":"text","x":10,"y":30,"maxWidth":110,"runs":[
+				{"text":"完整文件名称-with-a-long-extension.txt"},{"text":" · additional information"}]}]}]}]`
+	for _, language := range []i18n.Language{i18n.Chinese, i18n.English} {
+		for _, dark := range []bool{true, false} {
+			look := map[bool]string{true: "dark", false: "light"}[dark] + "-" + language.Code()
+			t.Run(look, func(t *testing.T) {
+				b := newBackend(t)
+				b.answer = func(map[string]any) (json.RawMessage, bool, error) { return json.RawMessage(view), true, nil }
+				s := b.session()
+				show(s)
+				b.answered(s)
+				theme := ui.LightTheme()
+				if dark {
+					theme = ui.DarkTheme()
+				}
+				// Every client window sets this tip on its theme; the plugin view inherits it there.
+				theme.Tooltip = uistyle.Tooltip(dark)
+				background := theme.Background
+				host := &Host{Palette: visualPalette(theme, dark), Language: language, Icon: HostIcon}
+				page := ui.NewPage(ui.PageConfig{
+					View: func() { Draw(s, host, true) }, Theme: &theme, Background: &background,
+					// So does every client window, which shows the full text of the cut node.
+					EllipsisTooltips: true,
+				})
+				session, err := headless.Open(desktop.Configure(page, app.Config{Width: 480, Height: 300}), nil, headless.Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(session.Close)
+				shot := func(scene string) {
+					t.Helper()
+					if err := session.Screenshot(filepath.Join(out, "ellipsis-canvas-"+scene+"-"+look+".png")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				shot("before-hover")
+				found := false
+				for _, label := range session.Snapshot().Labels {
+					if strings.HasSuffix(label.Value, "…") {
+						if err := session.Driver().Move(label.Bounds.X+5, label.Bounds.Y+label.Bounds.Height/2); err != nil {
+							t.Fatal(err)
+						}
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Fatal("the canvas did not shorten its label")
+				}
+				if err := session.Advance(time.Second); err != nil {
+					t.Fatal(err)
+				}
+				var tip strings.Builder
+				for _, label := range session.Snapshot().Labels {
+					if label.Layer == ui.TooltipLayer {
+						tip.WriteString(label.Value)
+					}
+				}
+				if strings.Join(strings.Fields(tip.String()), "") != strings.Join(strings.Fields(full), "") {
+					t.Fatalf("canvas tooltip %q, want %q", tip.String(), full)
+				}
+				shot("text-hover")
+			})
+		}
+	}
+}
+
+// TestVisualPluginViewDisabledControls renders enabled vs disabled native textField, select,
+// segmented, toggle, and button controls in dark/light themes and zh-Hans/en languages.
+// Opt in with -tags 'vivahead lithevisual' and LITHE_VISUAL_OUTPUT_DIR.
+func TestVisualPluginViewDisabledControls(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR to capture plugin view disabled controls")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	viewJSON := func(language i18n.Language, enabled bool) json.RawMessage {
+		title, fieldLabel, fieldValue, selectLabel, optA, optB, segLabel, segAll, segRecent, toggleLabel, btnLabel, infoText :=
+			"Controls", "Endpoint", "https://example.test", "Mode", "Alpha", "Beta", "Scope", "All", "Recent", "Auto refresh", "Apply", "Configured by plugin state."
+		if language == i18n.Chinese {
+			title, fieldLabel, fieldValue, selectLabel, optA, optB, segLabel, segAll, segRecent, toggleLabel, btnLabel, infoText =
+				"控件状态", "端点", "https://example.test", "模式", "甲", "乙", "范围", "全部", "最近", "自动刷新", "应用", "由插件状态控制。"
+		}
+		raw, err := json.Marshal([]map[string]any{{
+			"type":  "section",
+			"title": title,
+			"children": []map[string]any{
+				{"type": "textField", "id": "endpoint", "label": fieldLabel, "info": infoText, "value": fieldValue, "width": "fill", "enabled": enabled},
+				{"type": "select", "id": "mode", "label": selectLabel, "value": "a", "enabled": enabled, "options": []map[string]string{
+					{"value": "a", "label": optA},
+					{"value": "b", "label": optB},
+				}},
+				{"type": "segmented", "id": "scope", "label": segLabel, "value": "all", "enabled": enabled, "options": []map[string]string{
+					{"value": "all", "label": segAll},
+					{"value": "recent", "label": segRecent},
+				}},
+				{"type": "toggle", "id": "auto", "label": toggleLabel, "value": true, "enabled": enabled},
+				{"type": "button", "id": "apply", "text": btnLabel, "tone": "primary", "enabled": enabled},
+			},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+
+	for _, language := range []i18n.Language{i18n.Chinese, i18n.English} {
+		for _, dark := range []bool{true, false} {
+			for _, enabled := range []bool{true, false} {
+				stateName := "disabled"
+				if enabled {
+					stateName = "enabled"
+				}
+				themeName := "light"
+				theme := ui.LightTheme()
+				if dark {
+					themeName = "dark"
+					theme = ui.DarkTheme()
+				}
+				name := "pluginview-controls-" + stateName + "-" + themeName + "-" + language.Code()
+				t.Run(name, func(t *testing.T) {
+					b := newBackend(t)
+					b.answer = func(map[string]any) (json.RawMessage, bool, error) {
+						return viewJSON(language, enabled), true, nil
+					}
+					s := b.session()
+					show(s)
+					b.answered(s)
+					if !s.Drawn() {
+						t.Fatalf("view was not drawn: %v", s.Err())
+					}
+					background := theme.Background
+					invalidator := &app.Invalidator{}
+					host := &Host{
+						Palette:  visualPalette(theme, dark),
+						Language: language,
+						Icon:     HostIcon,
+						Info: func(text string) {
+							ui.Button("i").Small().Ghost().Tooltip(text)
+						},
+					}
+					page := ui.NewPage(ui.PageConfig{
+						View: func() {
+							ui.Key("body")
+							ui.Column().Fill().Background(theme.Background).Children(func() { Draw(s, host, true) })
+						},
+						Theme:            &theme,
+						Background:       &background,
+						Invalidator:      invalidator,
+						EllipsisTooltips: true,
+					})
+					session, err := headless.Open(desktop.Configure(page, app.Config{Width: 480, Height: 340, Invalidator: invalidator}), nil, headless.Options{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(session.Close)
+					if err := session.Screenshot(filepath.Join(out, name+".png")); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}
+		}
 	}
 }

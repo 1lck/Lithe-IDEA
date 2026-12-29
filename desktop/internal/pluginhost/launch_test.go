@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
 // launchPackage creates a package holding an executable program and a data file.
@@ -186,28 +188,74 @@ func TestVerifyLaunchSystemCommand(t *testing.T) {
 }
 
 func TestGrantServicesIntersects(t *testing.T) {
+	noop := func(context.Context, json.RawMessage) (json.RawMessage, *Failure) {
+		return json.RawMessage(`{}`), nil
+	}
+	catalog := []core.PluginHostAPIMethod{
+		{Method: MethodPrefix + "workspace/listContexts", Service: "workspace", Grant: "workspace", CoreServed: false},
+		{Method: MethodPrefix + "workspace/getContext", Service: "workspace", Grant: "workspace", CoreServed: false},
+		{Method: MethodPrefix + "workspace/getFolders", Service: "workspace", Grant: "workspace", CoreServed: false},
+		{Method: MethodPrefix + "workspace/stat", Service: "workspace", Grant: MethodPrefix + "workspace/stat", CoreServed: false},
+		{Method: MethodPrefix + "editor/applyEdits", Service: "editor", Grant: MethodPrefix + "editor/applyEdits", CoreServed: false},
+		{Method: MethodPrefix + "functions/invoke", Service: "functions", Grant: "functions", CoreServed: true},
+		{Method: MethodPrefix + "agents/write", Service: "agents", Grant: MethodPrefix + "agents/write", CoreServed: true},
+		{Method: MethodPrefix + "mixed/core", Service: "mixed", Grant: "mixed", CoreServed: true},
+		{Method: MethodPrefix + "mixed/native", Service: "mixed", Grant: "mixed", CoreServed: false},
+		{Method: MethodPrefix + "subscriptions/dispose", Service: "subscriptions", Grant: "", CoreServed: false},
+	}
+
 	services := NewServices()
-	for _, method := range []string{MethodPrefix + "workspace/stat", MethodPrefix + "documents/list"} {
-		if err := services.Register(method, func(context.Context, json.RawMessage) (json.RawMessage, *Failure) {
-			return json.RawMessage(`{}`), nil
-		}); err != nil {
+	for _, method := range []string{
+		MethodPrefix + "workspace/listContexts",
+		MethodPrefix + "workspace/getContext",
+		MethodPrefix + "workspace/stat",
+		MethodPrefix + "documents/list",
+	} {
+		if err := services.Register(method, noop); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// Missing workspace/getFolders keeps aggregate "workspace" out; missing mixed/native keeps "mixed" out.
+	// Core-served grants pass without native handlers; implicit methods and unknown grants are dropped.
 	granted := GrantServices([]string{
+		"workspace",
+		MethodPrefix + "workspace/stat",
 		MethodPrefix + "workspace/stat",
 		MethodPrefix + "editor/applyEdits",
-	}, services)
-	if len(granted) != 1 || granted[0] != MethodPrefix+"workspace/stat" {
-		t.Fatalf("granted = %v", granted)
+		"functions",
+		MethodPrefix + "agents/write",
+		"mixed",
+		MethodPrefix + "subscriptions/dispose",
+		"unknown",
+		"ai",
+	}, catalog, services)
+	want := MethodPrefix + "workspace/stat,functions"
+	if strings.Join(granted, ",") != want {
+		t.Fatalf("granted = %v, want %s", granted, want)
 	}
-	if GrantServices([]string{MethodPrefix + "editor/applyEdits"}, services) != nil {
+
+	// Registering the last native method admits aggregate "workspace" and "mixed".
+	if err := services.Register(MethodPrefix+"workspace/getFolders", noop); err != nil {
+		t.Fatal(err)
+	}
+	if err := services.Register(MethodPrefix+"mixed/native", noop); err != nil {
+		t.Fatal(err)
+	}
+	granted = GrantServices([]string{"workspace", "mixed"}, catalog, services)
+	if strings.Join(granted, ",") != "workspace,mixed" {
+		t.Fatalf("complete aggregate grants = %v, want [workspace mixed]", granted)
+	}
+
+	if GrantServices([]string{MethodPrefix + "editor/applyEdits"}, catalog, services) != nil {
 		t.Fatal("an unregistered method was granted")
 	}
-	if GrantServices(nil, services) != nil {
+	if GrantServices(nil, catalog, services) != nil {
 		t.Fatal("an empty request granted something")
 	}
-	if GrantServices([]string{MethodPrefix + "workspace/stat"}, nil) != nil {
+	if GrantServices([]string{MethodPrefix + "workspace/stat"}, nil, services) != nil {
+		t.Fatal("an empty catalog granted something")
+	}
+	if GrantServices([]string{MethodPrefix + "workspace/stat"}, catalog, nil) != nil {
 		t.Fatal("a nil registry granted something")
 	}
 }

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.nested.discoveryTruncated",
+      "description": "Non-intrusive notice in the Commit tool window when workspace repository discovery stops at Core's directory or depth budget",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "maxDirectories": "integer",
+        "maxDepth": "integer"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.nested.discoveryTruncated": "Some nested repositories may not be shown: scan stopped at {maxDirectories} directories or depth {maxDepth}."
+    },
+    "zh-CN": {
+      "desktop.nested.discoveryTruncated": "部分嵌套仓库可能未显示：扫描在 {maxDirectories} 个目录或深度 {maxDepth} 处停止。"
+    }
+  }
+}

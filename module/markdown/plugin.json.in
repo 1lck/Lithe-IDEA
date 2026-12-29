@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 0,
+  "id": "dev.lithe.markdown",
+  "displayName": "Markdown Studio",
+  "version": "0.1.0",
+  "pluginAPIVersion": 0,
+  "requires": { "backend": 0, "settings": 0, "ui": 0 },
+  "vendor": {
+    "id": "dev.lithe",
+    "displayName": "Lithe",
+    "signatureRequirement": "publisherPackage"
+  },
+  "permissions": [
+    "backend.launch",
+    "documents.read",
+    "editor.edit",
+    "editor.open",
+    "network.request",
+    "ui.contribute",
+    "window.messages",
+    "window.openSettings",
+    "workspace.files.read",
+    "workspace.files.write",
+    "workspace.metadata"
+  ],
+  "activationEvents": [
+    "onView:dev.lithe.markdown.editor"
+  ],
+  "settingRegions": [{
+    "id": "general",
+    "keywords": ["markdown", "live editing", "slash menu", "formatting toolbar", "split", "preview", "code block", "folding"],
+    "view": { "function": "settings.view" }
+  }, {
+    "id": "markdown",
+    "page": { "languageID": "markdown" },
+    "keywords": ["Markdown Studio", "source", "live editing", "slash menu", "formatting toolbar", "preview", "split", "scroll", "code block", "folding"],
+    "view": { "function": "settings.view" }
+  }],
+  "ui": {
+    "customEditors": [{
+      "id": "dev.lithe.markdown.editor",
+      "title": "Markdown Studio",
+      "files": ["*.md", "*.markdown", "*.mdown"],
+      "processView": { "function": "preview.open", "protocol": 1 }
+    }]
+  },
+  "backend": {
+    "launch": { "kind": "packaged", "path": "@BACKEND@" },
+    "arguments": ["-state", "${stateDir}"]
+  }
+}

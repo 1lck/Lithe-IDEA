@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,8 +23,6 @@ import (
 )
 
 const (
-	// debugOutputLines bounds the adapter diagnostics the panel keeps.
-	debugOutputLines = 200
 	// debugMaxFrames bounds the call stack a panel row list can hold.
 	debugMaxFrames = 200
 	// debugOperationTimeout bounds one inspect or execute request when the
@@ -78,6 +75,8 @@ type debugState struct {
 	sessions   []*debugSession
 	current    int
 	generation uint64
+	// keymap caches one Core projection so painting does not cross the ABI per chord.
+	keymap debugKeymapProjection
 	// remote is the non-local attach the user has not yet confirmed.
 	remote *debugRemotePrompt
 	// pendingRemote is the start in flight, kept so a remote endpoint can be
@@ -88,6 +87,16 @@ type debugState struct {
 	// the window can repeat.
 	muted bool
 	rerun func()
+	// revealSeq orders automatic debugger frame reveals so a slow disk read from an older stop
+	// cannot hijack the editor after stepping onward, resuming, or switching sessions.
+	revealSeq uint64
+	// canonicalRoot caches filepath.EvalSymlinks(p.root) off the UI thread so adapter paths
+	// reported via symlink aliases map back to open documents without main-thread I/O.
+	canonicalRoot        string
+	canonicalRootPending bool
+	canonicalRootDone    bool
+	// Only the latest stop can still need navigation when the root lookup completes.
+	revealAfterRoot func()
 	// debugSessionView is what the window shows for the current session.
 	debugSessionView
 }
@@ -98,12 +107,13 @@ type debugSessionView struct {
 	state   string
 	status  string
 	failure string
-	// output is the adapter's bounded stderr and console text, and outputCount the additions
-	// to it, which tell the console new lines from a list that only dropped its oldest ones.
-	output      []string
-	outputCount int
-	exception   *core.DebugExceptionInfo
-	frames      []core.DebugStackFrame
+	// console is the session's Console tab (debug_console.go); nil before a session starts.
+	console          *debugConsole
+	exception        *core.DebugExceptionInfo
+	exceptionLoading bool
+	frames           []core.DebugStackFrame
+	// The selected frame's normalized paths are computed on selection, not during gutter paint.
+	executionPath, executionAlias string
 	// hideFiltered collapses the frames the session's stepping filters match into one
 	// row per run; framesExpanded shows them again until the next stack arrives.
 	hideFiltered   bool
@@ -120,8 +130,6 @@ type debugSessionView struct {
 	// resumedThreads are the threads resumed alone while the session stays paused; their
 	// stacks are gone until the next stop, which clears the set.
 	resumedThreads map[int64]bool
-	// threadSequence numbers the thread requests of this connection.
-	threadSequence uint64
 	// watch holds the expressions the user added and their last values, and
 	// memory the read-only bytes of the selected frame.
 	watch  debugWatch
@@ -182,6 +190,12 @@ func (s *debugState) removeSession(session *debugSession) {
 		return
 	}
 	shown := index == s.current
+	// No source finishes the session's unfinished lines once it leaves the list.
+	if shown {
+		s.debugSessionView.console.finish()
+	} else {
+		session.view.console.finish()
+	}
 	s.sessions = slices.Delete(s.sessions, index, index+1)
 	switch {
 	case len(s.sessions) == 0:
@@ -252,18 +266,27 @@ type debugSession struct {
 	// Closing it interrupts a blocked write, so Stop and shutdown use that.
 	transportMu sync.Mutex
 	transport   io.WriteCloser
-	// writeTimeout bounds one write against a stalled adapter.
+	// writeTimeout bounds a stdio write against a stalled adapter.
 	writeTimeout time.Duration
 	// observing is set when a goroutine watches the stream or process end and
 	// will close exitObserved.
-	observing      atomic.Bool
-	stateDirectory string
-	ctx            context.Context
-	startupDone    chan struct{}
-	exitObserved   chan struct{}
-	created        bool
-	operationMu    sync.Mutex
-	cleanupOnce    sync.Once
+	observing       atomic.Bool
+	stateDirectory  string
+	ctx             context.Context
+	startupDone     chan struct{}
+	exitObserved    chan struct{}
+	created         bool
+	operationMu     sync.Mutex
+	pendingLaunchOp string // queued launch operation awaiting initialize; guarded by operationMu
+	opSeq           atomic.Uint64
+	// opsClosed and ops track pending cancelable Core debug operations.
+	opsMu     sync.Mutex
+	ops       map[string]*debugPendingOp
+	opsClosed bool
+	// launchingTerminals tracks runInTerminal tabs whose initial spawn has not
+	// settled yet so stopping the session closes them. Accessed on the window thread.
+	launchingTerminals map[int]struct{}
+	cleanupOnce        sync.Once
 	// cleanupDone publishes native teardown completion independently of the UI
 	// callback, so uninstall can wait before removing an adapter's package.
 	cleanupDone chan struct{}
@@ -285,6 +308,9 @@ type debugSession struct {
 	// tcpAnnounced adapter; nil for a stdio adapter. It is also the session's
 	// transport.
 	hosted *debugTransport
+	// Published before the first DAP read. Descendants share only the immutable
+	// descriptor and the endpoint Core accepted, never the socket.
+	announced *announcedAdapter
 	// connection and any owned native resources stay with the attachment that
 	// launched the session. Cleanup reads these after startup and stream release.
 	connection        *core.RemoteWorkspaceConnection
@@ -316,6 +342,8 @@ type debugSession struct {
 	coreGone bool
 	// view is the window's view of this session while another session is shown.
 	view debugSessionView
+	// output decodes what the session prints to its console, off the window thread.
+	output debugOutputDecoders
 }
 
 // writeFrames writes Core's framed bytes to the adapter. The mutex keeps two
@@ -328,16 +356,20 @@ func (s *debugSession) writeFrames(frames []string) error {
 	if transport == nil {
 		return nil
 	}
-	// Closing the stream interrupts both a blocked write and a writer waiting
-	// behind it. A native file also avoids exec.Cmd's stdin-copy goroutine.
-	timeout := s.writeTimeout
-	if timeout <= 0 {
-		timeout = debugOperationTimeout
+	ctx := s.ctx
+	if pipe, ok := transport.(*os.File); ok {
+		// A stdio write can block in the OS. Hosted writes only enqueue frames.
+		// Their stream must stay open for the disconnect after session cancellation.
+		timeout := s.writeTimeout
+		if timeout <= 0 {
+			timeout = debugOperationTimeout
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+		stop := context.AfterFunc(ctx, func() { _ = pipe.Close() })
+		defer stop()
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, timeout)
-	defer cancel()
-	stop := context.AfterFunc(ctx, func() { _ = transport.Close() })
-	defer stop()
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -397,6 +429,7 @@ func (s *debugSession) setTransport(transport io.WriteCloser) bool {
 		return false
 	}
 	s.transport = transport
+	s.hosted, _ = transport.(*debugTransport)
 	return true
 }
 
@@ -409,33 +442,13 @@ func (s *debugSession) closeTransport() {
 	}
 }
 
-// addOutput appends text to the bounded output and counts the addition.
-func (v *debugSessionView) addOutput(text string) {
-	if text == "" {
-		return
-	}
-	v.output = appendDebugOutput(v.output, text)
-	v.outputCount++
-}
-
-// appendDebugOutput keeps the adapter's diagnostics bounded and whole-line.
-func appendDebugOutput(lines []string, text string) []string {
-	if text == "" {
-		return lines
-	}
-	lines = append(lines, strings.Split(strings.TrimSuffix(text, "\n"), "\n")...)
-	if len(lines) > debugOutputLines {
-		lines = lines[len(lines)-debugOutputLines:]
-	}
-	return lines
-}
-
 // loadDebugAdapters reads installed plugin declarations in the background the
 // first time the Debug panel needs them.
 func (a *App) loadDebugAdapters(p *project) {
 	if p == nil || p.debug.loading || p.debug.loaded {
 		return
 	}
+	a.ensureDebugCanonicalRoot(p)
 	if a.plugins == nil || a.plugins.Backend == nil {
 		p.debug.loaded = true
 		p.debug.failure = a.text.Debug.PluginsUnavailable
@@ -556,19 +569,47 @@ func (a *App) receiveDebug(p *project, session *debugSession, chunk []byte) {
 		a.post(func(a *App) { a.finishDebugError(p, session, err) })
 		return
 	}
+	session.finishOpsFromUpdate(update)
+	launchOp := ""
+	if session.pendingLaunchOp != "" && update.State != "initializing" {
+		launchOp = session.pendingLaunchOp
+		session.pendingLaunchOp = ""
+	}
 	a.debugAdapterAnswered(session, update.State)
-	if err := session.writeFrames(update.OutboundFrames); err != nil && !session.stopped.Load() {
+	if err := session.writeFrames(update.OutboundFrames); err != nil {
+		if launchOp != "" {
+			session.finishOp(launchOp)
+		}
+		// log-exempt: 用户取消：会话已停止且写入上下文已取消，不再向已断开的适配器写入帧。
+		if session.stopped.Load() && errors.Is(err, context.Canceled) {
+			return
+		}
+		// log-exempt: 预期的缺失：会话已停止且底层通道已关闭，不再向已断开的适配器写入帧。
+		if session.stopped.Load() && isClosedDebugWriteError(err) {
+			return
+		}
 		if finish := a.debugWriteFailed(p, session, err); finish != nil {
 			a.post(finish)
 		}
 		return
 	}
+	a.trackDebugLaunchOp(p, session, launchOp, update)
 	a.postDebugUpdate(p, session, update)
 }
 
-// postDebugUpdate captures a value snapshot before startup reuses its local update.
+// postDebugUpdate captures a value snapshot before startup reuses its local update. The
+// update's output events are decoded here, off the window thread, and under the decoder's lock
+// the update is posted, so console output keeps its order among updates.
 func (a *App) postDebugUpdate(p *project, session *debugSession, update core.DebugUpdate) {
-	a.post(func(a *App) { a.applyDebugUpdate(p, session, update) })
+	if decoder := session.output.dap; decoder != nil {
+		decoder.mu.Lock()
+		defer decoder.mu.Unlock()
+	}
+	output, failure := decodeDAPOutput(session.output.dap, update.Events)
+	a.post(func(a *App) {
+		a.reportOutputStyleFailure(failure)
+		a.applyDebugUpdate(p, session, update, output)
+	})
 }
 
 // debugStaleReference is Core's failure code for a reply that used a frame or variables
@@ -576,12 +617,16 @@ func (a *App) postDebugUpdate(p *project, session *debugSession, update core.Deb
 const debugStaleReference = "staleReference"
 
 // applyDebugUpdate publishes one Core update on the window thread. It can ask
-// for the next inspection; it never writes adapter bytes there.
-func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.DebugUpdate) {
+// for the next inspection; it never writes adapter bytes there. output holds the
+// decoded text of the update's output events, one chunk for each in order.
+func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.DebugUpdate, output []outputChunk) {
 	if a.project != p || !p.debug.hasSession(session) || p.debug.generation != session.generation {
 		return
 	}
+	a.ensureDebugCanonicalRoot(p)
+	shown := p.debug.activeSession() == session
 	defer p.debug.bindSession(session)()
+	session.finishOpsFromUpdate(update)
 	p.debug.state = update.State
 	for _, event := range update.Events {
 		switch event.Type {
@@ -593,7 +638,12 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 		case "stateChanged":
 			p.debug.state = event.State
 		case "stopped":
+			if shown {
+				p.debug.revealSeq++
+			}
+			a.cancelDebugOperations(p, session, debugOpScopeFrame, debugOpScopeStack, debugOpScopeThreads)
 			p.debug.vars.reset()
+			p.debug.exceptionLoading = false
 			p.debug.disassembly.reset()
 			p.debug.memory.reset()
 			p.debug.pausedThread = event.ThreadID
@@ -609,10 +659,18 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			// Core keeps the session paused when the adapter resumed one thread alone
 			// (allThreadsContinued false), so only that thread's stop is gone.
 			if p.debug.state == "paused" && event.ThreadID != nil {
+				if shown && *event.ThreadID == p.debug.selectedThread {
+					p.debug.revealSeq++
+				}
 				a.debugThreadResumed(p, *event.ThreadID)
 				continue
 			}
+			if shown {
+				p.debug.revealSeq++
+			}
+			a.cancelDebugOperations(p, session, debugOpScopeFrame, debugOpScopeStack, debugOpScopeThreads)
 			p.debug.vars.reset()
+			p.debug.exceptionLoading = false
 			p.debug.disassembly.reset()
 			p.debug.memory.reset()
 			p.debug.frames = nil
@@ -623,11 +681,16 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			p.debug.exception = nil
 			p.debug.status = a.text.Debug.Running
 		case "terminated":
+			if shown {
+				p.debug.revealSeq++
+			}
+			session.stopAllOps()
 			if event.ExitCode != nil {
 				code := int(*event.ExitCode)
 				session.exitCode.Store(&code)
 			}
 			p.debug.vars.reset()
+			p.debug.exceptionLoading = false
 			p.debug.disassembly.reset()
 			p.debug.memory.reset()
 			p.debug.frames = nil
@@ -646,13 +709,19 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			}
 			return
 		case "operationFailed":
+			// Core's engine/state.rs already records debug.operation.failed (including
+			// timed_out) with operationId in the drained core event queue.
 			if a.completeDebugOperation(p, event) {
 				continue
 			}
-			// A reply to an inspection the debuggee outran (it resumed or stopped again
-			// before the adapter answered) is about a stop that is gone. The new stop
-			// asks again, so stepping quickly is not a failure to show.
-			if event.Code == debugStaleReference {
+			// A reply to an inspection the debuggee outran (it resumed, switched frames,
+			// or stopped again before the adapter answered) is about a stop or frame that
+			// is gone. The new stop/frame asks again, so this is not a failure to show.
+			if event.Code == debugStaleReference || event.Code == debugOperationCancelled {
+				continue
+			}
+			if event.Command == "threads" {
+				p.debug.threadsFailure = event.Message
 				continue
 			}
 			p.debug.failure = event.Message
@@ -673,6 +742,13 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 				p.debug.frames = frames
 				p.debug.framesExpanded = false
 				a.selectDebugFrame(p, 0)
+				if shown {
+					if len(frames) > 0 {
+						a.revealDebugFrame(p, session, frames[0])
+					} else {
+						p.debug.revealSeq++
+					}
+				}
 				// Watches belong to the stop: the first frame of the new stack evaluates
 				// them again without the user pressing anything.
 				a.refreshDebugWatches(p)
@@ -681,33 +757,55 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			// Opening the child changes the sessions, so it runs after this update.
 			a.post(func(a *App) { a.startChildDebug(p, session, event) })
 		case "runInTerminalRequested":
-			a.post(func(a *App) { a.openRemoteDebugTerminal(p, session, event) })
+			// Starting a terminal updates tabs and Chrome state, so it runs after this update.
+			a.post(func(a *App) { a.handleRunInTerminal(p, session, event) })
 		case "output":
-			p.debug.addOutput(event.Output)
+			if len(output) > 0 {
+				if p.debug.console != nil {
+					p.debug.console.apply(debugOutputDAP, output[0])
+				}
+				output = output[1:]
+			}
 		}
 	}
 }
 
 // inspectDebugStack asks Core for the paused thread's stack frames.
 func (a *App) inspectDebugStack(p *project, session *debugSession, threadID int64) {
+	if p == nil || session == nil {
+		return
+	}
+	a.cancelDebugOperations(p, session, debugOpScopeStack)
 	thread := threadID
+	operationID := session.nextOperationID(fmt.Sprintf("stack-%d", thread))
+	if !session.registerOp(operationID, debugOpScopeStack) {
+		return
+	}
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		session.operationMu.Lock()
 		defer session.operationMu.Unlock()
-		if session.stopped.Load() {
+		if session.stopped.Load() || !session.beginOpDispatch(operationID) {
+			session.finishOp(operationID)
 			return nil
 		}
 		update, err := a.kernel.InspectDebug(ctx, core.DebugInspectRequest{
 			SessionID:   session.id,
-			OperationID: fmt.Sprintf("%s-stack-%d", session.id, thread),
+			OperationID: operationID,
 			Kind:        "stackTrace",
 			ThreadID:    &thread,
 		})
 		if err != nil {
+			session.finishOp(operationID)
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
-			return func(a *App) { a.finishDebugError(p, session, err) }
+			session.finishOp(operationID)
+			return a.debugWriteFailed(p, session, err)
+		}
+		if updateFinishesDebugOperation(update, operationID) {
+			session.finishOp(operationID)
+		} else {
+			session.markOpSent(operationID, func() func() { return a.startDebugOperationTimer(p, session, operationID) })
 		}
 		a.postDebugUpdate(p, session, update)
 		return nil
@@ -736,18 +834,34 @@ func (a *App) executeDebugWithGranularity(p *project, command, granularity strin
 	}
 	session := p.debug.activeSession()
 	thread := p.debug.pausedThread
+	if command != "pause" {
+		// Do not wait for a possibly slow adapter to acknowledge a resume or step.
+		p.debug.revealSeq++
+	}
+	operationID := session.nextOperationID(command)
+	if !session.registerOp(operationID, debugOpScopeSession) {
+		return
+	}
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		session.operationMu.Lock()
 		defer session.operationMu.Unlock()
-		if session.stopped.Load() {
+		if session.stopped.Load() || !session.beginOpDispatch(operationID) {
+			session.finishOp(operationID)
 			return nil
 		}
-		update, err := a.kernel.ExecuteDebug(ctx, session.id, fmt.Sprintf("%s-%s", session.id, command), command, thread, granularity)
+		update, err := a.kernel.ExecuteDebug(ctx, session.id, operationID, command, thread, granularity)
 		if err != nil {
+			session.finishOp(operationID)
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
-			return func(a *App) { a.finishDebugError(p, session, err) }
+			session.finishOp(operationID)
+			return a.debugWriteFailed(p, session, err)
+		}
+		if updateFinishesDebugOperation(update, operationID) {
+			session.finishOp(operationID)
+		} else {
+			session.markOpSent(operationID, func() func() { return a.startDebugOperationTimer(p, session, operationID) })
 		}
 		a.postDebugUpdate(p, session, update)
 		return nil
@@ -830,7 +944,7 @@ func (a *App) sendSessionBreakpoints(p *project, session *debugSession, path str
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
-			return func(a *App) { a.finishDebugError(p, session, err) }
+			return a.debugWriteFailed(p, session, err)
 		}
 		a.postDebugUpdate(p, session, update)
 		return nil
@@ -843,12 +957,14 @@ func (a *App) stopDebug(p *project) {
 	if p == nil || p.debug.activeSession() == nil {
 		return
 	}
+	p.debug.revealSeq++
 	session := p.debug.activeSession()
 	p.debug.removeSession(session)
 	a.releaseDebugSession(p, session)
 	if p.debug.activeSession() == nil {
 		p.debug.frames = nil
 		p.debug.pausedThread = nil
+		p.debug.exceptionLoading = false
 		p.debug.state = "idle"
 		p.debug.status = ""
 	}
@@ -869,7 +985,16 @@ func (a *App) endDebugSession(p *project, session *debugSession) {
 // first sends its DAP disconnect and lets Core's bounded drain flush it, so a
 // shared language server learns the session ended.
 func (a *App) stopDebugByUser(p *project) {
-	if p != nil && p.debug.activeSession() != nil {
+	if p == nil {
+		return
+	}
+	if op := p.pendingDebugOperation(); op != nil {
+		if !op.cancelled {
+			a.stopOperation(p, op)
+		}
+		return
+	}
+	if p.debug.activeSession() != nil {
 		p.debug.activeSession().drainOnStop.Store(true)
 	}
 	a.stopDebug(p)
@@ -885,17 +1010,35 @@ func (a *App) releaseDebugSession(p *project, session *debugSession) {
 	session.cleanupOnce.Do(func() {
 		// A child that ends before its start was answered fails the parent's request.
 		a.answerChildStart(p, session, false, a.text.Debug.Child.Stopped)
-		// The children go with this session: they leave the list now and their
-		// transports close once Core has removed the tree.
+		// Detach the tree now. Final release follows Core's destruction result.
 		children := p.debug.descendantsOf(session)
 		for _, child := range children {
 			p.debug.removeSession(child)
+			// Cancel in-flight child dials before the owning process can exit.
+			if child.adapter.Declaration.Transport == "tcpAnnounced" {
+				child.stopped.Store(true)
+				child.stopAllOps()
+				child.cancel()
+				child.closeTransport()
+			}
 		}
 		session.stopped.Store(true)
+		session.stopAllOps()
+		if len(session.launchingTerminals) > 0 {
+			termIDs := make([]int, 0, len(session.launchingTerminals))
+			for id := range session.launchingTerminals {
+				termIDs = append(termIDs, id)
+			}
+			clear(session.launchingTerminals)
+			for _, id := range termIDs {
+				a.closeTerminal(p, id)
+			}
+		}
 		// A start still without a result when its session is taken apart was stopped, or
 		// failed for a reason that is not the adapter's: it records nothing.
 		session.adapterStart.Abandon()
 		session.cancel()
+		session.transportMu.Lock()
 		for _, id := range session.remoteTerminals {
 			focus := a.focus
 			a.closeTerminal(p, id)
@@ -905,6 +1048,7 @@ func (a *App) releaseDebugSession(p *project, session *debugSession) {
 		}
 		session.remoteTerminals = nil
 		drain := session.drainOnStop.Load()
+		session.transportMu.Unlock()
 		if !drain {
 			session.closeTransport()
 			// A tcpAnnounced adapter's process outlives the session's context; a
@@ -1049,13 +1193,9 @@ func (a *App) finishDebugError(p *project, session *debugSession, err error) {
 		a.endDebugSession(p, session)
 		return
 	}
-	message := a.launchFailureText(err)
+	message := a.debugFailureText(err)
 	if remoteConnectionClosed(err) {
 		message = a.text.Debug.ConnectionClosed
-	}
-	var settingsError *debugSettingsError
-	if errors.As(err, &settingsError) {
-		message = i18n.Shared(a.language(), "desktop.debug.settingsUnreadable")
 	}
 	a.operationFailed("debug", err)
 	a.endDebugSession(p, session)
@@ -1065,12 +1205,17 @@ func (a *App) finishDebugError(p *project, session *debugSession, err error) {
 	}
 }
 
-func (a *App) appendDebugOutput(p *project, session *debugSession, text string) {
-	if a.project != p || !p.debug.hasSession(session) {
-		return
+func (a *App) debugFailureText(err error) string {
+	var settingsError *debugSettingsError
+	var executableError *debugAdapterExecutableError
+	switch {
+	case errors.As(err, &settingsError):
+		return i18n.Shared(a.language(), "desktop.debug.settingsUnreadable")
+	case errors.As(err, &executableError):
+		return i18n.Shared(a.language(), "desktop.debug.adapterExecutableUnavailable")
+	default:
+		return a.launchFailureText(err)
 	}
-	defer p.debug.bindSession(session)()
-	p.debug.addOutput(text)
 }
 
 // debugFileName is the label of a breakpoint row.

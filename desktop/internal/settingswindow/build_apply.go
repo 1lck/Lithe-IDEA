@@ -15,11 +15,12 @@ import (
 // open with its drafts; Cancel writes nothing.
 
 const (
-	applyToolchain   = "toolchain:"
-	applyLocations   = "locations:"
-	applyRemoteTrust = "remote-trust:"
-	applyRemotePrefs = "remote-preferences:"
-	applyStepping    = "stepping:"
+	applyToolchain     = "toolchain:"
+	applyConsumerPrefs = "consumer-preferences:"
+	applyLocations     = "locations:"
+	applyRemoteTrust   = "remote-trust:"
+	applyRemotePrefs   = "remote-preferences:"
+	applyStepping      = "stepping:"
 )
 
 // buildApply is the footer's write of the Build drafts. Only the window thread uses it.
@@ -49,6 +50,10 @@ func (w *window) buildDrafts(language i18n.Language) (count int, targets []strin
 			} else {
 				targets = append(targets, i18n.Shared(language, "desktop.buildSettings.targetProject"))
 			}
+		}
+		if n := t.consumerPrefs.drafts(); n > 0 {
+			count += n
+			targets = append(targets, i18n.Shared(language, "desktop.buildSettings.targetConsumerPreferences"))
 		}
 		if n := t.locations.drafts(); n > 0 {
 			count += n
@@ -84,6 +89,10 @@ func (w *window) startApply(close bool) {
 			if t.drafts(name) > 0 {
 				a.steps = append(a.steps, applyToolchain+name)
 			}
+		}
+		if t.consumerPrefs.drafts() > 0 {
+			t.consumerPrefs.readFailed = nil
+			a.steps = append(a.steps, applyConsumerPrefs)
 		}
 		if t.locations.drafts() > 0 {
 			// The apply reads a stale list again before it writes; a failed read stops it, and
@@ -136,6 +145,14 @@ func (w *window) advanceApply(toolchainFailed error, stepping steppingResult) {
 		if w.toolchains.saving {
 			return
 		}
+	case a.running == applyConsumerPrefs:
+		if toolchainFailed != nil {
+			w.stopApply(toolchainFailed)
+			return
+		}
+		if w.toolchains.consumerPrefs.saving {
+			return
+		}
 	case a.running == applyLocations:
 		if toolchainFailed != nil {
 			w.stopApply(toolchainFailed)
@@ -178,6 +195,26 @@ func (w *window) advanceApply(toolchainFailed error, stepping steppingResult) {
 			}
 			a.steps = a.steps[1:]
 			if w.toolchains.beginSave(name) {
+				a.running = step
+				return
+			}
+			continue
+		}
+		if step == applyConsumerPrefs {
+			prefs := w.toolchains.consumerPrefs
+			if w.toolchains.busy() {
+				return
+			}
+			if !prefs.loaded || prefs.stale {
+				if prefs.readFailed != nil {
+					w.stopApply(prefs.readFailed)
+					return
+				}
+				prefs.beginLoad()
+				return
+			}
+			a.steps = a.steps[1:]
+			if prefs.beginSave() {
 				a.running = step
 				return
 			}

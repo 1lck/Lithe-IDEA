@@ -1,16 +1,24 @@
 package workbench
 
 import (
-	"slices"
+	"context"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
-// The editor keeps at most the user's number of file tabs open (Settings › Editor; 30
-// by default, 0 for no limit). Opening one more closes a file tab chosen by the policy:
-// the least recently used by default, or the one opened first. A tab with unsaved
-// changes, one being saved and the tab just opened are never closed, and terminals do
-// not count.
+// The editor keeps at most the user's number of file tabs open (Settings › Editor). Core owns
+// the rule (editor.tabLimit.resolve, editor.tabLimit.plan): the default limit, which documents
+// count, which are spared and in which order the rest close. The window reports each open
+// document's facts and closes exactly the documents Core names. Documents without a tab and
+// terminals do not count.
+
+// tabLimitOperation names a failure of the tab limit in the log.
+const tabLimitOperation = "editor_tab_limit"
+
+type tabLimitKernel interface {
+	ResolveTabLimit(context.Context, core.TabLimitStored) (core.TabLimit, error)
+	PlanTabLimit(context.Context, core.TabLimitPlanRequest) (core.TabLimitPlan, error)
+}
 
 // touchDocument marks document id as the most recently used.
 func (p *project) touchDocument(id int) {
@@ -20,35 +28,83 @@ func (p *project) touchDocument(id int) {
 	}
 }
 
-// enforceTabLimit closes file tabs until at most the limit are open, sparing keep.
+// storedTabLimit is the tab limit as the settings hold it.
+func (a *App) storedTabLimit() core.TabLimitStored {
+	return core.TabLimitStored{Limit: a.settings.EditorTabLimit, Policy: a.settings.EditorTabPolicy}
+}
+
+// resolveTabLimit asks Core for the effective tab limit; ok is false when it could not answer,
+// which is logged.
+func (a *App) resolveTabLimit(stored core.TabLimitStored) (core.TabLimit, bool) {
+	kernel, ok := a.kernel.(tabLimitKernel)
+	if !ok {
+		return core.TabLimit{}, false
+	}
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
+	defer cancel()
+	resolved, err := kernel.ResolveTabLimit(ctx, stored)
+	if err != nil {
+		a.backgroundFailed(tabLimitOperation, err)
+		return core.TabLimit{}, false
+	}
+	return resolved, true
+}
+
+// setTabLimit stores the limit and policy the Settings window chose, a default as unset, and
+// applies the limit to the open project.
+func (a *App) setTabLimit(limit int, policy string) {
+	stored := core.TabLimitStored{Limit: &limit, Policy: policy}
+	if resolved, ok := a.resolveTabLimit(stored); ok {
+		if limit == resolved.DefaultLimit {
+			stored.Limit = nil
+		}
+		if policy == resolved.DefaultPolicy {
+			stored.Policy = ""
+		}
+	}
+	a.settings.EditorTabLimit, a.settings.EditorTabPolicy = stored.Limit, stored.Policy
+	a.saveSettings()
+	if p := a.project; p != nil {
+		a.enforceTabLimit(p, p.selectedDocument(p.docs.group))
+	}
+}
+
+// enforceTabLimit closes the documents Core picks so the open file tabs fit the limit, sparing
+// keep.
 func (a *App) enforceTabLimit(p *project, keep *document) {
-	limit := settingswindow.TabLimitOf(a.settings.EditorTabLimit)
-	if limit <= 0 || len(p.docs.list) <= limit {
+	kernel, ok := a.kernel.(tabLimitKernel)
+	if !ok {
 		return
 	}
-	var candidates []*document
-	for _, d := range p.docs.list {
-		if d != keep && !d.tabless && !p.documentPinned(d) && !d.dirty() && !d.saving && !d.view.IsComposing() {
-			candidates = append(candidates, d)
-		}
+	request := core.TabLimitPlanRequest{
+		TabLimitStored: a.storedTabLimit(),
+		Documents:      make([]core.TabLimitDocument, 0, len(p.docs.list)),
 	}
-	oldest := a.settings.EditorTabPolicy == settingswindow.TabPolicyOldest
-	slices.SortFunc(candidates, func(x, y *document) int {
-		if oldest {
-			return x.id - y.id
+	if keep != nil {
+		id := keep.id
+		request.Keep = &id
+	}
+	for _, d := range p.docs.list {
+		request.Documents = append(request.Documents, core.TabLimitDocument{
+			ID:        d.id,
+			LastUsed:  d.used,
+			Tabbed:    !d.tabless,
+			Pinned:    !d.tabless && p.documentPinned(d),
+			Dirty:     d.dirty(),
+			Saving:    d.saving,
+			Composing: d.view.IsComposing(),
+		})
+	}
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
+	defer cancel()
+	plan, err := kernel.PlanTabLimit(ctx, request)
+	if err != nil {
+		a.backgroundFailed(tabLimitOperation, err)
+		return
+	}
+	for _, id := range plan.Close {
+		if d := p.docs.find(id); d != nil {
+			a.removeDocument(p, d)
 		}
-		if x.used != y.used {
-			if x.used < y.used {
-				return -1
-			}
-			return 1
-		}
-		return x.id - y.id
-	})
-	for _, d := range candidates {
-		if len(p.docs.list) <= limit {
-			return
-		}
-		a.removeDocument(p, d)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -425,7 +426,7 @@ func TestReduceRecentProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("record one: %v", err)
 	}
-	if want := []RecentProject{one}; !slices.Equal(result.Entries, want) {
+	if want := []RecentProject{one}; !reflect.DeepEqual(result.Entries, want) {
 		t.Fatalf("entries = %+v, want %+v", result.Entries, want)
 	}
 	if want := []string{one.Path}; !slices.Equal(result.Added, want) || len(result.Removed) != 0 {
@@ -437,7 +438,7 @@ func TestReduceRecentProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("record two: %v", err)
 	}
-	if want := []RecentProject{two, one}; !slices.Equal(result.Entries, want) {
+	if want := []RecentProject{two, one}; !reflect.DeepEqual(result.Entries, want) {
 		t.Fatalf("entries = %+v, want %+v", result.Entries, want)
 	}
 	if want := []string{two.Path}; !slices.Equal(result.Added, want) || len(result.Removed) != 0 {
@@ -449,8 +450,8 @@ func TestReduceRecentProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("toggle pin: %v", err)
 	}
-	pinnedOne := RecentProject{Path: one.Path, LastOpenedAt: one.LastOpenedAt, Pinned: true}
-	if want := []RecentProject{pinnedOne, two}; !slices.Equal(result.Entries, want) {
+	pinnedOne := RecentProject{Path: one.Path, LastOpenedAt: one.LastOpenedAt, Pinned: true, PinOrder: new(uint64(1))}
+	if want := []RecentProject{pinnedOne, two}; !reflect.DeepEqual(result.Entries, want) {
 		t.Fatalf("entries = %+v, want %+v", result.Entries, want)
 	}
 	if len(result.Added) != 0 || len(result.Removed) != 0 {
@@ -463,7 +464,7 @@ func TestReduceRecentProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("record three: %v", err)
 	}
-	if want := []RecentProject{pinnedOne, three}; !slices.Equal(result.Entries, want) {
+	if want := []RecentProject{pinnedOne, three}; !reflect.DeepEqual(result.Entries, want) {
 		t.Fatalf("entries = %+v, want %+v", result.Entries, want)
 	}
 	if want := []string{three.Path}; !slices.Equal(result.Added, want) {
@@ -478,7 +479,7 @@ func TestReduceRecentProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("remove: %v", err)
 	}
-	if want := []RecentProject{three}; !slices.Equal(result.Entries, want) {
+	if want := []RecentProject{three}; !reflect.DeepEqual(result.Entries, want) {
 		t.Fatalf("entries = %+v, want %+v", result.Entries, want)
 	}
 	if want := []string{one.Path}; !slices.Equal(result.Removed, want) || len(result.Added) != 0 {
@@ -504,7 +505,7 @@ func TestReduceRecentProjectsImportAndNormalize(t *testing.T) {
 		{Path: "/projects/x", LastOpenedAt: base.UnixMilli()},
 		{Path: "/projects/y", LastOpenedAt: base.UnixMilli() - 1},
 	}
-	if !slices.Equal(result.Entries, want) {
+	if !reflect.DeepEqual(result.Entries, want) {
 		t.Fatalf("entries = %+v, want %+v", result.Entries, want)
 	}
 	if wantAdded := []string{"/projects/x", "/projects/y"}; !slices.Equal(result.Added, wantAdded) {
@@ -526,7 +527,7 @@ func TestReduceRecentProjectsImportAndNormalize(t *testing.T) {
 		{Path: "/projects/new", LastOpenedAt: 20},
 		{Path: "/projects/old", LastOpenedAt: 10},
 	}
-	if !slices.Equal(result.Entries, wantSorted) {
+	if !reflect.DeepEqual(result.Entries, wantSorted) {
 		t.Fatalf("entries = %+v, want %+v", result.Entries, wantSorted)
 	}
 	if len(result.Added) != 0 || len(result.Removed) != 0 {
@@ -759,6 +760,35 @@ func TestReduceChromeLayout(t *testing.T) {
 		requireCode(t, err, CodeInvalidRequest)
 	})
 
+	// A button hidden by default starts hidden, also in a layout saved before it was marked,
+	// stays on the stripe once the user shows it, and goes back to hidden on reset.
+	t.Run("a button hidden by default", func(t *testing.T) {
+		marked := slices.Clone(catalog)
+		marked = append(marked, ChromeItem{ID: "references", DefaultZone: ZoneBottomLeft, Panel: true, HiddenByDefault: true})
+		start, _, err := client.ReduceChromeLayout(ctx, marked, ChromeLayout{}, ResetChrome())
+		if err != nil || !slices.Equal(start.Hidden, []string{"references"}) || len(start.Shown) != 0 || start.Shown == nil {
+			t.Fatalf("reset: hidden %q, shown %#v, %v; want [references] and a non-nil empty list", start.Hidden, start.Shown, err)
+		}
+		old, _, err := client.ReduceChromeLayout(ctx, marked, defaults, NormalizeChrome())
+		if err != nil || !slices.Equal(old.Hidden, []string{"references"}) {
+			t.Fatalf("normalize a layout saved before: hidden %q, %v; want [references]", old.Hidden, err)
+		}
+		shown, _, err := client.ReduceChromeLayout(ctx, marked, start, SetChromeHidden("references", false))
+		if err != nil || len(shown.Hidden) != 0 || !slices.Equal(shown.Shown, []string{"references"}) {
+			t.Fatalf("show references: hidden %q, shown %q, %v; want [] and [references]", shown.Hidden, shown.Shown, err)
+		}
+		kept, changed, err := client.ReduceChromeLayout(ctx, marked, shown, NormalizeChrome())
+		if err != nil || changed || len(kept.Hidden) != 0 {
+			t.Fatalf("normalize the shown button: hidden %q, changed %v, %v; want [] unchanged", kept.Hidden, changed, err)
+		}
+		reset, _, err := client.ReduceChromeLayout(ctx, marked, shown, ResetChrome())
+		if err != nil || !slices.Equal(reset.Hidden, []string{"references"}) || len(reset.Shown) != 0 {
+			t.Fatalf("reset after showing: hidden %q, shown %q, %v; want [references] and []", reset.Hidden, reset.Shown, err)
+		}
+		_, _, err = client.ReduceChromeLayout(ctx, append(slices.Clone(catalog), ChromeItem{ID: "title", DefaultZone: ZoneTitleTrailing, HiddenByDefault: true}), ChromeLayout{}, ResetChrome())
+		requireCode(t, err, CodeInvalidRequest)
+	})
+
 	t.Run("only known panels open", func(t *testing.T) {
 		_, _, err := client.ReduceChromeLayout(ctx, catalog, defaults, ToggleChrome("run"))
 		requireCode(t, err, CodeInvalidRequest)
@@ -873,11 +903,13 @@ func TestChromeJSON(t *testing.T) {
 		{"set open", SetChromeOpen("git", false), `{"kind":"setOpen","id":"git","open":false}`},
 		{"hide", SetChromeHidden("git", true), `{"kind":"setHidden","id":"git","hidden":true}`},
 		{"show", SetChromeHidden("git", false), `{"kind":"setHidden","id":"git","hidden":false}`},
-		{"empty layout", ChromeLayout{}, `{"placements":[],"open":[],"hidden":[]}`},
-		{"layout", ChromeLayout{Placements: []Placement{{ID: "a", Zone: ZoneLeftTop}}, Open: []string{"a"}, Hidden: []string{"a"}}, `{"placements":[{"id":"a","zone":"leftTop"}],"open":["a"],"hidden":["a"]}`},
+		{"empty layout", ChromeLayout{}, `{"placements":[],"open":[],"hidden":[],"shown":[]}`},
+		{"layout", ChromeLayout{Placements: []Placement{{ID: "a", Zone: ZoneLeftTop}}, Open: []string{"a"}, Hidden: []string{"a"}}, `{"placements":[{"id":"a","zone":"leftTop"}],"open":["a"],"hidden":["a"],"shown":[]}`},
+		{"layout showing an item hidden by default", ChromeLayout{Placements: []Placement{{ID: "a", Zone: ZoneLeftTop}}, Shown: []string{"a"}}, `{"placements":[{"id":"a","zone":"leftTop"}],"open":[],"hidden":[],"shown":["a"]}`},
 		{"plain item", ChromeItem{ID: "a", DefaultZone: ZoneLeftTop}, `{"id":"a","defaultZone":"leftTop"}`},
 		{"panel item", ChromeItem{ID: "a", DefaultZone: ZoneLeftTop, Panel: true, OpenByDefault: true}, `{"id":"a","defaultZone":"leftTop","panel":true,"openByDefault":true}`},
 		{"title item also on the stripes", ChromeItem{ID: "a", DefaultZone: ZoneTitleTrailing, AlsoOnToolStripes: true}, `{"id":"a","defaultZone":"titleTrailing","alsoOnToolStripes":true}`},
+		{"item hidden by default", ChromeItem{ID: "a", DefaultZone: ZoneBottomLeft, Panel: true, HiddenByDefault: true}, `{"id":"a","defaultZone":"bottomLeft","panel":true,"hiddenByDefault":true}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

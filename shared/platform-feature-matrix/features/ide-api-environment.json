@@ -2,29 +2,37 @@
   "id": "ide-api-environment",
   "area": "AI",
   "group": "IDE MCP",
-  "capability": "插件与 MCP 查询和修改项目默认工具链，并返回实际选择结果",
+  "capability": "通过 IDE 连接查询和修改项目默认工具链，并返回实际生效选择。",
+  "owner": "Agent",
+  "verification": "静态核对 IDE 连接工具清单未发布工具链查询和修改；接入后再验证读取、保存、实际启动选择、权限撤销与项目切换。",
+  "notes": "设置页已有工具链读取与保存，但 IDE 连接尚无对应工具；不得把设置页能力计为连接接口已实现。",
   "macos": {
-    "implementationStatus": "partial",
-    "verificationStatus": "pending",
+    "implementationStatus": "missing",
+    "verificationStatus": "not-applicable",
     "evidence": [
       "desktop/internal/workbench/ide_api_dispatch.go",
-      "desktop/internal/workbench/settings_ide_api.go",
-      "desktop/internal/workbench/settings_toolchains.go",
-      "desktop/internal/toolchain/toolchain.go"
+      "desktop/internal/workbench/ide_api_test.go",
+      "desktop/internal/workbench/settings_toolchains.go"
     ]
   },
   "windows": {
-    "implementationStatus": "partial",
-    "verificationStatus": "pending",
+    "implementationStatus": "missing",
+    "verificationStatus": "not-applicable",
     "evidence": [
       "desktop/internal/workbench/ide_api_dispatch.go",
-      "desktop/internal/workbench/settings_ide_api.go",
-      "desktop/internal/workbench/settings_toolchains.go",
-      "desktop/internal/toolchain/toolchain.go"
+      "desktop/internal/workbench/ide_api_test.go",
+      "desktop/internal/workbench/settings_toolchains.go"
     ]
   },
-  "owner": "Agent",
-  "verification": "读取环境、修改一个默认值，检查其他字段保留；对照设置页与实际启动路径，验证保存失败及项目切换。 运行前后对比安装目录文件清单与哈希；当前 Linux 仅执行共享协议及前端验证，原生运行待验证。",
+  "linux": {
+    "implementationStatus": "missing",
+    "verificationStatus": "not-applicable",
+    "evidence": [
+      "desktop/internal/workbench/ide_api_dispatch.go",
+      "desktop/internal/workbench/ide_api_test.go",
+      "desktop/internal/workbench/settings_toolchains.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -47,6 +55,5 @@
         "rust/crates/ide-host/src/lib.rs"
       ]
     }
-  },
-  "notes": "Viva：IDE API 桥只暴露 ideAPIServedTools 中的 lithe_project_inspect、lithe_build_*、lithe_operation* 与 lithe_run_* 工具；lithe_environment_* 按契约不由本客户端提供、不发布，没有查询或修改项目默认工具链的工具；通用工具链读取与保存已存在（settings_toolchains.go 的 Load/Save，toolchain/ 包），但未接入 IDE API，也未找到“返回实际选择结果”的协议。"
+  }
 }

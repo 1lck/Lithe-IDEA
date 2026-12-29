@@ -4,59 +4,113 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/textview"
 )
 
-// outputMenu is the context menu of a console's lines, as the old client's output view had:
-// copy the selection or the line right-clicked, copy the whole output all returns, select
-// all, then the items extra adds. The empty space below the lines opens it too. key names
-// the console, so each run's keeps its own scroll and focus.
+// outputMenu is the context menu of a console's lines, as the IDE's console has: jump to the
+// file a line right-clicked links to; copy the selection or that line, copy the whole output
+// all returns, select all; clear the console and switch its line wrapping, where it offers them;
+// then the items extra adds. The empty space below the lines opens it too. key names the
+// console, so each run's keeps its own scroll and focus.
 type outputMenu struct {
-	key   string
-	all   func() string
-	extra func(*ui.MenuItems)
+	key string
+	all func() string
+	// clear empties the console; nil leaves Clear out.
+	clear func()
+	// wrap is whether the console breaks long lines, and toggleWrap switches it; a nil
+	// toggleWrap leaves Soft-Wrap out.
+	wrap       bool
+	toggleWrap func()
+	extra      func(*ui.MenuItems)
 }
 
 // outputLineMenu is the menu of a console: Copy takes the selection, or the line
-// right-clicked when nothing is selected, and is off below the lines with no selection.
-func (a *App) outputLineMenu(c ui.C, view *textview.View, src textview.Source, m *outputMenu) func(*ui.MenuItems) {
+// right-clicked when nothing is selected, and is off below the lines with no selection. A line
+// that links to a file puts Jump to Source first, which opens it as a click on the link does.
+func (a *App) outputLineMenu(p *project, scope string, view *textview.View, src textview.Source, find *outputFind, m *outputMenu) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		lang := a.language()
-		menu.WidthRange(180, 260)
+		menu.WidthRange(200, 280)
 		text, action, copyable := view.Text(), "output.copySelection", view.Has()
-		if n, ok := view.MenuLine(); !copyable && ok && n >= src.First() && n < src.First()+src.Count() {
+		n, onLine := view.MenuLine()
+		onLine = onLine && n >= src.First() && n < src.First()+src.Count()
+		if onLine {
+			if link, ok := firstLocationLink(a.outputLinksFor(p, scope, src.Line(n))); ok {
+				if menu.Item(i18n.Shared(lang, "git.jumpToSource")).Clicked() {
+					ui.After(func() { a.openOutputLink(p, link) })
+				}
+				menu.Separator()
+			}
+		}
+		if !copyable && onLine {
 			text, action, copyable = src.Line(n), "output.copyLine", true
 		}
-		if menu.Item(i18n.Shared(lang, "menu.copy")).Disabled(!copyable).Clicked() {
-			c.After(func() {
+		primary := primaryModifier()
+		if menu.Item(i18n.Shared(lang, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Keys(primary, "c").Disabled(!copyable).Clicked() {
+			ui.After(func() {
 				a.performed(action, surfaceContextMenu)
 				_ = app.SetClipboardText(text)
 			})
 		}
 		if menu.Item(i18n.Shared(lang, "git.console.copyOutput")).Clicked() {
 			all := m.all()
-			c.After(func() {
+			ui.After(func() {
 				a.performed("output.copyAll", surfaceContextMenu)
 				_ = app.SetClipboardText(all)
 			})
 		}
-		if menu.Item(i18n.Shared(lang, "menu.selectAll")).Disabled(src.Count() == 0).Clicked() {
-			c.After(func() {
+		if menu.Item(i18n.Shared(lang, "menu.selectAll")).Keys(primary, "a").Disabled(src.Count() == 0).Clicked() {
+			ui.After(func() {
 				a.performed("output.selectAll", surfaceContextMenu)
 				view.SelectAll()
 			})
+		}
+		if find != nil {
+			// The console owns focus when the menu opens. By the time a row
+			// is clicked, focus belongs to the menu and will disappear with it.
+			origin := ui.State[gfx.ID]("output-menu-focus")
+			if origin.IsZero() {
+				*origin = ui.Canvas().Focused()
+			}
+			menu.Separator()
+			if a.withCommandKeys(menu.Item(i18n.Shared(lang, "desktop.editorFind.find")).Icon(a.actionIcon(actionicons.Search)), "editor.find").Clicked() {
+				focused := *origin
+				ui.After(func() { a.openOutputFind(find, view, focused, surfaceContextMenu) })
+			}
+		}
+		if m.clear != nil || m.toggleWrap != nil {
+			menu.Separator()
+		}
+		if m.clear != nil && menu.Item(i18n.Shared(lang, "git.console.clear")).Disabled(src.Count() == 0).Clicked() {
+			ui.After(func() {
+				a.performed("output.clear", surfaceContextMenu)
+				m.clear()
+			})
+		}
+		if m.toggleWrap != nil && menu.Item(i18n.Shared(lang, "git.console.wrap")).Icon(a.actionIcon(actionicons.SoftWrap)).Checked(m.wrap).Clicked() {
+			ui.After(m.toggleWrap)
 		}
 		if m.extra != nil {
 			menu.Separator()
 			m.extra(menu)
 		}
 	}
+}
+
+// firstLocationLink is the first of links that names a file.
+func firstLocationLink(links []core.OutputLink) (core.OutputLink, bool) {
+	for _, link := range links {
+		if link.Location != nil {
+			return link, true
+		}
+	}
+	return core.OutputLink{}, false
 }
 
 // outputInk is what console lines are colored with: the terminal's 16 ANSI colors in the
@@ -87,8 +141,18 @@ func (ink *outputInk) color(color *core.OutputColor, bold bool) (gfx.Color, bool
 		if bold && index < 8 {
 			index += 8
 		}
-		red, green, blue := term.Resolve(uint8(index), &ink.ansi)
-		return rgbColor(red, green, blue), true
+		switch {
+		case index < 16:
+			c := ink.ansi[index]
+			return rgbColor(c[0], c[1], c[2]), true
+		case index < 232:
+			levels := [...]uint8{0, 95, 135, 175, 215, 255}
+			i := index - 16
+			return rgbColor(levels[i/36], levels[i/6%6], levels[i%6]), true
+		default:
+			gray := uint8(8 + 10*(index-232))
+			return rgbColor(gray, gray, gray), true
+		}
 	}
 	if len(color.RGB) != 7 || color.RGB[0] != '#' {
 		return gfx.Color{}, false
@@ -124,29 +188,39 @@ func (s outputSource) Line(n int) string { return s.output.row(n - s.output.star
 // line spacing makes it. A secondary press opens menu, when there is one. The console keeps
 // to the newest line as output arrives, until the user scrolls up, and keeps to it again once
 // they scroll back down. A line wider than the console breaks onto more rows when wrap is set
-// and otherwise ends in an ellipsis, as the Git console's do (gitconsole_view.go); the lines are
-// broken again only when the output or the width changed.
-func (a *App) outputList(c ui.C, p *project, view *textview.View, scope, label string, output *outputBuffer, from int, wrap bool, menu *outputMenu) ui.Box {
+// and otherwise scrolls horizontally without cutting it off with an ellipsis.
+func (a *App) outputList(p *project, view *textview.View, scope, label string, output *outputBuffer, from int, wrap bool, menu *outputMenu) ui.Box {
+	return a.outputListWithScroll(p, view, scope, label, output, from, wrap, nil, nil, menu)
+}
+
+func (a *App) outputListWithScroll(p *project, view *textview.View, scope, label string, output *outputBuffer, from int, wrap bool, scrollToEnd *bool, find *outputFind, menu *outputMenu) ui.Box {
 	if menu != nil && menu.key != "" {
-		c = c.Key(menu.key)
+		ui.Key(menu.key)
 	}
 	font := a.outputFont()
 	ink := a.outputInk()
+	hasFind := find.hasMatches()
+	matchBg := a.colors.Selection.WithAlpha(a.colors.Selection.Alpha * 0.55)
+	currentBg := a.colors.Warning.WithAlpha(0.40)
 	src := outputSource{output: output, from: min(max(from, 0), output.count())}
 	spec := textview.Spec{
 		Label:      label,
 		Source:     src,
 		Font:       font.textStyle(),
-		LineHeight: font.lineHeight(c.Canvas()),
+		LineHeight: font.lineHeight(ui.Canvas()),
 		PadX:       8,
 		Selection:  a.terminalLook().Selection,
 		Scroll:     true,
 		Follow:     true,
 		Wrap:       wrap,
-		Ellipsis:   true,
+		Ellipsis:   false,
 		Revision:   output.revision,
 		Spans: func(n int, text string, dst []textview.Span) []textview.Span {
-			return a.outputSpans(p, scope, output.row(n-output.start), &ink, dst)
+			var hits []outputFindLineRange
+			if hasFind {
+				hits = find.lineMatches(n)
+			}
+			return a.outputSpans(p, scope, output.row(n-output.start), &ink, hits, find, matchBg, currentBg, dst)
 		},
 		Open: func(n int, span textview.Span) {
 			if link, ok := a.outputLinkAt(p, scope, output.row(n-output.start), span.From); ok {
@@ -159,10 +233,18 @@ func (a *App) outputList(c ui.C, p *project, view *textview.View, scope, label s
 		},
 	}
 	spec.Font.Color = ink.foreground
-	if menu != nil {
-		spec.Menu = a.outputLineMenu(c, view, src, menu)
+	if !wrap {
+		cellW, _ := ui.Canvas().MonoCellSize(spec.Font.Size, spec.Font.MonoFace)
+		spec.ContentWidth = float32(output.widestCells())*cellW + 2*spec.PadX + 8
 	}
-	box := view.Declare(c, spec)
+	if menu != nil {
+		spec.Menu = a.outputLineMenu(p, scope, view, src, find, menu)
+	}
+	if scrollToEnd != nil && *scrollToEnd {
+		*scrollToEnd = false
+		view.ScrollToEnd()
+	}
+	box := view.Declare(spec)
 	// The links of the lines on screen are asked for before they are drawn, so the request
 	// goes out in this frame; the answer repaints.
 	first, last := view.Visible()
@@ -174,20 +256,35 @@ func (a *App) outputList(c ui.C, p *project, view *textview.View, scope, label s
 }
 
 // outputSpans styles one console line, appending to dst: a span for every piece
-// outputSegments cuts it into, at byte offsets.
-func (a *App) outputSpans(p *project, scope string, line styledLine, ink *outputInk, dst []textview.Span) []textview.Span {
+// outputSegments cuts it into, at byte offsets, and overlays search match highlights if any.
+func (a *App) outputSpans(p *project, scope string, line styledLine, ink *outputInk, hits []outputFindLineRange, find *outputFind, matchBg, currentBg gfx.Color, dst []textview.Span) []textview.Span {
 	links := a.outputLinksFor(p, scope, line.text)
-	if len(links) == 0 && len(line.spans) == 0 {
+	if len(links) == 0 && len(line.spans) == 0 && len(hits) == 0 {
 		return dst
 	}
-	at := 0 // the segments follow each other from the line's start
-	for _, segment := range outputSegments(line, links) {
+	if len(links) == 0 && len(line.spans) == 0 {
+		return overlayOutputFindSpans(len(line.text), nil, ink.foreground, hits, find.current, matchBg, currentBg, dst)
+	}
+	segments := outputSegments(line, links)
+	if len(hits) == 0 {
+		at := 0 // the segments follow each other from the line's start
+		for _, segment := range segments {
+			span := ink.span(segment)
+			span.From, span.To = at, at+len(segment.text)
+			at = span.To
+			dst = append(dst, span)
+		}
+		return dst
+	}
+	base := make([]textview.Span, 0, len(segments))
+	at := 0
+	for _, segment := range segments {
 		span := ink.span(segment)
 		span.From, span.To = at, at+len(segment.text)
 		at = span.To
-		dst = append(dst, span)
+		base = append(base, span)
 	}
-	return dst
+	return overlayOutputFindSpans(len(line.text), base, ink.foreground, hits, find.current, matchBg, currentBg, dst)
 }
 
 // outputLinkAt is the link of a console line at byte at.

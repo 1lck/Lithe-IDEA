@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,18 +20,14 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processguesttest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 // Discovery is inert here: the test owns source failures, never the user's SDKs.
-type catalogSourceKernel struct{ *testKernel }
 
-func (*catalogSourceKernel) ToolchainDiscoveryPlanOf(context.Context, json.RawMessage, string) (core.ToolchainDiscoveryPlan, error) {
-	return core.ToolchainDiscoveryPlan{}, nil
-}
-
-func TestGlobalToolchainsDoNotHideAnUnreadableEnabledPlugin(t *testing.T) {
+func TestGlobalToolchainsRetainValidPluginAndReportUnreadableOne(t *testing.T) {
 	preferences, root := store.At(t.TempDir()), t.TempDir()
 	service, err := pluginservice.Open(core.NewClient(), preferences, root)
 	if err != nil {
@@ -71,15 +69,89 @@ func TestGlobalToolchainsDoNotHideAnUnreadableEnabledPlugin(t *testing.T) {
 			}
 		}
 	}
-	app := &App{kernel: &catalogSourceKernel{&testKernel{Client: core.NewClient()}}, store: preferences, plugins: service}
+	app := &App{kernel: &testKernel{Client: core.NewClient()}, store: preferences, plugins: service}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err = (settingsToolchains{app: app}).LoadScope(ctx, "global")
-	if !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("global SDK settings discarded the native read failure: %v", err)
+	log := &treeRecordingLog{}
+	app.logSink = log
+	snapshot, err := (settingsToolchains{app: app}).LoadScope(ctx, "global")
+	if err != nil {
+		t.Fatalf("global catalog should retain valid tools: %v", err)
 	}
+	if len(snapshot.Tools) == 0 || !snapshot.DiscoveryIncomplete {
+		t.Fatalf("catalog lost tools or partial warning: %+v", snapshot)
+	}
+	log.mu.Lock()
+	if len(log.events) != 1 || log.events[0].Fields["operation"] != "toolchain_settings_discovery" {
+		t.Errorf("partial global catalog recorded events %+v", log.events)
+	}
+	log.mu.Unlock()
 	if _, err := os.Stat(filepath.Join(preferences.Dir(), "toolchains", "global.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a failed read wrote a global catalog: %v", err)
+	}
+}
+
+// A readable plugin remains in project settings when another plugin's
+// manifest disappeared. The partial failure must be logged once at the
+// boundary instead of silently turning into a complete-looking tool list.
+func TestProjectToolchainPartialManifestReadReportsDegradation(t *testing.T) {
+	preferences, pluginRoot, projectRoot := store.At(t.TempDir()), t.TempDir(), t.TempDir()
+	service, err := pluginservice.Open(core.NewClient(), preferences, pluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"dev.example.catalog-readable", "dev.example.catalog-unreadable"} {
+		staging, err := pluginpkg.NewStaging(pluginRoot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture, err := os.ReadFile("../toolchain/testdata/compiler.plugin.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var document map[string]any
+		if err := json.Unmarshal(fixture, &document); err != nil {
+			t.Fatal(err)
+		}
+		document["id"] = id
+		definition := document["toolDefinitions"].([]any)[0].(map[string]any)
+		definition["id"] = id + ":compiler"
+		manifest, err := json.Marshal(document)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(staging, pluginpkg.ManifestFile), manifest, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		installed, err := pluginpkg.Install(pluginRoot, id, "1.0.0", staging)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := pluginstate.New(preferences).SetEnabled(id, true); err != nil {
+			t.Fatal(err)
+		}
+		if id == "dev.example.catalog-unreadable" {
+			if err := os.Remove(filepath.Join(installed.Path, pluginpkg.ManifestFile)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	log := &treeRecordingLog{}
+	app := &App{kernel: &testKernel{Client: core.NewClient()}, store: preferences, plugins: service, logSink: log}
+	app.toolchainRoot.Store(&projectRoot)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	snapshot, err := (settingsToolchains{app: app}).Load(ctx)
+	if err != nil {
+		t.Fatalf("readable manifests should still load project settings: %v", err)
+	}
+	if len(snapshot.Tools) == 0 || !snapshot.DiscoveryIncomplete {
+		t.Fatal("the readable plugin was lost or incomplete status was not reported")
+	}
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	if len(log.events) != 1 || log.events[0].Fields["operation"] != "toolchain_settings_discovery" {
+		t.Fatalf("missing one degradation event: %+v", log.events)
 	}
 }
 
@@ -270,7 +342,7 @@ func TestMain(m *testing.M) {
 	if prompt, helper := core.GitAskPassRequest(os.Args); helper {
 		os.Exit(core.GitAskPass(prompt))
 	}
-	if maybeRunBuildProbeHelper() {
+	if maybeRunBuildProbeHelper() || processguesttest.Run() {
 		return
 	}
 	if marker := os.Getenv(syntheticWorkbenchInterpMarkerEnv); marker != "" && len(os.Args) == 2 && os.Args[1] == "--version" {
@@ -523,5 +595,397 @@ func TestWorkbenchToolchainTrustPersistsLocallyLogsActionAndEnablesRuntimeResolu
 	}
 	if len(gotFailed) != 0 {
 		t.Fatalf("unexpected operation failures logged: %v", gotFailed)
+	}
+}
+
+type recordingManagedRuntimeKernel struct {
+	*core.Client
+	mu            sync.Mutex
+	interceptPrep bool
+	preparedIDs   []string
+	sentinel      error
+}
+
+func (k *recordingManagedRuntimeKernel) PlanManagedRuntimes(ctx context.Context, manifest json.RawMessage, platform core.ManagedRuntimePlatform) (core.ManagedRuntimePlan, error) {
+	k.mu.Lock()
+	intercept := k.interceptPrep
+	if intercept {
+		var meta struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(manifest, &meta) == nil && meta.ID != "" {
+			k.preparedIDs = append(k.preparedIDs, meta.ID)
+		}
+	}
+	k.mu.Unlock()
+	if intercept {
+		return core.ManagedRuntimePlan{}, k.sentinel
+	}
+	return k.Client.PlanManagedRuntimes(ctx, manifest, platform)
+}
+
+type trustLSPPlanKernel struct {
+	*failingLSPPlanKernel
+	projectPtr  atomic.Pointer[project]
+	mu          sync.Mutex
+	trustAtPlan []bool
+}
+
+func (k *trustLSPPlanKernel) PlanPluginLanguageServer(ctx context.Context, manifest json.RawMessage, languageID string, dirs core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
+	p := k.projectPtr.Load()
+	allowed := p != nil && p.trust.allowed()
+	k.mu.Lock()
+	k.trustAtPlan = append(k.trustAtPlan, allowed)
+	k.mu.Unlock()
+	return k.failingLSPPlanKernel.PlanPluginLanguageServer(ctx, manifest, languageID, dirs)
+}
+
+func (k *trustLSPPlanKernel) recordedTrustAtPlan() []bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.trustAtPlan)
+}
+
+func TestWorkspaceTrustAndTrustedLocationsRetryPolicy(t *testing.T) {
+	setup := func(t *testing.T, initiallyTrusted bool) (*harness, *trustLSPPlanKernel, *project, settingsToolchains, string) {
+		t.Helper()
+		parentDir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		projectRoot := filepath.Join(parentDir, "workspace")
+		if err := os.Mkdir(projectRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		base := &failingLSPPlanKernel{testKernel: &testKernel{Client: core.NewClient()}, msg: "missing fixture ls"}
+		kernel := &trustLSPPlanKernel{failingLSPPlanKernel: base}
+		h := newHarness(t, kernel)
+		h.app.plugins = settingsFixturePlugins(t, kernel)
+		h.open(projectRoot)
+		p := h.app.project
+		h.app.trustEveryWorkspace = false
+		p.trust.codeAllowed.Store(false)
+		p.pluginContext = h.app.plugins.Contexts.Open(p.root).ContextRef
+		kernel.projectPtr.Store(p)
+		adapter := settingsToolchains{app: h.app}
+		if initiallyTrusted {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			snap, err := adapter.Load(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := adapter.SetWorkspaceTrust(ctx, snap, true); err != nil {
+				t.Fatal(err)
+			}
+			awaitStateWithin(t, h, 5*time.Second, "initial trust applied", func() bool {
+				return p.trust.allowed()
+			})
+			h.settle()
+		} else if p.trust.allowed() {
+			t.Fatal("fresh project started trusted unexpectedly")
+		}
+		return h, kernel, p, adapter, parentDir
+	}
+
+	seedFailure := func(h *harness, p *project, untrusted bool, failures uint32) {
+		h.app.pluginServerMu.Lock()
+		h.app.pluginServerFailed = map[string]*failedPluginServer{
+			"fixture": {
+				pluginID:   "dev.example.settings",
+				languageID: "fixture",
+				project:    p,
+				message:    "fixture failed",
+				untrusted:  untrusted,
+			},
+		}
+		if h.app.pluginServerSuppressed == nil {
+			h.app.pluginServerSuppressed = make(map[string]bool)
+		}
+		h.app.pluginServerSuppressed["dev.example.settings"] = true
+		if failures > 0 {
+			h.app.pluginServerActivation = map[string]*core.LSPActivationState{
+				"fixture": {ConsecutiveFailures: failures, LastFailureAtMs: 1000},
+			}
+		}
+		h.app.pluginServerMu.Unlock()
+	}
+
+	t.Run("revoke-workspace-trust-does-not-retry", func(t *testing.T) {
+		h, kernel, p, adapter, _ := setup(t, true)
+		seedFailure(h, p, false, 0)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		snap, err := adapter.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := adapter.SetWorkspaceTrust(ctx, snap, false); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "workspace trust revoked", func() bool {
+			return !p.trust.allowed()
+		})
+		h.settle()
+
+		if got := kernel.attempts.Load(); got != 0 {
+			t.Fatalf("revoking workspace trust retried failed LSP server: attempts = %d, want 0", got)
+		}
+		h.app.pluginServerMu.Lock()
+		failed := h.app.pluginServerFailed["fixture"]
+		suppressed := h.app.pluginServerSuppressed["dev.example.settings"]
+		h.app.pluginServerMu.Unlock()
+		if failed == nil || !suppressed {
+			t.Fatalf("revoking workspace trust cleared failure/suppression state: failed=%+v suppressed=%v", failed, suppressed)
+		}
+	})
+
+	t.Run("grant-workspace-trust-retries-once-after-trust-applies", func(t *testing.T) {
+		h, kernel, p, adapter, _ := setup(t, false)
+		seedFailure(h, p, true, 0)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		snap, err := adapter.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := adapter.SetWorkspaceTrust(ctx, snap, true); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "workspace trust granted and retry finished", func() bool {
+			h.app.pluginServerMu.Lock()
+			starting := h.app.pluginServerStarting["fixture"]
+			h.app.pluginServerMu.Unlock()
+			return p.trust.allowed() && !starting && kernel.attempts.Load() >= 1
+		})
+		h.settle()
+
+		if got := kernel.attempts.Load(); got != 1 {
+			t.Fatalf("granting workspace trust attempts = %d, want 1", got)
+		}
+		if got := kernel.recordedTrustAtPlan(); !slices.Equal(got, []bool{true}) {
+			t.Fatalf("trust at LSP plan = %v, want [true]", got)
+		}
+	})
+
+	t.Run("revoke-trusted-locations-does-not-retry", func(t *testing.T) {
+		h, kernel, p, adapter, parentDir := setup(t, false)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		locations, err := adapter.LoadTrustedLocations(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		added, err := adapter.SaveTrustedLocations(ctx, locations, []toolchain.LocationChange{{Folder: parentDir, Add: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "trusted location granted", func() bool {
+			return p.trust.allowed()
+		})
+		h.settle()
+
+		seedFailure(h, p, false, 0)
+		if _, err := adapter.SaveTrustedLocations(ctx, added, []toolchain.LocationChange{{Folder: parentDir, Add: false}}); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "trusted location revoked", func() bool {
+			return !p.trust.allowed()
+		})
+		h.settle()
+
+		if got := kernel.attempts.Load(); got != 0 {
+			t.Fatalf("revoking trusted location retried failed LSP server: attempts = %d, want 0", got)
+		}
+		h.app.pluginServerMu.Lock()
+		failed := h.app.pluginServerFailed["fixture"]
+		suppressed := h.app.pluginServerSuppressed["dev.example.settings"]
+		h.app.pluginServerMu.Unlock()
+		if failed == nil || !suppressed {
+			t.Fatalf("revoking trusted location cleared failure/suppression state: failed=%+v suppressed=%v", failed, suppressed)
+		}
+	})
+
+	t.Run("grant-trusted-locations-retries-once-after-trust-applies", func(t *testing.T) {
+		h, kernel, p, adapter, parentDir := setup(t, false)
+		seedFailure(h, p, true, 0)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		locations, err := adapter.LoadTrustedLocations(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := adapter.SaveTrustedLocations(ctx, locations, []toolchain.LocationChange{{Folder: parentDir, Add: true}}); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "trusted location granted and retry finished", func() bool {
+			h.app.pluginServerMu.Lock()
+			starting := h.app.pluginServerStarting["fixture"]
+			h.app.pluginServerMu.Unlock()
+			return p.trust.allowed() && !starting && kernel.attempts.Load() >= 1
+		})
+		h.settle()
+
+		if got := kernel.attempts.Load(); got != 1 {
+			t.Fatalf("granting trusted location attempts = %d, want 1", got)
+		}
+		if got := kernel.recordedTrustAtPlan(); !slices.Equal(got, []bool{true}) {
+			t.Fatalf("trust at LSP plan = %v, want [true]", got)
+		}
+	})
+
+	t.Run("unrelated-trusted-location-keeps-backoff", func(t *testing.T) {
+		h, kernel, p, adapter, _ := setup(t, true)
+		unrelatedDir := t.TempDir()
+		seedFailure(h, p, false, 3)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		locations, err := adapter.LoadTrustedLocations(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := adapter.SaveTrustedLocations(ctx, locations, []toolchain.LocationChange{{Folder: unrelatedDir, Add: true}}); err != nil {
+			t.Fatal(err)
+		}
+		// Pump the posted reload callback, then wait for reloadProjectTrust to complete.
+		h.settle()
+		h.settle()
+
+		if got := kernel.attempts.Load(); got != 0 {
+			t.Fatalf("unrelated trusted location save retried failed LSP server: attempts = %d, want 0", got)
+		}
+		h.app.pluginServerMu.Lock()
+		failed := h.app.pluginServerFailed["fixture"]
+		activation := h.app.pluginServerActivation["fixture"]
+		h.app.pluginServerMu.Unlock()
+		if failed == nil || activation == nil || activation.ConsecutiveFailures != 3 {
+			t.Fatalf("unrelated trusted location save disturbed failure/backoff state: failed=%+v activation=%+v", failed, activation)
+		}
+	})
+}
+
+func TestPrepareRuntimeTargetsSecondaryPluginOwnerForSharedTool(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	preferences, root := store.At(t.TempDir()), t.TempDir()
+	sentinel := errors.New("prepared target reached")
+	recKernel := &recordingManagedRuntimeKernel{Client: core.NewClient(), sentinel: sentinel}
+	service, err := pluginservice.Open(recKernel, preferences, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+
+	sharedDef := map[string]any{
+		"id":                "pkgmgr",
+		"displayName":       "Package Manager",
+		"category":          "package",
+		"executableLayouts": []any{map[string]any{"path": "bin/pkgmgr"}},
+		"executables": []any{
+			map[string]any{"id": "shell", "kind": "command", "command": "pkgmgr"},
+			map[string]any{"id": "detected", "kind": "toolchain", "scope": "installed"},
+		},
+		"version":  map[string]any{"arguments": []string{"--version"}, "pattern": `PkgMgr (\d+(?:\.\d+)*)`},
+		"commands": []string{"pkgmgr"},
+		"launch":   []string{"${executable}", "${arguments}"},
+	}
+
+	installSynthetic := func(id, name string, withManagedRuntime bool) {
+		staging, err := pluginpkg.NewStaging(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requires := map[string]int{"toolDefinitions": 1}
+		permissions := []string{}
+		doc := map[string]any{
+			"schemaVersion":    0,
+			"pluginAPIVersion": 0,
+			"id":               id,
+			"displayName":      name,
+			"version":          "1.0.0",
+			"vendor":           map[string]string{"id": "dev.example", "displayName": "Example", "signatureRequirement": "publisherPackage"},
+			"toolDefinitions":  []any{sharedDef},
+		}
+		if withManagedRuntime {
+			requires["backend"] = 0
+			requires["managedRuntimes"] = 0
+			permissions = append(permissions, "backend.launch", "runtimes.install")
+			doc["requiresTools"] = []string{"pkgmgr"}
+			doc["backend"] = map[string]any{"launch": map[string]string{"kind": "packaged", "path": "bin/resolver"}}
+			doc["managedRuntimes"] = map[string]any{
+				"resolve": map[string]any{"function": "fixture.resolve", "timeoutMilliseconds": 5000},
+				"dependencies": []any{map[string]any{
+					"id":      "pkgmgr",
+					"version": "1.0.0",
+					"tool":    "pkgmgr",
+					"artifacts": []any{map[string]any{
+						"os":         toolchain.PlatformName(runtime.GOOS),
+						"arch":       core.PluginArchitecture(),
+						"url":        "https://runtimes.example.test/pkgmgr.zip",
+						"sha256":     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+						"archive":    "zip",
+						"executable": "bin/pkgmgr",
+					}},
+				}},
+			}
+			if err := os.MkdirAll(filepath.Join(staging, "bin"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(staging, "bin", "resolver"), []byte("stub"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		doc["requires"] = requires
+		doc["permissions"] = permissions
+		data, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(staging, pluginpkg.ManifestFile), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pluginpkg.Install(root, id, "1.0.0", staging); err != nil {
+			t.Fatal(err)
+		}
+		if err := pluginstate.New(preferences).SetEnabled(id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	installSynthetic("dev.example.alpha", "Alpha", false)
+	installSynthetic("dev.example.beta", "Beta", true)
+
+	app := &App{kernel: &testKernel{Client: recKernel.Client}, store: preferences, plugins: service}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	adapter := settingsToolchains{app: app}
+	snapshot, err := adapter.LoadScope(ctx, "global")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Tools) != 1 {
+		t.Fatalf("tools = %+v, want 1 aggregated tool", snapshot.Tools)
+	}
+	tool := snapshot.Tools[0]
+	if tool.PluginID != "dev.example.alpha" || !tool.ManagedRuntime || tool.ManagedRuntimePluginID != "dev.example.beta" {
+		t.Fatalf("tool = %+v, want PluginID=dev.example.alpha ManagedRuntime=true ManagedRuntimePluginID=dev.example.beta", tool)
+	}
+
+	recKernel.mu.Lock()
+	recKernel.interceptPrep = true
+	recKernel.mu.Unlock()
+
+	_, err = adapter.PrepareRuntime(ctx, "global", snapshot, tool, nil, nil)
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("PrepareRuntime err = %v, want %v", err, sentinel)
+	}
+	recKernel.mu.Lock()
+	gotIDs := append([]string(nil), recKernel.preparedIDs...)
+	recKernel.mu.Unlock()
+	if len(gotIDs) != 1 || gotIDs[0] != "dev.example.beta" {
+		t.Fatalf("prepared plugin IDs = %+v, want [dev.example.beta]", gotIDs)
 	}
 }

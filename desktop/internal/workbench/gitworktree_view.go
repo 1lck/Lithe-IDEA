@@ -3,8 +3,10 @@ package workbench
 import (
 	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -30,27 +32,25 @@ const (
 )
 
 // worktreePageView declares the body of the Worktrees tab.
-func (a *App) worktreePageView(c ui.C) {
+func (a *App) worktreePageView() {
 	p := a.project
 	if p == nil {
 		return
 	}
 	v := &a.worktreeView
-	if v.split.Pos == 0 {
-		v.split.Pos = worktreeListWidth
-	}
+	a.split("git.worktrees.list", &v.split, worktreeListWidth)
 	v.commit.begin()
-	ui.Column(c).Fill().Background(a.colors.Editor).Children(func() {
-		if !a.drawCommitStatus(c, p) {
+	ui.Column().Fill().Background(a.colors.Editor).Children(func() {
+		if !a.drawCommitStatus(p) {
 			return
 		}
 		if !p.worktrees.started {
 			a.loadWorktrees(p)
 		}
-		ui.Row(c).Fill().Children(func() {
-			a.drawWorktreeList(c, p).Width(v.split.Pos).Shrink(0)
-			ui.Splitter(c, &v.split).Mins(worktreeListMin, worktreeDetailsMin).Label(a.text.Panel.Resize)
-			a.drawWorktreeDetails(c, p).Grow(1)
+		ui.Row().Fill().Children(func() {
+			a.drawWorktreeList(p).Width(v.split.Pos).Shrink(0)
+			ui.Splitter(&v.split).Mins(worktreeListMin, worktreeDetailsMin).Label(a.text.Panel.Resize)
+			a.drawWorktreeDetails(p).Grow(1)
 		})
 	})
 }
@@ -73,87 +73,88 @@ func (a *App) shownWorktrees(p *project) []core.GitWorktree {
 
 // drawWorktreeList declares the list pane: the search and the buttons, the count, the notice
 // of stale registrations and the worktrees.
-func (a *App) drawWorktreeList(c ui.C, p *project) ui.Box {
+func (a *App) drawWorktreeList(p *project) ui.Box {
 	w, v, t := &p.worktrees, &a.worktreeView, &a.text.Worktrees
-	shown := a.shownWorktrees(p)
-	return ui.Column(c).FillHeight().Background(a.colors.Panel).Clip().Children(func() {
-		ui.Row(c).Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-			ui.TextField(c, &v.search, t.Search, t.Search).Grow(1).MinWidth(0)
-			if a.gitIconButton(c, t.New, icons.Plus, false, w.busy || !w.loaded) {
-				c.After(func() { a.beginCreateWorktree(p) })
+	s := &v.choice
+	s.bind(a, p, &v.list)
+	shown := s.rows
+	return ui.Column().FillHeight().Background(a.colors.Panel).Clip().Children(func() {
+		ui.Row().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
+			ui.TextField(&v.search, t.Search, t.Search).Grow(1).MinWidth(0)
+			if a.gitIconButton(t.New, icons.Plus, false, w.busy || !w.loaded) {
+				ui.After(func() { a.beginCreateWorktree(p) })
 			}
-			if a.gitIconButton(c, t.Refresh, icons.RefreshCw, false, w.loading) {
-				c.After(func() {
+			if a.gitIconButton(t.Refresh, icons.RefreshCw, false, w.loading) {
+				ui.After(func() {
 					a.performed("git.worktree.refresh", surfaceButton)
 					a.loadWorktrees(p)
 				})
 			}
 		})
-		ui.Divider(c)
+		ui.Divider()
 		switch {
 		case !w.loaded:
-			a.drawWorktreeEmpty(c, t.Loading, t.LoadingHint)
+			a.drawWorktreeEmpty(t.Loading, t.LoadingHint)
 			return
 		case w.err != nil:
-			a.drawWorktreeEmpty(c, t.Unavailable, a.text.Git.Failed(w.err.Error()))
+			a.drawWorktreeEmpty(t.Unavailable, a.text.Git.Failed(w.err.Error()))
 			return
 		case len(w.list) == 0:
-			a.drawWorktreeEmpty(c, t.Empty, t.EmptyHint)
+			a.drawWorktreeEmpty(t.Empty, t.EmptyHint)
 			return
 		}
-		ui.Text(c, t.Count(len(w.list))).FontSize(a.theme.Metrics.FontSizeS).Muted().PadX(10).PadY(4).Shrink(0)
+		ui.Text(t.Count(len(w.list))).FontSize(a.theme.Metrics.FontSizeS).Muted().PadX(10).PadY(4).Shrink(0)
 		if stale := w.stale(); stale > 0 {
-			a.drawWorktreeStale(c, p, stale)
+			a.drawWorktreeStale(p, stale)
 		}
 		if len(shown) == 0 {
-			a.drawWorktreeEmpty(c, t.NoMatches, t.NoMatchesHint)
+			a.drawWorktreeEmpty(t.NoMatches, t.NoMatchesHint)
 			return
 		}
-		at := -1
-		for i := range shown {
-			if shown[i].Path == w.selected {
-				at = i
-			}
-		}
-		if cur := v.list.Selected(); !v.list.Changed() && cur != at {
-			v.list.Select(at)
-		}
-		ui.List(c, &v.list, len(shown), func(row ui.ListRow) { a.drawWorktreeRow(p, shown, row) }).Scrollbars().Label(a.text.Git.Worktrees).Grow(1).FillWidth()
+		ui.List(&v.list, len(shown), func(row ui.ListRow) { a.drawWorktreeRow(p, shown, row) }).Scrollbars().Label(a.text.Git.Worktrees).Grow(1).FillWidth()
 		if v.list.Changed() {
-			if i := v.list.Selected(); i >= 0 && i < len(shown) {
-				selected := shown[i].Path
-				c.After(func() { a.selectWorktree(p, selected) })
+			s.collect()
+		} else if v.list.Selected() < 0 && len(s.indices) > 0 {
+			// The first declaration gives Viva its row count, so set the range anchor afterwards.
+			v.list.Select(s.indices[0])
+		}
+		if len(s.indices) == 1 {
+			path := shown[s.indices[0]].Path
+			if path != w.selected {
+				ui.After(func() { s.focus = path; a.selectWorktree(p, path) })
 			}
+		} else if v.list.Changed() && len(s.indices) == 0 {
+			ui.After(func() { s.focus = ""; a.selectWorktree(p, "") })
 		}
 	})
 }
 
 // drawWorktreeStale declares the notice of registrations whose checkout is gone, with the
 // buttons that prune and repair them.
-func (a *App) drawWorktreeStale(c ui.C, p *project, stale int) {
+func (a *App) drawWorktreeStale(p *project, stale int) {
 	w, t := &p.worktrees, &a.text.Worktrees
-	ui.Column(c).FillWidth().Shrink(0).Gap(6).Pad(8).Background(a.colors.Editor).Children(func() {
-		ui.Text(c, t.Stale(stale)).Color(a.colors.Warning).Weight(gfx.WeightMedium)
-		ui.Paragraph(c, t.StaleHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-		ui.Row(c).Gap(6).Children(func() {
-			if ui.Button(c, t.Prune).Outline().Disabled(w.busy).Clicked() {
-				c.After(func() {
+	ui.Column().FillWidth().Shrink(0).Gap(6).Pad(8).Background(a.colors.Editor).Children(func() {
+		ui.Text(t.Stale(stale)).Color(a.colors.Warning).Weight(gfx.WeightMedium)
+		ui.Paragraph(t.StaleHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+		ui.Row().Gap(6).Children(func() {
+			if ui.Button(t.Prune).Outline().Disabled(w.busy).Clicked() {
+				ui.After(func() {
 					a.performed("git.worktree.prune", surfaceButton)
 					p.worktrees.dialog = worktreeDialogPrune
 				})
 			}
-			if ui.Button(c, t.Repair).Ghost().Disabled(w.busy).Clicked() {
-				c.After(func() { a.repairWorktrees(p) })
+			if ui.Button(t.Repair).Ghost().Disabled(w.busy).Clicked() {
+				ui.After(func() { a.repairWorktrees(p) })
 			}
 		})
 	})
 }
 
 // drawWorktreeEmpty declares a message with its hint that stands for an empty pane.
-func (a *App) drawWorktreeEmpty(c ui.C, title, hint string) {
-	ui.Column(c).Fill().Center().Gap(6).PadX(shellContentPad).Children(func() {
-		ui.Paragraph(c, title, 2).FillWidth().TextCenter().Weight(gfx.WeightMedium)
-		ui.Paragraph(c, hint, 4).FillWidth().TextCenter().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+func (a *App) drawWorktreeEmpty(title, hint string) {
+	ui.Column().Fill().Center().Gap(6).PadX(shellContentPad).Children(func() {
+		ui.Paragraph(title, 2).FillWidth().TextCenter().Weight(gfx.WeightMedium)
+		ui.Paragraph(hint, 4).FillWidth().TextCenter().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 	})
 }
 
@@ -162,9 +163,10 @@ func (a *App) drawWorktreeRow(p *project, shown []core.GitWorktree, row ui.ListR
 	if row.Index < 0 || row.Index >= len(shown) {
 		return
 	}
-	w, c := shown[row.Index], row.C
+	w := shown[row.Index]
+
 	item := row.Element.FillWidth().PadX(10).PadY(5).Gap(8).Items(ui.Center).Tooltip(p.remoteHostPath(w.Path))
-	if w.Path == p.worktrees.selected {
+	if row.Selected() {
 		item = item.Background(a.colors.Selection)
 	} else {
 		item = item.Hover(ui.Look{}.Background(a.colors.Hover))
@@ -175,12 +177,12 @@ func (a *App) drawWorktreeRow(p *project, shown []core.GitWorktree, row ui.ListR
 		if w.IsLocked {
 			icon = icons.Lock
 		}
-		ui.Icon(c, icon).Size(14, 14).Color(a.colors.Subtle)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, filepath.Base(w.Path)).Weight(gfx.WeightMedium).Ellipsis()
-			ui.Text(c, a.worktreeBranchText(w)).FontSize(a.theme.Metrics.FontSizeS).Muted().Ellipsis()
+		ui.Icon(icon).Size(14, 14).Color(a.colors.Subtle)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(filepath.Base(w.Path)).Weight(gfx.WeightMedium).Ellipsis()
+			ui.Text(a.worktreeBranchText(w)).FontSize(a.theme.Metrics.FontSizeS).Muted().Ellipsis()
 		})
-		ui.Text(c, a.worktreeStatusText(status)).FontSize(a.theme.Metrics.FontSizeS).Color(a.worktreeStatusColor(status)).Shrink(0)
+		ui.Text(a.worktreeStatusText(status)).FontSize(a.theme.Metrics.FontSizeS).Color(a.worktreeStatusColor(status)).Shrink(0)
 	})
 	a.worktreeRowMenu(row, p, w)
 }
@@ -189,14 +191,21 @@ func (a *App) drawWorktreeRow(p *project, shown []core.GitWorktree, row ui.ListR
 // details header and the pruning of stale registrations, as the earlier client's list had.
 // The right-click selects the worktree first, so the details show what the menu acts on.
 func (a *App) worktreeRowMenu(row ui.ListRow, p *project, w core.GitWorktree) {
-	c := row.C
-	if canvas := c.Canvas(); canvas != nil && w.Path != p.worktrees.selected {
+
+	if canvas := ui.Canvas(); canvas != nil && !row.Selected() {
 		if event, ok := canvas.PointerOn(row.ID); ok && event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary {
 			path := w.Path
-			c.After(func() { a.selectWorktree(p, path) })
+			ui.After(func() {
+				v := &a.worktreeView
+				v.choice.chosen.Clear()
+				v.choice.chosen.Add(row.Index)
+				v.choice.collect()
+				v.list.Select(row.Index)
+				a.selectWorktree(p, path)
+			})
 		}
 	}
-	ui.ContextMenu(c, row.Element, func(menu *ui.MenuItems) {
+	ui.ContextMenu(row.Element, func(menu *ui.MenuItems) {
 		ws, t := &p.worktrees, &a.text.Worktrees
 		// A remote workspace's worktrees are host folders: a new client opens local folders only, and
 		// the file browser shows this computer's.
@@ -204,11 +213,16 @@ func (a *App) worktreeRowMenu(row ui.ListRow, p *project, w core.GitWorktree) {
 		menu.WidthRange(180, 260)
 		item := func(label string, disabled bool, action string, run func()) {
 			if menu.Item(label).Disabled(disabled).Clicked() {
-				c.After(func() {
+				ui.After(func() {
 					a.performed(action, surfaceContextMenu)
 					run()
 				})
 			}
+		}
+		if s := &a.worktreeView.choice; row.Selected() && s.chosen.Len() > 1 {
+			item(i18n.Shared(a.language(), "desktop.worktree.batchRemove"), ws.busy || ws.loading || s.removable == 0, "git.worktree.remove", func() { a.reviewChosenWorktrees(p) })
+			item(s.copyLabel(a), false, "git.worktree.copyPath", func() { a.copyChosenWorktrees(p) })
+			return
 		}
 		item(t.OpenCurrent, w.IsCurrent || w.IsPrunable || w.IsBare, "git.worktree.open", func() { a.openWorktree(w.Path) })
 		item(i18n.Shared(a.language(), "desktop.worktree.openNewWindow"), remote || w.IsPrunable || w.IsBare, "git.worktree.openNewWindow", func() { a.openWorktreeInNewWindow(w.Path) })
@@ -270,18 +284,24 @@ func (a *App) worktreeStatusColor(status string) gfx.Color {
 
 // drawWorktreeDetails declares the details pane of the selected worktree: its tabs and what
 // the chosen one shows.
-func (a *App) drawWorktreeDetails(c ui.C, p *project) ui.Box {
+func (a *App) drawWorktreeDetails(p *project) ui.Box {
 	w, v, t := &p.worktrees, &a.worktreeView, &a.text.Worktrees
-	selected, ok := w.find(w.selected)
-	return ui.Column(c).FillHeight().Clip().Children(func() {
-		if !ok {
+	s := &v.choice
+	return ui.Column().FillHeight().Clip().Children(func() {
+		if len(s.indices) > 1 {
+			a.drawWorktreeSummary(p, s)
+			return
+		}
+		if len(s.indices) == 0 {
 			if w.loaded && w.err == nil && len(w.list) > 0 {
-				a.drawWorktreeEmpty(c, t.Select, t.SelectHint)
+				a.drawWorktreeEmpty(t.Select, t.SelectHint)
 			}
 			return
 		}
-		ui.Row(c).Height(logToolbarHeight).Shrink(0).Items(ui.Center).PadX(6).Children(func() {
-			ui.Tabs(c, &v.tab, worktreeTabs, func(tab worktreeTab) string {
+		selected := s.rows[s.indices[0]]
+		ui.Row().Height(logToolbarHeight).Shrink(0).Items(ui.Center).PadX(6).Children(func() {
+			prevTab := v.tab
+			ui.Tabs(&v.tab, worktreeTabs, func(tab worktreeTab) string {
 				switch tab {
 				case worktreeTabChanges:
 					return t.Changes
@@ -290,66 +310,101 @@ func (a *App) drawWorktreeDetails(c ui.C, p *project) ui.Box {
 				}
 				return t.Overview
 			})
-			ui.Spacer(c)
-			a.drawWorktreeActions(c, p, selected)
+			if v.tab != prevTab && v.tab != worktreeTabChanges {
+				v.commitFocus = false
+			}
+			ui.Spacer()
+			a.drawWorktreeActions(p, selected)
 		})
-		ui.Divider(c)
+		ui.Divider()
 		switch v.tab {
 		case worktreeTabChanges:
-			a.drawWorktreeChanges(c, p, selected)
+			a.drawWorktreeChanges(p, selected)
 		case worktreeTabHistory:
-			a.drawWorktreeHistory(c, p, selected)
+			a.drawWorktreeHistory(p, selected)
 		default:
-			a.drawWorktreeOverview(c, p, selected)
+			a.drawWorktreeOverview(p, selected)
 		}
 	})
 }
 
+// drawWorktreeSummary replaces the single-checkout tabs, including their write actions.
+func (a *App) drawWorktreeSummary(p *project, s *worktreeChoice) {
+	lang := a.language()
+	title := i18n.SharedFormat(lang, "desktop.worktree.selectedCount", map[string]string{"count": strconv.Itoa(len(s.indices))})
+	ui.Row().FillWidth().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(10).Children(func() {
+		ui.Text(title).Weight(gfx.WeightMedium).Ellipsis().MinWidth(0).Shrink(1)
+		ui.Part("help")
+		ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).Tooltip(i18n.Shared(lang, "desktop.worktree.multiSelectHint"))
+		ui.Spacer()
+		if ui.Button(i18n.Shared(lang, "desktop.worktree.batchRemove")).Icon(icons.Trash2).Danger().Disabled(p.worktrees.busy || p.worktrees.loading || s.removable == 0).Clicked() {
+			ui.After(func() { a.performed("git.worktree.remove", surfaceButton); a.reviewChosenWorktrees(p) })
+		}
+		if ui.Button(s.copyLabel(a)).Ghost().Clicked() {
+			ui.After(func() { a.performed("git.worktree.copyPath", surfaceButton); a.copyChosenWorktrees(p) })
+		}
+	})
+	ui.Divider()
+	ui.List(&s.summary, len(s.indices), func(row ui.ListRow) {
+		w := s.rows[s.indices[row.Index]]
+		path := p.remoteHostPath(w.Path)
+		status := p.worktrees.statusOf(w)
+		row.Element.FillWidth().Items(ui.Center).Gap(10).PadX(12).PadY(7).Tooltip(path).Children(func() {
+			ui.Icon(icons.GitBranch).Size(14, 14).Color(a.colors.Subtle)
+			ui.Column().MinWidth(0).Grow(1).Shrink(1).Gap(2).Children(func() {
+				ui.Text(a.worktreeBranchText(w)).Weight(gfx.WeightMedium).Ellipsis()
+				ui.Text(path).FontSize(a.theme.Metrics.FontSizeS).Muted().Ellipsis()
+			})
+			ui.Text(a.worktreeStatusText(status)).Color(a.worktreeStatusColor(status)).Shrink(0)
+		})
+	}).Scrollbars().Label(i18n.Shared(lang, "desktop.worktree.selectedList")).Grow(1).FillWidth()
+}
+
 // drawWorktreeOverview declares the cards of the Overview tab: what the worktree is, its
 // state and what can be done with it.
-func (a *App) drawWorktreeOverview(c ui.C, p *project, w core.GitWorktree) {
+func (a *App) drawWorktreeOverview(p *project, w core.GitWorktree) {
 	ws, t := &p.worktrees, &a.text.Worktrees
 	status := ws.statusOf(w)
-	ui.Scroll(c).Scrollbars().Grow(1).FillWidth().Pad(shellContentPad).Gap(12).Children(func() {
-		a.worktreeCard(c, t.BasicInformation, func() {
-			a.worktreeField(c, t.Path, p.remoteHostPath(w.Path))
-			a.worktreeField(c, t.Branch, a.worktreeBranchText(w))
+	ui.Scroll().Scrollbars().Grow(1).FillWidth().Pad(shellContentPad).Gap(12).Children(func() {
+		a.worktreeCard(t.BasicInformation, func() {
+			a.worktreeField(t.Path, p.remoteHostPath(w.Path))
+			a.worktreeField(t.Branch, a.worktreeBranchText(w))
 			head := w.Head
 			if len(head) > 12 {
 				head = head[:12]
 			}
-			a.worktreeField(c, t.Head, head)
+			a.worktreeField(t.Head, head)
 			role := t.Linked
 			if w.IsPrimary {
 				role = t.Primary
 			}
-			a.worktreeField(c, t.Role, role)
+			a.worktreeField(t.Role, role)
 		})
 		if w.IsPrunable {
-			a.worktreeCard(c, t.MissingTitle, func() {
-				ui.Paragraph(c, t.MissingHint, 4).Color(a.colors.Subtle)
+			a.worktreeCard(t.MissingTitle, func() {
+				ui.Paragraph(t.MissingHint, 4).Color(a.colors.Subtle)
 				if w.PruneReason != "" {
-					ui.Paragraph(c, w.PruneReason, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+					ui.Paragraph(w.PruneReason, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 				}
-				ui.Row(c).Gap(6).Children(func() {
-					if ui.Button(c, t.Prune).Outline().Disabled(ws.busy).Clicked() {
-						c.After(func() {
+				ui.Row().Gap(6).Children(func() {
+					if ui.Button(t.Prune).Outline().Disabled(ws.busy).Clicked() {
+						ui.After(func() {
 							a.performed("git.worktree.prune", surfaceButton)
 							p.worktrees.dialog = worktreeDialogPrune
 						})
 					}
-					if ui.Button(c, t.Repair).Ghost().Disabled(ws.busy).Clicked() {
-						c.After(func() { a.repairWorktrees(p) })
+					if ui.Button(t.Repair).Ghost().Disabled(ws.busy).Clicked() {
+						ui.After(func() { a.repairWorktrees(p) })
 					}
 				})
 			})
 		} else {
-			a.worktreeCard(c, t.Status, func() {
-				ui.Row(c).FillWidth().Gap(12).Children(func() {
-					ui.Text(c, t.Worktree).Muted().Width(worktreeLabelWidth).Shrink(0)
-					ui.Text(c, a.worktreeStatusText(status)).Color(a.worktreeStatusColor(status))
+			a.worktreeCard(t.Status, func() {
+				ui.Row().FillWidth().Gap(12).Children(func() {
+					ui.Text(t.Worktree).Muted().Width(worktreeLabelWidth).Shrink(0)
+					ui.Text(a.worktreeStatusText(status)).Color(a.worktreeStatusColor(status))
 				})
-				a.worktreeField(c, t.Registration, t.Valid)
+				a.worktreeField(t.Registration, t.Valid)
 				protection := t.Unlocked
 				if w.IsLocked {
 					protection = t.Locked
@@ -357,7 +412,7 @@ func (a *App) drawWorktreeOverview(c ui.C, p *project, w core.GitWorktree) {
 						protection = t.LockedBecause(w.LockReason)
 					}
 				}
-				a.worktreeField(c, t.Protection, protection)
+				a.worktreeField(t.Protection, protection)
 				changes := t.ChangesLoading
 				if n, known := ws.counts[w.Path]; known {
 					changes = t.NoChanges
@@ -367,7 +422,7 @@ func (a *App) drawWorktreeOverview(c ui.C, p *project, w core.GitWorktree) {
 				} else if ws.countsKnown {
 					changes = t.ChangesFailed
 				}
-				a.worktreeField(c, t.LocalChanges, changes)
+				a.worktreeField(t.LocalChanges, changes)
 			})
 		}
 	})
@@ -376,15 +431,15 @@ func (a *App) drawWorktreeOverview(c ui.C, p *project, w core.GitWorktree) {
 // drawWorktreeActions declares the buttons of the selected worktree's actions in the details
 // header, where they stay in sight however short the tool window is. A button that cannot be
 // used is named by the reason, which its hover hint shows.
-func (a *App) drawWorktreeActions(c ui.C, p *project, w core.GitWorktree) {
+func (a *App) drawWorktreeActions(p *project, w core.GitWorktree) {
 	ws, t := &p.worktrees, &a.text.Worktrees
 	remote := p.remote != nil
 	action := func(label, blocked string, icon gfx.Icon, disabled bool, run func()) {
 		if blocked != "" {
 			label = blocked
 		}
-		if a.gitIconButton(c, label, icon, false, disabled || blocked != "") {
-			c.After(run)
+		if a.gitIconButton(label, icon, false, disabled || blocked != "") {
+			ui.After(run)
 		}
 	}
 	action(t.OpenCurrent, "", icons.FolderOpen, w.IsCurrent || w.IsPrunable || w.IsBare, func() { a.openWorktree(w.Path) })
@@ -400,25 +455,25 @@ func (a *App) drawWorktreeActions(c ui.C, p *project, w core.GitWorktree) {
 }
 
 // worktreeCard declares a card of the Overview tab with its title.
-func (a *App) worktreeCard(c ui.C, title string, body func()) {
-	ui.Column(c).FillWidth().Shrink(0).Background(a.colors.Panel).Radius(worktreeCardRadius).
+func (a *App) worktreeCard(title string, body func()) {
+	ui.Column().FillWidth().Shrink(0).Background(a.colors.Panel).Radius(worktreeCardRadius).
 		Border(1, a.colors.Line).Pad(12).Gap(8).Children(func() {
-		ui.Text(c, title).Weight(gfx.WeightMedium)
+		ui.Text(title).Weight(gfx.WeightMedium)
 		body()
 	})
 }
 
 // worktreeField declares a labelled value of a card.
-func (a *App) worktreeField(c ui.C, label, value string) {
-	ui.Row(c).FillWidth().Gap(12).Children(func() {
-		ui.Text(c, label).Muted().Width(worktreeLabelWidth).Shrink(0)
-		ui.Paragraph(c, value, 3).Grow(1).Shrink(1).MinWidth(0)
+func (a *App) worktreeField(label, value string) {
+	ui.Row().FillWidth().Gap(12).Children(func() {
+		ui.Text(label).Muted().Width(worktreeLabelWidth).Shrink(0)
+		ui.Paragraph(value, 3).Grow(1).Shrink(1).MinWidth(0)
 	})
 }
 
 // drawWorktreeChanges declares the Changes tab: the local changes of the worktree, read when
 // the tab is first shown, over the commit area that commits what is staged in it.
-func (a *App) drawWorktreeChanges(c ui.C, p *project, w core.GitWorktree) {
+func (a *App) drawWorktreeChanges(p *project, w core.GitWorktree) {
 	t := &a.text.Worktrees
 	entry := p.worktrees.changes[w.Path]
 	if entry == nil && !w.IsPrunable && !w.IsBare {
@@ -428,90 +483,92 @@ func (a *App) drawWorktreeChanges(c ui.C, p *project, w core.GitWorktree) {
 	// busy holds the checkboxes while a write runs or the changes are read again, so a click
 	// never acts on a row that went stale.
 	busy := entry == nil || entry.busy || entry.loading
-	ui.Row(c).Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-		ui.Spacer(c)
+	ui.Row().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
+		ui.Spacer()
 		if entry != nil && len(entry.changes) > 0 {
 			commit := a.text.Commit
 			label, icon := commit.StageAll, icons.Plus
 			if allStaged(entry.changes) {
 				label, icon = commit.UnstageAll, icons.Minus
 			}
-			if a.gitIconButton(c, label, icon, false, busy || !hasToggleable(entry.changes)) {
-				c.After(func() { a.stageAllWorktree(p, w.Path) })
+			if a.gitIconButton(label, icon, false, busy || !hasToggleable(entry.changes)) {
+				ui.After(func() { a.stageAllWorktree(p, w.Path) })
 			}
 		}
-		if a.gitIconButton(c, t.RefreshChanges, icons.RefreshCw, false, busy) {
-			c.After(func() {
+		if a.gitIconButton(t.RefreshChanges, icons.RefreshCw, false, busy) {
+			ui.After(func() {
 				a.performed("git.worktree.refreshChanges", surfaceButton)
 				a.loadWorktreeChanges(p, w.Path)
 			})
 		}
 	})
-	ui.Divider(c)
+	ui.Divider()
 	switch {
 	case entry == nil:
-		a.drawWorktreeEmpty(c, t.MissingTitle, t.MissingHint)
+		a.drawWorktreeEmpty(t.MissingTitle, t.MissingHint)
 		return
 	case entry.err != nil:
-		a.drawWorktreeEmpty(c, t.ChangesFailed, entry.err.Error())
+		a.drawWorktreeEmpty(t.ChangesFailed, entry.err.Error())
 		return
 	}
 	list := func() ui.Box {
-		return ui.Column(c).FillWidth().Clip().Children(func() {
+		return ui.Column().FillWidth().Clip().Children(func() {
 			switch {
 			case entry.loading && len(entry.changes) == 0:
-				a.gitEmpty(c, t.ChangesLoading)
+				a.gitEmpty(t.ChangesLoading)
 			case len(entry.changes) == 0:
-				ui.Column(c).Fill().Center().Gap(8).Children(func() {
-					ui.Icon(c, icons.Check).Size(20, 20).Color(a.colors.Success)
-					ui.Text(c, t.Clean).Color(a.colors.Subtle)
+				ui.Column().Fill().Center().Gap(8).Children(func() {
+					ui.Icon(icons.Check).Size(20, 20).Color(a.colors.Success)
+					ui.Text(t.Clean).Color(a.colors.Subtle)
 				})
 			default:
-				a.drawChangeRows(c, t.LocalChanges, t.ChangedFiles(fileCount(entry.changes)), entry.changes, busy,
+				a.drawChangeRows(t.LocalChanges, t.ChangedFiles(fileCount(entry.changes)), entry.changes, busy,
 					func() { a.stageAllWorktree(p, w.Path) },
-					func(change core.GitChange) { a.drawWorktreeChange(c, p, w.Path, busy, change) })
+					func(change core.GitChange) { a.drawWorktreeChange(p, w.Path, busy, change) })
 			}
 		})
 	}
-	a.drawCommitBody(c, &a.worktreeView.commit, list, func() ui.Box {
+	a.drawCommitBody(&a.worktreeView.commit, "git.worktrees.commit", list, func() ui.Box {
 		if p.projectCheckout(w.Path) {
-			return a.drawCommitArea(c, p)
+			return a.drawCommitAreaWithFocus(p, &a.worktreeView.commitFocus)
 		}
 		target := p.worktreeCommit(w.Path)
-		return a.drawCommitAreaOf(c, p, commitArea{
+		return a.drawCommitAreaOf(p, commitArea{
 			target: target,
 			staged: countStaged(entry.changes),
 			ready:  func() bool { return p.canCommitWorktree(w.Path, target.state) },
+			focus:  &a.worktreeView.commitFocus,
 		})
 	})
 }
 
 // drawWorktreeChange declares the row of one local change of the worktree at root, with the
 // commit panel's checkbox; a double click shows its diff.
-func (a *App) drawWorktreeChange(c ui.C, p *project, root string, busy bool, change core.GitChange) {
-	toggled, opened, _, _ := a.drawChangeRow(c, change, busy, false, a.changeRowIndent(), func(rowC ui.C) func(*ui.MenuItems) {
-		return a.worktreeChangeMenuItems(rowC, p, root, change)
+func (a *App) drawWorktreeChange(p *project, root string, busy bool, change core.GitChange) {
+	ui.Key(change.Path)
+	toggled, opened, _, _ := a.drawChangeRow(change, busy, false, a.changeRowIndent(), true, func() func(*ui.MenuItems) {
+		return a.worktreeChangeMenuItems(p, root, change)
 	})
 	if toggled {
-		c.After(func() { a.stageWorktreeChange(p, root, change) })
+		ui.After(func() { a.stageWorktreeChange(p, root, change) })
 	}
 	if opened && !strings.HasSuffix(change.Path, "/") {
-		c.After(func() { a.openDiffIn(p, root, change, surfaceButton) })
+		ui.After(func() { a.openDiffIn(p, root, change, surfaceButton) })
 	}
 }
 
 // worktreeChangeMenuItems is the context menu of a change of the worktree at root: its diff,
 // copying its path, and its rollback.
-func (a *App) worktreeChangeMenuItems(c ui.C, p *project, root string, change core.GitChange) func(*ui.MenuItems) {
+func (a *App) worktreeChangeMenuItems(p *project, root string, change core.GitChange) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 320)
 		_, review := a.reviewKernel()
 		folder := strings.HasSuffix(change.Path, "/")
 		if review && !folder && menu.Item(i18n.Shared(a.language(), "git.showDiff")).Clicked() {
-			c.After(func() { a.openDiffIn(p, root, change, surfaceContextMenu) })
+			ui.After(func() { a.openDiffIn(p, root, change, surfaceContextMenu) })
 		}
 		if menu.Item(a.text.Worktrees.CopyPath).Clicked() {
-			c.After(func() {
+			ui.After(func() {
 				a.copyWorktreePath(filepath.Join(root, filepath.FromSlash(strings.TrimSuffix(change.Path, "/"))))
 			})
 		}
@@ -519,43 +576,46 @@ func (a *App) worktreeChangeMenuItems(c ui.C, p *project, root string, change co
 			return
 		}
 		menu.Separator()
+		if menu.Item(i18n.Shared(a.language(), "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(!canOfferPrepareWorktreeCommitSelection(p, root, change)).Clicked() {
+			ui.After(func() { a.prepareWorktreeCommitSelection(p, root, []core.GitChange{change}, surfaceContextMenu) })
+		}
 		if menu.Item(i18n.Shared(a.language(), "git.rollback")).Destructive().Clicked() {
-			c.After(func() { a.openRollbackIn(p, root, []core.GitChange{change}) })
+			ui.After(func() { a.openRollbackIn(p, root, []core.GitChange{change}) })
 		}
 	}
 }
 
 // drawWorktreeHistory declares the History tab: the commits reachable from the worktree's
 // HEAD, read a page at a time, filtered by the search.
-func (a *App) drawWorktreeHistory(c ui.C, p *project, w core.GitWorktree) {
+func (a *App) drawWorktreeHistory(p *project, w core.GitWorktree) {
 	v, t := &a.worktreeView, &a.text.Worktrees
 	h := &p.worktrees.history
 	if !w.IsPrunable && (h.path != w.Path || (!h.loading && !h.loaded && h.err == nil)) {
 		a.loadWorktreeHistory(p, w.Path)
 	}
-	ui.Row(c).Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
-		ui.TextField(c, &v.commitSearch, t.SearchCommits, t.SearchCommits).Grow(1).MinWidth(0).MaxWidth(360)
-		ui.Spacer(c)
-		if a.gitIconButton(c, t.RefreshHistory, icons.RefreshCw, false, h.loading) {
-			c.After(func() {
+	ui.Row().Height(logToolbarHeight).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Children(func() {
+		ui.TextField(&v.commitSearch, t.SearchCommits, t.SearchCommits).Grow(1).MinWidth(0).MaxWidth(360)
+		ui.Spacer()
+		if a.gitIconButton(t.RefreshHistory, icons.RefreshCw, false, h.loading) {
+			ui.After(func() {
 				a.performed("git.worktree.refreshHistory", surfaceButton)
 				a.loadWorktreeHistory(p, w.Path)
 			})
 		}
 	})
-	ui.Divider(c)
+	ui.Divider()
 	switch {
 	case w.IsPrunable:
-		a.drawWorktreeEmpty(c, t.MissingTitle, t.MissingHint)
+		a.drawWorktreeEmpty(t.MissingTitle, t.MissingHint)
 		return
 	case h.err != nil:
-		a.gitEmpty(c, t.HistoryFailed(h.err.Error()))
+		a.gitEmpty(t.HistoryFailed(h.err.Error()))
 		return
 	case !h.loaded:
-		a.gitEmpty(c, t.CommitsLoading)
+		a.gitEmpty(t.CommitsLoading)
 		return
 	case len(h.commits) == 0:
-		a.gitEmpty(c, t.NoCommits)
+		a.gitEmpty(t.NoCommits)
 		return
 	}
 	query := strings.ToLower(strings.TrimSpace(v.commitSearch.Text()))
@@ -569,7 +629,7 @@ func (a *App) drawWorktreeHistory(c ui.C, p *project, w core.GitWorktree) {
 			}
 		}
 		if len(commits) == 0 {
-			a.gitEmpty(c, t.NoMatchingCommits)
+			a.gitEmpty(t.NoMatchingCommits)
 			return
 		}
 	}
@@ -579,7 +639,7 @@ func (a *App) drawWorktreeHistory(c ui.C, p *project, w core.GitWorktree) {
 	if more {
 		total++
 	}
-	area := ui.List(c, &v.commits, total, func(row ui.ListRow) { a.drawWorktreeCommit(p, commits, row) }).Scrollbars().Label(t.History).Grow(1).FillWidth()
+	area := ui.List(&v.commits, total, func(row ui.ListRow) { a.drawWorktreeCommit(p, commits, row) }).Scrollbars().Label(t.History).Grow(1).FillWidth()
 	if s := area.ScrollState(); h.cursor != "" && s.Content > 0 && s.Offset+s.Viewport >= s.Content-worktreeLoadMoreMargin {
 		a.loadMoreWorktreeHistory(p)
 	}
@@ -589,7 +649,7 @@ func (a *App) drawWorktreeHistory(c ui.C, p *project, w core.GitWorktree) {
 // callback paints as the Log tab paints its rows, or the row under the commits that reads the
 // next page.
 func (a *App) drawWorktreeCommit(p *project, commits []core.GitCommit, row ui.ListRow) {
-	c := row.C
+
 	if row.Index < len(commits) {
 		row.Element.Height(logRowHeight).FillWidth().Label(commits[row.Index].Subject).
 			Hover(ui.Look{}.Background(a.colors.Hover)).Draw(a.worktreeView.commitPainter(a, row.Index))
@@ -598,20 +658,21 @@ func (a *App) drawWorktreeCommit(p *project, commits []core.GitCommit, row ui.Li
 	{
 		h, t := &p.worktrees.history, &a.text.Worktrees
 		row.Element.Height(logRowHeight).FillWidth().PadX(10).Gap(8).Items(ui.Center).Children(func() {
-			ui.Spacer(c)
+			ui.Spacer()
 			switch {
 			case h.failed:
-				ui.Text(c, t.MoreFailed).Color(a.colors.Warning)
-				if ui.Button(c.Part("retry-more"), a.text.Git.Retry).Ghost().Clicked() {
-					c.After(func() {
+				ui.Text(t.MoreFailed).Color(a.colors.Warning)
+				ui.Part("retry-more")
+				if ui.Button(a.text.Git.Retry).Ghost().Clicked() {
+					ui.After(func() {
 						h.failed = false
 						a.loadMoreWorktreeHistory(p)
 					})
 				}
 			default:
-				ui.Text(c, t.CommitsLoading).Muted()
+				ui.Text(t.CommitsLoading).Muted()
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 		})
 	}
 }
@@ -637,15 +698,16 @@ func (a *App) paintWorktreeCommit(canvas *gfx.Canvas, rect gfx.Rect, index int) 
 	}
 	h := &a.project.worktrees.history
 	commit := v.shown[index]
-	canvas.Clip(rect)
-	defer canvas.Unclip()
 	start := float32(worktreeHistoryInset)
 	var labels []core.GraphLabel
 	if v.graphed && index < len(h.graph.Rows) && h.graph.Rows[index].CommitHash == commit.Hash {
 		row := h.graph.Rows[index]
-		a.paintGraphRow(canvas, newGraphMetrics(canvas.PixelScale()), rect, row, a.graphColors())
-		start, labels = titleOffset(row), row.Labels
+		start = a.paintGraphRow(canvas, newGraphMetrics(canvas.PixelScale()), rect, row, a.graphColors())
+		labels = row.Labels
 	}
+	// Keep text in the same row bounds as the graph.
+	canvas.Clip(rect)
+	defer canvas.Unclip()
 	foreground := a.colors.Text
 	if len(commit.ParentHashes) > 1 {
 		foreground = mergeForeground(a.colors.Dark)
@@ -682,60 +744,138 @@ func (a *App) paintWorktreeCommit(canvas *gfx.Canvas, rect gfx.Rect, index int) 
 }
 
 // drawWorktreeDialog declares the open dialog of p's Worktrees tab.
-func (a *App) drawWorktreeDialog(c ui.C, p *project) {
+func (a *App) drawWorktreeDialog(p *project) {
 	if p == nil {
 		return
 	}
 	w, t := &p.worktrees, &a.text.Worktrees
 	switch w.dialog {
 	case worktreeDialogCreate:
-		a.drawWorktreeCreateDialog(c, p)
+		a.drawWorktreeCreateDialog(p)
+	case worktreeDialogBatchRemove, worktreeDialogBatchResult:
+		a.drawWorktreeBatchDialog(p)
 	case worktreeDialogRemove:
 		name := worktreeName(w.target)
-		a.worktreeConfirm(c, t.RemoveTitle, t.RemovePrompt(name), "", t.RemoveButton, func() { a.removeWorktree(p, false) })
+		a.worktreeConfirm(t.RemoveTitle, t.RemovePrompt(name), "", "", t.RemoveButton, func() { a.removeWorktree(p, false) })
 	case worktreeDialogReview:
-		name := worktreeName(w.target)
-		a.worktreeConfirm(c, t.RemoveTitle, t.RemovePrompt(name), w.refusal, t.ReviewForce, func() {
-			p.worktrees.dialog = worktreeDialogForce
+		a.worktreeConfirm(t.RemoveTitle, t.RemovePrompt(worktreeName(w.target)), w.target.Path, w.refusal, t.ReviewForce, func() {
+			if !p.worktrees.busy {
+				p.worktrees.dialog = worktreeDialogForce
+			}
 		})
 	case worktreeDialogForce:
-		a.worktreeConfirm(c, t.ForceTitle, t.ForcePrompt(worktreeName(w.target)), "", t.ForceButton, func() {
+		a.worktreeConfirm(t.ForceTitle, t.ForcePrompt(worktreeName(w.target)), w.target.Path, "", t.ForceButton, func() {
 			a.performed("git.worktree.forceRemove", surfaceButton)
 			a.removeWorktree(p, true)
 		})
 	case worktreeDialogPrune:
-		a.worktreeConfirm(c, t.PruneTitle, t.PrunePrompt, "", t.Prune, func() { a.pruneWorktrees(p) })
+		a.worktreeConfirm(t.PruneTitle, t.PrunePrompt, "", "", t.Prune, func() { a.pruneWorktrees(p) })
 	}
 }
 
-// worktreeConfirm declares a dialog that asks before a destructive write; note, when not
-// empty, is what Git said, shown under the question.
-func (a *App) worktreeConfirm(c ui.C, title, prompt, note, confirm string, run func()) {
+func (a *App) drawWorktreeBatchDialog(p *project) {
+	b, t, lang := p.worktrees.batch, &a.text.Worktrees, a.language()
+	if b == nil {
+		return
+	}
+	result := p.worktrees.dialog == worktreeDialogBatchResult
+	open := true
+	prompt := b.prompt(a)
+	if result {
+		prompt = b.result(a)
+	}
+	body := func() {
+		ui.List(&b.list, len(b.targets), func(row ui.ListRow) {
+			target := b.targets[row.Index]
+			path := p.remoteHostPath(target.Path)
+			status := b.rowStatus(a, row.Index)
+			color := a.colors.Subtle
+			if target.Actions.Remove.Allowed {
+				color = a.theme.Danger
+				if result && b.failures[row.Index] == nil {
+					color = a.colors.Success
+				}
+			}
+			row.Element.FillWidth().PadY(5).PadX(4).Tooltip(path).Children(func() {
+				ui.Column().FillWidth().MinWidth(0).Gap(3).Children(func() {
+					ui.Row().FillWidth().Gap(8).Children(func() {
+						ui.Text(worktreeName(target)).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
+						ui.Text(status).Color(color).Ellipsis().EllipsisTooltip(true).MinWidth(0).Shrink(1)
+					})
+					ui.Text(path).Muted().FontSize(a.theme.Metrics.FontSizeS).Ellipsis()
+				})
+			})
+		}).Scrollbars().Label(i18n.Shared(lang, "desktop.worktree.selectedList")).FillWidth().Height(float32(min(5, len(b.targets)) * 58))
+	}
+	footer := func() {
+		if result {
+			if ui.Button(i18n.Shared(lang, "desktop.worktree.batchDone")).Primary().Disabled(p.worktrees.busy).Clicked() {
+				a.afterWorktreeDialog(p, a.cancelWorktreeDialog)
+			}
+			return
+		}
+		if ui.Button(t.Cancel).Outline().Disabled(p.worktrees.busy).Clicked() {
+			a.afterWorktreeDialog(p, a.cancelWorktreeDialog)
+		}
+		if ui.Button(t.RemoveButton).Danger().Disabled(p.worktrees.busy).Clicked() {
+			ui.After(func() { a.removeChosenWorktrees(p, b) })
+		}
+	}
+	if ui.Modal(&open, i18n.Shared(lang, "desktop.worktree.batchTitle"), ui.ModalSpec{Description: prompt, Width: 560, NoClose: p.worktrees.busy}, body, footer) && !p.worktrees.busy {
+		a.afterWorktreeDialog(p, a.cancelWorktreeDialog)
+	}
+}
+
+// afterWorktreeDialog checks the owner and operation again after the frame.
+// A project switch, replacement dialog or later write can invalidate a click
+// before either the confirmation or the dismissal reaches the callback.
+func (a *App) afterWorktreeDialog(owner *project, action func()) {
+	if owner == nil || owner.worktrees.busy {
+		return
+	}
+	w := &owner.worktrees
+	dialog, gen, target, root, batch := w.dialog, w.writeGen, w.target.Path, w.removeRoot, w.batch
+	ui.After(func() {
+		if a.project == owner && !w.busy && w.dialog == dialog && w.writeGen == gen &&
+			w.target.Path == target && w.removeRoot == root && w.batch == batch {
+			action()
+		}
+	})
+}
+
+// worktreeConfirm asks before a destructive write and can show a target path and Git's refusal.
+func (a *App) worktreeConfirm(title, prompt, targetPath, note, confirm string, run func()) {
 	t := &a.text.Worktrees
-	busy := a.project != nil && a.project.worktrees.busy
+	owner := a.project
+	busy := owner != nil && owner.worktrees.busy
 	open := true
 	body := func() {
+		if targetPath != "" {
+			a.drawGitRemovalPath(targetPath)
+		}
 		if note != "" {
-			ui.Paragraph(c, note, 6).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+			ui.Paragraph(note, 6).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 		}
 	}
 	footer := func() {
-		if ui.Button(c, t.Cancel).Outline().Disabled(busy).Clicked() {
-			c.After(a.cancelWorktreeDialog)
+		if ui.Button(t.Cancel).Outline().Disabled(busy).Clicked() && !busy {
+			a.afterWorktreeDialog(owner, a.cancelWorktreeDialog)
 		}
-		if ui.Button(c, confirm).Destructive().Disabled(busy).Clicked() {
-			c.After(run)
+		if ui.Button(confirm).Danger().Disabled(busy).Clicked() && !busy {
+			a.afterWorktreeDialog(owner, run)
 		}
 	}
-	if ui.ModalWith(c, &open, title, ui.ModalSpec{Description: prompt, Width: branchDialogWidth}, body, footer) {
-		c.After(a.cancelWorktreeDialog)
+	if ui.Modal(&open, title, ui.ModalSpec{Description: prompt, Width: branchDialogWidth, NoClose: busy}, body, footer) && !busy {
+		a.afterWorktreeDialog(owner, a.cancelWorktreeDialog)
 	}
 }
 
 // drawWorktreeCreateDialog declares the dialog that creates a worktree.
-func (a *App) drawWorktreeCreateDialog(c ui.C, p *project) {
-	a.syncWorktreeCreation(p)
+func (a *App) drawWorktreeCreateDialog(p *project) {
 	w, t := &p.worktrees, &a.text.Worktrees
+	if !w.busy {
+		a.syncWorktreeCreation(p)
+	}
 	cr := &w.create
 	ready := !w.busy && cr.result.Ready
 	problem := ""
@@ -764,8 +904,8 @@ func (a *App) drawWorktreeCreateDialog(c ui.C, p *project) {
 	submitted := false
 	open := true
 	body := func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			ui.Select(c, &cr.mode, worktreeModes, func(mode string) string {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			modeLabel := func(mode string) string {
 				switch mode {
 				case core.GitWorktreeExistingBranch:
 					return t.ExistingBranch
@@ -773,15 +913,25 @@ func (a *App) drawWorktreeCreateDialog(c ui.C, p *project) {
 					return t.DetachedMode
 				}
 				return t.NewBranch
-			}).Label(t.Mode).FillWidth()
+			}
+			if w.busy {
+				// Use separate identities bound to local copies so open dropdown popups
+				// close immediately when worktree creation starts.
+				shown := cr.mode
+				ui.Part("mode-disabled")
+				ui.Select(&shown, worktreeModes, modeLabel).Label(t.Mode).FillWidth().Disabled(true)
+			} else {
+				ui.Part("mode")
+				ui.Select(&cr.mode, worktreeModes, modeLabel).Label(t.Mode).FillWidth()
+			}
 			switch {
 			case !cr.refsLoaded:
-				ui.Text(c, t.ReferencesLoading).Muted()
+				ui.Text(t.ReferencesLoading).Muted()
 			case cr.refsErr != nil:
-				ui.Paragraph(c, a.text.Git.Failed(cr.refsErr.Error()), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+				ui.Paragraph(a.text.Git.Failed(cr.refsErr.Error()), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			default:
 				if cr.mode != core.GitWorktreeExistingBranch {
-					ui.Select(c, &cr.kind, worktreeReferenceKinds, func(kind string) string {
+					kindLabel := func(kind string) string {
 						switch kind {
 						case "remote":
 							return t.RemoteBranches
@@ -789,55 +939,85 @@ func (a *App) drawWorktreeCreateDialog(c ui.C, p *project) {
 							return t.Tags
 						}
 						return t.LocalBranches
-					}).Label(t.Reference).FillWidth()
+					}
+					if w.busy {
+						shown := cr.kind
+						ui.Part("kind-disabled")
+						ui.Select(&shown, worktreeReferenceKinds, kindLabel).Label(t.Reference).FillWidth().Disabled(true)
+					} else {
+						ui.Part("kind")
+						ui.Select(&cr.kind, worktreeReferenceKinds, kindLabel).Label(t.Reference).FillWidth()
+					}
 				}
 				if len(names) == 0 && cr.mode == core.GitWorktreeExistingBranch {
-					ui.Paragraph(c, t.NoFreeBranch, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
+					ui.Paragraph(t.NoFreeBranch, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 				} else if len(names) > 0 {
-					ui.Select(c, &cr.reference, names, shortName).Label(t.Reference).FillWidth()
+					if w.busy {
+						shown := cr.reference
+						ui.Part("reference-disabled")
+						ui.Select(&shown, names, shortName).Label(t.Reference).FillWidth().Disabled(true)
+					} else {
+						ui.Part("reference")
+						ui.Select(&cr.reference, names, shortName).Label(t.Reference).FillWidth()
+					}
 				}
 			}
 			switch cr.mode {
 			case core.GitWorktreeNewBranch:
-				submitted = ui.TextField(c, &cr.name, t.BranchName, t.BranchName).FillWidth().Submitted() || submitted
+				submitted = ui.TextField(&cr.name, t.BranchName, t.BranchName).FillWidth().Disabled(w.busy).Submitted() || submitted
 				if problem != "" {
-					ui.Paragraph(c, problem, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+					ui.Paragraph(problem, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 				}
 			case core.GitWorktreeDetached:
-				submitted = ui.TextField(c, &cr.revision, t.Revision, t.Revision).FillWidth().Submitted() || submitted
-				ui.Paragraph(c, t.RevisionHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-				ui.Paragraph(c, t.DetachedHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+				submitted = ui.TextField(&cr.revision, t.Revision, t.Revision).FillWidth().Disabled(w.busy).Submitted() || submitted
+				ui.Paragraph(t.RevisionHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+				ui.Paragraph(t.DetachedHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
-			submitted = ui.TextField(c, &cr.destination, t.Destination, t.Destination).FillWidth().Submitted() || submitted
+			submitted = ui.TextField(&cr.destination, t.Destination, t.Destination).FillWidth().Disabled(w.busy).Submitted() || submitted
 			if !cr.result.DestinationIsAbsolute {
-				ui.Paragraph(c, t.DestinationAbsolute, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+				ui.Paragraph(t.DestinationAbsolute, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			} else if p.remote != nil {
-				ui.Paragraph(c, i18n.Shared(a.language(), "desktop.remote.worktree.destination"), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+				ui.Paragraph(i18n.Shared(a.language(), "desktop.remote.worktree.destination"), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
-			ui.Checkbox(c, &cr.noCheckout, t.NoCheckout).Disabled(w.busy)
+			if w.busy {
+				shown := cr.noCheckout
+				ui.Part("no-checkout-disabled")
+				ui.Checkbox(&shown, t.NoCheckout).Disabled(true)
+			} else {
+				ui.Part("no-checkout")
+				ui.Checkbox(&cr.noCheckout, t.NoCheckout)
+			}
 			if cr.noCheckout {
-				ui.Paragraph(c, t.NoCheckoutHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+				ui.Paragraph(t.NoCheckoutHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
-			ui.Select(c, &cr.after, worktreeAfterChoices, func(after worktreeAfterCreate) string {
+			afterLabel := func(after worktreeAfterCreate) string {
 				if after == worktreeOpenAfter {
 					return t.OpenAfter
 				}
 				return t.Stay
-			}).Label(t.AfterCreate).FillWidth()
+			}
+			if w.busy {
+				shown := cr.after
+				ui.Part("after-disabled")
+				ui.Select(&shown, worktreeAfterChoices, afterLabel).Label(t.AfterCreate).FillWidth().Disabled(true)
+			} else {
+				ui.Part("after")
+				ui.Select(&cr.after, worktreeAfterChoices, afterLabel).Label(t.AfterCreate).FillWidth()
+			}
 		})
 	}
 	footer := func() {
-		if ui.Button(c, t.Cancel).Outline().Disabled(w.busy).Clicked() {
-			c.After(a.cancelWorktreeDialog)
+		if ui.Button(t.Cancel).Outline().Disabled(w.busy).Clicked() && !w.busy {
+			a.afterWorktreeDialog(p, a.cancelWorktreeDialog)
 		}
-		if ui.Button(c, t.Create).Disabled(!ready).Clicked() {
-			c.After(func() { a.submitCreateWorktree(p) })
+		if ui.Button(t.Create).Primary().Disabled(!ready).Clicked() && ready {
+			a.afterWorktreeDialog(p, func() { a.submitCreateWorktree(p) })
 		}
 	}
-	if ui.ModalWith(c, &open, t.CreateTitle, ui.ModalSpec{Width: branchDialogWidth}, body, footer) {
-		c.After(a.cancelWorktreeDialog)
+	if ui.Modal(&open, t.CreateTitle, ui.ModalSpec{Width: branchDialogWidth, NoClose: w.busy}, body, footer) && !w.busy {
+		a.afterWorktreeDialog(p, a.cancelWorktreeDialog)
 	}
 	if submitted && ready {
-		c.After(func() { a.submitCreateWorktree(p) })
+		a.afterWorktreeDialog(p, func() { a.submitCreateWorktree(p) })
 	}
 }

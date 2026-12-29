@@ -37,8 +37,9 @@ func (s *Service) RemoteTools(ctx context.Context, installed pluginpkg.Installed
 // verifies the pinned archive, runtime home and executable before supplying
 // these native facts to the plugin's launch resolver.
 func (s *Service) prepareRemoteRuntimes(ctx context.Context, installed pluginpkg.Installed, manifest json.RawMessage, connection *core.RemoteWorkspaceConnection, platform core.RemotePlatform, progress func(pluginruntime.Progress)) (RuntimeEnvironment, error) {
-	if !HasManagedRuntimes(manifest) {
-		return RuntimeEnvironment{}, nil
+	declared, err := s.declaration(core.WithoutRemoteWorkspace(ctx), installed.ID, manifest)
+	if err != nil || !declared.HasManagedRuntimes {
+		return RuntimeEnvironment{}, err
 	}
 	kernel, ok := s.kernel.(remoteRuntimeKernel)
 	if !ok {

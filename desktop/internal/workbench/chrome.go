@@ -2,16 +2,19 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/encodingname"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/gitmetadata"
 )
 
-// gearMenuWidth is the width of the settings button's menu, which holds five short items
-// and their shortcuts.
-const gearMenuWidth = 224
+// Keep room for the project shortcuts. Longer plugin titles can widen the menu.
+const (
+	gearMenuWidth    = 264
+	gearMenuMaxWidth = 320
+)
 
 // hiddenListWidth is the width of the list of hidden stripe buttons, which holds a tool
 // window's name and its shortcut.
@@ -45,10 +48,9 @@ const (
 	// readings sit close, as IntelliJ's do: two of them are 2*chromeStatusPad apart.
 	chromeStatusPad = 6
 	chromeStatusGap = 0
-	// chromeProjectMax and chromeBranchMax cap the width of the names in the title bar,
-	// which are cut with an ellipsis beyond it.
-	chromeProjectMax = 240
-	chromeBranchMax  = 160
+	// chromeProjectMax and chromeRemoteNameMax cap the project and host labels in the title bar.
+	chromeProjectMax    = 240
+	chromeRemoteNameMax = 160
 	// chromeDot is the status mark of the language server.
 	chromeDot = 8
 	// chromeAvatarTitle is the side of the project's badge in the title bar, and
@@ -62,7 +64,6 @@ const (
 	// chromeMenuRecents recent projects besides the open one.
 	chromeMenuWidth     = 320
 	chromeMenuMaxHeight = 520
-	chromeMenuRadius    = 8
 	chromeMenuOffset    = 4
 	chromeMenuRecents   = 10
 	// chromeMenuAvatar is the side of a project's badge in the menu, chromeMenuProject the
@@ -98,14 +99,16 @@ type titleState struct {
 	gearOpen bool
 	// runConfigOpen says the run configuration menu is open (title_run.go).
 	runConfigOpen bool
+	stopMenu      bool
+	launchHints   titleLaunchHints
 	// menuOpen says the compact menu of the title bar is open (compact_menu.go).
 	menuOpen bool
 	// branches is the branch of each recent project the project menu has read, by path. The
-	// empty string stands for a folder that is not a repository or whose status could not be
+	// empty string stands for a folder that is not a repository or whose metadata could not be
 	// read. The map is allocated when the first answer arrives, and is dropped with the rest
 	// of the state when the project closes.
 	branches map[string]string
-	// reading holds the paths whose status is being read, so a menu opened again while an
+	// reading holds the paths whose branch is being read, so a menu opened again while an
 	// answer is on its way does not ask a second time.
 	reading map[string]bool
 }
@@ -186,14 +189,15 @@ func (a *App) selectedEditorDocument() *document {
 // lists. The branches are read again on every opening, because a project's branch changes
 // while the menu is shut; the ones read before are shown until the new answer arrives.
 func (a *App) openProjectMenu() {
+	a.closeRemoteHostMenu()
 	a.title.projectOpen = true
 	a.title.runConfigOpen = false
 	a.closeBranches()
 	var buf [chromeMenuRecents]int
 	for _, i := range a.menuRecents(&buf) {
 		// A folder that is gone has no branch to read, and the menu shows it faded.
-		if path := a.recent[i].Path; !a.missing[path] {
-			a.loadMenuBranch(path)
+		if entry := a.recent[i]; entry.Remote == nil && !a.missing[entry.Path] {
+			a.loadMenuBranch(entry.Path)
 		}
 	}
 }
@@ -213,15 +217,25 @@ func (a *App) loadMenuBranch(path string) {
 	// The read belongs to the open project, so an answer that arrives after the project was
 	// closed or replaced is dropped with the state it would have been written to.
 	a.background(a.project, kernelCallTimeout, func(ctx context.Context) func(*App) {
-		branch := ""
-		// The read is of another project, so the Git console of the open one does not keep it.
-		ctx = core.WithGitConsole(ctx, nil, "")
-		// Outside a repository there is no branch, as on the project the title bar shows.
-		if status, err := kernel.GitStatus(ctx, path); err == nil && status.RepositoryRoot != "" {
-			branch = status.Branch
-		}
+		// The menu needs only checkout metadata, never a full status scan.
+		// Bounded native IO and Core's shared HEAD/gitdir parsers are also used
+		// by the welcome page, including linked worktrees and detached HEAD.
+		branch, err := gitmetadata.ReadBranch(ctx, kernel, path)
+		// Capture ctx.Err() before returning: background defers cancel() as soon as this
+		// goroutine queues the UI callback, so ctx is always canceled by the time apply runs.
+		ctxErr := ctx.Err()
 		return func(a *App) {
 			delete(a.title.reading, path)
+			if ctxErr != nil {
+				if errors.Is(ctxErr, context.DeadlineExceeded) {
+					a.backgroundFailed("workspace_recent_branch", ctxErr)
+				}
+				return
+			}
+			if err != nil {
+				a.backgroundFailed("workspace_recent_branch", documentLogError(err))
+				branch = ""
+			}
 			if a.title.branches == nil {
 				a.title.branches = make(map[string]string, chromeMenuRecents)
 			}
@@ -231,15 +245,17 @@ func (a *App) loadMenuBranch(path string) {
 }
 
 // menuRecents returns the indexes into a.recent of the projects the menu lists under the
-// recent ones: every recent project but the open one, at most chromeMenuRecents of them.
-// The result lives in buf, so a frame allocates nothing for it.
+// recent ones: every recent project not open in a tab of this window, at most
+// chromeMenuRecents of them. Open tabs belong to Current Workspace; recents remain for
+// switching between windows and reopening closed projects. The result lives in buf, so a
+// frame allocates nothing for it.
 func (a *App) menuRecents(buf *[chromeMenuRecents]int) []int {
 	n := 0
 	for i := range a.recent {
 		if n == len(buf) {
 			break
 		}
-		if a.recent[i].Path != a.project.root {
+		if !a.recentProjectIsOpen(a.recent[i]) {
 			buf[n] = i
 			n++
 		}

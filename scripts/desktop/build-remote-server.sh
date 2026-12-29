@@ -10,10 +10,12 @@
 #                                  of each executable
 #
 # The server comes from the core checkout scripts/desktop/build-desktop-core.sh prepares: the
-# pinned revision, or LITHE_CORE_RUST_DIR. Both targets are musl and link with the rust-lld that
-# ships with Rust, so the same command works on macOS, Linux and Windows without Docker, zig or a
-# cross C toolchain. The Rust standard library of each target must be installed
-# (rustup target add <target>).
+# latest Core main unless the run pins a revision (LITHE_CORE_REVISION, LITHE_CORE_PIN), or
+# LITHE_CORE_RUST_DIR. The manifest names the commit that checkout really has, so a run that
+# followed main records the newer commit rather than PINNED_CORE_REVISION. Both targets are musl
+# and link with the rust-lld that ships with Rust, so the same command works on macOS, Linux and
+# Windows without Docker, zig or a cross C toolchain. The Rust standard library of each target must
+# be installed (rustup target add <target>).
 #
 # Only the server feature of lithe-remote is enabled, and Core's release profile applies. The
 # executables are uploaded to other machines, so --locked accepts only the dependencies of Core's
@@ -83,6 +85,10 @@ if [[ ${#MISSING_TARGETS[@]} -gt 0 ]]; then
 fi
 
 CORE_DIR="$("$ROOT_DIR/scripts/desktop/build-desktop-core.sh" --checkout-only)"
+# "pinned" names the managed Core checkout that build-desktop-core.sh prepares, not its
+# PINNED_CORE_REVISION: coreRevision below is the commit that checkout has, which is the latest
+# Core main unless the run pins one. "override" is a LITHE_CORE_RUST_DIR the caller supplied, and
+# the verify script refuses it for a CI stage.
 if [[ -n "${LITHE_CORE_RUST_DIR:-}" ]]; then
     CORE_SOURCE="override"
 else
@@ -115,6 +121,7 @@ require_plain "core revision" "$CORE_REVISION" '^[0-9a-f]{40}$'
 require_plain "server version" "$SERVER_VERSION" '^[0-9A-Za-z][0-9A-Za-z.+-]*$'
 require_plain "rustc version" "$RUSTC_VERSION" '^[0-9A-Za-z .:()+-]+$'
 
+TARGET_ARGS=()
 for target in "${TARGETS[@]}"; do
     # The musl targets are self-contained: rust-lld links the C runtime and libunwind that come
     # with the target's standard library, and no C compiler is involved.
@@ -129,8 +136,13 @@ for target in "${TARGETS[@]}"; do
         mkdir -p "$CARGO_TARGET_DIR_BASH"
         printf '%s\n' "$CORE_DIR" > "$built_from_file"
     fi
-    cargo build --manifest-path "$MANIFEST_NATIVE" --locked --release --target "$target" \
-        -p lithe-remote --bin "$SERVER_BINARY" --no-default-features --features server >&2
+    TARGET_ARGS+=(--target "$target")
+done
+# Build both Linux musl targets in one Cargo invocation so proc-macros and build scripts run once
+# and target compilation shares CPU cores.
+cargo build --manifest-path "$MANIFEST_NATIVE" --locked --release "${TARGET_ARGS[@]}" \
+    -p lithe-remote --bin "$SERVER_BINARY" --no-default-features --features server >&2
+for target in "${TARGETS[@]}"; do
     if [[ ! -f "$CARGO_TARGET_DIR_BASH/$target/release/$SERVER_BINARY" ]]; then
         printf 'cargo did not build %s for %s.\n' "$SERVER_BINARY" "$target" >&2
         exit 1

@@ -119,7 +119,7 @@ type encodingState struct {
 
 // encodingMenu declares the menu the status bar's encoding item opens: reopen the file with an
 // encoding, or save it in one.
-func (a *App) encodingMenu(c ui.C, anchor ui.Box) {
+func (a *App) encodingMenu(anchor ui.Box) {
 	p := a.project
 	if p == nil || !a.editor.encoding.open {
 		return
@@ -130,14 +130,14 @@ func (a *App) encodingMenu(c ui.C, anchor ui.Box) {
 		return
 	}
 	language := a.language()
-	ui.Menu(c, anchor, &a.editor.encoding.open, func(menu *ui.MenuItems) {
+	ui.Menu(anchor, &a.editor.encoding.open, func(menu *ui.MenuItems) {
 		menu.Above()
 		menu.WidthRange(220, 220)
 		menu.Sub(i18n.Shared(language, "desktop.encoding.reopen"), func(sub *ui.MenuItems) {
 			sub.WidthRange(180, 180)
 			for _, id := range core.FileEncodings {
 				if sub.Item(encodingname.DisplayName(id)).Clicked() {
-					c.After(func() { a.reopenWithEncoding(p, d, id) })
+					ui.After(func() { a.reopenWithEncoding(p, d, id) })
 				}
 			}
 		})
@@ -145,7 +145,7 @@ func (a *App) encodingMenu(c ui.C, anchor ui.Box) {
 			sub.WidthRange(180, 180)
 			for _, id := range core.FileEncodings {
 				if sub.Item(encodingname.DisplayName(id)).Clicked() {
-					c.After(func() { a.saveWithEncoding(p, d, id) })
+					ui.After(func() { a.saveWithEncoding(p, d, id) })
 				}
 			}
 		})
@@ -169,10 +169,21 @@ func (a *App) reopenWithEncoding(p *project, d *document, encoding string) {
 	// against this text on the worker.
 	base := d.view.TextSnapshot()
 	bytesOf := a.documentBytesOf(p)
+	large := d.large
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		read, lossy, err := readDocumentAs(ctx, kernel, bytesOf, d.path, encoding)
+		var read documentRead
+		var lossy bool
+		var err error
 		var content editorview.Content
-		if err == nil {
+		if large {
+			// Decoded a segment at a time into the rope (large_document_encoding.go).
+			var opened largeRead
+			opened, err = decodeLargeDocument(ctx, kernel, d.path, largeDocumentMaxBytes, encoding)
+			if err == nil {
+				read = documentRead{encoding: opened.encoding, hasBOM: opened.hasBOM, disk: opened.disk}
+				lossy, content = opened.lossy, opened.content.Against(base)
+			}
+		} else if read, lossy, err = readDocumentAs(ctx, kernel, bytesOf, d.path, encoding); err == nil {
 			content = editorview.PrepareAgainst(base, read.text)
 		}
 		return func(a *App) {

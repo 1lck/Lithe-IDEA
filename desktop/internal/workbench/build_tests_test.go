@@ -52,10 +52,21 @@ func readProviderTestRequest(t *testing.T, root string) providerTestRequest {
 	return request
 }
 
-// hasPopupItem reports whether the open menu has an item with label.
+// hasPopupItem reports whether an open popup or dialog has an interactive control with label.
+// Prefer hasPopupMenuItem for context-menu assertions so tree or toolbar labels do not match.
 func (h *harness) hasPopupItem(label string) bool {
 	for _, hit := range h.driver.Snapshot().Hits {
 		if hit.Label == label && !hit.IsLabel {
+			return true
+		}
+	}
+	return false
+}
+
+// hasPopupMenuItem reports whether the open menu has a menu item with label.
+func (h *harness) hasPopupMenuItem(label string) bool {
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleMenuItem && hit.Label == label && !hit.IsLabel {
 			return true
 		}
 	}
@@ -147,7 +158,7 @@ func TestBuildWindowRunsProjectTargetAndDiscoveredTests(t *testing.T) {
 	// A target carrying a declared tag runs with its project; one without it has no entry.
 	showBuild()
 	h.rightClickAt(h.labelBounds("libapp"))
-	if h.hasPopupItem(runTests) {
+	if h.hasPopupMenuItem(runTests) {
 		t.Fatal("a target without a declared test tag offers Run Tests")
 	}
 	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
@@ -222,4 +233,34 @@ func TestBuildWindowRunsProjectTargetAndDiscoveredTests(t *testing.T) {
 	awaitStateWithin(t, h, 30*time.Second, "the revoked discovery", func() bool {
 		return p.build.discovered[p.selectedBuildInstance().ID] == nil
 	})
+}
+
+func TestBuildTestsShowLiveOutputWhileRunning(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	h.open(root)
+	p := h.app.project
+
+	h.app.post(func(a *App) {
+		a.openToolWindow(itemTests)
+		p.tests.running = true
+		p.tests.status = a.text.Tests.Running
+		p.tests.last = &testSelection{instanceID: "build-1"}
+		p.tests.output = newOutputBuffer(testOutputMaxLines, testOutputBytes)
+	})
+	h.settle()
+	if !h.shows(h.app.text.Tests.ResultsAfterRun) {
+		t.Fatal("expected placeholder message while live output is empty")
+	}
+
+	h.app.post(func(a *App) {
+		p.tests.output.apply(outputChunk{lines: []styledLine{{text: "=== RUN   TestVersionMatchesMakefileVersion"}}})
+	})
+	h.settle()
+	if !h.shows("=== RUN   TestVersionMatchesMakefileVersion") {
+		t.Fatal("expected build-system test run to display live output while running")
+	}
+	if h.shows(h.app.text.Tests.ResultsAfterRun) {
+		t.Fatal("live output should replace placeholder message once output arrives")
+	}
 }

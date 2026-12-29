@@ -301,7 +301,7 @@ func TestBuildCommandDiscoversExactTestsAndRecordsItsResult(t *testing.T) {
 			writeBuildCommandMarker(t, p.root, tc.mode)
 			instance := commandDiscoveryTestInstance(t, tc.file)
 			ctx := buildLoadContext(t, "action-discovery", pluginOperationWait)
-			result, err := h.app.buildTestDiscovery(ctx, p, instance, kernel, false)
+			result, err := h.app.buildTestDiscovery(ctx, p, instance, h.app.kernel, kernel, h.app.text.Build, false)
 			if tc.stage != "" {
 				if err == nil || len(result.Tests) != 0 {
 					t.Fatalf("discovery = %+v, error = %v", result, err)
@@ -414,8 +414,10 @@ func TestPluginTeardownWaitsForDiscoveryAfterProjectCloses(t *testing.T) {
 			close(kernel.release)
 		}
 	}()
+	execKernel := h.app.kernel
+	messages := h.app.text.Build
 	h.app.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
-		_, _ = h.app.commandTestDiscovery(ctx, p, instance, kernel)
+		_, _ = h.app.commandTestDiscovery(ctx, p, instance, execKernel, kernel, messages)
 		return nil
 	})
 	select {
@@ -500,7 +502,7 @@ func TestBuildCommandLoadTheProjectCancelsIsNotRecorded(t *testing.T) {
 		t.Fatal("a cancelled model load succeeded")
 	}
 	kernel := h.app.kernel.(buildDependencyKernel)
-	if _, err := h.app.buildDependencyTree(ctx, p, buildCommandInstance(".", false), kernel, nil, false); err == nil {
+	if _, err := h.app.buildDependencyTree(ctx, p, buildCommandInstance(".", false), h.app.kernel, kernel, nil, h.app.text.Build, false); err == nil {
 		t.Fatal("a cancelled dependency load succeeded")
 	}
 	plugins.none(t)
@@ -531,7 +533,7 @@ func TestBuildCommandDependencyLoadIsRecordedAtTheStageItEnded(t *testing.T) {
 			if tc.noTool {
 				t.Setenv("PATH", withoutTool)
 			}
-			tree, err := h.app.buildDependencyTree(buildLoadContext(t, "action-51", pluginOperationWait), p, buildCommandInstance(".", tc.provider), kernel, nil, false)
+			tree, err := h.app.buildDependencyTree(buildLoadContext(t, "action-51", pluginOperationWait), p, buildCommandInstance(".", tc.provider), h.app.kernel, kernel, nil, h.app.text.Build, false)
 			if (err == nil) != (tc.want.Outcome == "finished") {
 				t.Fatalf("load error = %v, want outcome %s", err, tc.want.Outcome)
 			}
@@ -552,7 +554,7 @@ func TestBuildProviderSystemFailingBeforeItsPlanIsNotRecorded(t *testing.T) {
 	ctx := buildLoadContext(t, "action-52", pluginOperationWait)
 	instance := buildCommandInstance(".", true)
 	instance.System.Dependencies.Source = "provider"
-	if _, err := h.app.buildDependencyTree(ctx, p, instance, kernel, nil, false); err == nil {
+	if _, err := h.app.buildDependencyTree(ctx, p, instance, h.app.kernel, kernel, nil, h.app.text.Build, false); err == nil {
 		t.Fatal("a provider system without its build tool loaded a tree")
 	}
 	plugins.none(t)
@@ -569,7 +571,7 @@ func TestBuildProviderSystemReadsItsTreeWithAFileCommand(t *testing.T) {
 	writeBuildCommandMarker(t, p.root, "dependencies-file")
 	instance := buildCommandInstance(".", true)
 	instance.Manifest = json.RawMessage(buildCommandProviderManifest)
-	tree, err := h.app.buildDependencyTree(buildLoadContext(t, "action-53", pluginOperationWait), p, instance, kernel, nil, false)
+	tree, err := h.app.buildDependencyTree(buildLoadContext(t, "action-53", pluginOperationWait), p, instance, h.app.kernel, kernel, nil, h.app.text.Build, false)
 	if err != nil {
 		t.Fatalf("the provider system's file command failed: %v", err)
 	}
@@ -630,13 +632,17 @@ func TestBuildRunPreparationCarriesTheResolvedTool(t *testing.T) {
 	withoutTool := installBuildTool(t)
 	ctx := buildLoadContext(t, "action-61", pluginOperationWait)
 	var request core.BuildPlanRequest
-	h.app.addBuildToolHint(ctx, p, buildCommandInstance(".", true), &request)
+	if err := h.app.addBuildToolHintWithTools(ctx, h.app.kernel, p, buildCommandInstance(".", true), h.app.text.Build, &request, nil); err != nil {
+		t.Fatalf("addBuildToolHintWithTools with tool returned %v, want nil", err)
+	}
 	if request.Tool == nil || !strings.HasPrefix(filepath.Base(request.Tool.Executable), "fixture-build") {
 		t.Fatalf("tool = %+v, want the fixture build tool", request.Tool)
 	}
 	t.Setenv("PATH", withoutTool)
 	request = core.BuildPlanRequest{}
-	h.app.addBuildToolHint(ctx, p, buildCommandInstance(".", true), &request)
+	if err := h.app.addBuildToolHintWithTools(ctx, h.app.kernel, p, buildCommandInstance(".", true), h.app.text.Build, &request, nil); err != nil {
+		t.Fatalf("addBuildToolHintWithTools without tool returned %v, want nil", err)
+	}
 	if request.Tool != nil {
 		t.Fatalf("tool = %+v without a build tool on PATH", request.Tool)
 	}

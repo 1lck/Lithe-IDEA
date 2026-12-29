@@ -31,10 +31,15 @@ type documentWatch struct {
 	mu            sync.Mutex
 	watch         documentDirectoryWatch
 	err           error
+	stat          os.FileInfo
 	ready, closed bool
 }
 
 func (w *documentWatch) finish(watch documentDirectoryWatch, err error) {
+	w.finishWithStat(watch, nil, err)
+}
+
+func (w *documentWatch) finishWithStat(watch documentDirectoryWatch, stat os.FileInfo, err error) {
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()
@@ -43,8 +48,17 @@ func (w *documentWatch) finish(watch documentDirectoryWatch, err error) {
 		}
 		return
 	}
-	w.watch, w.err, w.ready = watch, err, true
+	w.watch, w.stat, w.err, w.ready = watch, stat, err, true
 	w.mu.Unlock()
+}
+
+func (w *documentWatch) fileInfo() os.FileInfo {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.stat
 }
 
 func (w *documentWatch) state() (documentDirectoryWatch, bool, error) {
@@ -53,6 +67,26 @@ func (w *documentWatch) state() (documentDirectoryWatch, bool, error) {
 	watch, ready, err := w.watch, w.ready, w.err
 	w.ready = false
 	return watch, ready, err
+}
+
+// active reports whether the native watch finished installing without error and has not been closed.
+func (w *documentWatch) active() bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.closed && w.watch != nil && w.err == nil
+}
+
+// failed reports whether the native watch was closed or finished installing with an error.
+func (w *documentWatch) failed() bool {
+	if w == nil {
+		return true
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.closed || w.err != nil
 }
 
 func (w *documentWatch) close() {
@@ -196,6 +230,7 @@ func (a *App) scheduleDocumentChecks(p *project) {
 		d.checking = true
 		p.docs.checking++
 		baseline := d.view.SavedSnapshot()
+		path := d.path
 		missing := d.recreateMissing
 		read, raw := a.documentTextOf(p), a.documentRawOf(p)
 		maximum := int64(a.searchPreferences.MaximumFileBytes)
@@ -207,17 +242,26 @@ func (a *App) scheduleDocumentChecks(p *project) {
 		}
 		kernel, _ := a.kernel.(editorKernel)
 		encoding, hasBOM, disk := d.encoding, d.hasBOM, d.diskBytes
+		large := d.large
 		a.background(p, 0, func(ctx context.Context) func(*App) {
+			if large {
+				// The file is compared with the text as it is read, and read again a part at a
+				// time only when it differs (large_documents.go).
+				content, changed, observed, err := checkLargeDocument(ctx, kernel, path, baseline, missing, encoding, disk)
+				return func(a *App) {
+					a.finishDocumentCheck(p, d, path, missing, baseline, content, changed, changed, err, observed)
+				}
+			}
 			var data []byte
 			var err error
 			var same func() bool
 			if disk != nil {
 				// The file is not plain UTF-8: it is compared as bytes and decoded as it was
 				// opened. Its bytes may even be invalid UTF-8, which the text reader refuses.
-				data, err = raw(ctx, d.path)
+				data, err = raw(ctx, path)
 				same = func() bool { return bytes.Equal(data, disk) }
 			} else {
-				data, err = read(ctx, d.path)
+				data, err = read(ctx, path)
 				// The baseline is compared in place: copying it would double the memory a check
 				// needs for a large document.
 				same = func() bool { return baseline.EqualBytes(data) }
@@ -234,39 +278,46 @@ func (a *App) scheduleDocumentChecks(p *project) {
 				}
 			}
 			return func(a *App) {
-				p.docs.checking--
-				d.checking = false
-				if p.docs.find(d.id) == d {
-					if d.recreateMissing != missing {
-						d.checkPending = true
-					} else {
-						a.applyDocumentCheck(p, d, baseline, content, changed, prepared, err, data)
-					}
-					if !d.checkPending && len(d.checkWaiters) > 0 {
-						waiters := d.checkWaiters
-						d.checkWaiters = nil
-						for _, done := range waiters {
-							if d.conflicted {
-								done(false)
-							} else if d.dirty() || d.view.IsComposing() {
-								if d.checkFailed {
-									done(false)
-								} else {
-									a.saveBeforeClose(p, d, done)
-								}
-							} else {
-								done(true)
-							}
-						}
-					}
-				}
-				a.scheduleDocumentChecks(p)
+				a.finishDocumentCheck(p, d, path, missing, baseline, content, changed, prepared, err, data)
 			}
 		})
 	}
 	for _, done := range virtualWaiters {
 		done(true)
 	}
+}
+
+// finishDocumentCheck takes the answer of one check of d's file on the window thread: it
+// applies it while the document is still the one that was checked, settles the closes that
+// waited for it and starts the checks that are due.
+func (a *App) finishDocumentCheck(p *project, d *document, path string, missing bool, baseline rope.Rope, content editorview.Content, changed, prepared bool, err error, data []byte) {
+	p.docs.checking--
+	d.checking = false
+	if p.docs.find(d.id) == d {
+		if d.path != path || d.recreateMissing != missing {
+			d.checkPending = true
+		} else {
+			a.applyDocumentCheck(p, d, baseline, content, changed, prepared, err, data)
+		}
+		if !d.checkPending && len(d.checkWaiters) > 0 {
+			waiters := d.checkWaiters
+			d.checkWaiters = nil
+			for _, done := range waiters {
+				if d.conflicted {
+					done(false)
+				} else if d.dirty() || d.view.IsComposing() {
+					if d.checkFailed {
+						done(false)
+					} else {
+						a.saveBeforeClose(p, d, done)
+					}
+				} else {
+					done(true)
+				}
+			}
+		}
+	}
+	a.scheduleDocumentChecks(p)
 }
 
 func (a *App) clearDocumentConflict(d *document) {
@@ -335,13 +386,22 @@ func (a *App) applyDocumentCheck(p *project, d *document, baseline rope.Rope, co
 			d.checkPending = true
 			return
 		}
+		// The document is clean here, so its text is the file as it was before the change; local
+		// history keeps it so a change made on disk can be undone (#2631). A Git operation the
+		// user ran in Lithe changes the file on disk too; the snapshot names the user when the
+		// file holds the bytes the operation left (document_host_writes.go).
+		previous := d.view.TextSnapshot()
 		if d.view.Reload(content) {
 			if d.needsCodec() {
 				d.diskBytes = observed
 			}
 			d.savedRevision = d.view.Revision()
+			a.resetDocumentDocComments(d)
 			a.clearDocumentConflict(d)
-			a.recordLocalHistory(p, d.path, "externalChange", historyTexts{afterText: d.view.TextSnapshot()})
+			a.refreshOpenFilesSearchIfActive(p)
+			if !d.large {
+				a.recordExternalChange(p, d.path, observed, historyTexts{beforeText: previous, afterText: d.view.TextSnapshot()})
+			}
 		} else {
 			d.checkFailed = true
 			fields := documentOpenFields(errors.New("document reload was not accepted"))

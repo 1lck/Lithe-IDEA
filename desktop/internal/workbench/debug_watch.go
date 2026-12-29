@@ -84,42 +84,58 @@ func (w *debugWatch) valuesCleared() {
 	w.evaluated = nil
 }
 
-// addDebugWatch adds the typed expression as a watch and, while the debuggee is paused,
-// evaluates it at the current frame; a watch added while it runs is evaluated at the next stop.
-func (a *App) addDebugWatch(p *project) {
-	d := &p.debug
-	expression := strings.TrimSpace(d.watch.input)
+// addDebugWatch adds the typed expression as a watch from surface and, while the debuggee is
+// paused, evaluates it at the current frame; a watch added while it runs is evaluated at the
+// next stop.
+func (a *App) addDebugWatch(p *project, surface actionSurface) {
+	expression := strings.TrimSpace(p.debug.watch.input)
 	if expression == "" {
 		return
 	}
-	a.performed("debug.watch.add", surfaceButton)
+	a.performed("debug.watch.add", surface)
+	p.debug.watch.input = ""
+	a.appendDebugWatch(p, expression)
+}
+
+// appendDebugWatch appends expression to the watch list without touching the evaluate input
+// field, and evaluates it at the current frame while the debuggee is paused. Callers record
+// the originating user action with performed at the entry point.
+func (a *App) appendDebugWatch(p *project, expression string) {
+	d := &p.debug
+	expression = strings.TrimSpace(expression)
+	if expression == "" {
+		return
+	}
 	d.watch.entries = append(d.watch.entries, debugWatchEntry{expression: expression})
 	d.watch.rememberExpression(expression)
-	d.watch.input = ""
 	if d.activeSession() != nil && d.state == "paused" {
 		a.evaluateDebugWatch(p, len(d.watch.entries)-1)
 	}
 }
 
-// evaluateDebugInput evaluates the typed expression once at the selected frame with the DAP
-// "repl" context, the way IntelliJ IDEA's Evaluate field does, and keeps the expression in the
-// field so it can be changed and evaluated again.
-func (a *App) evaluateDebugInput(p *project) {
+// evaluateDebugInput evaluates the typed expression once from surface at the selected frame with
+// the DAP "repl" context, the way IntelliJ IDEA's Evaluate field does, and keeps the expression
+// in the field so it can be changed and evaluated again.
+func (a *App) evaluateDebugInput(p *project, surface actionSurface) {
 	d := &p.debug
 	w := &d.watch
 	expression := strings.TrimSpace(w.input)
 	if expression == "" || d.activeSession() == nil || d.state != "paused" || len(d.frames) == 0 {
 		return
 	}
-	a.performed("debug.evaluate", surfaceButton)
+	a.performed("debug.evaluate", surface)
 	w.rememberExpression(expression)
 	entry := &debugWatchEntry{expression: expression}
+	frame := d.vars.frame
 	w.evaluated = entry
 	a.evaluateDebugExpression(p, expression, "repl", func(value, typeName, failure string) {
 		if w.evaluated != entry {
 			return
 		}
 		entry.value, entry.typeName, entry.failure = value, typeName, failure
+		if failure == "" && d.state == "paused" && d.vars.frame == frame {
+			a.refreshDebugLocals(p)
+		}
 	})
 }
 
@@ -226,29 +242,31 @@ func (a *App) evaluateDebugExpression(p *project, expression, dapContext string,
 // debugEvaluateField declares the field over the variables, IntelliJ IDEA's: Enter evaluates
 // the expression at the selected frame and Primary+Shift+Enter adds it as a watch. The
 // expressions of this session are offered beside it, and the last result is shown under it.
-func (a *App) debugEvaluateField(c ui.C, p *project) {
+func (a *App) debugEvaluateField(p *project) {
 	w := &p.debug.watch
 	evaluate, watch := shortcuts.Keycaps(debugEvaluateChord), shortcuts.Keycaps(debugAddWatchChord)
 	placeholder := i18n.SharedFormat(a.language(), "desktop.debug.evaluatePlaceholder", map[string]string{
 		"evaluate": evaluate,
 		"watch":    watch,
 	})
-	ui.Row(c).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		field := ui.TextField(c.Key("watchInput"), &w.input, placeholder, placeholder).Grow(1)
+	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+		ui.Key("watchInput")
+		field := ui.TextField(&w.input, placeholder, placeholder).Grow(1)
 		field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 			if event.Release || !isDebugAddWatch(event) {
 				return gfx.EventResult{}
 			}
-			a.addDebugWatch(p)
+			a.addDebugWatch(p, surfaceShortcut)
 			return gfx.EventResult{Handled: true, Repaint: true}
 		})
 		if field.Submitted() {
-			c.After(func() { a.evaluateDebugInput(p) })
+			ui.After(func() { a.evaluateDebugInput(p, surfaceShortcut) })
 		}
 		if len(w.history) > 0 {
 			// The recent expressions of this session: choosing one fills the field, to be
 			// evaluated as typed.
-			ui.Select(c.Key("watchHistory"), &w.pick, w.history, func(expression string) string { return expression }).
+			ui.Key("watchHistory")
+			ui.Select(&w.pick, w.history, func(expression string) string { return expression }).
 				Label(a.text.Debug.Watches).Width(140).Shrink(0)
 			if w.pick != "" {
 				w.input, w.pick = w.pick, ""
@@ -258,9 +276,10 @@ func (a *App) debugEvaluateField(c ui.C, p *project) {
 	if entry := w.evaluated; entry != nil {
 		// The result is read once, so it is shown whole: a long value or reason, such as the
 		// debugger saying it ran the expression in another language, wraps over more lines.
-		ui.Row(c.Key("evaluated")).FillWidth().MinHeight(debugRowHeight).Shrink(0).Items(ui.Start).Gap(6).PadX(10).Children(func() {
-			ui.Icon(c, icons.Variable).Size(treelist.Icon, treelist.Icon).Shrink(0).MarginTop(debugIconInset).Color(a.colors.Accent)
-			a.debugWatchText(c, *entry, true)
+		ui.Key("evaluated")
+		ui.Row().FillWidth().MinHeight(debugRowHeight).Shrink(0).Items(ui.Start).Gap(6).PadX(10).Children(func() {
+			ui.Icon(icons.Variable).Size(treelist.Icon, treelist.Icon).Shrink(0).MarginTop(debugIconInset).Color(a.colors.Accent)
+			a.debugWatchText(*entry, true)
 		})
 	}
 }
@@ -297,27 +316,27 @@ func debugRowText(text ui.Box) ui.Box {
 // "expression = {type} value", or with the reason it has none. The reason always wraps to be
 // read whole; whole wraps the value too, where watches keep theirs to one line as IntelliJ
 // IDEA does.
-func (a *App) debugWatchText(c ui.C, entry debugWatchEntry, whole bool) {
-	debugRowText(ui.Text(c, entry.expression)).Shrink(0).Color(treelist.Text(a.colors.Dark)).Weight(gfx.WeightMedium)
+func (a *App) debugWatchText(entry debugWatchEntry, whole bool) {
+	debugRowText(ui.Text(entry.expression)).Shrink(0).Color(treelist.Text(a.colors.Dark)).Weight(gfx.WeightMedium)
 	switch {
 	case entry.failure != "":
-		debugRowText(ui.Wrap(c, entry.failure)).Grow(1).Shrink(1).Color(a.theme.Danger)
+		debugRowText(ui.Wrap(entry.failure)).Grow(1).Shrink(1).Color(a.theme.Danger)
 	case entry.value != "" || entry.typeName != "":
-		debugRowText(ui.Text(c, "=")).Shrink(0).Color(a.colors.Subtle)
+		debugRowText(ui.Text("=")).Shrink(0).Color(a.colors.Subtle)
 		if entry.typeName != "" {
-			debugRowText(ui.Text(c, "{"+entry.typeName+"}")).Shrink(0).Color(a.colors.Subtle)
+			debugRowText(ui.Text("{" + entry.typeName + "}")).Shrink(0).Color(a.colors.Subtle)
 		}
 		if whole {
-			debugRowText(ui.Wrap(c, entry.value)).Grow(1).Shrink(1).Color(a.colors.Text).Mono()
+			debugRowText(ui.Wrap(entry.value)).Grow(1).Shrink(1).Color(a.colors.Text).Mono()
 			return
 		}
-		debugRowText(ui.Text(c, entry.value)).Shrink(1).Color(a.colors.Text).Ellipsis().Mono()
+		debugRowText(ui.Text(entry.value)).Shrink(1).Color(a.colors.Text).Ellipsis().Mono()
 	}
 }
 
 // debugWatchView declares the watches over the variables, each with its value at the current
 // stop: a double click edits one in place and its button removes it.
-func (a *App) debugWatchView(c ui.C, p *project) {
+func (a *App) debugWatchView(p *project) {
 	t, d := a.text.Debug, &p.debug
 	w := &d.watch
 	if d.activeSession() == nil {
@@ -326,47 +345,50 @@ func (a *App) debugWatchView(c ui.C, p *project) {
 	if len(w.entries) == 0 {
 		return
 	}
-	ui.Column(c).FillWidth().Shrink(0).Children(func() {
+	ui.Column().FillWidth().Shrink(0).Children(func() {
 		for index := range w.entries {
 			if w.editOpen && w.editIndex == index {
-				ui.Row(c.Key("watchEditRow")).FillWidth().Height(debugRowHeight + 4).Shrink(0).Items(ui.Center).PadX(8).Children(func() {
-					a.debugWatchEditField(c, p)
+				ui.Key("watchEditRow")
+				ui.Row().FillWidth().Height(debugRowHeight + 4).Shrink(0).Items(ui.Center).PadX(8).Children(func() {
+					a.debugWatchEditField(p)
 				})
 				continue
 			}
 			entry := w.entries[index]
-			k := c.Part("watch").KeyInt(index)
-			row := ui.Row(k).FillWidth().MinHeight(debugRowHeight).Shrink(0).Items(ui.Start).Gap(6).PadX(10).
+			ui.KeyInt(index)
+			row := ui.Row().FillWidth().MinHeight(debugRowHeight).Shrink(0).Items(ui.Start).Gap(6).PadX(10).
 				Hover(ui.Look{}.Background(a.colors.Hover)).
-				HitWith(ui.ID(k), entry.expression, gfx.HitOptions{SkipFocus: true})
+				HitWith(ui.ID(), entry.expression, gfx.HitOptions{SkipFocus: true})
 			row.Children(func() {
-				ui.Icon(k, icons.Eye).Size(treelist.Icon, treelist.Icon).Shrink(0).MarginTop(debugIconInset).Color(a.colors.Subtle)
-				a.debugWatchText(k, entry, false)
-				ui.Spacer(k)
+				ui.Icon(icons.Eye).Size(treelist.Icon, treelist.Icon).Shrink(0).MarginTop(debugIconInset).Color(a.colors.Subtle)
+				a.debugWatchText(entry, false)
+				ui.Spacer()
 				i := index
-				if _, clicked := a.toolIconButton(k.Key("remove"), t.RemoveWatch, icons.X, false, false); clicked {
-					c.After(func() { a.removeDebugWatch(p, i) })
+				ui.Key("remove")
+				if _, clicked := a.toolIconButton(t.RemoveWatch, icons.X, false, false); clicked {
+					ui.After(func() { a.removeDebugWatch(p, i) })
 				}
 			})
 			if row.DoubleClicked() {
 				i := index
-				c.After(func() {
+				ui.After(func() {
 					a.performed("debug.watch.edit", surfaceButton)
 					w.beginEdit(i)
 				})
 			}
-			a.debugWatchMenu(k, row, p, index)
+			a.debugWatchMenu(row, p, index)
 		}
 	})
-	ui.Divider(c)
+	ui.Divider()
 }
 
 // debugWatchEditField declares the field that edits one watch in place: Enter or moving the
 // keyboard elsewhere keeps the new expression, and Escape keeps the old one.
-func (a *App) debugWatchEditField(c ui.C, p *project) {
+func (a *App) debugWatchEditField(p *project) {
 	w := &p.debug.watch
-	id := ui.ID(c.Key("watchEdit"))
-	canvas := c.Canvas()
+	ui.Key("watchEdit")
+	id := ui.ID()
+	canvas := ui.Canvas()
 	switch {
 	case w.editFocus:
 		canvas.RequestFocus(id)
@@ -374,10 +396,12 @@ func (a *App) debugWatchEditField(c ui.C, p *project) {
 	case canvas.Focused() == id:
 		w.editFocused = true
 	case w.editFocused:
-		c.After(func() { a.commitDebugWatchEdit(p) })
+		// Focus loss via Tab repaints outside the click/pointer pass where ui.After is dropped.
+		a.commitDebugWatchEdit(p)
+		canvas.RequestFrame()
 	}
 	label := i18n.Shared(a.language(), "native.editWatch")
-	field := ui.TextFieldID(c, id, &w.edit, label, a.text.Debug.WatchPlaceholder).FillWidth()
+	field := ui.TextField(&w.edit, label, a.text.Debug.WatchPlaceholder, ui.WithID(id)).FillWidth()
 	field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 		if event.Key != gfx.KeyEscape {
 			return gfx.EventResult{}
@@ -386,6 +410,6 @@ func (a *App) debugWatchEditField(c ui.C, p *project) {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	})
 	if field.Submitted() {
-		c.After(func() { a.commitDebugWatchEdit(p) })
+		ui.After(func() { a.commitDebugWatchEdit(p) })
 	}
 }

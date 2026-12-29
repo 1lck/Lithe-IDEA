@@ -1,65 +1,66 @@
 package termview
 
 import (
-	"strings"
+	"slices"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shellkind"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 )
 
-// newShellMenuView is a started view running a shell of the given kind the way the shell
-// menu starts one, or with args of its own when args is not nil, as a plugin terminal is.
-func newShellMenuView(t *testing.T, kind shellkind.Kind, args []string) (*View, *fakeShell) {
-	t.Helper()
-	var started localshell.Config
-	shell := &fakeShell{done: make(chan struct{}), kind: kind}
-	view := newFakeView(shell, Config{Shell: "pwsh", Args: args}, &started)
-	t.Cleanup(func() { view.Close() })
-	view.ensureStarted()
-	view.screen.Resize(40, 6)
-	return view, shell
-}
-
-// PowerShell at its prompt gets a form feed after the clear, so its line editor writes
-// the line at the top instead of at the row it was on before the clear.
-func TestClearSendsAFormFeedToPowerShellAtItsPrompt(t *testing.T) {
-	view, shell := newShellMenuView(t, shellkind.PowerShell, nil)
-	output(view, shell, "PS C:\\> dir\r\nfile\r\nPS C:\\> ")
-	view.Clear()
-	if got := string(shell.input); got != "\f" {
-		t.Fatalf("shell input = %q, want a form feed", got)
+func TestExtrasDispatchedOnlyWhenGranted(t *testing.T) {
+	v, p, n := liveTestView(t, Config{})
+	n.selection = "selected"
+	if !v.Find() || !v.Clear() || v.SelectionText() != "selected" {
+		t.Fatal("available extras refused")
 	}
-	if got := view.screen.Text(); !strings.HasPrefix(got, "PS C:\\>") {
-		t.Fatalf("screen after the clear = %q, want the prompt line at the top", got)
+	if !slices.Equal(n.calls[len(n.calls)-3:], []string{"find", "clear", "copy"}) {
+		t.Fatal(n.calls)
+	}
+	count := len(n.calls)
+	n.features = 0
+	if v.Find() || v.Clear() || v.HasSelection() || v.RetainedText(100) != "" || count != len(n.calls) {
+		t.Fatal("called denied capability")
+	}
+	if len(p.input) != 0 {
+		t.Fatal("display command synthesized process input")
 	}
 }
 
-// The form feed goes only to PowerShell's own line editor: never to a program it runs,
-// to another shell, to a plugin's program, or after a clear the alternate screen refused.
-func TestClearSendsNoFormFeedWhereNoLineEditorReadsIt(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		kind   shellkind.Kind
-		args   []string
-		busy   bool
-		output string
-	}{
-		{name: "a program runs", kind: shellkind.PowerShell, busy: true, output: "Password: "},
-		{name: "cmd", kind: shellkind.Cmd, output: "C:\\>"},
-		{name: "posix", kind: shellkind.POSIX, output: "prompt$ "},
-		{name: "unknown", kind: shellkind.Unknown, output: "prompt$ "},
-		{name: "a plugin's program", kind: shellkind.PowerShell, args: []string{"-File", "tool.ps1"}, output: "tool> "},
-		{name: "alternate screen", kind: shellkind.PowerShell, output: "\x1b[?1049hfull screen"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			view, shell := newShellMenuView(t, test.kind, test.args)
-			shell.busy = test.busy
-			output(view, shell, test.output)
-			view.Clear()
-			if strings.Contains(string(shell.input), "\f") {
-				t.Fatalf("shell input = %q, want no form feed", shell.input)
-			}
-		})
+func TestExtraRefusalDoesNotAffectProcess(t *testing.T) {
+	var failures []Failure
+	v, p, n := liveTestView(t, Config{Failed: func(f Failure) { failures = append(failures, f) }})
+	n.fail = "clear"
+	if v.Clear() || len(p.input) > 0 || !v.live() || len(failures) != 1 {
+		t.Fatalf("clear refusal: %v", failures)
+	}
+	n.fail = "copy"
+	n.selection = "must not escape"
+	if v.SelectionText() != "" {
+		t.Fatal("returned refused copy")
+	}
+	n.fail = "snapshot"
+	n.input = []byte("must not escape")
+	if v.RetainedText(100) != "" {
+		t.Fatal("returned refused snapshot")
+	}
+}
+
+func TestExplicitCloseUsesCurrentSnapshotBudgetOnce(t *testing.T) {
+	budget := 0
+	v, _, n := liveTestView(t, Config{Prefill: "history好", RetainBytes: func() int { return budget }})
+	if len(n.snapshotLimits) != 0 {
+		t.Fatal("eager export")
+	}
+	budget = 4
+	v.Close()
+	v.Close()
+	if v.RetainedText(4) != "y好" || v.RetainedText(2) != "" || !slices.Equal(n.snapshotLimits, []int{4}) {
+		t.Fatal(n.snapshotLimits)
+	}
+	if !slices.Equal(n.calls[len(n.calls)-3:], []string{"begin", "snapshot", "close"}) {
+		t.Fatal(n.calls)
+	}
+	if n.Stream.Resize(1, 2, 3, 4) != nativeplugin.TerminalGone {
+		t.Fatal("accepted late resize")
 	}
 }

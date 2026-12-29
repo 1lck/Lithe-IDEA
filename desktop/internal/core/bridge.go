@@ -32,6 +32,14 @@ func classifyTextBytes(data []byte) int {
 	return int(result)
 }
 
+// classifyTextString is classifyTextBytes for text held as a string: Core reads the string's
+// own memory during the synchronous call and neither retains nor mutates it.
+func classifyTextString(text string) int {
+	result := C.lithe_core_is_plain_text((*C.uint8_t)(unsafe.Pointer(unsafe.StringData(text))), C.size_t(len(text)))
+	runtime.KeepAlive(text)
+	return int(result)
+}
+
 // executeJSON sends one JSON request to the kernel and returns its JSON response. It returns
 // nil when the kernel produced no response at all.
 //

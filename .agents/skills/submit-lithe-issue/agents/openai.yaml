@@ -1,0 +1,4 @@
+interface:
+  display_name: "提交 Lithe Issue"
+  short_description: "整理 Lithe 用户报告、技术债和平台跟进，查重脱敏后按授权提交 GitHub Issue"
+  default_prompt: "使用 $submit-lithe-issue 整理或提交 Lithe GitHub Issue，严格查重、脱敏并遵循仓库模板。"

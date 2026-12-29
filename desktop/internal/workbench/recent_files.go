@@ -108,6 +108,8 @@ func (a *App) enqueueRecent(request recentRequest) {
 				return nil
 			}
 			job := v.pending[0]
+			// The array behind the queue outlives the entry, and with it the document's text.
+			v.pending[0] = recentRequest{}
 			v.pending = v.pending[1:]
 			v.mu.Unlock()
 			p := job.project
@@ -145,7 +147,7 @@ func (a *App) enqueueRecent(request recentRequest) {
 		}
 	})
 }
-func (a *App) recentFilesPopup(c ui.C) {
+func (a *App) recentFilesPopup() {
 	v, p := &a.recentFiles, a.project
 	if !v.open || p == nil {
 		return
@@ -157,38 +159,43 @@ func (a *App) recentFilesPopup(c ui.C) {
 	if v.edited {
 		title = i18n.Shared(a.language(), "desktop.recentFiles.edited")
 	}
-	ui.ModalWith(c.Part("recent-files"), &v.open, title, ui.ModalSpec{Width: 660}, func() {
-		submitted := ui.TextField(c.Part("query"), &v.query, i18n.Shared(a.language(), "desktop.recentFiles.query"), "").Icon(icons.Search).FillWidth().Submitted()
+	ui.Part("recent-files")
+	ui.Modal(&v.open, title, ui.ModalSpec{Width: 660}, func() {
+		ui.Part("query")
+		submitted := ui.TextField(&v.query, i18n.Shared(a.language(), "desktop.recentFiles.query"), "").Icon(icons.Search).FillWidth().Submitted()
 		open := func(entry core.EditorRecentEntry) {
 			v.open = false
 			a.openFileAtPosition(p, filepath.Join(p.root, filepath.FromSlash(entry.Path)), entry.Line, entry.Column)
 		}
 		if submitted && len(v.list) > 0 && v.computed == v.query.Text() {
 			entry := v.list[0]
-			c.After(func() { open(entry) })
+			ui.After(func() { open(entry) })
 		}
 		if len(v.list) == 0 {
-			ui.Text(c, i18n.Shared(a.language(), "desktop.recentFiles.empty")).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(a.language(), "desktop.recentFiles.empty")).Color(a.colors.Subtle)
 		}
-		ui.List(c.Part("entries"), &v.listState, len(v.list), func(item ui.ListRow) {
-			row, index := item.C, item.Index
+		ui.Part("entries")
+		ui.List(&v.listState, len(v.list), func(item ui.ListRow) {
+			index := item.Index
 			entry := v.list[index]
-			box := item.Element.FillWidth().Height(42).PadX(8).Radius(4).Hover(ui.Look{}.Background(a.colors.Hover))
+			box := item.Element.FillWidth().Height(42).PadX(8).Radius(4)
 			if item.Selected() {
 				box = box.Background(a.colors.Selection)
+			} else {
+				box = box.Hover(ui.Look{}.Background(a.colors.Hover))
 			}
 			if box.Children(func() {
-				ui.Column(row).FillWidth().Children(func() {
-					ui.Text(row, entry.Name).FontSize(13).Color(a.colors.Text)
-					ui.Text(row, entry.Path).FontSize(11).Color(a.colors.Subtle).Ellipsis()
+				ui.Column().FillWidth().Children(func() {
+					ui.Text(entry.Name).FontSize(13).Color(a.colors.Text)
+					ui.Text(entry.Path).FontSize(11).Color(a.colors.Subtle).Ellipsis()
 				})
 			}).Clicked() {
-				c.After(func() { open(entry) })
+				ui.After(func() { open(entry) })
 			}
 		}).Scrollbars().Height(336)
 		if index, ok := v.listState.Submitted(); ok && index >= 0 && index < len(v.list) {
 			entry := v.list[index]
-			c.After(func() { open(entry) })
+			ui.After(func() { open(entry) })
 		}
 	}, nil)
 }

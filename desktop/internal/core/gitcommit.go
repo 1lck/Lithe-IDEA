@@ -13,13 +13,22 @@ type gitWriteRequest struct {
 	Root      string   `json:"root"`
 	Operation string   `json:"operation"`
 	Paths     []string `json:"paths,omitempty"`
+	// RenameSources is a nonempty subset of Paths naming staged rename sources to recheck
+	// for untracked or ignored worktree replacements under Core's write lease.
+	RenameSources []string `json:"renameSources,omitempty"`
 	// GitReference is the reference a branch operation acts on or starts from.
 	GitReference *gitReferenceRequest `json:"gitReference,omitempty"`
 	// Name is the new name of a created or renamed branch, or the local branch whose upstream is set.
 	Name string `json:"name,omitempty"`
-	// Remote and Destination are passed unchanged to Core for a clone.
+	// Remote and Destination are passed unchanged to Core for a clone; Remote also names the
+	// remote a remote operation renames, removes or repoints.
 	Remote      string `json:"remote,omitempty"`
 	Destination string `json:"destination,omitempty"`
+	// URL is the fetch URL addRemote and setRemoteUrl record.
+	URL string `json:"url,omitempty"`
+	// URLs and PushURLs are every fetch and push URL setRemoteUrls records, in order.
+	URLs     []string `json:"urls,omitempty"`
+	PushURLs []string `json:"pushUrls,omitempty"`
 	// Revision is the commit, tag or other revision a detached checkout goes to.
 	Revision string `json:"revision,omitempty"`
 	// Checkout switches to a branch right after creating it.
@@ -34,6 +43,11 @@ type gitWriteRequest struct {
 	FetchOptions *GitFetchOptions `json:"fetchOptions,omitempty"`
 	// Mode is how a pull combines diverged histories: ffOnly, merge or rebase.
 	Mode string `json:"mode,omitempty"`
+	// ExpectedBranch guards a pull under Core's writer lease: HEAD must stay on this complete
+	// local reference (refs/heads/<name>) before and after resolving its upstream commit.
+	ExpectedBranch string `json:"expectedBranch,omitempty"`
+	// ExpectedUpdate binds a pullReviewed write to both full refs and their reviewed commits.
+	ExpectedUpdate *GitUpdateTarget `json:"expectedUpdate,omitempty"`
 	// WorktreeMode is how createWorktree takes its branch: newBranch, existingBranch or detached.
 	WorktreeMode string `json:"worktreeMode,omitempty"`
 	// Message labels a stash, and Reference names the stash a stash operation acts on.
@@ -48,6 +62,9 @@ type gitWriteRequest struct {
 	ExpectedPush json.RawMessage `json:"expectedPush,omitempty"`
 	// CheckSubmodules has Git refuse a push while a submodule commit it records is on no remote.
 	CheckSubmodules bool `json:"checkSubmodules,omitempty"`
+	// KeepLocalCommits has pushUpdate refuse a rebase, because another repository records the
+	// local commits.
+	KeepLocalCommits bool `json:"keepLocalCommits,omitempty"`
 	// NoCheckout registers a created worktree without filling its directory.
 	NoCheckout bool `json:"noCheckout,omitempty"`
 	// Lightweight makes createTag a lightweight tag, which takes no message.
@@ -67,30 +84,120 @@ func (c *Client) GitClone(ctx context.Context, root, source, destination string)
 // gitWriteResponse is the part of git.write's answer the client reads: whether the operation
 // failed, and what Git printed when it did.
 type gitWriteResponse struct {
-	Output   string `json:"output"`
-	Stderr   string `json:"stderr"`
-	ExitCode int    `json:"exitCode"`
+	Output      string                 `json:"output"`
+	Stderr      string                 `json:"stderr"`
+	ExitCode    int                    `json:"exitCode"`
+	Invocations []gitCommandInvocation `json:"invocations"`
 	// OperationError is a failure the kernel found after it had already started Git.
 	OperationError *wireError `json:"operationError"`
 	// BranchDeletion records the branch a deleteBranch removed, so it can be restored.
 	BranchDeletion *GitBranchDeletion `json:"branchDeletion"`
+	// PushRejection classifies a push the remote refused; OperationError is then set too.
+	PushRejection *GitPushRejection `json:"pushRejection"`
+	// PushUpdate is how a pushUpdate ended when it did not fail.
+	PushUpdate *gitPushUpdateResponse `json:"pushUpdate"`
+	// StashRestore names the stash entry Git kept when restoring stashed changes conflicted.
+	StashRestore *gitStashRestore `json:"stashRestore"`
+}
+
+type gitCommandInvocation struct {
+	Stdout   string `json:"stdout"`
+	Stderr   string `json:"stderr"`
+	ExitCode int    `json:"exitCode"`
+}
+
+// gitStashRestore is the stash entry Git kept after its changes conflicted on restore.
+type gitStashRestore struct {
+	StashReference  string   `json:"stashReference"`
+	ConflictedPaths []string `json:"conflictedPaths,omitempty"`
+}
+
+// GitStashRestoreError wraps a git.write failure whose auto-stash entry was kept in place for
+// user recovery, preserving Core's stash reference and conflicted paths across the error boundary.
+type GitStashRestoreError struct {
+	Err             error
+	StashReference  string
+	ConflictedPaths []string
+}
+
+// Error returns the underlying failure message.
+func (e *GitStashRestoreError) Error() string { return e.Err.Error() }
+
+// Unwrap exposes the wrapped Core or process error for errors.As and CodeOf.
+func (e *GitStashRestoreError) Unwrap() error { return e.Err }
+
+// StashRestoreReferenceOf returns the kept stash reference when err wraps GitStashRestoreError.
+func StashRestoreReferenceOf(err error) string {
+	var restoreErr *GitStashRestoreError
+	if errors.As(err, &restoreErr) {
+		return restoreErr.StashReference
+	}
+	return ""
+}
+
+// StashRestoreConflictsOf returns the conflicted paths Core reported alongside a kept stash.
+func StashRestoreConflictsOf(err error) []string {
+	var restoreErr *GitStashRestoreError
+	if errors.As(err, &restoreErr) {
+		return restoreErr.ConflictedPaths
+	}
+	return nil
 }
 
 // failure is the error the answer reports, nil when the operation succeeded. A Git process
 // that exited with a status other than 0 is CodeProcessFailed, and its message is the first
 // line Git printed, which is what a user needs to see.
 func (r gitWriteResponse) failure() error {
+	var err error
 	if r.OperationError != nil {
-		return &Error{Command: "git.write", Code: r.OperationError.Code, Message: r.OperationError.Message, Details: r.OperationError.Details}
+		failed := &Error{Command: "git.write", Code: r.OperationError.Code, Message: r.OperationError.Message, Details: r.OperationError.Details}
+		if r.PushRejection != nil {
+			err = &GitPushRejectedError{Kernel: failed, Rejection: *r.PushRejection}
+		} else {
+			err = failed
+		}
+	} else if r.ExitCode != 0 && r.PushUpdate == nil {
+		// A pushUpdate that stopped on conflicts exits nonzero but did not fail: its outcome tells
+		// the caller to resolve them.
+		message := firstLine(r.Stderr)
+		if message == "" {
+			message = firstLine(r.Output)
+		}
+		err = &Error{Command: "git.write", Code: CodeProcessFailed, Message: message, Details: r.Output}
+	} else if r.PushUpdate == nil && r.StashRestore != nil && r.StashRestore.StashReference != "" {
+		// Core populates StashRestore only when a stash restore kept its entry because restoring
+		// conflicted; post-restore probes can leave ExitCode == 0 on the final invocation summary.
+		message, details := r.failedInvocationMessage()
+		err = &Error{Command: "git.write", Code: CodeProcessFailed, Message: message, Details: details}
 	}
-	if r.ExitCode == 0 {
-		return nil
+	if err != nil && r.StashRestore != nil && r.StashRestore.StashReference != "" {
+		return &GitStashRestoreError{
+			Err:             err,
+			StashReference:  r.StashRestore.StashReference,
+			ConflictedPaths: nonNil(r.StashRestore.ConflictedPaths),
+		}
 	}
-	message := firstLine(r.Stderr)
-	if message == "" {
-		message = firstLine(r.Output)
+	return err
+}
+
+func (r gitWriteResponse) failedInvocationMessage() (string, string) {
+	for _, inv := range r.Invocations {
+		if inv.ExitCode == 0 {
+			continue
+		}
+		message := firstLine(inv.Stderr)
+		if message == "" {
+			message = firstLine(inv.Stdout)
+		}
+		details := inv.Stderr
+		if details == "" {
+			details = inv.Stdout
+		}
+		if message != "" {
+			return message, details
+		}
 	}
-	return &Error{Command: "git.write", Code: CodeProcessFailed, Message: message, Details: r.Output}
+	return "Restoring stashed changes left conflicts to resolve", r.Output
 }
 
 // firstLine is the first line of s that is not blank, trimmed.

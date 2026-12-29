@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.launcher.subtitle",
+      "description": "Explains managed CLI badges in the conversation launcher",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.launcher.availableHeading",
+      "description": "Number of agents available for conversation",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.agents.launcher.unavailableHeading",
+      "description": "Number of agents unavailable for conversation",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.agents.launcher.checkUpdates",
+      "description": "Check for managed CLI updates",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.launcher.ready",
+      "description": "Agent is ready to start a conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.launcher.cliOutdated",
+      "description": "Short CLI status beside the current version and update badge",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.launcher.cliMissing",
+      "description": "Managed CLI is not installed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.launcher.cliUnavailable",
+      "description": "Managed CLI status could not be checked",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.launcher.missingBadge",
+      "description": "Uninstalled CLI badge",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.launcher.missingLabel",
+      "description": "Accessible name of the missing CLI badge",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.launcher.updateTooltip",
+      "description": "Tooltip of the managed CLI update badge",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.launcher.reasonNotAllowed",
+      "description": "Reason a conversation is unavailable without run permission",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.launcher.reasonNoNative",
+      "description": "Reason a conversation is unavailable without native support",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.launcher.settings",
+      "description": "Open settings for an unavailable agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.launcher.settingsLabel",
+      "description": "Accessible name of the settings action for a particular agent",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.launcher.updateAction",
+      "description": "Confirm the proposed CLI version",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.launcher.requestFailed",
+      "description": "Managed CLI check or update failed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.launcher.readyNotice",
+      "description": "Result of a successful CLI status check or update",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "version": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.launcher.missingNotice",
+      "description": "Result of a CLI check when no installation is present",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.launcher.outdatedNotice",
+      "description": "Current CLI version before a user-confirmed update",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "version": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.launcher.subtitle": "Choose an agent to start. A badge shows when its CLI can be updated.",
+      "desktop.agents.launcher.availableHeading": "Available · {count}",
+      "desktop.agents.launcher.unavailableHeading": "Unavailable here · {count}",
+      "desktop.agents.launcher.checkUpdates": "Check updates",
+      "desktop.agents.launcher.ready": "Ready",
+      "desktop.agents.launcher.cliOutdated": "Outdated",
+      "desktop.agents.launcher.cliMissing": "CLI missing",
+      "desktop.agents.launcher.cliUnavailable": "Status unknown",
+      "desktop.agents.launcher.missingBadge": "Missing",
+      "desktop.agents.launcher.missingLabel": "Check installation of {agent} CLI",
+      "desktop.agents.launcher.updateTooltip": "Update {agent} CLI to {version}",
+      "desktop.agents.launcher.reasonNotAllowed": "Run permission required",
+      "desktop.agents.launcher.reasonNoNative": "No native chat support",
+      "desktop.agents.launcher.settings": "Settings",
+      "desktop.agents.launcher.settingsLabel": "Settings for {agent}",
+      "desktop.agents.launcher.updateAction": "Update to {version}",
+      "desktop.agents.launcher.requestFailed": "Could not check or update the CLI for {agent}.",
+      "desktop.agents.launcher.readyNotice": "{agent} CLI {version} is ready",
+      "desktop.agents.launcher.missingNotice": "{agent} CLI is not installed",
+      "desktop.agents.launcher.outdatedNotice": "{agent} CLI {version} is out of date"
+    },
+    "zh-CN": {
+      "desktop.agents.launcher.subtitle": "选择 Agent 开始对话。角标表示 CLI 有更新。",
+      "desktop.agents.launcher.availableHeading": "可用 Agent · {count}",
+      "desktop.agents.launcher.unavailableHeading": "暂不可用 · {count}",
+      "desktop.agents.launcher.checkUpdates": "检查更新",
+      "desktop.agents.launcher.ready": "已就绪",
+      "desktop.agents.launcher.cliOutdated": "有更新",
+      "desktop.agents.launcher.cliMissing": "CLI 未安装",
+      "desktop.agents.launcher.cliUnavailable": "状态未知",
+      "desktop.agents.launcher.missingBadge": "未安装",
+      "desktop.agents.launcher.missingLabel": "检查 {agent} CLI 的安装状态",
+      "desktop.agents.launcher.updateTooltip": "将 {agent} CLI 更新至 {version}",
+      "desktop.agents.launcher.reasonNotAllowed": "未获准运行程序",
+      "desktop.agents.launcher.reasonNoNative": "插件未提供原生对话",
+      "desktop.agents.launcher.settings": "去设置",
+      "desktop.agents.launcher.settingsLabel": "打开 {agent} 的设置",
+      "desktop.agents.launcher.updateAction": "更新至 {version}",
+      "desktop.agents.launcher.requestFailed": "无法检查或更新 {agent} 的 CLI。",
+      "desktop.agents.launcher.readyNotice": "{agent} CLI {version} 已就绪",
+      "desktop.agents.launcher.missingNotice": "尚未安装 {agent} CLI",
+      "desktop.agents.launcher.outdatedNotice": "{agent} CLI {version} 有可用更新"
+    }
+  }
+}

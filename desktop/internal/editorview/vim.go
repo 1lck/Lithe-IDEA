@@ -201,7 +201,7 @@ func (v *View) vimSelection(start, end int) (int, int) {
 // recorded them.
 func (v *View) vimKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	st := &v.vim
-	if !st.on || st.replaying {
+	if !st.on || st.replaying || v.multiEdit {
 		return gfx.EventResult{}, false
 	}
 	if st.mode == vimInsert || st.mode == vimReplace {
@@ -216,6 +216,12 @@ func (v *View) vimKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	}
 	if st.searching && event.Key != gfx.KeyEscape && event.Key != gfx.KeyEnter && event.Key != gfx.KeyBackspace {
 		return handled, true
+	}
+	if event.Key == gfx.KeyEscape && event.Modifiers == 0 && !v.vimBusy() && st.regName == 0 {
+		return gfx.EventResult{}, false
+	}
+	if (event.Key == gfx.KeyUp || event.Key == gfx.KeyDown) && event.Modifiers&gfx.ModifierAlt != 0 {
+		return gfx.EventResult{}, false
 	}
 	text, ok := vimKeyText(event.Key)
 	if !ok {
@@ -412,7 +418,11 @@ func (v *View) vimInsertToken(tok vimToken) {
 		return
 	}
 	if st.mode == vimInsert {
-		v.insert(tok.text, editTyping)
+		if len(v.extra) > 0 {
+			v.insertAll(tok.text, editTyping, false)
+		} else {
+			v.insert(tok.text, editTyping)
+		}
 		return
 	}
 	for _, r := range tok.text {

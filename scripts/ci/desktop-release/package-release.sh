@@ -181,14 +181,45 @@ case "$GOOS" in
             printf '%s\n' 'The Windows installer or zip is missing or empty.' >&2
             exit 1
         fi
-        if ! unzip -l "$ZIP" | awk '$NF == "lithe.exe" { found = 1 } END { exit !found }'; then
-            printf '%s\n' "The Windows archive does not contain lithe.exe: $ZIP" >&2
-            exit 1
-        fi
         VERIFY_DIR="$(mktemp -d "$OUT_DIR/.lithe-verify.XXXXXX")"
         trap 'rm -rf -- "$VERIFY_DIR"' EXIT
         EXTRACTED_PROGRAM="$VERIFY_DIR/lithe.exe"
-        unzip -p "$ZIP" lithe.exe > "$EXTRACTED_PROGRAM"
+        if command -v unzip >/dev/null 2>&1; then
+            if ! unzip -l "$ZIP" | awk '$NF == "lithe.exe" { found = 1 } END { exit !found }'; then
+                printf '%s\n' "The Windows archive does not contain lithe.exe: $ZIP" >&2
+                exit 1
+            fi
+            unzip -p "$ZIP" lithe.exe > "$EXTRACTED_PROGRAM"
+        elif command -v powershell.exe >/dev/null 2>&1; then
+            WINDOWS_ZIP_PATH="$(native_path "$ZIP")"
+            WINDOWS_EXTRACTED_PATH="$(native_path "$EXTRACTED_PROGRAM")"
+            export WINDOWS_ZIP_PATH WINDOWS_EXTRACTED_PATH
+            ps_status=0
+            # shellcheck disable=SC2016 # $ErrorActionPreference/$archive/$entry/$env:* are PowerShell variables.
+            powershell.exe -NoProfile -NonInteractive -Command '
+                $ErrorActionPreference = "Stop"
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                $archive = [System.IO.Compression.ZipFile]::OpenRead($env:WINDOWS_ZIP_PATH)
+                try {
+                    $entry = $archive.Entries | Where-Object { $_.FullName -eq "lithe.exe" } | Select-Object -First 1
+                    if ($null -eq $entry) { exit 2 }
+                    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $env:WINDOWS_EXTRACTED_PATH, $true)
+                } finally {
+                    $archive.Dispose()
+                }
+            ' || ps_status=$?
+            unset WINDOWS_ZIP_PATH WINDOWS_EXTRACTED_PATH
+            if [[ "$ps_status" -eq 2 ]]; then
+                printf '%s\n' "The Windows archive does not contain lithe.exe: $ZIP" >&2
+                exit 1
+            elif [[ "$ps_status" -ne 0 ]]; then
+                printf '%s\n' "Failed to extract lithe.exe from $ZIP via powershell.exe (exit $ps_status)." >&2
+                exit 1
+            fi
+        else
+            printf '%s\n' 'Neither unzip nor powershell.exe is available to inspect the Windows archive.' >&2
+            exit 1
+        fi
         if [[ ! -s "$EXTRACTED_PROGRAM" ]] || ! contains_version_line "$EXTRACTED_PROGRAM"; then
             printf '%s\n' "The extracted Windows program does not carry $EXPECTED_VERSION_LINE." >&2
             exit 1
@@ -219,24 +250,22 @@ case "$GOOS" in
         ;;
     linux)
         if [[ "$ARCH" == "amd64" ]]; then
-            DEB_ARCH="amd64"
-            RPM_ARCH="x86_64"
             EXPECTED_MACHINE="x86-64"
+            RUST_TARGET="x86_64-unknown-linux-gnu"
         else
-            DEB_ARCH="arm64"
-            RPM_ARCH="aarch64"
             EXPECTED_MACHINE="aarch64"
+            RUST_TARGET="aarch64-unknown-linux-gnu"
         fi
         STEM="lithe-$VERSION-linux-$ARCH"
-        DEB_NAME="lithe_${VERSION}_${DEB_ARCH}.deb"
-        RPM_NAME="lithe-$VERSION-1.$RPM_ARCH.rpm"
-        "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
+        if [[ -n "${LITHE_LINUX_BUILD_ENV:-}" ]]; then
+            "$LITHE_LINUX_BUILD_ENV" exec "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
+        else
+            "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
+        fi
 
         TARBALL="$OUT_DIR/$STEM.tar.gz"
-        DEB="$OUT_DIR/$DEB_NAME"
-        RPM="$OUT_DIR/$RPM_NAME"
-        if [[ ! -s "$TARBALL" || ! -s "$DEB" || ! -s "$RPM" ]]; then
-            printf '%s\n' 'The Linux tarball, Debian package or RPM is missing or empty.' >&2
+        if [[ ! -s "$TARBALL" ]]; then
+            printf '%s\n' 'The Linux tarball is missing or empty.' >&2
             exit 1
         fi
         if ! tar -tzf "$TARBALL" | awk -v program="$STEM/lithe" '$0 == program { found = 1 } END { exit !found }'; then
@@ -265,25 +294,16 @@ case "$GOOS" in
             printf '%s\n' 'The Linux program was not built as the stable release (no lithe_stable build tag).' >&2
             exit 1
         fi
-        DEB_VERSION="$(dpkg-deb -f "$DEB" Version)"
-        DEB_ARCHITECTURE="$(dpkg-deb -f "$DEB" Architecture)"
-        if [[ "$DEB_VERSION" != "$VERSION" ]]; then
-            printf '%s\n' "The Debian package says version $DEB_VERSION, not $VERSION." >&2
-            exit 1
-        fi
-        if [[ "$DEB_ARCHITECTURE" != "$DEB_ARCH" ]]; then
-            printf '%s\n' "The Debian package says architecture $DEB_ARCHITECTURE, not $DEB_ARCH." >&2
-            exit 1
+        if [[ -n "${LITHE_LINUX_MAX_GLIBC:-}" ]]; then
+            GLIBC_CHECK_TARGETS=("$EXTRACTED_PROGRAM")
+            STAGED_HELPER="$ROOT_DIR/.artifacts/desktop/lithe-core/$RUST_TARGET/release/bin/lithe-mcp"
+            if [[ -f "$STAGED_HELPER" ]]; then
+                GLIBC_CHECK_TARGETS+=("$STAGED_HELPER")
+            fi
+            node "$ROOT_DIR/scripts/desktop/verify/verify-linux-glibc.mjs" \
+                --max "$LITHE_LINUX_MAX_GLIBC" --arch "$ARCH" "${GLIBC_CHECK_TARGETS[@]}"
         fi
         write_checksum "$STEM.tar.gz"
-        rpm --checksig --nosignature "$RPM"
-        RPM_METADATA="$(rpm -qp --queryformat '%{VERSION} %{RELEASE} %{ARCH}' "$RPM")"
-        if [[ "$RPM_METADATA" != "$VERSION 1 $RPM_ARCH" ]]; then
-            printf '%s\n' "The RPM metadata is $RPM_METADATA, expected $VERSION 1 $RPM_ARCH." >&2
-            exit 1
-        fi
-        write_checksum "$DEB_NAME"
-        write_checksum "$RPM_NAME"
         ;;
 esac
 

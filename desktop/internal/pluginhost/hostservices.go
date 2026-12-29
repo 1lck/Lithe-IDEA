@@ -13,7 +13,8 @@ import (
 )
 
 // MethodPrefix is the namespace every host service method lives in. Grants in a
-// start request use full method names rather than service names.
+// start request may be service-level names or full method names as declared by
+// Core's `plugins.hostApi.describe` catalog.
 const MethodPrefix = "lithe/host/"
 
 // RequestTimeout is the deadline a machine host request gets. User-choice
@@ -22,6 +23,8 @@ const RequestTimeout = 30 * time.Second
 
 // Failure codes the contract defines for a refused host request.
 const (
+	// CodeUnavailable reports a method that does not exist or does not belong to the named service.
+	CodeUnavailable = "plugin.host.unavailable"
 	// CodeMethodNotDeclared reports a method this host never registered.
 	CodeMethodNotDeclared = "plugin.host.methodNotDeclared"
 	// CodePermissionDenied reports a method the plugin's permissions do not grant.
@@ -96,28 +99,11 @@ type serviceHandler struct {
 type Services struct {
 	mu       sync.RWMutex
 	handlers map[string]serviceHandler
-	// serviceGrants are service-level grant names a launch plan lists next to
-	// method names, such as "workspace" or "functions".
-	serviceGrants map[string]struct{}
 }
 
 // NewServices returns an empty registry.
 func NewServices() *Services {
-	return &Services{handlers: make(map[string]serviceHandler), serviceGrants: make(map[string]struct{})}
-}
-
-// GrantService makes a service-level grant name available, for a service whose
-// requests this host answers through registered handlers or Core itself (the
-// cross-plugin "functions" relay). A grant name is not a method name, so it is
-// kept apart from the handlers: Respond never dispatches on it.
-func (s *Services) GrantService(name string) error {
-	if name == "" || len(name) > 64 {
-		return fmt.Errorf("%w: %q is not a service grant", ErrServiceRegistration, name)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.serviceGrants[name] = struct{}{}
-	return nil
+	return &Services{handlers: make(map[string]serviceHandler)}
 }
 
 // Register adds one machine handler under its full method name.
@@ -162,6 +148,32 @@ func (s *Services) register(method string, handler Handler, userChoice bool, aut
 	return nil
 }
 
+// AttachLocalWorkspace adds a native implementation to a remote workspace
+// method. Install the dispatcher and its capability together, so no caller
+// can observe a local grant with only the remote implementation available.
+func (s *Services) AttachLocalWorkspace(method string, local Handler, route func(json.RawMessage) (bool, *Failure)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.handlers[method]
+	if !ok || entry.authority != core.PluginAuthorityRemote || entry.userChoice || local == nil || route == nil {
+		return fmt.Errorf("%w: %q is not a remote workspace method", ErrServiceRegistration, method)
+	}
+	remote := entry.handler
+	entry.handler = func(ctx context.Context, params json.RawMessage) (json.RawMessage, *Failure) {
+		isRemote, refusal := route(params)
+		if refusal != nil {
+			return nil, refusal
+		}
+		if isRemote {
+			return remote(ctx, params)
+		}
+		return local(ctx, params)
+	}
+	entry.authority = core.PluginAuthorityBoth
+	s.handlers[method] = entry
+	return nil
+}
+
 // MethodAuthorities reports the workspace authority of every registered handler.
 // Core projects these declarations onto the methods the plugin may call.
 func (s *Services) MethodAuthorities() map[string]core.PluginAuthoritySupport {
@@ -186,15 +198,44 @@ func (s *Services) Grant() []string {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	methods := make([]string, 0, len(s.handlers)+len(s.serviceGrants))
+	methods := make([]string, 0, len(s.handlers))
 	for method := range s.handlers {
 		methods = append(methods, method)
 	}
-	for name := range s.serviceGrants {
-		methods = append(methods, name)
-	}
 	sort.Strings(methods)
 	return methods
+}
+
+// ResponseReceipt lets a handler schedule a callback to the same backend after Core has
+// written the hosting request's response. One request owns the signal and its error.
+type ResponseReceipt struct {
+	done chan struct{}
+	err  error
+}
+type receiptKey struct{}
+
+// TrackResponse installs a receipt for this transport dispatch. Settle is called once.
+func TrackResponse(ctx context.Context) (context.Context, func(error)) {
+	receipt := &ResponseReceipt{done: make(chan struct{})}
+	return context.WithValue(ctx, receiptKey{}, receipt), func(err error) { receipt.err = err; close(receipt.done) }
+}
+
+// ReceiptOf returns nil when the caller invokes services without a wire transport.
+func ReceiptOf(ctx context.Context) *ResponseReceipt {
+	receipt, _ := ctx.Value(receiptKey{}).(*ResponseReceipt)
+	return receipt
+}
+
+func (r *ResponseReceipt) Wait(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	select {
+	case <-r.done:
+		return r.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Respond answers one forwarded request.

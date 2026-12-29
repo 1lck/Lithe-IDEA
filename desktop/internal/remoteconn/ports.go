@@ -16,7 +16,7 @@ import (
 // replaced whole, atomically, against the bytes it was read from. Core keys every record by the
 // connection's target and the workspace's real path on the host. The file is never written to a
 // host, a workspace, the app bundle or the installation directory, so it does not affect code
-// signing or Sparkle delta updates, and it is not copied across worktrees. It holds no secret:
+// signing or update patches, and it is not copied across worktrees. It holds no secret:
 // host addresses, port numbers, the user's labels and the addresses typed into the window.
 
 // PortsKernel is the part of the Core client the port records use.

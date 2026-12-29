@@ -105,6 +105,28 @@ func (v *View) Shortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	return handled, true
 }
 
+// DocumentShortcut does undo, redo and save for a chord pressed where something else shows the text,
+// and reports whether it was one of them.
+func (v *View) DocumentShortcut(event gfx.KeyEvent) bool {
+	redo := event.Modifiers&gfx.ModifierShift != 0
+	if event.Release || event.Key != gfx.KeyUnknown || event.Modifiers&^gfx.ModifierShift != commandKey() {
+		return false
+	}
+	switch key := strings.ToLower(event.Text); {
+	case key == "z" && !redo:
+		v.Undo()
+	case key == "z", key == "y" && !redo && runtime.GOOS != "darwin":
+		v.Redo()
+	case key == "s" && !redo:
+		if v.cfg.Save != nil {
+			v.cfg.Save()
+		}
+	default:
+		return false
+	}
+	return true
+}
+
 // Key moves the caret and edits with the named keys. Typed characters come as text input (see
 // TextInput); the second result is false for a key of another target.
 func (v *View) Key(event gfx.KeyEvent) (gfx.EventResult, bool) {
@@ -177,34 +199,70 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		default:
 			v.moveTo(v.nextRune(v.caret), extend)
 		}
-	// Up and down go by rows, so they step through a wrapped line row by row.
+	// Up and down go by rows, entering editable blocks and skipping comments.
 	case gfx.KeyUp:
+		if mods&gfx.ModifierAlt != 0 {
+			return gfx.EventResult{}, false
+		}
 		switch row := v.caretRow(); {
-		case edge || row == 0:
+		case edge:
 			v.moveTo(0, extend)
+		case row == 0:
+			if v.activeDocBlockAtLine(0) < 0 {
+				v.moveTo(0, extend)
+			}
 		default:
-			v.vertical(row-1, extend)
+			if target := v.stepRowAcrossDocBlocks(row-1, -1); target >= 0 {
+				v.vertical(target, extend)
+			}
 		}
 	case gfx.KeyDown:
+		if mods&gfx.ModifierAlt != 0 {
+			return gfx.EventResult{}, false
+		}
 		switch row := v.caretRow(); {
-		case edge || row >= v.rowCount()-1:
+		case edge:
 			v.moveTo(v.text.Len(), extend)
+		case row >= v.rowCount()-1:
+			if v.activeDocBlockAtLine(v.text.LineCount()-1) < 0 {
+				v.moveTo(v.text.Len(), extend)
+			}
 		default:
-			v.vertical(row+1, extend)
+			if target := v.stepRowAcrossDocBlocks(row+1, +1); target >= 0 {
+				v.vertical(target, extend)
+			}
 		}
 	case gfx.KeyHome:
 		v.moveTo(v.homeOf(line), extend)
 	case gfx.KeyEnd:
 		v.moveTo(v.lineEnd(line), extend)
 	case gfx.KeyPageUp, gfx.KeyPageDown:
+		v.wheel = wheelMotion{}
 		rows := max(int(v.area.Height/max(v.lineH, 1))-1, 1)
+		dir := 1
 		if event.Key == gfx.KeyPageUp {
 			rows = -rows
+			dir = -1
 		}
 		row := v.caretRow()
 		target := min(max(row+rows, 0), v.rowCount()-1)
-		v.scroll += float32(target-row) * v.lineH
-		v.vertical(target, extend)
+		if stepped := v.stepRowAcrossDocBlocks(target, dir); stepped >= 0 {
+			target = stepped
+			v.scroll += float32(target-row) * v.lineH
+			v.vertical(target, extend)
+		} else {
+			// No source row exists in the requested direction (for example, a rendered
+			// doc comment starts or ends the file). Advance the caret to the furthest
+			// reachable source row if it moves in dir, and scroll the viewport by one
+			// page without letting revealCaret snap scroll back to the caret.
+			nextScroll := v.scroll + float32(rows)*v.lineH
+			if fallback := v.stepRowAcrossDocBlocks(target, -dir); fallback >= 0 && (fallback-row)*dir > 0 {
+				v.vertical(fallback, extend)
+			}
+			v.scroll = nextScroll
+			v.clampScroll()
+			v.reveal = false
+		}
 	case gfx.KeyBackspace:
 		switch {
 		case start != end:
@@ -412,6 +470,9 @@ func (v *View) applyText(event app.TextEvent) app.TextState {
 		}
 		redraw = true
 	case app.TextSetMarked:
+		if len(v.docs.active) > 0 || v.docs.activeDirty {
+			v.expandDocBlockAtLine(v.text.LineOf(v.caret))
+		}
 		runes := utf8.RuneCountInString(event.Text)
 		v.preedit = app.TextState{
 			Value: event.Text, Selection: event.MarkedSelection,
@@ -432,11 +493,20 @@ func (v *View) applyText(event app.TextEvent) app.TextState {
 // selects by the unit it started with. The scrollbars and the minimap take it first (see
 // chromePointer). The second result is false for an event that is not the view's.
 func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
+	if event.Kind == gfx.PointerDown && v.Owns(event.Target) {
+		v.wheel = wheelMotion{}
+	}
 	if result, ok := v.chromePointer(event); ok {
+		return result, true
+	}
+	if result, ok := v.docLinkPointer(event); ok {
 		return result, true
 	}
 	if event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID && v.painted {
 		v.gutterContext(event)
+	}
+	if event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID && v.painted && v.docGutterPointer(event) {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: v.cfg.HitID}, true
 	}
 	if event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID && v.painted && v.foldPointer(event) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: v.cfg.HitID}, true
@@ -447,13 +517,27 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	if event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID && v.painted && v.breakpointPointer(event) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: v.cfg.HitID}, true
 	}
+	blameRes, blameConsumed := v.blameGutterPointer(event)
+	if blameConsumed {
+		return blameRes, true
+	}
+	iconHoverRepaint := v.lineIconHoverPointer(event)
 	if event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID && v.painted && v.gutterPointer(event) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: v.cfg.HitID}, true
+	}
+	if v.painted {
+		if result, ok := v.docBodyPointer(event); ok {
+			result.Repaint = result.Repaint || blameRes.Repaint || iconHoverRepaint
+			return result, true
+		}
 	}
 	switch {
 	case event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID:
 	case v.dragging && (event.Kind == gfx.PointerMove || event.Kind == gfx.PointerUp):
 	default:
+		if blameRes.Repaint || iconHoverRepaint {
+			return gfx.EventResult{Repaint: true}, true
+		}
 		return gfx.EventResult{}, false
 	}
 	if !v.painted {
@@ -489,19 +573,26 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 		v.columnDrag = false
 		v.dragging = true
 		v.dragUnit = min(max(event.ClickCount, 1), 3)
+		from, to := v.dragUnitAt(event.X, event.Y)
 		if event.Modifiers&gfx.ModifierShift != 0 && v.dragUnit == 1 {
 			v.dragFrom, v.dragTo = v.anchor, v.anchor
 		} else {
-			v.dragFrom, v.dragTo = v.unitAt(offset)
+			v.dragFrom, v.dragTo = from, to
 		}
-		v.dragSelect(offset)
+		v.dragSelect(from, to)
+		v.moved()
+		if v.dragUnit == 1 && mods == 0 {
+			v.rememberBracketClick(event.X, event.Y, offset)
+		}
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: v.cfg.HitID}, true
 	case gfx.PointerMove:
 		if v.columnDrag {
 			v.columnSelect(v.columnStart[0], v.columnStart[1], event.X, event.Y)
 			return handled, true
 		}
-		v.dragSelect(offset)
+		if v.dragSelect(v.dragUnitAt(event.X, event.Y)) {
+			v.moved()
+		}
 		return handled, true
 	}
 	v.dragging, v.columnDrag = false, false
@@ -512,32 +603,83 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 func (v *View) unitAt(offset int) (int, int) {
 	switch v.dragUnit {
 	case 2:
-		return v.wordAt(offset)
+		return v.clickedWordAt(offset)
 	case 3:
 		return v.lineRange(v.text.LineOf(offset))
 	}
 	return offset, offset
 }
 
-// dragSelect selects from the unit the drag started on to the unit at offset.
-func (v *View) dragSelect(offset int) {
-	from, to := v.unitAt(offset)
-	if from < v.dragFrom {
-		v.anchor, v.caret = v.dragTo, from
-	} else {
-		v.anchor, v.caret = v.dragFrom, max(to, v.dragTo)
+// dragUnitAt resolves the drag endpoint unit (from, to) at pointer position (x, y).
+// Hits on an active rendered doc block stay on the block's top/bottom boundary
+// instead of expanding into a word or line on the adjacent source line.
+func (v *View) dragUnitAt(x, y float32) (int, int) {
+	off, inDocBlock := v.offsetAtWithKind(x, y)
+	if inDocBlock {
+		return off, off
 	}
+	return v.unitAt(off)
+}
+
+// dragSelect selects from the unit the drag started on to the target unit (from, to)
+// and reports whether the selection changed.
+func (v *View) dragSelect(from, to int) bool {
+	if from < v.dragFrom {
+		from, to = v.dragTo, from
+	} else {
+		from, to = v.dragFrom, max(to, v.dragTo)
+	}
+	changed := v.anchor != from || v.caret != to
+	v.anchor, v.caret = from, to
 	v.lastKind = editOther
-	v.moved()
+	return changed
 }
 
 // offsetAt is the offset of the character edge nearest the point (x, y).
 func (v *View) offsetAt(x, y float32) int {
-	row := int((y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	off, _ := v.offsetAtWithKind(x, y)
+	return off
+}
+
+func (v *View) offsetAtWithKind(x, y float32) (int, bool) {
+	lineH := max(v.lineH, 1)
+	row := int((y - v.area.Y + v.scroll) / lineH)
 	row = min(max(row, 0), v.rowCount()-1)
-	line, sub := v.rowLine(row)
+	dr := v.displayRowAt(row)
+	if dr.kind == displayDocBlock {
+		ab := v.docs.active[dr.block]
+		if locate := v.docs.cb.SourceOffset; locate != nil {
+			entry := &v.docs.blocks[ab.blockIdx]
+			start := v.text.LineStart(ab.startLine)
+			if entry.view == nil {
+				return start, false
+			}
+			visible, ok := entry.view.OffsetAt(gfx.Point{X: x, Y: y})
+			if !ok {
+				return start, false
+			}
+			local := locate(&entry.doc, visible, v.dragging && v.dragFrom < start)
+			off := start + min(max(local, 0), v.lineEnd(ab.endLine)-start)
+			for off > start && inside(v.text, off) {
+				off--
+			}
+			if off > start && off < v.text.Len() && v.text.ByteAt(off) == '\n' && v.text.ByteAt(off-1) == '\r' {
+				off--
+			}
+			return off, false
+		}
+		blockTop := v.area.Y + float32(ab.displayStartRow)*lineH - v.scroll
+		blockMid := blockTop + float32(ab.rows)*lineH*0.5
+		if y >= blockMid {
+			if ab.endLine+1 < v.text.LineCount() {
+				return v.text.LineStart(ab.endLine + 1), true
+			}
+			return v.lineEnd(ab.endLine), true
+		}
+		return v.text.LineStart(ab.startLine), true
+	}
 	cells := (x - v.textLeft + v.scrollX) / max(v.cellW, 1)
-	return v.text.LineStart(line) + v.columnOnRow(line, sub, max(cells, 0))
+	return v.text.LineStart(dr.line) + v.columnOnRow(dr.line, dr.sub, max(cells, 0)), false
 }
 
 // Scroll scrolls the text with the wheel or the trackpad: up and down, and sideways with a
@@ -551,13 +693,22 @@ func (v *View) Scroll(event gfx.ScrollEvent) (gfx.EventResult, bool) {
 	if dx == 0 && event.Modifiers&gfx.ModifierShift != 0 {
 		dx, dy = dy, 0
 	}
-	if !event.Precise {
+	wheel := !event.Precise && event.Phase == gfx.ScrollPhaseWheel
+	if wheel {
 		dx, dy = notch(dx, v.lineH), notch(dy, v.lineH)
 	}
 	beforeX, beforeY := v.scrollX, v.scroll
-	v.scroll += dy
-	v.scrollX += dx
-	v.clampScroll()
+	c := v.wheelCanvas
+	if wheel && !v.dragging && v.grip.kind == gripNone && c != nil && c.HasClock() && !c.ReduceMotion() {
+		now := c.Now()
+		v.scrollX = v.wheel.x.step(now, v.scrollX, dx, v.maxScrollX())
+		v.scroll = v.wheel.y.step(now, v.scroll, dy, v.maxScroll())
+	} else {
+		v.wheel = wheelMotion{}
+		v.scroll += dy
+		v.scrollX += dx
+		v.clampScroll()
+	}
 	return gfx.EventResult{Handled: true, Repaint: v.scroll != beforeY || v.scrollX != beforeX}, true
 }
 

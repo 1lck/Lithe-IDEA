@@ -23,6 +23,10 @@ on:
         description: "Only sign the stable update feed again for the published release, with this commit's feed script; nothing is built or uploaded but the feed and its patches"
         type: boolean
         default: false
+      viva_revision:
+        description: "Lithe-viva commit to ship, or \"pinned\" for the one desktop/go.mod pins; empty follows the latest main"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -37,11 +41,17 @@ jobs:
     if: github.actor == github.repository_owner || contains(format(',{0},', vars.LITHE_RELEASE_ACTOR), format(',{0},', github.actor))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
     outputs:
       matrix: ${{ steps.packages.outputs.matrix }}
+      windows_matrix: ${{ steps.packages.outputs.windows_matrix }}
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
       timestamp: ${{ steps.time.outputs.timestamp }}
+      preempted_runs: ${{ steps.preempt.outputs.preempted_runs }}
+      viva: ${{ steps.viva.outputs.revision }}
 
     steps:
       - name: Check out source
@@ -50,8 +60,9 @@ jobs:
       - name: Resolve the shared package matrix
         id: packages
         run: |
-          matrix="$(node scripts/ci/common/desktop-packages.mjs matrix)"
-          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+          matrix="$(node scripts/ci/common/desktop-packages.mjs matrix darwin linux)"
+          windows_matrix="$(node scripts/ci/common/desktop-packages.mjs matrix windows)"
+          printf 'matrix=%s\nwindows_matrix=%s\n' "$matrix" "$windows_matrix" >> "$GITHUB_OUTPUT"
 
       - name: Resolve the version and check the manifest and release notes
         id: version
@@ -59,22 +70,146 @@ jobs:
           REQUESTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
         run: bash scripts/ci/desktop-release/resolve-release-version.sh "$REQUESTED_VERSION"
 
+      # The bundled plugins are built, signed and published by the Official Plugins workflow. A
+      # missing one stops the release here, before it cancels other runs or takes any runner.
+      - name: Lock the published official plugins
+        if: ${{ !inputs.feed_only }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/common/official_plugins.py lock
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !inputs.feed_only }}
+        with:
+          name: official-plugins-lock
+          path: signed/official-plugins.lock.json
+          if-no-files-found: error
+          retention-days: 7
+
       # Every platform records the same build time.
       - name: Record the build time
         id: time
         run: printf 'timestamp=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
-  # The remote workspace server is built and smoke tested once, on both architectures; every
-  # package of this release embeds those bytes.
+      # Every later job ships the commit resolved here, so a push to Lithe-viva during the run cannot
+      # mix two Viva versions. It runs before other workflows are cancelled for this release.
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - name: Follow the latest Viva
+        id: viva
+        env:
+          LITHE_VIVA_REVISION: ${{ inputs.viva_revision || vars.LITHE_VIVA_REVISION }}
+        run: |
+          revision="$(./scripts/desktop/follow-viva.sh)"
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+
+      # Give Desktop Release top runner priority by cancelling competing CI, AutoBuild and Core
+      # cache runs as soon as the release version is validated. Preempted CI runs are resumed
+      # automatically once packaging finishes releasing macOS/Windows runners.
+      - name: Preempt competing CI runs for release priority
+        id: preempt
+        if: ${{ !inputs.feed_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/common/release-priority.mjs preempt
+
+  # The remote workspace server (linux amd64/arm64), which every package embeds, and the Windows GNU
+  # release Core, which only the Windows package links, are prepared in parallel on Linux runners.
   remote-server:
     name: Remote server
     if: ${{ !inputs.feed_only }}
     needs: prepare
     uses: ./.github/workflows/desktop-remote-server.yml
 
+  windows-core:
+    name: Cross-build Windows Core on Linux
+    if: ${{ !inputs.feed_only }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        id: rust
+        uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Resolve pinned Core revision
+        id: core-pin
+        uses: ./.github/actions/resolve-desktop-core-pin
+
+      # Desktop CI on Windows and Desktop AutoBuild save this staged Core in main's scope, where a
+      # release tag reads it. enableCrossOsArchive lets the Windows-built and the Linux-built copy
+      # share one key: both are the same Windows static library and lithe-mcp.exe.
+      - name: Restore staged Windows release Core
+        id: core-stage
+        uses: actions/cache/restore@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-pc-windows-gnu/release
+          key: desktop-core-staged-x86_64-pc-windows-gnu-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
+          enableCrossOsArchive: true
+
+      - name: Install MinGW-w64 cross toolchain
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+
+      # A release only reads the Cargo build that AutoBuild keeps on main: a cache saved under a
+      # tag is visible to that tag alone and would evict the caches main keeps.
+      - name: Restore the core build
+        id: core-build
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            .artifacts/desktop/lithe-core-rust
+          key: desktop-core-cross-Linux-${{ steps.core-pin.outputs.libc }}x86_64-pc-windows-gnu-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
+          restore-keys: |
+            desktop-core-cross-Linux-${{ steps.core-pin.outputs.libc }}x86_64-pc-windows-gnu-${{ steps.rust.outputs.cachekey }}-release-
+
+      - name: Cross-build Windows release Core
+        env:
+          LITHE_CORE_TARGET: x86_64-pc-windows-gnu
+        run: ./scripts/desktop/build-desktop-core.sh --release > /dev/null
+
+      - name: Save staged Windows release Core
+        if: steps.core-stage.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-pc-windows-gnu/release
+          key: ${{ steps.core-stage.outputs.cache-primary-key }}
+          enableCrossOsArchive: true
+
+      - name: Upload staged Windows release Core
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-windows-amd64-release
+          path: .artifacts/desktop/lithe-core/x86_64-pc-windows-gnu/release
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  # Then every platform builds the app with those server bytes embedded and packages it in parallel
+  # (including macOS arm64 and amd64 on separate macOS runners). macOS and Linux do not wait for the
+  # Windows Core; build-windows below runs the same steps for Windows once that Core is ready.
   build:
     name: Package ${{ matrix.os }} ${{ matrix.arch }}
-    if: ${{ !inputs.feed_only }}
+    if: >-
+      ${{ !cancelled() && !inputs.feed_only && needs.prepare.result == 'success'
+      && needs.remote-server.result == 'success' }}
     needs: [prepare, remote-server]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -83,17 +218,35 @@ jobs:
         shell: bash
     # What About and the updater show (package-desktop.sh). The feed keys are public; the
     # private signing key never reaches a packaging runner.
-    env:
+    env: &package-env
       LITHE_BUILD_TIME: ${{ needs.prepare.outputs.timestamp }}
       LITHE_BUILD_COMMIT: ${{ github.sha }}
       LITHE_UPDATE_PUBLIC_KEYS: ${{ vars.LITHE_UPDATE_PUBLIC_KEYS }}
+      LITHE_PLUGIN_PUBLISHER_KEYS: ${{ vars.LITHE_PLUGIN_PUBLISHER_KEYS }}
+      # The Core revision the remote server workflow resolved and built the server from. This job
+      # builds its Core from the same commit and package-desktop.sh checks the embedded server
+      # against it, so the server and the client it ships in carry one Core revision.
+      LITHE_CORE_REVISION: ${{ needs.remote-server.outputs.revision }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
 
-    steps:
+    steps: &package-steps
       - name: Check out source
         uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: official-plugins-lock
+          path: signed
+      - name: Fetch signed official plugins pinned by this desktop revision
+        env:
+          TARGET: ${{ matrix.os }}-${{ matrix.arch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/ci/common/official-plugins.mjs "$TARGET" signed/official-plugins.lock.json
+          [[ -n "$LITHE_PLUGIN_PUBLISHER_KEYS" ]] || { echo 'Missing plugin publisher public keys' >&2; exit 1; }
+          echo "LITHE_OFFICIAL_PLUGIN_ROOT=.artifacts/distribution/$TARGET" >> "$GITHUB_ENV"
 
       # package-desktop.sh checks the builds remote-server tested against the pinned core and
       # embeds them, instead of building the server again on this runner.
@@ -108,6 +261,17 @@ jobs:
         run: |
           chmod 0755 .artifacts/desktop/remote-server/*/lithe-remote-server
           printf 'LITHE_REMOTE_SERVER_STAGE=%s\n' "$PWD/.artifacts/desktop/remote-server" >> "$GITHUB_ENV"
+
+      - name: Download cross-built Windows release Core
+        if: matrix.os == 'windows'
+        uses: actions/download-artifact@v8
+        with:
+          name: core-windows-amd64-release
+          path: .artifacts/desktop/lithe-core/x86_64-pc-windows-gnu/release
+
+      - name: Restore Windows helper executable mode
+        if: matrix.os == 'windows'
+        run: chmod 0755 .artifacts/desktop/lithe-core/x86_64-pc-windows-gnu/release/bin/lithe-mcp.exe
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -125,23 +289,72 @@ jobs:
         if: matrix.os == 'windows'
         uses: ./.github/actions/setup-desktop-windows-build-tools
 
-      - name: Ensure Linux package inspection tools
-        if: matrix.os == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y rpm
+      - name: Resolve pinned Core revision
+        id: core-pin
+        if: matrix.os != 'windows'
+        uses: ./.github/actions/resolve-desktop-core-pin
+        with:
+          linux-glibc: '2.28'
 
+      # Each target's compact staged release Core (~13 MiB) has one key that Desktop CI, Desktop Core
+      # cache, AutoBuild and Desktop Release share, and build-desktop-core.sh takes its fast path when
+      # it is restored. main keeps all five (see docs/ci-builds.md), so a release normally compiles
+      # no Core. A missing one is built and saved below, before packaging, so rerunning a failed job
+      # of this tag restores it.
+      - name: Restore staged release Core
+        id: core-stage
+        if: matrix.os != 'windows'
+        uses: actions/cache/restore@v6
+        with:
+          path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
+          key: desktop-core-staged-${{ matrix.rust-target }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
+
+      # Each non-Windows job builds one target and uses the Cargo build key Desktop CI and Desktop
+      # Core cache keep on main for that target. A release only reads these: a cache saved under a
+      # tag is visible to that tag alone and would evict the caches main keeps.
       - name: Restore the core build
-        uses: actions/cache@v6
+        id: core-build
+        if: matrix.os != 'windows' && steps.core-stage.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             .artifacts/desktop/lithe-core-rust
-          key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-release-${{ matrix.rust-target }}-${{ hashFiles('scripts/desktop/build-desktop-core.sh') }}
+          key: desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ matrix.rust-target }}-${{ steps.core-pin.outputs.revision }}
           restore-keys: |
-            desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.cachekey }}-release-${{ matrix.rust-target }}-
+            desktop-core-${{ runner.os }}-${{ runner.arch }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ matrix.rust-target }}-
+
+      - name: Prepare Linux glibc 2.28 build container
+        if: matrix.os == 'linux'
+        run: ./scripts/ci/common/linux-glibc228-env.sh prepare
+
+      # The same command package-desktop.sh runs for this architecture. Staging before packaging
+      # lets the step below save the Core even when packaging fails.
+      - name: Stage release Core
+        if: steps.core-build.outcome == 'success'
+        env:
+          GOARCH: ${{ matrix.arch }}
+          LITHE_DESKTOP_CORE_PROFILE: release
+        run: |
+          if [[ "${{ matrix.os }}" == "linux" ]]; then
+            ./scripts/ci/common/linux-glibc228-env.sh exec ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
+          else
+            ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
+          fi
+
+      - name: Save staged release Core
+        if: matrix.os != 'windows' && steps.core-stage.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
+          key: ${{ steps.core-stage.outputs.cache-primary-key }}
+
+      - name: Use the Viva this run resolved
+        env:
+          LITHE_VIVA_REVISION: ${{ needs.prepare.outputs.viva }}
+        run: ./scripts/desktop/follow-viva.sh > /dev/null
 
       - name: Package and verify on macOS
         if: matrix.os == 'darwin'
@@ -153,6 +366,7 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
           DESKTOP_ARCH: ${{ matrix.arch }}
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
+          LITHE_SKIP_FILE_ASSOCIATIONS_CHECK: ${{ matrix.arch != 'arm64' && '1' || '0' }}
         run: bash scripts/ci/desktop-release/package-release.sh "$DESKTOP_ARCH" "$DESKTOP_VERSION"
 
       - name: Package and verify on Windows
@@ -162,7 +376,7 @@ jobs:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
           WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_SERVER }}
-          DESKTOP_ARCH: ${{ matrix.arch }}
+          DESKTOP_ARCH: ${{ matrix.arches }}
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
         run: bash scripts/ci/desktop-release/package-release.sh "$DESKTOP_ARCH" "$DESKTOP_VERSION"
 
@@ -170,8 +384,10 @@ jobs:
         if: matrix.os == 'linux'
         shell: bash
         env:
-          DESKTOP_ARCH: ${{ matrix.arch }}
+          DESKTOP_ARCH: ${{ matrix.arches }}
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
+          LITHE_LINUX_BUILD_ENV: ${{ github.workspace }}/scripts/ci/common/linux-glibc228-env.sh
+          LITHE_LINUX_MAX_GLIBC: '2.28'
         run: bash scripts/ci/desktop-release/package-release.sh "$DESKTOP_ARCH" "$DESKTOP_VERSION"
 
       - name: Upload macOS packages
@@ -180,11 +396,11 @@ jobs:
         with:
           name: desktop-${{ matrix.os }}-${{ matrix.arch }}
           path: |
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-darwin-${{ matrix.arch }}.zip
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-darwin-${{ matrix.arch }}.zip.sha256
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-darwin-${{ matrix.arch }}.dmg
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-darwin-${{ matrix.arch }}.dmg.sha256
-
+            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-${{ matrix.os }}-${{ matrix.arch }}.zip
+            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-${{ matrix.os }}-${{ matrix.arch }}.zip.sha256
+            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-${{ matrix.os }}-${{ matrix.arch }}.dmg
+            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-${{ matrix.os }}-${{ matrix.arch }}.dmg.sha256
+          compression-level: 0
           if-no-files-found: error
 
       - name: Upload Windows packages
@@ -197,7 +413,7 @@ jobs:
             dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}-setup.exe.sha256
             dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}.zip
             dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}.zip.sha256
-
+          compression-level: 0
           if-no-files-found: error
 
       - name: Upload Linux packages
@@ -208,19 +424,61 @@ jobs:
           path: |
             dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
             dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz.sha256
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe_${{ needs.prepare.outputs.version }}_${{ matrix.arch }}.deb
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe_${{ needs.prepare.outputs.version }}_${{ matrix.arch }}.deb.sha256
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/*.rpm
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/*.rpm.sha256
-
+          compression-level: 0
           if-no-files-found: error
 
+  build-windows:
+    name: Package ${{ matrix.os }} ${{ matrix.arch }}
+    if: >-
+      ${{ !cancelled() && !inputs.feed_only && needs.prepare.result == 'success'
+      && needs.remote-server.result == 'success' && needs.windows-core.result == 'success' }}
+    needs: [prepare, remote-server, windows-core]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env: *package-env
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.windows_matrix) }}
+    steps: *package-steps
+
+  # The comparison with the previous release is a measurement beside the release: it runs in its own
+  # workflow (desktop-release-performance.yml) with the exact commits this run ships, and no job
+  # here waits for it or reads its result. Failing to start it does not stop the release either.
+  start-performance:
+    name: Start the performance comparison
+    if: ${{ !inputs.feed_only }}
+    needs: [prepare, remote-server]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+
+    steps:
+      - name: Start Desktop Release Performance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
+          VIVA_REVISION: ${{ needs.prepare.outputs.viva }}
+          CORE_REVISION: ${{ needs.remote-server.outputs.revision }}
+        run: |
+          gh workflow run desktop-release-performance.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f version="$DESKTOP_VERSION" -f source="$GITHUB_SHA" \
+            -f viva_revision="$VIVA_REVISION" -f core_revision="$CORE_REVISION"
+
+  # Last, the packages of every platform are checked together and published as one release.
   publish:
     name: Publish the release
-    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.publish) && !inputs.feed_only }}
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.build-windows.result == 'success'
+      && (github.event_name != 'workflow_dispatch' || inputs.publish) && !inputs.feed_only }}
     needs:
       - prepare
       - build
+      - build-windows
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -242,6 +500,10 @@ jobs:
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
         run: node scripts/ci/common/desktop-packages.mjs verify "$DESKTOP_VERSION" dist
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: official-plugins-lock
+          path: signed
       - name: Create or update the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -269,12 +531,12 @@ jobs:
           fi
           gh release edit "$RELEASE_TAG" "${release_args[@]}"
           shopt -s nullglob
-          release_files=(dist/*.zip dist/*.dmg dist/*.exe dist/*.tar.gz dist/*.deb dist/*.rpm dist/*.sha256)
+          release_files=(dist/*.zip dist/*.dmg dist/*.exe dist/*.tar.gz dist/*.sha256)
           if [[ ${#release_files[@]} -eq 0 ]]; then
             printf '%s\n' 'No desktop release artifacts were downloaded.' >&2
             exit 1
           fi
-          gh release upload "$RELEASE_TAG" "${release_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$RELEASE_TAG" signed/official-plugins.lock.json "${release_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
 
   # The stable feed is signed apart from the packaging and the release: this job alone is given
   # the private key, and it runs once the release holds the packages the feed points to. With
@@ -301,13 +563,20 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-      # viva feed is built from the fork desktop/go.mod pins.
+      # viva feed is built from the Viva the packages link.
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
           go-version-file: desktop/go.mod
           cache-dependency-path: desktop/go.sum
+
+      - name: Use the Viva this run resolved
+        env:
+          LITHE_VIVA_REVISION: ${{ needs.prepare.outputs.viva }}
+        run: ./scripts/desktop/follow-viva.sh > /dev/null
 
       - name: Download the packages
         if: ${{ !inputs.feed_only }}
@@ -336,4 +605,98 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
           VIVA_UPDATE_KEY: ${{ secrets.VIVA_UPDATE_KEY }}
+          CNB_FEED_OUT_DIR: ${{ runner.temp }}/cnb-feed
         run: bash scripts/ci/desktop-release/publish-update-feed.sh dist
+
+      - name: Mirror release and signed feed to CNB
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
+          CNB_FEED_DIR: ${{ runner.temp }}/cnb-feed
+        run: |
+          if [[ -z "${CNB_TOKEN:-}" ]]; then
+            printf '%s\n' 'CNB_TOKEN is not set; skipping CNB mirror.'
+            exit 0
+          fi
+          newest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1000 --json tagName --jq '.[].tagName' | sed -n 's/^desktop-v//p' | sort -V | tail -n 1)
+          make_latest=true
+          if [[ -n "$newest" && "$(printf '%s\n%s\n' "$newest" "$DESKTOP_VERSION" | sort -V | tail -n 1)" != "$DESKTOP_VERSION" ]]; then
+            make_latest=false
+          fi
+
+          shopt -s nullglob
+          release_files=(dist/*.zip dist/*.dmg dist/*.exe dist/*.tar.gz dist/*.sha256 "$CNB_FEED_DIR"/patches/*.patch)
+          shopt -u nullglob
+          if [[ ${#release_files[@]} -eq 0 ]]; then
+            printf '%s\n' 'No desktop release files found for CNB mirror.' >&2
+            exit 1
+          fi
+
+          node scripts/ci/common/sync-cnb-release.mjs \
+            --repo lithe-idea/Lithe-IDEA \
+            --tag "$RELEASE_TAG" \
+            --title "Lithe Desktop $DESKTOP_VERSION" \
+            --notes-file "docs/releases/v$DESKTOP_VERSION.md" \
+            --prerelease false \
+            --make-latest "$make_latest" \
+            --ensure-mirror-repo \
+            --files "${release_files[@]}"
+
+          if [[ -s "$CNB_FEED_DIR/stable.json" && -s "$CNB_FEED_DIR/stable.json.sig" ]]; then
+            node scripts/ci/common/sync-cnb-release.mjs \
+              --repo lithe-idea/Lithe-IDEA \
+              --tag desktop-update-feed \
+              --title "Lithe Desktop update feeds" \
+              --notes "Lithe 桌面端的更新源，由 Desktop Release 和 Desktop AutoBuild 工作流维护，应用内更新读取这里的文件。请从各版本的 release 下载安装包。" \
+              --prerelease true \
+              --make-latest false \
+              --ensure-mirror-repo \
+              --files "$CNB_FEED_DIR/stable.notes.md" "$CNB_FEED_DIR/stable.json" "$CNB_FEED_DIR/stable.json.sig"
+          fi
+
+          protect_args=(--protect-tag "$RELEASE_TAG")
+          if [[ -s "$CNB_FEED_DIR/previous-version.txt" ]]; then
+            prev="$(tr -d '[:space:]' < "$CNB_FEED_DIR/previous-version.txt")"
+            if [[ -n "$prev" ]]; then
+              protect_args+=(--protect-tag "desktop-v$prev")
+            fi
+          fi
+          node scripts/ci/common/sync-cnb-release.mjs \
+            --repo lithe-idea/Lithe-IDEA \
+            --prune-releases-prefix desktop-v \
+            --keep-releases 8 \
+            "${protect_args[@]}"
+
+  # Runs on ubuntu-latest as soon as packaging releases macOS/Windows runners (independent of publish
+  # and update-feed) so preempted Desktop CI / Core cache runs automatically resume.
+  resume-ci:
+    name: Resume preempted CI
+    if: >-
+      ${{ always() && !inputs.feed_only
+      && needs.prepare.result == 'success'
+      && needs.prepare.outputs.preempted_runs != ''
+      && needs.prepare.outputs.preempted_runs != '[]' }}
+    needs:
+      - prepare
+      - build
+      - build-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+
+    steps:
+      - name: Check out priority script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci/common
+
+      - name: Resume preempted CI runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREEMPTED_RUNS: ${{ needs.prepare.outputs.preempted_runs }}
+        run: node scripts/ci/common/release-priority.mjs resume

@@ -4,7 +4,7 @@ package i18n
 type RunPerformanceMessages struct {
 	// CPU reports the latest CPU share, as a whole percentage text.
 	CPU func(percent string) string
-	// Memory reports the latest resident memory in megabytes.
+	// Memory reports the latest in-memory usage in megabytes.
 	Memory func(megabytes string) string
 }
 

@@ -11,7 +11,7 @@
 | `desktop/internal/editor/**` | rope（文本存储）、syntax（染色调度）、textmate（语法分词）、regexp2（分词用的正则）、editorperf（基准文档生成） |
 | `desktop/internal/editorview/**` | 编辑器视图：绘制、输入、撤销、折行、小地图、滚动 |
 | `desktop/benchmarks/editor-budgets.json` | 每项基准的预算和理由 |
-| `scripts/desktop/perf/**` | 运行、记录、对比和报告脚本 |
+| `scripts/desktop/perf/**` | 运行、记录、对比和报告脚本；`perf-bench-lib.sh` 和 `editor-perf-report.mjs` 与[工作台性能基线](workbench-performance.md)共用 |
 
 ## 何时必须运行
 
@@ -21,7 +21,7 @@
 
 ## 硬性规则
 
-1. **绘制和滚动不得分配。** `Paint` 和 `Scroll` 基准必须是 0 allocs/op、0 B/op。需要的缓冲放在视图上复用。交给 Viva 画布的字符串必须不可变，因为画布会跨帧保留标签内容并按内容比较：取 rope 叶子的子串（rope 的叶子是不可变字符串）、按文本版本缓存的跨叶子行，或预先格式化好的行号窗口里的子串，不得用 `unsafe` 把复用的缓冲当作字符串。
+1. **绘制和滚动不得分配。** `Paint` 和 `Scroll` 基准必须是 0 allocs/op、0 B/op。两者都是取整后的均值，几帧才分配一次会显示为 0；大折叠区由 `TestLargeFoldFramesDoNotAllocate` 按 1024 帧的总次数断言，随普通测试运行。需要的缓冲放在视图上复用。交给 Viva 画布的字符串必须不可变，因为画布会跨帧保留标签内容并按内容比较：取 rope 叶子的子串（rope 的叶子是不可变字符串）、按文本版本缓存的跨叶子行，或预先格式化好的行号窗口里的子串，不得用 `unsafe` 把复用的缓冲当作字符串。
 2. **一帧的开销只取决于可见范围。** 绘制、滚动、光标移动的耗时不得随文档大小或行长增长；超长单行（例如压缩过的 JSON）只处理视口里的列。
 3. **输入路径不得做与文档大小成正比的工作。** 一次按键（含下一帧）在参考机上不超过 1 ms，分配有界。不得在按键、撤销、重做时复制整篇文本、全量扫描行宽或重新检测缩进；需要整篇信息时增量维护。
 4. **窗口线程不得做与文档大小成正比的工作。** 打开和重新加载时，建 rope、扫描行宽、检测缩进都在后台完成，窗口线程只接收准备好的结果。
@@ -30,6 +30,14 @@
 7. **内存有上限。** 一个打开的文档常驻不超过 2 MiB 加 1.5 倍文本字节。
 8. **没有数据不得写性能结论。** “更快”“更省内存”必须附同一台空闲机器上的改动前后数据。
 9. **不得通过放宽来变好看。** 不得为了让报告变好而上调预算、删除场景、缩小文档规模或改动基准文档的生成方式。确需调整预算时单独提交，并在预算的 `why` 和 PR 说明中写明原因与数据。
+
+## 易漏的重绘：行内按钮和断点
+
+编辑器里嵌入的运行、调试按钮和行号栏断点很小，却可能让一次鼠标移动或滚动多触发一轮重绘。悬停只在进入、离开或换目标时更新；滚动只更新可见行的位置和点击区域，不要每帧重建全部按钮、重新设置整份断点列表，或把悬停行写回工作台根状态。断点增删、禁用、随编辑换行时仍要更新相应标记。
+
+验证时在同一文件里对照有无标记，分别检查静止悬停、跨行移动、连续滚动和输入。除了看耗时与分配，还要核对实际重绘次数、标记位置和点击命中。详见[编辑器性能经验](../../../notes/implemented/testing/2026-11-09-viva-editor-performance-baseline.md#行内按钮和断点为什么会增加重绘)。
+
+改小地图时另看 `BenchmarkEditorViewMinimapEdit` 的 `minimap-rows/op`（重做的行数）和 `minimap-px/op`（重画并交给窗口的像素数）。只改一行却等于整张小地图，说明失效范围过大。
 
 ## 规模
 
@@ -48,7 +56,7 @@ scripts/desktop/perf/editor-bench.sh run --out .artifacts/editor-perf/before.txt
 scripts/desktop/perf/editor-bench.sh run --out .artifacts/editor-perf/after.txt \
   --base .artifacts/editor-perf/before.txt
 
-# 用 Viva perfhistory 检查回归（阈值 15%，忽略 20 ns 以下的结果）
+# 用 Viva perfhistory 比较耗时中位数和最大分配次数
 scripts/desktop/perf/editor-bench.sh compare .artifacts/editor-perf/before.txt .artifacts/editor-perf/after.txt
 
 # 只跑相关的基准
@@ -61,7 +69,12 @@ scripts/desktop/perf/editor-bench.sh run --bench '^BenchmarkEditorViewPaint/' --
 
 ## 读报告
 
-报告的每一行是一个基准结果，状态有四种：
+编辑器和工作台共用两种比较方式。先核对原始日志中每个场景的有效样本数和失败行，再分别解读结果。
+
+- `report` 的预算表对每个指标取中位数，包括 `allocs/op`。带 `--base` 时也按中位数计算变化。
+- `compare` 调用固定版本 Viva 的 `perfhistory`。耗时中位数相对增加超过 15% 且绝对增加至少 20 ns/op 时提示回归。分配次数比较每组的最大值，增加就提示。PR 中列明提示的指标和前后数值，避免把最大值和中位数混用。
+
+预算表的每一行是一个基准结果，状态有四种。
 
 | 状态 | 含义 |
 | --- | --- |

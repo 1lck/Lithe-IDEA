@@ -210,3 +210,12 @@ func TestEntryDraftsCompareWithoutDisplayTextAndSkipDuplicatePaths(t *testing.T)
 		t.Fatalf("picker paths = %+v", added)
 	}
 }
+
+func TestModuleEditorUsesPluginAreaAndReturnsToSettings(t *testing.T) {
+	d, _ := openModuleForm(t, moduleFormSource(t))
+	if d.text("Fictional Compiler") || !d.has("app") {
+		t.Fatal("module tree must replace the installed plugin list")
+	}
+	d.click("Back")
+	d.until("plugin settings restored", func() bool { return d.has("Compiler settings") && d.text("Fictional Compiler") })
+}

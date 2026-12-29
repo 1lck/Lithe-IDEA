@@ -2,12 +2,14 @@
   "id": "editor-git-gutter-setting",
   "area": "编辑器",
   "group": "Git 变更",
-  "capability": "设置中开关编辑器 Git 变更标记",
+  "capability": "在设置中开关编辑器行变更标记",
+  "owner": "Editor / Git",
+  "verification": "在版本控制设置中关闭和开启行变更标记，检查所有打开文件即时更新；重启后确认选择保留。",
+  "notes": "默认开启；大型文档模式不提供行变更标记。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      ".agents/notes/implemented/process/2026-09-24-cross-platform-feature-parity-matrix.md",
       "desktop/internal/workbench/git_gutter.go",
       "desktop/internal/editorview/gutter.go",
       "desktop/internal/workbench/editor_view.go",
@@ -19,7 +21,6 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      ".agents/notes/implemented/process/2026-09-24-cross-platform-feature-parity-matrix.md",
       "desktop/internal/workbench/git_gutter.go",
       "desktop/internal/editorview/gutter.go",
       "desktop/internal/workbench/editor_view.go",
@@ -27,8 +28,17 @@
       "desktop/internal/settingswindow/controller.go"
     ]
   },
-  "owner": "Editor / Git",
-  "verification": "Windows 默认显示 Git 变更标记；在 Git 设置中关闭时清除标记和预览，重新启用后恢复，重启后保留选择。此项记录 Windows 新增的独立开关。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/git_gutter.go",
+      "desktop/internal/editorview/gutter.go",
+      "desktop/internal/workbench/editor_view.go",
+      "desktop/internal/settingswindow/version_control_view.go",
+      "desktop/internal/settingswindow/controller.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -47,6 +57,5 @@
         "windows/tauri/src/features/settings/config/default-settings.ts"
       ]
     }
-  },
-  "notes": "Viva：设置 › 版本控制 › Git 提供“显示 Git 变更标记”开关，默认开；切换立即应用到所有打开文件，选择写入窗口设置并在重启后保留。"
+  }
 }

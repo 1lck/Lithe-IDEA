@@ -259,14 +259,14 @@ func TestProjectTreeOpenInShowsTheRowInTheFileManager(t *testing.T) {
 	}
 }
 
-// Terminal opens a terminal in the Terminal tool window, in the folder of a folder's row and
-// in the folder of a file's row, and gives it the keyboard.
+// Terminal opens a terminal in the Terminal tool window, in the folder of a folder's row, the
+// last folder of a compact row, and in the folder of a file's row, and gives it the keyboard.
 func TestProjectTreeOpenInTerminalStartsInTheRowsFolder(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses /bin/sh")
 	}
 	root := t.TempDir()
-	writeTreeFiles(t, root, "src/deep/a.txt")
+	writeTreeFiles(t, root, "src/deep/a.txt", "lib/b.txt")
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	p := h.openTree(t, root)
 	stubTreeApps(t, nil, nil)
@@ -283,7 +283,8 @@ func TestProjectTreeOpenInTerminalStartsInTheRowsFolder(t *testing.T) {
 	h.app.settings.TerminalShell = shell
 
 	for _, tc := range []struct{ row, folder string }{
-		{"src", filepath.Join(root, "src")},
+		{"lib", filepath.Join(root, "lib")},
+		{"src/deep", filepath.Join(root, "src", "deep")},
 		{"a.txt", filepath.Join(root, "src", "deep")},
 	} {
 		_ = os.Remove(out)

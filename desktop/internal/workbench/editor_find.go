@@ -3,8 +3,11 @@ package workbench
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
@@ -24,25 +27,51 @@ type editorFindKey struct {
 // editorFind holds only one document's bar and the result for an exact text revision.
 // Matching and replacement planning belong to Core; text preparation runs on a worker.
 type editorFind struct {
-	open, replace, focus, pending     bool
-	query, replacement                ui.Field
-	matchCase, word, regex, selection bool
-	scope                             *core.EditorByteRange
-	key                               editorFindKey
-	computed                          bool
-	matches                           []core.EditorByteRange
-	current                           int
-	truncated                         bool
-	failure                           string
-	generation                        uint64
-	cancel                            context.CancelFunc
-	timer                             *time.Timer
+	open, replace, focus, refocus, pending bool
+	query, replacement                     ui.Field
+	matchCase, word, regex, selection      bool
+	scope                                  *core.EditorByteRange
+	key                                    editorFindKey
+	computed                               bool
+	matches                                []core.EditorByteRange
+	controls                               []gfx.ID
+	current                                int
+	truncated                              bool
+	failure                                string
+	generation                             uint64
+	cancel                                 context.CancelFunc
+	timer                                  *time.Timer
+	after                                  *core.EditorByteRange
+	backwards                              bool
 	// A negative debounce lets tests drive completion without elapsed-time synchronization.
 	debounce time.Duration
+	// reveal is set by opening the bar, changing the query or its options, and completing a
+	// replacement: the next result then selects its match. A result produced only because the
+	// document text changed refreshes highlights and the count and leaves the editor selection
+	// alone, so typing or pasting with the bar open does not move the caret (#2793). Such a
+	// result sets unvisited instead: current is the first match at or after the caret but is
+	// not selected, so the next Next lands on it rather than one past it.
+	reveal, unvisited bool
 }
 
 type editorFindKernel interface {
 	FindEditorText(context.Context, []byte, core.EditorFindRequest) (core.EditorFindResult, error)
+}
+
+type editorFindChunkKernel interface {
+	FindEditorTextChunks(context.Context, core.EditorTextSource, core.EditorFindRequest) (core.EditorFindResult, error)
+}
+
+// editorFindSource adapts native storage only; Core decides what to read and match.
+type editorFindSource struct{ rope.Rope }
+
+func (s editorFindSource) ReadAt(offset int, buffer []byte) int {
+	n := 0
+	s.Chunks(offset, offset+len(buffer), func(chunk string) bool {
+		n += copy(buffer[n:], chunk)
+		return n < len(buffer)
+	})
+	return n
 }
 
 func (a *App) openEditorFind(replace bool, surface actionSurface) {
@@ -54,18 +83,30 @@ func (a *App) openEditorFind(replace bool, surface actionSurface) {
 	if d == nil || d.view.IsComposing() {
 		return
 	}
+	if v := d.custom.view; v != nil {
+		// The find bar works on the text editor; a plugin's editor has its own, if any.
+		if v.native != nil {
+			v.native.native.Find()
+		}
+		return
+	}
 	f := &d.find
-	if !f.open {
-		start, end := d.view.Selection()
-		if end > start {
-			f.scope = &core.EditorByteRange{Start: start, End: end}
-			if end-start <= 4096 {
-				f.query.SetText(d.view.SelectedText())
+	start, end := d.view.Selection()
+	isCurrentMatch := f.open && f.computed && !f.pending && f.key.version == d.view.Revision() &&
+		f.current >= 0 && f.current < len(f.matches) &&
+		start == f.matches[f.current].Start && end == f.matches[f.current].End
+	if end > start && !isCurrentMatch {
+		f.scope = &core.EditorByteRange{Start: start, End: end}
+		if end-start <= searchSelectionMaxBytes {
+			if selected := d.view.SelectedText(); !strings.ContainsAny(selected, "\r\n") {
+				f.query.SetText(selected)
 			}
 		}
 	}
-	f.open, f.replace, f.focus = true, replace, true
-	f.computed = false
+	f.query.Select(0, utf8.RuneCountInString(f.query.Text()))
+	f.after, f.backwards = nil, false
+	f.open, f.replace, f.focus, f.refocus = true, replace, true, false
+	f.computed, f.reveal = false, true
 	a.performed("editor.find.open", surface)
 	a.invalidator.Invalidate()
 }
@@ -81,10 +122,25 @@ func (a *App) closeEditorFind(d *document) {
 		f.timer.Stop()
 		f.timer = nil
 	}
-	f.open, f.pending, f.computed = false, false, false
+	f.open, f.pending, f.computed, f.reveal, f.unvisited = false, false, false, false, false
 	f.matches = nil
+	f.controls = nil
+	f.refocus = true
 	d.view.ClearSearchMatches()
 	a.focusDocument(d.id)
+}
+
+func (a *App) closeEditorFindOnEscape(target gfx.ID) bool {
+	if a.project == nil || target.IsZero() {
+		return false
+	}
+	for _, d := range a.project.docs.list {
+		if d.find.open && a.project.selectedDocument(d.group) == d && slices.Contains(d.find.controls, target) {
+			a.closeEditorFind(d)
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) refreshEditorFind(p *project, d *document) {
@@ -92,6 +148,11 @@ func (a *App) refreshEditorFind(p *project, d *document) {
 	key := editorFindKey{f.query.Text(), d.view.Revision(), f.matchCase, f.word, f.regex, f.selection}
 	if f.computed && key == f.key {
 		return
+	}
+	// Only a change other than the document revision asks the result to select its match.
+	if previous := f.key; previous.query != key.query || previous.matchCase != key.matchCase ||
+		previous.word != key.word || previous.regex != key.regex || previous.selection != key.selection {
+		f.reveal = true
 	}
 	f.key, f.computed = key, true
 	f.generation++
@@ -141,28 +202,48 @@ func (a *App) runEditorFind(p *project, d *document, replacement *string, replac
 	if f.cancel != nil {
 		f.cancel()
 	}
-	ctx, cancel := context.WithTimeout(p.ctx, kernelCallTimeout)
+	ctx, cancel := context.WithTimeout(a.operationContext(p.ctx), kernelCallTimeout)
 	f.cancel = cancel
 	f.generation++
 	gen := f.generation
 	f.pending = true
 	before := d.view.TextSnapshot()
 	baseline := d.view.SavedSnapshot()
+	large := d.large
+	wrapColumns := d.view.WrapColumns()
 	_, caret := d.view.SelectionOffsets()
 	input := core.EditorFindRequest{Query: f.query.Text(), CaseSensitive: f.matchCase, WholeWord: f.word, Regex: f.regex, Caret: caret, Replacement: replacement, ReplaceStart: replaceStart}
+	if large {
+		input.After, input.Backwards = f.after, f.backwards
+		f.after, f.backwards = nil, false
+	}
 	if f.selection {
 		input.Range = f.scope
 	}
 	a.background(p, kernelCallTimeout, func(context.Context) func(*App) {
 		defer cancel()
-		result, err := kernel.FindEditorText(ctx, before.Bytes(), input)
+		var result core.EditorFindResult
+		var err error
+		if large {
+			if chunkKernel, ok := kernel.(editorFindChunkKernel); ok {
+				result, err = chunkKernel.FindEditorTextChunks(ctx, editorFindSource{before}, input)
+			} else {
+				err = &core.Error{Command: "editor.find", Code: core.CodeNotSupported, Details: "missing_document_reader"}
+			}
+		} else {
+			result, err = kernel.FindEditorText(ctx, before.Bytes(), input)
+		}
 		var prepared editorview.PreparedEdit
 		if err == nil && replacement != nil && len(result.Edits) > 0 {
 			edits := make([]editorview.TextEdit, len(result.Edits))
 			for i, e := range result.Edits {
 				edits[i] = editorview.TextEdit{Range: editorview.Range{Start: e.Start, End: e.End}, Text: e.Text}
 			}
-			prepared, err = editorview.PrepareEdits(before, baseline, edits)
+			if large {
+				prepared, err = editorview.PrepareSingleEdit(before, baseline, edits[0], wrapColumns)
+			} else {
+				prepared, err = editorview.PrepareEdits(before, baseline, edits)
+			}
 		}
 		return func(a *App) { a.applyEditorFind(p, d, before, gen, replacement != nil, result, prepared, err) }
 	})
@@ -194,6 +275,7 @@ func (a *App) applyEditorFind(p *project, d *document, before rope.Rope, gen uin
 			a.operationFailed("editor_find", err)
 		}
 		f.failure = code
+		f.reveal = false
 		return
 	}
 	f.failure = ""
@@ -208,7 +290,7 @@ func (a *App) applyEditorFind(p *project, d *document, before rope.Rope, gen uin
 		if result.Range != nil {
 			f.scope = result.Range
 		}
-		f.computed = false
+		f.computed, f.reveal = false, true
 		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.editorFind.replaced", map[string]string{"count": strconv.Itoa(len(result.Edits))}))
 		return
 	}
@@ -222,12 +304,43 @@ func (a *App) applyEditorFind(p *project, d *document, before rope.Rope, gen uin
 		ranges[i] = editorview.Range{Start: r.Start, End: r.End}
 	}
 	d.view.SetSearchMatches(ranges)
-	a.stepEditorFind(d, 0)
+	if f.reveal {
+		f.reveal = false
+		a.stepEditorFind(d, 0)
+		return
+	}
+	// The selection stays. When it is exactly a nonempty match, such as one restored by Undo,
+	// that match is current as if visited, so Replace current changes what the editor shows
+	// selected. Otherwise current, Core's match after the caret, is not yet visited; a bare caret
+	// on a zero-width match has not visited it either.
+	f.unvisited = true
+	if n := len(f.matches); n > 0 {
+		anchor, active := d.view.SelectionOffsets()
+		start, end := min(anchor, active), max(anchor, active)
+		for _, i := range []int{f.current, (f.current - 1 + n) % n} {
+			if m := f.matches[i]; start < end && m.Start == start && m.End == end {
+				f.current, f.unvisited = i, false
+				break
+			}
+		}
+	}
 }
 
 func (a *App) stepEditorFind(d *document, by int) {
 	f := &d.find
 	if len(f.matches) == 0 || f.pending {
+		return
+	}
+	if f.unvisited && by > 0 {
+		by--
+	}
+	f.unvisited = false
+	if d.large && by != 0 {
+		match := f.matches[f.current]
+		f.after, f.backwards = &match, by < 0
+		// The large-document step is a new search whose result must select its match.
+		f.reveal = true
+		a.runEditorFind(a.project, d, nil, nil)
 		return
 	}
 	f.current = (f.current + by + len(f.matches)) % len(f.matches)
@@ -250,21 +363,39 @@ func editorFindFailure(language i18n.Language, failure string) string {
 	}
 }
 
-func (a *App) editorFindBar(c ui.C, p *project, d *document) {
+func (a *App) editorFindBar(p *project, d *document) {
 	f := &d.find
 	if !f.open {
 		return
 	}
 	a.refreshEditorFind(p, d)
+	f.controls = f.controls[:0]
 
-	ui.Column(c.KeyInt(d.id).Part("find")).FillWidth().Shrink(0).PadX(8).PadY(5).Gap(4).Background(a.colors.Panel).Children(func() {
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(5).Children(func() {
-			queryID := ui.ID(c.KeyInt(d.id).Part("find-query"))
+	ui.Part("find" + strconv.Itoa(d.id))
+	ui.Column().FillWidth().Shrink(0).PadX(8).PadY(5).Gap(4).Background(a.colors.Panel).Children(func() {
+		ui.Row().FillWidth().Items(ui.Center).Gap(5).Children(func() {
+			toggleLabel := i18n.Shared(a.language(), "desktop.editorFind.showReplace")
+			toggleIcon := icons.ChevronRight
+			if f.replace {
+				toggleLabel = i18n.Shared(a.language(), "desktop.editorFind.hideReplace")
+				toggleIcon = icons.ChevronDown
+			}
+			ui.Part("toggle-replace")
+			toggle, toggled := a.gitToolButton(toggleLabel, toggleIcon, false, false)
+			f.controls = append(f.controls, toggle.N().ID)
+			if toggled {
+				ui.After(func() {
+					a.performed("editor.find.toggleReplace", surfaceButton)
+					f.replace = !f.replace
+				})
+			}
+			ui.Part("find-query")
+			queryID := ui.ID()
 			if f.focus {
-				c.Canvas().RequestFocus(queryID)
+				ui.Canvas().RequestFocus(queryID)
 				f.focus = false
 			}
-			ui.TextFieldID(c, queryID, &f.query, i18n.Shared(a.language(), "desktop.editorFind.find"), i18n.Shared(a.language(), "desktop.editorFind.find")).Icon(icons.Search).Grow(1).MinWidth(70).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+			ui.TextField(&f.query, i18n.Shared(a.language(), "desktop.editorFind.find"), i18n.Shared(a.language(), "desktop.editorFind.find"), ui.WithID(queryID)).Icon(icons.Search).Grow(1).MinWidth(70).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 				if event.Release {
 					return gfx.EventResult{}
 				}
@@ -286,57 +417,97 @@ func (a *App) editorFindBar(c ui.C, p *project, d *document) {
 			if len(f.matches) > 0 {
 				current = f.current + 1
 			}
-			ui.Text(c, i18n.SharedFormat(a.language(), "desktop.editorFind.count", map[string]string{"current": strconv.Itoa(current), "total": strconv.Itoa(len(f.matches))})).FontSize(12).Color(a.colors.Subtle)
-			if a.gitIconButton(c, i18n.Shared(a.language(), "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || len(f.matches) == 0) {
-				c.After(func() { a.stepEditorFind(d, -1) })
+			if d.large {
+				label := i18n.Shared(a.language(), "desktop.editorFind.largeNavigation")
+				if !f.pending && len(f.matches) == 0 && f.query.Text() != "" && f.failure == "" {
+					label = i18n.Shared(a.language(), "desktop.editorFind.noMatches")
+				}
+				ui.Text(label).FontSize(12).Color(a.colors.Subtle)
+			} else {
+				ui.Text(i18n.SharedFormat(a.language(), "desktop.editorFind.count", map[string]string{"current": strconv.Itoa(current), "total": strconv.Itoa(len(f.matches))})).FontSize(12).Color(a.colors.Subtle)
 			}
-			if a.gitIconButton(c, i18n.Shared(a.language(), "desktop.editorFind.next"), icons.ArrowDown, false, f.pending || len(f.matches) == 0) {
-				c.After(func() { a.stepEditorFind(d, 1) })
+			prev, prevClicked := a.gitToolButton(i18n.Shared(a.language(), "desktop.editorFind.previous"), icons.ArrowUp, false, f.pending || len(f.matches) == 0)
+			f.controls = append(f.controls, prev.N().ID)
+			if prevClicked {
+				ui.After(func() { a.stepEditorFind(d, -1) })
 			}
-			if a.gitIconButton(c, i18n.Shared(a.language(), "desktop.editorFind.close"), icons.X, false, false) {
-				c.After(func() { a.closeEditorFind(d) })
+			next, nextClicked := a.gitToolButton(i18n.Shared(a.language(), "desktop.editorFind.next"), icons.ArrowDown, false, f.pending || len(f.matches) == 0)
+			f.controls = append(f.controls, next.N().ID)
+			if nextClicked {
+				ui.After(func() { a.stepEditorFind(d, 1) })
+			}
+			closeBtn, closeClicked := a.gitToolButton(i18n.Shared(a.language(), "desktop.editorFind.close"), icons.X, false, false)
+			f.controls = append(f.controls, closeBtn.N().ID)
+			if closeClicked {
+				ui.After(func() { a.closeEditorFind(d) })
 			}
 		})
-		ui.Row(c.Part("find-options")).FillWidth().Items(ui.Center).Gap(18).Children(func() {
+		ui.Part("find-options")
+		ui.Row().FillWidth().Items(ui.Center).Gap(18).Children(func() {
 			for _, option := range []struct {
 				key      string
 				label    string
 				value    *bool
 				disabled bool
 			}{{"case", i18n.Shared(a.language(), "desktop.editorFind.case"), &f.matchCase, false}, {"word", i18n.Shared(a.language(), "desktop.editorFind.word"), &f.word, false}, {"regex", i18n.Shared(a.language(), "desktop.editorFind.regex"), &f.regex, false}, {"selection", i18n.Shared(a.language(), "desktop.editorFind.selection"), &f.selection, f.scope == nil}} {
-				ui.Checkbox(c.Part(option.key), option.value, option.label).Disabled(option.disabled)
+				ui.Part(option.key)
+				cb := ui.Checkbox(option.value, option.label).Disabled(option.disabled)
+				f.controls = append(f.controls, cb.N().ID)
 			}
 		})
 		if f.replace {
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				ui.TextField(c.Part("replacement"), &f.replacement, i18n.Shared(a.language(), "desktop.editorFind.replace"), i18n.Shared(a.language(), "desktop.editorFind.replace")).Grow(1).MinWidth(70)
+			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+				ui.Part("replacement")
+				ui.TextField(&f.replacement, i18n.Shared(a.language(), "desktop.editorFind.replace"), i18n.Shared(a.language(), "desktop.editorFind.replace")).Grow(1).MinWidth(70).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+					if event.Release {
+						return gfx.EventResult{}
+					}
+					if event.Key == gfx.KeyEscape {
+						a.closeEditorFind(d)
+						return gfx.EventResult{Handled: true, Repaint: true}
+					}
+					return gfx.EventResult{}
+				})
 				disabled := d.view.ReadOnly() || d.view.IsComposing() || f.pending || len(f.matches) == 0 || f.failure != ""
-				if ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceOne")).Outline().Small().Disabled(disabled).Clicked() {
-					c.After(func() {
+				replaceOne := ui.Button(i18n.Shared(a.language(), "desktop.editorFind.replaceOne")).Outline().Small().Disabled(disabled)
+				f.controls = append(f.controls, replaceOne.N().ID)
+				if replaceOne.Clicked() {
+					ui.After(func() {
+						if f.unvisited {
+							// After an edit nothing is selected yet: show the match first, as Next
+							// would, and replace it on the next click.
+							a.stepEditorFind(d, 0)
+							return
+						}
 						r := f.replacement.Text()
 						at := f.matches[f.current].Start
 						a.performed("editor.find.replace", surfaceButton)
 						a.runEditorFind(p, d, &r, &at)
 					})
 				}
-				if ui.Button(c, i18n.Shared(a.language(), "desktop.editorFind.replaceAll")).Outline().Small().Disabled(disabled || f.truncated).Clicked() {
-					c.After(func() {
+				replaceAll := ui.Button(i18n.Shared(a.language(), "desktop.editorFind.replaceAll")).Outline().Small().Disabled(disabled || f.truncated || d.large)
+				f.controls = append(f.controls, replaceAll.N().ID)
+				if replaceAll.Clicked() {
+					ui.After(func() {
 						r := f.replacement.Text()
 						a.performed("editor.find.replaceAll", surfaceButton)
 						a.runEditorFind(p, d, &r, nil)
 					})
 				}
 			})
+			if d.large {
+				ui.Wrap(i18n.Shared(a.language(), "desktop.editorFind.largeReplaceAllDisabled")).FontSize(12).Color(a.colors.Subtle)
+			}
 		}
 		if f.failure != "" {
-			ui.Wrap(c, editorFindFailure(a.language(), f.failure)).FontSize(12).Color(a.colors.Deleted)
+			ui.Wrap(editorFindFailure(a.language(), f.failure)).FontSize(12).Color(a.colors.Deleted)
 		} else if f.pending {
-			ui.Text(c, i18n.Shared(a.language(), "desktop.editorFind.loading")).FontSize(12).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(a.language(), "desktop.editorFind.loading")).FontSize(12).Color(a.colors.Subtle)
 		} else if f.truncated {
-			ui.Wrap(c, i18n.Shared(a.language(), "desktop.editorFind.tooMany")).FontSize(12).Color(a.colors.Subtle)
+			ui.Wrap(i18n.Shared(a.language(), "desktop.editorFind.tooMany")).FontSize(12).Color(a.colors.Subtle)
 		}
 	})
-	ui.Divider(c)
+	ui.Divider()
 }
 
 func (f *editorFind) dispose() {
@@ -351,4 +522,5 @@ func (f *editorFind) dispose() {
 	}
 	f.open = false
 	f.matches = nil
+	f.controls = nil
 }

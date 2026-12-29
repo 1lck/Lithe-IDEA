@@ -102,3 +102,61 @@ func TestSelectedIndexSearchesFromThePreviousAnswer(t *testing.T) {
 		}
 	}
 }
+
+// TestWindowSplittersUseLocalizedPanelResizeLabel verifies both the sidebar and details
+// splitters expose the window's localized Panel.Resize label instead of Viva's English
+// fallback ("Resize panes"), and update when the window language changes.
+func TestWindowSplittersUseLocalizedPanelResizeLabel(t *testing.T) {
+	fixture := newExportFixture(t)
+	var current atomic.Pointer[i18n.Messages]
+	current.Store(i18n.For(i18n.English))
+	controller := NewController(WindowOptions{Text: current.Load})
+	w := newWindow(controller, fixture.model)
+	controller.current = w
+	driver, err := app.NewDriver(w.config(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	settleWindow(t, driver)
+
+	checkLabels := func(lang string, want string) {
+		t.Helper()
+		for _, spec := range []struct {
+			name string
+			id   gfx.ID
+		}{
+			{name: "sideSplit", id: w.sideSplit.ID},
+			{name: "split", id: w.split.ID},
+		} {
+			if spec.id.IsZero() {
+				t.Fatalf("%s (%s): splitter ID is zero", lang, spec.name)
+			}
+			var found *gfx.Hit
+			for _, hit := range driver.Snapshot().Hits {
+				if hit.ID == spec.id {
+					h := hit
+					found = &h
+					break
+				}
+			}
+			if found == nil {
+				t.Fatalf("%s (%s): splitter hit %v not found", lang, spec.name, spec.id)
+			}
+			if found.Role != gfx.RoleSlider {
+				t.Fatalf("%s (%s): hit Role = %v, want RoleSlider", lang, spec.name, found.Role)
+			}
+			if found.Label != want {
+				t.Fatalf("%s (%s): hit Label = %q, want %q", lang, spec.name, found.Label, want)
+			}
+		}
+	}
+
+	checkLabels("en", i18n.For(i18n.English).Panel.Resize)
+	current.Store(i18n.For(i18n.Chinese))
+	controller.Invalidate()
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	checkLabels("zh-Hans", i18n.For(i18n.Chinese).Panel.Resize)
+}

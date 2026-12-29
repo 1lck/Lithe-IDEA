@@ -34,7 +34,7 @@ func TestBuildCommandFailureCarriesTheToolsExplanation(t *testing.T) {
 	_, err := h.app.commandModel(buildLoadContext(t, "action-61", pluginOperationWait), p, buildCommandInstance(".", false), h.app.kernel, nil, h.app.text.Build)
 	check("model", err)
 	kernel := h.app.kernel.(buildDependencyKernel)
-	_, err = h.app.buildDependencyTree(buildLoadContext(t, "action-62", pluginOperationWait), p, buildCommandInstance(".", false), kernel, nil, false)
+	_, err = h.app.buildDependencyTree(buildLoadContext(t, "action-62", pluginOperationWait), p, buildCommandInstance(".", false), h.app.kernel, kernel, nil, h.app.text.Build, false)
 	check("dependencies", err)
 }
 

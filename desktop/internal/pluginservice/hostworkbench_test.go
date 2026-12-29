@@ -17,28 +17,65 @@ import (
 
 // fakeWorkbench stands in for the window.
 type fakeWorkbench struct {
-	mu         sync.Mutex
-	edits      []EditRequest
-	editErr    error
-	snapshot   string
-	opened     []OpenRequest
-	prompts    chan PromptRequest
-	release    chan struct{}
-	choice     *int
-	external   []string
-	terminals  []TerminalSpec
-	consent    bool
-	sessions   []*fakeTerminal
-	virtual    []VirtualDocument
-	openResult OpenResult
+	mu               sync.Mutex
+	edits            []EditRequest
+	editErr          error
+	snapshot         string
+	opened           []OpenRequest
+	prompts          chan PromptRequest
+	release          chan struct{}
+	choice           *int
+	external         []string
+	terminals        []TerminalSpec
+	consent          bool
+	sessions         []*fakeTerminal
+	virtual          []VirtualDocument
+	openResult       OpenResult
+	listRes          RecentProjectsListResult
+	recentEdits      []json.RawMessage
+	recentEditDryRun []bool
+	recentEditErr    error
+	recentEditRes    RecentProjectsChangeResult
+	capacities       []int
+	capDryRun        []bool
+	capRes           RecentProjectsCapacityResult
+}
+
+func (w *fakeWorkbench) RecentProjectsList(context.Context) (RecentProjectsListResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.listRes, nil
+}
+
+func (w *fakeWorkbench) RecentProjectsEdit(_ context.Context, operations json.RawMessage, dryRun bool) (RecentProjectsChangeResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.recentEditErr != nil {
+		return RecentProjectsChangeResult{}, w.recentEditErr
+	}
+	w.recentEdits = append(w.recentEdits, operations)
+	w.recentEditDryRun = append(w.recentEditDryRun, dryRun)
+	return w.recentEditRes, nil
+}
+
+func (w *fakeWorkbench) RecentProjectsSetCapacity(_ context.Context, capacity int, dryRun bool) (RecentProjectsCapacityResult, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.capacities = append(w.capacities, capacity)
+	w.capDryRun = append(w.capDryRun, dryRun)
+	return w.capRes, nil
 }
 
 func (w *fakeWorkbench) Documents(context.Context, string) ([]DocumentSummary, error) {
 	return []DocumentSummary{{DocumentID: "d1", Version: 3, Encoding: "utf-8", LineEnding: "lf"}}, nil
 }
 
-func (w *fakeWorkbench) Snapshot(_ context.Context, _, id string, _ int) (DocumentSummary, string, error) {
-	return DocumentSummary{DocumentID: id, Version: 3}, w.snapshot, nil
+func (w *fakeWorkbench) Snapshot(_ context.Context, _ string, request SnapshotRequest) (DocumentSnapshot, error) {
+	text := w.snapshot
+	if request.Offset != nil {
+		text = text[*request.Offset:min(len(text), *request.Offset+DocumentSnapshotMaxBytes)]
+	}
+	return DocumentSnapshot{Document: DocumentSummary{DocumentID: request.DocumentID, Version: 3}, Text: text, ByteCount: len(w.snapshot)}, nil
 }
 
 func (w *fakeWorkbench) Active(context.Context, string) (*DocumentSummary, error) { return nil, nil }
@@ -124,7 +161,7 @@ func (t *fakeTerminal) Done() <-chan TerminalExit { return t.done }
 
 func openWorkbenchService(t *testing.T) (*Service, *fakeWorkbench, WorkspaceContext, *notifyKernel) {
 	t.Helper()
-	kernel := &notifyKernel{}
+	kernel := &realActionDecoder{notifyKernel: &notifyKernel{}}
 	service, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +174,7 @@ func openWorkbenchService(t *testing.T) (*Service, *fakeWorkbench, WorkspaceCont
 	if err != nil {
 		t.Fatal(err)
 	}
-	return service, workbench, service.Contexts.Open(root), kernel
+	return service, workbench, service.Contexts.Open(root), kernel.notifyKernel
 }
 
 func contextJSONOf(workspace WorkspaceContext) string {
@@ -146,12 +183,12 @@ func contextJSONOf(workspace WorkspaceContext) string {
 
 func TestWorkbenchMethodsAreOnlyGrantedWithAWindow(t *testing.T) {
 	bare := openHostService(t)
-	granted := pluginhostGrant(bare, methodEditorApplyEdits, methodTerminalCreate, methodRegisterContentProvider, methodBrowserOpenExternal)
+	granted := pluginhostGrant(t, bare, methodEditorApplyEdits, methodTerminalCreate, methodRegisterContentProvider, methodBrowserOpenExternal)
 	if len(granted) != 0 {
 		t.Fatalf("a service without a window granted %v", granted)
 	}
 	service, _, _, _ := openWorkbenchService(t)
-	granted = pluginhostGrant(service, methodEditorApplyEdits, methodTerminalCreate, methodRegisterContentProvider, methodBrowserOpenExternal, "lithe/host/run/start", "lithe/host/preview/openHTML", methodEditorGetActive)
+	granted = pluginhostGrant(t, service, methodEditorApplyEdits, methodTerminalCreate, methodRegisterContentProvider, methodBrowserOpenExternal, "lithe/host/run/start", "lithe/host/preview/openHTML", methodEditorGetActive)
 	want := []string{methodEditorApplyEdits, methodTerminalCreate, methodRegisterContentProvider, methodBrowserOpenExternal, "lithe/host/run/start", methodEditorGetActive}
 	if strings.Join(granted, ",") != strings.Join(want, ",") {
 		t.Fatalf("granted = %v, want %v", granted, want)
@@ -182,7 +219,7 @@ func TestEditorEditsCarryVersionAndMapFailures(t *testing.T) {
 		`{"range":{"start":{"line":0,"column":1},"end":{"line":1,"column":1}},"text":"x"}`,
 	} {
 		_, refusal = respond(t, service, "a", "editor/applyEdits", `{`+contextJSONOf(workspace)+`,"documentID":"d1","expectedVersion":3,"edits":[`+bad+`]}`)
-		if refusal == nil || refusal.Code != codeInvalidParams {
+		if refusal == nil || refusal.Code != CodeInvalidParams {
 			t.Fatalf("bad range accepted: %+v", refusal)
 		}
 	}
@@ -214,14 +251,29 @@ func TestEditorEditsCarryVersionAndMapFailures(t *testing.T) {
 
 func TestSnapshotRefusesWhatExceedsTheBudget(t *testing.T) {
 	service, workbench, workspace, _ := openWorkbenchService(t)
-	workbench.snapshot = strings.Repeat("x", maxSnapshotBytes+1)
+	workbench.snapshot = strings.Repeat("x", DocumentSnapshotMaxBytes+1)
 	_, refusal := respond(t, service, "a", "documents/getSnapshot", `{`+contextJSONOf(workspace)+`,"documentID":"d1"}`)
 	if refusal == nil || refusal.Code != CodeLimitExceeded {
 		t.Fatalf("oversize snapshot = %+v", refusal)
 	}
+	for _, part := range []struct {
+		offset string
+		size   int
+		next   string
+	}{{"0", DocumentSnapshotMaxBytes, "131072"}, {"131072", 1, "null"}} {
+		result, refusal := respond(t, service, "a", "documents/getSnapshot", `{`+contextJSONOf(workspace)+`,"documentID":"d1","expectedVersion":3,"offset":`+part.offset+`}`)
+		var answer struct {
+			Text       string
+			ByteCount  int
+			NextOffset json.RawMessage
+		}
+		if err := json.Unmarshal(result, &answer); refusal != nil || err != nil || len(answer.Text) != part.size || answer.ByteCount != DocumentSnapshotMaxBytes+1 || string(answer.NextOffset) != part.next {
+			t.Fatalf("part at %s = %d bytes of %d, next %s, %+v", part.offset, len(answer.Text), answer.ByteCount, answer.NextOffset, refusal)
+		}
+	}
 	workbench.snapshot = "hello"
 	result, refusal := respond(t, service, "a", "documents/getSnapshot", `{`+contextJSONOf(workspace)+`,"documentID":"d1"}`)
-	if refusal != nil || !strings.Contains(string(result), `"text":"hello"`) {
+	if refusal != nil || !strings.Contains(string(result), `"text":"hello"`) || strings.Contains(string(result), "nextOffset") {
 		t.Fatalf("snapshot = %s %+v", result, refusal)
 	}
 }
@@ -254,7 +306,7 @@ func TestEditorOpenStaysInsideTheWorkspace(t *testing.T) {
 		t.Fatalf("open request = %+v", got)
 	}
 	for _, path := range []string{"../x", "src/../../x", "/etc/passwd", `src\a.txt`, "link/escape.txt", "link"} {
-		if refused := open(path); refused == nil || refused.Code != codeInvalidParams {
+		if refused := open(path); refused == nil || refused.Code != CodeInvalidParams {
 			t.Errorf("%q: %+v", path, refused)
 		}
 	}
@@ -298,7 +350,7 @@ func TestWindowMessagesAreRateLimitedPerPlugin(t *testing.T) {
 		`{` + contextJSONOf(workspace) + `,"text":"x","actions":["a","b","c","d"]}`,
 		`{` + contextJSONOf(workspace) + `,"text":"x","actions":["` + strings.Repeat("a", 41) + `"]}`,
 	} {
-		if _, refusal = respond(t, service, "c", "window/showError", bad); refusal == nil || refusal.Code != codeInvalidParams {
+		if _, refusal = respond(t, service, "c", "window/showError", bad); refusal == nil || refusal.Code != CodeInvalidParams {
 			t.Errorf("%s: %+v", bad, refusal)
 		}
 	}
@@ -334,7 +386,7 @@ func TestBrowserOpensOnlyHTTPAddresses(t *testing.T) {
 		}
 	}
 	for _, address := range []string{"file:///etc/passwd", "javascript:alert(1)", "ftp://x/y", "http://user:pw@host/", "/relative", "https://"} {
-		if _, refusal := respond(t, service, "a", "browser/openExternal", `{`+contextJSONOf(workspace)+`,"url":"`+address+`"}`); refusal == nil || refusal.Code != codeInvalidParams {
+		if _, refusal := respond(t, service, "a", "browser/openExternal", `{`+contextJSONOf(workspace)+`,"url":"`+address+`"}`); refusal == nil || refusal.Code != CodeInvalidParams {
 			t.Errorf("%s accepted: %+v", address, refusal)
 		}
 	}
@@ -348,12 +400,9 @@ func TestBrowserOpensOnlyHTTPAddresses(t *testing.T) {
 
 func TestContentProviderRegistrationRules(t *testing.T) {
 	service, _, workspace, _ := openWorkbenchService(t)
-	for _, scheme := range []string{"file", "https", "JAR", "1jar", "", "a b", "lithe"} {
-		_, refusal := respond(t, service, "a", "documents/registerContentProvider", `{`+contextJSONOf(workspace)+`,"scheme":"`+scheme+`","function":"documents.read"}`)
-		if refusal == nil || refusal.Code != codeInvalidParams {
-			t.Errorf("scheme %q: %+v", scheme, refusal)
-		}
-	}
+	// Malformed and reserved schemes and function IDs never reach the host: Core
+	// refuses them before forwarding (the content provider cases of Core's
+	// backend/function-protocol.json fixture). The host owns what follows.
 	// A valid scheme still needs a running session that registered the function.
 	if _, refusal := respond(t, service, "a", "documents/registerContentProvider", `{`+contextJSONOf(workspace)+`,"scheme":"jdt","function":"documents.read"}`); refusal == nil || refusal.Code != CodePreconditionFailed {
 		t.Fatalf("no session = %+v", refusal)
@@ -387,6 +436,14 @@ func TestContentProviderRegistrationRules(t *testing.T) {
 	if _, refusal = respond(t, service, "a", "documents/registerContentProvider", `{`+contextJSONOf(workspace)+`,"scheme":"jdt","function":"documents.read"}`); refusal == nil || refusal.Code != CodePreconditionFailed {
 		t.Fatalf("second registration = %+v", refusal)
 	}
+	// A Project root cannot activate another plugin's scheme, even if a
+	// regular navigation could open the URI.
+	if err := service.OpenProjectContent(t.Context(), workspace.Path, "b", "jdt://x/y"); err != ErrNoContentProvider {
+		t.Fatalf("foreign Project leaf got %v", err)
+	}
+	if err := service.OpenProjectContent(t.Context(), workspace.Path, "", "jdt://x/y"); err != ErrNoContentProvider {
+		t.Fatalf("missing owner got %v", err)
+	}
 	// Another plugin cannot dispose it; the owner can.
 	respond(t, service, "b", "subscriptions/dispose", `{"subscriptionID":"`+registered.SubscriptionID+`"}`)
 	if !service.HasContentProvider(workspace.Path, "jdt://x") {
@@ -408,7 +465,7 @@ func TestContentAnswersAreCheckedAndTheContextWithdrawsProviders(t *testing.T) {
 			t.Errorf("%s: %v", answer, err)
 		}
 	}
-	if _, err := service.decodeContent(context.Background(), json.RawMessage(`"`+strings.Repeat("a", maxContentBytes+1)+`"`)); err == nil {
+	if _, err := service.decodeContent(context.Background(), json.RawMessage(`"`+strings.Repeat("a", 1024*1024+1)+`"`)); err == nil {
 		t.Error("an answer over 1 MiB was accepted")
 	}
 	// Opening a URI nobody serves reports it and opens nothing.
@@ -531,7 +588,7 @@ func TestTerminalLimitsAndConsent(t *testing.T) {
 		`"executable":"sh","retainedContextBytes":262145`,
 		`"executable":"sh","cwd":{"rootID":"nope","path":""}`,
 	} {
-		if refused := create(body); refused == nil || (refused.Code != codeInvalidParams) {
+		if refused := create(body); refused == nil || (refused.Code != CodeInvalidParams) {
 			t.Errorf("%s accepted or wrong code: %+v", body, refused)
 		}
 	}

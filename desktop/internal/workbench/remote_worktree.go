@@ -25,14 +25,16 @@ import (
 // sibling too, which Core maps to the host for the creation. Nothing of a worktree's path or of the
 // host is logged.
 
-// remoteReopen is a host folder the connection window connects to and opens once it has read its
-// saved list: a worktree of a remote workspace, over the connection the workspace was opened over.
+// remoteReopen is a host the connection window connects to once it has read its saved list:
+// a worktree to open, or a host chosen in the title bar whose folder is chosen in the window.
 type remoteReopen struct {
-	// connectionID is the saved connection, or the WSL distribution's identity when wsl is set.
+	// connectionID names the workspace, including the container when there is one.
 	connectionID string
-	wsl          *core.WSLConnection
-	// folder is the host folder, an absolute POSIX path.
+	host         remoteHost
+	name         string
+	// folder is the host folder, an absolute POSIX path, or empty to choose a folder.
 	folder string
+	recent *core.RecentRemoteProject
 }
 
 // openRemoteWorktree opens the worktree whose path in the workspace p is local, a path Core named
@@ -55,7 +57,7 @@ func (a *App) openRemoteHostFolder(p *project, folder string) {
 	r := p.remote
 	// The workspace's root is anchor/<key>/<name> (remoteplaceholder.Root).
 	anchor := filepath.Dir(filepath.Dir(p.root))
-	if open := a.sessions.showing(remoteplaceholder.Root(anchor, r.connectionID, folder)); open != nil {
+	if open := a.sessions.showing(remoteplaceholder.Root(anchor, r.host.workspaceIdentity(r.connectionID), folder)); open != nil {
 		if or := open.project.remote; or != nil && !or.closed && or.session != "" {
 			a.sessions.activate(open)
 			return
@@ -65,11 +67,7 @@ func (a *App) openRemoteHostFolder(p *project, folder string) {
 		// log-exempt: 连接窗口是模态窗口，打开时用户点不到工作树；这里只防重复打开。
 		return
 	}
-	reopen := &remoteReopen{connectionID: r.connectionID, folder: folder}
-	if r.host.wsl != nil {
-		wsl := *r.host.wsl
-		reopen.wsl = &wsl
-	}
+	reopen := &remoteReopen{connectionID: r.connectionID, host: r.host, name: r.name, folder: folder}
 	a.openRemote(surfaceButton)
 	a.remote.reopen = reopen
 }
@@ -78,18 +76,42 @@ func (a *App) openRemoteHostFolder(p *project, folder string) {
 // its folder. A saved connection deleted since the workspace opened is said so on the page the
 // window shows instead.
 func (a *App) connectRemoteReopen(reopen *remoteReopen) {
+	if reopen.recent != nil {
+		a.connectRecentRemote(reopen.recent)
+		return
+	}
 	r := &a.remote
+	if reopen.folder != "" && reopen.host.overSSH() {
+		saved := r.entry(savedSSHID(reopen.connectionID, reopen.host.container))
+		if saved != nil {
+			if !matchesSavedTarget(saved, reopen.host.sshTargetFingerprint) {
+				a.rejectChangedRecentSSH(saved.ID)
+				return
+			}
+			reopen.host.ssh = saved.Connection
+		}
+	}
 	switch {
-	case reopen.wsl != nil:
-		r.selectRemoteWSL(reopen.wsl.Distribution)
-		r.wsl.user.SetText(reopen.wsl.User)
+	case reopen.host.container != nil && (!reopen.host.overSSH() || r.entry(strings.TrimSuffix(reopen.connectionID, "/"+reopen.host.container.Identity())) != nil):
+		a.connectRemoteTo(core.SavedRemoteConnection{ID: reopen.connectionID, Name: reopen.name}, reopen.host, reopen.folder)
+		return
+	case reopen.host.wsl != nil:
+		r.selectRemoteWSL(reopen.host.wsl.Distribution)
+		r.wsl.user.SetText(reopen.host.wsl.User)
 	case r.entry(reopen.connectionID) != nil:
 		r.selectEntry(reopen.connectionID)
 	default:
 		r.selectFirst()
-		a.operationRejected("git_worktree_open", "connection_removed")
-		if r.readErr == "" {
-			r.err = i18n.Shared(a.language(), "desktop.remote.worktree.connectionRemoved")
+		if reopen.folder == "" {
+			a.operationRejected("remote_connect", "connection_removed")
+			if r.readErr == "" {
+				r.err = i18n.Shared(a.language(), "desktop.remote.hostSwitcher.connectionRemoved")
+			}
+		} else {
+			a.operationRejected("git_worktree_open", "connection_removed")
+			if r.readErr == "" {
+				r.err = i18n.Shared(a.language(), "desktop.remote.worktree.connectionRemoved")
+			}
 		}
 		return
 	}

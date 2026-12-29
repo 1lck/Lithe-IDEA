@@ -2,19 +2,35 @@ package settingswindow
 
 import (
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
-	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/app"
 )
 
 // The tests here cover the logic that needs no screen: which pages a search lists, what the
 // breadcrumb says, how the values map onto the controls, and what Enter and Escape mean.
 // Opening, raising and closing a native window need a running application and are left to
 // the manual check of the window.
+
+func TestSettingsWindowKeepsNativeTitlebarWithoutMacOSBorder(t *testing.T) {
+	w := newWindow(NewController(Options{}), Values{})
+	config := w.config()
+	if config.WindowMode != app.WindowCustomTitlebar {
+		t.Fatalf("window mode = %v, want the custom titlebar with native controls on macOS", config.WindowMode)
+	}
+	if runtime.GOOS == "darwin" {
+		if config.WindowBorderColor == nil || config.WindowBorderColor().Alpha != 0 {
+			t.Fatal("settings must hide the Viva window border on macOS")
+		}
+	} else if config.WindowBorderColor != nil {
+		t.Fatal("settings must use the default window border outside macOS")
+	}
+}
 
 // english and chinese are the two catalogs' settings words.
 func english() *i18n.SettingsMessages { return &i18n.For(i18n.English).Settings }
@@ -52,9 +68,9 @@ func TestParentsTableKeepsGroupsBesideTheirPages(t *testing.T) {
 	}
 }
 
-func TestOnlyAppearanceVersionControlBuildToolsAndAIAreGroups(t *testing.T) {
+func TestOnlyAppearanceEditorVersionControlBuildToolsAndAIAreGroups(t *testing.T) {
 	for id := pageID(0); id < pageCount; id++ {
-		if got, want := isGroup(id), id == pageAppearance || id == pageVersionControl || id == pageBuild || id == pageTools || id == pageAI; got != want {
+		if got, want := isGroup(id), id == pageAppearance || id == pageEditor || id == pageVersionControl || id == pageBuild || id == pageTools || id == pageAI; got != want {
 			t.Errorf("isGroup(%d) = %v, want %v", id, got, want)
 		}
 	}
@@ -76,14 +92,18 @@ func TestToolsGroupHoldsTerminalSearchConsoleTrustedLocationsAndRemoteWorkspace(
 	}
 }
 
-func TestGitIsTheOnePageOfTheVersionControlGroup(t *testing.T) {
+func TestGitIsTheOnlyPageOfTheVersionControlGroup(t *testing.T) {
 	if pageGit != pageVersionControl+1 || parents[pageGit] != pageVersionControl {
 		t.Fatal("the Git page does not directly follow Version Control inside it, which appendVisible relies on")
 	}
+	var children []pageID
 	for id := pageID(0); id < pageCount; id++ {
-		if id != pageGit && parents[id] == pageVersionControl {
-			t.Errorf("page %d is also in Version Control", id)
+		if parents[id] == pageVersionControl {
+			children = append(children, id)
 		}
+	}
+	if !slices.Equal(children, []pageID{pageGit}) {
+		t.Fatalf("Version Control children = %v", children)
 	}
 	if !ownsPage(pageVersionControl) {
 		t.Fatal("Version Control does not open a page of its own, the directory of its pages")
@@ -129,10 +149,10 @@ func TestDefaultSidebarListsTheTopLevelWithAppearanceExpanded(t *testing.T) {
 		{page: pageAppearance, group: true, expanded: true},
 		{page: pageGeneral, level: 1},
 		{page: pageNetwork, level: 1},
-		{page: pageEditor, level: 1},
-		{page: pageFonts, level: 1},
-		{page: pageKeymap, level: 1},
+		{page: pageDirectoryMarks, level: 1},
 		{page: pageProcessTermination, level: 1},
+		{page: pageKeymap},
+		{page: pageEditor, group: true},
 		{page: pagePlugins},
 		{page: pageVersionControl, group: true},
 		{page: pageBuild, group: true},
@@ -149,14 +169,14 @@ func TestDefaultSidebarListsTheTopLevelWithAppearanceExpanded(t *testing.T) {
 func TestCollapsedGroupHidesItsPages(t *testing.T) {
 	var open [pageCount]bool
 	rows := appendVisible(nil, english(), &open, "")
-	if len(rows) != 8 {
-		t.Fatalf("rows = %v, want the five groups and the three pages on the top level", rows)
+	if len(rows) != 10 {
+		t.Fatalf("rows = %v, want the six groups and the four pages on the top level", rows)
 	}
 	for _, r := range rows {
 		if r.level != 0 || r.expanded {
 			t.Fatalf("row %+v should be on the top level and not expanded", r)
 		}
-		if want := r.page == pageAppearance || r.page == pageVersionControl || r.page == pageBuild || r.page == pageTools || r.page == pageAI; r.group != want {
+		if want := r.page == pageAppearance || r.page == pageEditor || r.page == pageVersionControl || r.page == pageBuild || r.page == pageTools || r.page == pageAI; r.group != want {
 			t.Fatalf("row %+v: group = %v, want %v", r, r.group, want)
 		}
 	}
@@ -229,7 +249,7 @@ func TestSearchKeepsTheGroupOfAMatchingPageExpanded(t *testing.T) {
 func TestSearchOnAGroupTitleKeepsAllItsPages(t *testing.T) {
 	var open [pageCount]bool
 	rows := appendVisible(nil, english(), &open, foldQuery("appearance"))
-	want := []pageID{pageAppearance, pageGeneral, pageNetwork, pageEditor, pageFonts, pageKeymap, pageProcessTermination}
+	want := []pageID{pageAppearance, pageGeneral, pageNetwork, pageDirectoryMarks, pageProcessTermination}
 	if got := pagesOf(rows); !slices.Equal(got, want) {
 		t.Fatalf("pages = %v, want %v", got, want)
 	}
@@ -251,7 +271,7 @@ func TestSearchIgnoresCase(t *testing.T) {
 	upper := appendVisible(nil, english(), &open, foldQuery("VERSION CONTROL"))
 	want := []row{{page: pageVersionControl, group: true, expanded: true}, {page: pageGit, level: 1}}
 	if !slices.Equal(lower, upper) || !slices.Equal(lower, want) {
-		t.Fatalf("lower = %v, upper = %v, want the Version Control group and its Git page %v", lower, upper, want)
+		t.Fatalf("lower = %v, upper = %v, want Version Control with Git %v", lower, upper, want)
 	}
 }
 
@@ -304,7 +324,7 @@ func TestBreadcrumb(t *testing.T) {
 		want []string
 	}{
 		{pageGeneral, []string{"Appearance & Behavior", "General"}},
-		{pageFonts, []string{"Appearance & Behavior", "Fonts"}},
+		{pageFonts, []string{"Editor", "Fonts"}},
 		{pageProcessTermination, []string{"Appearance & Behavior", "Process Termination Policy"}},
 		{pageAppearance, []string{"Appearance & Behavior"}},
 		{pagePlugins, []string{"Plugins"}},
@@ -390,25 +410,6 @@ func TestContributedPagesGoUnderBuildOrLanguages(t *testing.T) {
 	}
 }
 
-func TestThemeIndexAndValueAreInverse(t *testing.T) {
-	for index, value := range themeValues {
-		if got := themeIndex(value); got != index {
-			t.Errorf("themeIndex(%q) = %d, want %d", value, got, index)
-		}
-		if got := themeValue(index); got != value {
-			t.Errorf("themeValue(%d) = %q, want %q", index, got, value)
-		}
-	}
-	if got := themeIndex("sepia"); got != 0 {
-		t.Errorf("an unknown theme chose segment %d, want the one that follows the system", got)
-	}
-	for _, index := range []int{-1, len(themeValues)} {
-		if got := themeValue(index); got != "" {
-			t.Errorf("themeValue(%d) = %q, want empty", index, got)
-		}
-	}
-}
-
 func TestLanguageIndexAndCodeAreInverse(t *testing.T) {
 	if languageIndex("") != 0 || languageIndex("fr") != 0 {
 		t.Error("an empty or unknown code must choose the option that follows the system")
@@ -430,18 +431,6 @@ func TestLanguageIndexAndCodeAreInverse(t *testing.T) {
 }
 
 func TestLabelsLineUpWithTheirIndexes(t *testing.T) {
-	themes := themeLabelsFor(english(), false)
-	if want := []string{"Follow System (Light)", "Light", "Dark"}; !slices.Equal(themes, want) {
-		t.Errorf("light system theme labels = %q, want %q", themes, want)
-	}
-	themes = themeLabelsFor(chinese(), true)
-	if want := []string{"跟随系统（深色）", "浅色", "深色"}; !slices.Equal(themes, want) {
-		t.Errorf("dark system theme labels = %q, want %q", themes, want)
-	}
-	if len(themes) != len(themeValues) {
-		t.Errorf("%d theme labels for %d segments", len(themes), len(themeValues))
-	}
-
 	languages := languageLabelsFor(english(), i18n.Chinese)
 	if len(languages) != len(i18n.Languages)+1 {
 		t.Fatalf("%d language labels for %d options", len(languages), len(i18n.Languages)+1)
@@ -621,15 +610,6 @@ func TestDecideKey(t *testing.T) {
 	for _, tc := range cases {
 		if got := decideKey(tc.key, tc.ctx); got != tc.want {
 			t.Errorf("%s: decideKey = %d, want %d", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestTilesColorTheTopLevelOnly(t *testing.T) {
-	for id := pageID(0); id < pageCount; id++ {
-		colored := tiles[id].color != (gfx.Color{})
-		if want := parents[id] == noPage; colored != want {
-			t.Errorf("page %d has a tile color: %v, want %v", id, colored, want)
 		}
 	}
 }

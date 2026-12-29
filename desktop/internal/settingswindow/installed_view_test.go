@@ -2,10 +2,13 @@ package settingswindow
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
@@ -13,6 +16,31 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
+
+func TestInstalledOfficialSource(t *testing.T) {
+	w := new(window)
+	for _, source := range []string{"bundled", PluginSourceDisk, PluginSourceMarketplace, ""} {
+		fact := PluginFacts{ID: "dev.lithe.test.fixture", Vendor: "Lithe", Source: source}
+		if w.installedMatches(installedCommunity, fact) != (source == PluginSourceMarketplace) {
+			t.Fatalf("wrong community filter for %q", source)
+		}
+		found := false
+		for filter, token := range installedFilterTokens {
+			if token == "local" && w.installedMatches(filter, fact) != (source == PluginSourceDisk) {
+				t.Fatalf("wrong local filter for %q", source)
+			}
+			if token == "official" {
+				found = true
+				if w.installedMatches(filter, fact) != (source == "bundled") {
+					t.Fatalf("wrong official filter for %q", source)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing official filter")
+		}
+	}
+}
 
 // installedFixture is an Installed tab over two plugins: Go, on and with an update in the
 // marketplace, and Builder, off. It records what the tab asks the owner to do.
@@ -86,8 +114,7 @@ func TestInstalledTabGroupsPluginsAndActsOnTheChosenOne(t *testing.T) {
 	// The marketplace offers 2.0.0 over the installed 1.0.0, so the header offers the update.
 	update := i18n.SharedFormat(i18n.English, "native.updateTo.variant2", map[string]string{"arg1": "2.0.0"})
 	d.click(update)
-	d.click(words("native.download"))
-	d.click(words("ui.done"))
+	d.pump()
 	if len(f.installs) != 1 || f.installs[0] != "dev.example.go" {
 		t.Fatalf("update installed %v", f.installs)
 	}
@@ -97,9 +124,8 @@ func TestInstalledTabGroupsPluginsAndActsOnTheChosenOne(t *testing.T) {
 	}
 	d.pump()
 
-	// The build chip keeps only the plugin that provides a build system.
-	d.click(words("native.build"))
-	d.pump()
+	// The build filter keeps only the plugin that provides a build system.
+	d.filterInstalled(installedByKind, installedBuild)
 	if len(w.installed.rows) != 2 || w.installed.rows[1].id != "dev.example.builder" {
 		t.Fatalf("build filter rows = %+v", w.installed.rows)
 	}
@@ -216,8 +242,8 @@ func TestInstalledTabSlashPicksAFilter(t *testing.T) {
 	d.pump()
 	d.click(i18n.Shared(i18n.English, "native.disabled.variant2"))
 	d.pump()
-	if w.installed.filter != installedDisabled || w.installed.query != "" {
-		t.Fatalf("slash picked filter %d with query %q", w.installed.filter, w.installed.query)
+	if want := [installedGroupCount]int{installedByStatus: installedDisabled}; w.installed.filters != want || w.installed.query != "" {
+		t.Fatalf("slash picked filters %v with query %q", w.installed.filters, w.installed.query)
 	}
 	for _, row := range w.installed.rows {
 		if row.heading == "" && row.id != "dev.example.builder" {
@@ -246,8 +272,8 @@ func TestInstalledTabShowsPermissionsAndVersions(t *testing.T) {
 
 // detailFixture is the detail of one marketplace plugin whose listing names its repository,
 // with every field of the Versions & Source and the Permissions & Programs tabs filled in.
-// It opens on the Versions & Source tab.
-func detailFixture(language i18n.Language) (*window, PluginFacts, string) {
+// It opens on the Versions & Source tab; adjust changes the window's options before it opens.
+func detailFixture(language i18n.Language, adjust ...func(*Options)) (*window, PluginFacts, string) {
 	const repository = "https://github.com/example/versions-fixture"
 	fact := PluginFacts{
 		ID: "dev.lithe.test.versions", Name: "Versions Fixture", Vendor: "Test", Version: "1.2.3",
@@ -265,7 +291,7 @@ func detailFixture(language i18n.Language) (*window, PluginFacts, string) {
 		Availability: core.MarketplaceAvailability{Status: "available", Version: fact.Version},
 		Versions:     []core.MarketplaceVersion{{Version: fact.Version}},
 	}}}
-	w := newWindow(NewController(Options{
+	opts := Options{
 		Text: func() *i18n.Messages { return i18n.For(language) }, Language: func() i18n.Language { return language },
 		SystemLanguage: language,
 		Marketplace: func(context.Context) (marketplace.Snapshot, error) {
@@ -276,7 +302,11 @@ func detailFixture(language i18n.Language) (*window, PluginFacts, string) {
 			return PluginState{Installed: true, Version: fact.Version, Enabled: true}
 		},
 		OpenURL: func(string) {},
-	}), Values{Language: language.Code()})
+	}
+	for _, fn := range adjust {
+		fn(&opts)
+	}
+	w := newWindow(NewController(opts), Values{Language: language.Code()})
 	w.sess.page = pagePlugins
 	w.installed.tab = installedVersions
 	return w, fact, repositoryName(repository)
@@ -359,6 +389,53 @@ func (d *windowDriver) versionsLabelsKeepTheirWidth(language i18n.Language) {
 	}
 }
 
+// contractPermissions is every permission the linked plugin contract's manifest schema defines.
+func contractPermissions(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile(contractfixture.Path("plugin-manifest.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties struct {
+			Permissions struct {
+				Items struct {
+					Enum []string `json:"enum"`
+				} `json:"items"`
+			} `json:"permissions"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if len(schema.Properties.Permissions.Items.Enum) == 0 {
+		t.Fatal("the contract's manifest schema lists no permissions")
+	}
+	return schema.Properties.Permissions.Items.Enum
+}
+
+// TestEveryContractPermissionHasADescription reads the permissions the linked plugin contract
+// defines, so a permission Core adds cannot reach the install review or the Permissions &
+// Programs tab as a bare name, and two permissions cannot share one description by a copied
+// key.
+func TestEveryContractPermissionHasADescription(t *testing.T) {
+	permissions := contractPermissions(t)
+	for _, language := range i18n.Languages {
+		described := map[string]string{}
+		for _, permission := range permissions {
+			description := permissionDescription(language, permission)
+			if description == "" {
+				t.Errorf("%s: %s has no description", language.Code(), permission)
+				continue
+			}
+			if other, ok := described[description]; ok {
+				t.Errorf("%s: %s and %s share the description %q", language.Code(), other, permission, description)
+			}
+			described[description] = permission
+		}
+	}
+}
+
 // TestInstalledPermissionsKeepsEachEntryToOneLine covers the Permissions & Programs tab: a
 // permission's description and its name in the contract share one line, a program is one
 // line that names it until it is opened to its full declaration, colored as the editor colors
@@ -434,32 +511,32 @@ func TestInstalledPermissionsKeepsEachEntryToOneLine(t *testing.T) {
 	// The declaration is colored as the editor colors JSON: the property's name, its string
 	// value and the punctuation between them each take their own color.
 	const entry = `"buildSystemID": "fixture",`
-	snapshot := d.driver.Snapshot()
-	var line *gfx.Text
-	for i := range snapshot.Texts {
-		if strings.Contains(snapshot.Texts[i].Value, entry) {
-			line = &snapshot.Texts[i]
-		}
-	}
-	if line == nil {
-		t.Fatal("the opened program does not show its declaration")
-	}
-	colorAt := func(at int) gfx.Color {
-		t.Helper()
-		offset := 0
-		for _, run := range snapshot.Runs[line.RunFirst : line.RunFirst+line.RunCount] {
-			if offset += int(run.Bytes); at < offset {
-				return run.Color
+	d.until("the opened JSON declaration to be highlighted", func() bool {
+		snapshot := d.driver.Snapshot()
+		var line *gfx.Text
+		for i := range snapshot.Texts {
+			if strings.Contains(snapshot.Texts[i].Value, entry) {
+				line = &snapshot.Texts[i]
 			}
 		}
-		t.Fatalf("no run of %q covers byte %d", line.Value, at)
-		return gfx.Color{}
-	}
-	start := strings.Index(line.Value, entry)
-	name, colon, value := colorAt(start+1), colorAt(start+len(`"buildSystemID"`)), colorAt(start+len(`"buildSystemID": "`))
-	if name == value || name == colon || value == colon {
-		t.Fatalf("%q is not highlighted: the name is %+v, the colon %+v and the value %+v", line.Value, name, colon, value)
-	}
+		if line == nil {
+			return false
+		}
+		colorAt := func(at int) gfx.Color {
+			t.Helper()
+			offset := 0
+			for _, run := range snapshot.Runs[line.RunFirst : line.RunFirst+line.RunCount] {
+				if offset += int(run.Bytes); at < offset {
+					return run.Color
+				}
+			}
+			t.Fatalf("no run of %q covers byte %d", line.Value, at)
+			return gfx.Color{}
+		}
+		start := strings.Index(line.Value, entry)
+		name, colon, value := colorAt(start+1), colorAt(start+len(`"buildSystemID"`)), colorAt(start+len(`"buildSystemID": "`))
+		return name != value && name != colon && value != colon
+	})
 	d.click("buildSystem fixture")
 	d.pump()
 	if declared() {
@@ -480,6 +557,55 @@ func TestInstalledPermissionsKeepsEachEntryToOneLine(t *testing.T) {
 	if want := programDeclaration(fact.Programs[1]); len(copied) != 1 || copied[0] != want {
 		t.Fatalf("copied %q, want %q", copied, want)
 	}
+}
+
+// TestInstalledPermissionsShowsAndRevokesNativeTrust covers the native-code trust entry on
+// the Permissions & Programs tab: a plugin the user granted an always-trust grant for its
+// native views states the grant and offers to revoke it, revoking removes the entry, and a
+// plugin with no grant shows nothing.
+func TestInstalledPermissionsShowsAndRevokesNativeTrust(t *testing.T) {
+	const id = "dev.lithe.test.versions"
+	words := func(key string) string { return i18n.Shared(i18n.English, key) }
+	open := func(t *testing.T, trusted *bool, revoked *[]string) *windowDriver {
+		w, _, _ := detailFixture(i18n.English, func(o *Options) {
+			o.NativeTrusted = func(plugin string) bool { return plugin == id && *trusted }
+			o.RevokeNativeTrust = func(plugin string) {
+				*revoked = append(*revoked, plugin)
+				*trusted = false
+			}
+		})
+		w.installed.tab = installedPermissions
+		d := openWindow(t, w, func(config *app.Config) { config.Width, config.Height = 1400, 800 })
+		d.until("the marketplace index", func() bool { return w.market.status == marketReady })
+		d.pump()
+		return d
+	}
+
+	t.Run("without a grant", func(t *testing.T) {
+		untrusted := false
+		var revoked []string
+		d := open(t, &untrusted, &revoked)
+		if d.text(words("desktop.nativeView.trustSection")) || d.has(words("desktop.nativeView.revoke")) {
+			t.Fatal("a plugin without a native trust grant shows a revoke entry")
+		}
+	})
+
+	t.Run("with a grant", func(t *testing.T) {
+		trusted := true
+		var revoked []string
+		d := open(t, &trusted, &revoked)
+		if !d.text(words("desktop.nativeView.trustSection")) || !d.wrapped(words("desktop.nativeView.trustedState")) {
+			t.Fatal("a plugin with a native trust grant does not state it")
+		}
+		d.click(words("desktop.nativeView.revoke"))
+		d.pump()
+		if len(revoked) != 1 || revoked[0] != id {
+			t.Fatalf("revoke calls = %v", revoked)
+		}
+		if d.text(words("desktop.nativeView.trustSection")) || d.has(words("desktop.nativeView.revoke")) {
+			t.Fatal("the revoke entry stayed after revoking")
+		}
+	})
 }
 
 func TestProgramSummaryNamesTheDeclaration(t *testing.T) {
@@ -549,14 +675,14 @@ func TestRepositoriesDialogAddsAndRemovesAnIndex(t *testing.T) {
 	}
 }
 
-// A plugin's Settings tab grows its form to the height under the tab bar, so the settings list
-// fills it and shows its last row whole, rather than sitting at a fixed height in the scroll.
-func TestInstalledSettingsTabListFillsTheDetail(t *testing.T) {
+// A plugin's Settings tab has no scroll of its own: its rows scroll with the detail they sit
+// in, so the wheel over them carries the detail from the first row to the last, both whole.
+func TestInstalledSettingsTabFormScrollsWithTheDetail(t *testing.T) {
 	const count = 30
 	manifest := flagsManifest(t, count)
 	facts := []PluginFacts{{ID: "dev.example.settings", Name: "Settings", Vendor: "Example", Version: "1.0.0", Source: PluginSourceDisk, Settings: count}}
-	fits := map[int]settingsListFit{}
-	for _, height := range settingsListHeights {
+	gaps := map[int]float32{}
+	for _, height := range settingsFormHeights {
 		client := core.NewClient()
 		source := settingsFormSource{store: pluginsettings.New(client, t.TempDir()), manifest: manifest, workspace: t.TempDir()}
 		w := newWindow(NewController(Options{
@@ -577,7 +703,7 @@ func TestInstalledSettingsTabListFillsTheDetail(t *testing.T) {
 		d.until("the form", func() bool { return w.pluginSettings != nil && w.pluginSettings.loaded && !w.pluginSettings.running })
 		w.inv.Invalidate()
 		d.pump()
-		fits[height] = measureSettingsList(t, d, w, fmt.Sprintf("Flag %02d", count-1))
+		gaps[height] = measureSettingsForm(t, d, w, "Flag 00", fmt.Sprintf("Flag %02d", count-1))
 	}
-	checkSettingsListFills(t, fits)
+	checkSettingsFormEnds(t, gaps)
 }

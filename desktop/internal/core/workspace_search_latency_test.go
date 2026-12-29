@@ -17,7 +17,7 @@ func BenchmarkWorkspaceColdContentSearch(b *testing.B) {
 	query := "LockOSThread"
 	client := NewClient()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	status, err := client.ConfigureIndexing(ctx, root, "search-latency-benchmark", IndexingPolicyOf(nil, true), false)
+	status, err := client.ConfigureIndexing(ctx, root, "search-latency-benchmark", IndexingPolicy{ManualExcludedDirectories: []string{}, IncludedDirectories: []string{}, GitIgnoreEnabled: true}, false)
 	cancel()
 	if err != nil {
 		b.Fatal(err)

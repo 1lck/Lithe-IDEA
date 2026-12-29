@@ -35,13 +35,13 @@ func TestVisualTerminalRestoreDefaults(t *testing.T) {
 				}
 				t.Cleanup(session.Close)
 				d := &windowDriver{t: t, w: w, driver: session.Driver()}
-				d.until("offline shell facts", func() bool { return w.terminal.loaded })
+				d.terminalSession()
 				prefix := "terminal-reset-" + theme + "-" + language.Code()
 				if err := session.Screenshot(filepath.Join(out, prefix+"-before.png")); err != nil {
 					t.Fatal(err)
 				}
 				d.click(w.text.Settings.RestoreDefaults)
-				d.pump()
+				d.terminalSession()
 				// Finish widget transitions on the virtual frame clock before recording pixels.
 				if err := session.Advance(time.Second); err != nil {
 					t.Fatal(err)

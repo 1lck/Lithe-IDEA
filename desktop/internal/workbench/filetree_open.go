@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 
@@ -24,20 +25,27 @@ func (a *App) openSelectedTreeFile(p *project) {
 	a.activateTreeNode(p, n)
 }
 
-// openTreeFileWith asks for an application and opens file with it. A cancelled picker does
-// nothing; a failure is shown to the user.
+// openTreeFileWith asks for an application and opens file with it. The system dialog runs off
+// the window thread so the window keeps painting behind it. A cancelled picker does nothing; a
+// failure is shown to the user.
 func (a *App) openTreeFileWith(file string) {
-	lang := a.language()
+	title := i18n.Shared(a.language(), "desktop.files.openWithTitle")
 	a.performed("workspace.tree.openWith", surfaceContextMenu)
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: i18n.Shared(lang, "desktop.files.openWithTitle")})
-	if errors.Is(err, app.ErrCanceled) || (err == nil && len(paths) == 0) {
-		return
-	}
-	if err == nil {
-		err = app.OpenWith(paths[0], filepath.Clean(file))
-	}
-	if err != nil {
-		a.operationFailed("project_tree_open_with", documentLogError(err))
-		a.notifyError(i18n.SharedFormat(lang, "desktop.files.openWithFailed", map[string]string{"reason": treeErrorReason(err)}))
-	}
+	a.background(nil, 0, func(context.Context) func(*App) {
+		paths, err := app.OpenFiles(app.OpenFileOptions{Title: title})
+		// log-exempt: 用户取消：关闭选择器或未选择应用，不打开文件。
+		if errors.Is(err, app.ErrCanceled) || (err == nil && len(paths) == 0) {
+			return nil
+		}
+		if err == nil {
+			err = app.OpenWith(paths[0], filepath.Clean(file))
+		}
+		if err == nil {
+			return nil
+		}
+		return func(a *App) {
+			a.operationFailed("project_tree_open_with", documentLogError(err))
+			a.notifyError(i18n.SharedFormat(a.language(), "desktop.files.openWithFailed", map[string]string{"reason": treeErrorReason(err)}))
+		}
+	})
 }

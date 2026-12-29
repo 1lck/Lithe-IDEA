@@ -3,7 +3,8 @@
 // staged, and reports their sizes.
 //
 // Usage: node scripts/desktop/verify/verify-remote-server-artifacts.mjs
-//            [--stage <dir>] [--require-smoke <target>|all]... [--require-pinned]
+//            [--stage <dir>] [--smoke <target>|all|none]...
+//            [--require-revision <sha> | --require-pinned]
 //
 // From the manifest and the files alone, for every target of SERVER_TARGETS:
 // - the manifest names exactly these targets, each at <target>/lithe-remote-server;
@@ -17,13 +18,19 @@
 // version. A `--stdio` session must answer `server.hello` for the target's architecture and
 // end when standard input closes. Executables of another architecture are never run under an
 // emulator: a pass there would not show that they work on the hardware they ship to, so CI
-// runs each target on a runner of its own architecture.
+// builds every target on one runner and then tests each on a runner of its own architecture.
 //
 // Flags:
-//   --require-smoke <target>|all
-//                      fail unless the smoke test of this target, or of every target, ran and
-//                      passed here. Repeat it to name several targets. Without it, a target
-//                      this machine cannot run is reported as skipped.
+//   --smoke <target>|all|none
+//                      smoke test only this target, every target, or none. A named target must
+//                      run and pass here; the others are checked but reported as not run here.
+//                      Repeat it to name several targets. Without it, every target this machine
+//                      can run is smoke tested and the others are reported as skipped.
+//   --require-revision <sha>
+//                      fail unless the artifacts come from a clean checkout of this core revision.
+//                      A run that follows the latest Core main builds from a newer commit than
+//                      scripts/desktop/build-desktop-core.sh pins, so the caller names the
+//                      revision it resolved instead of the pin.
 //   --require-pinned   fail unless the artifacts come from a clean checkout of the core revision
 //                      that scripts/desktop/build-desktop-core.sh pins.
 //
@@ -52,7 +59,7 @@ export const DEFAULT_TIMEOUT_MS = 20_000;
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(SCRIPT_DIR, "..", "..", "..");
-const DEFAULT_STAGE_DIR = path.join(ROOT_DIR, ".artifacts", "desktop", "remote-server");
+export const DEFAULT_STAGE_DIR = path.join(ROOT_DIR, ".artifacts", "desktop", "remote-server");
 const PIN_FILE = path.join(ROOT_DIR, "scripts", "desktop", "build-desktop-core.sh");
 const CLIENT_NAME = "lithe-remote-server-verify";
 const HELLO_REQUEST_ID = 1;
@@ -567,11 +574,14 @@ export async function readPinnedCoreRevision(file = PIN_FILE) {
 
 /// Checks a staging directory. Returns the manifest (when it could be read), one result per
 /// artifact and the problems found; never throws for a problem with the artifacts.
-/// `requireSmoke` names the targets whose smoke test must run and pass here.
+/// `smoke` names the only targets to smoke test, each of which must run and pass here; when it
+/// is null, every target this machine can run is smoke tested. `expectedRevision`, when it is not
+/// null, is the core revision the artifacts must come from: a clean checkout of the managed Core,
+/// not a dirty worktree or a LITHE_CORE_RUST_DIR override.
 export async function verifyArtifacts({
   stageDir = DEFAULT_STAGE_DIR,
-  requireSmoke = [],
-  pinnedRevision = null,
+  smoke = null,
+  expectedRevision = null,
   runnerFor = defaultRunnerFor,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   env = process.env,
@@ -590,9 +600,11 @@ export async function verifyArtifacts({
   if (invalid.length > 0) {
     return { manifest: null, results, problems: invalid };
   }
-  if (pinnedRevision !== null) {
-    if (manifest.coreSource !== "pinned" || manifest.coreWorktree !== "clean" || manifest.coreRevision !== pinnedRevision) {
-      problems.push(`the artifacts come from a ${manifest.coreWorktree} ${manifest.coreSource} checkout of ${manifest.coreRevision}, not a clean checkout of the pinned ${pinnedRevision}`);
+  if (expectedRevision !== null) {
+    if (manifest.coreSource !== "pinned") {
+      problems.push(`the artifacts come from a LITHE_CORE_RUST_DIR override of ${manifest.coreRevision}, not the managed Core checkout`);
+    } else if (manifest.coreWorktree !== "clean" || manifest.coreRevision !== expectedRevision) {
+      problems.push(`the artifacts come from a ${manifest.coreWorktree} checkout of ${manifest.coreRevision}, but a clean checkout of ${expectedRevision} is required`);
     }
   }
   for (const artifact of manifest.artifacts) {
@@ -631,10 +643,14 @@ export async function verifyArtifacts({
       problems.push(...fileProblems.map((problem) => `${target}: ${problem}`));
       continue;
     }
+    if (smoke !== null && !smoke.includes(target)) {
+      result.smoke = "not run here";
+      continue;
+    }
     const runner = runnerFor(target);
     if (runner.skipped !== undefined) {
       result.smoke = `skipped: ${runner.skipped}`;
-      if (requireSmoke.includes(target)) {
+      if (smoke !== null) {
         problems.push(`${target}: the smoke test is required but cannot run: ${runner.skipped}`);
       }
       continue;
@@ -682,38 +698,60 @@ export function formatSummaryMarkdown({ manifest, results }) {
 }
 
 function usage() {
-  return `Usage: node scripts/desktop/verify/verify-remote-server-artifacts.mjs [--stage <dir>] [--require-smoke <target>|all]... [--require-pinned]
+  return `Usage: node scripts/desktop/verify/verify-remote-server-artifacts.mjs [--stage <dir>] [--smoke <target>|all|none]... [--require-revision <sha> | --require-pinned]
 Targets: ${Object.keys(SERVER_TARGETS).join(", ")}`;
 }
 
-async function main(argv) {
+/// Parses the command line. Returns `{ stageDir, smoke, requireRevision }`, where `requireRevision`
+/// is the core revision the artifacts must come from, `true` for --require-pinned (the pin of
+/// scripts/desktop/build-desktop-core.sh) or null, and `{ error }` for a command line it refuses.
+export function parseArguments(argv) {
   let stageDir = DEFAULT_STAGE_DIR;
-  const requireSmoke = new Set();
+  let smoke = null;
+  let requireRevision = null;
   let requirePinned = false;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--stage" && index + 1 < argv.length) {
       stageDir = path.resolve(argv[++index]);
-    } else if (argument === "--require-smoke" && index + 1 < argv.length) {
+    } else if (argument === "--smoke" && index + 1 < argv.length) {
       const target = argv[++index];
+      smoke ??= [];
       if (target === "all") {
-        Object.keys(SERVER_TARGETS).forEach((name) => requireSmoke.add(name));
+        smoke.push(...Object.keys(SERVER_TARGETS));
       } else if (Object.hasOwn(SERVER_TARGETS, target)) {
-        requireSmoke.add(target);
-      } else {
-        console.error(`unknown target for --require-smoke: ${target}`);
-        console.error(usage());
-        return 2;
+        smoke.push(target);
+      } else if (target !== "none") {
+        return { error: `unknown target for --smoke: ${target}` };
       }
+    } else if (argument === "--require-revision" && index + 1 < argv.length) {
+      const revision = argv[++index];
+      if (!/^[0-9a-f]{40}$/.test(revision)) {
+        return { error: `--require-revision takes a 40-character lowercase hex core revision, not ${revision}` };
+      }
+      requireRevision = revision;
     } else if (argument === "--require-pinned") {
       requirePinned = true;
     } else {
-      console.error(usage());
-      return 2;
+      return { error: `unknown argument: ${argument}` };
     }
   }
-  const pinnedRevision = requirePinned ? await readPinnedCoreRevision() : null;
-  const outcome = await verifyArtifacts({ stageDir, requireSmoke: [...requireSmoke], pinnedRevision });
+  if (requireRevision !== null && requirePinned) {
+    return { error: "--require-revision and --require-pinned name two different core revisions" };
+  }
+  return { stageDir, smoke, requireRevision: requirePinned ? true : requireRevision };
+}
+
+async function main(argv) {
+  const options = parseArguments(argv);
+  if (options.error !== undefined) {
+    console.error(options.error);
+    console.error(usage());
+    return 2;
+  }
+  const { stageDir, smoke, requireRevision } = options;
+  const expectedRevision = requireRevision === true ? await readPinnedCoreRevision() : requireRevision;
+  const outcome = await verifyArtifacts({ stageDir, smoke, expectedRevision });
   if (outcome.manifest !== null) {
     process.stdout.write(formatReport(outcome));
     if (process.env.GITHUB_STEP_SUMMARY) {

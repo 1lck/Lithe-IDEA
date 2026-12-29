@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.vcs.console.empty",
+      "description": "Empty state shown in a plugin VCS provider's Console tab before any command execution report arrives",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "provider": "string"
+      }
+    },
+    {
+      "id": "desktop.vcs.console.omitted",
+      "description": "Banner shown at the top of a plugin VCS provider's Console tab when older execution records were evicted to keep memory bounded",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.vcs.console.terminated",
+      "description": "Status line shown in a plugin VCS provider's Console tab when an executed command exited without an exit code",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.vcs.console.empty": "Commands run by {provider} will appear here.",
+      "desktop.vcs.console.omitted": "Earlier commands were omitted to limit memory use.",
+      "desktop.vcs.console.terminated": "Command exited without an exit code."
+    },
+    "zh-CN": {
+      "desktop.vcs.console.empty": "{provider} 执行的命令和输出会显示在这里。",
+      "desktop.vcs.console.omitted": "为限制内存占用，已省略较早的命令。",
+      "desktop.vcs.console.terminated": "命令已退出，未返回退出码。"
+    }
+  }
+}

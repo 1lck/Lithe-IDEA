@@ -1,0 +1,166 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.dock2.permissionHeading",
+      "description": "Heading of the permission mode popup.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.files",
+      "description": "Heading for the composer file reference popup.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.commands",
+      "description": "Heading for the composer slash command popup.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.resources",
+      "description": "Heading for the composer skills and tools popup.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.triggerKeys",
+      "description": "Keyboard hint in a composer completion popup.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.fileOpen",
+      "description": "State shown for a file already open in the editor.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.fileSubState",
+      "description": "Directory and state shown under an open file candidate.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "dir": "string",
+        "state": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock2.commandSub",
+      "description": "Argument hint and description shown under a composer command.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hint": "string",
+        "description": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock2.resourceSub",
+      "description": "Resource kind and description shown under a candidate.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "kind": "string",
+        "description": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock2.kindSkill",
+      "description": "Kind label for a skill composer candidate.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.kindMCP",
+      "description": "Kind label for an MCP composer candidate.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.reasoningEffort",
+      "description": "Heading of the model picker effort control.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.contextUsage",
+      "description": "Context usage percentage and token count in the usage popup.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "percent": "string",
+        "used": "string",
+        "window": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.dock2.fiveHourWindow",
+      "description": "Label for a five-hour usage quota window.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.dock2.dormantPlaceholder",
+      "description": "Placeholder for continuing a dormant or recorded Agent session.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "send": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.dock2.permissionHeading": "Permission and approval policy",
+      "desktop.agents.dock2.files": "@ Files and selections",
+      "desktop.agents.dock2.commands": "/ Commands",
+      "desktop.agents.dock2.resources": "$ Skills and MCP tools",
+      "desktop.agents.dock2.triggerKeys": "↑↓ · ↩/Tab · Esc",
+      "desktop.agents.dock2.fileOpen": "Open",
+      "desktop.agents.dock2.fileSubState": "{dir} · {state}",
+      "desktop.agents.dock2.commandSub": "{hint} · {description}",
+      "desktop.agents.dock2.resourceSub": "{kind} · {description}",
+      "desktop.agents.dock2.kindSkill": "Skill",
+      "desktop.agents.dock2.kindMCP": "MCP",
+      "desktop.agents.dock2.reasoningEffort": "Reasoning Effort",
+      "desktop.agents.dock2.contextUsage": "{percent}% · {used} / {window}",
+      "desktop.agents.dock2.fiveHourWindow": "5-hour rolling window",
+      "desktop.agents.dock2.dormantPlaceholder": "Continue this session. @ files, / commands, $ skills and MCP ({send} to send)"
+    },
+    "zh-CN": {
+      "desktop.agents.dock2.files": "@ 引用文件与选区",
+      "desktop.agents.dock2.commands": "/ 快捷指令",
+      "desktop.agents.dock2.resources": "$ 技能与 MCP 工具",
+      "desktop.agents.dock2.triggerKeys": "↑↓ · ↩/Tab · Esc",
+      "desktop.agents.dock2.fileOpen": "已打开",
+      "desktop.agents.dock2.fileSubState": "{dir} · {state}",
+      "desktop.agents.dock2.commandSub": "{hint} · {description}",
+      "desktop.agents.dock2.resourceSub": "{kind} · {description}",
+      "desktop.agents.dock2.kindSkill": "Skill",
+      "desktop.agents.dock2.kindMCP": "MCP",
+      "desktop.agents.dock2.permissionHeading": "权限与审批策略",
+      "desktop.agents.dock2.reasoningEffort": "推理深度 (Reasoning Effort)",
+      "desktop.agents.dock2.contextUsage": "{percent}% · {used} / {window}",
+      "desktop.agents.dock2.fiveHourWindow": "5 小时滑动窗口",
+      "desktop.agents.dock2.dormantPlaceholder": "继续此历史会话，@ 文件胶囊、/ 指令、$ 技能与 MCP（{send} 发送）"
+    }
+  }
+}

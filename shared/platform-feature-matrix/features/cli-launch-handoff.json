@@ -1,0 +1,42 @@
+{
+  "id": "cli-launch-handoff",
+  "area": "应用与设置",
+  "group": "CLI",
+  "capability": "命令行或再次启动时将路径交给运行中的窗口，支持另开窗口",
+  "owner": "Desktop",
+  "verification": "先打开 Lithe，再从终端运行 lithe 加文件夹或文件路径，确认由现有窗口打开；加 --new-window 确认另开窗口；连续交接多个路径后检查窗口和文档内容。",
+  "notes": "三个平台共用单实例交接入口；macOS 和 Linux 使用本地套接字，Windows 使用命名管道。窗口前台激活仍受系统限制。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/cmd/lithe/main.go",
+      "desktop/internal/cli/launch.go",
+      "desktop/internal/workbench/launch_handoff.go",
+      "desktop/internal/workbench/system_document.go",
+      "desktop/internal/workbench/launch_handoff_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/cmd/lithe/main.go",
+      "desktop/internal/cli/launch.go",
+      "desktop/internal/workbench/launch_handoff.go",
+      "desktop/internal/workbench/system_document.go",
+      "desktop/internal/workbench/launch_handoff_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/cmd/lithe/main.go",
+      "desktop/internal/cli/launch.go",
+      "desktop/internal/workbench/launch_handoff.go",
+      "desktop/internal/workbench/system_document.go",
+      "desktop/internal/workbench/launch_handoff_test.go"
+    ]
+  }
+}

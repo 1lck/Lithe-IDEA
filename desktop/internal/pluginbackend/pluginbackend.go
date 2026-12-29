@@ -17,10 +17,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"weak"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
@@ -29,18 +34,21 @@ import (
 const (
 	// EventHostRequest is the runtime event carrying one forwarded host request.
 	EventHostRequest = "hostRequest"
-	// EventExit is the runtime event that ends a session.
-	EventExit = "exit"
 	// eventWaitMilliseconds bounds one event wait. Core returns as soon as an
 	// event arrives, so this is an idle bound rather than a delay.
 	eventWaitMilliseconds = 5000
+	defaultStopTimeout    = 30 * time.Second
+	// maxStopWaitMilliseconds is the longest bounded wait Core accepts in one stop.
+	maxStopWaitMilliseconds = core.MaxStopWaitMilliseconds
+	destroyCleanupTimeout   = 5 * time.Second
 )
 
 var (
 	// ErrNoSession reports work asked of a session that was never opened.
 	ErrNoSession = errors.New("plugin backend session is not open")
 	// ErrRequest reports a start request this host will not run.
-	ErrRequest = errors.New("plugin backend start request is not usable")
+	ErrRequest             = errors.New("plugin backend start request is not usable")
+	errHostResponseAborted = errors.New("plugin host request did not finish")
 )
 
 // SharedProviderError reports a provider that reuses a language-server session.
@@ -85,10 +93,12 @@ type Kernel interface {
 	StartPluginBackend(ctx context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error)
 	StartPluginLanguageServer(ctx context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error)
 	WaitBackendEvents(ctx context.Context, session string, timeoutMilliseconds int) ([]core.BackendEvent, error)
-	StopPluginBackend(ctx context.Context, session string) error
-	DestroyPluginBackend(ctx context.Context, session string) error
+	StopPluginBackend(ctx context.Context, session string, waitMilliseconds int) (core.PluginBackendStopReceipt, error)
+	DestroyPluginBackend(ctx context.Context, session string) (core.PluginBackendDestroyReceipt, error)
 	SetDetailedDiagnostics(ctx context.Context, session string, enabled bool) error
 	RespondPluginHostRequest(ctx context.Context, session, requestID string, result json.RawMessage, failure *core.PluginHostFailure) error
+	DescribePluginHostAPI(ctx context.Context) ([]core.PluginHostAPIMethod, error)
+	AuthorizePluginHostAPI(ctx context.Context, method, service string, grants []string) (core.PluginHostAPIAuthorization, error)
 	RequestPluginSemantics(ctx context.Context, request core.PluginSemanticRequest) (string, error)
 	RequestPluginBuild(ctx context.Context, request core.PluginBuildProviderRequest) (string, error)
 	RequestPluginVcs(ctx context.Context, request core.PluginVcsRequest) (string, error)
@@ -120,15 +130,23 @@ type StartRequest struct {
 	VcsProviderID string
 	// ToolchainProviders are the provider IDs from the approved backend manifest.
 	ToolchainProviders []string
+	// KeymapImportProviders are the shortcut import provider IDs from the approved backend manifest.
+	KeymapImportProviders []string
 	// Role is the Core session role. Empty keeps the historical backend role;
 	// a build provider names "build" and a VCS provider "vcs".
 	Role string
+	// Locale overrides the runner's current UI language tag for this start when non-empty.
+	Locale string
 	// StateDirectory and the other directories are writable locations the host
 	// created before starting.
 	StateDirectory          string
 	WorkspaceStateDirectory string
 	LogDirectory            string
 	TemporaryDirectory      string
+	// ServerTemporaryDirectory is a private, host-created launch directory
+	// for one language server. Only an orphan cleanup takes ownership.
+	// TemporaryDirectory can be shared and must never be removed here.
+	ServerTemporaryDirectory string
 	// Architecture is the platform Core plans for.
 	Architecture string
 	// RemoteConnection binds a workspace process to the attachment
@@ -154,6 +172,8 @@ type StartRequest struct {
 	// Environment is added to the provider process environment. It is for host
 	// integration tests and host-owned facts, never plugin-controlled secrets.
 	Environment map[string]string
+	// BuildCommandPath is consulted only for a standalone packaged build provider.
+	BuildCommandPath func(context.Context) (string, error)
 	// ManagedTools are per-launch installations verified by the managed runtime resolver.
 	// They are never stored as global defaults or used by a different plugin/session.
 	ManagedTools map[string]ToolExecutable
@@ -187,11 +207,14 @@ type StartRequest struct {
 
 // Session is one running plugin backend.
 type Session struct {
+	owner *sessionOwner
 	// ID is Core's session identifier.
 	ID string
-	// PluginID and ProviderID identify what is running.
+	// PluginID and ProviderID identify what is running; Channel is the v2 log
+	// channel Core assigned when starting the session.
 	PluginID   string
 	ProviderID string
+	Channel    string
 	// Version comes from Core's validated launch plan, not a pathname or UI draft.
 	Version string
 	// ProcessID is the operating system process, when Core reports one.
@@ -204,6 +227,7 @@ type Session struct {
 
 // Runner plans, starts, serves and stops plugin backends.
 type Runner struct {
+	sessions *RetiredSessions
 	kernel   Kernel
 	services *pluginhost.Services
 	// lookup resolves a bare command name for a system-command launch. It is
@@ -222,8 +246,18 @@ type Runner struct {
 	// logFacts receives the catalog facts Core attaches to runtime events. Nil
 	// drops them.
 	logFacts LogFacts
+	// eventGates serializes each session's drain-and-forward step, so Serve and
+	// StopAndDispose never interleave their batches' catalog facts.
+	eventGates struct {
+		mu       sync.Mutex
+		sessions map[string]*eventGate
+	}
+	// hostAPIFailed receives Core host-API catalog or authorization failures.
+	hostAPIFailed atomic.Pointer[HostAPIFailed]
 	// trace is the detailed-diagnostics switch of the sessions this runner started.
 	trace traceSwitch
+	// locale holds the UI's current BCP 47 language tag for newly started sessions.
+	locale atomic.Pointer[string]
 }
 
 // LogFacts receives one catalog fact Core attached to a session's runtime event:
@@ -232,15 +266,44 @@ type Runner struct {
 // on the goroutine that read the event, so it must queue the fact, not write it.
 type LogFacts func(level core.LogLevel, event string, fields map[string]any)
 
+// HostAPI failure stages passed to HostAPIFailed.
+const (
+	HostAPIStageDescribe  = "describe"
+	HostAPIStageAuthorize = "authorize"
+)
+
+// HostAPIFailed receives failures from Core's plugins.hostApi.describe or
+// plugins.hostApi.authorize calls.
+type HostAPIFailed func(ctx context.Context, stage string, err error)
+
+// SetHostAPIFailed installs the sink for host-API catalog and authorization
+// failures. It may be called safely at startup before sessions run.
+func (r *Runner) SetHostAPIFailed(sink HostAPIFailed) {
+	if sink == nil {
+		r.hostAPIFailed.Store(nil)
+		return
+	}
+	r.hostAPIFailed.Store(&sink)
+}
+
+func (r *Runner) reportHostAPIFailure(ctx context.Context, stage string, err error) {
+	if r == nil || err == nil {
+		return
+	}
+	if sink := r.hostAPIFailed.Load(); sink != nil && *sink != nil {
+		(*sink)(ctx, stage, err)
+	}
+}
+
 // SetLogFacts installs the sink of the facts on runtime events. It must be called
 // before the first Start.
 func (r *Runner) SetLogFacts(sink LogFacts) { r.logFacts = sink }
 
 // forwardLog hands the catalog fact event carries to the sink, once. Core puts a
-// fact on any event type, the exit event included, and leaves the identity off a
-// fact that failed its own catalog check, so only an event with an id and a
-// level is a fact. Numbers are kept as written, so a large integer is not
-// rounded on its way to the writer.
+// fact on any event type, terminal stateChanged events included, and leaves the
+// identity off a fact that failed its own catalog check, so only an event with
+// an id and a level is a fact. Numbers are kept as written, so a large integer is
+// not rounded on its way to the writer.
 func (r *Runner) forwardLog(event core.BackendEvent) {
 	if r.logFacts == nil || event.Event == "" || event.Level == "" {
 		return
@@ -256,12 +319,122 @@ func (r *Runner) forwardLog(event core.BackendEvent) {
 	r.logFacts(core.LogLevel(event.Level), event.Event, fields)
 }
 
+func (r *Runner) forwardLogBatch(events []core.BackendEvent) {
+	if r.logFacts == nil || len(events) == 0 {
+		return
+	}
+	for _, event := range events {
+		r.forwardLog(event)
+	}
+}
+
+// eventGate serializes one session's drain-and-forward steps. Serve and StopAndDispose
+// both drain the session's event queue; a batch must reach the sink before the next
+// batch is drained, or a later batch can overtake an earlier one.
+type eventGate struct {
+	held chan struct{}
+	refs int
+}
+
+// Each session drains and forwards a whole batch in order. Waiting for an
+// earlier drain must respect the caller's deadline, even if Core or a log
+// sink has not yet returned. The reference includes queued callers.
+func (r *Runner) lockEventGate(ctx context.Context, sessionID string) (func(), error) {
+	r.eventGates.mu.Lock()
+	if r.eventGates.sessions == nil {
+		r.eventGates.sessions = make(map[string]*eventGate)
+	}
+	gate := r.eventGates.sessions[sessionID]
+	if gate == nil {
+		gate = &eventGate{held: make(chan struct{}, 1)}
+		r.eventGates.sessions[sessionID] = gate
+	}
+	gate.refs++
+	r.eventGates.mu.Unlock()
+	drop := func() {
+		r.eventGates.mu.Lock()
+		gate.refs--
+		if gate.refs == 0 {
+			delete(r.eventGates.sessions, sessionID)
+		}
+		r.eventGates.mu.Unlock()
+	}
+	select {
+	case gate.held <- struct{}{}:
+		unlock := func() { <-gate.held; drop() }
+		if err := ctx.Err(); err != nil {
+			unlock()
+			return nil, err
+		}
+		return unlock, nil
+	case <-ctx.Done():
+		drop()
+		return nil, ctx.Err()
+	}
+}
+
+// waitAndForward drains the session's next event batch and forwards its catalog facts
+// under the session's drain gate, so facts reach the sink in Core's order.
+func (r *Runner) waitAndForward(ctx context.Context, sessionID string) ([]core.BackendEvent, error) {
+	release, err := r.lockEventGate(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	events, err := r.kernel.WaitBackendEvents(ctx, sessionID, eventWaitMilliseconds)
+	if err != nil {
+		return nil, err
+	}
+	r.forwardLogBatch(events)
+	return events, nil
+}
+
+// destroyAndForward disposes the session and forwards the facts of the events Core
+// drained into the receipt, under the session's drain gate.
+func (r *Runner) destroyAndForward(
+	ctx context.Context,
+	sessionID string,
+) (core.PluginBackendDestroyReceipt, error) {
+	release, err := r.lockEventGate(ctx, sessionID)
+	if err != nil {
+		return core.PluginBackendDestroyReceipt{}, err
+	}
+	defer release()
+	receipt, err := r.kernel.DestroyPluginBackend(ctx, sessionID)
+	if len(receipt.Events) > 0 {
+		r.forwardLogBatch(receipt.Events)
+	}
+	return receipt, err
+}
+
 // SetInitializeTimeout sets the startup-handshake deadline of every backend
 // whose request does not name one. A host test whose fixture is a large
 // instrumented binary raises it so scheduler load cannot masquerade as a
 // provider failure. It must be called before the first Start; zero keeps
 // Core's default.
 func (r *Runner) SetInitializeTimeout(timeout time.Duration) { r.initializeTimeout = timeout }
+
+// SetLocale updates the UI language tag forwarded to subsequent backend, language
+// server, build provider, and VCS starts without restarting running sessions.
+func (r *Runner) SetLocale(locale string) {
+	if r == nil {
+		return
+	}
+	value := locale
+	r.locale.Store(&value)
+}
+
+// Locale returns the UI language tag currently configured on this runner.
+func (r *Runner) Locale() string {
+	if r == nil {
+		return ""
+	}
+	selected := r.locale.Load()
+	if selected == nil {
+		return ""
+	}
+	return *selected
+}
 
 // ToolExecutable is the installation a tool launch resolved to: the program and
 // the environment its selection declares (such as the tool's home and PATH).
@@ -308,7 +481,9 @@ func New(kernel Kernel, services *pluginhost.Services) *Runner {
 		// backend asked the host for anything.
 		services = pluginhost.NewServices()
 	}
-	return &Runner{kernel: kernel, services: services, lookup: exec.LookPath}
+	r := &Runner{kernel: kernel, services: services, lookup: exec.LookPath}
+	r.sessions = &RetiredSessions{runner: weak.Make(r), kernel: kernel}
+	return r
 }
 
 // Start resolves Core's launch plan, verifies every path it names against the
@@ -408,9 +583,17 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 			return Session{}, err
 		}
 	}
-	granted := pluginhost.GrantServices(plan.Backend.HostServices, r.services)
-	if request.Preparation {
-		granted = nil
+	var granted []string
+	if !request.Preparation && len(plan.Backend.HostServices) > 0 && r.services != nil {
+		catalog, err := r.kernel.DescribePluginHostAPI(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return Session{}, ctx.Err()
+			}
+			r.reportHostAPIFailure(ctx, HostAPIStageDescribe, err)
+		} else {
+			granted = pluginhost.GrantServices(plan.Backend.HostServices, catalog, r.services)
+		}
 	}
 	// A packaged launch runs the program the package ships; a runtime launch runs the
 	// packaged runtime, which VerifyLaunch put in Runtime; a system-command launch
@@ -500,10 +683,15 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 	if role == "" {
 		role = "backend"
 	}
+	locale := request.Locale
+	if locale == "" {
+		locale = r.Locale()
+	}
 	start := core.PluginBackendStart{
 		ProviderID:             request.ProviderID,
 		PluginID:               request.PluginID,
 		Role:                   role,
+		Locale:                 locale,
 		ExecutablePath:         executable,
 		UIProcess:              uiProcess,
 		Arguments:              arguments,
@@ -513,11 +701,21 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		WorkingDirectory:       processDirectory,
 		HostServices:           granted,
 		ToolchainProviders:     request.ToolchainProviders,
+		KeymapImportProviders:  request.KeymapImportProviders,
 		HostOptions:            hostOptions(granted, r.services),
 		InitializationOptions:  plan.InitializationOptions,
 		WorkspaceConfiguration: plan.WorkspaceConfiguration,
 
 		InitializeTimeoutMilliseconds: request.InitializeTimeoutMilliseconds,
+	}
+	if request.BuildSystemID != "" && plan.Launch.Kind == pluginhost.LaunchPackaged && request.BuildCommandPath != nil {
+		extra, err := request.BuildCommandPath(ctx)
+		if err != nil {
+			return Session{}, err
+		}
+		if extra != "" {
+			start.Environment = AppendBuildPath(start.Environment, extra)
+		}
 	}
 	if start.InitializeTimeoutMilliseconds == 0 && r.initializeTimeout > 0 {
 		start.InitializeTimeoutMilliseconds = int(r.initializeTimeout / time.Millisecond)
@@ -535,6 +733,10 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 	if attachment != nil {
 		ctx = attachment.Context(ctx)
 	}
+	owner, err := r.sessions.begin(request.PluginID)
+	if err != nil {
+		return Session{}, err
+	}
 	var started core.PluginBackendStarted
 	if request.LanguageID != "" {
 		// From here Core owns the attempt: it records the launch, the early exit, the
@@ -545,12 +747,19 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		started, err = r.kernel.StartPluginBackend(ctx, start)
 	}
 	if err != nil {
+		close(owner.ready)
+		r.sessions.forget(owner)
 		return Session{}, err
 	}
+	owner.id = started.SessionID
+	owner.temporary = request.ServerTemporaryDirectory
+	close(owner.ready)
 	session := Session{
+		owner:      owner,
 		ID:         started.SessionID,
 		PluginID:   request.PluginID,
 		ProviderID: request.ProviderID,
+		Channel:    started.Channel,
 		Granted:    granted,
 	}
 	if plan.Owner != nil {
@@ -593,6 +802,35 @@ func (r *Runner) plan(ctx context.Context, request StartRequest, probeLocalPlace
 	}
 }
 
+// AppendBuildPath adds validated directories only to the child environment.
+func AppendBuildPath(environment map[string]string, extra string) map[string]string {
+	return appendBuildPath(environment, extra, runtime.GOOS == "windows")
+}
+
+// Never edit the shared plan or os.Environ. Windows accepts Path and PATH as
+// the same variable, so emit a single key even for mixed-case input.
+func appendBuildPath(environment map[string]string, extra string, windows bool) map[string]string {
+	result := make(map[string]string, len(environment)+1)
+	base, explicit := environment["PATH"]
+	for key, value := range environment {
+		if windows && strings.EqualFold(key, "PATH") {
+			if !explicit {
+				base, explicit = value, true
+			}
+			continue
+		}
+		result[key] = value
+	}
+	if !explicit {
+		base = os.Getenv("PATH")
+	}
+	if base != "" {
+		extra = base + string(os.PathListSeparator) + extra
+	}
+	result["PATH"] = extra
+	return result
+}
+
 // mergeEnvironment layers the host's variables over a launch answer's.
 func mergeEnvironment(plan, host map[string]string) map[string]string {
 	if len(plan) == 0 {
@@ -616,47 +854,113 @@ func (r *Runner) Stop(ctx context.Context, session Session) error {
 	return err
 }
 
+// RequestStop asks Core to begin shutting the session down without disposing it.
+//
+// A caller that ends a session served by Serve calls this before cancelling the serve
+// context. Core's event wait sleeps until an event is queued or its idle bound passes, and
+// cancelling the caller's context does not wake it, so a cancelled Serve would sit in the wait
+// for up to eventWaitMilliseconds. The stop request queues the lifecycle event that wakes the
+// wait at once. It is idempotent: the StopAndDispose that follows repeats it and reports any
+// failure, so a caller may ignore the error here.
+func (r *Runner) RequestStop(ctx context.Context, session Session) error {
+	if r == nil || r.kernel == nil {
+		return errors.New("pluginbackend: no kernel")
+	}
+	if session.ID == "" {
+		return ErrNoSession
+	}
+	_, err := r.kernel.StopPluginBackend(ctx, session.ID, 0)
+	return err
+}
+
 // StopAndDispose also reports whether Core released the session. A graceful
 // shutdown can fail while disposal succeeds; file owners must not retry an
 // already-destroyed session or mistake that diagnostic for a live process.
 func (r *Runner) StopAndDispose(ctx context.Context, session Session) (bool, error) {
+	return r.stopAndDispose(ctx, session, false)
+}
+
+func (r *Runner) stopAndDispose(ctx context.Context, session Session, orphan bool) (bool, error) {
 	if r == nil || r.kernel == nil {
 		return false, errors.New("pluginbackend: no kernel")
 	}
 	if session.ID == "" {
 		return false, ErrNoSession
 	}
-	r.untrackTrace(session.ID)
-	stopErr := r.kernel.StopPluginBackend(ctx, session.ID)
-	// Core keeps the session until its shutdown reaches a terminal state, so a
-	// destroy immediately after stop is normally refused. Wait for queued
-	// lifecycle events instead of treating that refusal as a cleanup failure.
-	for {
-		destroyErr := r.kernel.DestroyPluginBackend(ctx, session.ID)
-		if destroyErr == nil {
-			return true, stopErr
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, defaultStopTimeout)
+		defer cancel()
+	}
+	if owner := session.owner; owner != nil {
+		// The last workbench reference can disappear during a background stop.
+		// An orphan retry and its original owner must share the same receipt.
+		select {
+		case owner.gate <- struct{}{}:
+			defer func() { <-owner.gate }()
+		case <-ctx.Done():
+			return false, ctx.Err()
 		}
-		if err := ctx.Err(); err != nil {
-			return false, errors.Join(stopErr, destroyErr, err)
-		}
-		events, waitErr := r.kernel.WaitBackendEvents(ctx, session.ID, 250)
-		if waitErr != nil {
-			// Serve can consume the terminal events before this wait sees them.
-			// Core then reports the terminal state as an error, and we can dispose once.
-			var coreErr *core.Error
-			if ctx.Err() == nil && errors.As(waitErr, &coreErr) && coreErr.Code == core.CodeProcessFailed &&
-				(coreErr.Details == "sessionStopped" || coreErr.Details == "sessionFailed") {
-				destroyErr = r.kernel.DestroyPluginBackend(ctx, session.ID)
-				return destroyErr == nil, errors.Join(stopErr, destroyErr)
+		if owner.disposed {
+			if owner.temporary != "" {
+				return true, r.sessions.cleanup(owner)
 			}
-			return false, errors.Join(stopErr, destroyErr, waitErr)
-		}
-		// The session's last lifecycle facts arrive here when nothing serves it
-		// any more.
-		for _, event := range events {
-			r.forwardLog(event)
+			return true, nil
 		}
 	}
+	r.untrackTrace(session.ID)
+	deadline, _ := ctx.Deadline()
+	var stopErrs error
+	for {
+		if err := ctx.Err(); err != nil {
+			return false, errors.Join(stopErrs, err)
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return false, errors.Join(stopErrs, context.DeadlineExceeded)
+		}
+		waitMs := 1
+		if remaining >= time.Millisecond {
+			waitMs = int(remaining / time.Millisecond)
+		}
+		if waitMs > maxStopWaitMilliseconds {
+			waitMs = maxStopWaitMilliseconds
+		}
+		receipt, stopErr := r.kernel.StopPluginBackend(ctx, session.ID, waitMs)
+		if stopErr != nil && !errors.Is(stopErrs, stopErr) {
+			stopErrs = errors.Join(stopErrs, stopErr)
+		}
+		if receipt.Disposable {
+			break
+		}
+		if receipt.State != "stopping" {
+			if stopErr == nil {
+				stopErrs = errors.Join(stopErrs, fmt.Errorf("pluginbackend: lsp.stopServer returned a non-disposable session in state %q", receipt.State))
+			}
+			return false, stopErrs
+		}
+	}
+	destroyCtx, cancelDestroy := context.WithTimeout(context.WithoutCancel(ctx), destroyCleanupTimeout)
+	defer cancelDestroy()
+	destroyReceipt, destroyErr := r.destroyAndForward(destroyCtx, session.ID)
+	disposed := destroyErr == nil && destroyReceipt.Destroyed
+	if destroyErr == nil && !disposed {
+		// A negative receipt without a transport failure still means Core kept the
+		// session: callers must keep ownership and its files until a later disposal.
+		destroyErr = fmt.Errorf(
+			"pluginbackend: lsp.destroyServer left the session undisposed (state %q)",
+			destroyReceipt.State,
+		)
+	}
+	if disposed && session.owner != nil {
+		session.owner.disposed = true
+		if !orphan {
+			// The service owns its normal temporary cleanup and diagnostics.
+			session.owner.temporary = ""
+		}
+		destroyErr = errors.Join(destroyErr, r.sessions.cleanup(session.owner))
+	}
+	return disposed, errors.Join(stopErrs, destroyErr)
 }
 
 // EventDiagnostics is the runtime event carrying a language server's diagnostics
@@ -675,7 +979,8 @@ type EventObserver func(event core.BackendEvent)
 // leaving the plugin waiting. Every event the runner does not act on is passed to
 // observe, which may be nil.
 //
-// Returning nil means Core reported the session's exit event, not that the Core
+// Returning nil means Core reported a terminal "stopped" stateChanged event (a
+// terminal "failed" event returns a CodeProcessFailed error), not that the Core
 // session is gone: Core keeps it until it is disposed, so the caller must still
 // call Stop. Serve does not dispose it itself, because a caller that stops the
 // session concurrently would then dispose it twice.
@@ -703,20 +1008,21 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 		if err := answers.failure(); err != nil {
 			return err
 		}
-		events, err := r.kernel.WaitBackendEvents(ctx, session.ID, eventWaitMilliseconds)
+		events, err := r.waitAndForward(ctx, session.ID)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			return err
 		}
+		terminalState := ""
 		for _, event := range events {
-			r.forwardLog(event)
 			switch event.Type {
-			case EventExit:
-				return nil
 			case EventHostRequest:
-				id := hostRequestID(event)
+				id, err := hostRequestID(event)
+				if err != nil {
+					return err
+				}
 				if id == "" {
 					return errors.New("pluginbackend: a host request carries no identifier")
 				}
@@ -724,11 +1030,32 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 					return r.answer(answerCtx, session, event)
 				})
 			case EventHostRequestCancelled:
-				answers.cancel(hostRequestID(event))
+				id, err := hostRequestID(event)
+				if err != nil {
+					return err
+				}
+				if id == "" {
+					return errors.New("pluginbackend: a host request cancellation carries no identifier")
+				}
+				answers.cancel(id)
 			default:
+				if event.Type == "stateChanged" && (event.State == "stopped" || event.State == "failed") {
+					terminalState = event.State
+				}
 				if observe != nil {
 					observe(event)
 				}
+			}
+		}
+		switch terminalState {
+		case "stopped":
+			return nil
+		case "failed":
+			return &core.Error{
+				Command: "lsp.waitEvents",
+				Code:    core.CodeProcessFailed,
+				Message: "Language-server session is no longer running.",
+				Details: "sessionFailed",
 			}
 		}
 	}
@@ -739,13 +1066,19 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 const EventHostRequestCancelled = "hostRequestCancelled"
 
 // hostRequestID reads the identifier a hostRequest or hostRequestCancelled event
-// carries.
-func hostRequestID(event core.BackendEvent) string {
+// carries. It returns a fixed error on invalid JSON so malformed payloads are
+// never echoed into logs.
+func hostRequestID(event core.BackendEvent) (string, error) {
+	if len(event.Result) == 0 {
+		return "", nil
+	}
 	var payload struct {
 		HostRequestID string `json:"hostRequestID"`
 	}
-	_ = json.Unmarshal(event.Result, &payload)
-	return payload.HostRequestID
+	if err := json.Unmarshal(event.Result, &payload); err != nil {
+		return "", fmt.Errorf("pluginbackend: invalid %s payload", event.Type)
+	}
+	return payload.HostRequestID, nil
 }
 
 // answerGroup runs the answers of one Serve call.
@@ -772,6 +1105,9 @@ func (g *answerGroup) start(id string, run func(context.Context) error) {
 			defer g.cancels.Delete(id)
 		}
 		if err := run(ctx); err != nil && g.ctx.Err() == nil {
+			if ctx.Err() == context.Canceled && errors.Is(err, context.Canceled) {
+				return
+			}
 			g.mu.Lock()
 			if g.err == nil {
 				g.err = err
@@ -831,10 +1167,42 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 		return errors.New("pluginbackend: a host request carries no identifier")
 	}
 	method := event.Method
-	if method == "" {
-		method = payload.Service
+	service := payload.Service
+	ctx, settle := pluginhost.TrackResponse(ctx)
+	// Release dependent calls even if dispatch or the wire reply panics.
+	receiptErr := errHostResponseAborted
+	defer func() { settle(receiptErr) }()
+	authCtx := ctx
+	if _, bounded := ctx.Deadline(); !bounded {
+		var cancel context.CancelFunc
+		authCtx, cancel = context.WithTimeout(ctx, pluginhost.RequestTimeout)
+		defer cancel()
 	}
-	result, failure := r.services.Respond(pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: session.PluginID, SessionID: session.ID}), method, payload.Params)
+	var result json.RawMessage
+	var failure *pluginhost.Failure
+	decision, authErr := r.kernel.AuthorizePluginHostAPI(authCtx, method, service, session.Granted)
+	switch {
+	case authErr != nil:
+		// log-exempt: 用户取消：会话结束或后端取消请求时中止宿主 API 授权核验。
+		if errors.Is(ctx.Err(), context.Canceled) && errors.Is(authErr, context.Canceled) {
+			receiptErr = ctx.Err()
+			return ctx.Err()
+		}
+		r.reportHostAPIFailure(ctx, HostAPIStageAuthorize, authErr)
+		failure = &pluginhost.Failure{Code: pluginhost.CodePermissionDenied, Message: "Host API authorization failed."}
+	case !decision.Allowed:
+		code := decision.Code
+		if code == "" {
+			code = pluginhost.CodePermissionDenied
+		}
+		message := "The plugin does not declare the permission for this host service."
+		if code == pluginhost.CodeUnavailable {
+			message = "The host offers no such service to this plugin process."
+		}
+		failure = &pluginhost.Failure{Code: code, Message: message}
+	default:
+		result, failure = r.services.Respond(pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: session.PluginID, SessionID: session.ID}), method, payload.Params)
+	}
 	var hostFailure *core.PluginHostFailure
 	if failure != nil {
 		hostFailure = &core.PluginHostFailure{
@@ -843,7 +1211,12 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 			Details: failure.Details,
 		}
 	}
-	return r.kernel.RespondPluginHostRequest(ctx, session.ID, payload.HostRequestID, result, hostFailure)
+	err := r.kernel.RespondPluginHostRequest(ctx, session.ID, payload.HostRequestID, result, hostFailure)
+	receiptErr = err
+	if receiptErr == nil && failure != nil {
+		receiptErr = errors.New(failure.Code)
+	}
+	return err
 }
 
 // Request submits one semantic request to a session and returns Core's operation

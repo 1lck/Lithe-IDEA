@@ -1,0 +1,23 @@
+{
+  "id": "desktop-preview-sandbox",
+  "area": "开发工具",
+  "group": "预览沙盒",
+  "capability": "独立预览配置、私有凭据和网络控制状态，按目录实际加载结果判断市场镜像回退。",
+  "owner": "Desktop",
+  "verification": "仅用临时目录和合成数据运行沙盒测试与 TestProfileStore；确认一个镜像拒绝后接受索引可通过，仅隧道连通不能通过。核对凭据和控制文件仅本人可读写，Windows 核验受保护的当前用户 DACL，权限无法确认时拒绝写入。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": ["desktop/internal/credentials/profile_unix.go", "scripts/desktop/sandbox.test.mjs"]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": ["desktop/internal/credentials/profile_windows.go", "desktop/internal/credentials/profile_windows_test.go", "scripts/desktop/sandbox-state.mjs"]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": ["desktop/internal/credentials/profile_unix.go", "scripts/desktop/sandbox.test.mjs"]
+  }
+}

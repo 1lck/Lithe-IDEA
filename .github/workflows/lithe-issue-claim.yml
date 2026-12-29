@@ -1,0 +1,52 @@
+name: Lithe issue claim
+
+on:
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: lithe-issue-claim-${{ github.event_name == 'issue_comment' && github.event.issue.number || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  command:
+    # Filter at job level so normal Issue/PR comments skip without allocating a runner.
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request == null &&
+      github.event.comment.user.type != 'Bot' &&
+      (contains(github.event.comment.body, '/assign') || contains(github.event.comment.body, '/unassign'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Process claim command
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/lithe-issue-claim/index.mjs
+
+  sweep:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Sweep stale claims
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/lithe-issue-claim/index.mjs

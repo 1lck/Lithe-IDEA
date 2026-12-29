@@ -4,7 +4,7 @@
 
 归档日期：2026-11-15
 
-> 旧 Tauri Windows 客户端的 xterm.js 与 PTY 写入缓冲已删除，当前桌面端是 Viva（`desktop/`），终端同步输出由 `desktop/internal/term` 处理；本文只保留迁移前的取舍记录。
+> 旧 Tauri Windows 客户端的 xterm.js 与 PTY 写入缓冲已删除，当前桌面端是 Viva（`desktop/`），终端同步输出由原生终端提供者处理，宿主只传递字节流；本文只保留迁移前的取舍记录。
 
 ## 先说结论
 

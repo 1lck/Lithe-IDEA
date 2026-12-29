@@ -233,17 +233,76 @@ func (c *Client) GroupWorkspaceChanges(ctx context.Context, repositories []Works
 	return groups, err
 }
 
-// DiscoverWorkspaceRepositories returns Core's ordered repository roots. Core
-// owns discovery, nested checkout validation and exclusions. This reads the
-// filesystem and must run away from the window thread.
-func (c *Client) DiscoverWorkspaceRepositories(ctx context.Context, root string) ([]WorkspaceRepository, error) {
-	var response struct {
-		Repositories []WorkspaceRepository `json:"repositories"`
+// WorkspaceStatusOutcome reports whether one repository's status read succeeded.
+type WorkspaceStatusOutcome struct {
+	Root    string `json:"root"`
+	Success bool   `json:"success"`
+}
+
+// WorkspaceStatusSource identifies which snapshot Core selects for a repository root.
+type WorkspaceStatusSource string
+
+const (
+	// WorkspaceStatusCurrent publishes the status read from the current refresh.
+	WorkspaceStatusCurrent WorkspaceStatusSource = "current"
+	// WorkspaceStatusPrevious retains the previously confirmed status snapshot.
+	WorkspaceStatusPrevious WorkspaceStatusSource = "previous"
+	// WorkspaceStatusMissing marks a failed root that has no prior confirmed snapshot.
+	WorkspaceStatusMissing WorkspaceStatusSource = "missing"
+)
+
+// WorkspaceStatusEntry is Core's snapshot publication decision for one root.
+type WorkspaceStatusEntry struct {
+	Root   string                `json:"root"`
+	Source WorkspaceStatusSource `json:"source"`
+}
+
+// WorkspaceStatusMergePlan is Core's ordered publication plan from git.workspaceStatusMerge.
+type WorkspaceStatusMergePlan struct {
+	Entries        []WorkspaceStatusEntry `json:"entries"`
+	ConfirmedRoots []string               `json:"confirmedRoots"`
+	FailedRoots    []string               `json:"failedRoots"`
+}
+
+// MergeWorkspaceStatuses asks Core how to publish fresh, retained, and unavailable nested
+// repository snapshots without treating failures as clean trees or resurrecting removed roots.
+func (c *Client) MergeWorkspaceStatuses(ctx context.Context, roots, previousRoots []string, outcomes []WorkspaceStatusOutcome) (WorkspaceStatusMergePlan, error) {
+	var plan WorkspaceStatusMergePlan
+	err := c.Execute(ctx, "git.workspaceStatusMerge", struct {
+		Roots         []string                 `json:"roots"`
+		PreviousRoots []string                 `json:"previousRoots"`
+		Outcomes      []WorkspaceStatusOutcome `json:"outcomes"`
+	}{
+		Roots:         nonNil(roots),
+		PreviousRoots: nonNil(previousRoots),
+		Outcomes:      nonNil(outcomes),
+	}, &plan)
+	if err != nil {
+		return WorkspaceStatusMergePlan{}, err
 	}
+	plan.Entries = nonNil(plan.Entries)
+	plan.ConfirmedRoots = nonNil(plan.ConfirmedRoots)
+	plan.FailedRoots = nonNil(plan.FailedRoots)
+	return plan, nil
+}
+
+// WorkspaceRepositoriesResult is Core's bounded repository discovery response.
+type WorkspaceRepositoriesResult struct {
+	Repositories   []WorkspaceRepository `json:"repositories"`
+	Truncated      bool                  `json:"truncated"`
+	MaxDirectories int                   `json:"maxDirectories"`
+	MaxDepth       int                   `json:"maxDepth"`
+}
+
+// DiscoverWorkspaceRepositories returns Core's ordered repository roots and scan bounds.
+// Core owns discovery, nested checkout validation and exclusions. This reads the
+// filesystem and must run away from the window thread.
+func (c *Client) DiscoverWorkspaceRepositories(ctx context.Context, root string) (WorkspaceRepositoriesResult, error) {
+	var response WorkspaceRepositoriesResult
 	err := c.Execute(ctx, "workspace.repositories", struct {
 		Root string `json:"root"`
 	}{Root: root}, &response)
-	return response.Repositories, err
+	return response, err
 }
 
 // WorkspaceNode is a file or a directory of a project, as the kernel lists it.
@@ -271,8 +330,9 @@ type DirectoryListing struct {
 
 // directoryListingRequest is the payload of workspace.listDirectories.
 type directoryListingRequest struct {
-	Root  string   `json:"root"`
-	Paths []string `json:"paths"`
+	DeferEmptyCheck bool     `json:"deferEmptyCheck"`
+	Root            string   `json:"root"`
+	Paths           []string `json:"paths"`
 }
 
 // rawWorkspaceNode tells a directory the kernel left unlisted, whose children it omits,
@@ -298,7 +358,7 @@ func (c *Client) ListDirectories(ctx context.Context, root string, paths []strin
 			Children []rawWorkspaceNode `json:"children"`
 		} `json:"directories"`
 	}
-	if err := c.Execute(ctx, "workspace.listDirectories", directoryListingRequest{Root: root, Paths: paths}, &response); err != nil {
+	if err := c.Execute(ctx, "workspace.listDirectories", directoryListingRequest{Root: root, Paths: paths, DeferEmptyCheck: true}, &response); err != nil {
 		return nil, err
 	}
 	listings := make([]DirectoryListing, 0, len(response.Directories))
@@ -470,6 +530,37 @@ func (c *Client) SearchWorkspacePage(ctx context.Context, request WorkspaceSearc
 	var response WorkspaceSearchPage
 	err := c.Execute(ctx, "workspace.search", request, &response)
 	return response, err
+}
+
+// WorkspaceSearchIndexWarmRequest asks Core to build or reuse the workspace
+// trigram search index (workspace.searchIndex.warm) for Root and its visibility options.
+type WorkspaceSearchIndexWarmRequest struct {
+	Root                 string   `json:"root"`
+	WorkspaceRoots       []string `json:"workspaceRoots,omitempty"`
+	HiddenDirectoryNames []string `json:"hiddenDirectoryNames,omitempty"`
+	HiddenFilePatterns   []string `json:"hiddenFilePatterns,omitempty"`
+	MaxFileBytes         uint64   `json:"maxFileBytes,omitempty"`
+	IncludeIgnored       bool     `json:"includeIgnored,omitempty"`
+}
+
+// WorkspaceSearchIndexStatus is what workspace.searchIndex.warm returns:
+// the counts of indexed files and trigram postings held in Core's cache.
+type WorkspaceSearchIndexStatus struct {
+	FileCount    int  `json:"fileCount"`
+	SymbolCount  int  `json:"symbolCount"`
+	PostingCount int  `json:"postingCount"`
+	Rebuilt      bool `json:"rebuilt"`
+}
+
+// WarmWorkspaceSearch builds or reuses Core's trigram search index for request.Root
+// so interactive Find in Files and Search Everywhere queries reuse warmed postings
+// instead of scanning every file from the names inventory.
+func (c *Client) WarmWorkspaceSearch(ctx context.Context, request WorkspaceSearchIndexWarmRequest) (WorkspaceSearchIndexStatus, error) {
+	var status WorkspaceSearchIndexStatus
+	if err := c.Execute(ctx, "workspace.searchIndex.warm", request, &status); err != nil {
+		return WorkspaceSearchIndexStatus{}, err
+	}
+	return status, nil
 }
 
 // InvalidateWorkspaceSearch discards Core's cached filesystem inventory, so the

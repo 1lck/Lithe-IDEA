@@ -3,13 +3,16 @@ package workbench
 import (
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -21,12 +24,13 @@ var (
 )
 
 const (
-	searchResultHeight = 24
-	searchMaxResults   = 200
-	searchDebounce     = 250 * time.Millisecond
-	searchTimeout      = 30 * time.Second
-	searchEventLimit   = 4096
-	searchUpdateLimit  = 512
+	searchResultHeight      = 24
+	searchMaxResults        = 200
+	searchDebounce          = 250 * time.Millisecond
+	searchTimeout           = 30 * time.Second
+	searchEventLimit        = 4096
+	searchUpdateLimit       = 512
+	searchSelectionMaxBytes = 4096
 )
 
 // The two ways a directory watch stops keeping the project tree or a search index up to date
@@ -40,10 +44,20 @@ var (
 )
 
 type searchQuery struct {
-	text, mask, scope                string
+	text, mask, scope, scopePathsKey string
+	openFiles                        bool
 	matchCase, wholeWords, regex     bool
 	includeIgnored                   bool
 	includeGenerated, followSymlinks bool
+}
+
+// scopePaths returns the exact project-relative scope paths carried from a multi-selection,
+// or nil when scope filtering comes from scope expression text.
+func (q searchQuery) scopePaths() []string {
+	if q.scopePathsKey == "" {
+		return nil
+	}
+	return strings.Split(q.scopePathsKey, "\x00")
 }
 
 // searchView contains only controls and options; results belong to a project.
@@ -51,9 +65,12 @@ type searchView struct {
 	scopeMode                                        string
 	scopeModule                                      string
 	scope                                            ui.Field
+	selectedScopePaths                               []string
+	selectedScopeText                                string
 	includeIgnored                                   bool
 	includeGenerated, followSymlinks                 bool
 	query, mask                                      ui.Field
+	queryEditor                                      *text.Editor
 	optionsOpen, matchCase, wholeWords, regex, focus bool
 	// replace is the Replace in Files field, shown while replaceOpen.
 	replace     ui.Field
@@ -69,6 +86,7 @@ func (v *searchView) reset() {
 	v.mask.SetText("")
 	v.scope.SetText("")
 	v.scopeMode, v.scopeModule = "project", ""
+	v.selectedScopePaths, v.selectedScopeText = nil, ""
 	v.includeIgnored = false
 	v.includeGenerated, v.followSymlinks = false, false
 	v.replace.SetText("")
@@ -77,32 +95,95 @@ func (v *searchView) reset() {
 	v.list = ui.ListState{}
 }
 
+// activeScope resolves whether the custom scope comes from exact selected tree paths or a
+// user-edited scope expression. While the text matches what the tree selection filled in,
+// Core receives ScopePaths directly so special path characters (commas, wildcards, leading
+// '!') are preserved verbatim; any edit or mode switch falls back to ScopeExpression.
+func (v *searchView) activeScope() (expression, pathsKey string) {
+	if v.scopeMode == "custom" && len(v.selectedScopePaths) > 0 && v.scope.Text() == v.selectedScopeText {
+		return "", strings.Join(v.selectedScopePaths, "\x00")
+	}
+	if len(v.selectedScopePaths) > 0 || v.selectedScopeText != "" {
+		v.selectedScopePaths, v.selectedScopeText = nil, ""
+	}
+	return v.scope.Text(), ""
+}
+
 type projectSearch struct {
-	counts                 *core.WorkspaceSearchCounts
-	countDone              <-chan struct{}
-	countFailed            bool
-	countRevision          uint64
-	countCancel            context.CancelFunc
-	request                core.WorkspaceSearchRequest
-	cursor                 *string
-	next                   bool
-	want                   searchQuery
-	generation             uint64
-	cancel                 context.CancelFunc
-	running, loading       bool
-	indexUsed              bool
-	matches                []core.WorkspaceSearchMatch
-	collapsed              map[string]bool
-	presentation           core.SearchPresentation
-	presentationGeneration uint64
-	failed                 bool
-	watch                  *documentWatch
-	watchAttached          bool
-	watchReady             bool
-	watchAvailable         bool
-	fullResync             bool
-	pending                []string
-	done                   <-chan struct{}
+	counts                     *core.WorkspaceSearchCounts
+	countDone                  <-chan struct{}
+	countFailed                bool
+	countRevision              uint64
+	countCancel                context.CancelFunc
+	request                    core.WorkspaceSearchRequest
+	cursor                     *string
+	next                       bool
+	want                       searchQuery
+	generation                 uint64
+	cancel                     context.CancelFunc
+	running, loading           bool
+	indexUsed                  bool
+	matches                    []core.WorkspaceSearchMatch
+	pendingMatches             []core.WorkspaceSearchMatch
+	excluded                   bool
+	excludedFiles              map[string]bool
+	excludeGen                 uint64
+	openTargets                map[string]openFileSearchTarget
+	collapsed                  map[string]bool
+	presentation               core.SearchPresentation
+	presentationGeneration     uint64
+	failed                     bool
+	watch                      *documentWatch
+	watchAttached              bool
+	watchReady                 bool
+	watchAvailable             bool
+	fullResync                 bool
+	pending                    []string
+	done                       <-chan struct{}
+	warmGen                    uint64
+	warmKey                    searchWarmKey
+	warmRunning                bool
+	warmReady                  bool
+	warmConsumedFindFull       bool
+	warmConsumedEverywhereFull bool
+	warmCancel                 context.CancelFunc
+	warmDone                   <-chan struct{}
+	warmInvalidated            *warmInvalidation
+	warmFailedInv              *warmInvalidation
+	warmFailedEverywhereInv    *warmInvalidation
+}
+
+func (p *project) hasInteractiveWatchConsumer() bool {
+	return p != nil && (p.search.watchAttached || p.everywhere.watchAttached || p.tree.recursiveWatch)
+}
+
+func (p *project) hasSharedWatchConsumer() bool {
+	return p != nil && (p.hasInteractiveWatchConsumer() || p.build.watchAttached || p.lspWatch.watchAttached)
+}
+
+// backgroundWatchOwner names the single background consumer responsible for
+// reporting and resetting a failed or resynced shared watch when no interactive
+// consumer (Find in Files, Search Everywhere, or recursive Project tree) is attached.
+func (a *App) backgroundWatchOwner(p *project) string {
+	if p == nil || p.hasInteractiveWatchConsumer() {
+		return ""
+	}
+	if p.build.watchAttached {
+		return "build_marker_watch"
+	}
+	if p.lspWatch.watchAttached {
+		return "lsp_workspace_watch"
+	}
+	return ""
+}
+
+func (a *App) releaseSharedWatchIfUnused(p *project) {
+	if p == nil || p.hasSharedWatchConsumer() || p.search.watch == nil {
+		return
+	}
+	p.search.watch.close()
+	p.search.watch = nil
+	p.search.watchReady, p.search.watchAvailable = false, false
 }
 
 func (a *App) cancelProjectSearch(p *project) {
@@ -116,6 +197,10 @@ func (a *App) cancelProjectSearch(p *project) {
 	p.search.request = core.WorkspaceSearchRequest{}
 	p.search.cursor = nil
 	p.search.matches = nil
+	p.search.pendingMatches = nil
+	p.search.excluded = false
+	p.search.excludedFiles = nil
+	p.search.openTargets = nil
 	p.search.presentation = core.SearchPresentation{}
 	p.search.want = searchQuery{}
 	p.search.loading = false
@@ -124,13 +209,11 @@ func (a *App) cancelProjectSearch(p *project) {
 		p.search.cancel()
 	}
 	p.search.watchAttached = false
-	if !p.everywhere.watchAttached && !p.tree.recursiveWatch && p.search.watch != nil {
-		p.search.watch.close()
-		p.search.watch = nil
-		p.search.watchReady, p.search.watchAvailable = false, false
-	}
+	a.cancelSearchWarmIfUnused(p)
+	a.releaseSharedWatchIfUnused(p)
 	p.search.pending = nil
 	p.search.fullResync = true
+	p.search.warmFailedInv = nil
 }
 
 // Register away from the window thread: Linux may need to walk the tree and
@@ -190,8 +273,11 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			operation := "workspace_search_incremental_update"
 			if !s.watchAttached && !p.everywhere.watchAttached && p.tree.recursiveWatch {
 				operation = "project_tree_watch"
+			} else if owner := a.backgroundWatchOwner(p); owner != "" {
+				operation = owner
 			}
 			a.backgroundFailed(operation, errWatchEventsLost)
+			a.invalidateSearchWarm(p)
 			// The root may have been replaced, so install a fresh watch before
 			// rebuilding. The new watch covers changes during the rebuild.
 			slot.close()
@@ -199,23 +285,49 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			s.pending = nil
 			s.fullResync = true
 			a.startProjectSearchWatch(p)
+			// A lost change of the working tree may have changed the Git status too.
+			a.observeWorktreeChange(p)
+			if !a.refreshGitIndexing(p) {
+				a.observeWorkspaceStructureChanges(p, nil, true)
+			}
+			a.observeVcsWorkspaceChanges(p, nil, true)
 			changed = true
 		} else if len(events.Names) > 0 {
+			wasFindFull := s.fullResync
 			a.queueSearchChanges(&s.pending, &s.fullResync, events.Names)
+			if s.fullResync && !wasFindFull {
+				a.invalidateSearchWarm(p)
+			}
+			a.refreshIndexingForChangedFiles(p, events.Names)
+			a.observeWorkspaceStructureChanges(p, events.Names, false)
+			a.observeVcsWorkspaceChanges(p, events.Names, false)
 			changed = true
 		}
 	}
 	if p.everywhere.watchAttached {
+		wasEverywhereFull := p.everywhere.fullResync
 		a.applyEverywhereWatch(p, ready, available, err, events)
+		if p.everywhere.fullResync && !wasEverywhereFull {
+			a.invalidateSearchWarm(p)
+		}
 	}
 	if p.tree.recursiveWatch {
 		a.applyTreeRecursiveWatch(p, ready, watch != nil, err, events)
 	}
-	if changed {
+	if p.build.watchAttached {
+		a.applyBuildMarkerWatch(p, ready, watch != nil, err, events)
+	}
+	if p.lspWatch.watchAttached {
+		a.applyLSPWorkspaceWatch(p, ready, watch != nil, err, events)
+	}
+	if changed && !s.want.openFiles {
 		a.projectSearchOutdated(p)
 	}
-	if s.watchReady && !s.running && strings.TrimSpace(s.want.text) != "" {
+	if !s.want.openFiles && s.watchReady && !s.running && strings.TrimSpace(s.want.text) != "" {
 		a.runProjectSearch(p)
+	}
+	if ready || changed {
+		a.maybeWarmSearchIndex(p)
 	}
 }
 
@@ -265,7 +377,9 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 	s.counts = nil
 	s.countFailed = false
 	s.generation++
-	s.matches, s.failed = nil, false
+	s.matches, s.pendingMatches, s.failed = nil, nil, false
+	s.excluded, s.excludedFiles = false, nil
+	s.openTargets = nil
 	s.cursor, s.next = nil, false
 	s.collapsed = make(map[string]bool)
 	s.presentation = core.SearchPresentation{}
@@ -276,9 +390,18 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 	}
 	if strings.TrimSpace(query.text) == "" {
 		s.loading = false
+		if !query.openFiles && a.chrome.isOpen(catalogIndex[itemFind]) {
+			a.prepareProjectSearchWarm(p)
+		}
 		return
 	}
 	s.loading = true
+	if query.openFiles {
+		if !s.running {
+			a.runProjectSearch(p)
+		}
+		return
+	}
 	wasAttached := s.watchAttached
 	s.watchAttached = true
 	// A remote workspace's search waits for no local watch; the host watch tells the user once
@@ -300,19 +423,40 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 
 func (a *App) refreshProjectSearch(p *project) {
 	query := p.search.want
-	p.search.fullResync = true
+	if !query.openFiles {
+		a.invalidateSearchWarm(p)
+		p.search.fullResync = true
+	}
 	p.search.want = searchQuery{}
 	a.updateProjectSearch(p, query)
+	if strings.TrimSpace(query.text) == "" {
+		if !query.openFiles && a.chrome.isOpen(catalogIndex[itemFind]) {
+			a.prepareProjectSearchWarm(p)
+		}
+		if a.everywhereView.open {
+			a.prepareEverywhereSearchWarm(p)
+		}
+	}
 }
 
 func (a *App) runProjectSearch(p *project) {
 	s := &p.search
-	if s.running || !s.watchReady || strings.TrimSpace(s.want.text) == "" {
+	if s.running || (!s.want.openFiles && !s.watchReady) || strings.TrimSpace(s.want.text) == "" {
+		return
+	}
+	if s.want.openFiles {
+		a.runOpenFilesSearch(p, s.want, s.generation)
 		return
 	}
 	query, generation := s.want, s.generation
-	full, paths := s.fullResync || !s.watchAvailable || p.remoteWatchMisses(query.includeGenerated), s.pending
-	s.fullResync, s.pending = false, nil
+	waitInv := s.warmInvalidated
+	next := s.next
+	s.next = false
+	full, paths := false, []string(nil)
+	if !next {
+		full, paths = s.fullResync || !s.watchAvailable || p.remoteWatchMisses(query.includeGenerated), s.pending
+		s.fullResync, s.pending = false, nil
+	}
 	s.indexUsed = true
 	ctx, cancel := context.WithCancel(p.ctx)
 	s.cancel, s.running = cancel, true
@@ -323,7 +467,9 @@ func (a *App) runProjectSearch(p *project) {
 		delay = searchDebounce
 	}
 	kernel, root := a.kernel, p.root
-	previous := s.matches
+	previous := slices.Clone(s.currentMatches())
+	excludedFiles := maps.Clone(s.excludedFiles)
+	excludeGen := s.excludeGen
 	collapsed := []string{}
 	for path, value := range s.collapsed {
 		if value {
@@ -332,15 +478,13 @@ func (a *App) runProjectSearch(p *project) {
 	}
 	snapshots := captureSearchText(p)
 	request := s.request
-	next := s.next
-	s.next = false
 	if !next {
 		noFileResults := 0
 		request = core.WorkspaceSearchRequest{Root: root, Query: query.text, FileMask: query.mask,
 			CaseSensitive: query.matchCase, WholeWords: query.wholeWords, RegularExpression: query.regex,
 			MaxResults: searchMaxResults, MaxFileResults: &noFileResults, IncludeContentRanges: true,
 			PageSize: 50, MaxFileBytes: a.searchPreferences.MaxFileBytes,
-			ScopeExpression: query.scope, IncludeIgnored: query.includeIgnored,
+			ScopeExpression: query.scope, ScopePaths: query.scopePaths(), IncludeIgnored: query.includeIgnored,
 			IncludeGenerated: query.includeGenerated, FollowSymlinks: query.followSymlinks}
 		s.request = request
 	} else {
@@ -365,6 +509,13 @@ func (a *App) runProjectSearch(p *project) {
 		defer done()
 		var err error
 		if !next {
+			var warmFailed bool
+			warmFailed, err = waitWarmInvalidation(operation, waitInv, false)
+			if warmFailed {
+				full = true
+			}
+		}
+		if err == nil && !next {
 			err = synchronizeSearchIndex(operation, kernel, root, full, paths)
 		}
 		var matches []core.WorkspaceSearchMatch
@@ -377,6 +528,15 @@ func (a *App) runProjectSearch(p *project) {
 			if cursor != nil && ((request.Cursor != nil && *cursor == *request.Cursor) || len(matches) == 0) {
 				err = errors.New("search page did not advance")
 			} else {
+				if len(excludedFiles) > 0 {
+					filtered := make([]core.WorkspaceSearchMatch, 0, len(matches))
+					for _, m := range matches {
+						if !excludedFiles[m.Path] {
+							filtered = append(filtered, m)
+						}
+					}
+					matches = filtered
+				}
 				matches = append(previous, matches...)
 			}
 		}
@@ -389,6 +549,15 @@ func (a *App) runProjectSearch(p *project) {
 			presentation, err = core.NewClient().SearchPresentation(operation, identities, collapsed)
 		}
 		return func(a *App) {
+			if generation == s.generation && excludeGen != s.excludeGen {
+				s.running, s.cancel = false, nil
+				s.loading = false
+				return
+			}
+			if err == nil && !next && generation == s.generation && waitInv != nil && s.warmFailedInv == waitInv {
+				s.warmFailedInv = nil
+				s.fullResync = false
+			}
 			if generation == s.generation && err == nil {
 				s.cursor = cursor
 				s.request = request
@@ -397,7 +566,7 @@ func (a *App) runProjectSearch(p *project) {
 				s.presentationGeneration++
 			}
 			a.finishProjectSearch(p, generation, matches, err, full || len(paths) > 0)
-			if generation == s.generation && err == nil {
+			if generation == s.generation && err == nil && !s.excluded {
 				needsCounts := !next
 				for _, match := range matches[max(0, len(matches)-50):] {
 					if s.counts != nil {
@@ -502,6 +671,7 @@ func synchronizeSearchIndex(ctx context.Context, kernel Kernel, root string, ful
 // its empty placeholder; the indexes Core keyed by the session stay until Core
 // drops them when a session closes (#2277).
 func (a *App) releaseProjectSearch(p *project) {
+	a.cancelWarmSearchIndex(p)
 	if p.search.countCancel != nil {
 		p.search.countCancel()
 		p.search.countCancel = nil
@@ -514,10 +684,10 @@ func (a *App) releaseProjectSearch(p *project) {
 		return
 	}
 	kernel, root, sink, finished, everywhereFinished := a.kernel, p.root, a.logSink, p.search.done, p.everywhere.done
-	countFinished := p.search.countDone
+	countFinished, warmFinished := p.search.countDone, p.search.warmDone
 	a.background(nil, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		var err error
-		for _, job := range []<-chan struct{}{finished, everywhereFinished, countFinished} {
+		for _, job := range []<-chan struct{}{finished, everywhereFinished, countFinished, warmFinished} {
 			if job == nil || err != nil {
 				continue
 			}
@@ -547,13 +717,14 @@ func (a *App) finishProjectSearch(p *project, generation uint64, matches []core.
 		if err != nil && !errors.Is(err, context.Canceled) {
 			a.backgroundFailed("workspace_search", p.logError(err))
 		}
-		if s.watchReady && strings.TrimSpace(s.want.text) != "" {
+		if (s.want.openFiles || s.watchReady) && strings.TrimSpace(s.want.text) != "" {
 			a.runProjectSearch(p)
 		}
 		return
 	}
 	s.loading = false
 	if err != nil {
+		// log-exempt: 用户取消：当前项目搜索被取消或被新查询替代。
 		if errors.Is(err, context.Canceled) {
 			return
 		}
@@ -562,9 +733,53 @@ func (a *App) finishProjectSearch(p *project, generation uint64, matches []core.
 		return
 	}
 	s.matches = matches
+	s.pendingMatches = nil
+	if !s.want.openFiles {
+		a.maybeWarmSearchIndex(p)
+	}
 }
 
 func (a *App) openSearchResult(p *project, result core.WorkspaceSearchMatch) {
+	a.openSearchResultTarget(p, result, false)
+}
+
+func (a *App) openSearchResultInRightSplit(p *project, result core.WorkspaceSearchMatch) {
+	a.openSearchResultTarget(p, result, true)
+}
+
+func (a *App) openSearchResultTarget(p *project, result core.WorkspaceSearchMatch, rightSplit bool) {
+	if target, ok := p.search.openTargets[result.Path]; ok {
+		line := 0
+		if result.Line != nil && *result.Line > 0 {
+			line = *result.Line - 1
+		}
+		col := 0
+		if result.Line != nil && len(result.ContentMatchRanges) > 0 {
+			col = result.ContentMatchRanges[0].Start
+		}
+		if d := p.docs.find(target.docID); d != nil && !d.tabless {
+			if rightSplit {
+				a.openExistingDocumentInRightSplit(p, d, activeEditorGroup(p))
+			} else {
+				a.selectDocument(p, d.id)
+			}
+			d.view.GoToNavigation(line, col, false)
+			return
+		}
+		if target.scratch {
+			a.openScratch(p, result.Path)
+			return
+		}
+		if target.fullPath != "" {
+			if rightSplit {
+				a.openFileAtPositionInRightSplit(p, target.fullPath, line, col)
+				return
+			}
+			a.openFileAtPosition(p, target.fullPath, line, col)
+			return
+		}
+		return
+	}
 	// Defend the adapter boundary even though Core returns workspace-relative paths.
 	relative := filepath.FromSlash(result.Path)
 	if relative == "" || filepath.IsAbs(relative) {
@@ -579,6 +794,10 @@ func (a *App) openSearchResult(p *project, result core.WorkspaceSearchMatch) {
 	}
 	if result.Line != nil && len(result.ContentMatchRanges) > 0 {
 		// The caret goes to the match itself, not only its line.
+		if rightSplit {
+			a.openFileAtPositionInRightSplit(p, path, *result.Line-1, result.ContentMatchRanges[0].Start)
+			return
+		}
 		a.openFileAtPosition(p, path, *result.Line-1, result.ContentMatchRanges[0].Start)
 		return
 	}
@@ -586,7 +805,133 @@ func (a *App) openSearchResult(p *project, result core.WorkspaceSearchMatch) {
 	if result.Line != nil {
 		line = *result.Line
 	}
+	if rightSplit {
+		if line > 0 {
+			a.openFileAtPositionInRightSplit(p, path, line-1, 0)
+			return
+		}
+		a.openFileInRightSplit(p, path)
+		return
+	}
 	a.openFileAt(p, path, line)
+}
+
+// currentMatches returns pendingMatches while an exclusion presentation update is in flight,
+// otherwise the committed matches slice.
+func (s *projectSearch) currentMatches() []core.WorkspaceSearchMatch {
+	if s.pendingMatches != nil {
+		return s.pendingMatches
+	}
+	return s.matches
+}
+
+// expandProjectSearch expands or collapses every file group in the Find in Files tree.
+func (a *App) expandProjectSearch(p *project, expanded bool) {
+	if a.project != p || p == nil {
+		return
+	}
+	matches := p.search.currentMatches()
+	if len(matches) == 0 {
+		return
+	}
+	p.search.collapsed = make(map[string]bool)
+	action := "workspace.search.expandAll"
+	if !expanded {
+		action = "workspace.search.collapseAll"
+		for _, m := range matches {
+			p.search.collapsed[m.Path] = true
+		}
+	}
+	a.performed(action, surfaceContextMenu)
+	a.projectSearchPresentationFor(p, matches, p.search.pendingMatches != nil)
+}
+
+// excludeProjectSearchMatch removes the single match at matchIndex from the current Find in Files results.
+func (a *App) excludeProjectSearchMatch(p *project, matchIndex int) {
+	if a.project != p || p == nil {
+		return
+	}
+	s := &p.search
+	if matchIndex < 0 || matchIndex >= len(s.matches) {
+		return
+	}
+	target := s.matches[matchIndex]
+	base := s.currentMatches()
+	dropIdx := -1
+	if s.pendingMatches == nil {
+		dropIdx = matchIndex
+	} else {
+		dropIdx = slices.IndexFunc(base, func(m core.WorkspaceSearchMatch) bool {
+			return m.Path == target.Path &&
+				((m.Line == nil && target.Line == nil) || (m.Line != nil && target.Line != nil && *m.Line == *target.Line)) &&
+				m.Preview == target.Preview &&
+				slices.Equal(m.ContentMatchRanges, target.ContentMatchRanges)
+		})
+	}
+	if dropIdx < 0 || dropIdx >= len(base) {
+		return
+	}
+	removedPath := base[dropIdx].Path
+	next := slices.Delete(slices.Clone(base), dropIdx, dropIdx+1)
+	if !slices.ContainsFunc(next, func(m core.WorkspaceSearchMatch) bool { return m.Path == removedPath }) {
+		delete(s.collapsed, removedPath)
+	}
+	a.applyProjectSearchExclusion(p, next, "")
+}
+
+// excludeProjectSearchFile removes all matches in relPath from the current Find in Files results.
+func (a *App) excludeProjectSearchFile(p *project, relPath string) {
+	if a.project != p || p == nil || relPath == "" {
+		return
+	}
+	s := &p.search
+	base := s.currentMatches()
+	next := make([]core.WorkspaceSearchMatch, 0, len(base))
+	for _, m := range base {
+		if m.Path != relPath {
+			next = append(next, m)
+		}
+	}
+	if len(next) == len(base) {
+		return
+	}
+	delete(s.collapsed, relPath)
+	a.applyProjectSearchExclusion(p, next, relPath)
+}
+
+func (a *App) applyProjectSearchExclusion(p *project, next []core.WorkspaceSearchMatch, excludedFile string) {
+	s := &p.search
+	if s.countCancel != nil {
+		s.countCancel()
+		s.countCancel = nil
+	}
+	s.counts = nil
+	s.countFailed = false
+	s.excludeGen++
+	if s.running && s.cancel != nil {
+		s.cancel()
+	}
+	s.excluded = true
+	if excludedFile != "" {
+		if s.excludedFiles == nil {
+			s.excludedFiles = make(map[string]bool)
+		}
+		s.excludedFiles[excludedFile] = true
+	}
+	a.performed("workspace.search.exclude", surfaceContextMenu)
+	if len(next) == 0 {
+		s.matches = nil
+		s.pendingMatches = nil
+		s.presentation = core.SearchPresentation{}
+		s.presentationGeneration++
+		s.cursor = nil
+		s.next = false
+		a.invalidator.Invalidate()
+		return
+	}
+	s.pendingMatches = next
+	a.projectSearchPresentationFor(p, next, true)
+	a.invalidator.Invalidate()
 }
 
 // searchMatchColumn is the one-based column of a content match's first hit, or 0.
@@ -597,18 +942,67 @@ func searchMatchColumn(match core.WorkspaceSearchMatch) int {
 	return match.ContentMatchRanges[0].Start + 1
 }
 
+// selectedSingleLineQuery returns the active editor's single-line selection when
+// non-empty and within searchSelectionMaxBytes, or "".
+func selectedSingleLineQuery(p *project) string {
+	if p == nil {
+		return ""
+	}
+	d := p.selectedDocument(p.docs.group)
+	if d == nil {
+		return ""
+	}
+	text := d.view.SelectedText()
+	if text == "" || len(text) > searchSelectionMaxBytes || strings.ContainsAny(text, "\r\n") {
+		return ""
+	}
+	return text
+}
+
 // openFindInFiles shows the Find in Files tool window with the keyboard in its query, and
 // replace opens its Replace field too. A selection of one line in the editor becomes the
-// query, as in the IDE; otherwise the last query stays.
+// query, as in the IDE; otherwise the last query stays. Either way the query ends up
+// selected so typing replaces it.
 func (a *App) openFindInFiles(p *project, replace bool) {
-	if d := p.selectedDocument(p.docs.group); d != nil {
-		if text := d.view.SelectedText(); text != "" && !strings.ContainsAny(text, "\r\n") {
-			a.searchView.query.SetText(text)
-		}
+	if a.searchView.queryEditor == nil {
+		a.searchView.queryEditor = text.NewEditor(a.searchView.query.Text())
+		a.searchView.query.Bind(a.searchView.queryEditor)
 	}
+	if text := selectedSingleLineQuery(p); text != "" {
+		a.searchView.query.SetText(text)
+	}
+	a.searchView.queryEditor.SetSelection(text.Range{Start: 0, End: a.searchView.queryEditor.RuneCount()})
 	a.reduceChrome(core.SetChromeOpen(itemFind, true))
 	if replace {
+		if a.searchView.scopeMode == "openFiles" {
+			a.searchView.scopeMode = "project"
+		}
 		a.searchView.replaceOpen = true
 	}
 	a.searchView.focus = true
+	if a.searchView.scopeMode != "openFiles" && a.chrome.isOpen(catalogIndex[itemFind]) {
+		a.prepareProjectSearchWarm(p)
+	}
+}
+
+// openFindInFilesInScope opens Find in Files scoped to exact project-relative paths (such as
+// a multi-selection in the project tree), falling back to project-wide Find in Files when empty.
+func (a *App) openFindInFilesInScope(p *project, paths []string, replace bool) {
+	clean := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if path != "" {
+			clean = append(clean, path)
+		}
+	}
+	if len(clean) == 0 {
+		a.openFindInFiles(p, replace)
+		return
+	}
+	display := strings.Join(clean, ", ")
+	a.searchView.scopeMode = "custom"
+	a.searchView.scope.SetText(display)
+	a.searchView.selectedScopePaths = clean
+	a.searchView.selectedScopeText = display
+	a.openFindInFiles(p, replace)
+	a.invalidator.Invalidate()
 }

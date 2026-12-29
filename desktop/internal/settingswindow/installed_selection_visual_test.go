@@ -27,8 +27,8 @@ func TestVisualInstalledSelection(t *testing.T) {
 	}
 	facts := []PluginFacts{
 		{ID: "dev.lithe.test.first", Name: "First Fixture", Vendor: "Test", Version: "1.0.0", Source: PluginSourceDisk},
-		{ID: "dev.lithe.test.second", Name: "Second Fixture", Vendor: "Test", Version: "1.0.0", Source: PluginSourceDisk},
-		{ID: "dev.lithe.test.third", Name: "Third Fixture", Vendor: "Test", Version: "1.0.0", Source: PluginSourceDisk},
+		{ID: "dev.lithe.test.second", Name: "Second Fixture", Vendor: "Test", Version: "1.0.0", Source: PluginSourceBundled},
+		{ID: "dev.lithe.test.third", Name: "Third Fixture", Vendor: "Test", Version: "1.0.0", Source: PluginSourceMarketplace},
 	}
 	for _, look := range []struct {
 		theme    string
@@ -39,6 +39,7 @@ func TestVisualInstalledSelection(t *testing.T) {
 				Text: func() *i18n.Messages { return i18n.For(look.language) }, Language: func() i18n.Language { return look.language },
 				SystemLanguage: look.language, SystemDark: func() bool { return look.theme == "dark" },
 				Marketplace:      func(context.Context) (marketplace.Snapshot, error) { return marketplace.Snapshot{}, nil },
+				UninstallPlugin:  func(string) {},
 				InstalledPlugins: func() []PluginFacts { return facts },
 				PluginState:      func(string) PluginState { return PluginState{Installed: true, Version: "1.0.0", Enabled: true} },
 			}), Values{Theme: look.theme, Language: look.language.Code()})

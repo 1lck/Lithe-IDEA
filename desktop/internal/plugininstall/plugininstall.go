@@ -10,8 +10,8 @@
 // An installation has two phases because a user has to see what a package asks
 // for before it is installed. Prepare extracts the archive, validates the
 // manifest, digests the tree and obtains Core's review without writing anything
-// the user can run. Commit is called only after the user has seen the review, and
-// either reuses an earlier approval or one the caller just obtained.
+// the user can run. Interactive installs need approval. Built-in distribution
+// inputs use the same review and receipt. Only the host can grant native access.
 package plugininstall
 
 import (
@@ -144,6 +144,10 @@ func (s *Service) Prepare(ctx context.Context, request Request) (plan Plan, err 
 	if err := checkRequest(request); err != nil {
 		return Plan{}, err
 	}
+	return s.prepare(ctx, request)
+}
+
+func (s *Service) prepare(ctx context.Context, request Request) (plan Plan, err error) {
 	if s.validator == nil || s.reviewer == nil || s.approvals == nil {
 		return Plan{}, errors.New("plugininstall: the service is missing a collaborator")
 	}
@@ -190,6 +194,13 @@ func (s *Service) Prepare(ctx context.Context, request Request) (plan Plan, err 
 	if err != nil {
 		return Plan{}, err
 	}
+	for _, program := range review.Programs {
+		if library, _, native := plugintrust.NativeProgram(program); native {
+			if _, err := pluginhost.ResolvePackagePath(staging, library); err != nil {
+				return Plan{}, err
+			}
+		}
+	}
 	decision := plugintrust.Decide(record, found, plugintrust.Request{
 		Source:                request.Source,
 		ArchiveSHA256:         request.ArchiveSHA256,
@@ -228,7 +239,14 @@ func (s *Service) Commit(plan Plan) (pluginpkg.Installed, error) {
 	if err != nil {
 		return pluginpkg.Installed{}, err
 	}
-	record := plugintrust.RecordFor(plan.ID, plan.Version, plugintrust.Request{
+	if err := s.approvals.Approve(approvalFor(plan)); err != nil {
+		return installed, &ApprovalError{Installed: installed, Err: err}
+	}
+	return installed, nil
+}
+
+func approvalFor(plan Plan) plugintrust.Record {
+	return plugintrust.RecordFor(plan.ID, plan.Version, plugintrust.Request{
 		Source:                plan.Source,
 		ArchiveSHA256:         plan.ArchiveSHA256,
 		MarketplaceIndexURL:   plan.MarketplaceIndexURL,
@@ -237,10 +255,6 @@ func (s *Service) Commit(plan Plan) (pluginpkg.Installed, error) {
 		SealedTreeSHA256:      plan.SealedTreeSHA256,
 		Review:                plan.Review,
 	})
-	if err := s.approvals.Approve(record); err != nil {
-		return installed, &ApprovalError{Installed: installed, Err: err}
-	}
-	return installed, nil
 }
 
 // Discard removes a prepared package that will not be installed.
@@ -251,15 +265,71 @@ func (s *Service) Discard(plan Plan) error {
 	return os.RemoveAll(plan.Staging)
 }
 
-// ContentDigest hashes an extracted tree: for every file, in path order, the
+// contentDigest hashes an extracted tree: for every file, in path order, the
 // path, a NUL, the file's bytes, and a NUL.
 //
 // It is the provenance value the contract records alongside the archive digest.
 // The path order comes from Extract, so the same package always digests the same
 // way.
-func ContentDigest(directory string, files []pluginpkg.File) (string, error) {
-	digest, _, err := digestExtractedTree(context.Background(), directory, files)
-	return digest, err
+func contentDigest(ctx context.Context, directory string, files []pluginpkg.File) (string, error) {
+	return digestFiles(ctx, directory, files, nil)
+}
+
+func digestFiles(ctx context.Context, directory string, files []pluginpkg.File, tree map[string]string) (string, error) {
+	hash, fileHash := sha256.New(), sha256.New()
+	for _, file := range files {
+		hash.Write([]byte(file.Path))
+		hash.Write([]byte{0})
+		var writer io.Writer = hash
+		path := filepath.Join(directory, filepath.FromSlash(file.Path))
+		if tree != nil {
+			if _, err := pluginhost.ResolvePackagePath(directory, file.Path); err != nil {
+				return "", err
+			}
+			writer = io.MultiWriter(hash, fileHash)
+			fileHash.Reset()
+		}
+		if err := hashPath(ctx, writer, path, file.Size); err != nil {
+			return "", err
+		}
+		if tree != nil {
+			tree[file.Path] = hex.EncodeToString(fileHash.Sum(nil))
+		}
+		hash.Write([]byte{0})
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// hashPath streams one file into writer.
+func hashPath(ctx context.Context, writer io.Writer, path string, size int64) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	opened, statErr := file.Stat()
+	linked, linkErr := os.Lstat(path)
+	if statErr != nil || linkErr != nil || !opened.Mode().IsRegular() || !os.SameFile(opened, linked) || opened.Size() != size {
+		return errors.Join(ErrArchiveDigest, statErr, linkErr, file.Close())
+	}
+	checked := io.LimitReader(contextReader{ctx: ctx, reader: file}, size+1)
+	copied, copyErr := io.Copy(writer, checked)
+	if copyErr == nil && copied != size {
+		copyErr = ErrArchiveDigest
+	}
+	closeErr := file.Close()
+	return errors.Join(copyErr, closeErr)
+}
+
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(p)
 }
 
 func hashFile(writer io.Writer, source io.Reader) error {
@@ -369,6 +439,8 @@ type identity struct {
 	Version string `json:"version"`
 }
 
+// The staged package has no installed identity yet. Read only the identity
+// from the normalized result of Core validation, never from the archive bytes.
 func decodeIdentity(manifest json.RawMessage) (identity, error) {
 	var decoded identity
 	if err := json.Unmarshal(manifest, &decoded); err != nil {

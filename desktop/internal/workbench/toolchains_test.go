@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -77,9 +78,9 @@ func TestResolveBuildExecutableUsesToolchainSelection(t *testing.T) {
 			PathPrepend: []string{"/tool/bin"},
 		}, nil
 	}
-	execution, err := h.app.resolveBuildExecutable(context.Background(), p, buildInstance{
+	execution, err := h.app.resolveBuildExecutableWithTools(context.Background(), h.app.kernel, p, buildInstance{
 		BuildInstance: core.BuildInstance{Root: "."},
-	}, h.app.text.Build)
+	}, h.app.text.Build, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,9 +123,9 @@ func TestResolveBuildExecutableFallsBackFromAnUnavailableToolchain(t *testing.T)
 	h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
 		return core.ToolchainSelection{}, &toolchain.UnavailableError{Tool: "dev.example:compiler", Code: "notFound"}
 	}
-	execution, err := h.app.resolveBuildExecutable(context.Background(), p, buildInstance{
+	execution, err := h.app.resolveBuildExecutableWithTools(context.Background(), h.app.kernel, p, buildInstance{
 		BuildInstance: core.BuildInstance{Root: "."},
-	}, h.app.text.Build)
+	}, h.app.text.Build, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +163,7 @@ func TestBuildRuntimeDependenciesUseTheSelectedInstallation(t *testing.T) {
 		}
 		return core.ToolchainSelection{Executable: executable}, nil
 	}
-	execution, err := h.app.resolveBuildExecutable(context.Background(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+	execution, err := h.app.resolveBuildExecutableWithTools(context.Background(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,8 +186,66 @@ func TestBuildRuntimeRefusesAnInvalidPinBeforeFallback(t *testing.T) {
 	h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
 		return core.ToolchainSelection{}, refusal
 	}
-	_, err := h.app.resolveBuildExecutable(context.Background(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+	_, err := h.app.resolveBuildExecutableWithTools(context.Background(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 	if !errors.Is(err, refusal) {
 		t.Fatalf("invalid pin fell through to another installation: %v", err)
+	}
+}
+
+func TestPartialToolchainCatalogRejectsCancellationAndKeepsValidPlugins(t *testing.T) {
+	valid := []json.RawMessage{json.RawMessage(`{"id":"dev.example.valid"}`)}
+	broken := errors.New("another enabled plugin manifest is unreadable")
+	for _, tc := range []struct {
+		name           string
+		manifests      []json.RawMessage
+		err            error
+		cancel         bool
+		wantCount      int
+		wantIncomplete bool
+		wantErr        error
+	}{
+		{name: "complete", manifests: valid, wantCount: 1},
+		{name: "partial", manifests: valid, err: broken, wantCount: 1, wantIncomplete: true},
+		{name: "all missing", err: broken, wantErr: broken},
+		{name: "canceled partial", manifests: valid, err: broken, cancel: true, wantErr: context.Canceled},
+		{name: "canceled complete", manifests: valid, cancel: true, wantErr: context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancel {
+				cancel()
+			}
+			manifests, incomplete, err := partialToolchainCatalog(ctx, tc.manifests, tc.err)
+			if len(manifests) != tc.wantCount || incomplete != tc.wantIncomplete || !errors.Is(err, tc.wantErr) {
+				t.Fatalf("manifests=%d incomplete=%v err=%v, want %d %v %v", len(manifests), incomplete, err, tc.wantCount, tc.wantIncomplete, tc.wantErr)
+			}
+		})
+	}
+}
+
+// A Windows plan that spells the variable Path still gets the toolchain's directories in
+// front of it, and the child receives one PATH, so the prefix cannot be dropped by
+// whichever spelling the environment merge keeps.
+func TestApplyToolchainSelectionPrependsToAWindowsPlanPath(t *testing.T) {
+	environment := applyToolchainSelectionOn(map[string]string{
+		"Path": `C:\Project\bin`,
+	}, core.ToolchainSelection{
+		Environment: map[string]string{"path": `C:\Ignored`},
+		PathPrepend: []string{`C:\SDK\bin`},
+	}, true)
+	var keys []string
+	for key := range environment {
+		if strings.EqualFold(key, "PATH") {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) != 1 || keys[0] != "PATH" {
+		t.Fatalf("PATH keys = %v, want only PATH", keys)
+	}
+	got := environment["PATH"]
+	sdk, project := strings.Index(got, `C:\SDK\bin`), strings.Index(got, `C:\Project\bin`)
+	if sdk != 0 || project < 0 || strings.Contains(got, `C:\Ignored`) {
+		t.Fatalf("PATH = %q, want the toolchain bin before the plan's Path", got)
 	}
 }

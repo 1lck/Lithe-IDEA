@@ -16,7 +16,10 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/markdowncode"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
 )
 
 // Language semantics for the editor: definition, hover and explicit completion.
@@ -35,26 +38,45 @@ const (
 	// features and, with completion, its completionOptions.
 	pluginFeaturesChanged = "featuresChanged"
 	// The semantic operations the editor asks for.
-	pluginSemanticDefinition      = "definition"
-	pluginSemanticHover           = "hover"
-	pluginSemanticCompletion      = "completion"
-	pluginSemanticReferences      = "references"
-	pluginSemanticFormatting      = "formatting"
-	pluginSemanticRangeFormatting = "rangeFormatting"
-	pluginSemanticRename          = "rename"
+	pluginSemanticDefinition             = "definition"
+	pluginSemanticImplementation         = "implementation"
+	pluginSemanticHover                  = "hover"
+	pluginSemanticCompletion             = "completion"
+	pluginSemanticResolveCompletion      = "resolveCompletion"
+	pluginSemanticReferences             = "references"
+	pluginSemanticFormatting             = "formatting"
+	pluginSemanticRangeFormatting        = "rangeFormatting"
+	pluginSemanticRename                 = "rename"
+	pluginSemanticPreCommitFormat        = "preCommitFormatting"
+	pluginSemanticPreCommitCodeActions   = "preCommitCodeActions"
+	pluginSemanticPreCommitResolveAction = "preCommitResolveCodeAction"
 	// The LSP methods Core reports on a completed event. They are matched only
 	// against the host's own pending operation, never used to derive a rule.
 	pluginMethodDefinition      = "textDocument/definition"
+	pluginMethodImplementation  = "textDocument/implementation"
 	pluginMethodHover           = "textDocument/hover"
 	pluginMethodCompletion      = "textDocument/completion"
 	pluginMethodReferences      = "textDocument/references"
 	pluginMethodFormatting      = "textDocument/formatting"
 	pluginMethodRangeFormatting = "textDocument/rangeFormatting"
 	pluginMethodRename          = "textDocument/rename"
+	featureImplementation       = "implementation"
 
 	// semanticStartTimeout bounds one asynchronous request submission. The
 	// request only enters Core's queue, so this is a failure bound, not a wait.
 	semanticStartTimeout = 10 * time.Second
+	// builtinCompletionTimeout bounds Core's in-memory current-file completion fallback.
+	builtinCompletionTimeout = 5 * time.Second
+	// maxBuiltinCompletionBytes caps document snapshot copies sent to lsp.builtinCompletions.
+	maxBuiltinCompletionBytes = 2 << 20
+	// builtinHoverTimeout bounds Core's in-memory current-file hover fallback.
+	builtinHoverTimeout = 5 * time.Second
+	// maxBuiltinHoverBytes caps document snapshot copies sent to lsp.builtinHover.
+	maxBuiltinHoverBytes = 2 << 20
+	// builtinNavigationTimeout bounds Core's in-memory current-file navigation fallback.
+	builtinNavigationTimeout = 5 * time.Second
+	// maxBuiltinNavigationBytes caps document snapshot copies sent to lsp.builtinNavigation.
+	maxBuiltinNavigationBytes = 2 << 20
 	// semanticEditTimeout bounds snippet conversion and Core's edit validation
 	// when a completion is accepted.
 	semanticEditTimeout = 10 * time.Second
@@ -74,9 +96,6 @@ const (
 	visibleSemanticRows = 10
 	// maxHoverBytes bounds the hover text the window keeps and paints.
 	maxHoverBytes = 8 * 1024
-	// maxSemanticPending bounds outstanding semantic operations. One per
-	// operation kind is enough; a newer request cancels the older one.
-	maxSemanticPending = 3
 
 	semanticDefinitionWidth = float32(480)
 	semanticRowHeight       = float32(24)
@@ -98,36 +117,44 @@ type semanticKind string
 
 func (k semanticKind) method() string {
 	switch k {
-	case pluginSemanticCodeActions:
+	case pluginSemanticResolveCompletion:
+		return "completionItem/resolve"
+	case pluginSemanticCodeActions, pluginSemanticRefactorMenu, pluginSemanticPreCommitCodeActions:
 		return pluginMethodCodeActions
-	case pluginSemanticResolveCodeAction:
+	case pluginSemanticResolveCodeAction, pluginSemanticPreCommitResolveAction:
 		return pluginMethodResolveCodeAction
 	case pluginSemanticExecuteCommand:
 		return pluginMethodExecuteCommand
 	case pluginSemanticSignatureHelp:
 		return pluginMethodSignatureHelp
+	case pluginSemanticFoldingRanges:
+		return "textDocument/foldingRange"
 	case pluginSemanticInlayHints:
 		return pluginMethodInlayHints
 	case pluginSemanticResolveInlayHint:
 		return pluginMethodResolveInlayHint
 	case pluginSemanticDefinition:
 		return pluginMethodDefinition
+	case pluginSemanticImplementation:
+		return pluginMethodImplementation
 	case pluginSemanticHover:
 		return pluginMethodHover
 	case pluginSemanticReferences:
 		return pluginMethodReferences
-	case pluginSemanticFormatting:
+	case pluginSemanticFormatting, pluginSemanticPreCommitFormat:
 		return pluginMethodFormatting
 	case pluginSemanticRangeFormatting:
 		return pluginMethodRangeFormatting
 	case pluginSemanticRename:
 		return pluginMethodRename
-	case pluginSemanticDocumentSymbols, pluginSemanticCopyReference:
+	case pluginSemanticDocumentSymbols, pluginSemanticCopyReference, pluginSemanticDefaultFoldSymbols:
 		return pluginMethodDocumentSymbols
 	case pluginSemanticTokens:
 		return pluginMethodSemanticTokens
 	case pluginSemanticDocumentLinks:
 		return pluginMethodDocumentLinks
+	case pluginSemanticDocumentHighlight:
+		return pluginMethodDocumentHighlight
 	case pluginSemanticWorkspaceSymbols:
 		return pluginMethodWorkspaceSymbols
 	default:
@@ -158,15 +185,55 @@ type semanticPending struct {
 	automatic bool
 	anchor    gfx.Rect
 	operation string
+	// cancelProvider stops a standalone provider call, which has no LSP operation ID.
+	cancelProvider context.CancelFunc
 	// join is set on the language-server side of an explicit completion that also asks a
 	// plugin completion provider; the answer feeds the join instead of opening the popup.
 	join *completionMergeJoin
+	// Original accepted candidate while the server resolves additional edits.
+	completion *core.PluginSemanticCompletionItem
 	// usages marks the references request of a go-to-declaration gesture made on the
 	// declaration itself: its answer, without the declaration, opens a single usage or lists
 	// several, as IntelliJ IDEA's Go to Declaration or Usages does, instead of filling the
 	// References tool window.
 	usages bool
+	// implementations is set on the definition request a go-to-implementation gesture falls
+	// back to. It keeps the implementation answer, which is presented after all when the
+	// gesture turns out to be on the declaration itself or the definition request fails.
+	implementations *implementationAnswer
+	// diffOrigin identifies the Diff editor that originated a definition or implementation
+	// request so caret staleness and chooser popups stay anchored to the Diff pane without
+	// exposing d.lens to unrelated editor shortcuts.
+	diffOrigin    *diffSemanticOrigin
+	actionSurface actionSurface
+	onPreCommit   func(core.BackendEvent, bool)
 }
+
+type diffSemanticOrigin struct {
+	tab    *diffTab
+	editor *diffEditor
+	before bool
+}
+
+func diffOriginAnchor(origin *diffSemanticOrigin) *gfx.Rect {
+	if origin == nil || origin.editor == nil || origin.editor.view == nil {
+		return nil
+	}
+	if rect, ok := origin.editor.view.CaretRect(); ok {
+		return &rect
+	}
+	return nil
+}
+
+// implementationAnswer is an implementation answer as it would have been presented.
+type implementationAnswer struct {
+	targets  []core.PluginSemanticLocation
+	answered int
+}
+
+// maxImplementationDecisionLocations is the most locations lsp.implementationOrDeclaration
+// accepts. A longer answer is a list to choose from and needs no decision.
+const maxImplementationDecisionLocations = 100
 
 type earlySemanticResult struct {
 	server *pluginServer
@@ -175,9 +242,11 @@ type earlySemanticResult struct {
 
 const maxEarlySemanticResults = 32
 
-// completionState is the explicit completion popup.
+// completionState is the editor's completion popup.
 type completionState struct {
+	server       *pluginServer
 	open         bool
+	automatic    bool
 	items        []core.PluginSemanticCompletionItem
 	selected     int
 	offset       int
@@ -189,14 +258,17 @@ type completionState struct {
 	incomplete bool
 }
 
-// definitionState is the multi-target definition popup.
+// definitionState is the multi-target definition or implementation popup.
 type definitionState struct {
-	open       bool
-	targets    []core.PluginSemanticLocation
-	selected   int
-	offset     int
-	documentID int
-	revision   int
+	open             bool
+	kind             semanticKind
+	targets          []core.PluginSemanticLocation
+	selected         int
+	offset           int
+	documentID       int
+	revision         int
+	sourceLanguageID string
+	anchor           *gfx.Rect
 }
 
 // hoverState is the hover popup (pluginsemantics_hover.go).
@@ -246,11 +318,16 @@ type pluginSemantics struct {
 	// have reached Core, so a definition never asks about stale text.
 	deferred   func(*App)
 	completion completionState
+	// startingCompletion is the manual request waiting for language-server discovery to finish.
+	startingCompletion *semanticPending
+	startingHover      *semanticPending
+	startingNavigation *semanticPending
 	// merge is the explicit completion whose language-server and provider answers are pending.
 	merge         *completionMergeJoin
 	definition    definitionState
 	hover         hoverState
 	codeActions   codeActionsState
+	refactorMenu  refactorMenuState
 	signatureHelp signatureHelpState
 	sigCancel     context.CancelFunc
 	sigDelay      time.Duration
@@ -267,13 +344,14 @@ type pluginSemantics struct {
 	hideCancel     context.CancelFunc
 	hideToken      uint64
 	// hoverColors turns code tokens into the hover popup's code colors.
-	hoverColors hoverPalette
+	hoverColors markdowncode.Palette
 	// autoDelay and autoCancel debounce automatic completion while typing.
 	autoDelay  time.Duration
 	autoCancel context.CancelFunc
-	// autoGeneration names the newest debounce; an older wait that already
-	// fired is ignored.
-	autoGeneration uint64
+	// autoGeneration guards automatic work even after the debounce has fired.
+	autoGeneration       uint64
+	symbolHighlights     symbolHighlightState
+	symbolHighlightDelay time.Duration
 }
 
 // pluginSemanticHit is the open document whose text, or editable preview, is id.
@@ -306,6 +384,21 @@ func (a *App) currentSemanticDocument(id int) (*project, *document) {
 func (a *App) pluginSemanticsKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Release {
 		return gfx.EventResult{}
+	}
+	if event.Key == gfx.KeyEscape {
+		if a.semantics.codeActions.checking != nil {
+			a.closeSemanticCodeActions()
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		for _, pending := range a.semantics.pending {
+			if pending.kind == pluginSemanticResolveCompletion || pending.kind == pluginSemanticResolveCodeAction {
+				a.cancelSemantic(pending)
+				if a.semantics.codeActions.open {
+					a.closeSemanticCodeActions()
+				}
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
+		}
 	}
 	if a.semantics.codeActions.open {
 		return a.codeActionsKey(event)
@@ -406,48 +499,81 @@ func (a *App) definitionKey(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-// pluginSemanticsTrigger handles the unmodified keys that start a semantic
-// operation for the editor that owns the keyboard.
+// pluginSemanticsTrigger handles the effective semantic bindings before the editor
+// consumes named keys. The window shortcut path uses the same catalog and execution.
 func (a *App) pluginSemanticsTrigger(event gfx.KeyEvent, p *project, d *document) (gfx.EventResult, bool) {
-	if event.Release || (event.Modifiers != 0 && event.Modifiers != gfx.ModifierShift) {
+	if event.Release || d == nil || d.caretView().IsComposing() {
 		return gfx.EventResult{}, false
 	}
-	if d == nil || d.caretView().IsComposing() {
+	chord, ok := keymap.FromEvent(event)
+	if !ok || a.editorVimOwnsChord(chord.Modifiers, chord.Name()) {
 		return gfx.EventResult{}, false
 	}
-	if event.Modifiers == gfx.ModifierShift {
-		switch event.Key {
-		case gfx.KeyF12:
-			line, column := d.caretView().CaretUTF16()
-			a.startPluginReferences(p, d, line, column)
-			return gfx.EventResult{Handled: true, Repaint: true}, true
-		case gfx.KeyF6:
-			a.openPluginRename(p, d)
-			return gfx.EventResult{Handled: true, Repaint: true}, true
+	id := a.settings.Keymap.WorkbenchAction(chord)
+	if id == "" {
+		return a.editorFunctionKeyShortcut(event, chord, p, d.caretView())
+	}
+	if shortcuts.IsDebugControl(id) {
+		if !slices.Contains(a.debugShortcutActions(p), id) {
+			return gfx.EventResult{}, false
 		}
+		a.runDebugShortcut(id, p)
+		return gfx.EventResult{Handled: true, Repaint: true}, true
+	}
+	a.runEditorSemanticShortcut(id, p, d)
+	return gfx.EventResult{Handled: true, Repaint: true}, true
+}
+
+// editorFunctionKeyShortcut routes plain and Shift function keys bound to Run
+// actions or Find Action while a text editor or diff editor holds focus, because
+// Viva delivers those chords to the focused text control before window shortcuts.
+func (a *App) editorFunctionKeyShortcut(event gfx.KeyEvent, chord keymap.Chord, p *project, view *editorview.View) (gfx.EventResult, bool) {
+	if p == nil || event.Key < gfx.KeyF1 || event.Key > gfx.KeyF12 {
 		return gfx.EventResult{}, false
 	}
-	switch event.Key {
-	case gfx.KeyF12:
-		line, column := d.caretView().CaretUTF16()
+	action, found := a.settings.Keymap.Owner(chord, "")
+	if !found || (action.Group != shortcuts.GroupRun && action.ID != shortcuts.FindAction) {
+		return gfx.EventResult{}, false
+	}
+	if action.Group == shortcuts.GroupRun && p.standalone {
+		return gfx.EventResult{}, false
+	}
+	a.runShortcut(action.ID, view, nil)
+	return gfx.EventResult{Handled: true, Repaint: true}, true
+}
+
+func (a *App) runEditorSemanticShortcut(id string, p *project, d *document) {
+	if p == nil || d == nil || d.caretView().IsComposing() {
+		return
+	}
+	line, column := d.caretView().CaretUTF16()
+	switch id {
+	case shortcuts.NavigateBack, shortcuts.NavigateForward:
+		a.stepNavigation(p, id == shortcuts.NavigateForward)
+	case shortcuts.Declaration:
 		a.startPluginDefinition(p, d, line, column, true)
-		return gfx.EventResult{Handled: true, Repaint: true}, true
-	case gfx.KeyF2:
+	case shortcuts.Implementation:
+		a.startPluginImplementation(p, d, line, column, true)
+	case shortcuts.SuperDeclaration:
+		a.triggerGoToSuper(p, d)
+	case shortcuts.References:
+		a.startPluginReferences(p, d, line, column)
+	case shortcuts.Rename:
 		a.openPluginRename(p, d)
-		return gfx.EventResult{Handled: true, Repaint: true}, true
-	case gfx.KeyF1:
-		line, column := d.caretView().CaretUTF16()
+	case shortcuts.QuickDocumentation:
 		rect, _ := d.caretView().CaretRect()
 		a.startPluginHover(p, d, line, column, rect, false, true)
-		return gfx.EventResult{Handled: true, Repaint: true}, true
 	}
-	return gfx.EventResult{}, false
 }
 
 // pluginSemanticsShortcut handles Control+Space, the explicit completion
 // trigger. A platform may deliver it as a shortcut text without the key code,
 // so the space text is accepted as well as KeySpace.
 func (a *App) pluginSemanticsShortcut(event gfx.KeyEvent) gfx.EventResult {
+	p, d := a.pluginSemanticHit(event.Target)
+	if result, handled := a.pluginSemanticsTrigger(event, p, d); handled {
+		return result
+	}
 	if result := a.codeActionsShortcut(event); result.Handled {
 		return result
 	}
@@ -457,45 +583,28 @@ func (a *App) pluginSemanticsShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if result := a.pluginEditShortcut(event); result.Handled {
 		return result
 	}
-	if result := a.declarationShortcut(event); result.Handled {
-		return result
-	}
 	if event.Release || (event.Key != gfx.KeySpace && event.Text != " ") {
 		return gfx.EventResult{}
 	}
 	if event.Modifiers != gfx.ModifierControl {
 		return gfx.EventResult{}
 	}
-	p, d := a.pluginSemanticHit(event.Target)
 	if d == nil || d.caretView().IsComposing() {
 		return gfx.EventResult{}
 	}
 	line, column := d.caretView().CaretUTF16()
+	a.markdownEditing = nil
 	a.startPluginCompletion(p, d, line, column)
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-// declarationShortcut handles Go to Declaration or Usages, IntelliJ IDEA's Command+B (Control+B
-// elsewhere), at the caret of the editor that owns the keyboard. It is the keyboard form of
-// the modifier-click and asks the same definition request.
-func (a *App) declarationShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || event.Modifiers != primaryModifier() || !strings.EqualFold(event.Text, "b") {
-		return gfx.EventResult{}
-	}
-	p, d := a.pluginSemanticHit(event.Target)
-	if d == nil || d.caretView().IsComposing() {
-		return gfx.EventResult{}
-	}
-	line, column := d.caretView().CaretUTF16()
-	a.startPluginDefinition(p, d, line, column, true)
-	return gfx.EventResult{Handled: true, Repaint: true}
-}
-
-// pluginSemanticsPointer handles modifier-click definition and pointer hover over view, the
-// document's own editor or its editable preview. It runs before the view's own pointer handling.
+// pluginSemanticsPointer handles modifier-click definition, modifier+alt-click implementation, and
+// pointer hover over view, the document's own editor or its editable preview. It runs before the
+// view's own pointer handling.
 func (a *App) pluginSemanticsPointer(event gfx.PointerEvent, p *project, d *document, view *editorview.View) (gfx.EventResult, bool) {
 	switch event.Kind {
 	case gfx.PointerDown:
+		a.leaveSemanticHover()
 		if a.semantics.codeActions.open || a.semantics.completion.open || a.semantics.definition.open || a.semantics.hover.open {
 			a.closePluginSemantics()
 		}
@@ -513,13 +622,21 @@ func (a *App) pluginSemanticsPointer(event gfx.PointerEvent, p *project, d *docu
 		if !ok {
 			return gfx.EventResult{}, false
 		}
-		a.startPluginDefinition(p, d, line, column, false)
+		if event.Modifiers&gfx.ModifierAlt != 0 {
+			a.startPluginImplementation(p, d, line, column, false)
+		} else {
+			a.startPluginDefinition(p, d, line, column, false)
+		}
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	case gfx.PointerMove:
 		if a.semantics.codeActions.open || a.semantics.completion.open || a.semantics.definition.open {
 			return gfx.EventResult{}, false
 		}
 		if d == nil {
+			a.leaveSemanticHover()
+			return gfx.EventResult{}, false
+		}
+		if _, _, _, hit := view.LineIconAt(event.X, event.Y); hit {
 			a.leaveSemanticHover()
 			return gfx.EventResult{}, false
 		}
@@ -569,7 +686,100 @@ func choiceOffset(selected, total, current int) int {
 // startPluginDefinition asks for the definition at a position. A request that
 // would race the document's pending changes waits for them first.
 func (a *App) startPluginDefinition(p *project, d *document, line, column int, requireCaret bool) {
-	a.startPluginLocations(pluginSemanticDefinition, p, d, line, column, requireCaret, false)
+	a.startPluginLocationsWithOrigin(pluginSemanticDefinition, p, d, line, column, requireCaret, false, nil)
+}
+
+func (a *App) startPluginDefinitionFromDiff(p *project, d *document, line, column int, requireCaret bool, origin *diffSemanticOrigin) {
+	a.startPluginLocationsWithOrigin(pluginSemanticDefinition, p, d, line, column, requireCaret, false, origin)
+}
+
+// startPluginImplementation asks the language server for implementations at a position, or falls
+// back to the gutter's downward navigation actions when the server offers none.
+func (a *App) startPluginImplementation(p *project, d *document, line, column int, requireCaret bool) {
+	a.startPluginImplementationWithOrigin(p, d, line, column, requireCaret, nil)
+}
+
+func (a *App) startPluginImplementationFromDiff(p *project, d *document, line, column int, requireCaret bool, origin *diffSemanticOrigin) {
+	a.startPluginImplementationWithOrigin(p, d, line, column, requireCaret, origin)
+}
+
+func (a *App) startPluginImplementationWithOrigin(p *project, d *document, line, column int, requireCaret bool, origin *diffSemanticOrigin) {
+	a.cancelContentOpen()
+	if a.plugins == nil || p == nil || d == nil || a.project != p {
+		return
+	}
+	if origin == nil && d.caretView().IsComposing() {
+		return
+	}
+	if origin != nil && (origin.editor == nil || origin.editor.view == nil || origin.editor.view.IsComposing()) {
+		return
+	}
+	a.closeSemanticHover()
+	a.closeSemanticCompletion()
+	a.closeSemanticDefinition()
+	a.cancelSemanticKind(pluginSemanticDefinition)
+	server, ok := a.semanticServer(d)
+	if !ok {
+		a.triggerNavigationLaneActionAt(p, d, line, "navigate-down", diffOriginAnchor(origin))
+		return
+	}
+	if !a.semanticDocumentReady(d) {
+		a.deferSemantic(p, d, func(a *App) { a.startPluginImplementationWithOrigin(p, d, line, column, requireCaret, origin) })
+		a.startDocumentSync(p, d)
+		return
+	}
+	if !server.isReady() {
+		a.deferSemantic(p, d, func(a *App) { a.startPluginImplementationWithOrigin(p, d, line, column, requireCaret, origin) })
+		return
+	}
+	if !server.features[featureImplementation] {
+		a.triggerNavigationLaneActionAt(p, d, line, "navigate-down", diffOriginAnchor(origin))
+		return
+	}
+	a.submitSemanticLocationsWithOrigin(pluginSemanticImplementation, p, d, server, line, column, requireCaret, false, origin)
+}
+
+// triggerGoToSuper jumps to the super declaration or interface of the caret line using the
+// gutter's upward navigation actions.
+func (a *App) triggerGoToSuper(p *project, d *document) {
+	if p == nil || d == nil || a.project != p || d.caretView().IsComposing() {
+		return
+	}
+	a.closeSemanticHover()
+	a.closeSemanticCompletion()
+	a.closeSemanticDefinition()
+	line, _ := d.caretView().CaretUTF16()
+	a.triggerNavigationLaneAction(p, d, line, "navigate-up")
+}
+
+func (a *App) triggerNavigationLaneAction(p *project, d *document, line int, lane string) {
+	var anchor *gfx.Rect
+	if rect, ok := d.caretView().CaretRect(); ok {
+		anchor = &rect
+	}
+	a.triggerNavigationLaneActionAt(p, d, line, lane, anchor)
+}
+
+func (a *App) triggerNavigationLaneActionAt(p *project, d *document, line int, lane string, anchor *gfx.Rect) {
+	choices := editorActionChoices(d.actions, line, lane)
+	switch len(choices) {
+	case 0:
+		if lane == "navigate-up" {
+			a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.noSuperDeclaration"))
+		} else {
+			a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.noImplementations"))
+		}
+	case 1:
+		a.runEditorActionAt(p, d, choices[0].action, choices[0].alternative, anchor)
+	default:
+		a.clearEditorActionHover(d)
+		d.actionPanel.menuLine, d.actionPanel.menuLane, d.actionPanel.menuOpen = line, lane, true
+		if anchor != nil {
+			d.actionPanel.menuAt = *anchor
+		} else {
+			d.actionPanel.menuAt = d.lastArea
+		}
+	}
 }
 
 // startPluginReferences asks for every reference to the symbol at the caret.
@@ -577,45 +787,70 @@ func (a *App) startPluginReferences(p *project, d *document, line, column int) {
 	a.startPluginLocations(pluginSemanticReferences, p, d, line, column, true, false)
 }
 
-// startPluginUsages asks for the usages of the declaration a go-to-declaration gesture was
-// made on, without the declaration itself.
-func (a *App) startPluginUsages(p *project, d *document, line, column int, requireCaret bool) {
-	a.startPluginLocations(pluginSemanticReferences, p, d, line, column, requireCaret, true)
+// startPluginLocations asks for a location list (definition, implementation or references); usages
+// marks the references of a declaration a go-to-declaration gesture was made on.
+func (a *App) startPluginLocations(kind semanticKind, p *project, d *document, line, column int, requireCaret, usages bool) {
+	a.startPluginLocationsWithOrigin(kind, p, d, line, column, requireCaret, usages, nil)
 }
 
-// startPluginLocations asks for a location list (definition or references); usages marks the
-// references of a declaration a go-to-declaration gesture was made on.
-func (a *App) startPluginLocations(kind semanticKind, p *project, d *document, line, column int, requireCaret, usages bool) {
+func (a *App) startPluginLocationsWithOrigin(kind semanticKind, p *project, d *document, line, column int, requireCaret, usages bool, origin *diffSemanticOrigin) {
 	a.cancelContentOpen()
-	if a.plugins == nil || p == nil || d == nil || a.project != p {
+	if p == nil || d == nil || a.project != p {
 		return
 	}
-	if d.caretView().IsComposing() {
+	if origin == nil && d.caretView().IsComposing() {
+		return
+	}
+	if origin != nil && (origin.editor == nil || origin.editor.view == nil || origin.editor.view.IsComposing()) {
 		return
 	}
 	a.closeSemanticHover()
+	a.cancelSemanticKind(pluginSemanticHover)
 	a.closeSemanticCompletion()
 	a.closeSemanticDefinition()
-	if kind == pluginSemanticDefinition && a.startProviderDefinition(p, d, line, column) {
+	server, ok := a.semanticServer(d)
+	if !ok {
+		a.cancelSemanticKind(kind)
+		a.semantics.startingNavigation = nil
+		if a.languageServerStarting(d.languageID) {
+			waiting := a.newSemanticPending(kind, p, d, nil, line, column, requireCaret, false)
+			waiting.usages = usages
+			waiting.diffOrigin = origin
+			a.semantics.startingNavigation = waiting
+			return
+		}
+		if kind == pluginSemanticDefinition && a.startProviderDefinition(p, d, line, column) {
+			return
+		}
+		a.startBuiltinNavigation(kind, p, d, line, column, requireCaret, usages, origin)
 		return
 	}
+	a.semantics.startingNavigation = nil
 	if !a.semanticDocumentReady(d) {
-		a.deferSemantic(p, d, func(a *App) { a.startPluginLocations(kind, p, d, line, column, requireCaret, usages) })
+		a.deferSemantic(p, d, func(a *App) { a.startPluginLocationsWithOrigin(kind, p, d, line, column, requireCaret, usages, origin) })
 		a.startDocumentSync(p, d)
 		return
 	}
-	server, ok := a.semanticServer(d)
-	if !ok {
-		return
-	}
 	if !server.isReady() {
-		a.deferSemantic(p, d, func(a *App) { a.startPluginLocations(kind, p, d, line, column, requireCaret, usages) })
+		a.deferSemantic(p, d, func(a *App) { a.startPluginLocationsWithOrigin(kind, p, d, line, column, requireCaret, usages, origin) })
 		return
 	}
+	a.submitSemanticLocationsWithOrigin(kind, p, d, server, line, column, requireCaret, usages, origin)
+}
+
+func (a *App) submitSemanticLocations(kind semanticKind, p *project, d *document, server *pluginServer, line, column int, requireCaret, usages bool) {
+	a.submitSemanticLocationsWithOrigin(kind, p, d, server, line, column, requireCaret, usages, nil)
+}
+
+func (a *App) submitSemanticLocationsWithOrigin(kind semanticKind, p *project, d *document, server *pluginServer, line, column int, requireCaret, usages bool, origin *diffSemanticOrigin) {
 	position := core.PluginDocumentPosition{Line: line, UTF16Column: column}
 	a.cancelSemanticKind(kind)
+	if kind == pluginSemanticImplementation {
+		a.cancelDeclarationFallback()
+	}
 	pending := a.newSemanticPending(kind, p, d, server, line, column, requireCaret, false)
 	pending.usages = usages
+	pending.diffOrigin = origin
 	a.semantics.pending = append(a.semantics.pending, pending)
 	request := core.PluginSemanticRequest{
 		Operation: string(kind),
@@ -631,10 +866,16 @@ func (a *App) startPluginLocations(kind semanticKind, p *project, d *document, l
 
 // startPluginHover asks for hover contents at a caret position.
 func (a *App) startPluginHover(p *project, d *document, line, column int, anchor gfx.Rect, fromPointer, requireCaret bool) {
-	if a.plugins == nil || p == nil || d == nil || a.project != p {
+	if p == nil || d == nil || a.project != p {
+		return
+	}
+	if fromPointer && a.plugins == nil {
 		return
 	}
 	if d.caretView().IsComposing() {
+		return
+	}
+	if fromPointer && (a.semantics.codeActions.open || a.semantics.completion.open || a.semantics.definition.open) {
 		return
 	}
 	a.closeSemanticCompletion()
@@ -650,26 +891,27 @@ func (a *App) startPluginHover(p *project, d *document, line, column int, anchor
 		a.semantics.hover.quickFix = &span
 		return
 	}
-	if !a.semanticDocumentReady(d) {
-		a.deferSemantic(p, d, func(a *App) {
-			a.startPluginHover(p, d, line, column, anchor, fromPointer, requireCaret)
-		})
-		a.startDocumentSync(p, d)
-		return
-	}
+	a.cancelSemanticKind(pluginSemanticHover)
 	server, ok := a.semanticServer(d)
-	if !ok {
-		a.startProviderHover(p, d, line, column, anchor, fromPointer)
+	if !ok && !a.languageServerStarting(d.languageID) {
+		if a.startProviderHover(p, d, line, column, anchor, fromPointer, requireCaret) {
+			return
+		}
+		if !fromPointer {
+			a.startBuiltinHover(p, d, line, column, anchor, requireCaret)
+		}
 		return
 	}
-	if !server.isReady() {
-		a.deferSemantic(p, d, func(a *App) {
-			a.startPluginHover(p, d, line, column, anchor, fromPointer, requireCaret)
-		})
+	if !ok || !server.isReady() || !a.semanticDocumentReady(d) {
+		waiting := a.newSemanticPending(pluginSemanticHover, p, d, server, line, column, requireCaret, fromPointer)
+		waiting.anchor = anchor
+		a.semantics.startingHover = waiting
+		if ok && !a.semanticDocumentReady(d) {
+			a.startDocumentSync(p, d)
+		}
 		return
 	}
 	position := core.PluginDocumentPosition{Line: line, UTF16Column: column}
-	a.cancelSemanticKind(pluginSemanticHover)
 	pending := a.newSemanticPending(pluginSemanticHover, p, d, server, line, column, requireCaret, fromPointer)
 	pending.anchor = anchor
 	a.semantics.pending = append(a.semantics.pending, pending)
@@ -683,36 +925,60 @@ func (a *App) startPluginHover(p *project, d *document, line, column int, anchor
 
 // startProviderHover shows a plugin hover provider's text when no language server serves the document.
 // A language server that is ready keeps its own hover, since a plugin's text would show twice.
-func (a *App) startProviderHover(p *project, d *document, line, column int, anchor gfx.Rect, fromPointer bool) {
+func (a *App) startProviderHover(p *project, d *document, line, column int, anchor gfx.Rect, fromPointer, requireCaret bool) bool {
 	if a.plugins == nil || d == nil || d.virtual || d.path == "" {
-		return
+		return false
 	}
 	if !a.plugins.HasHoverProvider(p.root, d.path, d.languageID) {
-		return
+		return false
 	}
-	revision, id, path, language, root, plugins := d.view.Revision(), strconv.Itoa(d.id), d.path, d.languageID, p.root, a.plugins
-	a.cancelSemanticKind(pluginSemanticHover)
-	a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
-		contents, err := plugins.PluginHover(ctx, root, path, language, id, revision, line, column)
+	revision, id, path, language, root, plugins := d.view.Revision(), documentPublicID(d), d.path, d.languageID, p.root, a.plugins
+	if !fromPointer {
+		a.performed("editor.semantics.hover", surfaceShortcut)
+	}
+	pending := a.newSemanticPending(pluginSemanticHover, p, d, nil, line, column, requireCaret, fromPointer)
+	a.semantics.pending = append(a.semantics.pending, pending)
+	pending.cancelProvider = a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
+		parts, err := plugins.PluginHover(ctx, root, path, language, id, revision, line, column)
 		return func(a *App) {
-			if p.docs.find(d.id) != d || d.view.Revision() != revision {
+			if !a.removePending(pending) || p.docs.find(d.id) != d || d.view.Revision() != revision || !a.semanticPositionCurrent(pending, d) {
 				return
 			}
 			if err != nil {
-				a.backgroundFailed("plugin_provider", err)
+				// log-exempt: 用户取消：新请求、关闭弹窗、光标移动、切换标签或关闭项目取消了过期的插件悬停。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("plugin_provider", err)
+				}
 				return
+			}
+			if len(parts) == 0 {
+				a.closeSemanticHover()
+				return
+			}
+			contents, markdown := parts[0].Value, parts[0].Kind == "markdown"
+			if len(parts) > 1 {
+				blocks := make([]string, 0, len(parts))
+				for _, part := range parts {
+					if part.Value != "" {
+						blocks = append(blocks, hoverMarkdown(part.Value, part.Kind == "markdown"))
+					}
+				}
+				contents, markdown = strings.Join(blocks, "\n\n"), true
 			}
 			if contents == "" {
 				a.closeSemanticHover()
 				return
 			}
-			a.showSemanticHover(p, d, contents, true, line, column, nil, anchor, fromPointer)
+			a.showSemanticHover(p, d, contents, markdown, line, column, nil, anchor, fromPointer)
 		}
 	})
+	return true
 }
 
 // startPluginCompletion asks for an explicit completion list.
 func (a *App) startPluginCompletion(p *project, d *document, line, column int) {
+	a.stopAutoCompletion()
+	a.semantics.deferred = nil
 	a.requestPluginCompletion(p, d, line, column, completionTriggerContext(), false)
 }
 
@@ -720,31 +986,53 @@ func (a *App) startPluginCompletion(p *project, d *document, line, column int) {
 // context. An automatic request (typing) is dropped instead of deferred when
 // the caret has moved on, so a slow synchronization never opens a stale list.
 func (a *App) requestPluginCompletion(p *project, d *document, line, column int, triggerContext json.RawMessage, automatic bool) {
-	if a.plugins == nil || p == nil || d == nil || a.project != p {
+	if p == nil || d == nil || a.project != p {
+		return
+	}
+	if automatic && a.plugins == nil {
 		return
 	}
 	if d.caretView().IsComposing() {
 		return
 	}
 	if automatic {
+		if a.settings.DisableAutoCompletion {
+			return
+		}
 		if caretLine, caretColumn := d.caretView().CaretUTF16(); caretLine != line || caretColumn != column {
 			return
 		}
 	}
 	a.closeSemanticHover()
+	a.cancelSemanticKind(pluginSemanticHover)
 	a.closeSemanticDefinition()
 	a.closeSemanticCompletion()
-	retry := func(a *App) { a.requestPluginCompletion(p, d, line, column, triggerContext, automatic) }
+	server, ok := a.semanticServer(d)
+	if !ok && !automatic {
+		if a.languageServerStarting(d.languageID) {
+			a.semantics.startingCompletion = a.newSemanticPending(pluginSemanticCompletion, p, d, nil, line, column, true, false)
+			return
+		}
+		// A standalone provider reads the editor document directly.
+		if a.startProviderCompletion(p, d, line, column, false, nil) {
+			return
+		}
+		a.startBuiltinCompletion(p, d, line, column)
+		return
+	}
+	generation := a.semantics.autoGeneration
+	revision := d.view.Revision()
+	retry := func(a *App) {
+		if (!automatic || a.semantics.autoGeneration == generation) && completionPositionCurrent(d, revision, line, column) {
+			a.requestPluginCompletion(p, d, line, column, triggerContext, automatic)
+		}
+	}
 	if !a.semanticDocumentReady(d) {
 		a.deferSemantic(p, d, retry)
 		a.startDocumentSync(p, d)
 		return
 	}
-	server, ok := a.semanticServer(d)
 	if !ok {
-		if !automatic {
-			a.startProviderCompletion(p, d, line, column)
-		}
 		return
 	}
 	if !server.isReady() {
@@ -753,11 +1041,12 @@ func (a *App) requestPluginCompletion(p *project, d *document, line, column int,
 	}
 	position := core.PluginDocumentPosition{Line: line, UTF16Column: column}
 	a.cancelSemanticKind(pluginSemanticCompletion)
+	a.cancelSemanticKind(pluginSemanticResolveCompletion)
 	pending := a.newSemanticPending(pluginSemanticCompletion, p, d, server, line, column, true, false)
 	pending.automatic = automatic
 	if join := a.newCompletionMergeJoin(p, d, line, column, automatic); join != nil {
 		pending.join = join
-		a.startProviderCompletionFor(p, d, line, column, join)
+		a.startProviderCompletion(p, d, line, column, false, join)
 	}
 	a.semantics.pending = append(a.semantics.pending, pending)
 	request := core.PluginSemanticRequest{
@@ -821,6 +1110,10 @@ func (a *App) applyServerFeatures(server *pluginServer, event core.BackendEvent)
 	}
 	// The features arrive after the documents opened: ask for the colors now.
 	a.semanticTokensResume()
+	a.resumeSymbolHighlights()
+	if a.semantics.refactorMenu.server == server && !serverOffersRefactor(server) {
+		a.clearRefactorMenu()
+	}
 	if server.features[featureWorkspaceSymbols] {
 		a.resumeEverywhereSymbols(server.project)
 	}
@@ -830,10 +1123,13 @@ func (a *App) applyServerFeatures(server *pluginServer, event core.BackendEvent)
 // edit cancels the previous wait, and the request is placed only if the caret
 // is still where typing left it.
 func (a *App) scheduleAutoCompletion(p *project, d *document, edit editorview.Edit) {
-	if a.semantics.autoCancel != nil {
-		a.semantics.autoCancel()
-		a.semantics.autoCancel = nil
+	if s := a.markdownEditing; s != nil && s.doc == d && s.slash && len(s.items) > 0 {
+		return
 	}
+	if a.settings.DisableAutoCompletion {
+		return
+	}
+	a.stopAutoCompletion()
 	if a.plugins == nil || a.project != p || d.caretView().IsComposing() {
 		return
 	}
@@ -866,7 +1162,6 @@ func (a *App) scheduleAutoCompletion(p *project, d *document, edit editorview.Ed
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	a.semantics.autoCancel = cancel
-	a.semantics.autoGeneration++
 	generation := a.semantics.autoGeneration
 	a.background(p, 0, func(context.Context) func(*App) {
 		defer cancel()
@@ -885,12 +1180,36 @@ func (a *App) scheduleAutoCompletion(p *project, d *document, edit editorview.Ed
 				return
 			}
 			if providerOnly {
-				a.startProviderCompletion(p, d, line, column)
+				a.startProviderCompletion(p, d, line, column, true, nil)
 				return
 			}
 			a.requestPluginCompletion(p, d, line, column, trigger, true)
 		}
 	})
+}
+
+func (a *App) setDisableAutoCompletion(disabled bool) {
+	if a.settings.DisableAutoCompletion == disabled {
+		return
+	}
+	a.settings.DisableAutoCompletion = disabled
+	a.applyDisableAutoCompletion(disabled)
+	a.saveSettings()
+}
+
+func (a *App) applyDisableAutoCompletion(disabled bool) {
+	if !disabled {
+		return
+	}
+	a.stopAutoCompletion()
+	if a.semantics.completion.automatic {
+		a.closeSemanticCompletion()
+	}
+	for _, pending := range slices.Clone(a.semantics.pending) {
+		if pending.kind == pluginSemanticCompletion && pending.automatic {
+			a.cancelSemantic(pending)
+		}
+	}
 }
 
 // completionTriggerContext asks the server for an explicit invocation. Core
@@ -923,12 +1242,15 @@ func (a *App) newSemanticPending(kind semanticKind, p *project, d *document, ser
 // action of its own; a hover under the moving pointer and a completion while typing are the
 // editor's, and stay part of whatever action is current.
 func (a *App) submitSemantic(pending *semanticPending, request core.PluginSemanticRequest) {
-	if !pending.fromPointer && !pending.automatic {
+	// The definition request a go-to-implementation gesture falls back to belongs to that
+	// gesture's action.
+	if !pending.fromPointer && !pending.automatic && pending.implementations == nil {
 		a.performed("editor.semantics."+string(pending.kind), surfaceShortcut)
 	}
 	a.background(pending.project, semanticStartTimeout, func(ctx context.Context) func(*App) {
 		operation, err := a.plugins.RequestLanguageSession(ctx, pending.server.session, request)
-		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctx.Err()) }
+		ctxErr := ctx.Err()
+		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctxErr) }
 	})
 }
 
@@ -949,10 +1271,24 @@ func (a *App) semanticRequestStarted(pending *semanticPending, operation string,
 			pending.project.everywhereSymbols.pending = removePendingEntry(pending.project.everywhereSymbols.pending, pending)
 		}
 		a.settleMergeSide(pending.join, true, nil, false)
-		if pending.kind == pluginSemanticCopyReference {
+		switch pending.kind {
+		case pluginSemanticCopyReference:
 			a.applyReferenceSymbols(pending, core.BackendEvent{}, true)
+		case pluginSemanticDefaultFoldSymbols:
+			a.applyDefaultFoldSymbols(pending, core.BackendEvent{}, true)
+		case pluginSemanticRefactorMenu:
+			a.applyRefactorMenuCodeActions(pending, core.BackendEvent{}, true)
+		case pluginSemanticPreCommitFormat, pluginSemanticPreCommitCodeActions, pluginSemanticPreCommitResolveAction:
+			if pending.onPreCommit != nil {
+				pending.onPreCommit(core.BackendEvent{}, true)
+			}
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(ctxErr, context.Canceled) {
+			return
+		}
+		if pending.implementations != nil {
+			a.backgroundFailed("plugin_semantics", err)
+			a.presentImplementationAnswer(pending)
 			return
 		}
 		// A request the server never received fails like one it refused: formatting and rename
@@ -964,7 +1300,7 @@ func (a *App) semanticRequestStarted(pending *semanticPending, operation string,
 			}
 		} else {
 			a.backgroundFailed("plugin_semantics", err)
-			if pending.kind == pluginSemanticInlayHints || pending.kind == pluginSemanticResolveInlayHint {
+			if pending.kind == pluginSemanticResolveCompletion || pending.kind == pluginSemanticInlayHints || pending.kind == pluginSemanticResolveInlayHint || pending.kind == pluginSemanticDocumentHighlight {
 				a.applyEditorEvent(pending, core.BackendEvent{}, true)
 			}
 		}
@@ -993,6 +1329,10 @@ func (a *App) applyPluginSemanticEvent(server *pluginServer, event core.BackendE
 	if len(event.Error) != 0 && string(event.Error) != "null" {
 		a.logSemanticError(pending.kind, event.Error)
 		a.settleMergeSide(pending.join, true, nil, false)
+		if pending.implementations != nil {
+			a.presentImplementationAnswer(pending)
+			return
+		}
 		if !a.applyEditorEvent(pending, event, true) {
 			a.semanticOperationFailed(pending.kind)
 		}
@@ -1002,7 +1342,7 @@ func (a *App) applyPluginSemanticEvent(server *pluginServer, event core.BackendE
 		return
 	}
 	switch pending.kind {
-	case pluginSemanticDefinition, pluginSemanticReferences:
+	case pluginSemanticDefinition, pluginSemanticImplementation, pluginSemanticReferences:
 		a.applySemanticDefinition(pending, event)
 	case pluginSemanticHover:
 		a.applySemanticHover(pending, event)
@@ -1064,20 +1404,38 @@ func (a *App) applySemanticDefinition(pending *semanticPending, event core.Backe
 		return
 	}
 	if pending.usages {
-		a.presentUsages(p, d, a.usableDefinitionTargets(locations, maxReferenceTargets), len(locations), pending.revision)
+		a.presentUsagesAt(p, d, a.usableDefinitionTargets(locations, maxReferenceTargets), len(locations), pending.revision, diffOriginAnchor(pending.diffOrigin))
 		return
 	}
 	if pending.kind == pluginSemanticReferences {
 		targets := a.usableDefinitionTargets(locations, maxReferenceTargets)
 		if len(targets) == 0 {
-			a.presentDefinitionTargets(p, d, pending.kind, targets, len(locations), pending.revision)
+			a.presentDefinitionTargetsAt(p, d, pending.kind, targets, len(locations), pending.revision, diffOriginAnchor(pending.diffOrigin))
 			return
 		}
 		// Find Usages fills the References tool window, which keeps the answer while the
 		// user works through it, instead of a popup that closes on the first click. The
 		// window's tab names what was searched for, and Rerun asks at the same place again.
-		query := referenceQuery{documentID: d.id, line: pending.line, column: pending.column}
+		query := referenceQuery{documentID: d.id, line: pending.line, column: pending.column, sourceLanguageID: d.languageID}
 		a.showReferences(p, targets, query, identifierAt(d.view.TextSnapshot(), d.view, pending.line, pending.column))
+		return
+	}
+	if pending.implementations != nil {
+		targets := a.usableDefinitionTargets(locations, maxDefinitionTargets)
+		if len(targets) != 0 && !a.gestureOnDeclaration(d, pending.line, pending.column, targets) {
+			a.presentDefinitionTargetsAt(p, d, pluginSemanticDefinition, targets, len(locations), pending.revision, diffOriginAnchor(pending.diffOrigin))
+			return
+		}
+		a.presentImplementationAnswer(pending)
+		return
+	}
+	if pending.kind == pluginSemanticImplementation {
+		answer := &implementationAnswer{targets: a.usableDefinitionTargets(locations, maxDefinitionTargets), answered: len(locations)}
+		if !a.definitionRequested() && a.implementationFallsBackToDeclaration(d, pending.line, pending.column, locations) {
+			a.submitDeclarationFallback(p, d, pending, answer)
+			return
+		}
+		a.presentDefinitionTargetsAt(p, d, pluginSemanticImplementation, answer.targets, answer.answered, pending.revision, diffOriginAnchor(pending.diffOrigin))
 		return
 	}
 	if a.plugins != nil && a.plugins.HasDefinitionProvider(p.root, d.path, d.languageID) {
@@ -1085,7 +1443,77 @@ func (a *App) applySemanticDefinition(pending *semanticPending, event core.Backe
 		return
 	}
 	targets := a.usableDefinitionTargets(locations, maxDefinitionTargets)
-	a.presentDefinitionOrUsages(p, d, pending.line, pending.column, pending.requireCaret, targets, len(locations), pending.revision)
+	a.presentDefinitionOrUsagesAt(p, d, pending.line, pending.column, pending.requireCaret, targets, len(locations), pending.revision, pending.diffOrigin)
+}
+
+// implementationFallsBackToDeclaration asks Core whether a go-to-implementation gesture whose
+// answer is locations should open the symbol's declaration instead: the symbol has no
+// implementations, or the only one is the declaration whose header the gesture was made in. A
+// failed decision is logged and the implementation answer is presented as before.
+func (a *App) implementationFallsBackToDeclaration(d *document, line, column int, locations []core.PluginSemanticLocation) bool {
+	kernel, ok := a.kernel.(editorKernel)
+	if !ok || len(locations) > maxImplementationDecisionLocations {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
+	defer cancel()
+	position := core.PluginDocumentPosition{Line: line, UTF16Column: column}
+	declaration, err := kernel.ImplementationOrDeclaration(ctx, d.sync.uri, position, locations)
+	if err != nil {
+		a.backgroundFailed("editor_implementation_or_declaration", err)
+		return false
+	}
+	return declaration
+}
+
+// submitDeclarationFallback asks for the definition at the place of an implementation request
+// whose answer would leave the caret where it was, keeping that answer for the case where the
+// gesture is on the declaration itself.
+func (a *App) submitDeclarationFallback(p *project, d *document, implementation *semanticPending, answer *implementationAnswer) {
+	a.cancelSemanticKind(pluginSemanticDefinition)
+	position := core.PluginDocumentPosition{Line: implementation.line, UTF16Column: implementation.column}
+	pending := a.newSemanticPending(pluginSemanticDefinition, p, d, implementation.server, implementation.line, implementation.column, implementation.requireCaret, false)
+	pending.implementations = answer
+	pending.diffOrigin = implementation.diffOrigin
+	a.semantics.pending = append(a.semantics.pending, pending)
+	a.submitSemantic(pending, core.PluginSemanticRequest{
+		Operation: string(pluginSemanticDefinition),
+		URI:       d.sync.uri,
+		Position:  &position,
+	})
+}
+
+// presentImplementationAnswer shows the implementation answer a declaration fallback kept:
+// the definition request found no other place to open, or failed.
+func (a *App) presentImplementationAnswer(pending *semanticPending) {
+	p, d := a.currentSemanticDocument(pending.documentID)
+	if p != pending.project || d == nil || d.view.Revision() != pending.revision || !a.semanticPositionCurrent(pending, d) {
+		return
+	}
+	answer := pending.implementations
+	a.presentDefinitionTargetsAt(p, d, pluginSemanticImplementation, answer.targets, answer.answered, pending.revision, diffOriginAnchor(pending.diffOrigin))
+}
+
+// definitionRequested reports whether a go-to-declaration gesture of the user's own is still
+// waiting for its answer. A declaration fallback would replace it, so the implementation answer
+// is presented as it came instead.
+func (a *App) definitionRequested() bool {
+	for _, pending := range a.semantics.pending {
+		if pending.kind == pluginSemanticDefinition && pending.implementations == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// cancelDeclarationFallback drops the definition request of an earlier go-to-implementation
+// gesture, so a new gesture is not answered twice.
+func (a *App) cancelDeclarationFallback() {
+	for _, pending := range append([]*semanticPending(nil), a.semantics.pending...) {
+		if pending.implementations != nil {
+			a.cancelSemantic(pending)
+		}
+	}
 }
 
 // presentDefinitionOrUsages finishes a go-to-declaration gesture (Command+B, modifier-click,
@@ -1093,11 +1521,15 @@ func (a *App) applySemanticDefinition(pending *semanticPending, event core.Backe
 // opens the declaration; when Core finds the answer is the declaration the gesture was made on,
 // it asks for that declaration's usages instead of jumping to where the caret already is.
 func (a *App) presentDefinitionOrUsages(p *project, d *document, line, column int, requireCaret bool, targets []core.PluginSemanticLocation, answered, revision int) {
+	a.presentDefinitionOrUsagesAt(p, d, line, column, requireCaret, targets, answered, revision, nil)
+}
+
+func (a *App) presentDefinitionOrUsagesAt(p *project, d *document, line, column int, requireCaret bool, targets []core.PluginSemanticLocation, answered, revision int, origin *diffSemanticOrigin) {
 	if a.gestureOnDeclaration(d, line, column, targets) {
-		a.startPluginUsages(p, d, line, column, requireCaret)
+		a.startPluginLocationsWithOrigin(pluginSemanticReferences, p, d, line, column, requireCaret, true, origin)
 		return
 	}
-	a.presentDefinitionTargets(p, d, pluginSemanticDefinition, targets, answered, revision)
+	a.presentDefinitionTargetsAt(p, d, pluginSemanticDefinition, targets, answered, revision, diffOriginAnchor(origin))
 }
 
 // gestureOnDeclaration asks Core whether every definition target is the place the gesture was
@@ -1121,18 +1553,22 @@ func (a *App) gestureOnDeclaration(d *document, line, column int, targets []core
 // presentUsages shows the usages of a declaration a go-to-declaration gesture was made on: a
 // single usage opens, several wait in the list, and none says so.
 func (a *App) presentUsages(p *project, d *document, targets []core.PluginSemanticLocation, answered, revision int) {
+	a.presentUsagesAt(p, d, targets, answered, revision, nil)
+}
+
+func (a *App) presentUsagesAt(p *project, d *document, targets []core.PluginSemanticLocation, answered, revision int, anchor *gfx.Rect) {
 	if len(targets) == 0 && answered == 0 {
 		a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.noReferences"))
 		return
 	}
-	a.presentDefinitionTargets(p, d, pluginSemanticDefinition, targets, answered, revision)
+	a.presentDefinitionTargetsAt(p, d, pluginSemanticDefinition, targets, answered, revision, anchor)
 }
 
 // mergeProviderDefinitions asks the definition provider for its locations and lets Core merge them with
 // the language server's, the server's first. The merged list is presented as one answer.
 func (a *App) mergeProviderDefinitions(p *project, d *document, pending *semanticPending, server []core.PluginSemanticLocation) {
-	revision, id, path, language, root, plugins := pending.revision, strconv.Itoa(d.id), d.path, d.languageID, p.root, a.plugins
-	line, column, uri, requireCaret := pending.line, pending.column, d.sync.uri, pending.requireCaret
+	revision, id, path, language, root, plugins := pending.revision, documentPublicID(d), d.path, d.languageID, p.root, a.plugins
+	line, column, uri, requireCaret, origin := pending.line, pending.column, d.sync.uri, pending.requireCaret, pending.diffOrigin
 	a.background(p, 25*time.Second, func(ctx context.Context) func(*App) {
 		provided, err := plugins.PluginDefinitions(ctx, root, path, language, id, revision, line, column)
 		var merged []core.PluginSemanticLocation
@@ -1147,16 +1583,19 @@ func (a *App) mergeProviderDefinitions(p *project, d *document, pending *semanti
 				a.backgroundFailed("plugin_provider", err)
 				merged = server
 			}
-			a.presentDefinitionOrUsages(p, d, line, column, requireCaret, a.usableDefinitionTargets(merged, maxDefinitionTargets), len(merged), revision)
+			a.presentDefinitionOrUsagesAt(p, d, line, column, requireCaret, a.usableDefinitionTargets(merged, maxDefinitionTargets), len(merged), revision, origin)
 		}
 	})
 }
 
-// presentDefinitionTargets shows the locations of a definition answer, from a language server or a
-// plugin provider: one definition opens, several wait in the list, and nothing found says so. A
-// references answer comes here only when nothing was found; its usages fill the References tool window.
+// presentDefinitionTargets shows the locations of a definition or implementation answer, from a
+// language server or a plugin provider: one target opens, several wait in the list anchored at the
+// caret, and nothing found says so.
 func (a *App) presentDefinitionTargets(p *project, d *document, kind semanticKind, targets []core.PluginSemanticLocation, answered int, revision int) {
-	references := kind == pluginSemanticReferences
+	a.presentDefinitionTargetsAt(p, d, kind, targets, answered, revision, nil)
+}
+
+func (a *App) presentDefinitionTargetsAt(p *project, d *document, kind semanticKind, targets []core.PluginSemanticLocation, answered int, revision int, anchor *gfx.Rect) {
 	if len(targets) == 0 {
 		switch {
 		case answered > 0:
@@ -1164,28 +1603,42 @@ func (a *App) presentDefinitionTargets(p *project, d *document, kind semanticKin
 			// say so instead of looking like an empty answer.
 			a.operationRejected("plugin_navigation", "target_outside_file_system")
 			a.notifyError(i18n.Shared(a.language(), "desktop.semantics.targetUnavailable"))
-		case references:
+		case kind == pluginSemanticReferences:
 			a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.noReferences"))
+		case kind == pluginSemanticImplementation:
+			a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.noImplementations"))
 		default:
 			a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.noDefinition"))
 		}
 		return
 	}
 	if len(targets) == 1 {
-		a.openDefinitionTarget(targets[0])
+		a.openNavigationTargetWith(targets[0], d.languageID, false)
 		return
 	}
+	var anchorCopy *gfx.Rect
+	if anchor != nil {
+		rect := *anchor
+		anchorCopy = &rect
+	}
+	a.leaveSemanticHover()
+	a.closeSemanticHover()
+	a.semantics.project = p
+	a.semantics.documentID = d.id
 	a.semantics.definition = definitionState{
-		open:       true,
-		targets:    targets,
-		documentID: d.id,
-		revision:   revision,
+		open:             true,
+		kind:             kind,
+		targets:          targets,
+		documentID:       d.id,
+		revision:         revision,
+		sourceLanguageID: d.languageID,
+		anchor:           anchorCopy,
 	}
 }
 
 // startProviderDefinition asks a plugin's definition provider when no language server serves the
-// document. It reports whether a provider took the request; with a server, the server answers alone
-// for now, because merging provider locations with the server's answer is not wired yet.
+// document. It reports whether a provider took the request; when a server serves the document,
+// applySemanticDefinition merges provider locations with the server's answer via mergeProviderDefinitions.
 func (a *App) startProviderDefinition(p *project, d *document, line, column int) bool {
 	if a.plugins == nil || p == nil || d == nil || d.virtual || d.path == "" {
 		return false
@@ -1196,7 +1649,7 @@ func (a *App) startProviderDefinition(p *project, d *document, line, column int)
 	if !a.plugins.HasDefinitionProvider(p.root, d.path, d.languageID) {
 		return false
 	}
-	revision, id, path, language, root, plugins := d.view.Revision(), strconv.Itoa(d.id), d.path, d.languageID, p.root, a.plugins
+	revision, id, path, language, root, plugins := d.view.Revision(), documentPublicID(d), d.path, d.languageID, p.root, a.plugins
 	a.background(p, 20*time.Second, func(ctx context.Context) func(*App) {
 		locations, err := plugins.PluginDefinitions(ctx, root, path, language, id, revision, line, column)
 		return func(a *App) {
@@ -1255,6 +1708,8 @@ func (a *App) applySemanticCompletion(pending *semanticPending, event core.Backe
 	}
 	a.semantics.completion = completionState{
 		open:       true,
+		automatic:  pending.automatic,
+		server:     pending.server,
 		items:      items,
 		documentID: d.id,
 		revision:   pending.revision,
@@ -1264,34 +1719,67 @@ func (a *App) applySemanticCompletion(pending *semanticPending, event core.Backe
 	}
 }
 
-// startProviderCompletion shows a plugin completion provider's items when no language server serves the
-// document. Only explicit completion is routed; automatic triggers need the provider's trigger characters.
-func (a *App) startProviderCompletion(p *project, d *document, line, column int) {
-	a.startProviderCompletionFor(p, d, line, column, nil)
-}
-
-// startProviderCompletionFor asks the plugin completion provider. A join receives the answer as
-// one of its two sides instead of opening the popup itself.
-func (a *App) startProviderCompletionFor(p *project, d *document, line, column int, join *completionMergeJoin) {
+// startProviderCompletion asks the plugin completion provider. A join receives the answer as
+// one of its two sides instead of opening the popup itself. It reports whether a call was started.
+func (a *App) startProviderCompletion(p *project, d *document, line, column int, automatic bool, join *completionMergeJoin) bool {
 	if a.plugins == nil || d == nil || d.virtual || d.path == "" || !a.plugins.HasCompletionProvider(p.root, d.path, d.languageID) {
 		a.settleMergeSide(join, false, nil, false)
-		return
+		return false
 	}
-	revision, id, path, language, root, plugins := d.view.Revision(), strconv.Itoa(d.id), d.path, d.languageID, p.root, a.plugins
-	a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
+	var standalone *semanticPending
+	if join == nil {
+		if !automatic && d.view.ReadOnly() {
+			return false
+		}
+		a.closeSemanticCompletion()
+		a.cancelSemanticKind(pluginSemanticCompletion)
+		if !automatic {
+			a.performed("editor.semantics.completion", surfaceShortcut)
+		}
+		standalone = a.newSemanticPending(pluginSemanticCompletion, p, d, nil, line, column, true, false)
+		standalone.automatic = automatic
+		a.semantics.pending = append(a.semantics.pending, standalone)
+	}
+	generation := a.semantics.autoGeneration
+	revision, id, path, language, root, plugins := d.view.Revision(), documentPublicID(d), d.path, d.languageID, p.root, a.plugins
+	cancel := a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
 		items, err := plugins.PluginCompletions(ctx, root, path, language, id, revision, line, column)
 		return func(a *App) {
+			if standalone != nil {
+				// log-exempt: 用户取消：光标移动、切换标签或新请求会取消旧候选。
+				if !a.removePending(standalone) || (automatic && a.semantics.autoGeneration != generation) ||
+					!completionPositionCurrent(d, revision, line, column) {
+					return
+				}
+			}
+			if join != nil {
+				join.cancelProvider = nil
+				if join.closed {
+					// log-exempt: 用户取消：新请求、关闭弹窗、光标移动或关闭项目已关闭合并请求。
+					return
+				}
+			}
 			if p.docs.find(d.id) != d || d.view.Revision() != revision {
 				a.settleMergeSide(join, false, nil, false)
 				return
 			}
 			if err != nil {
-				a.backgroundFailed("plugin_provider", err)
+				// log-exempt: 用户取消：新请求、关闭弹窗或关闭项目取消了过期的插件补全。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("plugin_provider", err)
+				}
 				a.settleMergeSide(join, false, nil, false)
 				return
 			}
+			// Provider data is not owned by this document's server.
+			for i := range items {
+				items[i].ResolvePayload = nil
+			}
 			if join != nil {
 				a.settleMergeSide(join, false, items, false)
+				return
+			}
+			if !automatic && d.view.ReadOnly() {
 				return
 			}
 			if len(items) > maxCompletionItems {
@@ -1301,15 +1789,272 @@ func (a *App) startProviderCompletionFor(p *project, d *document, line, column i
 				a.closeSemanticCompletion()
 				return
 			}
-			a.semantics.completion = completionState{open: true, items: items, documentID: d.id, revision: revision, line: line, column: column}
+			a.semantics.completion = completionState{
+				open: true, automatic: automatic, items: items, documentID: d.id,
+				revision: revision, line: line, column: column,
+			}
 		}
 	})
+	if standalone != nil {
+		standalone.cancelProvider = cancel
+	} else if join != nil {
+		join.cancelProvider = cancel
+	}
+	return true
+}
+
+func builtinSemanticPath(d *document) string {
+	if d == nil || d.virtual || d.tabless {
+		return ""
+	}
+	if strings.TrimSpace(d.path) != "" {
+		return d.path
+	}
+	if strings.TrimSpace(d.name) != "" {
+		return d.name
+	}
+	return ""
+}
+
+// startBuiltinCompletion asks Core's lsp.builtinCompletions command for prefix-matching
+// identifiers from the current document snapshot when no language server or plugin
+// completion provider serves the file. It runs only on explicit manual invocation.
+func (a *App) startBuiltinCompletion(p *project, d *document, line, column int) bool {
+	if p == nil || d == nil || a.project != p || a.kernel == nil || p.docs.find(d.id) != d ||
+		d.virtual || d.tabless || d.large || d.view.ReadOnly() || d.caretView().IsComposing() {
+		return false
+	}
+	filePath := builtinSemanticPath(d)
+	if filePath == "" {
+		return false
+	}
+	snapshot := d.view.TextSnapshot()
+	if snapshot.Len() > maxBuiltinCompletionBytes {
+		return false
+	}
+	a.closeSemanticCompletion()
+	a.cancelSemanticKind(pluginSemanticCompletion)
+	a.performed("editor.semantics.completion", surfaceShortcut)
+	pending := a.newSemanticPending(pluginSemanticCompletion, p, d, nil, line, column, true, false)
+	a.semantics.pending = append(a.semantics.pending, pending)
+	revision := d.view.Revision()
+	kernel := a.kernel
+	cancel := a.background(p, builtinCompletionTimeout, func(ctx context.Context) func(*App) {
+		items, err := kernel.BuiltinCompletions(ctx, core.LspBuiltinCompletionRequest{
+			FilePath: filePath,
+			Text:     snapshot.String(),
+			Position: core.PluginDocumentPosition{Line: line, UTF16Column: column},
+		})
+		return func(a *App) {
+			if !a.removePending(pending) {
+				// log-exempt: 用户取消：请求已被新请求、光标移动或关闭流程移除，过期结果直接丢弃。
+				return
+			}
+			stale := a.project != p || p.docs.find(d.id) != d ||
+				!d.view.TextSnapshot().Same(snapshot) || !completionPositionCurrent(d, revision, line, column) || d.view.ReadOnly()
+			if err != nil {
+				// log-exempt: 用户取消：光标移动、切换标签、关闭项目或新请求取消了过期的内置补全。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("builtin_completion", err)
+				}
+				if !stale {
+					a.closeSemanticCompletion()
+				}
+				return
+			}
+			if stale {
+				return
+			}
+			if len(items) > maxCompletionItems {
+				items = items[:maxCompletionItems]
+			}
+			localizedDetail := i18n.Shared(a.language(), "desktop.semantics.builtinCompletionDetail")
+			for i := range items {
+				items[i].ResolvePayload = nil
+				if items[i].Detail == core.BuiltinCompletionDefaultDetail {
+					items[i].Detail = localizedDetail
+				}
+			}
+			if len(items) == 0 {
+				a.closeSemanticCompletion()
+				return
+			}
+			a.semantics.completion = completionState{
+				open: true, automatic: false, items: items, documentID: d.id,
+				revision: revision, line: line, column: column,
+			}
+		}
+	})
+	pending.cancelProvider = cancel
+	return true
+}
+
+// startBuiltinHover asks Core's lsp.builtinHover command for a minimal Markdown
+// hover of the identifier at the caret when no language server or plugin hover
+// provider serves the file. It runs only on explicit Quick Documentation.
+func (a *App) startBuiltinHover(p *project, d *document, line, column int, anchor gfx.Rect, requireCaret bool) bool {
+	if p == nil || d == nil || a.project != p || a.kernel == nil || p.docs.find(d.id) != d ||
+		d.virtual || d.tabless || d.large || d.caretView().IsComposing() {
+		return false
+	}
+	filePath := builtinSemanticPath(d)
+	if filePath == "" {
+		return false
+	}
+	snapshot := d.view.TextSnapshot()
+	if snapshot.Len() > maxBuiltinHoverBytes {
+		return false
+	}
+	a.closeSemanticHover()
+	a.cancelSemanticKind(pluginSemanticHover)
+	a.performed("editor.semantics.hover", surfaceShortcut)
+	pending := a.newSemanticPending(pluginSemanticHover, p, d, nil, line, column, requireCaret, false)
+	pending.anchor = anchor
+	a.semantics.pending = append(a.semantics.pending, pending)
+	revision := d.view.Revision()
+	kernel := a.kernel
+	cancel := a.background(p, builtinHoverTimeout, func(ctx context.Context) func(*App) {
+		hover, err := kernel.BuiltinHover(ctx, core.LspBuiltinHoverRequest{
+			FilePath: filePath,
+			Text:     snapshot.String(),
+			Position: core.PluginDocumentPosition{Line: line, UTF16Column: column},
+		})
+		return func(a *App) {
+			if !a.removePending(pending) {
+				// log-exempt: 用户取消：请求已被新请求、光标移动、编辑或关闭流程移除，过期结果直接丢弃。
+				return
+			}
+			stale := a.project != p || p.docs.find(d.id) != d ||
+				!d.view.TextSnapshot().Same(snapshot) || d.view.Revision() != revision ||
+				!a.semanticPositionCurrent(pending, d) || d.caretView().IsComposing()
+			if err != nil {
+				// log-exempt: 用户取消：光标移动、切换标签、关闭项目或新请求取消了过期的内置悬停。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("builtin_hover", err)
+				}
+				if !stale {
+					a.closeSemanticHover()
+				}
+				return
+			}
+			if stale {
+				return
+			}
+			if hover == nil || hover.Contents == "" {
+				a.closeSemanticHover()
+				return
+			}
+			a.showSemanticHover(p, d, hover.Contents, hover.IsMarkdown, line, column, hover.Range, anchor, false)
+		}
+	})
+	pending.cancelProvider = cancel
+	return true
+}
+
+// startBuiltinNavigation asks Core's lsp.builtinNavigation command for current-file
+// definition or reference locations when no language server (or definition provider)
+// serves the file. Unlike hover and completion, it requires an absolute document path
+// because navigation targets, openFileAtPosition, and References preview resolve files
+// by absolute path. It presents targets directly instead of calling DeclarationOrUsages,
+// because no-server responses carry empty URIs.
+func (a *App) startBuiltinNavigation(kind semanticKind, p *project, d *document, line, column int, requireCaret, usages bool, origin *diffSemanticOrigin) bool {
+	// lsp.builtinNavigation has no includeDeclaration=false mode, so avoid falling back
+	// for a declaration's usages lookup when an active language server exits mid-flight.
+	if usages || p == nil || d == nil || a.project != p || a.kernel == nil || p.docs.find(d.id) != d ||
+		d.virtual || d.scratch || d.large || (d.tabless && origin == nil) {
+		return false
+	}
+	if origin == nil && d.caretView().IsComposing() {
+		return false
+	}
+	if origin != nil && (origin.editor == nil || origin.editor.view == nil || origin.editor.view.IsComposing()) {
+		return false
+	}
+	filePath := strings.TrimSpace(d.path)
+	if filePath == "" || !filepath.IsAbs(filePath) {
+		return false
+	}
+	snapshot := d.view.TextSnapshot()
+	if snapshot.Len() > maxBuiltinNavigationBytes {
+		return false
+	}
+	a.cancelSemanticKind(kind)
+	a.performed("editor.semantics."+string(kind), surfaceShortcut)
+	pending := a.newSemanticPending(kind, p, d, nil, line, column, requireCaret, false)
+	pending.usages = usages
+	pending.diffOrigin = origin
+	a.semantics.pending = append(a.semantics.pending, pending)
+	revision := d.view.Revision()
+	method := kind.method()
+	kernel := a.kernel
+	cancel := a.background(p, builtinNavigationTimeout, func(ctx context.Context) func(*App) {
+		locations, err := kernel.BuiltinNavigation(ctx, core.LspBuiltinNavigationRequest{
+			FilePath: filePath,
+			Text:     snapshot.String(),
+			Position: core.PluginDocumentPosition{Line: line, UTF16Column: column},
+			Method:   method,
+		})
+		return func(a *App) {
+			if !a.removePending(pending) {
+				// log-exempt: 用户取消：请求已被新请求、光标移动、编辑或关闭流程移除，过期结果直接丢弃。
+				return
+			}
+			stale := a.project != p || p.docs.find(d.id) != d ||
+				!d.view.TextSnapshot().Same(snapshot) || d.view.Revision() != revision ||
+				!a.semanticPositionCurrent(pending, d) ||
+				(origin == nil && d.caretView().IsComposing()) ||
+				(origin != nil && (origin.editor == nil || origin.editor.view == nil || origin.editor.view.IsComposing()))
+			if err != nil {
+				// log-exempt: 用户取消：光标移动、切换标签、关闭项目或新请求取消了过期的内置导航。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("builtin_navigation", err)
+				}
+				return
+			}
+			if stale {
+				return
+			}
+			if kind == pluginSemanticReferences {
+				targets := a.usableDefinitionTargets(locations, maxReferenceTargets)
+				if len(targets) == 0 {
+					a.presentDefinitionTargetsAt(p, d, kind, targets, len(locations), revision, diffOriginAnchor(origin))
+					return
+				}
+				query := referenceQuery{documentID: d.id, line: line, column: column}
+				a.showReferences(p, targets, query, identifierAt(d.view.TextSnapshot(), d.view, line, column))
+				return
+			}
+			targets := a.usableDefinitionTargets(locations, maxDefinitionTargets)
+			a.presentDefinitionTargetsAt(p, d, pluginSemanticDefinition, targets, len(locations), revision, diffOriginAnchor(origin))
+		}
+	})
+	pending.cancelProvider = cancel
+	return true
+}
+
+func completionPositionCurrent(d *document, revision, line, column int) bool {
+	if d == nil || d.view.Revision() != revision || d.caretView().IsComposing() {
+		return false
+	}
+	caretLine, caretColumn := d.caretView().CaretUTF16()
+	return line == caretLine && column == caretColumn
 }
 
 // semanticPositionCurrent says the trigger position still names the same place.
 func (a *App) semanticPositionCurrent(pending *semanticPending, d *document) bool {
 	if !pending.requireCaret {
 		return true
+	}
+	if origin := pending.diffOrigin; origin != nil {
+		if origin.tab == nil || origin.editor == nil || origin.editor.view == nil || pending.project == nil ||
+			pending.project.diffs.find(origin.tab.id) != origin.tab ||
+			(origin.editor != origin.tab.before && origin.editor != origin.tab.after) ||
+			!origin.tab.canNavigateWorkingFile(pending.project) {
+			return false
+		}
+		paneLine, paneCol := origin.editor.view.CaretUTF16()
+		line, column, ok := a.diffWorkingPosition(origin.tab, origin.editor, origin.before, paneLine, paneCol)
+		return ok && line == pending.line && column == pending.column
 	}
 	line, column := d.caretView().CaretUTF16()
 	return line == pending.line && column == pending.column
@@ -1350,26 +2095,13 @@ func (a *App) usableDefinitionTargets(locations []core.PluginSemanticLocation, l
 	return targets
 }
 
-func (a *App) openDefinitionTarget(target core.PluginSemanticLocation) {
-	p := a.project
-	if p == nil {
-		return
-	}
-	a.closePluginSemantics()
-	if target.FilePath == "" {
-		a.openContentTarget(p, target.URI, int(target.Range.Start.Line), int(target.Range.Start.UTF16Column))
-		return
-	}
-	a.openFileAtPosition(p, target.FilePath, int(target.Range.Start.Line), int(target.Range.Start.UTF16Column))
-}
-
 func (a *App) choosePluginDefinition(index int) {
 	state := &a.semantics.definition
 	if index < 0 || index >= len(state.targets) {
 		a.closeSemanticDefinition()
 		return
 	}
-	a.openDefinitionTarget(state.targets[index])
+	a.openNavigationTargetWith(state.targets[index], state.sourceLanguageID, false)
 }
 
 // acceptPluginCompletion applies the selected completion through Core and
@@ -1382,16 +2114,48 @@ func (a *App) acceptPluginCompletion(index int) {
 		return
 	}
 	p, d := a.currentSemanticDocument(state.documentID)
-	if d == nil || a.project != p {
+	if a.project != p || !completionPositionCurrent(d, state.revision, state.line, state.column) || d.view.ReadOnly() {
 		a.closeSemanticCompletion()
 		return
 	}
 	item := state.items[index]
-	documentID := state.documentID
-	line, column := state.line, state.column
-	revision := d.view.Revision()
-	snapshot := d.view.TextSnapshot()
+	line, column, server := state.line, state.column, state.server
 	a.closeSemanticCompletion()
+	if len(item.ResolvePayload) != 0 && server != nil {
+		current, offered := a.editorServer(d, "completionResolve")
+		if current != server || !offered {
+			a.notifyInfo(i18n.Shared(a.language(), "desktop.semantics.completionFailed"))
+			return
+		}
+		pending := a.submitEditorRequest(pluginSemanticResolveCompletion, p, d, server, core.PluginSemanticRequest{CompletionItem: item.ResolvePayload})
+		pending.line, pending.column, pending.requireCaret = line, column, true
+		pending.completion = &item
+		return
+	}
+	a.commitCompletion(p, d, item, line, column)
+}
+
+// A failed optional resolve must not swallow an otherwise usable completion.
+func (a *App) applyResolvedCompletion(pending *semanticPending, event core.BackendEvent, failed bool) {
+	p, d := a.currentSemanticDocument(pending.documentID)
+	if p != pending.project || !completionPositionCurrent(d, pending.revision, pending.line, pending.column) || d.view.ReadOnly() {
+		return
+	}
+	item := pending.completion
+	if !failed {
+		resolved, err := core.PluginSemanticResolvedCompletion(event)
+		if err != nil {
+			a.backgroundFailed("plugin_semantics", err)
+		} else if resolved != nil {
+			item = resolved
+		}
+	}
+	a.commitCompletion(p, d, *item, pending.line, pending.column)
+}
+
+func (a *App) commitCompletion(p *project, d *document, item core.PluginSemanticCompletionItem, line, column int) {
+	documentID, revision := d.id, d.view.Revision()
+	snapshot := d.view.TextSnapshot()
 	edits := a.prepareCompletionEdits(d, item, line, column)
 	if len(edits) == 0 {
 		return
@@ -1409,7 +2173,7 @@ func (a *App) acceptPluginCompletion(index int) {
 				a.notifyError(i18n.Shared(a.language(), "desktop.semantics.completionFailed"))
 				return
 			}
-			if current != p || document == nil || a.project != p || document.view.Revision() != revision {
+			if current != p || a.project != p || !completionPositionCurrent(document, revision, line, column) || document.view.ReadOnly() {
 				return
 			}
 			document.caretView().ApplyTextChange(change)
@@ -1458,9 +2222,9 @@ func (a *App) prepareCompletionEdits(d *document, item core.PluginSemanticComple
 		start, okStart := d.view.ByteOffset(int(additional.Range.Start.Line), int(additional.Range.Start.UTF16Column))
 		end, okEnd := d.view.ByteOffset(int(additional.Range.End.Line), int(additional.Range.End.UTF16Column))
 		if !okStart || !okEnd {
-			continue
+			return nil
 		}
-		edits = append(edits, preparedEdit{start: start, end: end, editRange: additional.Range, text: additional.NewText, snippet: snippet})
+		edits = append(edits, preparedEdit{start: start, end: end, editRange: additional.Range, text: additional.NewText})
 	}
 	return edits
 }
@@ -1540,6 +2304,54 @@ func (a *App) semanticServer(d *document) (*pluginServer, bool) {
 	return server, true
 }
 
+// resumeStartingHover delivers only the gesture still waiting for this language.
+func (a *App) resumeStartingHover(p *project, languageID string) {
+	waiting := a.semantics.startingHover
+	if waiting == nil || waiting.project != p || a.project != p || a.languageServerStarting(languageID) {
+		return
+	}
+	d := p.docs.find(waiting.documentID)
+	if d != nil && d.languageID != languageID {
+		return
+	}
+	a.semantics.startingHover = nil
+	if d != nil && d.view.Revision() == waiting.revision && a.semanticPositionCurrent(waiting, d) {
+		a.startPluginHover(p, d, waiting.line, waiting.column, waiting.anchor, waiting.fromPointer, waiting.requireCaret)
+	}
+}
+
+// resumeStartingNavigation runs at document sync or when discovery ends without a server.
+func (a *App) resumeStartingNavigation(p *project, languageID string) {
+	waiting := a.semantics.startingNavigation
+	if waiting == nil || waiting.project != p || a.project != p || a.languageServerStarting(languageID) {
+		return
+	}
+	d := p.docs.find(waiting.documentID)
+	if d != nil && d.languageID != languageID {
+		return
+	}
+	a.semantics.startingNavigation = nil
+	if d != nil && d.view.Revision() == waiting.revision && a.semanticPositionCurrent(waiting, d) {
+		a.startPluginLocationsWithOrigin(waiting.kind, p, d, waiting.line, waiting.column, waiting.requireCaret, waiting.usages, waiting.diffOrigin)
+	}
+}
+
+// resumeStartingCompletion runs at document sync or when discovery ends without a server.
+func (a *App) resumeStartingCompletion(p *project, languageID string) {
+	waiting := a.semantics.startingCompletion
+	if waiting == nil || waiting.project != p || a.project != p || a.languageServerStarting(languageID) {
+		return
+	}
+	d := p.docs.find(waiting.documentID)
+	if d != nil && d.languageID != languageID {
+		return
+	}
+	a.semantics.startingCompletion = nil
+	if completionPositionCurrent(d, waiting.revision, waiting.line, waiting.column) {
+		a.requestPluginCompletion(p, d, waiting.line, waiting.column, completionTriggerContext(), false)
+	}
+}
+
 // deferSemantic runs one request after the document's pending changes reach
 // Core. Only the newest request is kept; an older one is included in the newer
 // request anyway.
@@ -1557,6 +2369,24 @@ func (a *App) resumeDeferredSemantics() {
 	// The outline waits for the synchronization too, and asks again on the next frame.
 	a.invalidator.Invalidate()
 	a.semanticTokensResume()
+	a.resumeSymbolHighlights()
+	a.resumeRefactorMenuPrefetch()
+	if waiting := a.semantics.startingHover; waiting != nil {
+		if p, d := a.currentSemanticDocument(waiting.documentID); p == waiting.project && d != nil && a.semanticDocumentReady(d) {
+			a.resumeStartingHover(p, d.languageID)
+		}
+	}
+	if waiting := a.semantics.startingNavigation; waiting != nil {
+		if p, d := a.currentSemanticDocument(waiting.documentID); p == waiting.project && d != nil && a.semanticDocumentReady(d) {
+			a.resumeStartingNavigation(p, d.languageID)
+		}
+	}
+	if waiting := a.semantics.startingCompletion; waiting != nil {
+		p, d := a.currentSemanticDocument(waiting.documentID)
+		if p == waiting.project && a.semanticDocumentReady(d) {
+			a.resumeStartingCompletion(p, d.languageID)
+		}
+	}
 	if a.semantics.deferred == nil && a.semantics.sigDeferred == nil {
 		return
 	}
@@ -1625,6 +2455,19 @@ func (a *App) pluginSemanticsCaretSync() {
 		a.cancelContentOpen()
 	}
 	state := &a.semantics
+	if state.refactorMenu.status != refactorMenuIdle {
+		p := state.refactorMenu.project
+		var d *document
+		if p != nil && p == a.project {
+			d = p.docs.find(state.refactorMenu.documentID)
+		}
+		if p == nil || p != a.project || d == nil ||
+			d.view.Revision() != state.refactorMenu.revision ||
+			editorCodeActionRange(d) != state.refactorMenu.target ||
+			d.caretView().IsComposing() || d.view.ReadOnly() {
+			a.clearRefactorMenu()
+		}
+	}
 	if state.project == nil || a.project != state.project {
 		return
 	}
@@ -1638,13 +2481,26 @@ func (a *App) pluginSemanticsCaretSync() {
 	}
 	if state.completion.open {
 		p, d := a.currentSemanticDocument(state.completion.documentID)
-		if d == nil || p != a.project {
+		if p != a.project || !completionPositionCurrent(d, state.completion.revision, state.completion.line, state.completion.column) {
 			a.closeSemanticCompletion()
-			return
 		}
-		line, column := d.caretView().CaretUTF16()
-		if d.view.Revision() != state.completion.revision || line != state.completion.line || column != state.completion.column {
-			a.closeSemanticCompletion()
+	}
+	if waiting := state.startingCompletion; waiting != nil {
+		p, d := a.currentSemanticDocument(waiting.documentID)
+		if p != waiting.project || !completionPositionCurrent(d, waiting.revision, waiting.line, waiting.column) {
+			state.startingCompletion = nil
+		}
+	}
+	if waiting := state.startingNavigation; waiting != nil {
+		p, d := a.currentSemanticDocument(waiting.documentID)
+		if d == nil || p != waiting.project || d.view.Revision() != waiting.revision || !a.semanticPositionCurrent(waiting, d) {
+			state.startingNavigation = nil
+		}
+	}
+	if waiting := state.startingHover; waiting != nil {
+		p, d := a.currentSemanticDocument(waiting.documentID)
+		if d == nil || p != waiting.project || d.view.Revision() != waiting.revision || !a.semanticPositionCurrent(waiting, d) {
+			state.startingHover = nil
 		}
 	}
 	if state.definition.open {
@@ -1670,7 +2526,9 @@ func (a *App) pluginSemanticsCaretSync() {
 
 // pluginSemanticsScrolled closes popups whose screen position the scroll moved. A hover still
 // waiting would open at the place its character scrolled away from.
-func (a *App) pluginSemanticsScrolled(_ *document) {
+func (a *App) pluginSemanticsScrolled(d *document) {
+	a.clearEditorActionHover(d)
+	a.clearHoveredLink()
 	a.semantics.inlayHover = inlayHintHoverState{}
 	a.closeSemanticCodeActions()
 	a.cancelSemanticKind(pluginSemanticResolveCodeAction)
@@ -1682,9 +2540,22 @@ func (a *App) pluginSemanticsScrolled(_ *document) {
 // pluginSemanticsEdited closes popups and requests when one document's text
 // changes. The request's original positions no longer describe the document.
 func (a *App) pluginSemanticsEdited(d *document) {
+	a.clearHoveredLink()
+	if d != nil && a.semantics.symbolHighlights.key.document == d {
+		a.clearSymbolHighlights()
+	}
 	if p := a.project; p != nil && d != nil {
 		a.semanticTokensEdited(p, d)
-		a.clearDocumentInlayHints(d)
+		a.dropInlayHintWork(d)
+	}
+	if d != nil && a.semantics.refactorMenu.documentID == d.id {
+		a.clearRefactorMenu()
+	}
+	if d != nil {
+		a.preCommitDocumentClosed(d)
+	}
+	if d != nil && a.semantics.startingNavigation != nil && a.semantics.startingNavigation.documentID == d.id {
+		a.semantics.startingNavigation = nil
 	}
 	if d == nil || a.semantics.documentID != d.id {
 		return
@@ -1695,8 +2566,20 @@ func (a *App) pluginSemanticsEdited(d *document) {
 
 // pluginSemanticsDocumentClosed drops state that belonged to a closed tab.
 func (a *App) pluginSemanticsDocumentClosed(d *document) {
+	if d != nil && a.semantics.symbolHighlights.key.document == d {
+		a.clearSymbolHighlights()
+	}
 	if a.contentOpen != nil && a.contentOpen.source == d {
 		a.cancelContentOpen()
+	}
+	if d != nil && a.semantics.refactorMenu.documentID == d.id {
+		a.clearRefactorMenu()
+	}
+	if d != nil {
+		a.preCommitDocumentClosed(d)
+	}
+	if d != nil && a.semantics.startingNavigation != nil && a.semantics.startingNavigation.documentID == d.id {
+		a.semantics.startingNavigation = nil
 	}
 	if d == nil || a.semantics.documentID != d.id {
 		return
@@ -1704,13 +2587,19 @@ func (a *App) pluginSemanticsDocumentClosed(d *document) {
 	a.closePluginSemantics()
 }
 
-// pluginSemanticsReset drops every popup, deferred request and pending
-// operation, for a project switch or a stopped server.
+// pluginSemanticsReset drops transient popups and their deferred work. Callers
+// separately release server-owned editor requests or the entire project's work.
 func (a *App) pluginSemanticsReset() {
 	a.closePluginSemantics()
 	a.cancelSemanticKind(pluginSemanticRename)
 	a.semantics.rename = renameState{}
+	// A single server's release can leave other editor requests alive. Keep
+	// their replies when Core answered before the operation ID was bound.
+	early := a.semantics.early
 	a.semantics.early = nil
+	for _, result := range early {
+		a.queueEarlySemanticResult(result.server, result.event)
+	}
 	a.semantics.deferred = nil
 	a.semantics.project = nil
 	a.semantics.documentID = 0
@@ -1727,6 +2616,7 @@ func (a *App) closePluginSemantics() {
 
 func (a *App) closePositionSemantics() {
 	a.closeSemanticCodeActions()
+	a.clearRefactorMenu()
 	a.semantics.inlayHover = inlayHintHoverState{}
 	a.cancelSemanticKind(pluginSemanticCodeActions)
 	a.cancelSemanticKind(pluginSemanticResolveCodeAction)
@@ -1735,12 +2625,18 @@ func (a *App) closePositionSemantics() {
 	a.closeSemanticDefinition()
 	a.closeSemanticHover()
 	a.cancelSemanticKind(pluginSemanticDefinition)
+	a.cancelSemanticKind(pluginSemanticImplementation)
 	a.cancelSemanticKind(pluginSemanticHover)
 	a.cancelSemanticKind(pluginSemanticCompletion)
+	a.cancelSemanticKind(pluginSemanticResolveCompletion)
 	a.cancelSemanticKind(pluginSemanticReferences)
 	a.cancelSemanticKind(pluginSemanticFormatting)
 	a.cancelSemanticKind(pluginSemanticRangeFormatting)
 	a.dropHoverCandidate()
+	a.stopAutoCompletion()
+}
+
+func (a *App) stopAutoCompletion() {
 	if a.semantics.autoCancel != nil {
 		a.semantics.autoCancel()
 		a.semantics.autoCancel = nil
@@ -1750,8 +2646,9 @@ func (a *App) closePositionSemantics() {
 
 func (a *App) closeSemanticCompletion() {
 	a.semantics.completion = completionState{}
+	a.semantics.startingCompletion = nil
 	if a.semantics.merge != nil {
-		a.semantics.merge.closed = true
+		a.semantics.merge.close()
 		a.semantics.merge = nil
 	}
 }
@@ -1768,6 +2665,12 @@ func (a *App) closeSemanticHover() {
 // cancelSemanticKind drops pending operations of one kind and asks Core to
 // cancel the ones that already have an operation ID.
 func (a *App) cancelSemanticKind(kind semanticKind) {
+	if kind == pluginSemanticHover {
+		a.semantics.startingHover = nil
+	}
+	if a.semantics.startingNavigation != nil && a.semantics.startingNavigation.kind == kind {
+		a.semantics.startingNavigation = nil
+	}
 	for _, pending := range append([]*semanticPending(nil), a.semantics.pending...) {
 		if pending.kind == kind {
 			a.cancelSemantic(pending)
@@ -1778,6 +2681,15 @@ func (a *App) cancelSemanticKind(kind semanticKind) {
 func (a *App) cancelSemantic(pending *semanticPending) {
 	if pending == nil || !a.removePending(pending) {
 		return
+	}
+	if pending.cancelProvider != nil {
+		pending.cancelProvider()
+	}
+	if pending.join != nil {
+		pending.join.close()
+		if a.semantics.merge == pending.join {
+			a.semantics.merge = nil
+		}
 	}
 	if pending.operation != "" {
 		a.cancelSemanticOperation(pending, pending.operation)
@@ -1901,6 +2813,9 @@ func popupOrigin(x, y, width float32, bounds gfx.Rect) (float32, float32) {
 
 // definitionPopupTitle is the accessibility title of the open location list.
 func (a *App) definitionPopupTitle() string {
+	if a.semantics.definition.kind == pluginSemanticImplementation {
+		return i18n.Shared(a.language(), "desktop.semantics.implementations")
+	}
 	return i18n.Shared(a.language(), "desktop.semantics.definitions")
 }
 

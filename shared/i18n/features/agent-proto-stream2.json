@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.stream2.diffToggle",
+      "description": "Toggle the body of a file diff card",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.stream2.openDiffOf",
+      "description": "Tooltip for opening a changed file's diff",
+      "platforms": ["desktop"],
+      "parameters": {"path": "string"}
+    },
+    {
+      "id": "desktop.agents.stream2.regenerateAction",
+      "description": "Regenerate action in the turn footer",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.stream2.promptPosition",
+      "description": "Current turn number and total in a prompt preview",
+      "platforms": ["desktop"],
+      "parameters": {"number": "string", "total": "string"}
+    },
+    {
+      "id": "desktop.agents.diff.unified",
+      "description": "Unified diff view mode",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.diff.split",
+      "description": "Split diff view mode",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.stream2.diffToggle": "Collapse or expand the diff",
+      "desktop.agents.stream2.openDiffOf": "Open diff · {path}",
+      "desktop.agents.stream2.regenerateAction": "↻ Regenerate",
+      "desktop.agents.stream2.promptPosition": "{number} of {total}",
+      "desktop.agents.diff.unified": "Unified",
+      "desktop.agents.diff.split": "Split"
+    },
+    "zh-CN": {
+      "desktop.agents.stream2.diffToggle": "折叠/展开代码对比",
+      "desktop.agents.stream2.openDiffOf": "打开差异 · {path}",
+      "desktop.agents.stream2.regenerateAction": "↻ 重新生成",
+      "desktop.agents.stream2.promptPosition": "第 {number} / {total} 轮",
+      "desktop.agents.diff.unified": "统一",
+      "desktop.agents.diff.split": "双栏"
+    }
+  }
+}

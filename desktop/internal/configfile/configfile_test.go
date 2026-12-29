@@ -189,6 +189,55 @@ func TestCaptureAndPublicationStayWithinNativeRoot(t *testing.T) {
 	}
 }
 
+func TestReplaceRefusesRootSymlinkCreatedDuringCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		createTarget bool
+	}{
+		{name: "existing_target", createTarget: true},
+		{name: "dangling_target", createTarget: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "preferences")
+			outside := filepath.Join(t.TempDir(), "outside")
+			if tc.createTarget {
+				if err := os.Mkdir(outside, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			snapshot, err := Capture(context.Background(), root, "settings.json", 4096)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checks := 0
+			var symlinkErr error
+			committed, err := snapshot.Replace(context.Background(), []byte("escaped"), func() error {
+				checks++
+				if checks == 1 {
+					symlinkErr = os.Symlink(outside, root)
+					return symlinkErr
+				}
+				return nil
+			})
+			if symlinkErr != nil {
+				if runtime.GOOS == "windows" && errors.Is(symlinkErr, os.ErrPermission) {
+					t.Skipf("Windows symbolic-link privilege unavailable: %v", symlinkErr)
+				}
+				t.Fatal(symlinkErr)
+			}
+			if committed || !errors.Is(err, ErrConflict) || checks != 1 {
+				t.Fatalf("publication = %v, %v, checks %d; want false, ErrConflict, 1", committed, err, checks)
+			}
+			if _, statErr := os.Stat(filepath.Join(outside, "settings.json")); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("outside target written or unexpected error: %v", statErr)
+			}
+			if tc.createTarget {
+				assertNoTemporaryFiles(t, outside)
+			}
+		})
+	}
+}
+
 func TestVerifyChecksBytesAndRootWithoutCreatingState(t *testing.T) {
 	ctx := context.Background()
 	root := filepath.Join(t.TempDir(), "preferences")

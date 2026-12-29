@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
@@ -57,6 +58,8 @@ type buildState struct {
 	// options is the Build options dialog (build_options.go) and optionsSessions counts its openings.
 	options         buildOptionsEditor
 	optionsSessions int
+	// optionsRevision increments whenever stored build options change or a build state resets.
+	optionsRevision uint64
 	// reloadPending says a stored option changed while a detection was running, so the instances are
 	// detected again when that detection ends.
 	reloadPending bool
@@ -69,11 +72,49 @@ type buildState struct {
 	// status is the last result line of the current or latest execution.
 	status string
 
-	instances []buildInstance
-	selected  int
-	projectID string
-	targetID  string
-	taskID    string
+	pluginIgnoredPaths      []core.BuildPluginIgnoredPaths
+	systems                 []core.BuildSystemSummary
+	modelInputProducers     map[string]buildModelInputProducer
+	modelInputsTracker      *modelInputRevisionTracker
+	modelInputSeq           uint64
+	backendTargets          []pluginservice.BuildBackendTarget
+	backendActivationCancel context.CancelFunc
+	backendActivationSeq    uint64
+	watchAttached           bool
+	watchReady              bool
+	watchResyncPending      bool
+	watchErrorReported      bool
+	markerRefreshing        bool
+	markerRefreshCancel     context.CancelFunc
+	markerRefreshSeq        uint64
+	markerRefreshPending    bool
+	markerRefreshPaths      []string
+	markerRefreshReloadAll  bool
+	markerProbeSeq          uint64
+	markerProbeCancel       context.CancelFunc
+	markerProbePending      []buildMarkerProbeItem
+	markerProbeActive       []buildMarkerProbeItem
+	markerProbeRunning      bool
+	deferredDirProbes       []deferredBuildDirProbe
+	modelLoadSeq            uint64
+	modelLoadLimiter        *buildModelLoadLimiter
+	savedMarkerStamps       map[buildMarkerReloadKey]buildFileStamp
+	watchMarkerStamps       map[buildMarkerReloadKey]buildFileStamp
+	linkedRoots             map[string][]string
+	localLinkedRoots        map[string][]string
+	teamLinkedRoots         map[string][]string
+	markerNames             map[string]struct{}
+	syncWatchPaths          map[string]struct{}
+	canonicalRoot           string
+	pendingLocalWrites      []func()
+	dispatchingLocalWrite   bool
+	dismissedBannerPaths    map[string]bool
+	instances               []buildInstance
+	selected                int
+	pendingSelectID         string
+	projectID               string
+	targetID                string
+	taskID                  string
 
 	// operation is the Build window's one task, model or IDE API build at a time; running are
 	// the applications and services that run, any number at once but one per run key
@@ -96,23 +137,41 @@ type buildState struct {
 	dependencies map[string]*buildDependencies
 	// discovered are the discovered tests by instance (build_tests.go).
 	discovered map[string]*buildDiscoveredTests
-}
-
-func (s *buildState) reset() {
-	*s = buildState{}
+	// testOutcomes keeps each build instance's merged per-test outcome history
+	// (test_outcomes.go), keyed by instance ID and merged via Core build.mergeTestOutcomes.
+	testOutcomes    map[string]*buildTestOutcomes
+	testOutcomesRev uint64
+	// executionProviders are the enabled plugins' declarative per-language run/test
+	// providers captured from the latest installed-plugin snapshot.
+	executionProviders []pluginservice.ExecutionProvider
 }
 
 type buildInstance struct {
 	core.BuildInstance
-	PluginID           string
-	Version            string
-	Manifest           json.RawMessage
-	PackageDirectory   string
-	System             pluginservice.BuildSystemDeclaration
-	Model              core.BuildModel
+	PluginID         string
+	Version          string
+	Manifest         json.RawMessage
+	PackageDirectory string
+	System           pluginservice.BuildSystemDeclaration
+	Model            core.BuildModel
+	// Pending choices belong to the editors until the model is refreshed.
+	// Operations targeting that model continue using its original Options.
+	pendingOptions     *core.BuildInstanceOptionState
 	modelLoaded        bool
 	modelLoading       bool
+	modelLoadSeq       uint64
 	modelReloadPending bool
+	modelCancel        context.CancelFunc
+	modelStale         bool
+	// presentModuleRoots caches Model.Projects paths verified to exist on disk
+	// off the window thread when the model loaded, so absent virtual module
+	// roots do not arm deletion tracking or trigger Windows parent-mtime storms.
+	presentModuleRoots []string
+	// syncFingerprint is Core's build.syncFingerprint digest for the currently
+	// loaded model (empty while unloaded), and syncWatch lists the normalized
+	// workspace-relative paths Core reported as inputs to that digest.
+	syncFingerprint string
+	syncWatch       []string
 	// modelError says why the last load did not bring a model; modelStopped says the user stopped
 	// it, which shows without the warning of a failure.
 	modelError   string
@@ -142,11 +201,13 @@ type buildOperation struct {
 	// status is the operation's last line: preparing, running, stopping or how it ended.
 	status string
 	// then starts the run that replaces this one once it ended (startRun).
-	then      func(*App, *project)
-	provider  *buildprovider.Client
-	request   *buildprovider.Operation
-	process   runProcess
-	cancelled bool
+	// onComplete notifies an internal observer (such as pre-commit checks) when the run settles.
+	then       func(*App, *project)
+	onComplete func(*App, *project, string, *int, string)
+	provider   *buildprovider.Client
+	request    *buildprovider.Operation
+	process    runProcess
+	cancelled  bool
 	// stopped is closed by stop.
 	stopped chan struct{}
 	// ide is the execution's IDE API identity and state (ide_api_dispatch.go).
@@ -161,6 +222,10 @@ type buildOperation struct {
 	debugSession *debugSession
 	// Configured runs keep the same attachment through saves, steps and launch.
 	connection *core.RemoteWorkspaceConnection
+	// modelInputSlots tracks shared producer slots bound to this operation;
+	// launchState guards the transition from preparing (0) to launching/launched (1) or revoked (2).
+	modelInputSlots []core.BuildModelInputSlot
+	launchState     atomic.Int32
 }
 
 // beginBuildOperation makes a new operation the window's current one and gives it the IDE
@@ -183,7 +248,7 @@ func (a *App) beginOperation(p *project, kind, label, configuration, key string,
 	operation := &buildOperation{configuration: configuration, key: key, stopped: make(chan struct{}), decoder: newOutputDecoder(a.kernel, a.outputEncodingPolicy())}
 	p.build.sessions++
 	operation.session = &runEntry{
-		id: "build-" + strconv.Itoa(p.build.sessions), label: label, restart: restart, operation: operation,
+		id: "build-" + strconv.Itoa(p.build.sessions), label: label, restart: restart, operation: operation, configuration: configuration,
 		running: true, started: a.now(), output: newOutputBuffer(buildOutputMaxLines, buildOutputBytes),
 		remote: p.remote != nil,
 	}
@@ -373,6 +438,7 @@ func (a *App) attachProcess(p *project, op *buildOperation, process runProcess) 
 		process.Stop()
 		return false
 	}
+	op.launchState.CompareAndSwap(0, 1)
 	op.process = process
 	op.ide.start()
 	op.session.processRunning = true
@@ -405,12 +471,14 @@ type buildRuntime struct {
 type buildProviderLaunchKey struct {
 	settings      string
 	connection    *core.RemoteWorkspaceConnection
+	commands      []core.RequiredCommand
+	commandPath   string
 	usesToolchain bool
 	toolchain     toolchain.SourceRevision
 }
 
 func (key buildProviderLaunchKey) equal(other buildProviderLaunchKey) bool {
-	return key.sameWorkspace(other) && key.usesToolchain == other.usesToolchain && key.toolchain.Equal(other.toolchain)
+	return key.sameWorkspace(other) && key.commandPath == other.commandPath && key.usesToolchain == other.usesToolchain && key.toolchain.Equal(other.toolchain)
 }
 
 func (key buildProviderLaunchKey) sameWorkspace(other buildProviderLaunchKey) bool {
@@ -437,14 +505,19 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 	}
 	client := r.providers[key]
 	if cached := r.launchKeys[key]; client != nil && !client.Closed() && cached.sameWorkspace(launchKey) {
-		if !cached.usesToolchain {
+		if !cached.usesToolchain && len(cached.commands) == 0 {
 			r.mu.Unlock()
 			return client, nil
 		}
 		r.mu.Unlock()
-		revision, err := a.buildToolchainSource(ctx, p)
-		if err != nil {
-			return nil, err
+		path := a.buildCommandPath(instance.PluginID, cached.commands)
+		var revision toolchain.SourceRevision
+		if cached.usesToolchain {
+			var err error
+			revision, err = a.buildToolchainSource(ctx, p)
+			if err != nil {
+				return nil, err
+			}
 		}
 		r.mu.Lock()
 		if r.closed || r.detached != detached {
@@ -459,7 +532,7 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 			r.mu.Unlock()
 			return nil, errBuildProviderSourceChanged
 		}
-		if !client.Closed() && cached.toolchain.Equal(revision) {
+		if !client.Closed() && cached.commandPath == path && cached.toolchain.Equal(revision) {
 			r.mu.Unlock()
 			return client, nil
 		}
@@ -514,6 +587,15 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 		// Core plans no provider process that runs project code in safe mode; the requests
 		// that would reach it already ask to trust the project first.
 		ProjectCodeAllowed: p.trust.allowed(),
+		BuildCommandPath: func(ctx context.Context) (string, error) {
+			requirements, err := a.kernel.CommandInstallerRequirements(ctx, instance.Manifest, archivePlatform())
+			if err != nil {
+				return "", err
+			}
+			launchKey.commands = buildCommands(requirements, instance.BuildSystemID)
+			launchKey.commandPath = a.buildCommandPath(instance.PluginID, launchKey.commands)
+			return launchKey.commandPath, nil
+		},
 	}
 	if connection == nil {
 		if err := prepareLocal(ctx, &start); err != nil {
@@ -541,9 +623,10 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 	if launchKey.usesToolchain {
 		latest, revisionErr = a.buildToolchainSource(ctx, p)
 	}
+	latestPath := a.buildCommandPath(instance.PluginID, launchKey.commands)
 	r.mu.Lock()
 	open := !r.closed && r.detached == detached && ctx.Err() == nil && (connection == nil || connection.IsCurrent())
-	current := open && revisionErr == nil && launchKey.toolchain.Equal(latest)
+	current := open && launchKey.commandPath == latestPath && revisionErr == nil && launchKey.toolchain.Equal(latest)
 	client = r.providers[key]
 	if current && startErr == nil && client == nil {
 		if r.providers == nil {
@@ -636,12 +719,13 @@ func workspaceDigest(root string) string {
 }
 
 func buildStateDirectory(pluginRoot, workspace string, instance buildInstance) string {
-	return filepath.Join(pluginpkg.VersionStateRoot(pluginRoot, instance.PluginID, instance.Version), "build", workspaceDigest(workspace))
+	return filepath.Join(pluginpkg.StateRoot(pluginRoot, instance.PluginID), "build", workspaceDigest(workspace))
 }
 
 // buildProvider starts a provider process, or attaches to the language server
-// that shares it. The caller runs this away from the window thread.
-func (a *App) buildProvider(ctx context.Context, p *project, instance buildInstance) (client *buildprovider.Client, err error) {
+// that shares it. The caller runs this away from the window thread with a
+// kernel captured on the window thread.
+func (a *App) buildProvider(ctx context.Context, kernel Kernel, p *project, instance buildInstance) (client *buildprovider.Client, err error) {
 	var connection *core.RemoteWorkspaceConnection
 	if p.remote != nil {
 		connection = p.remote.binding.CapturedConnection(ctx)
@@ -667,7 +751,7 @@ func (a *App) buildProvider(ctx context.Context, p *project, instance buildInsta
 	p.buildSessions.mu.Unlock()
 	const maxSourceAttempts = 3
 	for range maxSourceAttempts {
-		client, err = a.buildProviderWithSources(ctx, p, instance, connection, detached)
+		client, err = a.buildProviderWithSources(ctx, kernel, p, instance, connection, detached)
 		// log-exempt: 预期的缺失：读取或启动期间工具链来源已更新，在原请求期限内重试。
 		if err == errBuildProviderSourceChanged {
 			continue
@@ -685,7 +769,7 @@ func (a *App) buildToolchainSource(ctx context.Context, p *project) (toolchain.S
 	return revision, err
 }
 
-func (a *App) buildProviderWithSources(ctx context.Context, p *project, instance buildInstance, connection *core.RemoteWorkspaceConnection, detached uint64) (*buildprovider.Client, error) {
+func (a *App) buildProviderWithSources(ctx context.Context, kernel Kernel, p *project, instance buildInstance, connection *core.RemoteWorkspaceConnection, detached uint64) (*buildprovider.Client, error) {
 	var target core.RemotePlatform
 	if connection != nil {
 		workspace, ok := a.plugins.Contexts.ByPath(p.root)
@@ -694,7 +778,7 @@ func (a *App) buildProviderWithSources(ctx context.Context, p *project, instance
 		}
 		target = workspace.HostPlatform()
 	}
-	state, err := a.loadPluginPreferenceSources(ctx, instance.Manifest, p.root)
+	state, err := a.loadPluginPreferenceSources(ctx, kernel, instance.Manifest, p.root)
 	if err != nil {
 		return nil, err
 	}
@@ -702,7 +786,7 @@ func (a *App) buildProviderWithSources(ctx context.Context, p *project, instance
 	if err != nil {
 		return nil, err
 	}
-	rootURI, err := a.kernel.PluginDocumentURI(ctx, p.root, "auto")
+	rootURI, err := kernel.PluginDocumentURI(ctx, p.root, "auto")
 	if err != nil {
 		return nil, err
 	}
@@ -799,6 +883,7 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 		a.pluginServerLanguages = make(map[string]string)
 	}
 	a.pluginServerLanguages[languageID] = instance.PluginID
+	a.clearFailedPluginServerLocked(instance.PluginID, languageID)
 	a.pluginServerMu.Unlock()
 	a.servePluginServer(server, serveCtx)
 	a.post(func(a *App) {
@@ -808,6 +893,7 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 		a.clearPluginDiagnostics(instance.PluginID)
 		a.releasePluginDocuments(instance.PluginID)
 		a.openDocumentsForPlugin(p, server, languageID)
+		a.syncLSPWorkspaceWatch(p)
 	})
 	return a.attachSharedBuildClient(ctx, p, key, server, connection, detached)
 }
@@ -868,99 +954,135 @@ func (a *App) loadBuildSystems(p *project) {
 		a.refreshRunConfigurations(p)
 		return
 	}
+	a.cancelBuildMarkerRefresh(p, true)
+	a.cancelBuildBackendActivation(p)
+	p.build.savedMarkerStamps = nil
+	p.build.watchMarkerStamps = nil
 	p.build.loading = true
 	p.build.failed = ""
 	p.build.generation++
 	generation := p.build.generation
-	kernel := a.kernel
-	// For a local project, capture the documents on the window thread before an option
-	// edit can change them. A remote team's document is read over the captured connection.
-	var docs buildOptionDocuments
-	var docsErr error
-	if connection == nil {
-		docs, docsErr = a.readBuildOptionDocuments(a.operationContext(context.Background()), p.root)
-	}
+	kernel, prefs := a.kernel, a.buildPrefsStore()
 	language := a.language().Code()
-	finish := func(instances []buildInstance, err error) func(*App) {
+	workspaceRoot, canonicalRoot := p.root, p.build.canonicalRoot
+	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		ctx = attachedWorkspaceContext(ctx, connection)
+		var docs buildprefs.Documents
+		var docsErr error
+		if connection != nil {
+			docs, docsErr = buildprefs.ReadRemote(ctx, prefs, workspaceRoot, kernel.ReadWorkspaceConfiguration)
+		} else {
+			docs, docsErr = buildprefs.Read(ctx, prefs, workspaceRoot)
+		}
+		if docsErr != nil {
+			return func(a *App) {
+				if a.project == p && p.build.generation == generation {
+					p.build.executionProviders = nil
+					if safeErr := buildLogError(docsErr); safeErr != nil {
+						a.backgroundFailed("build_detection", safeErr)
+					}
+					// log-exempt: 用户取消：取消或关闭项目后放弃读取构建选项，不记为后台故障。
+				}
+				a.finishBuildDetectionWithProducers(p, generation, nil, nil, nil, nil, nil, nil, canonicalRoot, nil, nil, docsErr)
+			}
+		}
+		snapshot, err := a.detectProjectBuildSystems(ctx, kernel, language, workspaceRoot, canonicalRoot, docs)
 		return func(a *App) {
 			if connection != nil && !connection.IsCurrent() {
 				return
 			}
-			a.finishBuildDetection(p, generation, instances, err)
-		}
-	}
-	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-		local := core.WithoutRemoteWorkspace(ctx)
-		entries, err := a.plugins.Manager.Installed()
-		if err != nil {
-			return finish(nil, err)
-		}
-		if docsErr != nil {
-			return finish(nil, docsErr)
-		}
-		plugins, pluginErr := a.plugins.BuildPlugins(local, entries)
-		if connection != nil {
-			if len(plugins) == 0 {
-				return finish(nil, pluginErr)
-			}
-			ctx = connection.Context(ctx)
-			remoteDocs, err := buildprefs.ReadRemote(ctx, a.store, p.root, kernel.ReadWorkspaceConfiguration)
-			if err != nil {
-				return finish(nil, errors.Join(pluginErr, err))
-			}
-			docs = buildOptionDocuments{team: remoteDocs.Team, local: remoteDocs.Local}
-		}
-		// The manifests carry their option text in the interface language from here on.
-		manifests := a.localizeBuildManifests(local, kernel, language, plugins)
-		byPlugin := make(map[string]pluginservice.BuildPlugin, len(plugins))
-		for index, plugin := range plugins {
-			plugin.Manifest = manifests[index]
-			byPlugin[plugin.PluginID] = plugin
-		}
-		detection, detectErr := detectBuildSystemsWithStoredOptions(ctx, kernel, p.root, manifests, docs)
-		instances := make([]buildInstance, 0, len(detection.Instances))
-		for _, detected := range detection.Instances {
-			plugin, ok := byPlugin[detected.PluginID]
-			if !ok {
-				continue
-			}
-			system, ok := plugin.Systems[detected.BuildSystemID]
-			if !ok {
-				continue
-			}
-			instance := buildInstance{
-				BuildInstance:    detected,
-				PluginID:         plugin.PluginID,
-				Version:          plugin.Version,
-				Manifest:         plugin.Manifest,
-				PackageDirectory: plugin.Directory,
-				System:           system,
-			}
-			if len(detected.Model) != 0 && string(detected.Model) != "null" {
-				if err := json.Unmarshal(detected.Model, &instance.Model); err == nil {
-					instance.modelLoaded = true
+			if a.project == p && p.build.generation == generation {
+				p.build.executionProviders = snapshot.executionProviders
+				// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
+				if safeErr := buildLogError(snapshot.diagErr); safeErr != nil {
+					a.backgroundFailed("build_marker_refresh", safeErr)
+				}
+				// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
+				if safeErr := buildLogError(snapshot.syncErr); safeErr != nil {
+					a.backgroundFailed("build_sync_fingerprint", safeErr)
+				}
+				// log-exempt: 用户取消：取消或关闭项目后放弃构建系统检测，不记为后台故障。
+				if safeErr := buildLogError(err); safeErr != nil {
+					a.backgroundFailed("build_detection", safeErr)
 				}
 			}
-			instances = append(instances, instance)
+			a.finishBuildDetectionWithProducers(p, generation, snapshot.instances, snapshot.systems, snapshot.modelInputProducers, snapshot.linkedRoots, snapshot.localLinkedRoots, snapshot.teamLinkedRoots, snapshot.canonicalRoot, snapshot.pluginIgnoredPaths, snapshot.backendTargets, err)
 		}
-		return finish(instances, errors.Join(pluginErr, detectErr))
 	})
 }
 
-func (a *App) finishBuildDetection(p *project, generation uint64, instances []buildInstance, err error) {
+func (a *App) finishBuildDetection(p *project, generation uint64, instances []buildInstance, pluginIgnoredPaths []core.BuildPluginIgnoredPaths, err error) {
+	a.finishBuildDetectionWithProducers(p, generation, instances, nil, nil, nil, nil, nil, "", pluginIgnoredPaths, nil, err)
+}
+
+func (a *App) finishBuildDetectionWith(p *project, generation uint64, instances []buildInstance, systems []core.BuildSystemSummary, linkedRoots, localLinkedRoots, teamLinkedRoots map[string][]string, canonicalRoot string, pluginIgnoredPaths []core.BuildPluginIgnoredPaths, backendTargets []pluginservice.BuildBackendTarget, err error) {
+	a.finishBuildDetectionWithProducers(p, generation, instances, systems, nil, linkedRoots, localLinkedRoots, teamLinkedRoots, canonicalRoot, pluginIgnoredPaths, backendTargets, err)
+}
+
+func (a *App) finishBuildDetectionWithProducers(p *project, generation uint64, instances []buildInstance, systems []core.BuildSystemSummary, modelInputProducers map[string]buildModelInputProducer, linkedRoots, localLinkedRoots, teamLinkedRoots map[string][]string, canonicalRoot string, pluginIgnoredPaths []core.BuildPluginIgnoredPaths, backendTargets []pluginservice.BuildBackendTarget, err error) {
 	if a.project != p || p.build.generation != generation {
 		return
 	}
 	p.build.loading = false
-	if p.build.reloadPending {
+	reloading := p.build.reloadPending
+	if reloading {
 		p.build.reloadPending = false
 		defer a.loadBuildSystems(p)
 	} else {
 		defer a.settleTitleAction(p)
 	}
 	p.build.loaded = true
+	p.build.systems = systems
+	p.build.markerNames = buildMarkerNameSet(systems)
+	p.build.backendTargets = backendTargets
+	a.syncBuildMarkerWatch(p)
+	if canonicalRoot != "" && p.build.canonicalRoot == "" {
+		p.build.canonicalRoot = canonicalRoot
+	}
+	// If another reload is already queued after a local preference save, preserve the newer
+	// linked-root maps until that follow-up detection answers.
+	if !reloading {
+		p.build.linkedRoots = linkedRoots
+		p.build.localLinkedRoots = localLinkedRoots
+		p.build.teamLinkedRoots = teamLinkedRoots
+	}
+	reportSnapshotErr := func(snapshotErr error) {
+		a.backgroundFailed("build_model_input_snapshot", snapshotErr)
+	}
+	beforeProducerSlots := snapshotProducerSlots(p.build.modelInputProducers, p.build.instances, reportSnapshotErr)
+	p.build.pluginIgnoredPaths = pluginIgnoredPaths
+	a.applyStaticModelErrors(instances)
+	p.build.modelInputProducers = modelInputProducers
 	p.build.instances = instances
+	p.invalidateRunConfigGroups()
+	if !reloading {
+		a.reconcileBuildTools(p)
+	}
+	p.build.syncWatchPaths = buildSyncWatchPathSet(instances)
+	afterProducerSlots := snapshotProducerSlots(p.build.modelInputProducers, p.build.instances, reportSnapshotErr)
+	if changedSlots := diffProducerSlots(beforeProducerSlots, afterProducerSlots); len(changedSlots) > 0 {
+		a.notifyModelInputProducerChanged(p, changedSlots...)
+	}
+	a.pruneBuildDiagnostics(instances)
+	p.tree.clearModuleRoots()
+	for _, instance := range instances {
+		if instance.modelLoaded {
+			p.tree.changeModuleRoots(instance.Model.Projects, 1)
+		}
+	}
+	a.publishWorkspaceBuildOptions(p)
 	p.revokeAllBuildTests()
+	p.resetDeclarativeTests()
+	if p.build.pendingSelectID != "" {
+		if idx := slices.IndexFunc(instances, func(inst buildInstance) bool { return inst.ID == p.build.pendingSelectID }); idx >= 0 {
+			p.build.selected = idx
+			p.build.projectID, p.build.targetID, p.build.taskID = "", "", ""
+			p.setBuildGroupOpen(idx, true)
+			p.build.pendingSelectID = ""
+		} else if !reloading {
+			p.build.pendingSelectID = ""
+		}
+	}
 	if p.build.selected >= len(instances) {
 		p.build.selected = 0
 	}
@@ -973,13 +1095,32 @@ func (a *App) finishBuildDetection(p *project, generation uint64, instances []bu
 	// is loaded already, so no model answer turns its runs into configurations, and built-in
 	// process runs need no build system at all, so a failed or empty detection lists them too.
 	a.refreshRunConfigurations(p)
+	if !reloading {
+		if p.build.markerRefreshPending {
+			p.build.markerRefreshPending = false
+			defer a.refreshBuildMarkers(p)
+		} else if len(p.build.markerProbePending) > 0 {
+			defer a.runBuildMarkerDirProbe(p)
+		}
+	}
 	if len(instances) == 0 {
+		p.build.deferredDirProbes = nil
+		a.cancelBuildBackendActivation(p)
 		p.build.status = a.text.Build.NoBuildSystems
 		return
 	}
+	if !reloading {
+		if !p.safeMode() && len(p.build.backendTargets) > 0 {
+			a.activatePluginBuildBackends(p)
+		} else {
+			a.cancelBuildBackendActivation(p)
+		}
+	}
 	// The instance the Build window shows loads first, then every other one, whose runs the
 	// title bar lists too.
-	a.loadBuildModel(p, p.build.selected)
+	if sel := p.selectedBuildInstance(); sel != nil && sel.modelError == "" {
+		a.loadBuildModel(p, p.build.selected)
+	}
 	a.loadTitleRunConfigs(p)
 }
 
@@ -1012,26 +1153,92 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 	if !ok {
 		return
 	}
+	p.build.modelLoadSeq++
+	loadSeq := p.build.modelLoadSeq
+	instance.modelLoadSeq = loadSeq
 	instance.modelLoading = true
 	instance.modelError, instance.modelStopped = "", false
 	captured := *instance
+	if captured.System.ModelSharing {
+		a.notifyModelInputProducerChanged(p, core.BuildModelInputSlot{
+			PluginID:      captured.PluginID,
+			BuildSystemID: captured.BuildSystemID,
+		})
+	}
+	inputCapture := p.captureBuildModelInputs(captured)
+	loadCtx, modelCancel := context.WithCancel(p.ctx)
+	instance.modelCancel = modelCancel
 	generation := p.build.generation
 	kernel := a.kernel
+	messages := a.text.Build
 	// The load is a session of the Run window, which shows what the tool prints meanwhile.
 	feed := a.beginBuildSync(p, instance)
+	var modelTicket *buildModelLoadTicket
+	if captured.ModelSource != "" && captured.ModelSource != "static" {
+		if p.build.modelLoadLimiter == nil {
+			p.build.modelLoadLimiter = newBuildModelLoadLimiter(buildModelLoadsAtOnce)
+		}
+		modelTicket = p.build.modelLoadLimiter.enqueue()
+	}
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		defer modelCancel()
+		defer modelTicket.release()
 		ctx, cancel := feed.bind(attachedWorkspaceContext(ctx, connection))
 		defer cancel()
-		model, err := a.buildModel(ctx, p, captured, kernel, feed, a.text.Build, refresh)
-		if err != nil && feed.stopRequested() {
+		ctx, cancelLoad := bindStopped(ctx, loadCtx.Done())
+		defer cancelLoad()
+		inputCtx, releaseInputs, _, bindErr := bindBuildModelInputs(ctx, inputCapture)
+		if bindErr != nil {
+			return func(a *App) {
+				a.endBuildSync(feed.session, bindErr)
+				if a.project != p || p.build.generation != generation {
+					// log-exempt: 用户取消：构建检测已换代或项目已关闭，放弃过期构建模型加载结果。
+					return
+				}
+				a.finishBuildModelWithInputs(p, buildInstanceIdentityOf(captured), loadSeq, inputCapture, core.BuildModel{}, nil, core.BuildSyncFingerprint{}, false, bindErr)
+			}
+		}
+		defer releaseInputs()
+		var model core.BuildModel
+		var err error
+		if waitErr := modelTicket.wait(inputCtx); waitErr != nil {
+			if !inputCapture.isCurrent() {
+				err = errBuildModelInputsRevoked
+			} else {
+				err = waitErr
+			}
+		} else {
+			func() {
+				defer modelTicket.release()
+				model, err = a.buildModelWithInputs(inputCtx, p, captured, kernel, feed, messages, refresh, inputCapture)
+			}()
+		}
+		if err != nil && !errors.Is(err, errBuildModelInputsRevoked) && feed.stopRequested() {
 			err = errBuildModelStopped
+		}
+		var presentRoots []string
+		var rootsErr error
+		var sync core.BuildSyncFingerprint
+		var syncComputed bool
+		var syncErr error
+		if err == nil && p.remote == nil {
+			presentRoots, rootsErr = existingModuleRoots(p.root, model.Projects)
+			sync, syncComputed, syncErr = computeBuildSyncFingerprint(inputCtx, kernel, p.root, captured, buildProjectPaths(model.Projects))
 		}
 		return func(a *App) {
 			a.endBuildSync(feed.session, err)
 			if a.project != p || p.build.generation != generation || (connection != nil && !connection.IsCurrent()) {
+				// log-exempt: 用户取消：构建检测已换代或项目已关闭，放弃过期构建模型加载结果。
 				return
 			}
-			a.finishBuildModel(p, captured.ID, model, err)
+			if rootsErr != nil {
+				a.backgroundFailed("build_marker_watch", rootsErr)
+			}
+			// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
+			if safeErr := buildLogError(syncErr); safeErr != nil {
+				a.backgroundFailed("build_sync_fingerprint", safeErr)
+			}
+			a.finishBuildModelWithInputs(p, buildInstanceIdentityOf(captured), loadSeq, inputCapture, model, presentRoots, sync, syncComputed, err)
 		}
 	})
 }
@@ -1044,21 +1251,63 @@ func (a *App) reloadBuildModel(p *project, index int) {
 		return
 	}
 	instance := &p.build.instances[index]
-	instance.modelLoaded, instance.modelError, instance.modelStopped = false, "", false
+	if pending := instance.pendingOptions; pending != nil {
+		// These project/target/task identities belong to the old invocation.
+		// They must stay unavailable if the replacement load stops or fails.
+		if instance.ModelSource != "" {
+			p.unloadBuildModel(instance)
+			instance.Model = core.BuildModel{}
+			instance.trees.invalidate()
+		}
+		instance.Options, instance.DroppedOptions, instance.OptionFingerprint = pending.Options, pending.DroppedOptions, pending.OptionFingerprint
+		instance.pendingOptions = nil
+	}
+	a.reloadAppliedBuildModel(p, index)
+}
+
+// reloadAppliedBuildModel rereads just this instance with its applied options.
+// A saved marker file must not commit the user's pending checkbox edits.
+func (a *App) reloadAppliedBuildModel(p *project, index int) {
+	instance := &p.build.instances[index]
 	p.reloadBuildDependencies()
 	p.revokeBuildTests(instance.ID)
+	if instance.ModelSource == "" {
+		return
+	}
+	if instance.modelLoading {
+		instance.modelReloadPending = true
+		if instance.System.ModelSharing {
+			a.notifyModelInputProducerChanged(p, core.BuildModelInputSlot{
+				PluginID:      instance.PluginID,
+				BuildSystemID: instance.BuildSystemID,
+			})
+		}
+		return
+	}
+	p.unloadBuildModel(instance)
+	instance.modelError, instance.modelStopped = "", false
 	a.loadBuildModelWith(p, index, true)
 }
 
-// buildModel loads instance's model from the source Core named for it at detection: a command
-// the host runs, or the plugin's provider process. A system that declares a provider process may
-// still read its model with a command, so the model's source decides, not the provider. resolved,
-// when given, is the build executable the caller already resolved.
+// buildModel loads the model from the source Core named at detection. A build system without a
+// model contributes only its declaration. resolved, when supplied, is the caller's build executable.
 func (a *App) buildModel(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, messages i18n.BuildMessages, refresh bool, resolved ...buildExecution) (core.BuildModel, error) {
-	if instance.ModelSource == "command" {
-		return a.commandModel(ctx, p, instance, kernel, feed, messages, resolved...)
+	return a.buildModelWithInputs(ctx, p, instance, kernel, feed, messages, refresh, buildModelInputCapture{}, resolved...)
+}
+
+func (a *App) buildModelWithInputs(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, messages i18n.BuildMessages, refresh bool, inputCapture buildModelInputCapture, resolved ...buildExecution) (core.BuildModel, error) {
+	switch instance.ModelSource {
+	case "":
+		return core.BuildModel{}, nil
+	case "static":
+		return kernel.DecodeBuildModel(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeModelRequest{
+			WorkspaceRoot: p.root, Root: instance.Root, Options: instance.Options,
+		})
+	case "command":
+		return a.commandModelWithInputs(ctx, p, instance, kernel, feed, messages, inputCapture, resolved...)
+	default:
+		return a.providerModelWithInputs(ctx, p, instance, kernel, feed, messages, refresh, inputCapture, resolved...)
 	}
-	return a.providerModel(ctx, p, instance, kernel, feed, refresh, resolved...)
 }
 
 // commandModel runs a command-sourced model plan and decodes its output. The
@@ -1068,16 +1317,27 @@ func (a *App) buildModel(ctx context.Context, p *project, instance buildInstance
 // buildCommandStage describes. feed, when set, is the load's Run window session, which shows the
 // command's log as it prints it.
 func (a *App) commandModel(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, messages i18n.BuildMessages, resolved ...buildExecution) (core.BuildModel, error) {
+	return a.commandModelWithInputs(ctx, p, instance, kernel, feed, messages, buildModelInputCapture{}, resolved...)
+}
+
+func (a *App) commandModelWithInputs(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, messages i18n.BuildMessages, inputCapture buildModelInputCapture, resolved ...buildExecution) (core.BuildModel, error) {
 	attempt := core.StartPluginAttempt(instance.PluginID, core.OperationBuildModel, core.OriginOf(ctx).Operation)
 	fail := func(stage core.PluginStage, err error) (core.BuildModel, error) {
 		a.plugins.EndAttempt(ctx, attempt, stage, err)
 		return core.BuildModel{}, err
+	}
+	modelInputs, err := resolveBuildModelInputs(ctx, kernel, inputCapture)
+	if err != nil {
+		return fail(core.StagePlan, err)
 	}
 	if p.remote != nil && p.remote.binding.CapturedConnection(ctx) == nil {
 		return fail(core.StagePlan, errRemoteSessionClosed)
 	}
 	scratch, err := a.prepareBuildScratch(ctx, p, instance, "model")
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return fail(core.StagePlan, errBuildModelInputsRevoked)
+		}
 		return fail(core.StagePlan, err)
 	}
 	defer scratch.release()
@@ -1088,6 +1348,7 @@ func (a *App) commandModel(ctx context.Context, p *project, instance buildInstan
 		WorkspaceStateDirectory: scratch.state,
 		WorkspaceRoot:           p.root,
 		OutputFile:              scratch.output,
+		ModelInputs:             modelInputs,
 		ProjectCodeAllowed:      p.trust.allowed(),
 	}
 	plan, err := kernel.PlanBuildModel(ctx, instance.Manifest, instance.BuildSystemID, planRequest)
@@ -1116,14 +1377,20 @@ func (a *App) commandModel(ctx context.Context, p *project, instance buildInstan
 	if len(resolved) > 0 {
 		execution = resolved[0]
 	} else {
-		execution, err = a.resolveBuildExecutable(ctx, p, instance, messages)
+		execution, err = a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, nil)
 	}
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return fail(core.StageResolve, errBuildModelInputsRevoked)
+		}
 		return fail(core.StageResolve, err)
 	}
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
 	toFile := plan.Output == "outputFile"
 	output, runErr := a.captureWorkspaceBuildProcess(ctx, p, execution, plan.Arguments, workingDirectory, plan.Environment, !toFile, feed.logger())
+	if !inputCapture.isCurrent() {
+		return fail(buildCommandStage(runErr), errBuildModelInputsRevoked)
+	}
 	runErr = withBuildOutput(runErr, output.combined)
 	request := core.BuildDecodeModelRequest{WorkspaceRoot: p.root, Root: instance.Root, Options: instance.Options}
 	if toFile {
@@ -1133,7 +1400,13 @@ func (a *App) commandModel(ctx context.Context, p *project, instance buildInstan
 	}
 	model, decodeErr := kernel.DecodeBuildModel(ctx, instance.Manifest, instance.BuildSystemID, request)
 	if decodeErr != nil {
+		if !inputCapture.isCurrent() {
+			return fail(buildCommandStage(runErr), errBuildModelInputsRevoked)
+		}
 		return fail(buildCommandStage(runErr), errors.Join(runErr, decodeErr))
+	}
+	if !inputCapture.isCurrent() {
+		return fail(buildCommandStage(runErr), errBuildModelInputsRevoked)
 	}
 	a.plugins.EndAttempt(ctx, attempt, buildCommandStage(runErr), runErr)
 	return model, runErr
@@ -1222,7 +1495,11 @@ func (e *buildLaunchError) Unwrap() error { return e.cause }
 
 // providerModel asks the build system's provider for the model. feed, when set, is the load's Run
 // window session, which shows the output and status the provider reports while it works.
-func (a *App) providerModel(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, refresh bool, resolved ...buildExecution) (core.BuildModel, error) {
+func (a *App) providerModel(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, messages i18n.BuildMessages, refresh bool, resolved ...buildExecution) (core.BuildModel, error) {
+	return a.providerModelWithInputs(ctx, p, instance, kernel, feed, messages, refresh, buildModelInputCapture{}, resolved...)
+}
+
+func (a *App) providerModelWithInputs(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, messages i18n.BuildMessages, refresh bool, inputCapture buildModelInputCapture, resolved ...buildExecution) (core.BuildModel, error) {
 	// The host resolves the build tool the provider runs with, so the provider never searches
 	// for it; an explicit tool setting that does not exist fails here, as it does for commands.
 	var tool *core.BuildTool
@@ -1231,13 +1508,20 @@ func (a *App) providerModel(ctx context.Context, p *project, instance buildInsta
 	if len(resolved) > 0 {
 		execution = resolved[0]
 	} else {
-		execution, err = a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
+		execution, err = a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, nil)
 	}
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return core.BuildModel{}, errBuildModelInputsRevoked
+		}
 		return core.BuildModel{}, err
 	}
 	if execution.Executable != "" {
 		tool = &core.BuildTool{Executable: execution.Executable, Environment: execution.Environment}
+	}
+	modelInputs, err := resolveBuildModelInputs(ctx, kernel, inputCapture)
+	if err != nil {
+		return core.BuildModel{}, err
 	}
 	plan, err := kernel.PlanBuildModel(ctx, instance.Manifest, instance.BuildSystemID, core.BuildPlanRequest{
 		Root:                    instance.Root,
@@ -1246,22 +1530,34 @@ func (a *App) providerModel(ctx context.Context, p *project, instance buildInsta
 		WorkspaceStateDirectory: "",
 		Refresh:                 refresh,
 		Tool:                    tool,
+		ModelInputs:             modelInputs,
 		ProjectCodeAllowed:      p.trust.allowed(),
 	})
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return core.BuildModel{}, errBuildModelInputsRevoked
+		}
 		return core.BuildModel{}, err
 	}
 	if plan.Provider == nil {
 		return core.BuildModel{}, errors.New("the build system answered with a command model")
 	}
-	client, err := a.buildProvider(ctx, p, instance)
+	client, err := a.buildProvider(ctx, kernel, p, instance)
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return core.BuildModel{}, errBuildModelInputsRevoked
+		}
 		return core.BuildModel{}, err
 	}
 	operation, err := client.Execute(ctx, plan.Provider.Method, plan.Provider.Params, int(buildRequestTimeout/time.Millisecond))
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return core.BuildModel{}, errBuildModelInputsRevoked
+		}
 		return core.BuildModel{}, err
 	}
+	detachCancel := attachBuildProviderCancel(ctx, a, p, client, operation)
+	defer detachCancel()
 	// The progress channel closes when the provider answered; Wait then returns at once.
 	for done := false; !done; {
 		select {
@@ -1276,70 +1572,179 @@ func (a *App) providerModel(ctx context.Context, p *project, instance buildInsta
 			done = true
 		}
 	}
-	if feed.stopRequested() {
-		// The user stopped the load, so the provider is asked to stop its work too.
+	if feed.stopRequested() || ctx.Err() != nil {
+		// The load was stopped or revoked, so the provider is asked to stop its work too.
 		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), buildStopTimeout)
-		_ = client.Cancel(stop, operation)
+		a.cancelBuildProviderRequest(stop, p, client, operation)
 		cancel()
 	}
 	result, err := operation.Wait(ctx)
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return core.BuildModel{}, errBuildModelInputsRevoked
+		}
 		return core.BuildModel{}, err
 	}
-	return kernel.DecodeBuildModel(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeModelRequest{
+	if !inputCapture.isCurrent() {
+		return core.BuildModel{}, errBuildModelInputsRevoked
+	}
+	model, err := kernel.DecodeBuildModel(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeModelRequest{
 		WorkspaceRoot: p.root,
 		Root:          instance.Root,
 		Result:        result,
 		Options:       instance.Options,
 	})
+	if err != nil {
+		if !inputCapture.isCurrent() {
+			return core.BuildModel{}, errBuildModelInputsRevoked
+		}
+		return core.BuildModel{}, err
+	}
+	if !inputCapture.isCurrent() {
+		return core.BuildModel{}, errBuildModelInputsRevoked
+	}
+	return model, nil
 }
 
 func (a *App) finishBuildModel(p *project, id string, model core.BuildModel, err error) {
+	a.finishBuildModelFor(p, buildInstanceIdentity{id: id}, model, err)
+}
+
+func (a *App) finishBuildModelFor(p *project, identity buildInstanceIdentity, model core.BuildModel, err error) {
+	a.finishBuildModelWithRoots(p, identity, model, nil, err)
+}
+
+func (a *App) finishBuildModelWithRoots(p *project, identity buildInstanceIdentity, model core.BuildModel, presentModuleRoots []string, err error) {
+	a.finishBuildModelWithSync(p, identity, model, presentModuleRoots, core.BuildSyncFingerprint{}, false, err)
+}
+
+func (a *App) finishBuildModelWithSync(p *project, identity buildInstanceIdentity, model core.BuildModel, presentModuleRoots []string, sync core.BuildSyncFingerprint, syncComputed bool, err error) {
+	a.finishBuildModelWithInputs(p, identity, 0, buildModelInputCapture{}, model, presentModuleRoots, sync, syncComputed, err)
+}
+
+func (a *App) finishBuildModelWithInputs(p *project, identity buildInstanceIdentity, loadSeq uint64, inputCapture buildModelInputCapture, model core.BuildModel, presentModuleRoots []string, sync core.BuildSyncFingerprint, syncComputed bool, err error) {
 	if a.project != p {
+		// log-exempt: 用户取消：项目已切换或关闭，放弃过期构建模型加载结果。
 		return
 	}
 	for index := range p.build.instances {
-		if p.build.instances[index].ID != id {
+		if !identity.matches(p.build.instances[index]) {
 			continue
 		}
 		instance := &p.build.instances[index]
+		if loadSeq != 0 && instance.modelLoadSeq != loadSeq {
+			a.reconcileDeferredBuildDirProbes(p, false)
+			// log-exempt: 用户取消：过期模型加载结果已被更新的加载或共享输入撤销取代。
+			return
+		}
+		if errors.Is(err, errBuildModelInputsRevoked) || !inputCapture.isCurrent() {
+			instance.modelCancel = nil
+			instance.modelLoading = false
+			instance.modelReloadPending = false
+			instance.modelStale = true
+			if !instance.modelLoaded {
+				p.runConfigs.pending = titleActionNone
+				p.runConfigs.pendingCurrentFile = titleActionNone
+			}
+			a.reconcileDeferredBuildDirProbes(p, false)
+			// log-exempt: 用户取消：共享构建模型输入已变化，静默丢弃过期模型结果。
+			return
+		}
+		instance.modelCancel = nil
 		instance.modelLoading = false
+		notifySlot := func() {
+			if instance.System.ModelSharing {
+				a.notifyModelInputProducerChanged(p, core.BuildModelInputSlot{
+					PluginID:      instance.PluginID,
+					BuildSystemID: instance.BuildSystemID,
+				})
+			}
+		}
 		if errors.Is(err, errBuildModelStopped) {
 			// A load the user stopped stays stopped, even when the files changed meanwhile: it
 			// ends as a failed one does, so nothing loads it again until the user reloads it.
 			instance.modelReloadPending = false
 			instance.modelError, instance.modelStopped = i18n.Shared(a.language(), "desktop.build.modelStopped"), true
 			p.build.status = instance.modelError
+			a.reconcileDeferredBuildDirProbes(p, false)
+			notifySlot()
+			a.settleTitleAction(p)
+			return
+		}
+		if instance.ModelSource != "static" && p.safeMode() {
+			instance.modelReloadPending = false
+			p.unloadBuildModel(instance)
+			if err != nil {
+				a.backgroundFailed("plugin_model_superseded", err)
+			}
+			a.skipUntrustedModel(instance)
+			a.reconcileDeferredBuildDirProbes(p, false)
+			notifySlot()
 			a.settleTitleAction(p)
 			return
 		}
 		if instance.modelReloadPending {
 			instance.modelReloadPending = false
-			instance.modelLoaded = false
+			p.unloadBuildModel(instance)
 			if err != nil {
 				a.backgroundFailed("plugin_model_superseded", err)
 			}
 			// The title bar lists the runs of every instance, so a superseded model loads again
 			// whether or not the Build window shows its instance.
-			a.loadBuildModel(p, index)
+			if instance.ModelSource == "static" {
+				a.reloadStaticBuildModelWithAppliedOptions(p, index)
+			} else {
+				a.loadBuildModelWith(p, index, true)
+			}
 			a.settleTitleAction(p)
 			return
 		}
 		if err != nil {
+			if instance.ModelSource == "static" {
+				instance.BuildInstance.Model = nil
+				instance.BuildInstance.ModelError = nil
+			}
 			p.build.instances[index].modelError = a.launchFailureText(err)
 			// The status line has room for one line; the tree row shows the rest on hover.
 			p.build.status, _, _ = strings.Cut(p.build.instances[index].modelError, "\n")
+			a.reconcileDeferredBuildDirProbes(p, false)
+			notifySlot()
 			a.settleTitleAction(p)
 			return
 		}
-		p.build.instances[index].Model = model
-		p.build.instances[index].modelLoaded = true
-		p.build.instances[index].modelVersion++
+		p.unloadBuildModel(instance)
+		if instance.ModelSource == "static" {
+			instance.BuildInstance.Model = nil
+			instance.BuildInstance.ModelError = nil
+		}
+		instance.Model = model
+		instance.presentModuleRoots = presentModuleRoots
+		if syncComputed {
+			instance.syncFingerprint = sync.Fingerprint
+			if len(sync.Watch) > 0 {
+				instance.syncWatch = sync.Watch
+			}
+		}
+		instance.modelLoaded = true
+		instance.modelStale = false
+		instance.modelUntrusted = false
+		instance.modelStopped = false
+		instance.modelError = ""
+		instance.modelVersion++
+		p.build.syncWatchPaths = buildSyncWatchPathSet(p.build.instances)
+		p.tree.changeModuleRoots(model.Projects, 1)
 		p.build.status = ""
+		a.reconcileDeferredBuildDirProbes(p, true)
+		notifySlot()
 		// The runs the model offers become run configurations.
 		a.refreshRunConfigurations(p)
 		return
 	}
+	a.reconcileDeferredBuildDirProbes(p, false)
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errBuildModelStopped) {
+		a.backgroundFailed("plugin_model_superseded", err)
+	}
+	// log-exempt: 用户取消：原构建实例已被新的检测结果取代或移除，被取消/手动停止的过期加载不记为故障。
 }
 
 // selectBuildInstance changes the instance and loads its model.
@@ -1507,31 +1912,52 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 		}
 	}
 	captured := *instance
+	inputCapture := p.captureBuildModelInputs(captured)
+	startGen := p.build.generation
 	kernel := a.kernel
 	messages := a.text.Build
+	logs := a.logSink
 	userArguments = append([]string(nil), userArguments...)
 	op := a.beginBuildOperation(p, "build", ideAPIBuildLabel(instance, taskID), "", restartWithInstance(instance.ID, func(a *App, p *project) {
 		_, _ = a.runBuildTask(p, projectID, targetID, taskID, userArguments)
 	}))
+	op.setModelInputs(inputCapture.slots)
+	setRunGroupFromInstance(p, op.session, instance)
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		ctx = attachedWorkspaceContext(ctx, connection)
 		prepare, release := op.bind(ctx)
 		defer release()
-		plan, err := kernel.PlanBuildTask(prepare, captured.Manifest, captured.BuildSystemID, request)
+		inputCtx, releaseInputs, _, bindErr := bindBuildModelInputs(prepare, inputCapture)
+		if bindErr != nil {
+			return func(a *App) { a.finishBuildError(p, op, bindErr) }
+		}
+		defer releaseInputs()
+		modelInputs, err := resolveBuildModelInputs(inputCtx, kernel, inputCapture)
 		if err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
+		request.ModelInputs = modelInputs
+		plan, err := kernel.PlanBuildTask(inputCtx, captured.Manifest, captured.BuildSystemID, request)
+		if err != nil {
+			if !inputCapture.isCurrent() {
+				err = errBuildModelInputsRevoked
+			}
+			return func(a *App) { a.finishBuildError(p, op, err) }
+		}
 		if plan.Provider == nil {
-			if err := a.runCommandTask(ctx, prepare, p, op, captured, plan, messages); err != nil {
+			if err := a.runCommandTask(ctx, inputCtx, p, op, kernel, captured, plan, messages, logs, true, startGen); err != nil {
 				return func(a *App) { a.finishBuildError(p, op, err) }
 			}
 			return nil
 		}
-		client, err := a.buildProvider(prepare, p, captured)
+		client, err := a.buildProvider(inputCtx, kernel, p, captured)
 		if err != nil {
+			if !inputCapture.isCurrent() {
+				err = errBuildModelInputsRevoked
+			}
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
-		a.runProviderOperation(ctx, prepare, p, op, client, plan)
+		a.runProviderOperationWithInputs(ctx, inputCtx, p, op, kernel, captured, startGen, client, plan, inputCapture)
 		return nil
 	})
 	return op, nil
@@ -1540,52 +1966,83 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 // runCommandTask expands a command plan through Core, resolves the build tool
 // in Core's candidate order, and runs it as a host-owned process. prepare is ctx ending also
 // when the operation is stopped; the process runs under ctx and ends through Stop.
-func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *buildOperation, instance buildInstance, plan core.BuildPlan, messages i18n.BuildMessages) error {
-	execution, err := a.resolveBuildExecutable(prepare, p, instance, messages)
+func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *buildOperation, kernel Kernel, instance buildInstance, plan core.BuildPlan, messages i18n.BuildMessages, logs core.LogEmitter, decodeDiagnostics bool, startGen uint64) error {
+	execution, err := a.resolveBuildExecutableWithTools(prepare, kernel, p, instance, messages, nil)
 	if err != nil {
 		return err
 	}
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
-	process, err := a.startBuildExecution(ctx, p, execution, plan.Arguments, workingDirectory, plan.Environment, func(_ buildprocess.Stream, text string) {
+	span := startRunProcessSpan(ctx, logs, execution.Executable)
+	var diagOut buildDiagnosticOutput
+	process, err := a.startBuildExecution(ctx, p, execution, plan.Arguments, workingDirectory, plan.Environment, func(stream buildprocess.Stream, text string) {
+		if decodeDiagnostics {
+			diagOut.append(stream, text)
+		}
 		a.streamBuildOutput(p, op, text)
 	})
 	if err != nil {
+		span.finishStartError(ctx, op, err, err)
 		return err
 	}
 	a.post(func(a *App) { a.attachProcess(p, op, process) })
 	err = process.Wait()
-	a.post(func(a *App) { a.finishBuildRun(p, op, err) })
+	span.finishExit(ctx, op, err, err)
+	var decoded []core.BuildDiagnostic
+	applyDiag := false
+	if decodeDiagnostics {
+		decoded, applyDiag = a.decodeBuildDiagnostics(ctx, prepare, p, op, kernel, instance, diagOut.text())
+	}
+	a.post(func(a *App) {
+		if applyDiag {
+			a.applyBuildDiagnostics(p, op, startGen, instance, decoded)
+		}
+		a.finishBuildRun(p, op, err)
+	})
 	return nil
 }
 
-// addBuildToolHint gives a provider's run or debug preparation the build executable the host
+// addBuildToolHintWithTools gives a provider's run or debug preparation the build executable the host
 // resolves for instance, as dependency and test requests already carry it, so a provider that
 // builds with the user's tool (a Maven wrapper, the configured executable) uses the same one.
-// The hint is optional in the contract: when nothing resolves, the request goes without it, the
-// provider reports what it misses, and the reason is logged here.
-func (a *App) addBuildToolHint(ctx context.Context, p *project, instance buildInstance, request *core.BuildPlanRequest) {
-	execution, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
+// Ordinary resolution misses are logged and omitted so the provider reports what it lacks;
+// terminal preference/pin errors are returned so callers fail closed.
+func (a *App) addBuildToolHintWithTools(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, request *core.BuildPlanRequest, runTools map[string]core.ToolchainFixed) error {
+	execution, err := a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, runTools)
 	if err != nil {
+		if isTerminalBuildToolHintError(err) {
+			return err
+		}
 		a.backgroundFailedIn(ctx, "build_run_tool", err)
-		return
+		return nil
 	}
 	if execution.Executable != "" {
 		request.Tool = &core.BuildTool{Executable: execution.Executable, Environment: execution.Environment}
 	}
+	return nil
 }
 
-// resolveBuildExecutable asks Core for the ordered candidates, checks them in
+// resolveBuildExecutableWithTools asks Core for the ordered candidates, checks them in
 // that order, and probes the declared minimum version. It never falls back to
 // a guessed tool name.
-func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance buildInstance, messages i18n.BuildMessages) (buildExecution, error) {
-	settings, err := a.loadPluginPreferenceSources(ctx, instance.Manifest, p.root)
+func (a *App) resolveBuildExecutableWithTools(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, runTools map[string]core.ToolchainFixed) (buildExecution, error) {
+	return a.resolveBuildExecutableWithPolicy(ctx, kernel, p, instance, messages, runTools, true, nil)
+}
+
+// resolveBuildExecutableWithPolicy is resolveBuildExecutableWithTools with an optional
+// guard against probing or selecting project-supplied wrapper executables before consent.
+func (a *App) resolveBuildExecutableWithPolicy(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, runTools map[string]core.ToolchainFixed, allowProjectFile bool, projectFileErr error) (buildExecution, error) {
+	if kernel == nil {
+		return buildExecution{}, errors.New("build executable kernel is unavailable")
+	}
+	settings, err := a.loadPluginPreferenceSources(ctx, kernel, instance.Manifest, p.root)
 	if err != nil {
 		return buildExecution{}, err
 	}
-	invocation, err := a.kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: p.buildPlatform(), Settings: settings.Settings})
+	invocation, err := kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: p.buildPlatform(), Settings: settings.Settings})
 	if err != nil {
 		return buildExecution{}, err
 	}
+	consumer := buildConsumerID(instance)
 	runtimes := make(map[string]buildExecution, len(invocation.RuntimeDependencies))
 	validateCandidate := func(requirementID, minimum string, versionSpec *core.BuildVersionProbe) func(buildExecution) error {
 		if minimum == "" || versionSpec == nil {
@@ -1596,7 +2053,7 @@ func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance b
 			if probeErr != nil {
 				return probeErr
 			}
-			version, checkErr := a.kernel.CheckBuildToolVersion(ctx, instance.Manifest, instance.BuildSystemID, requirementID, output)
+			version, checkErr := kernel.CheckBuildToolVersion(ctx, instance.Manifest, instance.BuildSystemID, requirementID, output)
 			if checkErr != nil {
 				return checkErr
 			}
@@ -1609,9 +2066,10 @@ func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance b
 	var runtimeEnvironment core.ToolchainSelection
 	for _, requirement := range invocation.RuntimeDependencies {
 		resolved, err := a.resolveAndCheckBuildCandidates(
-			ctx, p, instance.Root, requirement.Executables, requirement.MinimumVersion,
-			messages, runtimes, runtimeEnvironment,
+			ctx, kernel, p, consumer, instance.Root, requirement.Executables, requirement.MinimumVersion,
+			messages, runtimes, runTools, runtimeEnvironment,
 			validateCandidate(requirement.ID, requirement.MinimumVersion, requirement.Version),
+			allowProjectFile, projectFileErr,
 		)
 		if err != nil {
 			return buildExecution{}, err
@@ -1631,9 +2089,10 @@ func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance b
 		runtimes[requirement.ID] = resolved
 	}
 	execution, err := a.resolveAndCheckBuildCandidates(
-		ctx, p, instance.Root, invocation.Executables, invocation.MinimumVersion,
-		messages, runtimes, runtimeEnvironment,
+		ctx, kernel, p, consumer, instance.Root, invocation.Executables, invocation.MinimumVersion,
+		messages, runtimes, runTools, runtimeEnvironment,
 		validateCandidate("", invocation.MinimumVersion, invocation.Version),
+		allowProjectFile, projectFileErr,
 	)
 	if err != nil {
 		return buildExecution{}, err
@@ -1643,19 +2102,21 @@ func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance b
 
 // Native candidate lookup consumes Core's order and runtime bindings. Runtime
 // exports and version probes are applied before the build tool itself starts.
-func (a *App) resolveBuildCandidates(ctx context.Context, p *project, directory string, candidates []core.BuildExecutableCandidate, minimum string, messages i18n.BuildMessages, runtimes map[string]buildExecution) (buildExecution, error) {
-	return a.resolveAndCheckBuildCandidates(ctx, p, directory, candidates, minimum, messages, runtimes, core.ToolchainSelection{}, nil)
+func (a *App) resolveBuildCandidates(ctx context.Context, kernel Kernel, p *project, consumer, directory string, candidates []core.BuildExecutableCandidate, minimum string, messages i18n.BuildMessages, runtimes map[string]buildExecution, runTools map[string]core.ToolchainFixed) (buildExecution, error) {
+	return a.resolveAndCheckBuildCandidates(ctx, kernel, p, consumer, directory, candidates, minimum, messages, runtimes, runTools, core.ToolchainSelection{}, nil, true, nil)
 }
 
 func (a *App) resolveAndCheckBuildCandidates(
-	ctx context.Context, p *project, directory string,
+	ctx context.Context, kernel Kernel, p *project, consumer, directory string,
 	candidates []core.BuildExecutableCandidate, minimum string,
 	messages i18n.BuildMessages, runtimes map[string]buildExecution,
+	runTools map[string]core.ToolchainFixed,
 	inherited core.ToolchainSelection, validate func(buildExecution) error,
+	allowProjectFile bool, projectFileErr error,
 ) (buildExecution, error) {
 	var lastErr error
 	for _, candidate := range candidates {
-		execution, terminal, resolved, err := a.resolveOneBuildCandidate(ctx, p, directory, candidate, minimum, runtimes)
+		execution, terminal, resolved, err := a.resolveOneBuildCandidate(ctx, kernel, p, consumer, directory, candidate, minimum, runtimes, runTools)
 		if err != nil {
 			return buildExecution{}, err
 		}
@@ -1665,6 +2126,9 @@ func (a *App) resolveAndCheckBuildCandidates(
 		// A runtime candidate keeps the source of the runtime it named.
 		if candidate.Kind != "runtime" {
 			execution.Source.Kind, execution.Source.Variable = candidate.Kind, candidate.Variable
+		}
+		if !allowProjectFile && execution.Source.Kind == "projectFile" {
+			return buildExecution{}, projectFileErr
 		}
 		execution.Environment = applyToolchainSelection(execution.Environment, core.ToolchainSelection{Environment: inherited.Environment})
 		if len(inherited.PathPrepend) != 0 {
@@ -1687,7 +2151,7 @@ func (a *App) resolveAndCheckBuildCandidates(
 	return buildExecution{}, errors.New(messages.ExecutableMissing)
 }
 
-func (a *App) resolveOneBuildCandidate(ctx context.Context, p *project, directory string, candidate core.BuildExecutableCandidate, minimum string, runtimes map[string]buildExecution) (buildExecution, bool, bool, error) {
+func (a *App) resolveOneBuildCandidate(ctx context.Context, kernel Kernel, p *project, consumer, directory string, candidate core.BuildExecutableCandidate, minimum string, runtimes map[string]buildExecution, runTools map[string]core.ToolchainFixed) (buildExecution, bool, bool, error) {
 	if p.remote != nil && candidate.Kind != "toolchain" && candidate.Kind != "runtime" {
 		return a.remoteBuildCandidate(ctx, p, candidate)
 	}
@@ -1743,7 +2207,12 @@ func (a *App) resolveOneBuildCandidate(ctx context.Context, p *project, director
 		if p.remote != nil && core.RemoteWorkspaceOf(ctx) == nil {
 			return buildExecution{}, true, false, errors.New("remote toolchain resolution has no workspace attachment")
 		}
-		selection, selectErr := a.resolveToolchainSelection(ctx, p.root, directory, candidate.ToolchainID, minimum)
+		var fixed *core.ToolchainFixed
+		if choice, ok := runTools[candidate.ToolchainID]; ok {
+			copied := choice
+			fixed = &copied
+		}
+		selection, selectErr := a.resolveConsumerToolchainSelection(ctx, kernel, p.root, directory, consumer, candidate.ToolchainID, minimum, fixed)
 		if selectErr != nil {
 			var unavailable *toolchain.UnavailableError
 			if errors.As(selectErr, &unavailable) && !unavailable.Terminal {
@@ -1779,9 +2248,7 @@ func (a *App) probeWorkspaceBuildTool(ctx context.Context, p *project, execution
 }
 
 func probeBuildTool(ctx context.Context, executable string, arguments []string, workingDirectory string, environment map[string]string) (string, error) {
-	return probeBuildOutput(ctx, func(probeCtx context.Context) (buildCommandOutput, error) {
-		return captureBuildProcess(probeCtx, executable, arguments, workingDirectory, environment, false, nil)
-	})
+	return defaultBuildToolProbePool.run(ctx, executable, arguments, workingDirectory, environment)
 }
 
 func probeBuildOutput(ctx context.Context, capture func(context.Context) (buildCommandOutput, error)) (string, error) {
@@ -1795,6 +2262,101 @@ func probeBuildOutput(ctx context.Context, capture func(context.Context) (buildC
 		return "", waitErr
 	}
 	return output.combined, nil
+}
+
+type buildModelLoadTicket struct {
+	limiter *buildModelLoadLimiter
+	ready   chan struct{}
+	granted bool
+	once    sync.Once
+}
+
+// buildModelLoadLimiter serializes excess non-static model loads in FIFO order.
+// Callers enqueue synchronously on the window thread so the selected build root
+// and sibling instances strictly preserve submission order regardless of
+// goroutine scheduling.
+type buildModelLoadLimiter struct {
+	mu      sync.Mutex
+	limit   int
+	active  int
+	waiters []*buildModelLoadTicket
+}
+
+func newBuildModelLoadLimiter(limit int) *buildModelLoadLimiter {
+	if limit <= 0 {
+		limit = buildModelLoadsAtOnce
+	}
+	return &buildModelLoadLimiter{limit: limit}
+}
+
+func (l *buildModelLoadLimiter) enqueue() *buildModelLoadTicket {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	limit := l.limit
+	if limit <= 0 {
+		limit = buildModelLoadsAtOnce
+	}
+	if l.active < limit && len(l.waiters) == 0 {
+		l.active++
+		return &buildModelLoadTicket{limiter: l, granted: true}
+	}
+	ticket := &buildModelLoadTicket{limiter: l, ready: make(chan struct{})}
+	l.waiters = append(l.waiters, ticket)
+	return ticket
+}
+
+func (l *buildModelLoadLimiter) releaseLocked() {
+	if len(l.waiters) > 0 {
+		next := l.waiters[0]
+		copy(l.waiters, l.waiters[1:])
+		l.waiters[len(l.waiters)-1] = nil
+		l.waiters = l.waiters[:len(l.waiters)-1]
+		next.granted = true
+		close(next.ready)
+		return
+	}
+	if l.active > 0 {
+		l.active--
+	}
+}
+
+func (t *buildModelLoadTicket) wait(ctx context.Context) error {
+	if t == nil {
+		return nil
+	}
+	if t.ready != nil {
+		select {
+		case <-t.ready:
+		case <-ctx.Done():
+			t.release()
+			return ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		t.release()
+		return err
+	}
+	return nil
+}
+
+func (t *buildModelLoadTicket) release() {
+	if t == nil {
+		return
+	}
+	t.once.Do(func() {
+		l := t.limiter
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if t.granted {
+			l.releaseLocked()
+			return
+		}
+		if idx := slices.Index(l.waiters, t); idx >= 0 {
+			copy(l.waiters[idx:], l.waiters[idx+1:])
+			l.waiters[len(l.waiters)-1] = nil
+			l.waiters = l.waiters[:len(l.waiters)-1]
+		}
+	})
 }
 
 // buildCaptureBytes bounds each text captureBuildProcess keeps of a build command's output.
@@ -1888,6 +2450,22 @@ func (a *App) runBuildEntry(p *project, entryID string) {
 	if instance == nil {
 		return
 	}
+	for index := range instance.Model.Run {
+		entry := &instance.Model.Run[index]
+		if entry.ID == entryID && entry.RunType != nil {
+			id, ok, err := p.generatedRunTypeConfigurationID(*entry)
+			if err != nil {
+				a.backgroundFailed("run_configuration_match", err)
+			}
+			if ok {
+				a.runConfiguration(p, id)
+				return
+			}
+			a.operationRejected("build_run_entry", "target_missing")
+			a.notifyError(a.text.Build.TargetMissing)
+			return
+		}
+	}
 	instanceID := instance.ID
 	a.startRun(p, "entry:"+instanceID+"/"+entryID, func(a *App, p *project) { a.startBuildEntry(p, instanceID, entryID) })
 }
@@ -1921,17 +2499,20 @@ func (a *App) startBuildEntry(p *project, instanceID, entryID string) {
 		Environment:      entry.Environment,
 	}
 	captured := *instance
+	kernel := a.kernel
 	messages := a.text.Build
+	logs := a.logSink
 	op := a.beginRunOperation(p, entry.Name, "", "entry:"+instanceID+"/"+entryID, restartWithInstance(instance.ID, func(a *App, p *project) {
 		a.runBuildEntry(p, entryID)
 	}))
+	setRunGroupFromInstance(p, op.session, instance)
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		ctx = attachedWorkspaceContext(ctx, connection)
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		defer cancel()
 		prepare, release := op.bind(bounded)
 		defer release()
-		if err := a.runCommandTask(ctx, prepare, p, op, captured, plan, messages); err != nil {
+		if err := a.runCommandTask(ctx, prepare, p, op, kernel, captured, plan, messages, logs, false, 0); err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
 		return nil
@@ -1996,6 +2577,7 @@ func (a *App) beginBuildTarget(p *project, key, targetID string, run pluginservi
 		}
 		a.runBuildTarget(p, targetID, runID)
 	}))
+	setRunGroupFromInstance(p, op.session, instance)
 	var options *core.RunLaunchOptions
 	if (run.Execution != "" && run.Execution != "application") || debug != nil {
 		options = &core.RunLaunchOptions{Execution: run.Execution, RuntimeArguments: []string{}, Arguments: []string{}, Environment: map[string]string{}}
@@ -2005,7 +2587,7 @@ func (a *App) beginBuildTarget(p *project, key, targetID string, run pluginservi
 		op.connection = debug.connection
 		options.Debug = &debug.launch
 	}
-	a.runBuildTargetWith(p, op, instance, target.ProjectID, targetID, runID, options, nil)
+	a.runBuildTargetWith(p, op, instance, target.ProjectID, targetID, runID, options, nil, nil)
 }
 
 // debugBuildTarget debugs one target of the Build window's selected instance and project
@@ -2080,11 +2662,16 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 		ProjectCodeAllowed: p.trust.allowed(),
 	}
 	p.debug.preparing = true
+	var inputCapture buildModelInputCapture
 	fail := func(err error) func(*App) {
 		return func(a *App) {
 			p.debug.preparing = false
 			// log-exempt: 用户取消：原工作区连接已经关闭。
 			if connection != nil && !connection.IsCurrent() {
+				return
+			}
+			if errors.Is(err, errBuildModelInputsRevoked) || !inputCapture.isCurrent() {
+				// log-exempt: 用户取消：共享构建模型输入已变化，中止过期的调试准备。
 				return
 			}
 			a.operationFailed("build_debug_prepare", err)
@@ -2096,29 +2683,47 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 			p.debug.preparing = false
 			return
 		}
+		inputCapture = p.captureBuildModelInputs(captured)
 		a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 			ctx = attachedWorkspaceContext(ctx, connection)
-			a.addBuildToolHint(ctx, p, captured, &request)
-			plan, err := kernel.PlanBuildDebug(ctx, captured.Manifest, captured.BuildSystemID, request)
+			inputCtx, releaseInputs, releaseLeaseOnly, bindErr := bindBuildModelInputs(ctx, inputCapture)
+			if bindErr != nil {
+				return fail(bindErr)
+			}
+			defer releaseInputs()
+			if err := a.addBuildToolHintWithTools(inputCtx, kernel, p, captured, messages, &request, nil); err != nil {
+				return fail(err)
+			}
+			modelInputs, err := resolveBuildModelInputs(inputCtx, kernel, inputCapture)
+			if err != nil {
+				return fail(err)
+			}
+			request.ModelInputs = modelInputs
+			plan, err := kernel.PlanBuildDebug(inputCtx, captured.Manifest, captured.BuildSystemID, request)
 			if err != nil {
 				return fail(err)
 			}
 			if plan.Provider == nil {
 				return fail(errors.New(messages.CommandUnsupported))
 			}
-			client, err := a.buildProvider(ctx, p, captured)
+			client, err := a.buildProvider(inputCtx, kernel, p, captured)
 			if err != nil {
 				return fail(err)
 			}
-			operation, err := client.Execute(ctx, plan.Provider.Method, plan.Provider.Params, int(buildRequestTimeout/time.Millisecond))
+			operation, err := client.Execute(inputCtx, plan.Provider.Method, plan.Provider.Params, int(buildRequestTimeout/time.Millisecond))
 			if err != nil {
 				return fail(err)
 			}
-			result, err := operation.Wait(ctx)
+			detachCancel := attachBuildProviderCancel(inputCtx, a, p, client, operation)
+			defer detachCancel()
+			result, err := operation.Wait(inputCtx)
 			if err != nil {
 				return fail(err)
 			}
-			preparation, err := kernel.DecodeBuildDebug(ctx, captured.Manifest, captured.BuildSystemID, core.BuildDecodeDebugRequest{
+			if !inputCapture.isCurrent() {
+				return fail(errBuildModelInputsRevoked)
+			}
+			preparation, err := kernel.DecodeBuildDebug(inputCtx, captured.Manifest, captured.BuildSystemID, core.BuildDecodeDebugRequest{
 				WorkspaceRoot: p.root,
 				Root:          captured.Root,
 				Run:           runID,
@@ -2127,8 +2732,16 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 			if err != nil {
 				return fail(err)
 			}
+			if !inputCapture.isCurrent() {
+				return fail(errBuildModelInputsRevoked)
+			}
+			releaseLeaseOnly()
 			return func(a *App) {
 				p.debug.preparing = false
+				if !inputCapture.isCurrent() {
+					// log-exempt: 用户取消：共享构建模型输入已变化，放弃过期的调试准备结果。
+					return
+				}
 				a.startProviderDebug(p, captured.PluginID, preparation, rerun, connection)
 			}
 		})
@@ -2202,7 +2815,7 @@ func (a *App) startProviderDebug(p *project, pluginID string, preparation core.B
 // launch without any. A project or target the model no longer has ends op as failed. Command
 // run declarations do not come here: Core expands them into the model's Run entries, which
 // runBuildEntry runs.
-func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *buildInstance, projectID, targetID, runID string, options *core.RunLaunchOptions, overrides map[string]json.RawMessage) {
+func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *buildInstance, projectID, targetID, runID string, options *core.RunLaunchOptions, overrides map[string]json.RawMessage, runTools map[string]core.ToolchainFixed) {
 	connection, connected := captureWorkspaceConnection(p)
 	if op.connection != nil {
 		connection, connected = op.connection, op.connection.IsCurrent()
@@ -2229,14 +2842,26 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		selectedTarget = &core.BuildSelection{Name: target.Name, Path: target.Path, Tags: target.Tags, Properties: target.Properties}
 	}
 	captured := *instance
+	inputCapture := p.captureBuildModelInputs(captured)
+	op.setModelInputs(inputCapture.slots)
 	kernel := a.kernel
 	messages := a.text.Build
+	logs := a.logSink
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		ctx = attachedWorkspaceContext(ctx, connection)
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		defer cancel()
 		prepare, release := op.bind(bounded)
 		defer release()
+		inputCtx, releaseInputs, releaseLeaseOnly, bindErr := bindBuildModelInputs(prepare, inputCapture)
+		if bindErr != nil {
+			return func(a *App) { a.finishBuildError(p, op, bindErr) }
+		}
+		defer releaseInputs()
+		modelInputs, err := resolveBuildModelInputs(inputCtx, kernel, inputCapture)
+		if err != nil {
+			return func(a *App) { a.finishBuildError(p, op, err) }
+		}
 		request := core.BuildPlanRequest{
 			Root:               captured.Root,
 			Options:            captured.Options,
@@ -2246,43 +2871,72 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 			Target:             selectedTarget,
 			LaunchOptions:      options,
 			OptionOverrides:    overrides,
+			ModelInputs:        modelInputs,
 			ProjectCodeAllowed: p.trust.allowed(),
 		}
-		a.addBuildToolHint(prepare, p, captured, &request)
-		plan, err := kernel.PlanBuildRun(prepare, captured.Manifest, captured.BuildSystemID, request)
+		if err := a.addBuildToolHintWithTools(inputCtx, kernel, p, captured, messages, &request, runTools); err != nil {
+			if !inputCapture.isCurrent() {
+				err = errBuildModelInputsRevoked
+			}
+			return func(a *App) { a.finishBuildError(p, op, err) }
+		}
+		plan, err := kernel.PlanBuildRun(inputCtx, captured.Manifest, captured.BuildSystemID, request)
 		if err != nil {
+			if !inputCapture.isCurrent() {
+				err = errBuildModelInputsRevoked
+			}
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
 		if plan.Provider == nil {
 			return func(a *App) { a.finishBuildError(p, op, errors.New(messages.CommandUnsupported)) }
 		}
-		client, err := a.buildProvider(prepare, p, captured)
+		client, err := a.buildProvider(inputCtx, kernel, p, captured)
 		if err != nil {
+			if !inputCapture.isCurrent() {
+				err = errBuildModelInputsRevoked
+			}
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
-		operation, err := client.Execute(prepare, plan.Provider.Method, plan.Provider.Params, int(buildRequestTimeout/time.Millisecond))
+		operation, err := client.Execute(inputCtx, plan.Provider.Method, plan.Provider.Params, int(buildRequestTimeout/time.Millisecond))
 		if err != nil {
+			if !inputCapture.isCurrent() {
+				err = errBuildModelInputsRevoked
+			}
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
+		detachCancel := attachBuildProviderCancel(inputCtx, a, p, client, operation)
 		a.post(func(a *App) { a.attachRequest(p, op, client, operation, false) })
 		// The provider builds before it answers; what it prints meanwhile, such as a compile
 		// error, is the run's console output, which the user reads when the preparation fails.
-		result, _, err := a.awaitProviderOperation(prepare, p, op, operation)
+		result, _, err := a.awaitProviderOperation(inputCtx, p, op, operation, nil)
+		detachCancel()
 		if err != nil {
+			if !inputCapture.isCurrent() {
+				err = errBuildModelInputsRevoked
+			}
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
-		launch, err := kernel.DecodeBuildRun(prepare, captured.Manifest, captured.BuildSystemID, core.BuildDecodeRunRequest{
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
+		}
+		launch, err := kernel.DecodeBuildRun(inputCtx, captured.Manifest, captured.BuildSystemID, core.BuildDecodeRunRequest{
 			WorkspaceRoot: p.root,
 			Root:          captured.Root,
 			Result:        result,
 			LaunchOptions: options,
 		})
 		if err != nil {
+			if !inputCapture.isCurrent() {
+				err = errBuildModelInputsRevoked
+			}
 			return func(a *App) { a.finishBuildError(p, op, err) }
+		}
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
 		}
 		execution := buildExecution{Placement: launch.Placement}
 		executionRoot, executionInstance := p.root, captured.Root
-		resolveContext := prepare
+		resolveContext := inputCtx
 		remoteProcess := connection != nil && launch.Placement != core.ProcessPlacementUI
 		if op.debug != nil && connection != nil && !remoteProcess {
 			return func(a *App) { a.finishBuildError(p, op, errors.New(messages.CommandUnsupported)) }
@@ -2300,7 +2954,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 			stopPrepare := context.AfterFunc(runContext, release)
 			defer stopPrepare()
 			ctx = runContext
-			resolveContext = core.WithoutRemoteWorkspace(prepare)
+			resolveContext = core.WithoutRemoteWorkspace(inputCtx)
 			executionRoot = buildStateDirectory(a.plugins.Root, p.root, captured)
 			executionInstance = "."
 			if err := os.MkdirAll(executionRoot, 0o700); err != nil {
@@ -2310,9 +2964,10 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		switch launch.Executable.Kind {
 		case "command":
 			var executable string
+			environment := launch.Environment
 			var lookupErr error
 			if !remoteProcess {
-				executable, lookupErr = exec.LookPath(launch.Executable.Value)
+				executable, environment, lookupErr = a.resolveBuildRunCommand(resolveContext, captured, launch.Executable.Value, launch.Environment, p.trust.allowed())
 			} else {
 				executable, lookupErr = a.kernel.ResolveRemoteExecutable(prepare, core.RemoteExecutableRequest{Kind: "program", Value: launch.Executable.Value})
 				if lookupErr == nil && executable == "" {
@@ -2320,12 +2975,24 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 				}
 			}
 			if lookupErr != nil {
+				if !inputCapture.isCurrent() {
+					lookupErr = errBuildModelInputsRevoked
+				}
 				return func(a *App) { a.finishBuildError(p, op, lookupErr) }
 			}
 			execution.Executable = executable
+			launch.Environment = environment
 		case "toolchain":
-			selection, selectErr := a.resolveToolchainSelection(resolveContext, executionRoot, executionInstance, launch.Executable.Value, "")
+			var fixed *core.ToolchainFixed
+			if choice, ok := runTools[launch.Executable.Value]; ok {
+				copied := choice
+				fixed = &copied
+			}
+			selection, selectErr := a.resolveConsumerToolchainSelection(resolveContext, kernel, executionRoot, executionInstance, buildConsumerID(captured), launch.Executable.Value, "", fixed)
 			if selectErr != nil {
+				if !inputCapture.isCurrent() {
+					selectErr = errBuildModelInputsRevoked
+				}
 				return func(a *App) { a.finishBuildError(p, op, selectErr) }
 			}
 			execution.Executable = selection.Executable
@@ -2336,9 +3003,16 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 				a.finishBuildError(p, op, errors.New(messages.ToolchainGap(launch.Executable.Value)))
 			}
 		}
-		if prepare.Err() != nil {
-			return func(a *App) { a.finishBuildError(p, op, prepare.Err()) }
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
 		}
+		if inputCtx.Err() != nil {
+			return func(a *App) { a.finishBuildError(p, op, inputCtx.Err()) }
+		}
+		if !op.beginLaunch() {
+			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
+		}
+		releaseLeaseOnly()
 		if connection != nil && !connection.IsCurrent() {
 			return func(a *App) {
 				a.finishBuildError(p, op, &core.Error{Code: core.CodeConnectionClosed, Message: "The workspace connection changed."})
@@ -2346,10 +3020,12 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		}
 		workingDirectory := filepath.Join(executionRoot, filepath.FromSlash(launch.WorkingDirectory))
 		op.decoder.declare(launch.OutputEncoding)
+		span := startRunProcessSpan(ctx, logs, execution.Executable)
 		process, err := a.startBuildExecution(ctx, p, execution, launch.Arguments, workingDirectory, launch.Environment, func(_ buildprocess.Stream, text string) {
 			a.streamBuildOutput(p, op, text)
 		})
 		if err != nil {
+			span.finishStartError(ctx, op, err, err)
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
 		a.post(func(a *App) { a.attachProcess(p, op, process) })
@@ -2359,6 +3035,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		}
 		err = process.Wait()
 		close(ended)
+		span.finishExit(ctx, op, err, err)
 		return func(a *App) { a.finishBuildRun(p, op, err) }
 	})
 }
@@ -2369,7 +3046,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 func (a *App) attachRequest(p *project, op *buildOperation, client *buildprovider.Client, request *buildprovider.Operation, execution bool) {
 	if op.cancelled || !p.build.owns(op) {
 		a.background(p, buildStopTimeout, func(ctx context.Context) func(*App) {
-			_ = client.Cancel(ctx, request)
+			a.cancelBuildProviderRequest(ctx, p, client, request)
 			return nil
 		})
 		return
@@ -2381,37 +3058,147 @@ func (a *App) attachRequest(p *project, op *buildOperation, client *buildprovide
 	}
 }
 
+func buildRequestDone(request *buildprovider.Operation) bool {
+	if request == nil || request.Done() == nil {
+		return false
+	}
+	select {
+	case <-request.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+// filterBuildCancelError removes benign cancel outcomes (user/project cancellation
+// and already-closed sessions or finished requests) while retaining timeouts and
+// unexpected failures.
+func filterBuildCancelError(err error, client *buildprovider.Client, request *buildprovider.Operation) error {
+	gone := client.Closed() || buildRequestDone(request)
+	return filterErrorTree(err, func(leaf error) bool {
+		if errors.Is(leaf, context.DeadlineExceeded) {
+			return false
+		}
+		if errors.Is(leaf, context.Canceled) ||
+			errors.Is(leaf, pluginbackend.ErrNoSession) ||
+			errors.Is(leaf, buildprovider.ErrClosed) {
+			return true
+		}
+		var coreErr *core.Error
+		if errors.As(leaf, &coreErr) {
+			return coreErr.Code == core.CodeConnectionClosed || (gone && coreErr.Code == core.CodeInvalidRequest)
+		}
+		return false
+	})
+}
+
+func (a *App) cancelBuildProviderRequest(ctx context.Context, p *project, client *buildprovider.Client, request *buildprovider.Operation) {
+	if err := client.Cancel(ctx, request); err != nil {
+		// log-exempt: 用户取消：取消或项目关闭引发的取消结果不记为后台故障；超时与其他失败照常记录。
+		// log-exempt: 预期的缺失：请求或会话已结束（ErrClosed、ErrNoSession、connection_closed 或已终态的 invalid_request）。
+		if remaining := filterBuildCancelError(err, client, request); remaining != nil {
+			a.backgroundFailedIn(ctx, "build_provider_cancel", p.logError(remaining))
+		}
+	}
+}
+
+func decodeBuildTaskResult(result json.RawMessage) (output string, exitCode *int, outputErr, exitErr error) {
+	if len(result) == 0 {
+		return "", nil, nil, nil
+	}
+	var execution struct {
+		Output string `json:"output"`
+	}
+	if err := json.Unmarshal(result, &execution); err != nil {
+		var typeErr *json.UnmarshalTypeError
+		if !json.Valid(result) || (errors.As(err, &typeErr) && typeErr.Field == "") {
+			return "", nil, err, nil
+		}
+		outputErr = err
+	}
+	var status struct {
+		ExitCode *int `json:"exitCode"`
+	}
+	if err := json.Unmarshal(result, &status); err != nil {
+		return execution.Output, nil, outputErr, err
+	}
+	return execution.Output, status.ExitCode, outputErr, nil
+}
+
 // runProviderOperation sends one provider task and forwards progress and its final output into
 // the bounded window output. prepare ends also when the operation is stopped and bounds only the
 // request's start; once the provider accepted it, a stop cancels it and the terminal answer
 // still ends the operation, so a replacement cannot start before the provider answered.
-func (a *App) runProviderOperation(ctx, prepare context.Context, p *project, op *buildOperation, client *buildprovider.Client, plan core.BuildPlan) {
+func (a *App) runProviderOperation(ctx, prepare context.Context, p *project, op *buildOperation, kernel Kernel, instance buildInstance, startGen uint64, client *buildprovider.Client, plan core.BuildPlan) {
+	a.runProviderOperationWithInputs(ctx, prepare, p, op, kernel, instance, startGen, client, plan, buildModelInputCapture{})
+}
+
+func (a *App) runProviderOperationWithInputs(ctx, prepare context.Context, p *project, op *buildOperation, kernel Kernel, instance buildInstance, startGen uint64, client *buildprovider.Client, plan core.BuildPlan, inputCapture buildModelInputCapture) {
 	operation, err := client.Execute(prepare, plan.Provider.Method, plan.Provider.Params, int(buildRequestTimeout/time.Millisecond))
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			err = errBuildModelInputsRevoked
+		}
 		a.post(func(a *App) { a.finishBuildError(p, op, err) })
 		return
 	}
+	detachCancel := attachBuildProviderCancel(prepare, a, p, client, operation)
 	a.post(func(a *App) { a.attachRequest(p, op, client, operation, true) })
-	result, sawProgress, err := a.awaitProviderOperation(ctx, p, op, operation)
+	var diagOut buildDiagnosticOutput
+	result, sawProgress, err := a.awaitProviderOperation(prepare, p, op, operation, func(text string) {
+		diagOut.append(buildprocess.Stdout, text)
+	})
+	detachCancel()
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			err = errBuildModelInputsRevoked
+		}
 		a.post(func(a *App) { a.finishBuildError(p, op, err) })
 		return
 	}
-	if !sawProgress {
-		var execution struct {
-			Output string `json:"output"`
-		}
-		if json.Unmarshal(result, &execution) == nil && execution.Output != "" {
-			a.streamBuildOutput(p, op, execution.Output)
-		}
+	if !inputCapture.isCurrent() {
+		a.post(func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) })
+		return
 	}
-	a.post(func(a *App) { a.finishBuildTask(p, op, result) })
+	output, exitCode, outputErr, exitErr := decodeBuildTaskResult(result)
+	if outputErr != nil {
+		a.backgroundFailedIn(ctx, "build_diagnostics_decode", p.logError(outputErr))
+	}
+	if exitErr != nil {
+		a.backgroundFailedIn(ctx, "build_task_result_decode", p.logError(exitErr))
+	}
+	if !sawProgress && output != "" {
+		a.streamBuildOutput(p, op, output)
+	}
+	diagText := diagOut.text()
+	if output != "" {
+		// Core contract: result.output holds the complete bounded diagnostic text,
+		// so prefer it over progress chunks that may have been dropped under backpressure.
+		var finalOut buildDiagnosticOutput
+		finalOut.append(buildprocess.Stdout, output)
+		diagText = finalOut.text()
+	}
+	decoded, applyDiag := a.decodeBuildDiagnostics(ctx, prepare, p, op, kernel, instance, diagText)
+	if !inputCapture.isCurrent() {
+		a.post(func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) })
+		return
+	}
+	a.post(func(a *App) {
+		if !inputCapture.isCurrent() {
+			a.finishBuildError(p, op, errBuildModelInputsRevoked)
+			return
+		}
+		if applyDiag {
+			a.applyBuildDiagnostics(p, op, startGen, instance, decoded)
+		}
+		a.finishBuildTaskWithExitCode(p, op, exitCode)
+	})
 }
 
 // awaitProviderOperation waits for the provider's answer to operation and meanwhile shows its
 // progress as op's: output in op's console, messages as the window's status. sawOutput says
 // whether any progress carried output. It runs off the window thread.
-func (a *App) awaitProviderOperation(ctx context.Context, p *project, op *buildOperation, operation *buildprovider.Operation) (result json.RawMessage, sawOutput bool, err error) {
+func (a *App) awaitProviderOperation(ctx context.Context, p *project, op *buildOperation, operation *buildprovider.Operation, onOutput func(string)) (result json.RawMessage, sawOutput bool, err error) {
 	for {
 		select {
 		case progress, ok := <-operation.Progress():
@@ -2421,6 +3208,9 @@ func (a *App) awaitProviderOperation(ctx context.Context, p *project, op *buildO
 			}
 			if progress.Output != "" {
 				sawOutput = true
+				if onOutput != nil {
+					onOutput(progress.Output)
+				}
 				a.streamBuildOutput(p, op, progress.Output)
 			}
 			if progress.Message != "" {
@@ -2448,6 +3238,10 @@ func (a *App) endBuildOperation(p *project, op *buildOperation, state string, ex
 	a.setOperationStatus(p, op, status)
 	a.endBuildSession(op, state, status)
 	op.ide.settle(state, exitCode, op.session.output.sequence, failure)
+	if done := op.onComplete; done != nil {
+		op.onComplete = nil
+		done(a, p, state, exitCode, status)
+	}
 	if then := op.then; then != nil {
 		op.then = nil
 		then(a, p)
@@ -2462,6 +3256,7 @@ func (a *App) endBuildSession(op *buildOperation, state, status string) {
 	if session == nil || !session.running {
 		return
 	}
+	stopRunSampling(session)
 	stopRunPortSampling(session)
 	session.output.seal()
 	session.running, session.operation, session.ended, session.summary = false, nil, a.now(), status
@@ -2481,8 +3276,15 @@ func (a *App) finishBuildTask(p *project, op *buildOperation, result json.RawMes
 	var execution struct {
 		ExitCode *int `json:"exitCode"`
 	}
-	_ = json.Unmarshal(result, &execution)
-	code := execution.ExitCode
+	if len(result) > 0 {
+		if err := json.Unmarshal(result, &execution); err != nil {
+			a.backgroundFailed("build_task_result_decode", p.logError(err))
+		}
+	}
+	a.finishBuildTaskWithExitCode(p, op, execution.ExitCode)
+}
+
+func (a *App) finishBuildTaskWithExitCode(p *project, op *buildOperation, code *int) {
 	switch {
 	case op.cancelled:
 		a.endBuildOperation(p, op, "cancelled", code, "", a.text.Build.Cancelled)
@@ -2520,7 +3322,7 @@ func (a *App) finishBuildError(p *project, op *buildOperation, err error) {
 	if err == nil {
 		return
 	}
-	if op.cancelled || errors.Is(err, context.Canceled) {
+	if op.cancelled || errors.Is(err, context.Canceled) || errors.Is(err, errBuildModelInputsRevoked) {
 		a.endBuildOperation(p, op, "cancelled", nil, "", a.text.Build.Cancelled)
 		return
 	}
@@ -2562,7 +3364,7 @@ func (a *App) stopOperation(p *project, operation *buildOperation) {
 	if operation.provider != nil && operation.request != nil {
 		client, request := operation.provider, operation.request
 		a.background(p, buildStopTimeout, func(ctx context.Context) func(*App) {
-			_ = client.Cancel(ctx, request)
+			a.cancelBuildProviderRequest(ctx, p, client, request)
 			return nil
 		})
 	}
@@ -2571,6 +3373,9 @@ func (a *App) stopOperation(p *project, operation *buildOperation) {
 // stopBuild cancels the current operation and stops every provider this project started, for a
 // project that closes.
 func (a *App) stopBuild(p *project) {
+	a.cancelBuildMarkerRefresh(p, false)
+	a.cancelBuildBackendActivation(p)
+	a.detachBuildMarkerWatch(p)
 	a.stopBuildSessions(p, true)
 }
 
@@ -2594,6 +3399,10 @@ func (a *App) stopBuildSessions(p *project, closing bool) {
 		operation.stop()
 		a.endBuildSession(operation, "cancelled", a.text.Build.Cancelled)
 		operation.ide.settle("cancelled", nil, operation.session.output.sequence, "")
+		if done := operation.onComplete; done != nil {
+			operation.onComplete = nil
+			done(a, p, "cancelled", nil, a.text.Build.Cancelled)
+		}
 	}
 	for _, client := range p.buildSessions.detach(closing) {
 		a.closingBuildProviders.add(p.ctx, client)
@@ -2627,14 +3436,61 @@ func (a *App) invalidateBuild(p *project) {
 	if p == nil {
 		return
 	}
+	a.cancelBuildMarkerRefresh(p, false)
+	a.cancelBuildBackendActivation(p)
+	a.detachBuildMarkerWatch(p)
 	a.stopTestsForProject(p)
 	a.stopBuildSessions(p, false)
 	p.revokeAllBuildTests()
 	// The Run window's sessions are what ran, not the models, so they stay.
-	// generation keeps rising so any in-flight detection invalidated here cannot
-	// land its stale instances or run configurations afterward.
-	runs, view, sessions, generation := p.build.runs, p.build.view, p.build.sessions, p.build.generation+1
-	p.build = buildState{runs: runs, view: view, sessions: sessions, generation: generation}
+	// generation and async sequence counters keep rising so any in-flight
+	// detection, refresh, probe, or activation invalidated here cannot land
+	// stale state or clear a newer cancellation handle afterward.
+	modelInputSeq := p.build.modelInputSeq
+	var revokeCancels []context.CancelFunc
+	if p.build.modelInputsTracker != nil {
+		if seq := p.build.modelInputsTracker.currentSeq(); seq > modelInputSeq {
+			modelInputSeq = seq
+		}
+		revokeCancels = append(revokeCancels, p.build.modelInputsTracker.revokeAll()...)
+	}
+	for i := range p.build.instances {
+		if p.build.instances[i].modelCancel != nil {
+			revokeCancels = append(revokeCancels, p.build.instances[i].modelCancel)
+			p.build.instances[i].modelCancel = nil
+		}
+	}
+	invokeCancels(revokeCancels)
+	modelInputSeq++
+	runs, view, sessions := p.build.runs, p.build.view, p.build.sessions
+	modelLoadLimiter := p.build.modelLoadLimiter
+	generation := p.build.generation + 1
+	activationSeq := p.build.backendActivationSeq + 1
+	refreshSeq := p.build.markerRefreshSeq + 1
+	probeSeq := p.build.markerProbeSeq + 1
+	modelLoadSeq := p.build.modelLoadSeq + 1
+	testOutcomesRev := p.build.testOutcomesRev + 1
+	optionsRevision := p.build.optionsRevision + 1
+	p.build = buildState{
+		runs:                 runs,
+		view:                 view,
+		sessions:             sessions,
+		generation:           generation,
+		modelInputSeq:        modelInputSeq,
+		modelInputsTracker:   newModelInputRevisionTracker(modelInputSeq),
+		backendActivationSeq: activationSeq,
+		markerRefreshSeq:     refreshSeq,
+		markerProbeSeq:       probeSeq,
+		modelLoadSeq:         modelLoadSeq,
+		modelLoadLimiter:     modelLoadLimiter,
+		testOutcomesRev:      testOutcomesRev,
+		optionsRevision:      optionsRevision,
+	}
+	p.tree.clearModuleRoots()
+	a.publishBuildNativeConfigs(p)
+	if a.project == p {
+		a.clearAllBuildDiagnostics()
+	}
 }
 
 // streamBuildOutput decodes text op wrote, on the goroutine that read it, and posts the decoded

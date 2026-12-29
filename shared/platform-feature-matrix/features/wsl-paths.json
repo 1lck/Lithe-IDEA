@@ -2,24 +2,43 @@
   "id": "wsl-paths",
   "area": "Windows 专属",
   "group": "WSL",
-  "capability": "WSL 文件与工作区路径",
+  "capability": "在 Windows 识别子系统发行版路径并打开工作区，终端可选择对应发行版。",
+  "owner": "Windows Platform",
+  "verification": "在 Windows 使用子系统协议路径及两种网络共享路径打开同一工作区，检查项目树读取、文档保存和重开；在终端菜单检查发行版发现与初始目录。",
+  "notes": "该能力属于 Windows 的 Linux 子系统；Linux 原生工作区不使用 Windows 网络共享路径。",
   "macos": {
     "implementationStatus": "platform-specific",
     "verificationStatus": "not-applicable",
     "evidence": [
-      "docs/viva-migration.md"
+      "desktop/internal/wslpath/wslpath.go",
+      "desktop/internal/workbench/app.go",
+      "desktop/internal/workbench/project_open_destination.go",
+      "desktop/internal/localshell/wsl.go",
+      "desktop/internal/localshell/wsl_other.go"
     ]
   },
   "windows": {
-    "implementationStatus": "partial",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/wslpath/wslpath.go",
+      "desktop/internal/workbench/app.go",
+      "desktop/internal/workbench/project_open_destination.go",
       "desktop/internal/localshell/wsl.go",
       "desktop/internal/localshell/wsl_windows.go"
     ]
   },
-  "owner": "Windows Platform",
-  "verification": "Windows 验证本地文件、WSL 文件、发行版识别和工作区打开。",
+  "linux": {
+    "implementationStatus": "platform-specific",
+    "verificationStatus": "not-applicable",
+    "evidence": [
+      "desktop/internal/wslpath/wslpath.go",
+      "desktop/internal/workbench/app.go",
+      "desktop/internal/workbench/project_open_destination.go",
+      "desktop/internal/localshell/wsl.go",
+      "desktop/internal/localshell/wsl_other.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {
@@ -37,6 +56,5 @@
       "implementationStatus": "implemented",
       "verificationStatus": "pending"
     }
-  },
-  "notes": "Viva：WSL 发行版发现（wsl_windows.go 的 InstalledWSL）、WSL shell 命名与解析（wsl.go 的 WSLShell、WSLDistro、ParseWSLDistros）已存在；但 WSL 路径解析仅在 localshell 包内使用，未找到 \\\\wsl$ 工作区打开或文件树读写的接线。该能力为 Windows 专属，macOS 端为平台专属。"
+  }
 }

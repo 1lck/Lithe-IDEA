@@ -3,6 +3,7 @@ package editorview
 import (
 	"math"
 	"sort"
+	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -60,6 +61,8 @@ type minimapState struct {
 	marks []minimapMark
 	// key is what marks were made from.
 	key minimapKey
+	// picture is the bars as a bitmap (minimap_bitmap.go).
+	picture minimapBitmap
 	// tokens and rows are scratch space for making marks.
 	tokens []syntax.Token
 	rows   []wrapRow
@@ -77,6 +80,7 @@ type minimapMark struct {
 type minimapKey struct {
 	revision, wrapCols, cols int
 	gen                      uint64
+	docActiveGen             uint64
 	theme                    *syntax.Theme
 	valid                    bool
 	first, last              int
@@ -184,10 +188,7 @@ func (v *View) paintMinimap(canvas *gfx.Canvas, look Look, selStart, selEnd int)
 	if look.Dark {
 		alpha = minimapAlphaDark
 	}
-	for _, m := range v.mm.marks {
-		y := origin + float32(m.row)*minimapRowH
-		canvas.Fill(gfx.Rect{X: left + float32(m.col)*minimapCell, Y: y, Width: float32(m.cells) * minimapCell, Height: minimapInk}, m.color.WithAlpha(alpha))
-	}
+	v.paintBars(canvas, rect, origin, left, alpha)
 	id := v.cfg.MinimapID
 	lit := float32(0)
 	if !id.IsZero() {
@@ -210,11 +211,14 @@ func (v *View) paintMinimap(canvas *gfx.Canvas, look Look, selStart, selEnd int)
 
 // lineRowEnd is the row after the last row of line.
 func (v *View) lineRowEnd(line int) int {
+	if len(v.docs.active) > 0 || v.docs.activeDirty {
+		return v.docOverlayLineRowEnd(line)
+	}
 	if !v.mapped() {
 		return line + 1
 	}
 	v.ensureRows()
-	return v.rowStartForLine(min(max(line, 0), len(v.wraps)-1) + 1)
+	return v.rowStartForLine(min(max(line, 0), v.wraps.len()-1) + 1)
 }
 
 // buildMinimap makes the bars of rows first to last at cols columns, unless the ones kept are
@@ -223,7 +227,7 @@ func (v *View) lineRowEnd(line int) int {
 func (v *View) buildMinimap(first, last, cols int) {
 	key := minimapKey{
 		revision: v.revision, wrapCols: v.wrapCols, cols: cols, gen: v.hlGen.Load(),
-		theme: v.theme, valid: true, first: first, last: last,
+		docActiveGen: v.docs.activeGen, theme: v.theme, valid: true, first: first, last: last,
 	}
 	old := v.mm.key
 	if key == old {
@@ -233,10 +237,19 @@ func (v *View) buildMinimap(first, last, cols int) {
 	// same is the old key with the new rows: the bars kept are still right for their rows.
 	same := old
 	same.first, same.last = first, last
+	// colored is the lines the highlighter colored anew, when that is all that changed but for
+	// the rows: the bars of the other lines are kept then. Scrolling has the highlighter color
+	// the lines that came into view, a few with every frame, and making the bars of every row
+	// of the minimap for them is most of what such a frame would cost.
+	var colored lineRange
 	if same != key {
-		v.mm.marks = v.mm.marks[:0]
-		v.markRows(first, last, cols)
-		return
+		same.gen = key.gen
+		colored = v.hlLines.take()
+		if same != key || !colored.ok || v.hasActiveDocBlocks() {
+			v.mm.marks = v.mm.marks[:0]
+			v.markRows(first, last, cols)
+			return
+		}
 	}
 	kept := v.mm.marks[:0]
 	for _, m := range v.mm.marks {
@@ -251,6 +264,57 @@ func (v *View) buildMinimap(first, last, cols int) {
 	if last > old.last {
 		v.markRows(max(old.last+1, first), last, cols)
 	}
+	if !colored.ok || colored.first >= v.text.LineCount() {
+		return
+	}
+	// The rows of the lines colored anew, of those the minimap shows.
+	from := max(v.lineRow(colored.first), first)
+	to := last
+	if colored.last < v.text.LineCount()-1 {
+		to = min(v.lineRow(colored.last+1)-1, last)
+	}
+	if from > to {
+		return
+	}
+	kept = v.mm.marks[:0]
+	for _, m := range v.mm.marks {
+		if int(m.row) < from || int(m.row) > to {
+			kept = append(kept, m)
+		}
+	}
+	v.mm.marks = kept
+	v.markRows(from, to, cols)
+}
+
+// changedLines gathers the lines the highlighter reports, from its goroutine, until the view
+// takes them.
+type changedLines struct {
+	mu    sync.Mutex
+	lines lineRange
+}
+
+// lineRange is lines first to last; ok is false for no line.
+type lineRange struct {
+	first, last int
+	ok          bool
+}
+
+func (c *changedLines) add(first, last int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lines.ok {
+		first, last = min(first, c.lines.first), max(last, c.lines.last)
+	}
+	c.lines = lineRange{first: max(first, 0), last: last, ok: true}
+}
+
+// take is the lines added since the last take, which it forgets.
+func (c *changedLines) take() lineRange {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	lines := c.lines
+	c.lines = lineRange{}
+	return lines
 }
 
 // markRows adds the bars of rows first to last, at cols columns.
@@ -258,27 +322,69 @@ func (v *View) markRows(first, last, cols int) {
 	if first > last {
 		return
 	}
-	line, sub := v.rowLine(first)
-	row := first
-	for row <= last && line < v.text.LineCount() {
-		if v.fold.hides(line) {
-			line, _ = v.rowLine(row)
+	if !v.hasActiveDocBlocks() {
+		line, sub := v.rowLine(first)
+		row := first
+		for row <= last && line < v.text.LineCount() {
+			if v.fold.hides(line) {
+				line, _ = v.rowLine(row)
+			}
+			l := v.ref(line)
+			rows := v.minimapRows(l)
+			hints := v.lineInlayHints(line)
+			v.mm.tokens = v.hl.LineForTheme(v.mm.tokens[:0], line, v.theme)
+			for k := sub; k < len(rows) && row <= last; k++ {
+				end := l.size
+				if k+1 < len(rows) {
+					end = rows[k+1].at
+				}
+				// A row shows its first cols columns, so of a long line only those are read.
+				p := v.part(l, rows[k], end, rows[k].cells, rows[k].cells+cols)
+				v.markRow(p.text, p.base, p.row, end, int32(row), cols, hints)
+				row++
+			}
+			line, sub = line+1, 0
 		}
-		l := v.ref(line)
+		return
+	}
+
+	commentColor := v.docMinimapColor()
+	barCols := min(max(cols*2/3, 8), cols)
+	row := first
+	for row <= last {
+		dr := v.displayRowAt(row)
+		if dr.kind == displayDocBlock {
+			ab := v.docs.active[dr.block]
+			docEnd := min(ab.displayStartRow+ab.rows-1, last)
+			for r := row; r <= docEnd; r++ {
+				w := barCols
+				if r == ab.displayStartRow+ab.rows-1 {
+					w = max(barCols/2, 4)
+				}
+				v.mm.marks = append(v.mm.marks, minimapMark{
+					row: int32(r), col: 2, cells: int32(w), color: commentColor,
+				})
+			}
+			row = docEnd + 1
+			continue
+		}
+		l := v.ref(dr.line)
 		rows := v.minimapRows(l)
-		hints := v.lineInlayHints(line)
-		v.mm.tokens = v.hl.Line(v.mm.tokens[:0], line)
-		for k := sub; k < len(rows) && row <= last; k++ {
+		if len(rows) == 0 {
+			row++
+			continue
+		}
+		hints := v.lineInlayHints(dr.line)
+		v.mm.tokens = v.hl.LineForTheme(v.mm.tokens[:0], dr.line, v.theme)
+		for k := dr.sub; k < len(rows) && row <= last; k++ {
 			end := l.size
 			if k+1 < len(rows) {
 				end = rows[k+1].at
 			}
-			// A row shows its first cols columns, so of a long line only those are read.
 			p := v.part(l, rows[k], end, rows[k].cells, rows[k].cells+cols)
 			v.markRow(p.text, p.base, p.row, end, int32(row), cols, hints)
 			row++
 		}
-		line, sub = line+1, 0
 	}
 }
 

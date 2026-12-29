@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -245,7 +246,10 @@ func TestIDEBuildConfigureAnswersWithTheValueCoreReadBack(t *testing.T) {
 		p.build.instances = []buildInstance{{
 			BuildInstance: core.BuildInstance{ID: "cargo", BuildSystemID: "cargo", DisplayName: "Cargo", Root: "."},
 			PluginID:      "dev.lithe.fixture.build-instance-options",
-			Manifest:      manifest,
+			System: pluginservice.BuildSystemDeclaration{
+				Options: []core.ContributedBuildOption{{ID: "release", DisplayName: "Release Profile", Kind: "boolean"}},
+			},
+			Manifest: manifest,
 		}}
 	}
 	configure := func(option string, value any) any {
@@ -256,7 +260,7 @@ func TestIDEBuildConfigureAnswersWithTheValueCoreReadBack(t *testing.T) {
 	stored := func() bool {
 		t.Helper()
 		all := map[string]json.RawMessage{}
-		if _, err := h.store.Load(buildLocalOptionsFile, &all); err != nil {
+		if _, err := h.store.Load(buildprefs.LocalFile, &all); err != nil {
 			t.Fatal(err)
 		}
 		_, ok := all[p.root]

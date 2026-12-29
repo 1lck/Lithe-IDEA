@@ -1,0 +1,82 @@
+name: Lithe spam guard
+
+on:
+  issue_comment:
+    types: [created, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+  issues:
+    types: [opened, edited]
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Scan recent N days (1-90)'
+        type: string
+        default: '7'
+      dry_run:
+        description: 'Report matches without modifying comments or issues'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: lithe-spam-guard-${{ github.event_name == 'workflow_dispatch' && 'sweep' || format('{0}-{1}', github.event_name, github.event.comment.id || github.event.issue.number) }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    # Skip bots, repository owner, and trusted collaborators at job level to avoid runner allocation.
+    if: >-
+      github.event_name != 'workflow_dispatch' &&
+      github.event.sender.type != 'Bot' &&
+      github.event.sender.login != github.repository_owner &&
+      (
+        (github.event_name == 'issues' &&
+          github.event.issue.pull_request == null &&
+          github.event.issue.user.type != 'Bot' &&
+          github.event.issue.user.login != github.repository_owner &&
+          github.event.issue.author_association != 'OWNER' &&
+          github.event.issue.author_association != 'MEMBER' &&
+          github.event.issue.author_association != 'COLLABORATOR') ||
+        ((github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment') &&
+          github.event.comment.user.type != 'Bot' &&
+          github.event.comment.user.login != github.repository_owner &&
+          github.event.comment.author_association != 'OWNER' &&
+          github.event.comment.author_association != 'MEMBER' &&
+          github.event.comment.author_association != 'COLLABORATOR')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Scan and moderate comment or issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SPAM_GUARD_ADMIN_TOKEN: ${{ secrets.SPAM_GUARD_ADMIN_TOKEN }}
+        run: node scripts/ci/lithe-spam-guard/index.mjs
+
+  sweep:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Sweep recent comments and open issues
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SPAM_GUARD_ADMIN_TOKEN: ${{ secrets.SPAM_GUARD_ADMIN_TOKEN }}
+          SWEEP_DAYS: ${{ inputs.days }}
+          SWEEP_DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/ci/lithe-spam-guard/index.mjs

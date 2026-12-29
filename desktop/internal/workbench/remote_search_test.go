@@ -102,6 +102,17 @@ func (k *remoteHostKernel) matchesLocked(query string, names, content bool) []co
 	return matches
 }
 
+func (k *remoteHostKernel) WarmWorkspaceSearch(ctx context.Context, _ core.WorkspaceSearchIndexWarmRequest) (core.WorkspaceSearchIndexStatus, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	ok, err := k.searchSessionLocked(ctx, "workspace.searchIndex.warm")
+	if !ok {
+		return core.WorkspaceSearchIndexStatus{}, err
+	}
+	files := k.indexLocked()
+	return core.WorkspaceSearchIndexStatus{FileCount: len(files)}, nil
+}
+
 func (k *remoteHostKernel) InvalidateWorkspaceSearch(ctx context.Context, _ string) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()

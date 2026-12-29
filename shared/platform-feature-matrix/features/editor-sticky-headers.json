@@ -1,0 +1,42 @@
+{
+  "id": "editor-sticky-headers",
+  "area": "编辑器",
+  "group": "代码结构",
+  "capability": "阅读长代码时，在编辑区顶部保留已滚出视口的类和函数声明行，离开对应范围后逐层隐藏。",
+  "owner": "Language Tooling",
+  "verification": "关闭结构窗口，用合成语言服务返回嵌套的类和方法，滚动到方法内、方法外、类外并滚回。检查标题逐层变化、折叠后行号映射和点击不穿透，编辑后旧标题应消失；空结果和无文档符号能力时保持普通编辑。",
+  "notes": "只显示当前源文件中语言服务提供了范围的声明行，不从缩进或文本猜测作用域。最多三层，输入法组字和差异视图不显示。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/sticky.go",
+      "desktop/internal/editorview/sticky_test.go",
+      "desktop/internal/workbench/sticky_headers.go",
+      "desktop/internal/workbench/sticky_headers_test.go",
+      "desktop/internal/workbench/visual_sticky_headers_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/sticky.go",
+      "desktop/internal/editorview/sticky_test.go",
+      "desktop/internal/workbench/sticky_headers.go",
+      "desktop/internal/workbench/sticky_headers_test.go",
+      "desktop/internal/workbench/visual_sticky_headers_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/sticky.go",
+      "desktop/internal/editorview/sticky_test.go",
+      "desktop/internal/workbench/sticky_headers.go",
+      "desktop/internal/workbench/sticky_headers_test.go",
+      "desktop/internal/workbench/visual_sticky_headers_test.go"
+    ]
+  }
+}

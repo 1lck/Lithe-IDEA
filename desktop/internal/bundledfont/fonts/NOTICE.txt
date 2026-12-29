@@ -17,8 +17,8 @@ These complete patched terminal faces include cell-aligned prompt symbols.
 The packaged macOS build compiles this folder, licenses included, into the executable under the
 lithe_bundled_fonts build tag (scripts/desktop/package-desktop.sh). The client registers each face
 with CoreText at process scope; nothing is installed in the user's font library, and nothing is
-read from or written to the app bundle for them, so the signed bundle and the baseline Sparkle
-differential updates are built against stay unchanged.
+read from or written to the app bundle for them, so the signed bundle and the baseline update
+patches are built against stay unchanged.
 
 SHA-256:
 da79284ab25b9630e62d967d84fe1c3a1766fa2d7eb39314849ceb3b0759c362  Inter-Black.otf

@@ -1,9 +1,12 @@
 package workbench
 
 import (
+	"path/filepath"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/treelist"
 	"github.com/vivaui/viva/components"
@@ -26,22 +29,36 @@ const treeOverscan = 2
 const treeChevron = 24
 
 // key, label and describe the rows of the tree to its Tree.
-func (t *fileTree) key(i int) int      { return t.rows[i].id }
-func (t *fileTree) label(i int) string { return t.rows[i].name }
+func (t *fileTree) key(i int) int {
+	if i >= len(t.rows) {
+		return t.views.rows[i-len(t.rows)].key
+	}
+	return t.rows[i].id
+}
+func (t *fileTree) label(i int) string {
+	if i >= len(t.rows) {
+		return t.views.rows[i-len(t.rows)].label
+	}
+	return t.rows[i].rowLabel()
+}
 
 func (t *fileTree) describe(i int) ui.TreeNode {
+	if i >= len(t.rows) {
+		r := t.views.rows[i-len(t.rows)]
+		return ui.TreeNode{Depth: r.depth, Branch: r.branch, Expanded: r.expanded, Selected: r.key == t.views.selected}
+	}
 	n := t.rows[i]
 	selected := t.marked[n.path]
 	if len(t.marked) == 0 && t.anchor == "" {
 		selected = n == t.selected
 	}
-	return ui.TreeNode{Depth: n.depth, Branch: n.dir && !n.empty, Expanded: n.dir && n.expanded, Selected: selected}
+	return ui.TreeNode{Depth: n.rowDepth(), Branch: n.dir && !n.empty, Expanded: n.dir && n.expanded, Selected: selected}
 }
 
 // projectTree declares the body of the Project tool window: the rows of the project's
 // folders and files, nested under the folders that are expanded. The root is listed the first
 // time the tree is shown.
-func (a *App) projectTree(c ui.C, p *project) {
+func (a *App) projectTree(p *project) {
 	t := &p.tree
 	t.rowRefs = map[gfx.ID]treeRowRef{}
 	if t.wake == nil {
@@ -54,20 +71,20 @@ func (a *App) projectTree(c ui.C, p *project) {
 	}
 	if t.root == nil {
 		t.root = &treeNode{name: p.name, dir: true, expanded: true}
-		t.rowsDirty = true
+		t.invalidateRows(nil)
 		a.listTree(p, "")
 	}
 	switch {
 	case t.failed != "":
-		ui.Column(c).Fill().Center().Gap(8).Children(func() {
-			ui.Paragraph(c, a.text.Project.Failed(t.failed), 3).FillWidth().TextCenter().Color(a.colors.Subtle)
-			if ui.Button(c, i18n.Shared(a.language(), "ui.retry")).Outline().Clicked() {
-				c.After(func() { a.retryProjectTree(p) })
+		ui.Column().Fill().Center().Gap(8).Children(func() {
+			ui.Paragraph(a.text.Project.Failed(t.failed), 3).FillWidth().TextCenter().Color(a.colors.Subtle)
+			if ui.Button(i18n.Shared(a.language(), "ui.retry")).Outline().Clicked() {
+				ui.After(func() { a.retryProjectTree(p) })
 			}
 		})
 		return
 	case !t.root.listed:
-		a.panelMessage(c, a.text.Project.Loading, a.colors.Subtle)
+		a.panelMessage(a.text.Project.Loading, a.colors.Subtle)
 		return
 	}
 	// Core lays the loaded rows out again only after the shape of the tree changed; the Tree
@@ -76,8 +93,9 @@ func (a *App) projectTree(c ui.C, p *project) {
 	if t.rowsDirty {
 		a.refreshTreeRows(p, nil)
 	}
-	a.syncTreeSelection(c.Canvas(), t)
-	t.view.RowWidth = a.measureTree(c.Canvas(), t)
+	a.syncProjectViews(p)
+	a.syncTreeSelection(ui.Canvas(), t)
+	t.view.RowWidth = a.measureTree(ui.Canvas(), t)
 	// Names are never cut short: the rows are as wide as the widest one, and the tree
 	// scrolls sideways to show the rest of it.
 	// IDEA's own disclosure arrows: filled 16 point geometry in the row's existing slot,
@@ -87,17 +105,62 @@ func (a *App) projectTree(c ui.C, p *project) {
 		Expanded:  fileicons.TreeChevron(true, a.colors.Dark),
 		Size:      16,
 	}
-	tree := ui.Tree(c, &t.view, len(t.rows), t.label, func(i int) {
-		a.drawTreeContent(c, p, t.view.RowID(i), t.rows[i])
+	t.view.RowBackground = func(i int) gfx.Color {
+		if p.indexing.hideBgTint || i < 0 || i >= len(t.rows) {
+			return gfx.Color{}
+		}
+		n := t.rows[i]
+		if n == nil || n == t.root {
+			return gfx.Color{}
+		}
+		entry, ok := p.indexing.presentation[n.path]
+		if !ok || entry.BgColor == "" {
+			return gfx.Color{}
+		}
+		alpha := uint8(34)
+		if a.colors.Dark {
+			alpha = 42
+		}
+		if col, ok := parseHexColor(entry.BgColor, alpha); ok {
+			return col
+		}
+		return gfx.Color{}
+	}
+	tree := ui.Tree(&t.view, len(t.rows)+len(t.views.rows), t.label, func(i int) {
+		if i >= len(t.rows) {
+			a.drawProjectViewRow(t, i)
+			return
+		}
+		a.drawTreeContent(p, i)
 	}).Scrollbars().Grow(1).FillWidth().PadY(treelist.PadY)
-	if a.elementShortcut(tree, shortcuts.OpenSelected) {
-		c.After(func() { a.openSelectedTreeFile(p) })
+	if t.views.selected == 0 {
+		a.treeNewShortcuts(p, tree)
+		if a.elementShortcut(tree, shortcuts.OpenSelected) {
+			ui.After(func() { a.openSelectedTreeFile(p) })
+		}
+		if tree.Shortcut(ui.Primary, "c") {
+			ui.After(func() { a.treeClipboardWrite(p, treeNodePaths(t.batchTargets()), false, surfaceShortcut) })
+		}
+		if tree.Shortcut(ui.Primary, "x") {
+			ui.After(func() { a.treeClipboardWrite(p, treeNodePaths(t.batchTargets()), true, surfaceShortcut) })
+		}
+		if tree.Shortcut(ui.Primary, "v") {
+			ui.After(func() { a.treePasteFrom(p, t.selected, surfaceShortcut) })
+		}
+		if tree.Shortcut(0, "delete") {
+			ui.After(func() { a.openTreeRemoval(p, treeNodePaths(t.batchTargets())) })
+		}
 	}
 	tree.Draw(t.areaHook())
-	a.focusTreeRow(c.Canvas(), t)
-	if i, ok := t.view.Toggled(); ok && i < len(t.rows) {
+	a.focusTreeRow(ui.Canvas(), t)
+	if i, ok := t.view.Toggled(); ok {
+		if i >= len(t.rows) {
+			a.chooseProjectRow(p, i, true, false, false)
+			return
+		}
 		n := t.rows[i]
-		c.After(func() {
+		ui.After(func() {
+			t.views.selected = 0
 			t.selected = n
 			a.toggleFolder(p, n)
 		})
@@ -105,17 +168,22 @@ func (a *App) projectTree(c ui.C, p *project) {
 	// A click opens a file, and opens or closes a folder anywhere on its row, not only on its
 	// arrow; Enter does the same. The second click of a double click leaves the folder as the
 	// first one left it. Enter is a choice with no click behind it.
-	info, clicked := c.Canvas().ClickInfo()
+	info, clicked := ui.Canvas().ClickInfo()
 	repeated := clicked && info.Clicks >= 2
-	if i, ok := t.view.Chosen(); ok && i < len(t.rows) {
+	if i, ok := t.view.Chosen(); ok {
+		if i >= len(t.rows) {
+			a.chooseProjectRow(p, i, false, clicked && info.Clicks > 0, repeated)
+			return
+		}
+		ui.After(func() { t.views.selected = 0 })
 		n := t.rows[i]
 		// The row a click chose takes the keyboard, so the arrow keys go on from it.
-		c.Canvas().RequestFocus(t.view.RowID(i))
+		ui.Canvas().RequestFocus(t.view.RowID(i))
 		if clicked && info.Modifiers&(ui.Primary|gfx.ModifierShift) != 0 {
 			mods := info.Modifiers
-			c.After(func() { a.treeModifiedClick(p, n, mods) })
+			ui.After(func() { a.treeModifiedClick(p, n, mods) })
 		} else {
-			c.After(func() {
+			ui.After(func() {
 				if !clicked {
 					t.selected = n
 				} else if !a.reduceTreeSelection(p, core.ChooseRow(n.path)) {
@@ -123,7 +191,12 @@ func (a *App) projectTree(c ui.C, p *project) {
 				}
 				switch {
 				case !n.dir:
-					a.activateTreeNode(p, n)
+					// Keyboard activation is a synthetic click with no pointer click count.
+					if clicked && info.Clicks > 0 && !repeated {
+						a.openFileWithTreeFocus(p, filepath.Join(p.root, filepath.FromSlash(n.path)), t.view.RowID(i))
+					} else {
+						a.activateTreeNode(p, n)
+					}
 				case !repeated:
 					a.toggleFolder(p, n)
 				}
@@ -143,78 +216,145 @@ func (a *App) syncTreeSelection(canvas *gfx.Canvas, t *fileTree) {
 	// A row added since the previous paint can also have a zero ID.
 	if focusChanged && !focused.IsZero() {
 		if _, pointer := canvas.PointerOn(focused); !pointer {
-			for i, n := range t.rows {
-				if t.view.RowID(i) == focused {
-					t.selected = n
-					break
+			for i := 0; i < len(t.rows)+len(t.views.rows); i++ {
+				if t.view.RowID(i) != focused {
+					continue
 				}
+				if i >= len(t.rows) {
+					t.selectProjectView(t.key(i))
+				} else {
+					t.selected = t.rows[i]
+					t.views.selected = 0
+				}
+				break
 			}
 		}
 	}
-	selected := -1
-	for i, n := range t.rows {
-		if n == t.selected {
-			selected = i
+	selected := t.rowIndex(t.selected)
+	if t.views.selected != 0 && t.show == nil {
+		selected = len(t.rows) + t.views.selectionIndex
+	}
+	if i := t.rowIndex(t.show); i >= 0 {
+		t.views.selected = 0
+		first, last := t.view.Visible()
+		if i < first || i > last {
+			t.view.ScrollTo(i, ui.ListCenter)
+			canvas.RequestFrame()
 		}
-		if n == t.show {
-			first, last := t.view.Visible()
-			if i < first || i > last {
-				t.view.ScrollTo(i, ui.ListCenter)
-				canvas.RequestFrame()
-			}
-			t.focusNode = n
-			t.show = nil
+		if !t.revealInEditor {
+			t.focusNode = t.show
 		}
+		t.revealInEditor = false
+		t.show = nil
 	}
 	if t.view.Selected() != selected {
 		t.view.Select(selected)
 	}
 }
 
+func (t *fileTree) isModuleRoot(n *treeNode) bool {
+	_, module := t.moduleRoots[n.path]
+	return n.dir && module
+}
+
+func (t *fileTree) rowWeight(n *treeNode) float32 {
+	if t.isModuleRoot(n) {
+		return gfx.WeightBold
+	}
+	if n == t.root {
+		return gfx.WeightSemibold
+	}
+	return gfx.WeightRegular
+}
+
 // measureTree is how wide the widest row is: the width the rows are given so that every name
-// shows whole. It is measured again only when rows came or went, or the font changed.
+// shows whole. It is measured again only when the rows, their weights, or the font change.
 func (a *App) measureTree(canvas *gfx.Canvas, t *fileTree) float32 {
 	font := float32(treeFontSize)
 	if !t.measureDirty && t.measureFont == font {
 		return t.view.RowWidth
 	}
 	width := float32(0)
-	for _, n := range t.rows {
-		weight := gfx.WeightRegular
-		if n == t.root {
-			weight = gfx.WeightSemibold
+	for i := 0; i < len(t.rows); {
+		block := t.rows[i].block
+		if block.widest == 0 || t.measureFont != font {
+			block.widest = 0
+			for _, n := range t.rows[i:block.end] {
+				if n.width == 0 || t.measureFont != font {
+					// Rows without a chevron keep its room empty.
+					n.width = float32(n.rowDepth()*treelist.Indent) + treeChevron + treelist.Icon + treelist.Gap + canvas.TextWidthWeight(n.rowLabel(), font, t.rowWeight(n)) + treelist.Trailing
+				}
+				block.widest = max(block.widest, n.width)
+			}
 		}
-		// Every row starts after the room of a chevron, which a row without one keeps empty.
-		row := float32(n.depth*treelist.Indent) + treeChevron + treelist.Icon + treelist.Gap + canvas.TextWidthWeight(n.name, font, weight) + treelist.Trailing
-		width = max(width, row)
+		width = max(width, block.widest)
+		i = block.end
 	}
 	t.measureDirty, t.measureFont = false, font
-	return width + treeScrollPad
+	return max(width, t.views.measure(canvas, font)) + treeScrollPad
 }
 
-// drawTreeContent declares what row of the tree shows after its chevron: the node's icon and its
-// name, the root's in bold, which labels the row and carries its context menu. Viva's Tree
+// drawTreeContent declares what a row shows after its chevron: the node's icon and the name
+// that labels the row and carries its context menu. Viva's Tree
 // starts a row without a chevron (a file, an empty folder) where the chevron of a folder at its
 // depth is, so such a row keeps the chevron's room empty, and its icon lines up with the icons
 // of the folders beside it.
-func (a *App) drawTreeContent(c ui.C, p *project, row gfx.ID, n *treeNode) {
+func (a *App) drawTreeContent(p *project, i int) {
+	t := &p.tree
+	row, n := t.view.RowID(i), t.rows[i]
+	entry, hasMeta := p.indexing.presentation[n.path]
 	content := func() {
-		icon := fileicons.ForFile(n.name, a.colors.Dark)
-		if n.dir {
+		var icon gfx.Icon
+		iconTint := a.colors.Subtle
+		switch {
+		case n.dir && hasMeta && (entry.Role != "plain" || entry.Color != ""):
+			if entry.Icon == "folder" && entry.Color != "" {
+				icon = icons.Folder
+			} else {
+				icon = a.directoryIconFor(p, entry.Icon)
+			}
+			if tinted, ok := readableTreeTint(entry.Color, a.colors.Dark); ok {
+				iconTint = tinted
+			}
+		case p.tree.isModuleRoot(n):
+			icon = fileicons.ForBuildNode(fileicons.BuildProject, a.colors.Dark)
+		case n.packageLabel != "":
+			icon = fileicons.ForSourceDirectory(n.name, a.colors.Dark)
+		case n.dir:
 			icon = fileicons.ForDirectory(n.name, a.colors.Dark)
+		default:
+			icon = fileicons.ForFile(n.name, a.colors.Dark)
 		}
-		ui.Icon(c, icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
-		name := ui.Text(c, n.name).FontSize(treeFontSize).Color(a.treeTextColor(p, n)).Shrink(0)
-		if n == p.tree.root {
-			name.Bold()
+		ui.Icon(icon).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(iconTint)
+		textColor := a.treeDisplayTextColor(p, n, entry, hasMeta)
+		preview := a.sidebarName(row, t.describe(i).Selected)
+		preview.File, preview.Tint = !n.dir, t.view.RowBackground(i)
+		preview.Style = gfx.TextStyle{Size: treeFontSize, Weight: t.rowWeight(n), Color: textColor}
+		name := preview.Label(n.rowLabel())
+		if n.dir && !p.indexing.hideTags && hasMeta && entry.Tag != "" {
+			tagFg := a.colors.Subtle
+			tagBg := a.colors.Hover
+			if tinted, ok := readableTreeTint(entry.Color, a.colors.Dark); ok {
+				tagFg = tinted
+			}
+			bgAlpha := uint8(42)
+			if a.colors.Dark {
+				bgAlpha = 56
+			}
+			if bg, ok := parseHexColor(entry.Color, bgAlpha); ok {
+				tagBg = bg
+			}
+			ui.Row().Shrink(0).PadSides(1, 5, 1, 5).Radius(3).Background(tagBg).Children(func() {
+				ui.Text(entry.Tag).FontSize(11).Color(tagFg).Shrink(0)
+			})
 		}
-		a.projectTreeMenu(c, p, row, n, name)
+		a.projectTreeMenu(p, row, n, name)
 	}
 	if n.dir && !n.empty {
 		content()
 		return
 	}
-	ui.Row(c).Shrink(0).Items(ui.Center).Gap(c.Theme().Metrics.GapItem).PadLeft(treeChevron).Children(content)
+	ui.Row().Shrink(0).Items(ui.Center).Gap(ui.PageTheme().Metrics.GapItem).PadLeft(treeChevron).Children(content)
 }
 
 // focusTreeRow gives the keyboard to the row the locate button brought into view, once the row
@@ -224,10 +364,7 @@ func (a *App) focusTreeRow(canvas *gfx.Canvas, t *fileTree) {
 	if n == nil {
 		return
 	}
-	for i, row := range t.rows {
-		if row != n {
-			continue
-		}
+	if i := t.rowIndex(n); i >= 0 {
 		if first, last := t.view.Visible(); i >= first && i <= last {
 			canvas.RequestFrame()
 			canvas.RequestFocus(t.view.RowID(i))

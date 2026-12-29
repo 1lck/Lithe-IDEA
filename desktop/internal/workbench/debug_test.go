@@ -67,6 +67,11 @@ func debugHarness(t *testing.T) *harness {
 // debugHarnessWith is debugHarness with another manifest for the fixture package.
 func debugHarnessWith(t *testing.T, manifest string) *harness {
 	t.Helper()
+	return newHarnessWithOptions(t, debugFixtureOptions(t, manifest))
+}
+
+func debugFixtureOptions(t *testing.T, manifest string) Options {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -87,13 +92,13 @@ func debugHarnessWith(t *testing.T, manifest string) *harness {
 	if err := pluginstate.New(preferences).SetEnabled("dev.lithe.test.debug-adapter", true); err != nil {
 		t.Fatal(err)
 	}
-	return newHarnessWithOptions(t, Options{
+	return Options{
 		Kernel:       &testKernel{Client: core.NewClient()},
 		PluginKernel: &testKernel{Client: core.NewClient()},
 		PluginRoot:   pluginRoot,
 		Store:        preferences,
 		Languages:    []string{"zh-Hans"},
-	})
+	}
 }
 
 func openDebugPanel(t *testing.T, h *harness, root string) *project {
@@ -258,13 +263,13 @@ func TestDebugStaleInspectionIsNotAFailure(t *testing.T) {
 	defer p.debug.removeSession(session)
 	h.app.applyDebugUpdate(p, session, core.DebugUpdate{State: "running", Events: []core.DebugEvent{
 		{Type: "operationFailed", OperationID: "stack-1", Command: "stackTrace", Code: debugStaleReference, Message: "The debuggee resumed or stopped again before the adapter replied."},
-	}})
+	}}, nil)
 	if p.debug.failure != "" {
 		t.Fatalf("a stale inspection was shown as a failure: %q", p.debug.failure)
 	}
 	h.app.applyDebugUpdate(p, session, core.DebugUpdate{State: "paused", Events: []core.DebugEvent{
 		{Type: "operationFailed", OperationID: "stack-2", Command: "stackTrace", Code: "adapterRejected", Message: "no stack"},
-	}})
+	}}, nil)
 	if p.debug.failure != "no stack" {
 		t.Fatalf("a rejected inspection was not shown: %q", p.debug.failure)
 	}

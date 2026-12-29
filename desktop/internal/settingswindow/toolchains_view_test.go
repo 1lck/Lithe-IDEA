@@ -7,11 +7,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
+	"github.com/vivaui/viva/ui"
 )
 
 type fakeToolchainLoader struct {
@@ -21,6 +23,47 @@ type fakeToolchainLoader struct {
 	inspectErr error
 	// loads counts the reads; the window reads on an effect goroutine.
 	loads atomic.Int32
+}
+
+// Manual middle truncation must retain the actual home and the radio row's action.
+func TestToolchainEllipsisKeepsFullHomeAndSelection(t *testing.T) {
+	snapshot := fixtureSnapshot()
+	home := "/toolchains/" + strings.Repeat("long-directory/", 6) + "compiler"
+	tool := &snapshot.Tools[0]
+	tool.AutomaticHome = home
+	tool.Automatic.Home = &home
+	tool.Installations[0].Home = home
+	w, d := toolchainWindow(t, &fakeToolchainLoader{snapshot: snapshot})
+	found := false
+	for _, label := range d.driver.Snapshot().Labels {
+		if strings.HasPrefix(label.Value, "/toolchains/") && strings.HasSuffix(label.Value, "…") {
+			if err := d.driver.Move(label.Bounds.X+2, label.Bounds.Y+label.Bounds.Height/2); err != nil {
+				t.Fatal(err)
+			}
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("the installation did not show its shortened path")
+	}
+	if err := d.driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var full strings.Builder
+	for _, label := range d.driver.Snapshot().Labels {
+		if label.Layer == ui.TooltipLayer {
+			full.WriteString(label.Value)
+		}
+	}
+	if full.String() != home {
+		t.Fatalf("home tooltip %q, want %q", full.String(), home)
+	}
+	d.chooseToolchain(home)
+	toolID := w.toolchains.current().snapshot.Tools[0].ID
+	if draft, ok := w.toolchains.current().draft[toolID]; !ok || draft != home {
+		t.Fatalf("the installation's click did not preserve its full home: %+v", draft)
+	}
 }
 
 func (f *fakeToolchainLoader) Inspect(_ context.Context, _ toolchain.Snapshot, _ string, home string) (core.ToolchainSelection, error) {
@@ -113,6 +156,36 @@ func (d *windowDriver) applyBuild() {
 	d.click(en("desktop.buildSettings.apply"))
 	d.until("the apply to end", func() bool { return !d.w.apply.active() && !d.w.toolchains.saving })
 	d.pump()
+}
+
+// An unreadable enabled plugin must not make the remaining valid tools look
+// like a complete catalog. The same warning is visible in both scopes.
+func TestToolchainsShowPartialDiscoveryWarningInBothScopes(t *testing.T) {
+	for _, scope := range []string{scopeGlobal, scopeProject} {
+		t.Run(scope, func(t *testing.T) {
+			fixture := fixtureSnapshot()
+			fixture.DiscoveryIncomplete = true
+			loader := &scopedToolchainLoader{fakeToolchainLoader{snapshot: fixture}}
+			w, d := toolchainWindow(t, loader)
+			if scope == scopeProject {
+				w.toolchains.setScope(scopeProject)
+				w.inv.Invalidate()
+				d.until("the project scope", func() bool {
+					return w.toolchains.current().loaded && w.toolchains.scope == scopeProject
+				})
+				d.pump()
+			}
+			if !d.text(en("desktop.toolchains.discoveryIncomplete")) {
+				t.Fatal("partial tool discovery is not visible to the user")
+			}
+			if !d.text("Compiler") {
+				t.Fatal("the readable tool was hidden by another plugin's missing manifest")
+			}
+			if !d.has(en("desktop.toolchains.reload")) {
+				t.Fatal("no way to reload after repairing the unreadable plugin")
+			}
+		})
+	}
 }
 
 // The chosen tool lists what it falls back to, each installation once and the link that opens
@@ -495,12 +568,14 @@ type runtimePrepareLoader struct {
 	fakeToolchainLoader
 	ready    toolchain.Snapshot
 	prepared atomic.Bool
+	choice   atomic.Pointer[toolchain.Download]
 }
 
-func (l *runtimePrepareLoader) PrepareRuntime(_ context.Context, _ string, _ toolchain.Snapshot, _ toolchain.Tool, progress func(pluginruntime.Progress)) (toolchain.Snapshot, error) {
+func (l *runtimePrepareLoader) PrepareRuntime(_ context.Context, _ string, _ toolchain.Snapshot, _ toolchain.Tool, choice *toolchain.Download, progress func(pluginruntime.Progress)) (toolchain.Snapshot, error) {
 	if progress != nil {
 		progress(pluginruntime.Progress{ID: "runtime", Phase: "ready"})
 	}
+	l.choice.Store(choice)
 	l.prepared.Store(true)
 	return l.ready, nil
 }
@@ -629,5 +704,45 @@ func TestToolchainManagedOnlyDependencyViewAndPrepare(t *testing.T) {
 	}
 	if d.has(en("desktop.buildSettings.addDirectory")) {
 		t.Fatal("ready managed-only dependency should not expose manual add-directory button")
+	}
+}
+
+func TestAggregatedSharedToolShowsAllDeclaringPluginsAndMatchesSearch(t *testing.T) {
+	home := "/fixture/npm"
+	sel := core.ToolchainSelection{Home: &home, Executable: home + "/npm.cmd", Version: "11.12.1", Provider: "host:shell", Layer: "global"}
+	snapshot := toolchain.Snapshot{
+		Root:      "/fixture/project",
+		Directory: ".",
+		Tools: []toolchain.Tool{{
+			ID:            "npm",
+			DisplayName:   "npm",
+			PluginID:      "dev.lithe.test.alpha",
+			PluginIDs:     []string{"dev.lithe.test.alpha", "dev.lithe.test.beta"},
+			PluginName:    "Alpha Agent",
+			PluginNames:   []string{"Alpha Agent", "Beta Agent"},
+			Category:      "package",
+			AutomaticHome: home,
+			Automatic:     &sel,
+			Effective:     &sel,
+			Installations: []core.ToolchainInstallation{{Home: home, Version: "11.12.1", Provider: "host:shell"}},
+		}},
+	}
+	w, d := toolchainWindow(t, &fakeToolchainLoader{snapshot: snapshot})
+	joined := "Alpha Agent" + en("desktop.buildSettings.listSeparator") + "Beta Agent"
+	declared := i18n.SharedFormat(i18n.English, "desktop.buildSettings.declaredBy", map[string]string{"plugin": joined})
+	if !d.text(declared) {
+		t.Fatalf("expected aggregated declaration %q to be shown", declared)
+	}
+	joinedIDs := "dev.lithe.test.alpha" + en("desktop.buildSettings.listSeparator") + "dev.lithe.test.beta"
+	if !d.wrapped(joinedIDs) {
+		t.Fatalf("expected aggregated plugin IDs %q in tool footer", joinedIDs)
+	}
+	w.toolchains.query = "Beta Agent"
+	w.toolchains.requestView()
+	d.until("the search filter finishes for the second declaring plugin", func() bool {
+		return w.toolchains.view.got.text == "Beta Agent"
+	})
+	if w.toolchains.view.view.Counts.Matched != 1 {
+		t.Fatalf("matched = %d, want 1 when searching second declaring plugin", w.toolchains.view.view.Counts.Matched)
 	}
 }

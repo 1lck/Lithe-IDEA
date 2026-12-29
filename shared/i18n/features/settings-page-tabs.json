@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.settings.tabs.appearanceTheme",
+      "description": "Tab of the General settings page that holds the language and the appearance cards",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.tabs.workbench",
+      "description": "Tab of the General settings page that holds the workbench layout and the auto save cards",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.tabs.markdown",
+      "description": "Tab of the General settings page that holds the Markdown rendering card",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.tabs.localHistory",
+      "description": "Tab of the General settings page that holds the local history card",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.tabs.cliAndFiles",
+      "description": "Tab of the General settings page that holds the command line launcher and the file associations cards",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.tabs.display",
+      "description": "Tab of the Editor settings page that holds the syntax colors, the editor presentation and the rainbow brackets cards",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.tabs.code",
+      "description": "Tab of the Editor settings page that holds the semantic highlighting, the code folding and the Vim cards",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.tabs.tabs",
+      "description": "Tab of the Editor settings page that holds the editor tabs layout and the tab limit cards",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.settings.tabs.appearanceTheme": "Appearance & Theme",
+      "desktop.settings.tabs.workbench": "Workbench",
+      "desktop.settings.tabs.markdown": "Markdown",
+      "desktop.settings.tabs.localHistory": "Local History",
+      "desktop.settings.tabs.cliAndFiles": "CLI & File Associations",
+      "desktop.settings.tabs.display": "Display",
+      "desktop.settings.tabs.code": "Code",
+      "desktop.settings.tabs.tabs": "Tabs"
+    },
+    "zh-CN": {
+      "desktop.settings.tabs.appearanceTheme": "外观与主题",
+      "desktop.settings.tabs.workbench": "工作台",
+      "desktop.settings.tabs.markdown": "Markdown",
+      "desktop.settings.tabs.localHistory": "本地历史",
+      "desktop.settings.tabs.cliAndFiles": "CLI 与文件关联",
+      "desktop.settings.tabs.display": "显示",
+      "desktop.settings.tabs.code": "代码",
+      "desktop.settings.tabs.tabs": "标签页"
+    }
+  }
+}

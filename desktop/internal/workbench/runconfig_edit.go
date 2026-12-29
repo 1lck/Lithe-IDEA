@@ -6,7 +6,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
@@ -20,6 +19,9 @@ import (
 // took effect. Every field is bound to a widget by address and lives here, not in a paint's
 // locals.
 type runConfigEditor struct {
+	presentation     *core.ProviderRunEditor
+	namedEnvironment []namedRunEnvironment
+	page             int // The visible tab is independent of the editable draft.
 	// open is cleared when the dialog drops the editor; answers still out are then ignored.
 	open bool
 	// generation rejects the answer of an editor that was dropped since.
@@ -40,7 +42,8 @@ type runConfigEditor struct {
 	saving       bool
 	failure      string
 	// provider says the configuration is a build provider run, whose choices are edited
-	// too. runtimeArguments is one argument per line; entrypoint is the provider's entry.
+	// too. A plugin-labeled runtime field uses reversible command-line text.
+	// The default field keeps one argument per line.
 	provider         bool
 	runtimeArguments string
 	entrypoint       string
@@ -86,20 +89,33 @@ type providerRunChoices struct {
 // runConfigProviderNamespace is the extension namespace of a build provider run's choices.
 const runConfigProviderNamespace = "build-run"
 
+// Keep the exact runtime vector until the editor's presentation is known.
+type providerEditorValues struct {
+	provider         bool
+	runtimeArguments []string
+	entrypoint       string
+	options          map[string]json.RawMessage
+	tools            []runConfigTool
+}
+
 // providerRunEditorState reads the provider choices of a configuration into the editor.
-func providerRunEditorState(configuration core.RunConfiguration) (runConfigEditor, bool) {
-	var state runConfigEditor
+// It returns any JSON decode error from the build-run extension so the caller can log it
+// once while falling back to empty choices.
+func providerRunEditorState(configuration core.RunConfiguration) (providerEditorValues, bool, error) {
+	var state providerEditorValues
 	if _, ok := configuration.BuildReference(); !ok {
-		return state, false
+		return state, false, nil
 	}
 	var choices providerRunChoices
+	var decodeErr error
 	if raw, ok := configuration.Extensions[runConfigProviderNamespace]; ok && len(raw) > 0 {
 		if err := json.Unmarshal(raw, &choices); err != nil {
 			choices = providerRunChoices{}
+			decodeErr = err
 		}
 	}
 	state.provider = true
-	state.runtimeArguments = strings.Join(choices.RuntimeArguments, "\n")
+	state.runtimeArguments = choices.RuntimeArguments
 	state.entrypoint = choices.Entrypoint
 	state.options = choices.Options
 	ids := slices.Sorted(maps.Keys(choices.Tools))
@@ -108,7 +124,7 @@ func providerRunEditorState(configuration core.RunConfiguration) (runConfigEdito
 			state.tools = append(state.tools, runConfigTool{id: id, kind: kind, path: path, initial: path})
 		}
 	}
-	return state, true
+	return state, true, decodeErr
 }
 
 // openRunConfigEditor reads the editor of configuration id, nil when it is not listed. The
@@ -125,27 +141,37 @@ func (a *App) openRunConfigEditor(p *project, id string) *runConfigEditor {
 	}
 	var buildInstance *buildInstance
 	var optionSnapshot map[string]json.RawMessage
-	if provider, ok := providerRunEditorState(*configuration); ok {
-		e.provider, e.runtimeArguments, e.entrypoint, e.options, e.tools = true, provider.runtimeArguments, provider.entrypoint, provider.options, provider.tools
+	lists := [][]string{slices.Clone(configuration.Args)}
+	if provider, ok, decodeErr := providerRunEditorState(*configuration); ok {
+		if decodeErr != nil {
+			a.backgroundFailed("run_configuration_edit", decodeErr)
+		}
+		e.provider, e.entrypoint, e.options, e.tools = true, provider.entrypoint, provider.options, provider.tools
 		if reference, ok := configuration.BuildReference(); ok {
 			e.optionFields = p.runOptionFields(reference, e.options)
 			if index := p.buildInstanceIndex(reference); index >= 0 {
 				captured := p.build.instances[index]
 				buildInstance = &captured
+				e.bindPresentation(p.runConfigs.presentations[id].editor, configuration.Env)
 				optionSnapshot = make(map[string]json.RawMessage, len(e.options))
 				for key, value := range e.options {
 					optionSnapshot[key] = slices.Clone(value)
 				}
 			}
 		}
+		if e.presentation != nil && e.presentation.RuntimeArgumentsTitle != "" {
+			lists = append(lists, append([]string{}, provider.runtimeArguments...))
+		} else {
+			e.runtimeArguments = strings.Join(provider.runtimeArguments, "\n")
+		}
 		a.loadRunConfigInstalls(p, e, e.generation)
 	}
 	generation := e.generation
-	args, kernel, root := slices.Clone(configuration.Args), a.kernel, p.root
+	kernel, root := a.kernel, p.root
 	kinds, language := p.runConfigs.kinds(), a.language().Code()
 	a.backgroundRunConfig(p, func(ctx context.Context) func(*App) {
-		texts, err := kernel.RunArgumentText(ctx, [][]string{args})
-		if err == nil && len(texts) != 1 {
+		texts, err := kernel.RunArgumentText(ctx, lists)
+		if err == nil && len(texts) != len(lists) {
 			err = errors.New("runConfig.argumentText returned no text")
 		}
 		var steps core.RunBeforeLaunchField
@@ -172,6 +198,9 @@ func (a *App) openRunConfigEditor(p *project, id string) *runConfigEditor {
 			e.loading = false
 			if err == nil {
 				e.arguments = texts[0]
+				if len(texts) > 1 {
+					e.runtimeArguments = texts[1]
+				}
 				e.beforeLaunch = newRunConfigSteps(slices.Clone(steps.Value))
 				if e.beforeLaunch.items == nil {
 					e.beforeLaunch.items = []core.RunBeforeLaunchEntry{}
@@ -210,6 +239,9 @@ func (e *runConfigEditor) fingerprint() string {
 		}
 	}
 	values := []any{e.arguments, e.directory, e.environment, e.scope, e.runtimeArguments, e.entrypoint, steps}
+	for _, field := range e.namedEnvironment {
+		values = append(values, field.value)
+	}
 	for _, tool := range e.tools {
 		values = append(values, tool.id, tool.kind, tool.path)
 	}
@@ -229,14 +261,17 @@ func (e *runConfigEditor) dirty() bool {
 // saveRunConfigEditor has Core apply the edit to the chosen layer and applies the file changes
 // it returns; done gets whether it saved. A failure stays in the editor. The caller resolves
 // the configurations again.
-func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok bool)) {
+func (a *App) saveRunConfigEditor(p *project, draft *runConfigDraft, done func(ok bool)) {
+	e := draft.editor
+	copying, name := draft.pendingCopy(), strings.TrimSpace(draft.copyName)
+	var savedID string
 	if !e.ready() {
 		done(false)
 		return
 	}
-	environment, line := parseEnvironment(e.environment)
-	if line > 0 {
-		e.failure = i18n.SharedFormat(a.language(), "desktop.runConfig.environmentInvalid", map[string]string{"line": strconv.Itoa(line)})
+	environment, failure := e.launchEnvironment(a.language())
+	if failure != "" {
+		e.failure = failure
 		done(false)
 		return
 	}
@@ -252,6 +287,7 @@ func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok b
 	kinds, language := p.runConfigs.kinds(), a.language().Code()
 	var multiSelectEdits map[string][]string
 	var multiSelectInstance *buildInstance
+	var originalOptions map[string]json.RawMessage
 	var editorSnapshot runConfigEditor
 	if e.provider {
 		for _, field := range e.optionFields {
@@ -273,6 +309,7 @@ func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok b
 			}
 		}
 		editorSnapshot = *e
+		originalOptions = maps.Clone(e.options)
 		editorSnapshot.options = maps.Clone(e.options)
 		editorSnapshot.tools = slices.Clone(e.tools)
 		applyRunOptionFields(&editorSnapshot)
@@ -293,6 +330,9 @@ func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok b
 				return
 			}
 			if current {
+				if copying {
+					e.id, e.name = savedID, name
+				}
 				e.options = editorSnapshot.options
 				for i := range e.optionFields {
 					field := &e.optionFields[i]
@@ -307,9 +347,11 @@ func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok b
 	a.backgroundRunConfig(p, func(ctx context.Context) func(*App) {
 		if len(multiSelectEdits) != 0 && multiSelectInstance != nil {
 			request := core.BuildResolveOptionsRequest{
-				Options:          editorSnapshot.options,
+				// Core compares the new checkbox set against the original values
+				// to preserve choices activated implicitly by the build tool.
+				Options:          originalOptions,
 				SelectedChoices:  multiSelectEdits,
-				InheritedOptions: multiSelectInstance.Options,
+				InheritedOptions: multiSelectInstance.optionEditorState().Options,
 			}
 			if multiSelectInstance.modelLoaded {
 				request.ModelValues = multiSelectInstance.Model.OptionValues
@@ -344,6 +386,18 @@ func (a *App) saveRunConfigEditor(p *project, e *runConfigEditor, done func(ok b
 		}
 		if edit.BeforeLaunch != nil {
 			edit.RunTypePlugins = a.runTypePlugins(ctx, kernel, kinds, language)
+		}
+		if copying {
+			edit.Plugins = a.runConfigPlugins(ctx)
+			id, changes, err := kernel.SaveProviderCopy(ctx, edit, name)
+			if err == nil && (!strings.HasPrefix(id, "user:") || id == edit.ConfigurationID) {
+				err = errors.New("runConfig.updateOptions returned no new provider configuration")
+			}
+			if err == nil {
+				err = applyRunConfigChanges(ctx, edit.Root, changes)
+			}
+			savedID = id
+			return finish(err)
 		}
 		return finish(a.saveRunConfigOptions(ctx, edit))
 	})
@@ -402,12 +456,13 @@ func parseEnvironment(text string) (environment map[string]string, line int) {
 // path was emptied sends null, which clears the inherited choice.
 func providerRunOptionsJSON(e *runConfigEditor) (json.RawMessage, error) {
 	snapshot := core.ProviderRunOptionsSnapshot{
-		RuntimeArguments: []string{},
-		Entrypoint:       strings.TrimSpace(e.entrypoint),
-		Options:          map[string]json.RawMessage{},
-		Tools:            map[string]map[string]string{},
+		Entrypoint: strings.TrimSpace(e.entrypoint),
+		Options:    map[string]json.RawMessage{},
+		Tools:      map[string]map[string]string{},
 	}
-	if e.runtimeArguments != "" {
+	if e.presentation != nil && e.presentation.RuntimeArgumentsTitle != "" {
+		snapshot.RuntimeArgumentText = &e.runtimeArguments
+	} else if e.runtimeArguments != "" {
 		snapshot.RuntimeArguments = strings.Split(e.runtimeArguments, "\n")
 	}
 	maps.Copy(snapshot.Options, e.options)

@@ -11,8 +11,9 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
@@ -68,7 +69,7 @@ type commandRecord struct {
 //
 // The plugin root is in Application Support or %LOCALAPPDATA%, never in the app
 // bundle or the installation directory, so none of this changes the code
-// signature or the Sparkle delta base. Installations outlive plugin updates: an
+// signature or the base of an update patch. Installations outlive plugin updates: an
 // update replaces the package, not its state.
 type CommandStore struct {
 	// State is the plugin root's state directory, <root>/.state.
@@ -140,6 +141,49 @@ func (i CommandInstallation) valid() bool {
 		filepath.IsAbs(i.Directory) && filepath.Clean(i.Directory) == i.Directory
 }
 
+// ManagedCommandDirectory checks a recorded PATH entry against its owner. A
+// record alone cannot authorize another installer, a search list or a redirect
+// outside the installation. Relative command links inside archives are valid.
+func (s *CommandStore) ManagedCommandDirectory(pluginID string, installation CommandInstallation, command string) string {
+	dir := installation.Directory
+	if installation.Target != core.CommandInstallManaged || !installation.valid() || strings.ContainsAny(dir, string(os.PathListSeparator)+"\"\x00") {
+		return ""
+	}
+	root, err := s.InstallDirectory(pluginID, installation.Installer)
+	if err != nil || !withinDirectory(root, dir) {
+		return ""
+	}
+	// Resolve from the state root so a redirected plugin or installer root
+	// cannot grant access to a sibling installation.
+	state, err := filepath.EvalSymlinks(s.State)
+	if err != nil {
+		return ""
+	}
+	expected := filepath.Join(state, pluginID, commandInstallsName, installation.Installer)
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil || realRoot != expected {
+		return ""
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil || !withinDirectory(realRoot, realDir) {
+		return ""
+	}
+	file, err := CommandInDirectory(dir, command)
+	if err != nil {
+		return ""
+	}
+	realFile, err := filepath.EvalSymlinks(file)
+	if err != nil || !withinDirectory(realRoot, realFile) {
+		return ""
+	}
+	return dir
+}
+
+func withinDirectory(root, name string) bool {
+	rel, err := filepath.Rel(root, name)
+	return err == nil && filepath.IsLocal(rel)
+}
+
 // Directories lists the command directories of the plugin's installations:
 // managed ones first, then the default directories, each once.
 func (s *CommandStore) Directories(pluginID string) []string {
@@ -189,25 +233,7 @@ func (s *CommandStore) Record(pluginID string, installation CommandInstallation)
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(directory, "."+commandRecordName+".*.tmp")
-	if err != nil {
-		return err
-	}
-	name := temporary.Name()
-	if _, err := temporary.Write(data); err != nil {
-		temporary.Close()
-		os.Remove(name)
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		os.Remove(name)
-		return err
-	}
-	if err := os.Rename(name, path); err != nil {
-		os.Remove(name)
-		return err
-	}
-	return nil
+	return atomicfile.Write(path, data, 0o600)
 }
 
 // Lookup is the command lookup of the plugin's systemCommand launches: base
@@ -241,59 +267,15 @@ func CommandInDirectory(directory, name string) (string, error) {
 	return exec.LookPath(filepath.Join(directory, name))
 }
 
-// The contract's codes of an installation that ran without providing its commands.
+// CommandInstallError is an installation that ran and did not provide its commands.
+type CommandInstallError = commandinstall.Error
+
+// The codes of a CommandInstallError.
 const (
-	// CommandInstallFailedCode: the installation exited unsuccessfully.
-	CommandInstallFailedCode = "plugin.commandInstaller.failed"
-	// CommandInstallTimedOutCode: the installation ran past its timeout and was stopped.
-	CommandInstallTimedOutCode = "plugin.commandInstaller.timedOut"
-	// CommandInstallCommandsMissingCode: the installation finished but a command it provides
-	// is not in its directory.
-	CommandInstallCommandsMissingCode = "plugin.commandInstaller.commandsMissing"
-	// CommandInstallDownloadFailedCode: no URL of a download installation delivered its
-	// archive.
-	CommandInstallDownloadFailedCode = "plugin.commandInstaller.downloadFailed"
-	// CommandInstallChecksumMismatchCode: a download installation's archive does not have its
-	// pinned SHA-256.
-	CommandInstallChecksumMismatchCode = "plugin.commandInstaller.checksumMismatch"
-	// CommandInstallArchiveInvalidCode: a download installation's archive is not a zip or
-	// tar.gz whose entries extract safely below its strip prefix.
-	CommandInstallArchiveInvalidCode = "plugin.commandInstaller.archiveInvalid"
+	CommandInstallFailedCode           = commandinstall.FailedCode
+	CommandInstallTimedOutCode         = commandinstall.TimedOutCode
+	CommandInstallCommandsMissingCode  = commandinstall.CommandsMissingCode
+	CommandInstallDownloadFailedCode   = commandinstall.DownloadFailedCode
+	CommandInstallChecksumMismatchCode = commandinstall.ChecksumMismatchCode
+	CommandInstallArchiveInvalidCode   = commandinstall.ArchiveInvalidCode
 )
-
-// CommandInstallError is an installation that ran and did not provide its commands. Plugin
-// management shows it in the user's language from the fields its code uses.
-type CommandInstallError struct {
-	// Code is one of the CommandInstall codes.
-	Code string
-	// ExitCode is the tool's exit code, for CommandInstallFailedCode; -1 when the tool ended
-	// without one, such as on a signal.
-	ExitCode int
-	// Timeout is how long the installation was allowed, for CommandInstallTimedOutCode.
-	Timeout time.Duration
-	// Commands and Directory are the commands not found and where they were looked for, for
-	// CommandInstallCommandsMissingCode.
-	Commands  []string
-	Directory string
-	// Err is what went wrong, for the download codes; it is the host's own diagnostic and
-	// not shown translated.
-	Err error
-}
-
-func (e *CommandInstallError) Error() string {
-	switch e.Code {
-	case CommandInstallFailedCode:
-		return fmt.Sprintf("%s: the installation exited with code %d", e.Code, e.ExitCode)
-	case CommandInstallTimedOutCode:
-		return fmt.Sprintf("%s: the installation ran past %s", e.Code, e.Timeout)
-	case CommandInstallCommandsMissingCode:
-		return fmt.Sprintf("%s: %s not in %s", e.Code, strings.Join(e.Commands, ", "), e.Directory)
-	case CommandInstallDownloadFailedCode, CommandInstallChecksumMismatchCode, CommandInstallArchiveInvalidCode:
-		if e.Err != nil {
-			return fmt.Sprintf("%s: %v", e.Code, e.Err)
-		}
-	}
-	return e.Code
-}
-
-func (e *CommandInstallError) Unwrap() error { return e.Err }

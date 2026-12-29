@@ -6,13 +6,15 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileapps"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
 
-// This file gives a Project tree row its Open In submenu, as the IDE's: Open With on a file,
-// then the file manager and the terminal (matrix id file-open-with). Open With lists what the
+// This file gives a Project tree row, an editor tab and the editor their Open In submenu, as the
+// IDE's: the file manager, the terminal, the browser for a file a browser shows, then Open With
+// on a file (matrix id file-open-with). Open With lists what the
 // system's own Open With menu lists, through the fileapps package: the default application
 // first, the other applications the system associates with the file, and Other… for any
 // application, which is the application picker of openTreeFileWith.
@@ -43,20 +45,16 @@ func (m *treeApps) endFrame() {
 	m.shown, m.drawn = m.drawn, false
 }
 
-// openInMenu declares the Open In submenu of the row at full: Open With for a file, then the
-// file manager, which shows the row, and the terminal, which opens in the row's folder or the
-// folder of its file.
-func (a *App) openInMenu(c ui.C, p *project, menu *ui.MenuItems, full string, dir bool) {
+// openInMenu declares the Open In submenu of the file or folder at full: the file manager, which
+// shows it, the terminal, which opens in the folder or the folder of the file, the browser for a
+// file a browser shows, and Open With for a file. A remote workspace's files open in the
+// terminal only, as the host has the files.
+func (a *App) openInMenu(p *project, menu *ui.MenuItems, full string, dir bool) {
 	language := a.language()
+	local := p.remote == nil
 	menu.Sub(i18n.Shared(language, "desktop.files.openIn"), func(sub *ui.MenuItems) {
-		if !dir {
-			a.askTreeApps(full)
-			sub.Sub(i18n.Shared(language, "desktop.files.openWith"), func(apps *ui.MenuItems) {
-				a.openWithMenu(c, apps, full)
-			})
-		}
-		if sub.Item(fileManagerLabel(language)).Clicked() {
-			c.After(func() {
+		if local && sub.Item(fileManagerLabel(language)).Clicked() {
+			ui.After(func() {
 				a.performed("workspace.tree.reveal", surfaceContextMenu)
 				a.revealPath(full)
 			})
@@ -66,9 +64,19 @@ func (a *App) openInMenu(c ui.C, p *project, menu *ui.MenuItems, full string, di
 			if !dir {
 				folder = filepath.Dir(full)
 			}
-			c.After(func() { a.openTreeTerminal(p, folder) })
+			ui.After(func() { a.openTreeTerminal(p, folder) })
 		}
-	})
+		if local && !dir && browserPathPreviewable(full) && sub.Item(i18n.Shared(language, "desktop.editorMenu.openInBrowser")).Clicked() {
+			ui.After(func() { a.openPathInBrowser(p, full, surfaceContextMenu) })
+		}
+		if local && !dir {
+			sub.Separator()
+			a.askTreeApps(full)
+			sub.Sub(i18n.Shared(language, "desktop.files.openWith"), func(apps *ui.MenuItems) {
+				a.openWithMenu(apps, full)
+			})
+		}
+	}).Icon(a.actionIcon(actionicons.Open))
 }
 
 // fileManagerLabel is the Open In item that shows a row in the platform's file manager.
@@ -80,7 +88,7 @@ func fileManagerLabel(language i18n.Language) string {
 }
 
 // askTreeApps asks the system for the applications of file when the Open In submenu has just
-// opened, or opened for another file. It asks on this paint, not through ui.C.After: the
+// opened, or opened for another file. It asks on this paint, not through ui.After: the
 // submenu usually opens when the pointer rests on it, in a paint that delivers no click, and
 // such a paint drops what is deferred. The lookup runs in the background, so asking here does
 // not hold the paint.
@@ -96,7 +104,7 @@ func (a *App) askTreeApps(file string) {
 // under it, the other applications, then a line and Other…. While the system has not yet
 // answered for this file, a disabled row says it is being asked; a system that offers no
 // application leaves Other… alone.
-func (a *App) openWithMenu(c ui.C, menu *ui.MenuItems, file string) {
+func (a *App) openWithMenu(menu *ui.MenuItems, file string) {
 	language := a.language()
 	menu.WidthRange(200, 420)
 	m := &a.treeApps
@@ -114,7 +122,7 @@ func (a *App) openWithMenu(c ui.C, menu *ui.MenuItems, file string) {
 				label = i18n.SharedFormat(language, "desktop.files.openWithDefault", map[string]string{"name": label})
 			}
 			if menu.Item(label).Clicked() {
-				c.After(func() { a.openTreeFileWithApp(file, chosen) })
+				ui.After(func() { a.openTreeFileWithApp(file, chosen) })
 			}
 			if chosen.Default && i+1 < len(m.list) {
 				menu.Separator()
@@ -123,7 +131,7 @@ func (a *App) openWithMenu(c ui.C, menu *ui.MenuItems, file string) {
 		menu.Separator()
 	}
 	if menu.Item(i18n.Shared(language, "desktop.files.openWithOther")).Clicked() {
-		c.After(func() { a.openTreeFileWith(file) })
+		ui.After(func() { a.openTreeFileWith(file) })
 	}
 }
 

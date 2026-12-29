@@ -4,10 +4,11 @@
 #   desktop/internal/fileicons/icons.go       file-type and folder icons, from fileicons/svg/
 #   desktop/internal/fileicons/icons_tree.go  disclosure icons, from fileicons/svg/tree/
 #   desktop/internal/toolicons/icons.go       tool window stripe icons, from toolicons/svg/
+#   desktop/internal/actionicons/icons.go     context menu action icons, from actionicons/svg/
 #
-# With no argument the script regenerates all three. Pass --tree-only to regenerate the
-# disclosure icons alone, or --tools-only to regenerate the tool window icons alone; the other
-# vectors stay as they are.
+# With no argument the script regenerates all four. Pass --tree-only to regenerate the
+# disclosure icons alone, --tools-only to regenerate the tool window icons alone, or
+# --actions-only to regenerate the action icons alone; the other vectors stay as they are.
 #
 # The SVGs are IntelliJ Community icons (see the NOTICE of each package). Many of them draw
 # strokes, so each SVG first goes through picosvg, which turns every stroke into a filled outline
@@ -17,7 +18,9 @@
 # shapes. picosvg drops the fill of a path that relied on the SVG default (black), so the script
 # writes that default back. Every underscore of a file name becomes a hyphen, which the compiler
 # reads as a word break: <name>_dark.svg becomes the Go name <Name>Dark, and the IntelliJ name
-# db_set_breakpoint.svg becomes DbSetBreakpoint.
+# db_set_breakpoint.svg becomes DbSetBreakpoint. Action icons are compiled the same way and keep
+# their colors too; each comes as <name>_light.svg and <name>_dark.svg, the Go names <Name>Light
+# and <Name>Dark.
 #
 # Tool window icons lose their single color instead: the stripe tints them by state. The compiler
 # draws all uncolored shapes of an icon as one path filled with the nonzero rule, where two shapes
@@ -31,8 +34,8 @@
 # generated files by hand. Python 3.9 or 3.11, picosvg and its dependencies are fixed to versions
 # that reproduce the existing icon vectors. Set LITHE_ICON_PYTHON to a supported executable when
 # it is not on PATH. Dependencies are installed in a fresh temporary virtual environment that is
-# removed on exit; nothing is written outside desktop/internal/fileicons/ and
-# desktop/internal/toolicons/. The compiler is built into the same temporary directory (also
+# removed on exit; nothing is written outside desktop/internal/fileicons/,
+# desktop/internal/toolicons/ and desktop/internal/actionicons/. The compiler is built into the same temporary directory (also
 # removed on exit) from the Viva source that desktop/go.mod resolves to (through its replace
 # directive, the Lithe-IDEA/viva fork) with Viva's own go.mod and go.sum. "go run
 # <module>@<version>" would ignore the replace.
@@ -50,13 +53,17 @@ TREE_OUT_FILE="$ICON_DIR/icons_tree.go"
 NOTICE_FILE="$ICON_DIR/NOTICE"
 TOOL_DIR="$ROOT_DIR/desktop/internal/toolicons"
 TOOL_OUT_FILE="$TOOL_DIR/icons.go"
+ACTION_DIR="$ROOT_DIR/desktop/internal/actionicons"
+ACTION_OUT_FILE="$ACTION_DIR/icons.go"
 MODE=all
 if [[ $# == 1 && "${1:-}" == "--tree-only" ]]; then
     MODE=tree
 elif [[ $# == 1 && "${1:-}" == "--tools-only" ]]; then
     MODE=tools
+elif [[ $# == 1 && "${1:-}" == "--actions-only" ]]; then
+    MODE=actions
 elif [[ $# != 0 ]]; then
-    print -u2 -- "Usage: $0 [--tree-only | --tools-only]"
+    print -u2 -- "Usage: $0 [--tree-only | --tools-only | --actions-only]"
     exit 2
 fi
 
@@ -93,8 +100,10 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 # Built once for every compile below; the binary lives in the temporary directory only.
 go -C "$VIVA_DIR" build -o "$TMP_DIR/viva" ./cmd/viva
 
+# compile_icons compiles the SVGs of source_dir ($1) into output ($2), the Go file of package $3
+# whose header is the NOTICE file $4, keeping the icons' colors.
 compile_icons() {
-    local source_dir="$1" output="$2" name source
+    local source_dir="$1" output="$2" package="$3" notice="$4" name source
     local converted_dir="$TMP_DIR/converted"
     mkdir "$converted_dir"
     for source in "$source_dir"/*.svg; do
@@ -105,7 +114,7 @@ compile_icons() {
         sed -E '/<path /{/ fill=/!s/<path /<path fill="#000000" /;}' "$TMP_DIR/$name.pico" > "$converted_dir/$name"
     done
     "$TMP_DIR/viva" icons \
-        -o "$output" -pkg fileicons -license "$NOTICE_FILE" "$converted_dir"/*.svg
+        -o "$output" -pkg "$package" -license "$notice" "$converted_dir"/*.svg
     rm "$converted_dir"/*.svg
     rmdir "$converted_dir"
 }
@@ -163,16 +172,20 @@ compile_tool_icons() {
 
 OUTPUTS=()
 if [[ "$MODE" == all ]]; then
-    compile_icons "$ICON_DIR/svg" "$OUT_FILE"
+    compile_icons "$ICON_DIR/svg" "$OUT_FILE" fileicons "$NOTICE_FILE"
     OUTPUTS+=("$OUT_FILE")
 fi
-if [[ "$MODE" != tools ]]; then
-    compile_icons "$ICON_DIR/svg/tree" "$TREE_OUT_FILE"
+if [[ "$MODE" == all || "$MODE" == tree ]]; then
+    compile_icons "$ICON_DIR/svg/tree" "$TREE_OUT_FILE" fileicons "$NOTICE_FILE"
     OUTPUTS+=("$TREE_OUT_FILE")
 fi
-if [[ "$MODE" != tree ]]; then
+if [[ "$MODE" == all || "$MODE" == tools ]]; then
     compile_tool_icons
     OUTPUTS+=("$TOOL_OUT_FILE")
+fi
+if [[ "$MODE" == all || "$MODE" == actions ]]; then
+    compile_icons "$ACTION_DIR/svg" "$ACTION_OUT_FILE" actionicons "$ACTION_DIR/NOTICE"
+    OUTPUTS+=("$ACTION_OUT_FILE")
 fi
 
 UNFORMATTED="$(gofmt -l "${OUTPUTS[@]}")"

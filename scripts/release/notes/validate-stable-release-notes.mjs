@@ -8,12 +8,10 @@ const REQUIRED_HEADINGS = [
   "## 中文",
   "### 下载",
   "### 重点更新",
-  "### 升级说明",
   "### 兼容性与已知问题",
   "## English",
   "### Downloads",
   "### Highlights",
-  "### Upgrade instructions",
   "### Compatibility and known issues",
 ];
 

@@ -15,24 +15,25 @@ import (
 // trustedLocationsPage lists the folders whose every project opens trusted, as Core read them
 // from the machine catalog. Opening it only reads; adding or removing a folder is a draft that
 // Core checks at once and the footer's Apply writes with the other Build drafts.
-func (w *window) trustedLocationsPage(c ui.C) {
+func (w *window) trustedLocationsPage() {
 	l := w.toolchains.locations
 	remote := w.toolchains.remote
 	language := w.marketLanguage()
 	l.ensureLoaded()
 	remote.ensureLoaded()
-	w.pageScroll(c, pageTrustedLocations, func() {
+	w.pageScroll(pageTrustedLocations, func() {
 		if l.available() {
-			w.card(c, i18n.Shared(language, "desktop.trustedLocations.folders"), i18n.Shared(language, "desktop.trustedLocations.foldersHelp"), func() {
-				w.trustedLocationsList(c.Part("list"), language, l)
+			w.card(i18n.Shared(language, "desktop.trustedLocations.folders"), i18n.Shared(language, "desktop.trustedLocations.foldersHelp"), func() {
+				w.trustedLocationsList(language, l)
 			})
-			w.trustedLocationsNotices(c.Part("notices"), language, l)
+			w.trustedLocationsNotices(language, l)
 		}
 		if remote.available() {
-			w.card(c.Part("remote"), i18n.Shared(language, "desktop.trustedLocations.remote"), i18n.Shared(language, "desktop.trustedLocations.remoteHelp"), func() {
-				w.remoteTrustList(c.Part("remote-list"), language, remote)
+			ui.Part("remote")
+			w.card(i18n.Shared(language, "desktop.trustedLocations.remote"), i18n.Shared(language, "desktop.trustedLocations.remoteHelp"), func() {
+				w.remoteTrustList(language, remote)
 			})
-			w.remoteTrustNotices(c.Part("remote-notices"), language, remote)
+			w.remoteTrustNotices(language, remote)
 		}
 	})
 }
@@ -40,107 +41,126 @@ func (w *window) trustedLocationsPage(c ui.C) {
 // remoteTrustList is each connection's records under its name and host: the folders trusted,
 // kept in safe mode and trusted as locations, each with the button that removes it, marked when a
 // draft removes it. Nothing here adds a record: a remote folder is decided on when it opens.
-func (w *window) remoteTrustList(c ui.C, language i18n.Language, r *remoteTrustState) {
+func (w *window) remoteTrustList(language i18n.Language, r *remoteTrustState) {
+	if !r.loaded && r.readFailed != nil {
+		return
+	}
 	p := &w.pal
-	if !r.loaded {
-		if r.readFailed == nil {
-			ui.Row(c).FillWidth().Height(28).Items(ui.Center).Children(func() {
-				ui.Text(c, i18n.Shared(language, "desktop.toolchains.loading")).FontSize(12).Color(p.muted)
+	ui.Part("remote-list")
+	ui.Column().FillWidth().Children(func() {
+		if !r.loaded {
+			ui.Row().FillWidth().Height(28).Items(ui.Center).Children(func() {
+				ui.Text(i18n.Shared(language, "desktop.toolchains.loading")).FontSize(12).Color(p.muted)
 			})
+			return
 		}
-		return
-	}
-	busy := r.busy()
-	groups := r.groups()
-	if len(groups) == 0 {
-		ui.Row(c).FillWidth().MinHeight(28).PadY(4).Items(ui.Center).Children(func() {
-			ui.Wrap(c, i18n.Shared(language, "desktop.trustedLocations.remoteEmpty")).FontSize(12).Color(p.muted).Grow(1).Shrink(1).MinWidth(0)
-		})
-		return
-	}
-	for index, group := range groups {
-		g := c.Key(string(group.target.Target))
-		if index > 0 {
-			ui.Row(g.Part("gap")).FillWidth().Height(1).Shrink(0).Background(p.line)
+		busy := r.busy()
+		groups := r.groups()
+		if len(groups) == 0 {
+			ui.Row().FillWidth().MinHeight(28).PadY(4).Items(ui.Center).Children(func() {
+				ui.Wrap(i18n.Shared(language, "desktop.trustedLocations.remoteEmpty")).FontSize(12).Color(p.muted).Grow(1).Shrink(1).MinWidth(0)
+			})
+			return
 		}
-		place := group.target.Place()
-		name := group.target.Label
-		if name == "" {
-			name, place = place, ""
-		}
-		if name == "" {
-			name = i18n.Shared(language, "desktop.trustedLocations.remoteUnnamed")
-		}
-		ui.Row(g.Part("head")).FillWidth().MinWidth(0).Height(28).Gap(8).Items(ui.Center).Children(func() {
-			ui.Icon(g, icons.Server).Size(14, 14).Color(p.muted).Shrink(0)
-			ui.Text(g, name).FontSize(12).Weight(gfx.WeightSemibold).Color(p.text).Shrink(1).MinWidth(0).Ellipsis()
-			if place != "" {
-				ui.Text(g.Part("place"), place).FontSize(12).Mono().Color(p.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-			}
-		})
-		for _, entry := range group.entries {
-			k := g.Key(entry.list + "\x00" + entry.path)
-			ui.Row(k).FillWidth().MinWidth(0).Height(28).PadLeft(22).Gap(8).Items(ui.Center).Children(func() {
-				words := p.text
-				if entry.revoked {
-					words = p.subtle
+		for index, group := range groups {
+			ui.Key(string(group.target.Target))
+			ui.Column().FillWidth().Children(func() {
+				if index > 0 {
+					ui.Part("gap")
+					ui.Row().FillWidth().Height(1).Shrink(0).Background(p.line)
 				}
-				switch entry.list {
-				case core.RemoteTrustDistrustedWorkspaces:
-					w.tag(k.Part("kind"), tagWarn, i18n.Shared(language, "desktop.trustedLocations.remoteDistrusted"))
-				case core.RemoteTrustTrustedLocations:
-					w.tag(k.Part("kind"), tagBlue, i18n.Shared(language, "desktop.trustedLocations.remoteLocation"))
-				default:
-					w.tag(k.Part("kind"), tagGreen, i18n.Shared(language, "desktop.trustedLocations.remoteTrusted"))
+				place := group.target.Place()
+				name := group.target.Label
+				if name == "" {
+					name, place = place, ""
 				}
-				// The tooltip shows a path the row's width cuts; it needs an element with an identity.
-				path := k.Part("path")
-				ui.Row(path).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).
-					HitWith(ui.ID(path), entry.path, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(entry.path).Children(func() {
-					ui.Text(path, entry.path).FontSize(12).Mono().Color(words).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-				})
-				if entry.revoked {
-					w.tag(k.Part("mark"), tagErr, i18n.Shared(language, "desktop.trustedLocations.pendingRemove"))
-					if w.button(k.Part("undo"), buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
-						r.toggle(group.target, entry.list, entry.path)
+				if name == "" {
+					name = i18n.Shared(language, "desktop.trustedLocations.remoteUnnamed")
+				}
+				ui.Part("head")
+				ui.Row().FillWidth().MinWidth(0).Height(28).Gap(8).Items(ui.Center).Children(func() {
+					ui.Icon(icons.Server).Size(14, 14).Color(p.muted).Shrink(0)
+					ui.Text(name).FontSize(12).Weight(gfx.WeightSemibold).Color(p.text).Shrink(1).MinWidth(0).Ellipsis()
+					if place != "" {
+						ui.Text(place).FontSize(12).Mono().Color(p.muted).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 					}
-					return
-				}
-				if w.iconButton(k.Part("remove"), icons.X, i18n.Shared(language, "desktop.trustedLocations.remoteRemove"), busy) {
-					r.toggle(group.target, entry.list, entry.path)
+				})
+				for _, entry := range group.entries {
+					ui.Key(entry.list + "\x00" + entry.path)
+					ui.Row().FillWidth().MinWidth(0).Height(28).PadLeft(22).Gap(8).Items(ui.Center).Children(func() {
+						words := p.text
+						if entry.revoked {
+							words = p.subtle
+						}
+						switch entry.list {
+						case core.RemoteTrustDistrustedWorkspaces:
+							ui.Part("kind")
+							w.tag(tagWarn, i18n.Shared(language, "desktop.trustedLocations.remoteDistrusted"))
+						case core.RemoteTrustTrustedLocations:
+							ui.Part("kind")
+							w.tag(tagBlue, i18n.Shared(language, "desktop.trustedLocations.remoteLocation"))
+						default:
+							ui.Part("kind")
+							w.tag(tagGreen, i18n.Shared(language, "desktop.trustedLocations.remoteTrusted"))
+						}
+						// The tooltip shows a path the row's width cuts; it needs an element with an identity.
+						ui.Part("path")
+						ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).
+							HitWith(ui.ID(), entry.path, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(entry.path).Children(func() {
+							ui.Text(entry.path).FontSize(12).Mono().Color(words).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+						})
+						if entry.revoked {
+							ui.Part("mark")
+							w.tag(tagErr, i18n.Shared(language, "desktop.trustedLocations.pendingRemove"))
+							ui.Part("undo")
+							if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
+								r.toggle(group.target, entry.list, entry.path)
+							}
+							return
+						}
+						ui.Part("remove")
+						if w.iconButton(icons.X, i18n.Shared(language, "desktop.trustedLocations.remoteRemove"), busy) {
+							r.toggle(group.target, entry.list, entry.path)
+						}
+					})
 				}
 			})
 		}
-	}
+	})
 }
 
 // remoteTrustNotices are the read's and the write's failures, and the write that is out.
-func (w *window) remoteTrustNotices(c ui.C, language i18n.Language, r *remoteTrustState) {
+func (w *window) remoteTrustNotices(language i18n.Language, r *remoteTrustState) {
 	if r.readFailed == nil && r.failed == nil && !r.saving {
 		return
 	}
-	ui.Column(c).FillWidth().Shrink(0).Gap(8).Children(func() {
+	ui.Part("remote-notices")
+	ui.Column().FillWidth().Shrink(0).Gap(8).Children(func() {
 		if r.readFailed != nil {
 			message := remoteTrustFailureMessage(language, r.readFailed)
-			w.box(c.Part("load-failed"), boxErr, func(words gfx.Color) {
-				boxIcon(c, icons.CircleX, words)
-				boxText(c, message, words)
-				if w.button(c.Part("load-retry"), buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), r.busy()) {
+			ui.Part("load-failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
+				ui.Part("load-retry")
+				if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), r.busy()) {
 					r.reload()
 				}
 			})
 		}
 		if r.failed != nil {
 			message := remoteTrustFailureMessage(language, r.failed)
-			w.box(c.Part("failed"), boxErr, func(words gfx.Color) {
-				boxIcon(c, icons.CircleX, words)
-				boxText(c, message, words)
+			ui.Part("failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
 			})
 		}
 		if r.saving {
-			w.box(c.Part("busy"), boxInfo, func(words gfx.Color) {
-				boxIcon(c, icons.Clock, words)
-				boxText(c, i18n.Shared(language, "desktop.toolchains.saving"), words)
+			ui.Part("busy")
+			w.box(boxInfo, func(words gfx.Color) {
+				boxIcon(icons.Clock, words)
+				boxText(i18n.Shared(language, "desktop.toolchains.saving"), words)
 			})
 		}
 	})
@@ -148,77 +168,91 @@ func (w *window) remoteTrustNotices(c ui.C, language i18n.Language, r *remoteTru
 
 // trustedLocationsList is one row per folder, marked when a draft adds or removes it, then
 // the button that adds one.
-func (w *window) trustedLocationsList(c ui.C, language i18n.Language, l *trustedLocationsState) {
-	p := &w.pal
-	if !l.loaded {
-		if l.readFailed == nil {
-			ui.Row(c).FillWidth().Height(28).Items(ui.Center).Children(func() {
-				ui.Text(c, i18n.Shared(language, "desktop.toolchains.loading")).FontSize(12).Color(p.muted)
-			})
-		}
+func (w *window) trustedLocationsList(language i18n.Language, l *trustedLocationsState) {
+	if !l.loaded && l.readFailed != nil {
 		return
 	}
-	busy := w.toolchains.busy()
-	rows := l.rows()
-	if len(rows) == 0 {
-		ui.Row(c).FillWidth().MinHeight(28).PadY(4).Items(ui.Center).Children(func() {
-			ui.Wrap(c, i18n.Shared(language, "desktop.trustedLocations.empty")).FontSize(12).Color(p.muted).Grow(1).Shrink(1).MinWidth(0)
-		})
-	}
-	for _, row := range rows {
-		k := c.Key(row.folder)
-		shown := filepath.FromSlash(row.folder)
-		ui.Row(k).FillWidth().MinWidth(0).Height(28).Gap(8).Items(ui.Center).Children(func() {
-			words := p.text
-			if row.mark == locationRemoved {
-				words = p.subtle
-			}
-			ui.Icon(k, icons.Folder).Size(14, 14).Color(p.muted).Shrink(0)
-			// The tooltip shows a path the row's width cuts; it needs an element with an identity.
-			path := k.Part("path")
-			ui.Row(path).Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).
-				HitWith(ui.ID(path), shown, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(shown).Children(func() {
-				ui.Text(path, shown).FontSize(12).Mono().Color(words).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+	p := &w.pal
+	ui.Part("list")
+	ui.Column().FillWidth().Children(func() {
+		if !l.loaded {
+			ui.Row().FillWidth().Height(28).Items(ui.Center).Children(func() {
+				ui.Text(i18n.Shared(language, "desktop.toolchains.loading")).FontSize(12).Color(p.muted)
 			})
-			switch row.mark {
-			case locationAdded:
-				w.tag(k.Part("mark"), tagGreen, i18n.Shared(language, "desktop.trustedLocations.pendingAdd"))
-				if w.button(k.Part("undo"), buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
-					l.undo(row.folder)
+			return
+		}
+		busy := w.toolchains.busy()
+		rows := l.rows()
+		if len(rows) == 0 {
+			ui.Row().FillWidth().MinHeight(28).PadY(4).Items(ui.Center).Children(func() {
+				ui.Wrap(i18n.Shared(language, "desktop.trustedLocations.empty")).FontSize(12).Color(p.muted).Grow(1).Shrink(1).MinWidth(0)
+			})
+		}
+		for _, row := range rows {
+			ui.Key(row.folder)
+			shown := filepath.FromSlash(row.folder)
+			ui.Row().FillWidth().MinWidth(0).Height(28).Gap(8).Items(ui.Center).Children(func() {
+				words := p.text
+				if row.mark == locationRemoved {
+					words = p.subtle
 				}
-			case locationRemoved:
-				w.tag(k.Part("mark"), tagErr, i18n.Shared(language, "desktop.trustedLocations.pendingRemove"))
-				if w.button(k.Part("undo"), buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
-					l.undo(row.folder)
+				ui.Icon(icons.Folder).Size(14, 14).Color(p.muted).Shrink(0)
+				// The tooltip shows a path the row's width cuts; it needs an element with an identity.
+				ui.Part("path")
+				ui.Row().Grow(1).Shrink(1).MinWidth(0).Items(ui.Center).
+					HitWith(ui.ID(), shown, gfx.HitOptions{Role: gfx.RoleGroup}).Tooltip(shown).Children(func() {
+					ui.Text(shown).FontSize(12).Mono().Color(words).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
+				})
+				switch row.mark {
+				case locationAdded:
+					ui.Part("mark")
+					w.tag(tagGreen, i18n.Shared(language, "desktop.trustedLocations.pendingAdd"))
+					ui.Part("undo")
+					if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
+						l.undo(row.folder)
+					}
+				case locationRemoved:
+					ui.Part("mark")
+					w.tag(tagErr, i18n.Shared(language, "desktop.trustedLocations.pendingRemove"))
+					ui.Part("undo")
+					if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.undoChange"), busy) {
+						l.undo(row.folder)
+					}
+				default:
+					ui.Part("remove")
+					if w.iconButton(icons.X, i18n.Shared(language, "desktop.trustedLocations.remove"), busy) {
+						l.change(row.folder, false)
+					}
 				}
-			default:
-				if w.iconButton(k.Part("remove"), icons.X, i18n.Shared(language, "desktop.trustedLocations.remove"), busy) {
-					l.change(row.folder, false)
-				}
+			})
+		}
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(p.line)
+		ui.Row().FillWidth().PadTop(6).PadBottom(2).Items(ui.Center).Children(func() {
+			ui.Part("add")
+			if w.button(buttonSmall, i18n.Shared(language, "desktop.trustedLocations.add"), busy) {
+				// The native picker runs a modal message loop on Windows, so it must run after paint.
+				ui.After(func() { w.pickTrustedLocation(language) })
 			}
 		})
-	}
-	ui.Row(c).FillWidth().Height(1).Shrink(0).Background(p.line)
-	ui.Row(c).FillWidth().PadTop(6).PadBottom(2).Items(ui.Center).Children(func() {
-		if w.button(c.Part("add"), buttonSmall, i18n.Shared(language, "desktop.trustedLocations.add"), busy) {
-			w.pickTrustedLocation(language)
-		}
 	})
 }
 
 // trustedLocationsNotices are the read's, the check's and the write's failures, and the write
 // that is out.
-func (w *window) trustedLocationsNotices(c ui.C, language i18n.Language, l *trustedLocationsState) {
+func (w *window) trustedLocationsNotices(language i18n.Language, l *trustedLocationsState) {
 	if l.readFailed == nil && l.refused == nil && l.failed == nil && !l.saving {
 		return
 	}
-	ui.Column(c).FillWidth().Shrink(0).Gap(8).Children(func() {
+	ui.Part("notices")
+	ui.Column().FillWidth().Shrink(0).Gap(8).Children(func() {
 		if l.readFailed != nil {
 			message := toolchainFailureMessage(language, l.readFailed)
-			w.box(c.Part("load-failed"), boxErr, func(words gfx.Color) {
-				boxIcon(c, icons.CircleX, words)
-				boxText(c, message, words)
-				if w.button(c.Part("load-retry"), buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), w.toolchains.busy()) {
+			ui.Part("load-failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
+				ui.Part("load-retry")
+				if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), w.toolchains.busy()) {
 					l.reload()
 				}
 			})
@@ -231,15 +265,17 @@ func (w *window) trustedLocationsNotices(c ui.C, language i18n.Language, l *trus
 				continue
 			}
 			message := toolchainFailureMessage(language, failure.err)
-			w.box(c.Part(failure.key), boxErr, func(words gfx.Color) {
-				boxIcon(c, icons.CircleX, words)
-				boxText(c, message, words)
+			ui.Part(failure.key)
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
 			})
 		}
 		if l.saving {
-			w.box(c.Part("busy"), boxInfo, func(words gfx.Color) {
-				boxIcon(c, icons.Clock, words)
-				boxText(c, i18n.Shared(language, "desktop.toolchains.saving"), words)
+			ui.Part("busy")
+			w.box(boxInfo, func(words gfx.Color) {
+				boxIcon(icons.Clock, words)
+				boxText(i18n.Shared(language, "desktop.toolchains.saving"), words)
 			})
 		}
 	})
@@ -247,6 +283,7 @@ func (w *window) trustedLocationsNotices(c ui.C, language i18n.Language, l *trus
 
 // pickTrustedLocation asks for a folder and adds it as a draft once Core accepts it.
 func (w *window) pickTrustedLocation(language i18n.Language) {
+	defer w.inv.Invalidate()
 	path, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: i18n.Shared(language, "desktop.trustedLocations.chooseFolder")})
 	// log-exempt: 用户取消：关闭目录选择器不修改可信位置草稿。
 	if errors.Is(err, app.ErrCanceled) {

@@ -9,8 +9,10 @@ need to write very complex patterns or require compatibility with .NET.
 package regexp2
 
 import (
+	"context"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -52,11 +54,23 @@ type Regexp struct {
 	capslist []string       //sorted list of capture group names
 	capsize  int            // size of the capture array
 
-	code *syntax.Code // compiled program
+	code                            *syntax.Code // compiled program
+	lineMask                        LiteralMask
+	atom                            []rune
+	atomSet                         *syntax.CharSet
+	atomRepeat                      bool
+	identifierFirst, identifierRest *syntax.CharSet
 
 	// cache of machines for running regexp
 	muRun  *sync.Mutex
 	runner []*runner
+}
+
+// LiteralMask lets TextMate share a conservative prefilter across searches.
+type LiteralMask = syntax.LiteralMask
+
+func (re *Regexp) Possible(line *LiteralMask) bool {
+	return re.lineMask.Possible(line, re.code.Required)
 }
 
 // Compile parses a regular expression and returns, if successful,
@@ -74,17 +88,24 @@ func Compile(expr string, opt RegexOptions) (*Regexp, error) {
 		return nil, err
 	}
 
-	// return it
+	atom, set, repeat := tree.SingleAtom()
+	first, rest := tree.IdentifierPrefix()
 	return &Regexp{
-		pattern:      expr,
-		options:      opt,
-		caps:         code.Caps,
-		capnames:     tree.Capnames,
-		capslist:     tree.Caplist,
-		capsize:      code.Capsize,
-		code:         code,
-		MatchTimeout: DefaultMatchTimeout,
-		muRun:        &sync.Mutex{},
+		identifierFirst: first,
+		identifierRest:  rest,
+		atom:            atom,
+		atomSet:         set,
+		atomRepeat:      repeat,
+		pattern:         expr,
+		lineMask:        tree.LineMask(),
+		options:         opt,
+		caps:            code.Caps,
+		capnames:        tree.Capnames,
+		capslist:        tree.Caplist,
+		capsize:         code.Capsize,
+		code:            code,
+		MatchTimeout:    DefaultMatchTimeout,
+		muRun:           &sync.Mutex{},
 	}, nil
 }
 
@@ -223,16 +244,49 @@ func (re *Regexp) FindRunesMatchStartingAt(r []rune, startAt int) (*Match, error
 // It allocates nothing once the Regexp's runner and dst have grown, which a tokenizer that
 // searches dozens of patterns at every position needs. Lithe modification.
 func (re *Regexp) FindRunesSpans(dst []int, input []rune, startAt int) ([]int, bool, error) {
+	spans, matched, _, err := re.FindRunesSpansBefore(dst, input, startAt, len(input)+1)
+	return spans, matched, err
+}
+
+// FindRunesSpansBefore only attempts forward matches starting before before. The complete
+// input remains available for captures and assertions past that bound. Right-to-left
+// searches retain the unbounded behavior of FindRunesSpans. On a successful search with
+// no match, the third result is the exclusive end of the proven no-match range; it may
+// exceed before when prefix analysis skips farther. That result is undefined on errors.
+func (re *Regexp) FindRunesSpansBefore(dst []int, input []rune, startAt, before int) ([]int, bool, int, error) {
+	return re.FindRunesSpansBeforeContext(nil, time.Time{}, dst, input, startAt, before)
+}
+
+// FindRunesSpansBeforeContext adds a per-call cancellation/deadline boundary without
+// mutating a shared compiled Regexp. Lithe modification.
+func (re *Regexp) FindRunesSpansBeforeContext(ctx context.Context, deadline time.Time, dst []int, input []rune, startAt, before int) ([]int, bool, int, error) {
 	dst = dst[:0]
 	if startAt > len(input) {
-		return dst, false, errors.New("startAt must be less than the length of the input string")
+		return dst, false, before, errors.New("startAt must be less than the length of the input string")
+	}
+	// Restrict direct scans to one cancellation interval. Longer lines and
+	// small backtrack budgets keep the fully instrumented VM.
+	const directScanLimit = 256
+	if (re.atomSet != nil || len(re.atom) != 0) && startAt >= 0 && len(input)-startAt <= directScanLimit &&
+		re.MatchTimeout == time.Duration(math.MaxInt64) && (re.BacktrackLimit == 0 || re.BacktrackLimit > directScanLimit) && !re.Debug() {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return dst, false, startAt, err
+			}
+		}
+		if !deadline.IsZero() && time.Now().After(deadline) {
+			return dst, false, startAt, context.DeadlineExceeded
+		}
+		return re.scanAtom(dst, input, startAt, before)
 	}
 	runner := re.getRunner()
 	defer re.putRunner(runner)
 	// A quick scan leaves the match in the runner, which keeps it for the next search.
-	m, err := runner.scan(input, startAt, true, re.MatchTimeout)
+	runner.ctx, runner.callDeadline = ctx, deadline
+	defer func() { runner.ctx = nil; runner.callDeadline = time.Time{} }()
+	m, err := runner.scan(input, startAt, true, re.MatchTimeout, before-1)
 	if err != nil || m == nil {
-		return dst, false, err
+		return dst, false, runner.searchedBefore, err
 	}
 	m.compactBalancing()
 	for i := range m.matchcount {
@@ -243,7 +297,37 @@ func (re *Regexp) FindRunesSpans(dst []int, input []rune, startAt int) ([]int, b
 		start := m.matchIndex(i)
 		dst = append(dst, start, start+m.matchLength(i))
 	}
-	return dst, true, nil
+	return dst, true, runner.searchedBefore, nil
+}
+
+// scanAtom bounds only the start, not the matched text. No expression here
+// can match empty, and the only output is group zero.
+func (re *Regexp) scanAtom(dst []int, input []rune, start, before int) ([]int, bool, int, error) {
+	limit := min(before, len(input))
+	if set := re.atomSet; set != nil {
+		for i := start; i < limit; i++ {
+			if !set.CharIn(input[i]) {
+				continue
+			}
+			end := i + 1
+			if re.atomRepeat {
+				for end < len(input) && set.CharIn(input[end]) {
+					end++
+				}
+			}
+			return append(dst, i, end), true, len(input) + 1, nil
+		}
+	} else {
+		for i := start; i < limit && i+len(re.atom) <= len(input); i++ {
+			if input[i] == re.atom[0] && slices.Equal(input[i:i+len(re.atom)], re.atom) {
+				return append(dst, i, i+len(re.atom)), true, len(input) + 1, nil
+			}
+		}
+	}
+	if limit == len(input) {
+		limit++
+	}
+	return dst, false, max(limit, start), nil
 }
 
 // FindNextMatch returns the next match in the same input string as the match parameter.

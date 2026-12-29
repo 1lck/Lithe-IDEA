@@ -1,0 +1,41 @@
+{
+  "id": "ellipsis-hover-full-text",
+  "area": "工作台",
+  "group": "通用交互",
+  "capability": "鼠标悬停在省略号截断的文字上时显示完整内容",
+  "owner": "Desktop / Viva",
+  "verification": "缩窄工作台、设置和日志窗口，使名称被省略；悬停查看全文，移开或按下鼠标确认提示消失；在两侧面板检查提示朝内容方向展开且不拦截点击。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/shell_view.go",
+      "desktop/internal/settingswindow/window.go",
+      "desktop/internal/logwindow/window.go",
+      "desktop/internal/pluginview/canvas.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/shell_view.go",
+      "desktop/internal/settingswindow/window.go",
+      "desktop/internal/logwindow/window.go",
+      "desktop/internal/pluginview/canvas.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/root.go",
+      "desktop/internal/workbench/shell_view.go",
+      "desktop/internal/settingswindow/window.go",
+      "desktop/internal/logwindow/window.go",
+      "desktop/internal/pluginview/canvas.go"
+    ]
+  }
+}

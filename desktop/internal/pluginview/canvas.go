@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -242,19 +243,20 @@ func (s *canvasState) pointerEvent(event gfx.PointerEvent) gfx.EventResult {
 
 // canvas declares a canvas: the zoom buttons above it when it zooms, then the scene, and
 // sends click for a group clicked or activated with Enter or Space.
-func (r *renderer) canvas(c ui.C, n *Node) {
+func (r *renderer) canvas(n *Node) {
 	state := r.s.canvas(n.ID)
 	if !state.made {
 		state.make()
 	}
 	state.node, state.host, state.session = n, r.host, r.s
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
+	ui.Column().FillWidth().Gap(4).Children(func() {
 		if n.Zoom != nil {
-			r.zoomButtons(c, state)
+			r.zoomButtons(state)
 		}
-		ui.Control(c.Part("canvas"), n.Label, &state.input).FillWidth().Height(float32(n.Height)).Clip().Draw(state.draw)
+		ui.Part("canvas")
+		ui.Control(n.Label, &state.input).FillWidth().Height(float32(n.Height)).Clip().Draw(state.draw)
 	})
-	canvas := c.Canvas()
+	canvas := ui.Canvas()
 	if canvas == nil {
 		return
 	}
@@ -275,44 +277,47 @@ func (r *renderer) canvas(c ui.C, n *Node) {
 
 // zoomButtons declares the zoom buttons over the canvas's trailing edge: zoom out, the
 // percentage, which resets the zoom to 100%, and zoom in. They zoom about the middle.
-func (r *renderer) zoomButtons(c ui.C, state *canvasState) {
+func (r *renderer) zoomButtons(state *canvasState) {
 	p := &r.host.Palette
 	language := r.host.Language
 	zoomTo := func(zoom float64) {
-		c.After(func() {
+		ui.After(func() {
 			rect := state.rect
 			if state.zoomAt(rect, state.node, zoom, rect.X+rect.Width/2, rect.Y+rect.Height/2) {
 				state.moved()
 			}
 		})
 	}
-	ui.Row(c.Part("zoom")).FillWidth().Items(ui.Center).Justify(ui.End).Gap(2).Children(func() {
-		if zoomButton(c.Part("zoom-out"), i18n.Shared(language, "desktop.viewer.zoomOut"), icons.ZoomOut) {
+	ui.Part("zoom")
+	ui.Row().FillWidth().Items(ui.Center).Justify(ui.End).Gap(2).Children(func() {
+		ui.Part("zoom-out")
+		if zoomButton(i18n.Shared(language, "desktop.viewer.zoomOut"), icons.ZoomOut) {
 			zoomTo(state.zoom / canvasZoomStep)
 		}
-		k := c.Part("zoom-reset")
+		ui.Part("zoom-reset")
 		percent := strconv.Itoa(int(math.Round(state.zoom*100))) + "%"
-		button := ui.Row(k).Size(44, 26).Shrink(0).Center().Radius(6).
-			HitWith(ui.ID(k), i18n.Shared(language, "desktop.pluginView.zoom"), gfx.HitOptions{
+		button := ui.Row().Size(44, 26).Shrink(0).Center().Radius(6).
+			HitWith(ui.ID(), i18n.Shared(language, "desktop.pluginView.zoom"), gfx.HitOptions{
 				Role: gfx.RoleButton, Value: percent, Hint: i18n.Shared(language, "desktop.pluginView.resetZoomHint"), Cursor: gfx.PointerCursorHand,
 			}).
 			Hover(ui.Look{}.Background(p.Hover)).Pressed(ui.Look{}.Background(p.Selection)).
 			Tooltip(i18n.Shared(language, "desktop.pluginView.resetZoom"))
 		button.Children(func() {
-			ui.Text(k, percent).FontSize(11).Weight(gfx.WeightMedium).Mono().Color(p.Text)
+			ui.Text(percent).FontSize(11).Weight(gfx.WeightMedium).Mono().Color(p.Text)
 		})
 		if button.Clicked() {
 			zoomTo(1)
 		}
-		if zoomButton(c.Part("zoom-in"), i18n.Shared(language, "desktop.viewer.zoomIn"), icons.ZoomIn) {
+		ui.Part("zoom-in")
+		if zoomButton(i18n.Shared(language, "desktop.viewer.zoomIn"), icons.ZoomIn) {
 			zoomTo(state.zoom * canvasZoomStep)
 		}
 	})
 }
 
 // zoomButton declares one icon button of the zoom buttons and reports a click.
-func zoomButton(c ui.C, label string, icon gfx.Icon) bool {
-	return ui.Button(c, label).Icon(icon).IconOnly().Ghost().Size(26, 26).Shrink(0).Tooltip(label).Clicked()
+func zoomButton(label string, icon gfx.Icon) bool {
+	return ui.Button(label).Icon(icon).IconOnly().Ghost().Size(26, 26).Shrink(0).Tooltip(label).Clicked()
 }
 
 // place maps view-box coordinates to pixels: pixel = origin + point × k.
@@ -368,7 +373,12 @@ func (s *canvasState) paint(d *ui.DrawContext) {
 	at := place{ox: float64(d.Rect.X) - s.x*k, oy: float64(d.Rect.Y) - s.y*k, k: k}
 	pt.shapes(n.Nodes, at, d.Opacity)
 	if s.tip != "" && s.hover >= 0 && d.Canvas.Now()-s.since >= canvasTooltipDelay {
-		pt.tooltip(s.tip, s.anchor)
+		// Full text takes priority over the group's description while the pointer
+		// rests on an ellipsized label. The page owns that shared tooltip.
+		page := d.Frame.GetPage()
+		if page == nil || page.HoveredText().Text == "" {
+			pt.tooltip(s.tip, s.anchor)
+		}
 	}
 }
 
@@ -534,9 +544,13 @@ func (pt *painter) text(sh *Shape, at place, opacity float32) {
 	for _, run := range runs {
 		total += canvas.TextWidthStyle(run.Text, style)
 	}
+	// Only a line wider than maxWidth is cut. The room left after some runs is a float32
+	// difference that can come out a hair under the next run's own width, so a line that
+	// fits must not fit its runs into that room.
 	room := total
-	if sh.MaxWidth > 0 {
-		room = min(total, float32(sh.MaxWidth*at.k))
+	cut := sh.MaxWidth > 0 && float32(sh.MaxWidth*at.k) < total
+	if cut {
+		room = float32(sh.MaxWidth * at.k)
 	}
 	x, baseline := at.point(sh.X, sh.Y)
 	switch sh.Align {
@@ -547,6 +561,7 @@ func (pt *painter) text(sh *Shape, at place, opacity float32) {
 	}
 	height := float32(math.Ceil(float64(size) * 1.5))
 	left := room
+	first := len(canvas.Texts())
 	for _, run := range runs {
 		if left <= 0 {
 			break
@@ -559,13 +574,31 @@ func (pt *painter) text(sh *Shape, at place, opacity float32) {
 		}
 		style.Color = fade(color, opacity)
 		value, width := run.Text, canvas.TextWidthStyle(run.Text, style)
-		if width > left {
+		if cut && width > left {
 			value = pt.fit(value, style, left)
 			width = left
 		}
 		canvas.LabelAlignedOnBaseline(value, gfx.Rect{X: x, Width: width + 1, Height: height}, baseline, style, gfx.AlignLeft)
 		x += width
 		left -= width
+	}
+	if cut && len(canvas.Texts()) > first {
+		full := sh.Text
+		if len(sh.Runs) > 0 {
+			if sh.fullText == "" {
+				var text strings.Builder
+				for _, run := range sh.Runs {
+					text.WriteString(run.Text)
+				}
+				sh.fullText = text.String()
+			}
+			full = sh.fullText
+		}
+		// The canvas resolves the font's real baseline; use the line box it
+		// painted so the hover region follows proportional and mono text alike.
+		bounds := canvas.Texts()[first].Bounds
+		bounds.Width = room
+		canvas.HoverHint(0, bounds, full)
 	}
 }
 

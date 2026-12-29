@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -12,14 +13,16 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
 const (
-	pluginAutoFirstCheck = 30 * time.Second
-	pluginAutoInterval   = 24 * time.Hour
-	pluginAutoFetchLimit = 30 * time.Second
-	pluginAutoMaxSources = 32
+	pluginAutoFirstCheck    = 30 * time.Second
+	pluginAutoInterval      = 24 * time.Hour
+	pluginAutoFetchLimit    = 30 * time.Second
+	pluginAutoDownloadLimit = 5 * time.Minute
+	pluginAutoMaxSources    = 32
 )
 
 // pluginAutoUpdater is one window's auto-update scheduler, shared by its tabs.
@@ -41,19 +44,25 @@ func (a *App) setPluginAutoUpdates(enabled bool) {
 	if u == nil || u.enabled == enabled {
 		return
 	}
-	u.enabled = enabled
-	for _, tab := range a.everyTab() {
-		tab.settings.AutoUpdatePlugins = enabled
+	a.settings.AutoUpdatePlugins = enabled
+	a.applyPluginAutoUpdates(enabled)
+	a.saveSettings()
+}
+
+func (a *App) applyPluginAutoUpdates(enabled bool) {
+	u := a.pluginAuto
+	if u == nil {
+		return
 	}
+	u.enabled = enabled
 	if enabled {
 		a.schedulePluginAutoUpdate(pluginAutoFirstCheck)
-	} else {
-		a.stopPluginAutoTimer()
-		if u.cancel != nil {
-			u.cancel()
-		}
+		return
 	}
-	a.saveSettings()
+	a.stopPluginAutoTimer()
+	if u.cancel != nil {
+		u.cancel()
+	}
 }
 
 func (a *App) schedulePluginAutoUpdate(delay time.Duration) {
@@ -120,12 +129,57 @@ func (a *App) stopPluginAutoUpdates() {
 	}
 }
 
+// One window owns each check for a plugin root. Other windows wait for the
+// shared interval, or retry after an owner was cancelled.
+var pluginAutoRounds = struct {
+	sync.Mutex
+	roots map[string]*pluginAutoRound
+}{roots: make(map[string]*pluginAutoRound)}
+
+type pluginAutoRound struct {
+	checking bool
+	next     time.Time
+}
+
+func beginPluginAutoRound(root string, now time.Time) (func(bool), time.Duration) {
+	pluginAutoRounds.Lock()
+	defer pluginAutoRounds.Unlock()
+	for key, round := range pluginAutoRounds.roots {
+		if !round.checking && !round.next.After(now) {
+			delete(pluginAutoRounds.roots, key)
+		}
+	}
+	if round := pluginAutoRounds.roots[root]; round != nil {
+		if round.checking {
+			return nil, pluginAutoFirstCheck
+		}
+		return nil, round.next.Sub(now)
+	}
+	round := &pluginAutoRound{checking: true}
+	pluginAutoRounds.roots[root] = round
+	return func(cancelled bool) {
+		pluginAutoRounds.Lock()
+		defer pluginAutoRounds.Unlock()
+		if cancelled {
+			delete(pluginAutoRounds.roots, root)
+			return
+		}
+		round.checking = false
+		round.next = time.Now().Add(pluginAutoInterval)
+	}, 0
+}
+
 func (a *App) checkPluginAutoUpdates() {
 	u := a.pluginAuto
 	if u == nil || u.checking || !u.enabled || u.stopped || a.plugins == nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	finish, delay := beginPluginAutoRound(a.plugins.Root, time.Now())
+	if finish == nil {
+		a.schedulePluginAutoUpdate(delay)
+		return
+	}
+	ctx, cancel := context.WithCancel(a.operationContext(context.Background()))
 	u.checking, u.cancel = true, cancel
 	sources := a.marketplaceSources()
 	platform := marketplace.CurrentPlatform()
@@ -133,6 +187,7 @@ func (a *App) checkPluginAutoUpdates() {
 	a.background(nil, 0, func(context.Context) func(*App) {
 		defer cancel()
 		count, err := a.performPluginAutoUpdates(ctx, sources, platform, capabilities)
+		finish(ctx.Err() != nil && count == 0)
 		return func(a *App) {
 			u.checking, u.cancel = false, nil
 			if err != nil && !errors.Is(err, context.Canceled) {
@@ -142,6 +197,7 @@ func (a *App) checkPluginAutoUpdates() {
 				for _, tab := range a.everyTab() {
 					tab.refreshPluginState()
 				}
+				a.settlePluginDependencies()
 				a.shownTab().notifySuccess(i18n.SharedFormat(a.language(), "desktop.marketplace.autoUpdated", map[string]string{
 					"count": strconv.Itoa(count),
 				}))
@@ -168,7 +224,8 @@ func (a *App) marketplaceSources() []PluginRecommendationSource {
 }
 
 // autoUpdateCandidates uses only Core-validated availability and release order.
-// Its source must be exactly the index the user originally approved.
+// Its source must be exactly the index the user originally approved. An unreviewed plugin is only
+// updated by the user: nobody looked at its new version either.
 func autoUpdateCandidates(entries []pluginmanager.Entry, approvals map[string]plugintrust.Record, snapshot marketplace.Snapshot) []core.MarketplacePlugin {
 	installed := make(map[string]pluginmanager.Entry, len(entries))
 	for _, entry := range entries {
@@ -180,7 +237,7 @@ func autoUpdateCandidates(entries []pluginmanager.Entry, approvals map[string]pl
 	for _, plugin := range snapshot.Index.Plugins {
 		entry, ok := installed[plugin.ID]
 		approval, approved := approvals[plugin.ID]
-		if !ok || !approved || approval.Source != plugintrust.Marketplace ||
+		if plugin.Unreviewed || !ok || !approved || approval.Source != plugintrust.Marketplace ||
 			approval.MarketplaceIndexURL == "" ||
 			approval.MarketplaceIndexURL != snapshot.Source.IndexURL ||
 			!marketplace.NewerOffered(plugin, entry.Installed.Version) {
@@ -227,7 +284,7 @@ func (a *App) performPluginAutoUpdates(ctx context.Context, sources []PluginReco
 		// log-exempt: 用户尚未通过插件市场确认安装源，不自动向网络查询。
 		return 0, nil
 	}
-	service := marketplace.New(a.kernel, nil)
+	service := a.pinnedMarketplace()
 	downloader := marketplace.NewArchiveDownloader(nil)
 	attempted := make(map[string]bool)
 	triedOrigins := make(map[string]bool)
@@ -278,11 +335,28 @@ func (a *App) performPluginAutoUpdates(ctx context.Context, sources []PluginReco
 // set with an existing approved version, and installs without interrupting live
 // plugin sessions. Permission changes still need manual review.
 func (a *App) applyPluginAutoUpdate(ctx context.Context, downloader *marketplace.ArchiveDownloader, plugin core.MarketplacePlugin, previous plugintrust.Record) (bool, error) {
-	archive, err := downloader.Download(ctx, plugin.Availability)
+	pending, err := a.plugins.Installer.HasPending(a.plugins.Root, plugin.ID)
+	if err != nil || pending {
+		return false, err
+	}
+	downloadCtx, cancel := context.WithTimeout(ctx, pluginAutoDownloadLimit)
+	archive, err := a.downloadMarketplacePlugin(downloadCtx, downloader, plugin, previous, func() (*marketplace.DownloadedArchive, error) {
+		mode, resolved := a.downloadSourcePolicy()
+		urls := marketplace.CandidateArchiveURLs(plugin, mode, resolved)
+		return downloader.DownloadMirrors(downloadCtx, plugin.Availability, urls, func(err error) {
+			a.backgroundFailedIn(downloadCtx, "plugin_marketplace_mirror", err)
+		})
+	}, nil)
+	cancel()
 	if err != nil {
 		return false, err
 	}
 	defer func() { a.recordPluginInstallCleanup(ctx, archive.Discard()) }()
+	finishStaging, err := pluginpkg.ProtectStaging(ctx, a.plugins.Root)
+	if err != nil {
+		return false, err
+	}
+	defer func() { a.recordPluginInstallCleanup(ctx, finishStaging()) }()
 	plan, err := a.preparePlugin(ctx, plugininstall.Request{
 		ArchivePath: archive.Path(), Root: a.plugins.Root, Source: plugintrust.Marketplace,
 		ArchiveSHA256:         plugin.Availability.SHA256,
@@ -302,7 +376,7 @@ func (a *App) applyPluginAutoUpdate(ctx context.Context, downloader *marketplace
 	if err != nil {
 		return false, err
 	}
-	defer finish()
+	defer func() { a.recordPluginInstallCleanup(work, finish()) }()
 	// A manual change may occur while bytes are downloading; recheck the current
 	// plugin and the approval before publishing, under the runtime coordinator.
 	current, err := a.plugins.CurrentInstalled(work)
@@ -328,6 +402,6 @@ func (a *App) applyPluginAutoUpdate(ctx context.Context, downloader *marketplace
 	if err := work.Err(); err != nil {
 		return false, err
 	}
-	_, err = a.plugins.Installer.Commit(plan)
+	err = a.plugins.Installer.StageAutomatic(plan, previous)
 	return err == nil, err
 }

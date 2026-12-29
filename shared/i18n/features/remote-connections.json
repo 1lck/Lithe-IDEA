@@ -194,13 +194,6 @@
       ]
     },
     {
-      "id": "desktop.remote.proxyJumpPlaceholder",
-      "description": "Remote Development window: placeholder of the proxy jump field",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.remote.proxyJumpHelp",
       "description": "Remote Development window: tip of the ⓘ beside the proxy jump field",
       "platforms": [
@@ -663,15 +656,46 @@
       }
     },
     {
-      "id": "desktop.remote.connect",
-      "description": "Remote Development window: button that connects to the saved connection and lists the host's folders",
+      "id": "desktop.remoteAuth.rememberPassword",
+      "description": "SSH authentication dialog and connection steps of a saved remote connection: checkbox under a password field that remembers the password in the system's credential store once the connection succeeds",
       "platforms": [
         "desktop"
       ]
     },
     {
-      "id": "desktop.remote.connecting",
-      "description": "Remote Development window: notice while connecting to open a folder of the host",
+      "id": "desktop.remoteAuth.rememberPassphrase",
+      "description": "SSH authentication dialog and connection steps of a saved remote connection: checkbox under a private key passphrase field that remembers the passphrase in the system's credential store once the connection succeeds",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.remoteAuth.rememberHint",
+      "description": "SSH authentication dialog and connection steps of a saved remote connection: note under the field while the remember checkbox is ticked: where the answer is kept and when it is filled in",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.remoteAuth.rememberedRefused",
+      "description": "SSH authentication dialog and connection steps of a saved remote connection: line when the host asked again after Lithe filled in the remembered answer",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.remoteAuth.rememberFailed",
+      "description": "Notice when Lithe could not save, replace or forget the remembered passwords of a remote connection in the system's credential store; reason is the error",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.remote.connect",
+      "description": "Remote Development window: button that connects to the saved connection and lists the host's folders",
       "platforms": [
         "desktop"
       ]
@@ -878,14 +902,14 @@
     },
     {
       "id": "desktop.remote.status.label",
-      "description": "Status bar item of a remote workspace: accessible label of the button that opens the connection's menu",
+      "description": "Title bar host selector of a remote workspace: accessible label of the button that opens the connection's menu",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.remote.status.connected",
-      "description": "Status bar item of a remote workspace: text while connected, before the first round trip is known; {kind} is how it is reached, SSH or WSL",
+      "description": "Title bar host selector of a remote workspace: text while connected, before the first round trip is known; {kind} is how it is reached, SSH or WSL",
       "platforms": [
         "desktop"
       ],
@@ -896,7 +920,7 @@
     },
     {
       "id": "desktop.remote.status.latency",
-      "description": "Status bar item of a remote workspace: text while connected with the round trip of the last heartbeat in milliseconds; {kind} is how it is reached, SSH or WSL",
+      "description": "Title bar host selector of a remote workspace: text while connected with the round trip of the last heartbeat in milliseconds; {kind} is how it is reached, SSH or WSL",
       "platforms": [
         "desktop"
       ],
@@ -908,7 +932,7 @@
     },
     {
       "id": "desktop.remote.status.unresponsive",
-      "description": "Status bar item of a remote workspace: text when the last heartbeat went unanswered; {kind} is how it is reached, SSH or WSL",
+      "description": "Title bar host selector of a remote workspace: text when the last heartbeat went unanswered; {kind} is how it is reached, SSH or WSL",
       "platforms": [
         "desktop"
       ],
@@ -919,7 +943,7 @@
     },
     {
       "id": "desktop.remote.status.reconnecting",
-      "description": "Status bar item of a remote workspace: text while connecting again after the connection was lost; {kind} is how it is reached, SSH or WSL",
+      "description": "Title bar host selector of a remote workspace: text while connecting again after the connection was lost; {kind} is how it is reached, SSH or WSL",
       "platforms": [
         "desktop"
       ],
@@ -930,7 +954,7 @@
     },
     {
       "id": "desktop.remote.status.disconnected",
-      "description": "Status bar item of a remote workspace: text when the connection was lost and connecting again failed; {kind} is how it is reached, SSH or WSL",
+      "description": "Title bar host selector of a remote workspace: text when the connection was lost and connecting again failed; {kind} is how it is reached, SSH or WSL",
       "platforms": [
         "desktop"
       ],
@@ -941,21 +965,21 @@
     },
     {
       "id": "desktop.remote.status.reconnect",
-      "description": "Status bar item of a remote workspace: menu item that connects again",
+      "description": "Title bar host selector of a remote workspace: menu item that connects again",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.remote.status.disconnect",
-      "description": "Status bar item of a remote workspace: menu item that ends the session and closes the workspace",
+      "description": "Title bar host selector of a remote workspace: menu item that ends the session and closes the workspace",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.remote.status.openHostFile",
-      "description": "Status bar item of a remote workspace: menu item that opens a file of the host by its path",
+      "description": "Title bar host selector of a remote workspace: menu item that opens a file of the host by its path",
       "platforms": [
         "desktop"
       ]
@@ -1270,6 +1294,30 @@
       }
     },
     {
+      "id": "desktop.remote.kept.attach",
+      "description": "Question after connecting to a kept host session: button that shows the kept processes again in the Run window, each in a tab of its own",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.remote.kept.attachTerminals",
+      "description": "Question after connecting to a kept host session: note under the list when some kept programs are terminals, which cannot be shown again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.remote.kept.attachFailed",
+      "description": "Notification: the kept processes could not be shown again because the workspace is not connected to their host session; {connection} is the connection's name",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "connection": "string"
+      }
+    },
+    {
       "id": "desktop.remote.worktree.connectionRemoved",
       "description": "Remote Development window: error when a worktree of a remote workspace is opened but the saved connection the workspace was opened over was deleted",
       "platforms": [
@@ -1357,6 +1405,55 @@
       ]
     },
     {
+      "id": "desktop.run.remote.attachedKept",
+      "description": "Run console line at the start of a tab that shows again a process an earlier window kept running on the host",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.run.remote.waiting",
+      "description": "Run console line: the connection to the host broke while a program ran there, and the tab waits for the workspace to reconnect",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.run.remote.resumed",
+      "description": "Run console line: the workspace reconnected and the program's output continues",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.run.remote.outputLost",
+      "description": "Run console line: some of what the program wrote while nothing received it is missing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.run.remote.sessionEnded",
+      "description": "Run failure: the workspace reconnected to a new host session, so the earlier session's program cannot be shown again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.run.remote.processGone",
+      "description": "Run failure: the host no longer has the program, or its output can no longer be received",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.run.remote.attachedElsewhere",
+      "description": "Run failure: another window already shows the program's output",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.remote.document.disconnected",
       "description": "Reason a file of a remote workspace could not be opened or saved, after “Could not open/save {name}: ”: the workspace has no connection",
       "platforms": [
@@ -1429,13 +1526,6 @@
     {
       "id": "desktop.remote.edit",
       "description": "Remote Development window: button that turns the selected connection's overview into its form",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.remote.settings",
-      "description": "Remote Development window: heading of a saved connection's settings in its overview",
       "platforms": [
         "desktop"
       ]
@@ -1719,6 +1809,23 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.remote.forgetAnswers",
+      "description": "Remote Development window: ⋯ menu item that forgets every password and passphrase remembered for the connection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.remote.answersForgotten",
+      "description": "Remote Development window: notice once the passwords and passphrases remembered for the connection were forgotten",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
     },
     {
       "id": "desktop.remote.more",
@@ -2987,21 +3094,21 @@
     },
     {
       "id": "desktop.remote.devcontainer.open",
-      "description": "Remote Development window, dev container page: the list toolbar button and empty page link that open the page to open a folder of this computer in its dev container",
+      "description": "Create or open Dev Container…",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.remote.devcontainer.title",
-      "description": "Remote Development window, dev container page: the page heading and the window title crumb",
+      "description": "Dev Container",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.remote.devcontainer.about",
-      "description": "Remote Development window, dev container page: what the page does and what it runs",
+      "description": "Choose a container environment and workspace folder. Create a configuration with the basic options, or use an existing devcontainer.json. The official Dev Container CLI builds and starts the container after you trust the workspace.",
       "platforms": [
         "desktop"
       ]
@@ -3015,7 +3122,7 @@
     },
     {
       "id": "desktop.remote.devcontainer.folderPlaceholder",
-      "description": "Remote Development window, dev container page: the placeholder of the folder field; Return reads the folder",
+      "description": "Choose a folder, or type an absolute path (a Linux path for WSL) and press Return",
       "platforms": [
         "desktop"
       ]
@@ -3094,27 +3201,6 @@
       }
     },
     {
-      "id": "desktop.remote.devcontainer.none",
-      "description": "Remote Development window, dev container page: shown when the folder has no devcontainer.json",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.remote.devcontainer.engine",
-      "description": "Remote Development window, dev container page: the label of the picker of the engine to build with",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.remote.devcontainer.engineHelp",
-      "description": "Remote Development window, dev container page: the ⓘ help of the engine picker",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.remote.devcontainer.untrusted",
       "description": "Remote Development window, dev container page: the notice that the folder is not trusted and building trusts it",
       "platforms": [
@@ -3172,7 +3258,7 @@
     },
     {
       "id": "desktop.remote.devcontainer.missing",
-      "description": "Remote Development window, dev container page: why the build failed: this computer has no Dev Container CLI",
+      "description": "The Dev Container CLI (devcontainer) was not found in the selected environment. Run npm install -g @devcontainers/cli in that environment, then build again.",
       "platforms": [
         "desktop"
       ]
@@ -3228,7 +3314,7 @@
       "desktop.remote.title": "Remote Development",
       "desktop.remote.menuItem": "Remote Development…",
       "desktop.remote.saved": "Saved Connections",
-      "desktop.remote.storageHelp": "Kept on this computer in {path}. Passwords and the contents of private keys are never saved.",
+      "desktop.remote.storageHelp": "Kept on this computer in {path}. The list holds no password and no private key contents; a password you choose to remember is kept in the system's credential store.",
       "desktop.remote.new": "New Connection",
       "desktop.remote.empty": "No saved connections",
       "desktop.remote.name": "Name",
@@ -3241,7 +3327,7 @@
       "desktop.remote.user": "User",
       "desktop.remote.userPlaceholder": "Auto (SSH config, otherwise your local user name)",
       "desktop.remote.authentication": "Authentication",
-      "desktop.remote.authenticationHelp": "Auto: as your SSH config and ssh-agent decide. SSH agent: only keys held by ssh-agent. Private key: only the key file you choose; its passphrase is asked when connecting. Password: asked when connecting. Lithe never saves an answer.",
+      "desktop.remote.authenticationHelp": "Auto: as your SSH config and ssh-agent decide. SSH agent: only keys held by ssh-agent. Private key: only the key file you choose; its passphrase is asked when connecting. Password: asked when connecting. Lithe keeps an answer only when you tick Remember, in the system's credential store.",
       "desktop.remote.auth.auto": "Auto",
       "desktop.remote.auth.agent": "SSH agent",
       "desktop.remote.auth.privateKey": "Private key file",
@@ -3252,7 +3338,6 @@
       "desktop.remote.choose": "Choose File…",
       "desktop.remote.advanced": "Advanced",
       "desktop.remote.proxyJump": "Proxy Jump",
-      "desktop.remote.proxyJumpPlaceholder": "None (or SSH config)",
       "desktop.remote.proxyJumpHelp": "Hosts to connect through first, as OpenSSH ProxyJump: [user@]host[:port], several separated by commas.",
       "desktop.remote.timeout": "Connect Timeout (s)",
       "desktop.remote.timeoutPlaceholder": "Auto (15)",
@@ -3313,8 +3398,12 @@
       "desktop.remoteAuth.secretHint": "The answer goes only to this SSH connection. Lithe does not keep it.",
       "desktop.remoteAuth.refused": "SSH did not take the answer: it may be at most 8192 bytes and may not contain a line break. The question was cancelled.",
       "desktop.remoteAuth.failed": "Cannot pass the answer to SSH: {reason}",
+      "desktop.remoteAuth.rememberPassword": "Remember password",
+      "desktop.remoteAuth.rememberPassphrase": "Remember passphrase",
+      "desktop.remoteAuth.rememberHint": "Saved in the system's credential store once the connection succeeds. Lithe fills it in only the first time the host asks; if the host refuses it, Lithe asks you.",
+      "desktop.remoteAuth.rememberedRefused": "The host refused the remembered answer. Type it again.",
+      "desktop.remoteAuth.rememberFailed": "Cannot update the remembered passwords: {reason}",
       "desktop.remote.edit": "Edit",
-      "desktop.remote.settings": "Connection Settings",
       "desktop.remote.hostSection": "Host",
       "desktop.remote.untested": "Test the connection to see the host's system, CPUs, memory and disk.",
       "desktop.remote.via": "via {jump}",
@@ -3336,7 +3425,6 @@
       "desktop.remote.error.groupTooLong": "Too long: at most 64 characters.",
       "desktop.remote.error.groupInvalid": "A group name cannot contain line breaks, tabs or other control characters.",
       "desktop.remote.connect": "Connect",
-      "desktop.remote.connecting": "Connecting… OpenSSH may ask for a password or to confirm the host key.",
       "desktop.remote.connect.notBundled": "This build of Lithe has no remote server for the host, so it cannot open a folder there.",
       "desktop.remote.connect.serverInvalid": "The remote server failed its integrity check and was not started. Reinstall Lithe and try again.",
       "desktop.remote.browse.connected": "Connected",
@@ -3389,15 +3477,17 @@
       "desktop.remote.listFooter": "{count} saved · on this computer only",
       "desktop.remote.neverConnected": "Never",
       "desktop.remote.connectedNow": "Connected",
-      "desktop.remote.connectedWindows": "{count} window(s) open",
+      "desktop.remote.connectedWindows": "Open windows: {count}",
       "desktop.remote.groupFold": "Fold or unfold {group}",
       "desktop.remote.import": "Import",
       "desktop.remote.import.motty": "From Motty…",
       "desktop.remote.import.ssh": "From ~/.ssh/config…",
-      "desktop.remote.import.count": "{count} host(s) to import",
+      "desktop.remote.import.count": "Hosts to import: {count}",
       "desktop.remote.import.none": "No hosts found",
       "desktop.remote.copyName": "{name} copy",
       "desktop.remote.copyAsNew": "Duplicate as New",
+      "desktop.remote.forgetAnswers": "Forget Remembered Passwords",
+      "desktop.remote.answersForgotten": "Forgot the passwords and passphrases remembered for “{name}”.",
       "desktop.remote.more": "More",
       "desktop.remote.deleteNamed": "Delete “{name}”…",
       "desktop.remote.openFolder": "Open Folder…",
@@ -3436,7 +3526,7 @@
       "desktop.remote.empty.manual": "Fill in the form instead",
       "desktop.remote.empty.importMotty": "Import from Motty",
       "desktop.remote.empty.importSsh": "Import from ~/.ssh/config",
-      "desktop.remote.host.cores": "{count} cores",
+      "desktop.remote.host.cores": "Cores: {count}",
       "desktop.remote.host.diskOf": "of {total}",
       "desktop.remote.step.config": "Read configuration",
       "desktop.remote.step.connect": "Connect to host",
@@ -3482,10 +3572,10 @@
       "desktop.remote.import.status.unreadable": "Unreadable",
       "desktop.remote.import.status.unsupported": "Not SSH",
       "desktop.remote.import.status.existsAs": "Already saved ({name})",
-      "desktop.remote.import.footer": "Imports {count} host(s)",
+      "desktop.remote.import.footer": "Hosts to import: {count}",
       "desktop.remote.import.apply": "Import",
       "desktop.remote.import.applying": "Importing…",
-      "desktop.remote.import.done": "Imported {count} host(s)",
+      "desktop.remote.import.done": "Hosts imported: {count}",
       "desktop.remote.import.empty": "No hosts found here.",
       "desktop.remote.import.mottyMissing": "Motty's configuration was not found on this computer.",
       "desktop.remote.import.mottyUnreadable": "Motty's configuration could not be read.",
@@ -3499,7 +3589,7 @@
       "desktop.remote.import.sshNote": "Reads ~/.ssh/config (with Include), read only",
       "desktop.remote.import.sshHelp": "Reads {files}. The effective value is what `ssh -G` resolves each alias to; the import saves the alias, so OpenSSH keeps resolving it.",
       "desktop.remote.import.reload": "Read Again",
-      "desktop.remote.import.mottyFound": "Found {hosts} host(s), {groups} group(s) · data format {format}",
+      "desktop.remote.import.mottyFound": "Hosts found: {hosts} · Groups: {groups} · data format {format}",
       "desktop.remote.workspace.banner": "This is a remote workspace. Its files open, edit, save and are searched on the host, and terminals and Git run on the host; running, debugging and language servers do not work here yet.",
       "desktop.remote.workspace.safeBanner": "This remote workspace is in safe mode: you can browse, edit, save and search its files on the host. Trust the folder to use Git.",
       "desktop.remote.workspace.gitAbove": "This folder is inside a Git repository that starts in a folder above it on the host. Open the repository's top folder to use Git in a remote workspace.",
@@ -3514,6 +3604,13 @@
       "desktop.run.remote.unsupported": "a remote workspace runs only program and script configurations, on the host, and does not debug yet",
       "desktop.run.remote.badge": "Host",
       "desktop.run.remote.badgeHelp": "This program runs on the remote workspace's host.",
+      "desktop.run.remote.attachedKept": "Showing again a program a closed window kept running on the host.",
+      "desktop.run.remote.waiting": "The connection to the host broke. Waiting to reconnect…",
+      "desktop.run.remote.resumed": "Reconnected; the output continues.",
+      "desktop.run.remote.outputLost": "Some output was lost while nothing received it.",
+      "desktop.run.remote.sessionEnded": "the workspace reconnected to a new host session; the program of the earlier session cannot be shown again",
+      "desktop.run.remote.processGone": "the host no longer has the program, or its output can no longer be received",
+      "desktop.run.remote.attachedElsewhere": "another window already shows this program's output",
       "desktop.remote.document.disconnected": "the remote workspace is not connected; try again once it reconnects",
       "desktop.remote.document.timedOut": "the host did not answer in time",
       "desktop.remote.document.notFound": "the file no longer exists on the host",
@@ -3542,7 +3639,7 @@
       "desktop.remote.import.skip.kerberos": "Left to the SSH configuration",
       "desktop.remote.import.skip.extraKey": "Only the first key file is imported",
       "desktop.remote.import.skip.invalid": "Lithe does not accept this value",
-      "desktop.remote.import.footerGroups": "Imports {count} host(s) and creates {groupCount} group(s) ({groups})",
+      "desktop.remote.import.footerGroups": "Hosts to import: {count} · New groups: {groupCount} ({groups})",
       "desktop.remote.probe.hint.authentication": "Check the user name; the password method asks when connecting. If the server only allows keys, set Authentication to “{method}”.",
       "desktop.remote.probe.hint.hostKey": "Connecting shows the host’s fingerprint for you to confirm. If it changed, check with the host’s administrator before updating known_hosts.",
       "desktop.remote.probe.hint.unreachable": "Check the host and the port. If the host can only be reached through another one, add that one as a jump host.",
@@ -3561,7 +3658,7 @@
       "desktop.remote.wsl.missing": "wsl.exe was not found on this computer. Install the Windows Subsystem for Linux to open a distribution.",
       "desktop.remote.wsl.start": "Start the distribution",
       "desktop.remote.close.title": "Close the remote workspace?",
-      "desktop.remote.close.running": "These programs are still running on {connection}:",
+      "desktop.remote.close.running": "Still running on {connection}:",
       "desktop.remote.close.end": "End and Close",
       "desktop.remote.close.keep": "Keep on Host and Close",
       "desktop.remote.close.remember": "Remember my choice",
@@ -3579,11 +3676,14 @@
       "desktop.remote.close.ranMinutes": "running for {count} min",
       "desktop.remote.close.ranHours": "running for {hours} h {minutes} min",
       "desktop.remote.kept.title": "Programs Kept on the Host",
-      "desktop.remote.kept.text": "A closed window kept these programs running on {connection} ({count}):",
+      "desktop.remote.kept.text": "Programs kept running on {connection} from a closed window ({count}):",
       "desktop.remote.kept.end": "End Them",
       "desktop.remote.kept.keep": "Keep Running",
       "desktop.remote.kept.ended": "Ended programs on {connection}: {count}",
       "desktop.remote.kept.endFailed": "Could not end the programs kept on {connection}.",
+      "desktop.remote.kept.attach": "Show in Run Window",
+      "desktop.remote.kept.attachTerminals": "Terminals cannot be shown again; they keep running until you end them.",
+      "desktop.remote.kept.attachFailed": "Could not show the programs kept on {connection}: the workspace is not connected to the host session that runs them.",
       "desktop.remote.container.heading": "Containers",
       "desktop.remote.container.kind": "Container",
       "desktop.remote.container.docker": "Docker",
@@ -3609,11 +3709,11 @@
       "desktop.remote.hostContainers.enter": "Enter Container",
       "desktop.remote.hostContainers.title": "Choose a Container on {name}",
       "desktop.remote.hostContainers.name": "{container} on {host}",
-      "desktop.remote.devcontainer.open": "Open from devcontainer.json…",
-      "desktop.remote.devcontainer.title": "Open in Dev Container",
-      "desktop.remote.devcontainer.about": "Builds and starts the dev container a local folder’s devcontainer.json describes, with the official Dev Container CLI, and opens its workspace folder in it. Building runs the folder’s Dockerfile, features and commands here, so the folder must be trusted. Lithe adds no mount or option.",
+      "desktop.remote.devcontainer.open": "Create or open Dev Container…",
+      "desktop.remote.devcontainer.title": "Dev Container",
+      "desktop.remote.devcontainer.about": "Choose a container environment and workspace folder. Create a configuration with the basic options, or use an existing devcontainer.json. The official Dev Container CLI builds and starts the container after you trust the workspace.",
       "desktop.remote.devcontainer.folder": "Folder on this computer",
-      "desktop.remote.devcontainer.folderPlaceholder": "Choose a folder, or type its path and press Return",
+      "desktop.remote.devcontainer.folderPlaceholder": "Choose a folder, or type an absolute path (a Linux path for WSL) and press Return",
       "desktop.remote.devcontainer.choose": "Choose Folder…",
       "desktop.remote.devcontainer.chooseTitle": "Choose the Folder to Open in Its Dev Container",
       "desktop.remote.devcontainer.folderRelative": "Enter the folder’s full path, such as /Users/me/project.",
@@ -3623,9 +3723,6 @@
       "desktop.remote.devcontainer.config": "Configuration",
       "desktop.remote.devcontainer.configHelp": "The devcontainer.json files of this folder, in the order the Dev Container specification looks for them: .devcontainer/devcontainer.json, .devcontainer.json, then one folder below .devcontainer.",
       "desktop.remote.devcontainer.configNamed": "{name} ({path})",
-      "desktop.remote.devcontainer.none": "This folder has no devcontainer.json in .devcontainer or at its top.",
-      "desktop.remote.devcontainer.engine": "Engine",
-      "desktop.remote.devcontainer.engineHelp": "Docker or Podman runs the container. With Podman, the CLI is given podman as its docker path.",
       "desktop.remote.devcontainer.untrusted": "This folder is not trusted. Trust and Build trusts it, the same as opening it as a trusted project, and then builds.",
       "desktop.remote.devcontainer.log": "Build Log",
       "desktop.remote.devcontainer.logHelp": "The Dev Container CLI’s own output, with secrets hidden. It is shown here and not written to Lithe’s logs.",
@@ -3634,7 +3731,7 @@
       "desktop.remote.devcontainer.build": "Build and Open",
       "desktop.remote.devcontainer.trustAndBuild": "Trust and Build",
       "desktop.remote.devcontainer.building": "Building the dev container…",
-      "desktop.remote.devcontainer.missing": "The Dev Container CLI (devcontainer) was not found on this computer. Install it with npm install -g @devcontainers/cli, then build again.",
+      "desktop.remote.devcontainer.missing": "The Dev Container CLI (devcontainer) was not found in the selected environment. Run npm install -g @devcontainers/cli in that environment, then build again.",
       "desktop.remote.devcontainer.failed": "The Dev Container CLI could not start the container. Its output is below.",
       "desktop.remote.devcontainer.timedOut": "The build took longer than an hour and was stopped.",
       "desktop.remote.devcontainer.unusable": "The Dev Container CLI started something Lithe cannot open: its result names no container or workspace folder.",
@@ -3648,7 +3745,7 @@
       "desktop.remote.title": "远程开发",
       "desktop.remote.menuItem": "远程开发…",
       "desktop.remote.saved": "已保存的连接",
-      "desktop.remote.storageHelp": "保存在本机的 {path}。不会保存密码和私钥内容。",
+      "desktop.remote.storageHelp": "保存在本机的 {path}。列表里没有密码和私钥内容；勾选记住的密码保存在系统的凭据存储里。",
       "desktop.remote.new": "新建连接",
       "desktop.remote.empty": "还没有保存的连接",
       "desktop.remote.name": "名称",
@@ -3661,7 +3758,7 @@
       "desktop.remote.user": "用户名",
       "desktop.remote.userPlaceholder": "自动（SSH 配置，否则本机用户名）",
       "desktop.remote.authentication": "身份验证",
-      "desktop.remote.authenticationHelp": "自动：按 SSH 配置和 ssh-agent 决定。SSH Agent：只用 ssh-agent 里的密钥。私钥文件：只用选定的私钥，口令在连接时询问。密码：在连接时询问。Lithe 不保存任何回答。",
+      "desktop.remote.authenticationHelp": "自动：按 SSH 配置和 ssh-agent 决定。SSH Agent：只用 ssh-agent 里的密钥。私钥文件：只用选定的私钥，口令在连接时询问。密码：在连接时询问。只有勾选“记住”的回答才会保存，保存在系统的凭据存储里。",
       "desktop.remote.auth.auto": "自动",
       "desktop.remote.auth.agent": "SSH Agent",
       "desktop.remote.auth.privateKey": "私钥文件",
@@ -3672,7 +3769,6 @@
       "desktop.remote.choose": "选择文件…",
       "desktop.remote.advanced": "高级",
       "desktop.remote.proxyJump": "跳板机",
-      "desktop.remote.proxyJumpPlaceholder": "无（或按 SSH 配置）",
       "desktop.remote.proxyJumpHelp": "先经过这些主机再连接，等同 OpenSSH 的 ProxyJump：[用户@]主机[:端口]，多个用逗号分隔。",
       "desktop.remote.timeout": "连接超时（秒）",
       "desktop.remote.timeoutPlaceholder": "自动（15）",
@@ -3733,8 +3829,12 @@
       "desktop.remoteAuth.secretHint": "回答只交给这次 SSH 连接，Lithe 不会保存。",
       "desktop.remoteAuth.refused": "SSH 没有接受这个回答：回答最多 8192 字节，且不能包含换行。这个问题已取消。",
       "desktop.remoteAuth.failed": "无法把回答交给 SSH：{reason}",
+      "desktop.remoteAuth.rememberPassword": "记住密码",
+      "desktop.remoteAuth.rememberPassphrase": "记住口令",
+      "desktop.remoteAuth.rememberHint": "连接成功后保存在系统的凭据存储里。之后只在主机第一次询问时自动填入；主机不接受时会改为询问你。",
+      "desktop.remoteAuth.rememberedRefused": "主机没有接受记住的回答，请重新输入。",
+      "desktop.remoteAuth.rememberFailed": "无法更新记住的密码：{reason}",
       "desktop.remote.edit": "编辑",
-      "desktop.remote.settings": "连接设置",
       "desktop.remote.hostSection": "主机信息",
       "desktop.remote.untested": "测试连接后，这里会显示主机的系统、CPU、内存和磁盘。",
       "desktop.remote.via": "经 {jump}",
@@ -3756,7 +3856,6 @@
       "desktop.remote.error.groupTooLong": "太长：最多 64 个字符。",
       "desktop.remote.error.groupInvalid": "分组名不能包含换行、制表符等控制字符。",
       "desktop.remote.connect": "连接",
-      "desktop.remote.connecting": "正在连接…OpenSSH 可能会询问密码或请你确认主机密钥。",
       "desktop.remote.connect.notBundled": "此版本的 Lithe 未包含适用于该主机的远端服务，无法打开主机上的文件夹。",
       "desktop.remote.connect.serverInvalid": "远端服务未通过完整性校验，没有启动。请重新安装 Lithe 后再试。",
       "desktop.remote.browse.connected": "已连接",
@@ -3818,6 +3917,8 @@
       "desktop.remote.import.none": "没有找到主机",
       "desktop.remote.copyName": "{name} 副本",
       "desktop.remote.copyAsNew": "复制为新连接",
+      "desktop.remote.forgetAnswers": "清除记住的密码",
+      "desktop.remote.answersForgotten": "已清除“{name}”记住的密码和口令。",
       "desktop.remote.more": "更多",
       "desktop.remote.deleteNamed": "删除“{name}”…",
       "desktop.remote.openFolder": "打开文件夹…",
@@ -3934,6 +4035,13 @@
       "desktop.run.remote.unsupported": "远程工作区只在主机上运行程序和脚本运行配置，暂不支持调试",
       "desktop.run.remote.badge": "主机",
       "desktop.run.remote.badgeHelp": "此程序运行在远程工作区的主机上。",
+      "desktop.run.remote.attachedKept": "已接回上次关闭时保留在主机上运行的进程。",
+      "desktop.run.remote.waiting": "与主机的连接断开了，正在等待重新连接…",
+      "desktop.run.remote.resumed": "已重新连接，输出继续。",
+      "desktop.run.remote.outputLost": "部分输出已丢失：没有接收方期间程序写出的内容没能全部保留。",
+      "desktop.run.remote.sessionEnded": "工作区重新连接到了新的主机会话，无法再接回之前会话里的程序",
+      "desktop.run.remote.processGone": "主机上已没有这个程序，或已无法再接收它的输出",
+      "desktop.run.remote.attachedElsewhere": "另一个窗口已在显示这个程序的输出",
       "desktop.remote.document.disconnected": "远程工作区未连接，请在重新连接后再试",
       "desktop.remote.document.timedOut": "主机没有及时响应",
       "desktop.remote.document.notFound": "主机上已没有这个文件",
@@ -4004,6 +4112,9 @@
       "desktop.remote.kept.keep": "继续运行",
       "desktop.remote.kept.ended": "已结束 {connection} 上的 {count} 个进程",
       "desktop.remote.kept.endFailed": "无法结束 {connection} 上保留的进程。",
+      "desktop.remote.kept.attach": "在运行窗口中接回",
+      "desktop.remote.kept.attachTerminals": "终端无法接回，会一直运行，直到你结束它们。",
+      "desktop.remote.kept.attachFailed": "无法接回 {connection} 上保留的进程：工作区没有连接到运行它们的主机会话。",
       "desktop.remote.container.heading": "容器",
       "desktop.remote.container.kind": "容器",
       "desktop.remote.container.docker": "Docker",
@@ -4029,11 +4140,11 @@
       "desktop.remote.hostContainers.enter": "进入容器",
       "desktop.remote.hostContainers.title": "选择 {name} 上的容器",
       "desktop.remote.hostContainers.name": "{container}（{host}）",
-      "desktop.remote.devcontainer.open": "从 devcontainer.json 打开…",
-      "desktop.remote.devcontainer.title": "在 Dev Container 中打开",
-      "desktop.remote.devcontainer.about": "用官方 Dev Container CLI 按本机文件夹里 devcontainer.json 的描述构建并启动 dev container，然后在容器里打开它的工作区文件夹。构建会在本机运行这个文件夹的 Dockerfile、features 和命令，因此文件夹必须受信任。Lithe 不额外挂载目录，也不额外加参数。",
+      "desktop.remote.devcontainer.open": "创建或打开 Dev Container…",
+      "desktop.remote.devcontainer.title": "Dev Container",
+      "desktop.remote.devcontainer.about": "选择容器环境和工作区文件夹，可填写基础选项创建配置，也可使用已有 devcontainer.json。信任工作区后，由官方 Dev Container CLI 构建并启动容器。",
       "desktop.remote.devcontainer.folder": "本机文件夹",
-      "desktop.remote.devcontainer.folderPlaceholder": "选择文件夹，或输入路径后按回车",
+      "desktop.remote.devcontainer.folderPlaceholder": "选择文件夹，或输入绝对路径（WSL 可填 Linux 路径）后按回车",
       "desktop.remote.devcontainer.choose": "选择文件夹…",
       "desktop.remote.devcontainer.chooseTitle": "选择要在 Dev Container 中打开的文件夹",
       "desktop.remote.devcontainer.folderRelative": "请输入文件夹的完整路径，例如 /Users/me/project。",
@@ -4043,9 +4154,6 @@
       "desktop.remote.devcontainer.config": "配置",
       "desktop.remote.devcontainer.configHelp": "这个文件夹里的 devcontainer.json，按 Dev Container 规范查找的顺序列出：.devcontainer/devcontainer.json、.devcontainer.json，然后是 .devcontainer 下一层文件夹里的。",
       "desktop.remote.devcontainer.configNamed": "{name}（{path}）",
-      "desktop.remote.devcontainer.none": "这个文件夹的 .devcontainer 里和顶层都没有 devcontainer.json。",
-      "desktop.remote.devcontainer.engine": "容器引擎",
-      "desktop.remote.devcontainer.engineHelp": "由 Docker 或 Podman 运行容器。选 Podman 时，CLI 的 docker 路径设为 podman。",
       "desktop.remote.devcontainer.untrusted": "这个文件夹还不受信任。“信任并构建”会信任它（与以受信任项目打开时相同），然后开始构建。",
       "desktop.remote.devcontainer.log": "构建日志",
       "desktop.remote.devcontainer.logHelp": "Dev Container CLI 自己的输出，已隐藏敏感信息。只在这里显示，不写入 Lithe 的日志。",
@@ -4054,7 +4162,7 @@
       "desktop.remote.devcontainer.build": "构建并打开",
       "desktop.remote.devcontainer.trustAndBuild": "信任并构建",
       "desktop.remote.devcontainer.building": "正在构建 dev container…",
-      "desktop.remote.devcontainer.missing": "本机没有找到 Dev Container CLI（devcontainer）。请用 npm install -g @devcontainers/cli 安装后再构建。",
+      "desktop.remote.devcontainer.missing": "所选环境中没有找到 Dev Container CLI（devcontainer）。请在该环境中运行 npm install -g @devcontainers/cli 安装后再构建。",
       "desktop.remote.devcontainer.failed": "Dev Container CLI 没能启动容器，输出如下。",
       "desktop.remote.devcontainer.timedOut": "构建超过一小时，已停止。",
       "desktop.remote.devcontainer.unusable": "Dev Container CLI 启动的结果无法打开：结果里没有容器或工作区文件夹。",

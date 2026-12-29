@@ -17,7 +17,7 @@
       "displayName": "Contested compiler",
       "executableLayouts": [
         {
-          "path": "bin/cc"
+          "path": "bin/other-cc"
         }
       ],
       "executables": [

@@ -158,7 +158,7 @@ func laidOutBuildRows(t *testing.T, h *harness, p *project) []buildRow {
 		rows, out := h.app.buildTreeRows(p)
 		for index := range p.build.instances {
 			trees := &p.build.instances[index].trees
-			out = out || trees.wholeOut || trees.filteredOut
+			out = out || trees.wholeOut || trees.filtered.pending
 		}
 		if !out {
 			return slices.Clone(rows)
@@ -185,7 +185,7 @@ func expectBuildTree(t *testing.T, h *harness, p *project, what string, want []s
 // application that starts, and shop-core lists a plugin goal its model reports.
 func nestedEngine(root string) buildInstance {
 	instance := buildInstance{
-		BuildInstance: core.BuildInstance{ID: "engine@" + root, PluginID: "dev.example.engine", BuildSystemID: "engine", Root: root},
+		BuildInstance: core.BuildInstance{ID: "engine@" + root, PluginID: "dev.example.engine", BuildSystemID: "engine", Root: root, ModelSource: "provider"},
 		PluginID:      "dev.example.engine",
 		System: pluginservice.BuildSystemDeclaration{
 			DisplayName: "Engine",
@@ -227,7 +227,7 @@ func twoEngines() []buildInstance {
 
 // openBuildTree opens a workspace whose detected build systems are instances, each declared by
 // a manifest of its own unless it has one.
-func openBuildTree(t *testing.T, kernel Kernel, instances []buildInstance) (*harness, *project) {
+func openBuildTree(t testing.TB, kernel Kernel, instances []buildInstance) (*harness, *project) {
 	t.Helper()
 	for index := range instances {
 		if instances[index].Manifest == nil {
@@ -477,6 +477,7 @@ func TestBuildTreeFilterKeepsMatchesUnderTheirProjects(t *testing.T) {
 func TestBuildTargetRowShowsThePathAndTheFullNameOnHover(t *testing.T) {
 	instance := runConfigInstance("go")
 	instance.System.DisplayName = "Engine"
+	instance.Manifest = nil
 	instance.Model.Targets = []core.BuildTarget{
 		{ID: "api", ProjectID: "server", Name: "example.com/shop/cmd/api", Path: "shop/cmd/api", Tags: []string{"app"}},
 		{ID: "cli", ProjectID: "server", Name: "shop-cli", Path: "cli", Tags: []string{"app"}},
@@ -628,8 +629,10 @@ func TestBuildTreeLoadsOpenModelsAFewAtATime(t *testing.T) {
 func TestBuildTreeRowsChooseTheirBuildSystem(t *testing.T) {
 	alpha := runConfigInstance("alpha")
 	alpha.System.DisplayName = "Engine"
+	alpha.Manifest = nil
 	beta := runConfigInstance("beta")
 	beta.BuildSystemID, beta.System.DisplayName = "forge", "Forge"
+	beta.Manifest = nil
 	beta.Model.Projects = []core.BuildProject{{ID: "server", Path: "server", Name: "tools"}}
 	beta.Model.Targets = []core.BuildTarget{
 		{ID: "main", ProjectID: "server", Name: "Beta Main", Tags: []string{"app"}},
@@ -771,6 +774,7 @@ func TestBuildTreeRunMarksRunTheirRowsAtOnce(t *testing.T) {
 	instance := runConfigInstance("app")
 	instance.System.Tasks = []pluginservice.BuildTaskDeclaration{{ID: "vet", DisplayName: "Vet verification", Scopes: []string{"project"}, Source: "provider"}}
 	instance.System.Dependencies = &pluginservice.BuildDependenciesDeclaration{Scopes: []string{"project"}}
+	instance.Manifest = nil
 	instance.Model.Targets[0].Path = "server/cmd/main"
 	kernel := &captureBuildTask{Kernel: &testKernel{Client: core.NewClient()}, requests: make(chan core.BuildPlanRequest, 1)}
 	h, p := openBuildTree(t, kernel, []buildInstance{instance})
@@ -835,6 +839,7 @@ func TestBuildTreeTasksRunOnTheScopeTheyDeclare(t *testing.T) {
 		{ID: "vet", DisplayName: "Vet verification", Scopes: []string{"project"}, Source: "provider"},
 		{ID: "check", DisplayName: "Check", Group: "verification", FromModel: true, Source: "provider"},
 	}
+	instance.Manifest = nil
 	instance.Model.Tasks = []core.BuildTask{{ID: "server:check", ProjectID: "server", Name: "check", Template: "check", Group: "verification", Execution: "task"}}
 	kernel := &captureBuildTask{Kernel: &testKernel{Client: core.NewClient()}, requests: make(chan core.BuildPlanRequest, 1)}
 	h, p := openBuildTree(t, kernel, []buildInstance{instance})
@@ -870,5 +875,79 @@ func TestBuildTreeTasksRunOnTheScopeTheyDeclare(t *testing.T) {
 	h.settle()
 	if h.app.notice != h.app.text.Build.ChooseTaskScope || len(kernel.requests) != 0 || p.build.operation != nil {
 		t.Fatalf("notice %q, %d requests, operation %v", h.app.notice, len(kernel.requests), p.build.operation)
+	}
+}
+
+func TestBuildInstanceUsesProjectedOptionsAndStoredValues(t *testing.T) {
+	instance := &buildInstance{
+		BuildInstance: core.BuildInstance{
+			BuildSystemID: "fixture",
+			Options: map[string]json.RawMessage{
+				"on":      json.RawMessage(`true`),
+				"padded":  json.RawMessage(" true \n"),
+				"off":     json.RawMessage(`false`),
+				"invalid": json.RawMessage(`"true"`),
+			},
+		},
+		System: pluginservice.BuildSystemDeclaration{Options: []core.ContributedBuildOption{
+			{ID: "offline", DisplayName: "Offline", Kind: "boolean", ToolbarIcon: &core.ContributedIcon{Path: "icons/offline.svg"}},
+			{ID: "profiles", DisplayName: "Profiles", Kind: "multiSelect"},
+		}},
+	}
+	if !instance.hasDeclaredOptions() {
+		t.Fatal("hasDeclaredOptions = false, want true")
+	}
+	// Raw bytes cannot override the validated presentation, even across a reload.
+	instance.Manifest = json.RawMessage("{}")
+	if !instance.hasDeclaredOptions() {
+		t.Fatal("lost validated options")
+	}
+	instance.System = pluginservice.BuildSystemDeclaration{}
+	if instance.hasDeclaredOptions() {
+		t.Fatal("retained options from a previous snapshot")
+	}
+	if !instance.optionOn("on") || !instance.optionOn("padded") {
+		t.Fatal("optionOn returned false for true values")
+	}
+	if instance.optionOn("off") || instance.optionOn("invalid") || instance.optionOn("missing") {
+		t.Fatal("optionOn returned true for non-true values")
+	}
+}
+
+func TestBuildDependenciesCachesShownRowsUntilDirty(t *testing.T) {
+	deps := &buildDependencies{
+		open: map[string]bool{},
+		tree: core.BuildDependencyTree{
+			Dependencies: []core.BuildDependency{
+				{
+					Group:   "org.example",
+					Name:    "parent",
+					Version: "1.0",
+					Children: []core.BuildDependency{
+						{Group: "org.example", Name: "child", Version: "2.0"},
+					},
+				},
+			},
+		},
+	}
+	first := deps.shownRows()
+	if len(first) != 1 || first[0].label != "org.example:parent:1.0" || first[0].depth != 0 {
+		t.Fatalf("first shownRows = %+v", first)
+	}
+	second := deps.shownRows()
+	if len(second) != 1 || &first[0] != &second[0] {
+		t.Fatalf("second shownRows reallocated instead of returning cached slice")
+	}
+	deps.open["0"] = true
+	deps.rowsDirty = true
+	expanded := deps.shownRows()
+	if len(expanded) != 2 || expanded[1].label != "org.example:child:2.0" || expanded[1].depth != 1 {
+		t.Fatalf("expanded shownRows = %+v", expanded)
+	}
+	deps.tree = core.BuildDependencyTree{}
+	deps.rowsDirty = true
+	empty := deps.shownRows()
+	if empty == nil || len(empty) != 0 {
+		t.Fatalf("empty shownRows = %#v, want non-nil empty slice", empty)
 	}
 }

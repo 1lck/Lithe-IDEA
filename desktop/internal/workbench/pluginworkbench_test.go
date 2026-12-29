@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -124,16 +125,9 @@ func TestPluginEditsGoThroughTheUndoStackAndAreVersioned(t *testing.T) {
 		t.Fatalf("one undo did not take back the whole batch: %q", text)
 	}
 
-	snapshotDocument, text, err := callOnWindow2(h, "snapshot", func(ctx context.Context) (pluginservice.DocumentSummary, string, error) {
-		return w.Snapshot(ctx, root, id, 1024)
-	})
-	if err != nil || text != "alpha\nbeta\n" || snapshotDocument.Version != d.view.Revision() {
-		t.Fatalf("snapshot = %+v %q %v", snapshotDocument, text, err)
-	}
-	if _, _, err = callOnWindow2(h, "small snapshot", func(ctx context.Context) (pluginservice.DocumentSummary, string, error) {
-		return w.Snapshot(ctx, root, id, 3)
-	}); hostErrorCode(err) != pluginservice.CodeLimitExceeded {
-		t.Fatalf("oversize snapshot = %v", err)
+	snapshot, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id})
+	if err != nil || snapshot.Text != "alpha\nbeta\n" || snapshot.Document.Version != d.view.Revision() {
+		t.Fatalf("snapshot = %+v %v", snapshot, err)
 	}
 	// A context of another workspace is expired.
 	if _, err = callOnWindow(h, "other root", func(ctx context.Context) ([]pluginservice.DocumentSummary, error) {
@@ -143,16 +137,47 @@ func TestPluginEditsGoThroughTheUndoStackAndAreVersioned(t *testing.T) {
 	}
 }
 
-func callOnWindow2[A, B any](h *harness, what string, call func(ctx context.Context) (A, B, error)) (A, B, error) {
-	type pair struct {
-		a A
-		b B
-	}
-	result, err := callOnWindow(h, what, func(ctx context.Context) (pair, error) {
-		a, b, err := call(ctx)
-		return pair{a, b}, err
+func (h *harness) snapshot(root string, request pluginservice.SnapshotRequest) (pluginservice.DocumentSnapshot, error) {
+	return callOnWindow(h, "snapshot", func(ctx context.Context) (pluginservice.DocumentSnapshot, error) {
+		return pluginWorkbench{app: h.app}.Snapshot(ctx, root, request)
 	})
-	return result.a, result.b, err
+}
+
+// A text longer than one snapshot is read in parts, which cut no character and are all of the
+// version the first one had.
+func TestPluginReadsALongDocumentInParts(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	whole := strings.Repeat("墨", 100_000) + "\n"
+	root, d := openNote(t, h, whole)
+	id := documentPublicID(d)
+	if _, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id}); hostErrorCode(err) != pluginservice.CodeLimitExceeded {
+		t.Fatalf("the whole of a long document = %v", err)
+	}
+	version, read, parts := d.view.Revision(), "", 0
+	for offset := 0; offset < len(whole); offset = len(read) {
+		part, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id, Offset: &offset, ExpectedVersion: &version})
+		if err != nil || part.Text == "" || !utf8.ValidString(part.Text) || part.ByteCount != len(whole) {
+			t.Fatalf("part at %d: %d bytes of %d, %v", offset, len(part.Text), part.ByteCount, err)
+		}
+		read += part.Text
+		parts++
+	}
+	if read != whole || parts != 3 {
+		t.Fatalf("%d parts of %d bytes, want 3 of %d", parts, len(read), len(whole))
+	}
+	for _, offset := range []int{1, len(whole) + 1} {
+		if _, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id, Offset: &offset, ExpectedVersion: &version}); hostErrorCode(err) != pluginservice.CodeInvalidParams {
+			t.Fatalf("part at %d = %v", offset, err)
+		}
+	}
+	end := len(whole)
+	if part, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id, Offset: &end, ExpectedVersion: &version}); err != nil || part.Text != "" {
+		t.Fatalf("part at the end = %q, %v", part.Text, err)
+	}
+	insertFirst(t, d, "x")
+	if _, err := h.snapshot(root, pluginservice.SnapshotRequest{DocumentID: id, Offset: &end, ExpectedVersion: &version}); hostErrorCode(err) != pluginservice.CodeVersionConflict {
+		t.Fatalf("a part of a changed document = %v", err)
+	}
 }
 
 func TestPluginOpenWaitsForTheFileAndSelectsItsCaret(t *testing.T) {
@@ -373,4 +398,133 @@ func TestBrowserOpenUsesTheSystemOpener(t *testing.T) {
 		t.Fatalf("opened %v, %v", opened, err)
 	}
 	var _ = app.OpenURL
+}
+
+func TestPluginOpenViewerUncleanPathAndTablessWaiters(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	imgPath := filepath.Join(root, "icon.png")
+	if err := os.WriteFile(imgPath, []byte("not-a-text-file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	textPath := filepath.Join(root, "a.txt")
+	if err := os.WriteFile(textPath, []byte("hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tablessPath := filepath.Join(root, "tabless.txt")
+	if err := os.WriteFile(tablessPath, []byte("tabless\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	w := pluginWorkbench{app: h.app}
+
+	// Opening a built-in viewer path must notify and clear openWaiters instead of hanging until timeout.
+	_, err := callOnWindow(h, "open viewer", func(ctx context.Context) (pluginservice.OpenResult, error) {
+		shortCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		return w.Open(shortCtx, root, pluginservice.OpenRequest{Path: imgPath})
+	})
+	if hostErrorCode(err) != pluginservice.CodeNotFound {
+		t.Fatalf("open viewer err = %v, want %s", err, pluginservice.CodeNotFound)
+	}
+	if len(p.docs.openWaiters) != 0 {
+		t.Fatalf("openWaiters leaked after viewer open: %d", len(p.docs.openWaiters))
+	}
+	if p.viewers.byPath(imgPath) == nil {
+		t.Fatal("expected viewer tab to open for icon.png")
+	}
+
+	// showProblemsCodeActions on a viewer path must also notify/clear openWaiters without leaking.
+	waitCalls := 0
+	var waitErr error
+	if p.docs.openWaiters == nil {
+		p.docs.openWaiters = make(map[string][]func(*document, error))
+	}
+	p.docs.openWaiters[imgPath] = append(p.docs.openWaiters[imgPath], func(d *document, err error) {
+		waitCalls++
+		waitErr = err
+		if d != nil {
+			t.Fatalf("expected nil document for viewer path, got %+v", d)
+		}
+	})
+	h.app.openFileAtPosition(p, imgPath, 0, 0)
+	if waitCalls != 1 || waitErr == nil {
+		t.Fatalf("viewer waiter calls=%d err=%v, want 1 call with error", waitCalls, waitErr)
+	}
+	if len(p.docs.openWaiters) != 0 {
+		t.Fatalf("openWaiters leaked after viewer openFileAtPosition: %d", len(p.docs.openWaiters))
+	}
+
+	// An uncleaned request path must resolve to the same openWaiters key as openFileWithTreeFocus.
+	unclean := root + string(filepath.Separator) + "." + string(filepath.Separator) + "a.txt"
+	res, err := callOnWindow(h, "open unclean", func(ctx context.Context) (pluginservice.OpenResult, error) {
+		shortCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		return w.Open(shortCtx, root, pluginservice.OpenRequest{Path: unclean})
+	})
+	if err != nil || res.DocumentID == "" {
+		t.Fatalf("open unclean = %+v, %v", res, err)
+	}
+	if len(p.docs.openWaiters) != 0 {
+		t.Fatalf("openWaiters leaked after unclean path open: %d", len(p.docs.openWaiters))
+	}
+
+	// A waiter registered while a tabless read is in flight must complete once promoted to a tab.
+	h.app.openTablessDocument(p, tablessPath)
+	if !p.docs.opening[tablessPath] {
+		t.Fatal("expected tabless read to mark path as opening")
+	}
+	tablessRes, err := callOnWindow(h, "open during tabless", func(ctx context.Context) (pluginservice.OpenResult, error) {
+		shortCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		return w.Open(shortCtx, root, pluginservice.OpenRequest{Path: tablessPath})
+	})
+	if err != nil || tablessRes.DocumentID == "" {
+		t.Fatalf("open during tabless = %+v, %v", tablessRes, err)
+	}
+	if len(p.docs.openWaiters) != 0 {
+		t.Fatalf("openWaiters leaked after tabless promotion: %d", len(p.docs.openWaiters))
+	}
+}
+
+func TestOpenFileRefuseRemoteNotifiesAndCleansWaiters(t *testing.T) {
+	h, _, _, _ := remoteWorkspaceHarness(t)
+	p := h.openRemoteTestProject(t)
+
+	localOutside := filepath.Join(t.TempDir(), "local.txt")
+	if err := os.WriteFile(localOutside, []byte("local\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	remoteViewer := filepath.Join(p.root, "photo.png")
+
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{name: "outside remote root", path: localOutside},
+		{name: "viewer inside remote root", path: remoteViewer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			var gotErr error
+			if p.docs.openWaiters == nil {
+				p.docs.openWaiters = make(map[string][]func(*document, error))
+			}
+			p.docs.openWaiters[tc.path] = append(p.docs.openWaiters[tc.path], func(d *document, err error) {
+				calls++
+				gotErr = err
+				if d != nil {
+					t.Fatalf("expected nil document on remote refusal, got %+v", d)
+				}
+			})
+			h.app.openFile(p, tc.path)
+			if calls != 1 || gotErr == nil {
+				t.Fatalf("waiter calls=%d err=%v, want 1 call with error", calls, gotErr)
+			}
+			if len(p.docs.openWaiters) != 0 {
+				t.Fatalf("openWaiters leaked after remote refusal: %d", len(p.docs.openWaiters))
+			}
+		})
+	}
 }

@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.agents.settings.idleHelp",
+      "description": "Info tooltip explaining what closing an idle agent process does and when it does not happen",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.idleLabel",
+      "description": "Label of the choice of how long a conversation stays idle before its agent process closes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.idleNever",
+      "description": "Choice that never closes the agent process of an idle conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.idleMinutes",
+      "description": "Choice of idle minutes; every choice is more than one",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "minutes": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.settings.idleMinutesDefault",
+      "description": "The default choice of idle minutes",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "minutes": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.rest.settingsLost",
+      "description": "Error after an idle conversation's agent started again without some of its earlier settings; settings lists their names",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string",
+        "settings": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.agents.settings.idleHelp": "Each conversation runs its own agent process, usually tens of MB with its MCP servers. Lithe closes the process of a conversation unused for this long to free memory. The conversation and your draft stay, and the process starts again when you type or send, which can take a few seconds. It is not closed while the agent works, waits for you or has left a command running, or when the session cannot be resumed.",
+      "desktop.agents.settings.idleLabel": "Close idle agents after",
+      "desktop.agents.settings.idleNever": "Never",
+      "desktop.agents.settings.idleMinutes": "{minutes} minutes",
+      "desktop.agents.settings.idleMinutesDefault": "{minutes} minutes (default)",
+      "desktop.agents.rest.settingsLost": "{agent} is running again, but these settings are not what they were: {settings}. Check them before you send."
+    },
+    "zh-CN": {
+      "desktop.agents.settings.idleHelp": "每个对话都有自己的 Agent 进程，连同它启动的 MCP 服务通常占几十 MB。对话闲置这么久后，Lithe 会关闭进程来释放内存。对话内容和草稿保持不变，继续输入或发送时进程会重新启动，可能需要几秒。Agent 正在工作、在等你答复、留下了还在运行的命令，或者会话无法续接时，不会关闭。",
+      "desktop.agents.settings.idleLabel": "闲置多久后关闭进程",
+      "desktop.agents.settings.idleNever": "从不关闭",
+      "desktop.agents.settings.idleMinutes": "{minutes} 分钟",
+      "desktop.agents.settings.idleMinutesDefault": "{minutes} 分钟（默认）",
+      "desktop.agents.rest.settingsLost": "{agent} 已重新启动，但这些设置没能恢复：{settings}。请检查后再发送。"
+    }
+  }
+}

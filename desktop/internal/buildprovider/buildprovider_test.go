@@ -202,7 +202,7 @@ func TestProviderModelTaskAndCancellation(t *testing.T) {
 	}
 	runner := pluginbackend.New(client, pluginhost.NewServices())
 	rootURI := (&url.URL{Scheme: "file", Path: workspace}).String()
-	provider, err := Start(ctx, runner, pluginbackend.StartRequest{
+	provider, err := Launch(ctx, runner, pluginbackend.StartRequest{
 		Manifest:         validated,
 		PackageDirectory: packageDirectory,
 		PluginID:         "dev.lithe.fixture.build-provider-test",
@@ -228,6 +228,9 @@ func TestProviderModelTaskAndCancellation(t *testing.T) {
 		}
 	})
 
+	if err := provider.WaitReady(ctx); err != nil {
+		t.Fatal(err)
+	}
 	modelPlan, err := client.PlanBuildModel(ctx, validated, "fixture", core.BuildPlanRequest{Root: ".", WorkspaceRoot: workspace})
 	if err != nil {
 		t.Fatal(err)

@@ -38,6 +38,7 @@ func TestAppearanceBackgroundRowsHandChoicesToTheWorkbench(t *testing.T) {
 		RemoveWorkbenchBackground:      func() { removed++ },
 		SetWorkbenchBackgroundStrength: func(value string) { strengths = append(strengths, value) },
 	}), Values{Language: "en"})
+	// The Appearance card, with the background rows in it, is the General page's first tab.
 	d := openWindow(t, w)
 
 	if !d.text("No background image selected") {

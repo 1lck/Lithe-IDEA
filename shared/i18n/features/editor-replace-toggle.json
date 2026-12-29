@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {"id": "desktop.editorFind.showReplace", "description": "Editor find bar: expand replacement controls", "platforms": ["desktop"]},
+    {"id": "desktop.editorFind.hideReplace", "description": "Editor find bar: collapse replacement controls", "platforms": ["desktop"]},
+    {"id": "desktop.editorFind.largeNavigation", "description": "Large document find bar: matches are located individually", "platforms": ["desktop"]},
+    {"id": "desktop.editorFind.noMatches", "description": "Large document find bar: no match for the current query", "platforms": ["desktop"]},
+    {"id": "desktop.editorFind.largeReplaceAllDisabled", "description": "Large document find bar: explain why bulk replacement is disabled", "platforms": ["desktop"]}
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.editorFind.showReplace": "Show replace",
+      "desktop.editorFind.hideReplace": "Hide replace",
+      "desktop.editorFind.largeNavigation": "Find one match at a time",
+      "desktop.editorFind.noMatches": "No matches",
+      "desktop.editorFind.largeReplaceAllDisabled": "Replace all is disabled for large files. Use Replace current to change one match at a time."
+    },
+    "zh-CN": {
+      "desktop.editorFind.showReplace": "展开替换",
+      "desktop.editorFind.hideReplace": "收起替换",
+      "desktop.editorFind.largeNavigation": "逐个查找匹配项",
+      "desktop.editorFind.noMatches": "无匹配项",
+      "desktop.editorFind.largeReplaceAllDisabled": "大文件已禁用全部替换。可使用“替换当前项”逐个替换。"
+    }
+  }
+}

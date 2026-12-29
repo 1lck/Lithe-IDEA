@@ -114,8 +114,11 @@ func TestRequiredDoesNotChangeMatches(t *testing.T) {
 		`(?<=ab)\w`,
 		`(?<=\bconst\b)\s*(\w+)`,
 		`(?<=a(?=b))b`,
+		`世界|世代`,
+		`x\n`,
 	}
 	inputs := []string{
+		"世界 世代 x\n",
 		"public class Foo extends Bar {",
 		"const (\n  a = 1\n)",
 		"xab c",
@@ -137,10 +140,22 @@ func TestRequiredDoesNotChangeMatches(t *testing.T) {
 		plain.code = &code
 		for _, input := range inputs {
 			runes := []rune(input)
+			var mask LiteralMask
+			var prev rune
+			for i, r := range runes {
+				mask.Add(prev, r, i > 0)
+				prev = r
+			}
+			// The line mask checks more assertions than the single literal set
+			// used by Required.In. Compare both against actual unfiltered matches.
+			possible := filtered.Possible(&mask)
 			for start := 0; start <= len(runes); start++ {
 				var okWith, okWithout bool
 				with, okWith, _ = filtered.FindRunesSpans(with, runes, start)
 				without, okWithout, _ = plain.FindRunesSpans(without, runes, start)
+				if okWithout && !possible {
+					t.Fatalf("mask excluded real match %q in %q at %d", pattern, input, start)
+				}
 				if okWith != okWithout || !slices.Equal(with, without) {
 					t.Errorf("%q in %q from %d: %v %v with the filter, %v %v without", pattern, input, start, okWith, with, okWithout, without)
 				}

@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.sync.localChanges",
+      "description": "Notice when Core git.updatePlan blocks updating or pulling into a checkout with tracked local changes",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.sync.notFastForward",
+      "description": "Notice when Core git.updatePlan blocks an update or ff-only pull because the branch cannot fast-forward",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.sync.stateChanged",
+      "description": "Notice when Core git.updatePlan blocks a confirmed branch update because the branch changed during review",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.sync.updateBlocked",
+      "description": "Fallback notice when Core git.updatePlan blocks or cannot execute a branch update or pull",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.sync.localChanges": "Commit or stash local changes before updating {name}.",
+      "desktop.sync.notFastForward": "{name} cannot be fast-forwarded. Choose Merge or Rebase, or update it in its worktree.",
+      "desktop.sync.stateChanged": "{name} changed while reviewing the update. Review it and try again.",
+      "desktop.sync.updateBlocked": "Could not update {name} in its current state."
+    },
+    "zh-CN": {
+      "desktop.sync.localChanges": "更新“{name}”前请先提交或贮藏本地更改。",
+      "desktop.sync.notFastForward": "“{name}”无法快进更新，请改用合并/变基或在对应工作树中更新。",
+      "desktop.sync.stateChanged": "“{name}”在审阅更新期间发生了变化，请检查后重试。",
+      "desktop.sync.updateBlocked": "当前状态下无法更新“{name}”。"
+    }
+  }
+}

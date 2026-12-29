@@ -5,6 +5,7 @@ package localshell
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 )
 
 // setConsoleCtrlHandler is kernel32!SetConsoleCtrlHandler. x/sys does not wrap
@@ -46,9 +49,10 @@ func startBackend(config Config) (backend, error) {
 	if program == "" {
 		program = defaultShell()
 	}
+	environment := userEnvironment()
 	if distro, ok := WSLDistro(program); ok {
 		var err error
-		if program, config, err = prepareWSL(config, distro); err != nil {
+		if program, config, err = prepareWSL(config, distro, environmentValue(environment, "WSLENV")); err != nil {
 			return backend{}, err
 		}
 	} else {
@@ -101,7 +105,11 @@ func startBackend(config Config) (backend, error) {
 	// the pseudo console, which then shows nothing.
 	startup.StartupInfo.Flags |= windows.STARTF_USESTDHANDLES
 
-	commandLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{program}, config.Args...)))
+	cmdLine := config.RawCommandLine
+	if cmdLine == "" {
+		cmdLine = windows.ComposeCommandLine(append([]string{program}, config.Args...))
+	}
+	commandLine, err := windows.UTF16PtrFromString(cmdLine)
 	if err != nil {
 		return fail(err)
 	}
@@ -115,31 +123,7 @@ func startBackend(config Config) (backend, error) {
 			return fail(err)
 		}
 	}
-	environment := append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
-	for _, name := range config.Unset {
-		// Windows environment names are case-insensitive.
-		filtered := environment[:0]
-		for _, inherited := range environment {
-			key, _, _ := strings.Cut(inherited, "=")
-			if !strings.EqualFold(key, name) {
-				filtered = append(filtered, inherited)
-			}
-		}
-		environment = filtered
-	}
-	for _, entry := range config.Env {
-		key, _, _ := strings.Cut(entry, "=")
-		// Windows environment names are case-insensitive. An overridden PROMPT
-		// must replace the inherited entry, rather than create ambiguous twins.
-		filtered := environment[:0]
-		for _, inherited := range environment {
-			name, _, _ := strings.Cut(inherited, "=")
-			if !strings.EqualFold(name, key) {
-				filtered = append(filtered, inherited)
-			}
-		}
-		environment = append(filtered, entry)
-	}
+	environment = applyTerminalEnvironment(environment, config.Unset, config.Env, true)
 	block, err := environmentBlock(environment)
 	if err != nil {
 		return fail(err)
@@ -152,9 +136,20 @@ func startBackend(config Config) (backend, error) {
 	}
 	windows.CloseHandle(process.Thread)
 	attributes.Delete()
+	// A terminal's shell is recorded until it ends, so a leftover can be offered for ending at start-up.
+	untrack := processledger.Track(processledger.KindTerminal, int(process.ProcessId))
 
 	output := os.NewFile(uintptr(outRead), "conpty-out")
 	input := os.NewFile(uintptr(inWrite), "conpty-in")
+	var reader io.Reader = output
+	var closeReader func()
+	if needsLegacyPSReadLineColorFix(consoleBackend.passthrough, program, windowsBuildNumber()) {
+		// Only PowerShell's own line editor gets its colors rewritten: while it runs a
+		// program, that program's gray-on-black is its own choice. A console has no
+		// foreground group to ask, so a running child is what tells them apart.
+		filter := newPSReadLineColorFilter(output, func() bool { return !hasChildProcess(process.ProcessId) })
+		reader, closeReader = filter, filter.Close
+	}
 	var consoleMu sync.Mutex
 	consoleClosed := false
 	closeConsole := func() {
@@ -170,7 +165,7 @@ func startBackend(config Config) (backend, error) {
 		consoleBackend.close(console)
 	}
 	return backend{
-		io: &consoleIO{output: output, input: input, closeConsole: closeConsole},
+		io: &consoleIO{reader: reader, closeReader: closeReader, output: output, input: input, closeConsole: closeConsole},
 		resize: func(cols, rows int) {
 			consoleMu.Lock()
 			defer consoleMu.Unlock()
@@ -180,7 +175,9 @@ func startBackend(config Config) (backend, error) {
 		},
 		wait: func() (int, error) {
 			defer windows.CloseHandle(process.Process)
-			if event, err := windows.WaitForSingleObject(process.Process, windows.INFINITE); err != nil || event != windows.WAIT_OBJECT_0 {
+			event, err := windows.WaitForSingleObject(process.Process, windows.INFINITE)
+			untrack()
+			if err != nil || event != windows.WAIT_OBJECT_0 {
 				return 0, errors.New("localshell: waiting for the shell failed")
 			}
 			// The console keeps its output pipe open after the program is gone;
@@ -202,6 +199,7 @@ func startBackend(config Config) (backend, error) {
 		// while it has a child. A WSL distribution's programs are not Windows
 		// processes, so a WSL terminal always reads as idle.
 		busy: func() bool { return hasChildProcess(process.ProcessId) },
+		pid:  int(process.ProcessId),
 	}, nil
 }
 
@@ -223,19 +221,25 @@ func hasChildProcess(parent uint32) bool {
 	return false
 }
 
-// consoleIO is the two pipe ends of a pseudo console as one stream.
+// consoleIO is the two pipe ends of a pseudo console as one stream. reader is the output
+// pipe, or a filter over it that closeReader stops.
 type consoleIO struct {
+	reader        io.Reader
+	closeReader   func()
 	output, input *os.File
 	closeConsole  func()
 }
 
-func (stream *consoleIO) Read(p []byte) (int, error)  { return stream.output.Read(p) }
+func (stream *consoleIO) Read(p []byte) (int, error)  { return stream.reader.Read(p) }
 func (stream *consoleIO) Write(p []byte) (int, error) { return stream.input.Write(p) }
 
 // Close ends the console first: it can wait for the output pipe to be drained,
 // so it runs beside the closing of the pipes rather than before.
 func (stream *consoleIO) Close() error {
 	go stream.closeConsole()
+	if stream.closeReader != nil {
+		stream.closeReader()
+	}
 	_ = stream.input.Close()
 	return stream.output.Close()
 }
@@ -255,6 +259,37 @@ func defaultShell() string {
 		return comspec
 	}
 	return "cmd.exe"
+}
+
+// userEnvironment is the environment a program started from the desktop gets now: the
+// system's and the user's variables as the registry holds them at this moment, which is
+// also what a new tab gets in Windows Terminal. The environment this process inherited is a
+// snapshot from its own start, so a folder an installer has since added to Path, or a
+// variable set in System Properties, would not reach a new local shell until the IDE
+// restarted. Rebuilding it for every shell is what lets a new terminal see them; a shell
+// already running keeps its own, as anywhere else. Should Windows not build the block, the
+// inherited environment still works. What the IDE wants a shell to have it passes in
+// Config.Env, which is applied on top.
+func userEnvironment() []string {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY|windows.TOKEN_DUPLICATE|windows.TOKEN_IMPERSONATE, &token); err == nil {
+		defer token.Close()
+		if environment, err := token.Environ(false); err == nil {
+			return environment
+		}
+	}
+	return os.Environ()
+}
+
+// environmentValue is the value of name in environment, compared without case as Windows
+// does, or empty when it is not set.
+func environmentValue(environment []string, name string) string {
+	for _, entry := range environment {
+		if key, value, ok := strings.Cut(entry, "="); ok && strings.EqualFold(key, name) {
+			return value
+		}
+	}
+	return ""
 }
 
 // environmentBlock is the UTF-16, double-NUL-terminated block CreateProcess takes.

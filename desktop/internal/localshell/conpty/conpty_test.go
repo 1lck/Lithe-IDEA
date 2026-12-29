@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackagetest"
 )
 
 // noticeRow is one row of the table in NOTICE.md: a file of this folder, its path in the
@@ -28,10 +30,9 @@ func TestTheConPTYFolderMatchesItsNotice(t *testing.T) {
 		t.Fatal(err)
 	}
 	machines := map[string]uint16{
-		"win-x64":   pe.IMAGE_FILE_MACHINE_AMD64,
-		"x64":       pe.IMAGE_FILE_MACHINE_AMD64,
-		"win-arm64": pe.IMAGE_FILE_MACHINE_ARM64,
-		"arm64":     pe.IMAGE_FILE_MACHINE_ARM64,
+		"win-x64": pe.IMAGE_FILE_MACHINE_AMD64,
+		"x64":     pe.IMAGE_FILE_MACHINE_AMD64,
+		"arm64":   pe.IMAGE_FILE_MACHINE_ARM64,
 	}
 	listed := map[string]bool{}
 	for _, line := range strings.Split(string(notice), "\n") {
@@ -63,9 +64,9 @@ func TestTheConPTYFolderMatchesItsNotice(t *testing.T) {
 			t.Errorf("%s is for machine 0x%04x, its folder names 0x%04x", path, image.Machine, want)
 		}
 	}
-	for _, path := range []string{"win-x64/conpty.dll", "win-arm64/conpty.dll", "x64/OpenConsole.exe", "arm64/OpenConsole.exe"} {
+	for _, path := range []string{"win-x64/conpty.dll", "x64/OpenConsole.exe", "arm64/OpenConsole.exe"} {
 		if !listed[path] {
-			t.Errorf("NOTICE.md does not list %s, which the Windows builds embed", path)
+			t.Errorf("NOTICE.md does not list %s, which the Windows build embeds", path)
 		}
 	}
 	if info, err := os.Stat("LICENSE.txt"); err != nil || info.Size() == 0 {
@@ -86,18 +87,18 @@ func TestTheConPTYFolderMatchesItsNotice(t *testing.T) {
 	}
 }
 
-// TestTheBuildCarriesItsArchitecturesSet keeps each Windows build's set the files its
-// architecture needs and their license, and every other build without one.
-func TestTheBuildCarriesItsArchitecturesSet(t *testing.T) {
-	sources := map[string]map[string]string{ // installed path → file of this folder
-		"windows/amd64": {"LICENSE.txt": "LICENSE.txt", DLL: "win-x64/conpty.dll", "x64/OpenConsole.exe": "x64/OpenConsole.exe", "arm64/OpenConsole.exe": "arm64/OpenConsole.exe"},
-		"windows/arm64": {"LICENSE.txt": "LICENSE.txt", DLL: "win-arm64/conpty.dll", "arm64/OpenConsole.exe": "arm64/OpenConsole.exe"},
-	}[runtime.GOOS+"/"+runtime.GOARCH]
-	if sources == nil {
+// TestOnlyTheWindowsBuildCarriesTheSet keeps the Windows amd64 build's set the DLL, the
+// console hosts of both kernels it runs on and the license, and every other build without one.
+func TestOnlyTheWindowsBuildCarriesTheSet(t *testing.T) {
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
 		if _, err := Install(t.TempDir()); !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("Install on %s/%s = %v, want ErrUnavailable", runtime.GOOS, runtime.GOARCH, err)
 		}
 		return
+	}
+	sources := map[string]string{ // installed path → file of this folder
+		"LICENSE.txt": "LICENSE.txt", DLL: "win-x64/conpty.dll",
+		"x64/OpenConsole.exe": "x64/OpenConsole.exe", "arm64/OpenConsole.exe": "arm64/OpenConsole.exe",
 	}
 	if len(bundled) != len(sources) {
 		t.Fatalf("the build carries %d files, want %d", len(bundled), len(sources))
@@ -105,7 +106,7 @@ func TestTheBuildCarriesItsArchitecturesSet(t *testing.T) {
 	for _, f := range bundled {
 		source, ok := sources[f.path]
 		if !ok {
-			t.Errorf("the build carries %s, which its architecture does not need", f.path)
+			t.Errorf("the build carries %s, which it does not need", f.path)
 			continue
 		}
 		want, err := os.ReadFile(filepath.FromSlash(source))
@@ -157,7 +158,7 @@ func TestInstallPlacesTheSetInAFolderNamedByItsDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".install-") {
+		if strings.HasPrefix(entry.Name(), ".") {
 			t.Errorf("a temporary file was left behind: %s", entry.Name())
 		}
 	}
@@ -257,5 +258,32 @@ func TestTheDigestCoversEveryFilesPathAndBytes(t *testing.T) {
 	}
 	if digest(fakeSet("1")) != base {
 		t.Error("the same set has two digests")
+	}
+}
+
+// Opening a terminal from a client installed the way a release is installs the ConPTY below the
+// user's cache directory and leaves the installed package byte for byte as it was. On Windows it
+// installs the ConPTY this build carries; elsewhere, where a build carries none, a stand-in set.
+// Run checks the package in the test process.
+func TestInstallLeavesTheInstalledPackageUnchanged(t *testing.T) {
+	if !installedpackagetest.Run(t) {
+		return
+	}
+	files := bundled
+	if len(files) == 0 {
+		files = fakeSet("1")
+	}
+	root, err := DefaultRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second terminal finds the set installed and reads it where it is.
+	for range 2 {
+		path, err := install(root, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		installedpackagetest.Outside(t, path)
+		requireInstalled(t, filepath.Dir(path), files)
 	}
 }

@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -36,7 +37,7 @@ type remoteTrustPrompt struct {
 
 // openRemoteFolderAt opens dir over the browser's session, asking first whether to trust it
 // when that was never decided.
-func (a *App) openRemoteFolderAt(dir string) {
+func (a *App) openRemoteFolderAt(dir string, checkDirectory bool) {
 	r := &a.remote
 	b := r.browser
 	if !r.open || b == nil || b.opening {
@@ -45,7 +46,28 @@ func (a *App) openRemoteFolderAt(dir string) {
 	b.opening, b.err = true, ""
 	generation, kernel, root, session := r.generation, a.kernel, a.globalToolchainRoot(), b.session.ID
 	a.background(nil, remoteReadTimeout, func(ctx context.Context) func(*App) {
-		trust, err := remoteconn.ReadTrust(ctx, kernel, root, session, dir)
+		var folderErr error
+		if checkDirectory {
+			// Direct opens bypass the folder chooser. Validate the target even
+			// when trust is known: a former directory can now be a file.
+			var metadata core.RemoteFileMetadata
+			metadata, folderErr = kernel.RemoteStat(ctx, session, dir)
+			if folderErr == nil && !metadata.IsDirectory() {
+				folderErr = &core.Error{Command: "remote.stat", Code: core.CodeWorkspaceNotFound}
+			}
+		}
+		var trust remoteconn.Trust
+		var trustErr error
+		if folderErr == nil {
+			trust, trustErr = remoteconn.ReadTrust(ctx, kernel, root, session, dir)
+			var refused *core.Error
+			if errors.As(trustErr, &refused) {
+				switch refused.Code {
+				case core.CodeWorkspaceNotFound, core.CodePermissionDenied, core.CodeConnectionClosed:
+					folderErr = trustErr
+				}
+			}
+		}
 		return func(a *App) {
 			r := &a.remote
 			if !r.open || r.generation != generation || r.browser != b {
@@ -54,10 +76,17 @@ func (a *App) openRemoteFolderAt(dir string) {
 			}
 			b.opening = false
 			switch of := trust.State.WorkspaceTrust; {
-			case err != nil:
-				// The folder opens in safe mode: a remote workspace runs none of its code until
-				// it is trusted, and the question comes back the next time.
-				a.backgroundFailed("remote_trust_read", documentLogError(err))
+			case folderErr != nil:
+				a.operationFailed("remote_workspace_open", remoteLogError(folderErr))
+				if remoteConnectionClosed(folderErr) {
+					a.leaveRemoteBrowser()
+					r.err = i18n.Shared(a.language(), "desktop.remote.browse.lost")
+				} else {
+					b.err = remoteReadDirFailureText(a.language(), folderErr)
+				}
+			case trustErr != nil:
+				// A failed trust read leaves an existing folder in safe mode.
+				a.backgroundFailed("remote_trust_read", remoteLogError(trustErr))
 				a.openRemoteFolderNow(dir, false)
 			case of != nil && of.State == core.WorkspaceTrustUnset:
 				r.trust = &remoteTrustPrompt{browser: b, dir: dir, trust: trust}
@@ -146,6 +175,8 @@ func (a *App) trustRemoteProject(p *project, proceed func()) {
 		return
 	}
 	a.performed("workspace.trust.grant", surfaceButton)
+	r.trustRevision++
+	revision := r.trustRevision
 	kernel, globalRoot, session, dir, label := a.kernel, a.globalToolchainRoot(), r.session, r.binding.RemoteRoot(), r.name
 	a.background(p, workspaceTrustTimeout, func(ctx context.Context) func(*App) {
 		trust, err := remoteconn.ReadTrust(ctx, kernel, globalRoot, session, dir)
@@ -158,8 +189,8 @@ func (a *App) trustRemoteProject(p *project, proceed func()) {
 				a.notifyError(i18n.SharedFormat(a.language(), "desktop.trust.saveFailed", map[string]string{"reason": documentLogError(err).Error()}))
 				return
 			}
-			if a.project != p {
-				// log-exempt: 用户取消：信任已记录，但工作区已关闭，下次打开时直接按已信任打开。
+			if a.project != p || r.closed || r.session != session || r.trustRevision != revision {
+				// log-exempt: 用户取消：信任已记录，但工作区或会话已变更，旧结果不能授权新会话。
 				return
 			}
 			a.applyProjectTrust(p, true)
@@ -184,55 +215,69 @@ func (a *App) remoteTrustUnreachable(p *project) bool {
 }
 
 // reloadRemoteTrust reads the trust of the open remote workspace p again, after the settings
-// window changed it, and applies it. While p has no session, its trust stays as it is.
+// window changed it, and applies it. A missing session or failed read leaves code disabled.
 func (a *App) reloadRemoteTrust(p *project) {
 	r := p.remote
+	r.trustRevision++
+	revision := r.trustRevision
 	if r.session == "" {
-		// log-exempt: 预期的缺失：远程工作区未连接，信任记录要经会话读取；当前信任保持不变。
+		a.applyProjectTrust(p, false)
+		// log-exempt: 预期的缺失：远程工作区未连接，无法读取信任，保持安全模式。
 		return
 	}
+	a.applyProjectTrust(p, false)
 	kernel, globalRoot, session, dir := a.kernel, a.globalToolchainRoot(), r.session, r.binding.RemoteRoot()
 	a.background(p, workspaceTrustTimeout, func(ctx context.Context) func(*App) {
 		trust, err := remoteconn.ReadTrust(ctx, kernel, globalRoot, session, dir)
 		return func(a *App) {
+			if a.project != p || r.closed || r.session != session || r.trustRevision != revision {
+				// log-exempt: 用户取消：旧会话的信任读取不再适用。
+				return
+			}
 			if err != nil {
 				a.backgroundFailed("remote_trust_read", documentLogError(err))
 				return
 			}
-			if a.project == p {
-				a.applyProjectTrust(p, remoteTrusted(trust.State))
-			}
+			a.applyProjectTrust(p, remoteTrusted(trust.State))
 		}
 	})
 }
 
 // remoteTrustView declares the question: the folder on its host, what trusting it lets run, what
 // each answer opens it with, and whether to trust the folders beside it too.
-func (a *App) remoteTrustView(c ui.C, language i18n.Language, t *remoteTrustPrompt) {
+func (a *App) remoteTrustView(language i18n.Language, t *remoteTrustPrompt) {
 	small := a.theme.Metrics.FontSizeS
 	of := t.trust.State.WorkspaceTrust
-	ui.Scroll(c.Part("trust")).Fill().Children(func() {
-		ui.Column(c).FillWidth().Items(ui.Center).PadSides(28, 32, 32, 32).Children(func() {
-			ui.Row(c.Part("card")).Width(560).Gap(14).Children(func() {
-				ui.Row(c.Part("mark")).Size(40, 40).Shrink(0).Center().Radius(8).Background(a.colors.Warning).Children(func() {
-					ui.Text(c, "!").FontSize(16).Weight(gfx.WeightBold).Color(gfx.RGB24(0xFFFFFF))
+	ui.Part("trust")
+	ui.Scroll().Fill().Children(func() {
+		ui.Column().FillWidth().Items(ui.Center).PadSides(28, 32, 32, 32).Children(func() {
+			ui.Part("card")
+			ui.Row().Width(560).Gap(14).Children(func() {
+				ui.Part("mark")
+				ui.Row().Size(40, 40).Shrink(0).Center().Radius(8).Background(a.colors.Warning).Children(func() {
+					ui.Text("!").FontSize(16).Weight(gfx.WeightBold).Color(gfx.RGB24(0xFFFFFF))
 				})
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(12).Children(func() {
-					ui.Column(c).FillWidth().Gap(6).Children(func() {
-						ui.Text(c, i18n.Shared(language, "desktop.remote.trust.title")).FontSize(16).Weight(gfx.WeightSemibold)
-						ui.Text(c, t.browser.host.address()+" : "+t.dir).Mono().FontSize(small).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Column().Grow(1).Basis(0).MinWidth(0).Gap(12).Children(func() {
+					ui.Column().FillWidth().Gap(6).Children(func() {
+						ui.Text(i18n.Shared(language, "desktop.remote.trust.title")).FontSize(16).Weight(gfx.WeightSemibold)
+						ui.Text(t.browser.host.address() + " : " + t.dir).Mono().FontSize(small).Ellipsis().Shrink(1).MinWidth(0)
 					})
-					ui.Paragraph(c.Part("body"), i18n.Shared(language, "desktop.remote.trust.body"), 6).FontSize(small).Color(a.colors.Subtle)
-					ui.Column(c.Part("choices")).FillWidth().Gap(4).Pad(12).Radius(8).Stroke(1, a.colors.Line).Children(func() {
-						a.remoteTrustChoice(c.Part("full"), language, i18n.Shared(language, "desktop.remote.trust.trustOpen"), i18n.Shared(language, "desktop.remote.trust.full"))
-						a.remoteTrustChoice(c.Part("safe"), language, i18n.Shared(language, "desktop.remote.trust.safeOpen"), i18n.Shared(language, "desktop.remote.trust.safe"))
+					ui.Paragraph(i18n.Shared(language, "desktop.remote.trust.body"), 6).FontSize(small).Color(a.colors.Subtle)
+					ui.Part("choices")
+					ui.Column().FillWidth().Gap(4).Pad(12).Radius(8).Stroke(1, a.colors.Line).Children(func() {
+						ui.Part("full")
+						a.remoteTrustChoice(language, i18n.Shared(language, "desktop.remote.trust.trustOpen"), i18n.Shared(language, "desktop.remote.trust.full"))
+						ui.Part("safe")
+						a.remoteTrustChoice(language, i18n.Shared(language, "desktop.remote.trust.safeOpen"), i18n.Shared(language, "desktop.remote.trust.safe"))
 					})
 					if of != nil && of.OfferedLocation != nil {
-						ui.Checkbox(c.Part("parent"), &t.parent, i18n.SharedFormat(language, "desktop.remote.trust.parent", map[string]string{"parent": *of.OfferedLocation})).
+						ui.Part("parent")
+						ui.Checkbox(&t.parent, i18n.SharedFormat(language, "desktop.remote.trust.parent", map[string]string{"parent": *of.OfferedLocation})).
 							Disabled(t.deciding)
 					}
 					if t.err != "" {
-						a.remoteNotice(c.Part("error"), icons.CircleX, a.theme.Danger, t.err)
+						ui.Part("error")
+						a.remoteNotice(icons.CircleX, a.theme.Danger, t.err)
 					}
 				})
 			})
@@ -241,29 +286,32 @@ func (a *App) remoteTrustView(c ui.C, language i18n.Language, t *remoteTrustProm
 }
 
 // remoteTrustChoice declares an answer's name in bold, then effect, what the folder opens with.
-func (a *App) remoteTrustChoice(c ui.C, language i18n.Language, choice, effect string) {
+func (a *App) remoteTrustChoice(language i18n.Language, choice, effect string) {
 	small := a.theme.Metrics.FontSizeS
-	ui.Row(c).FillWidth().Items(ui.Start).Gap(0).Children(func() {
-		ui.Text(c, i18n.SharedFormat(language, "desktop.remote.trust.choice", map[string]string{"choice": choice})).
+	ui.Row().FillWidth().Items(ui.Start).Gap(0).Children(func() {
+		ui.Text(i18n.SharedFormat(language, "desktop.remote.trust.choice", map[string]string{"choice": choice})).
 			FontSize(small).Weight(gfx.WeightSemibold).Shrink(0)
-		ui.Paragraph(c, effect, 3).FontSize(small).Grow(1).Basis(0).MinWidth(0)
+		ui.Paragraph(effect, 3).FontSize(small).Grow(1).Basis(0).MinWidth(0)
 	})
 }
 
 // remoteTrustFooter declares where the answer is kept and the question's answers.
-func (a *App) remoteTrustFooter(c ui.C, language i18n.Language, t *remoteTrustPrompt) {
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-		ui.Icon(c, icons.Info).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
-		ui.Text(c, i18n.Shared(language, "desktop.remote.trust.local")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
-		ui.Spacer(c)
-		if ui.Button(c.Part("back"), i18n.Shared(language, "desktop.remote.trust.back")).Outline().Disabled(t.deciding).Clicked() {
-			c.After(a.leaveRemoteTrust)
+func (a *App) remoteTrustFooter(language i18n.Language, t *remoteTrustPrompt) {
+	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+		ui.Icon(icons.Info).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
+		ui.Text(i18n.Shared(language, "desktop.remote.trust.local")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Spacer()
+		ui.Part("back")
+		if ui.Button(i18n.Shared(language, "desktop.remote.trust.back")).Outline().Disabled(t.deciding).Clicked() {
+			ui.After(a.leaveRemoteTrust)
 		}
-		if ui.Button(c.Part("safe"), i18n.Shared(language, "desktop.remote.trust.safeOpen")).Outline().Disabled(t.deciding).Clicked() {
-			c.After(func() { a.decideRemoteTrust(false) })
+		ui.Part("safe")
+		if ui.Button(i18n.Shared(language, "desktop.remote.trust.safeOpen")).Outline().Disabled(t.deciding).Clicked() {
+			ui.After(func() { a.decideRemoteTrust(false) })
 		}
-		if ui.Button(c.Part("trust"), i18n.Shared(language, "desktop.remote.trust.trustOpen")).Disabled(t.deciding).Clicked() {
-			c.After(func() { a.decideRemoteTrust(true) })
+		ui.Part("trust")
+		if ui.Button(i18n.Shared(language, "desktop.remote.trust.trustOpen")).Primary().Disabled(t.deciding).Clicked() {
+			ui.After(func() { a.decideRemoteTrust(true) })
 		}
 	})
 }

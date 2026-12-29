@@ -1,0 +1,335 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.gitPatch.exportWorkingTree",
+      "description": "Git patch exchange: exportWorkingTree",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.exportStaged",
+      "description": "Git patch exchange: exportStaged",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.exportCommit",
+      "description": "Git patch exchange: exportCommit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.applyMenu",
+      "description": "Git patch exchange: applyMenu",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.exportTitle",
+      "description": "Git patch exchange: exportTitle",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.applyTitle",
+      "description": "Git patch exchange: applyTitle",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.fileName",
+      "description": "Git patch exchange: fileName",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.fileFilter",
+      "description": "Git patch exchange: fileFilter",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.empty",
+      "description": "Git patch exchange: empty",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.rootCommit",
+      "description": "Git patch exchange: rootCommit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.exported",
+      "description": "Git patch exchange: exported",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.applied",
+      "description": "Git patch exchange: applied",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.exportFailed",
+      "description": "Git patch exchange: exportFailed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitPatch.openFailed",
+      "description": "Git patch exchange: openFailed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitPatch.applyFailed",
+      "description": "Git patch exchange: applyFailed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.gitPatch.invalidEncoding",
+      "description": "Git patch exchange: invalidEncoding",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.tooLarge",
+      "description": "Git patch exchange: tooLarge",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.unsaved",
+      "description": "Unsaved editor files must be saved or closed before applying a patch",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.description",
+      "description": "Git patch exchange: description",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "root": "string"
+      }
+    },
+    {
+      "id": "desktop.gitPatch.stage",
+      "description": "Git patch exchange: stage",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.reverse",
+      "description": "Git patch exchange: reverse",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.optionsInfo",
+      "description": "Git patch exchange: optionsInfo",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.checking",
+      "description": "Git patch exchange: checking",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.applying",
+      "description": "Git patch exchange: applying",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.ready",
+      "description": "Git patch exchange: ready",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.blocked",
+      "description": "Git patch exchange: blocked",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.summary",
+      "description": "Git patch exchange: summary",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string",
+        "bytes": "string"
+      }
+    },
+    {
+      "id": "desktop.gitPatch.check",
+      "description": "Git patch exchange: check",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.apply",
+      "description": "Git patch exchange: apply",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.rename",
+      "description": "Git patch exchange: rename",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "from": "string",
+        "to": "string"
+      }
+    },
+    {
+      "id": "desktop.gitPatch.binary",
+      "description": "Git patch exchange: binary",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.gitPatch.additions",
+      "description": "Git patch exchange: additions",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.gitPatch.deletions",
+      "description": "Git patch exchange: deletions",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.gitPatch.exportWorkingTree": "Export Working Tree as Patch…",
+      "desktop.gitPatch.exportStaged": "Export Staged Changes as Patch…",
+      "desktop.gitPatch.exportCommit": "Export Commit as Patch…",
+      "desktop.gitPatch.applyMenu": "Apply Patch…",
+      "desktop.gitPatch.exportTitle": "Export Patch",
+      "desktop.gitPatch.applyTitle": "Apply Patch",
+      "desktop.gitPatch.fileName": "changes.patch",
+      "desktop.gitPatch.fileFilter": "Patch files",
+      "desktop.gitPatch.empty": "There are no changes to export for this source.",
+      "desktop.gitPatch.rootCommit": "Exporting the repository’s initial commit is not supported. Select a later commit to export its changes.",
+      "desktop.gitPatch.exported": "Patch exported.",
+      "desktop.gitPatch.applied": "Patch applied. Git status and open files are being refreshed.",
+      "desktop.gitPatch.exportFailed": "Could not export patch: {reason}",
+      "desktop.gitPatch.openFailed": "Could not open patch: {reason}",
+      "desktop.gitPatch.applyFailed": "Could not apply patch: {reason}",
+      "desktop.gitPatch.invalidEncoding": "The patch must be a UTF-8 file. Its original bytes have not been changed.",
+      "desktop.gitPatch.tooLarge": "The patch exceeds the 32 MiB file limit.",
+      "desktop.gitPatch.unsaved": "Save or close unsaved files in this repository, then check the patch again before applying it.",
+      "desktop.gitPatch.description": "{name} · {root}",
+      "desktop.gitPatch.stage": "Also update staging area",
+      "desktop.gitPatch.reverse": "Apply in reverse",
+      "desktop.gitPatch.optionsInfo": "Checks do not change files. Reverse undoes the patch; updating the staging area changes both the index and working files. Changing an option requires a new check. No commit is created.",
+      "desktop.gitPatch.checking": "Checking patch against the repository…",
+      "desktop.gitPatch.applying": "Applying the reviewed patch…",
+      "desktop.gitPatch.ready": "Check passed · ready to apply",
+      "desktop.gitPatch.blocked": "Check required · patch cannot be applied yet",
+      "desktop.gitPatch.summary": "Files: {count} · Patch bytes: {bytes}",
+      "desktop.gitPatch.check": "Check Again",
+      "desktop.gitPatch.apply": "Apply Patch",
+      "desktop.gitPatch.rename": "{from} → {to}",
+      "desktop.gitPatch.binary": "Binary",
+      "desktop.gitPatch.additions": "+{count}",
+      "desktop.gitPatch.deletions": "−{count}"
+    },
+    "zh-CN": {
+      "desktop.gitPatch.exportWorkingTree": "将工作区导出为补丁…",
+      "desktop.gitPatch.exportStaged": "将已暂存更改导出为补丁…",
+      "desktop.gitPatch.exportCommit": "将提交导出为补丁…",
+      "desktop.gitPatch.applyMenu": "应用补丁…",
+      "desktop.gitPatch.exportTitle": "导出补丁",
+      "desktop.gitPatch.applyTitle": "应用补丁",
+      "desktop.gitPatch.fileName": "changes.patch",
+      "desktop.gitPatch.fileFilter": "补丁文件",
+      "desktop.gitPatch.empty": "此来源没有可导出的更改。",
+      "desktop.gitPatch.rootCommit": "目前不支持导出仓库的初始提交。请选择后续提交导出其更改。",
+      "desktop.gitPatch.exported": "补丁已导出。",
+      "desktop.gitPatch.applied": "补丁已应用，正在刷新 Git 状态和已打开的文件。",
+      "desktop.gitPatch.exportFailed": "无法导出补丁：{reason}",
+      "desktop.gitPatch.openFailed": "无法打开补丁：{reason}",
+      "desktop.gitPatch.applyFailed": "无法应用补丁：{reason}",
+      "desktop.gitPatch.invalidEncoding": "补丁必须是 UTF-8 文件，其原始字节未被改写。",
+      "desktop.gitPatch.tooLarge": "补丁超过了 32 MiB 的文件大小限制。",
+      "desktop.gitPatch.unsaved": "请先保存或关闭此仓库中未保存的文件，再重新检查并应用补丁。",
+      "desktop.gitPatch.description": "{name} · {root}",
+      "desktop.gitPatch.stage": "同时更新暂存区",
+      "desktop.gitPatch.reverse": "反向应用",
+      "desktop.gitPatch.optionsInfo": "检查不会修改文件。反向应用会撤销补丁；更新暂存区会同时更改索引和工作区文件。选项改变后会重新检查，不会创建提交。",
+      "desktop.gitPatch.checking": "正在根据仓库状态检查补丁…",
+      "desktop.gitPatch.applying": "正在应用已检查的补丁…",
+      "desktop.gitPatch.ready": "检查通过 · 可以应用",
+      "desktop.gitPatch.blocked": "需要检查 · 补丁暂时无法应用",
+      "desktop.gitPatch.summary": "文件数：{count} · 补丁字节数：{bytes}",
+      "desktop.gitPatch.check": "重新检查",
+      "desktop.gitPatch.apply": "应用补丁",
+      "desktop.gitPatch.rename": "{from} → {to}",
+      "desktop.gitPatch.binary": "二进制",
+      "desktop.gitPatch.additions": "+{count}",
+      "desktop.gitPatch.deletions": "−{count}"
+    }
+  }
+}

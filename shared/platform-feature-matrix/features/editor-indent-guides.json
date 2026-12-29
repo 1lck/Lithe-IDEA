@@ -1,0 +1,57 @@
+{
+  "id": "editor-indent-guides",
+  "area": "编辑器",
+  "group": "文本编辑",
+  "capability": "显示缩进参考线，并可按缩进层级着色",
+  "owner": "Editor",
+  "verification": "在含多层缩进的文件中切换普通和彩虹参考线，检查明暗主题、折叠、滚动、分栏及源码预览；修改色板并重开设置确认保留。",
+  "notes": "普通参考线默认开启，彩虹参考线默认关闭；彩虹参考线依赖普通参考线开关，并与彩虹括号、变量共用色板。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/indent_guides.go",
+      "desktop/internal/editorview/indent_guides_test.go",
+      "desktop/internal/settingswindow/editor_preferences_view.go",
+      "desktop/internal/settingswindow/editor_rainbow_brackets_view.go",
+      "desktop/internal/settingswindow/editor_rainbow_section_test.go",
+      "desktop/internal/workbench/editor_view.go",
+      "desktop/internal/workbench/editor_presentation.go",
+      "desktop/internal/workbench/source_preview_rainbow_test.go",
+      "desktop/internal/workbench/source_preview_rainbow_visual_test.go",
+      "desktop/internal/editorview/perf_bench_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/indent_guides.go",
+      "desktop/internal/editorview/indent_guides_test.go",
+      "desktop/internal/settingswindow/editor_preferences_view.go",
+      "desktop/internal/settingswindow/editor_rainbow_brackets_view.go",
+      "desktop/internal/settingswindow/editor_rainbow_section_test.go",
+      "desktop/internal/workbench/editor_view.go",
+      "desktop/internal/workbench/editor_presentation.go",
+      "desktop/internal/workbench/source_preview_rainbow_test.go",
+      "desktop/internal/workbench/source_preview_rainbow_visual_test.go",
+      "desktop/internal/editorview/perf_bench_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/indent_guides.go",
+      "desktop/internal/editorview/indent_guides_test.go",
+      "desktop/internal/settingswindow/editor_preferences_view.go",
+      "desktop/internal/settingswindow/editor_rainbow_brackets_view.go",
+      "desktop/internal/settingswindow/editor_rainbow_section_test.go",
+      "desktop/internal/workbench/editor_view.go",
+      "desktop/internal/workbench/editor_presentation.go",
+      "desktop/internal/workbench/source_preview_rainbow_test.go",
+      "desktop/internal/workbench/source_preview_rainbow_visual_test.go",
+      "desktop/internal/editorview/perf_bench_test.go"
+    ]
+  }
+}

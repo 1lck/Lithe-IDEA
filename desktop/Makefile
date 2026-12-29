@@ -1,10 +1,17 @@
-# Builds, runs, tests and packages the Lithe desktop client. Run it from desktop/, or with
-# make -C desktop from the repository root. Every Go command goes through
+# Builds, runs, tests and packages the Lithe desktop client. Run it from desktop/, or from the
+# repository root, whose Makefile forwards every goal here. Every Go command goes through
 # scripts/desktop/desktop-go.sh, which first builds the pinned Lithe-core-rust library and points
 # cgo at it; a plain go build or go test does not link.
 #
 #   make build                  dev-tagged development build; the Dock icon shows Dev
-#   make run | dev              dev-tagged development build, then start (Dock badge: Dev)
+#   make run | dev              dev-tagged build with every registered module packaged, tested and
+#     injected, then start (Dock badge: Dev); plugin=<name> injects one, NO_PLUGINS=1 none,
+#     NO_TESTS=1 skips the module tests
+#   make build-plugin           the same injected build without the module tests or starting it
+#   make sandbox version=0.8.33 run a local package with its own user data (default: viva.toml)
+#     scenario=new-user|marketplace runs a scripted check instead; net=offline|slow|timeout|flaky
+#     starts on that network; every start is a new user's unless keep=1; trust=1 starts new-user with the
+#     project trusted instead of asking the person at the window; make sandbox-net mode=... switches it
 #   make test                   all tests
 #   make check                  gofmt, vet and tests, as Desktop CI runs them
 #   make package                untagged release build and host formats in dist/desktop/<os>-<arch>/
@@ -14,9 +21,26 @@
 # LITHE_CORE_RUST_DIR=<checkout> builds against a local Lithe-core-rust checkout instead of the
 # pinned revision; see scripts/desktop/build-desktop-core.sh.
 #
-# On Windows, run it from Git Bash; MinGW-w64 provides GNU make as mingw32-make.
+# On Windows, running from Git Bash or directly with GNU make both work when Git's POSIX tools are available; MinGW-w64 provides GNU make as mingw32-make.
+
+ifeq ($(OS),Windows_NT)
+# Native Windows GNU make (MinGW/WinLibs) inherits Windows' PATH, where C:\Windows\System32
+# (WSL bash.exe) precedes Git's usr/bin. Scripts with #!/usr/bin/env bash then launch WSL bash
+# with a Windows backslash path and fail. Prepend the POSIX shell's /usr/bin when PATH uses ';'.
+ifneq (,$(findstring ;,$(PATH)))
+POSIX_BIN := $(shell cygpath -w /usr/bin 2>/dev/null)
+ifneq (,$(POSIX_BIN))
+export PATH := $(POSIX_BIN);$(PATH)
+endif
+endif
+endif
 
 SCRIPTS := ../scripts/desktop
+# The directory a relative open= path names. make sandbox runs this file from desktop/, so a user
+# who ran make from the repository root would otherwise have open=. mean the desktop module; the
+# root Makefile exports its own directory when it forwards here, and ?= keeps that value.
+LITHE_SANDBOX_OPEN_BASE ?= $(CURDIR)
+sandbox: export LITHE_SANDBOX_OPEN_BASE := $(LITHE_SANDBOX_OPEN_BASE)
 # go build -o writes the exact name it is given, so the Windows build needs the .exe suffix that
 # go env GOEXE reports; it is empty on macOS and Linux.
 BIN := ../.artifacts/desktop/bin/lithe$(shell go env GOEXE)
@@ -27,10 +51,15 @@ VERSION := $(shell sed -n 's/^version = "\([0-9.]*\)"$$/\1/p' viva.toml)
 PACKAGE_FLAGS = --arch $(ARCH) $(if $(FORMAT),--format $(FORMAT)) $(if $(NO_SIGN),--no-sign)
 
 .DEFAULT_GOAL := help
-.PHONY: help core build run dev test vet fmt fmt-check check version package release clean
+.PHONY: help core build build-plugin run run-plugin plugin dev sandbox sandbox-net test vet fmt fmt-check check version package release clean
 
 help:
-	@echo "make run | dev     dev-tagged development build and start (Dock badge: Dev)"
+	@echo "make run | dev     dev-tagged build with auto-packaged registered plugins, then start (NO_PLUGINS=1 to skip plugins, NO_TESTS=1 their tests)"
+	@echo "make run plugin    same as make run; use plugin=<name> to inject a single registered module (e.g. make run plugin=github)"
+	@echo "make build-plugin  package registered modules and build Dev binary with them injected (without testing or launching)"
+	@echo "make sandbox       package and start an isolated preview (version=0.8.33 or VERSION=..., default: viva.toml)"
+	@echo "                   scenario=new-user|marketplace, net=normal|offline|slow|timeout|flaky, keep=1, trust=1, open=PATH"
+	@echo "make sandbox-net   show or switch the running sandbox's network (mode=offline ...)"
 	@echo "make build         dev-tagged development build (Dock badge: Dev)"
 	@echo "make core          build and stage the debug Lithe-core-rust library only"
 	@echo "make test | vet    go test or go vet of every package"
@@ -49,12 +78,48 @@ core:
 build:
 	$(SCRIPTS)/desktop-go.sh build -tags dev -o $(BIN) ./cmd/lithe
 
-run dev: build
-	$(BIN)
+# Export the value as data, not as part of the shell command. An explicit empty version is invalid.
+sandbox: export LITHE_SANDBOX_VERSION := $(if $(filter undefined,$(origin version)),$(value VERSION),$(value version))
+sandbox: export LITHE_SANDBOX_SCENARIO := $(value scenario)
+sandbox: export LITHE_SANDBOX_NET := $(value net)
+sandbox: export LITHE_SANDBOX_KEEP := $(value keep)
+sandbox: export LITHE_SANDBOX_TRUST := $(value trust)
+sandbox: export LITHE_SANDBOX_OPEN := $(value open)
+sandbox:
+	$(SCRIPTS)/package-desktop.sh --sandbox-version "$$LITHE_SANDBOX_VERSION"
+	node $(SCRIPTS)/sandbox.mjs run
+
+sandbox-net: export LITHE_SANDBOX_NET := $(value mode)
+sandbox-net:
+	node $(SCRIPTS)/sandbox.mjs net
+
+PLUGIN_FILTER := $(or $(value plugin),$(value PLUGIN))
+NO_TESTS_FLAG = $(if $(NO_TESTS),--no-tests)
+
+run:
+	@if [ -n "$(NO_PLUGINS)" ]; then \
+		$(MAKE) build && $(BIN); \
+	else \
+		$(SCRIPTS)/run-with-plugins.sh $(NO_TESTS_FLAG) $(if $(filter-out plugin all 1 true yes,$(PLUGIN_FILTER)),--plugin "$(PLUGIN_FILTER)"); \
+	fi
+
+plugin:
+	@:
+
+run-plugin:
+	$(SCRIPTS)/run-with-plugins.sh $(NO_TESTS_FLAG) $(if $(filter-out plugin all 1 true yes,$(PLUGIN_FILTER)),--plugin "$(PLUGIN_FILTER)")
+
+build-plugin:
+	$(SCRIPTS)/run-with-plugins.sh --build-only --no-tests $(if $(filter-out plugin all 1 true yes,$(PLUGIN_FILTER)),--plugin "$(PLUGIN_FILTER)")
+
+# dev is another name for run. Depending on run instead of repeating its recipe starts the client
+# once when make run dev names both; the no-op recipe keeps make from reporting nothing to be done.
+dev: run
+	@:
 
 test:
 	$(SCRIPTS)/desktop-go.sh test ./...
-	$(SCRIPTS)/desktop-go.sh test -tags dev ./internal/buildinfo ./internal/settingswindow ./internal/pluginview ./internal/workbench
+	$(SCRIPTS)/desktop-go.sh test -tags dev ./internal/buildinfo ./internal/logwindow ./internal/pluginview ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench
 
 vet:
 	$(SCRIPTS)/desktop-go.sh vet ./...

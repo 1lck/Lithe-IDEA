@@ -42,7 +42,7 @@ func TestVisualUpdateDialog(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, scene := range []struct{ theme, language string }{{"dark", "zh-CN"}, {"light", "en-US"}} {
-		for _, state := range []string{"welcome", "available", "downloading", "ready", "autobuild"} {
+		for _, state := range []string{"welcome", "available", "downloading", "ready", "restart-confirm", "autobuild"} {
 			name := "updates-" + state + "-" + scene.theme + "-" + scene.language
 			t.Run(name, func(t *testing.T) {
 				h, session := visualUpdateHarness(t, scene.theme, scene.language, state)
@@ -62,6 +62,17 @@ func TestVisualUpdateDialog(t *testing.T) {
 					a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Progress = 0.62 })
 				case "ready":
 					a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Ready = true })
+				case "restart-confirm":
+					installFakes(t)
+					p := a.project
+					p.build.runs = append(p.build.runs, &runEntry{id: "run-1", label: "Serve", running: true})
+					a.updates.mu.Lock()
+					a.updates.artifact = "lithe-0.8.0.zip"
+					a.updates.mu.Unlock()
+					a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Ready = true })
+					h.settle()
+					h.clickLabeled(h.shared("desktop.updates.dialog.restart"))
+					h.await("the exit confirmation prompt", func() bool { return len(a.prompts.queue) == 1 })
 				}
 				h.settle()
 				if err := session.Screenshot(filepath.Join(out, name+".png")); err != nil {

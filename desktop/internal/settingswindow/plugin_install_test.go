@@ -406,6 +406,26 @@ func TestMarketplaceInstallEntryPointsShowProgressAndReview(t *testing.T) {
 				t.Fatal(err)
 			}
 			d.pump()
+			if name == "update from list" || name == "update from details" {
+				if feedback.Context == nil || !feedback.ReuseInstalledApproval {
+					t.Fatal("the update did not start in the background with the installed approval")
+				}
+				if d.text(words("desktop.marketplace.downloadTitle")) || d.text(words("desktop.marketplace.reviewTitle")) {
+					t.Fatal("the background update presented a blocking modal")
+				}
+				decision := pluginReviewDecision(t, w, feedback, plugintrust.Review{Permissions: []string{"example.read"}}, true)
+				expectPluginDecision(t, decision, true)
+				d.pump()
+				if d.text(words("desktop.marketplace.reviewTitle")) {
+					t.Fatal("the reused approval presented a review modal")
+				}
+				feedback.Finish(false)
+				d.pump()
+				if w.install != nil {
+					t.Fatal("successful background update left its dialog open")
+				}
+				return
+			}
 			if feedback.Context != nil {
 				t.Fatal("the package started downloading before confirmation")
 			}

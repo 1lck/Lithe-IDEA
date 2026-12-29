@@ -12,10 +12,17 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackage"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/sandboxprofile"
 )
 
 var ErrUnsupportedShell = errors.New("unsupported login shell")
 var ErrLauncherConflict = errors.New("CLI launcher is not managed by Lithe")
+
+// ErrPreview reports that a sandbox preview registers no CLI. A preview's launcher lives in the
+// preview's own profile, which the next fresh start deletes, while registering it changes the
+// real user's shell: on Windows the PATH published to HKEY_CURRENT_USER keeps an entry whose
+// directory no longer holds a launcher, and no shell of the machine keeps a preview alive.
+var ErrPreview = errors.New("CLI registration is unavailable in the sandbox preview")
 
 // State is a native read baseline, retained privately by the settings page until
 // an explicit click. Apply rejects external edits rather than overwriting them.
@@ -63,6 +70,9 @@ func (m *Manager) Read(ctx context.Context) (State, error) {
 }
 
 func (m *Manager) read(ctx context.Context) (State, error) {
+	if sandboxprofile.Active() {
+		return State{}, ErrPreview
+	}
 	directory, executable, err := m.paths()
 	if err != nil {
 		return State{}, err
@@ -90,6 +100,9 @@ func (m *Manager) read(ctx context.Context) (State, error) {
 func (m *Manager) Apply(ctx context.Context, baseline State, install bool) (State, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if sandboxprofile.Active() {
+		return State{}, ErrPreview
+	}
 	directory, executable, err := m.paths()
 	if err != nil {
 		return State{}, err

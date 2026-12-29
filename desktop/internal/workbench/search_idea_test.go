@@ -11,7 +11,9 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,20 +24,66 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+type limitedSymbolPathKernel struct {
+	pages atomic.Int32
+	*testKernel
+}
+
+func (k *limitedSymbolPathKernel) PluginDocumentPaths(ctx context.Context, uris []string, platform string) ([]*string, error) {
+	if k.pages.Add(1) > 2 || len(uris) > everywhereSymbolLimit {
+		return nil, errors.New("symbol lookup exceeded the retained result limit")
+	}
+	return k.Client.PluginDocumentPaths(ctx, uris, platform)
+}
+
+func TestEverywhereResolvesOnlyEnoughPagesForDistinctLocalSymbols(t *testing.T) {
+	k := &limitedSymbolPathKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarness(t, k)
+	h.open(t.TempDir())
+	p := h.app.project
+	uri, err := k.PluginDocumentURI(t.Context(), filepath.Join(p.root, "sample.go"), "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	symbols := []core.WorkspaceSymbol{
+		{Name: "virtual", URI: "untitled:sample"},
+		{Name: "name0", URI: uri},
+	}
+	for i := range 3 * everywhereSymbolLimit {
+		symbols = append(symbols, core.WorkspaceSymbol{Name: "name" + strconv.Itoa(i), URI: uri})
+	}
+	result, err := json.Marshal(map[string]any{"symbols": symbols})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &p.everywhereSymbols
+	st.generation, st.query = 1, "name"
+	h.app.applyWorkspaceSymbols(&semanticPending{project: p, generation: 1}, core.BackendEvent{Result: result}, false)
+	h.settleChain()
+	if k.pages.Load() != 2 || len(st.items) != everywhereSymbolLimit || st.items[len(st.items)-1].Name != "name"+strconv.Itoa(everywhereSymbolLimit-1) {
+		t.Fatalf("got %d symbols across %d pages, want the first %d distinct local symbols in two pages", len(st.items), k.pages.Load(), everywhereSymbolLimit)
+	}
+}
+
 func TestEverywhereTypesAndSymbolsUseSeparateTabs(t *testing.T) {
 	root := t.TempDir()
 	p := &project{root: root}
 	var symbols []core.WorkspaceSymbol
 	var order []int
 	for i, kind := range []int{5, 10, 11, 23, 6, 12, 13} {
-		uri, err := core.NewClient().PluginDocumentURI(context.Background(), filepath.Join(root, "source"+string(rune('a'+i))+".go"), "auto")
+		path := filepath.Join(root, "source"+string(rune('a'+i))+".go")
+		uri, err := core.NewClient().PluginDocumentURI(context.Background(), path, "auto")
 		if err != nil {
 			t.Fatal(err)
 		}
 		symbols = append(symbols, core.WorkspaceSymbol{Name: "Search", Kind: kind, URI: uri})
 		order = append(order, i)
 	}
-	ranked := everywhereRankedMatches(p, symbols, order)
+	resolved, err := (&App{kernel: &testKernel{Client: core.NewClient()}}).resolveWorkspaceSymbols(t.Context(), p.root, symbols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranked := everywhereRankedMatches(resolved, order)
 	for scope, want := range map[int]int{1: 4, 3: 3} {
 		p.everywhere = everywhereSearch{query: "Search", options: (&everywhereView{}).options(scope)}
 		p.everywhereSymbols = everywhereSymbolState{generation: 1, query: "Search", ranked: ranked}
@@ -378,6 +426,61 @@ func TestEverywhereQueriesLateReadyServerAndSeparatesItsTypes(t *testing.T) {
 	h.await("ranked type result", func() bool { return len(p.everywhere.matches) == 1 })
 	if p.everywhere.matches[0].Kind != "type" || len(p.docs.list) != 0 {
 		t.Fatal(p.everywhere.matches)
+	}
+	h.app.closeEverywhere(p)
+	delete(h.app.pluginServers, "dev.lithe.test.symbols")
+}
+
+func TestEverywhereQualifiedSymbolQueriesMemberAndRanksWithContainer(t *testing.T) {
+	kernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	root := t.TempDir()
+	h.open(root)
+	service, err := pluginservice.Open(kernel, h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	p := h.app.project
+	server := &pluginServer{
+		session:    &pluginservice.LanguageSession{PluginID: "dev.lithe.test.symbols", Session: pluginbackend.Session{ID: "symbols"}},
+		project:    p,
+		buildReady: true,
+		state:      "ready",
+		features:   map[string]bool{featureWorkspaceSymbols: true},
+	}
+	h.app.pluginServers = map[string]*pluginServer{"dev.lithe.test.symbols": server}
+	h.app.openEverywhere(p)
+	h.app.everywhereView.scope = 3
+	h.app.everywhereView.query.SetText("UserService#getUser")
+	h.settleChain()
+	h.await("qualified workspace symbols request", func() bool { return kernel.requestCount() == 1 })
+	if got := kernel.request(0).Query; got != "getUser" {
+		t.Fatalf("LSP workspace/symbol query = %q, want %q", got, "getUser")
+	}
+
+	userURI, err := core.NewClient().PluginDocumentURI(context.Background(), filepath.Join(p.root, "UserService.java"), "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	orderURI, err := core.NewClient().PluginDocumentURI(context.Background(), filepath.Join(p.root, "OrderService.java"), "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := json.Marshal(map[string]any{
+		"symbols": []core.WorkspaceSymbol{
+			{Name: "getUser", ContainerName: "OrderService", Kind: 6, URI: orderURI},
+			{Name: "getUser", ContainerName: "UserService", Kind: 6, URI: userURI},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.applyPluginSemanticEvent(server, core.BackendEvent{Type: pluginSemanticCompleted, OperationID: "op-1", Method: pluginMethodWorkspaceSymbols, Result: result})
+	h.settleChain()
+	h.await("qualified symbol match", func() bool { return len(p.everywhere.matches) == 1 })
+	if p.everywhere.matches[0].Path != "UserService.java" {
+		t.Fatalf("matches = %+v, want UserService.java", p.everywhere.matches)
 	}
 	h.app.closeEverywhere(p)
 	delete(h.app.pluginServers, "dev.lithe.test.symbols")

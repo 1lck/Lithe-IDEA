@@ -149,18 +149,20 @@ func (s slot) zone() zone {
 // Stable identifiers of the catalog items. They are persisted in the layout file, so
 // a value never changes once released.
 const (
-	itemProject       = "project"
-	itemCommit        = "commit"
-	itemStructure     = "structure"
-	itemFind          = "find"
-	itemGit           = "git"
-	itemTerminal      = "terminal"
-	itemProblems      = "problems"
-	itemReferences    = "references"
-	itemRun           = "run"
+	itemProject    = "project"
+	itemCommit     = "commit"
+	itemStructure  = "structure"
+	itemFind       = "find"
+	itemGit        = "git"
+	itemTerminal   = "terminal"
+	itemProblems   = "problems"
+	itemReferences = "references"
+	itemRun        = "run"
+	itemServices   = "services"
+	// "output" named the plugins' output channels, which the Run window's Output tab shows now
+	// (runOutputTab); the kernel drops it from a saved layout, and the value is not reused.
 	itemBuild         = "build"
 	itemTests         = "tests"
-	itemSecurity      = "security"
 	itemDebug         = "debug"
 	itemNotifications = "notifications"
 	itemBackground    = "background"
@@ -213,12 +215,21 @@ type item struct {
 	stripes bool
 	// tool is the plugin tool window the item shows; nil for a built-in item.
 	tool *pluginservice.ToolWindow
+	// build is a detected build tool with a dedicated project tree.
+	build *buildToolWindow
 	// vcs is the plugin version control provider whose window the item shows (vcs.go); nil for
 	// any other item.
 	vcs *vcsWindow
 	// remote reports that the item exists only in a remote workspace: in any other window its
 	// button is left out, its tool window does not open and no command shows it.
 	remote bool
+	// local reports that the item exists only in a local workspace, the other way round.
+	local bool
+	// hiddenByDefault starts the stripe button hidden, so a secondary tool window is reached
+	// through the "…" list of hidden buttons until the user puts it back on the stripe. The
+	// kernel keeps that choice (core.ChromeLayout.Shown). Its tool window still opens from a
+	// command or a shortcut, as a hidden button's does.
+	hiddenByDefault bool
 }
 
 // stripeLucideStroke is the stroke, in Lucide's 24 unit view box, of a Lucide icon drawn in a
@@ -238,26 +249,27 @@ func stripeLucide(icon gfx.Icon) *gfx.Icon {
 // stripe button shows the IntelliJ New UI icon of its window (toolicons), or a Lucide icon
 // at the same weight when IntelliJ has none.
 var catalog = []item{
-	{id: itemProject, zone: zoneLeftTop, icon: &toolicons.Project, label: func(m *i18n.Messages) string { return m.Tools.Project }, panel: true, open: true},
-	{id: itemCommit, zone: zoneLeftTop, icon: &toolicons.Commit, label: func(m *i18n.Messages) string { return m.Tools.Commit }, panel: true},
-	{id: itemStructure, zone: zoneLeftTop, icon: &toolicons.Structure, label: func(m *i18n.Messages) string { return m.Tools.Structure }, panel: true},
-	{id: itemFind, zone: zoneLeftTop, icon: &toolicons.Find, label: func(m *i18n.Messages) string { return m.Tools.Find }, panel: true},
+	{id: itemProject, zone: zoneLeftTop, icon: &toolicons.Project, label: func(m *i18n.Messages) string { return m.Tools.Project }, shortcut: "tool.project", panel: true, open: true},
+	{id: itemCommit, zone: zoneLeftTop, icon: &toolicons.Commit, label: func(m *i18n.Messages) string { return m.Tools.Commit }, shortcut: "tool.commit", panel: true},
+	{id: itemStructure, zone: zoneLeftTop, icon: &toolicons.Structure, label: func(m *i18n.Messages) string { return m.Tools.Structure }, shortcut: "tool.structure", panel: true},
+	{id: itemFind, zone: zoneLeftTop, icon: &toolicons.Find, label: func(m *i18n.Messages) string { return m.Tools.Find }, shortcut: "tool.find", panel: true},
 	// The "…" button follows the top group, where the earlier client and IDEA put it; it lists
 	// the hidden buttons rather than opening a tool window.
 	{id: itemToolWindows, zone: zoneLeftTop, icon: stripeLucide(icons.Ellipsis), label: func(m *i18n.Messages) string { return m.Tools.ToolWindows }},
 
-	{id: itemGit, zone: zoneBottomLeft, icon: &toolicons.Vcs, label: func(m *i18n.Messages) string { return m.Tools.Git }, panel: true},
-	{id: itemTerminal, zone: zoneBottomLeft, icon: &toolicons.Terminal, label: func(m *i18n.Messages) string { return m.Tools.Terminal }, panel: true},
-	{id: itemProblems, zone: zoneBottomLeft, icon: &toolicons.Problems, label: func(m *i18n.Messages) string { return m.Tools.Problems }, panel: true},
-	{id: itemReferences, zone: zoneBottomLeft, icon: stripeLucide(icons.Locate), label: func(m *i18n.Messages) string { return m.Tools.References }, panel: true},
-	{id: itemRun, zone: zoneBottomLeft, icon: &toolicons.Run, label: func(m *i18n.Messages) string { return m.Tools.Run }, panel: true},
-	{id: itemTests, zone: zoneBottomLeft, icon: stripeLucide(icons.CircleCheck), label: func(m *i18n.Messages) string { return m.Tools.Tests }, panel: true},
-	{id: itemSecurity, zone: zoneBottomLeft, icon: stripeLucide(icons.ShieldCheck), label: func(m *i18n.Messages) string { return m.Tools.Security }, panel: true},
-	{id: itemDebug, zone: zoneBottomLeft, icon: &toolicons.Debug, label: func(m *i18n.Messages) string { return m.Tools.Debug }, panel: true},
-	{id: itemPorts, zone: zoneBottomLeft, icon: stripeLucide(icons.ArrowLeftRight), label: func(m *i18n.Messages) string { return m.Tools.Ports }, panel: true, remote: true},
+	{id: itemGit, zone: zoneBottomLeft, icon: &toolicons.Vcs, label: func(m *i18n.Messages) string { return m.Tools.Git }, shortcut: "tool.git", panel: true},
+	{id: itemTerminal, zone: zoneBottomLeft, icon: &toolicons.Terminal, label: func(m *i18n.Messages) string { return m.Tools.Terminal }, shortcut: "tool.terminal", panel: true},
+	{id: itemProblems, zone: zoneBottomLeft, icon: &toolicons.Problems, label: func(m *i18n.Messages) string { return m.Tools.Problems }, shortcut: "tool.problems", panel: true},
+	// The References button starts in the "…" list. Finding usages
+	// still opens the References window (references.go).
+	{id: itemReferences, zone: zoneBottomLeft, icon: stripeLucide(icons.Locate), label: func(m *i18n.Messages) string { return m.Tools.References }, shortcut: "tool.references", panel: true, hiddenByDefault: true},
+	{id: itemRun, zone: zoneBottomLeft, icon: &toolicons.Run, label: func(m *i18n.Messages) string { return m.Tools.Run }, shortcut: "tool.run", panel: true},
+	{id: itemTests, zone: zoneBottomLeft, icon: stripeLucide(icons.CircleCheck), label: func(m *i18n.Messages) string { return m.Tools.Tests }, shortcut: "tool.tests", panel: true},
+	{id: itemDebug, zone: zoneBottomLeft, icon: &toolicons.Debug, label: func(m *i18n.Messages) string { return m.Tools.Debug }, shortcut: "tool.debug", panel: true},
+	{id: itemPorts, zone: zoneBottomLeft, icon: stripeLucide(icons.ArrowLeftRight), label: func(m *i18n.Messages) string { return m.Tools.Ports }, shortcut: "tool.ports", panel: true, remote: true},
 
-	{id: itemBuild, zone: zoneRightTop, icon: &toolicons.Build, label: func(m *i18n.Messages) string { return m.Tools.Build }, panel: true},
-	{id: itemNotifications, zone: zoneRightTop, icon: &toolicons.Notifications, label: func(m *i18n.Messages) string { return m.Tools.Notifications }, panel: true},
+	{id: itemBuild, zone: zoneRightTop, icon: &toolicons.Build, label: func(m *i18n.Messages) string { return m.Tools.Build }, shortcut: "tool.build", panel: true},
+	{id: itemNotifications, zone: zoneRightTop, icon: &toolicons.Notifications, label: func(m *i18n.Messages) string { return m.Tools.Notifications }, shortcut: "tool.notifications", panel: true},
 
 	{id: itemBackground, zone: zoneBottomRight, icon: stripeLucide(icons.Image), label: func(m *i18n.Messages) string { return m.Tools.Background }},
 
@@ -291,6 +303,14 @@ func init() {
 	}
 }
 
+// chromeButton holds the reusable parts of a button for one window and catalog.
+// The messages returned by i18n.For are immutable; plugin titles change via setItems.
+type chromeButton struct {
+	rectHook func(*ui.DrawContext)
+	text     *i18n.Messages
+	label    string
+}
+
 // chromeState is the current arrangement of the rearrangeable buttons, derived from
 // the kernel's layout, plus where each button and zone was laid out in the last frame,
 // which the drag gesture measures against.
@@ -322,7 +342,7 @@ type chromeState struct {
 	// open is the catalog index of the open tool window of each slot, -1 for none.
 	open [slotCount]int
 	// remote is set while the window's project is a remote workspace, whose items (item.remote)
-	// are shown only then.
+	// are shown only then, and the items of a local one (item.local) only otherwise.
 	remote bool
 
 	// ids is the identity each button was declared with in the last paint, which the drag
@@ -330,11 +350,11 @@ type chromeState struct {
 	ids []gfx.ID
 	// rects and zoneRects are where the buttons and zones were laid out in the last paint,
 	// kept by draw hooks as the elements are painted; a zero rectangle means the button or
-	// zone was not shown. rectHooks and zoneHooks are made once, because a closure made in
-	// each paint allocates.
+	// zone was not shown. The hooks are made once, because a closure made in each paint
+	// allocates.
 	rects     []gfx.Rect
 	zoneRects [zoneCount]gfx.Rect
-	rectHooks []func(*ui.DrawContext)
+	buttons   []chromeButton
 	zoneHooks [zoneCount]func(*ui.DrawContext)
 }
 
@@ -355,7 +375,7 @@ func (c *chromeState) setItems(items []item) {
 	c.index = make(map[string]int, len(items))
 	c.coreItems = make([]core.ChromeItem, len(items))
 	for i, it := range items {
-		c.coreItems[i] = core.ChromeItem{ID: it.id, DefaultZone: zoneNames[it.zone], Panel: it.panel, OpenByDefault: it.open, AlsoOnToolStripes: it.stripes}
+		c.coreItems[i] = core.ChromeItem{ID: it.id, DefaultZone: zoneNames[it.zone], Panel: it.panel, OpenByDefault: it.open, AlsoOnToolStripes: it.stripes, HiddenByDefault: it.hiddenByDefault}
 		c.index[it.id] = i
 	}
 	c.zones = make([]zone, len(items))
@@ -366,20 +386,21 @@ func (c *chromeState) setItems(items []item) {
 	c.hiddenMark = make([]bool, len(items))
 	c.ids = make([]gfx.ID, len(items))
 	c.rects = make([]gfx.Rect, len(items))
-	c.rectHooks = make([]func(*ui.DrawContext), len(items))
-	for i := range c.rectHooks {
-		c.rectHooks[i] = func(d *ui.DrawContext) { c.rects[i] = d.Rect }
+	c.buttons = make([]chromeButton, len(items))
+	for i := range c.buttons {
+		c.buttons[i].rectHook = func(d *ui.DrawContext) { c.rects[i] = d.Rect }
 	}
 }
 
 // withAbsent is layout with the saved places of plugin tool windows the catalog does not
 // list now, which the kernel leaves out of every layout it returns, and whether they are open
-// or hidden.
+// or hidden. Plugin tool windows are never hidden by default, so none of them is in Shown.
 func (c *chromeState) withAbsent(layout core.ChromeLayout) core.ChromeLayout {
 	merged := core.ChromeLayout{
 		Placements: append([]core.Placement(nil), layout.Placements...),
 		Open:       append([]string(nil), layout.Open...),
 		Hidden:     append([]string(nil), layout.Hidden...),
+		Shown:      append([]string(nil), layout.Shown...),
 	}
 	for _, placement := range c.saved.Placements {
 		if _, known := c.index[placement.ID]; !known && isPluginItem(placement.ID) {
@@ -410,6 +431,7 @@ func (c *chromeState) restated() core.ChromeLayout {
 		Placements: append([]core.Placement(nil), c.saved.Placements...),
 		Open:       append([]string(nil), c.saved.Open...),
 		Hidden:     append([]string(nil), c.saved.Hidden...),
+		Shown:      append([]string(nil), c.saved.Shown...),
 	}
 	saved := make(map[string]bool, len(c.saved.Placements))
 	for _, placement := range c.saved.Placements {
@@ -425,11 +447,17 @@ func (c *chromeState) restated() core.ChromeLayout {
 			restated.Hidden = append(restated.Hidden, id)
 		}
 	}
+	for _, id := range c.layout.Shown {
+		if !saved[id] {
+			restated.Shown = append(restated.Shown, id)
+		}
+	}
 	return restated
 }
 
-// defaultLayout is the catalog's default arrangement. It is what the window shows when
-// the kernel cannot be asked; every change still goes through the kernel.
+// defaultLayout is the catalog's default arrangement, with the buttons hidden by default
+// hidden. It is what the window shows when the kernel cannot be asked; every change still goes
+// through the kernel.
 func defaultLayout() core.ChromeLayout {
 	var layout core.ChromeLayout
 	for z := range zoneCount {
@@ -438,6 +466,9 @@ func defaultLayout() core.ChromeLayout {
 				layout.Placements = append(layout.Placements, core.Placement{ID: it.id, Zone: zoneNames[z]})
 				if it.open {
 					layout.Open = append(layout.Open, it.id)
+				}
+				if it.hiddenByDefault {
+					layout.Hidden = append(layout.Hidden, it.id)
 				}
 			}
 		}
@@ -505,11 +536,18 @@ func (c *chromeState) apply(layout core.ChromeLayout) {
 }
 
 // present reports whether catalog item index exists in the window now: an item of a remote
-// workspace exists only while the project is one.
-func (c *chromeState) present(index int) bool { return c.remote || !c.catalog[index].remote }
+// workspace exists only while the project is one, an item of a local workspace only while it
+// is not.
+func (c *chromeState) present(index int) bool {
+	it := c.catalog[index]
+	if c.remote {
+		return !it.local
+	}
+	return !it.remote
+}
 
-// setRemote shows the items of a remote workspace while remote is set, and leaves them out
-// otherwise, keeping the arrangement.
+// setRemote shows the items of a remote workspace while remote is set, and those of a local
+// one otherwise, keeping the arrangement.
 func (c *chromeState) setRemote(remote bool) {
 	if c.remote == remote {
 		return
@@ -530,7 +568,8 @@ func (c *chromeState) allowed(index int, z zone) bool {
 	return z.surface() == it.zone.surface() || it.stripes && z.surface() == surfaceStripes
 }
 
-// isHidden reports whether the user hid the stripe button of catalog item index.
+// isHidden reports whether the stripe button of catalog item index is hidden, by the user or
+// by default.
 func (c *chromeState) isHidden(index int) bool { return c.hiddenMark[index] }
 
 // hiddenOpen reports whether the tool window of a hidden stripe button is open.
@@ -560,8 +599,18 @@ func (c *chromeState) beginFrame() {
 	c.zoneRects = [zoneCount]gfx.Rect{}
 }
 
+// buttonLabel resolves only the static name, not the status reading or shortcut.
+func (c *chromeState) buttonLabel(index int, text *i18n.Messages) string {
+	button := &c.buttons[index]
+	if button.text != text {
+		button.label = c.catalog[index].label(text)
+		button.text = text
+	}
+	return button.label
+}
+
 // place records where the element declared for the button of catalog item index is laid out.
-func (c *chromeState) place(index int, box ui.Box) ui.Box { return box.Draw(c.rectHooks[index]) }
+func (c *chromeState) place(index int, box ui.Box) ui.Box { return box.Draw(c.buttons[index].rectHook) }
 
 // placeZone records where the element declared for a zone is laid out: the container its
 // buttons are in, which is also where a dragged button can be dropped.
@@ -578,6 +627,16 @@ const layoutFile = "workbench-layout-v2.json"
 // millisecond; it only guards against a wedged kernel.
 const kernelCallTimeout = 2 * time.Second
 
+// applyChromeLayout applies a layout from Core and marks notification history read when the
+// docked Notifications tool window transitions into view.
+func (a *App) applyChromeLayout(layout core.ChromeLayout) {
+	wasNotificationsVisible := a.notificationsToolVisible()
+	a.chrome.apply(layout)
+	if !wasNotificationsVisible && a.notificationsToolVisible() {
+		a.markNotificationsRead()
+	}
+}
+
 // loadChrome reads the saved layout and repairs it against the catalog through the
 // kernel. A missing file is the default layout; an unreadable one is reported and
 // replaced by the default layout on the next change.
@@ -586,7 +645,7 @@ func (a *App) loadChrome() {
 		// A standalone window never restores project panels or changes their saved layout.
 		layout := defaultLayout()
 		layout.Open = nil
-		a.chrome.apply(layout)
+		a.applyChromeLayout(layout)
 		return
 	}
 	var saved core.ChromeLayout
@@ -614,7 +673,7 @@ func (a *App) loadChrome() {
 		a.notifyError(a.text.Errors.Core(err.Error()))
 		return
 	}
-	a.chrome.apply(layout)
+	a.applyChromeLayout(layout)
 }
 
 // reduceChrome sends one layout action to the kernel, shows the result and saves it
@@ -628,9 +687,14 @@ func (a *App) reduceChrome(action core.ChromeAction) {
 		a.notifyError(a.text.Errors.Core(err.Error()))
 		return
 	}
-	a.chrome.apply(layout)
-	if a.project != nil && !a.chrome.isOpen(catalogIndex[itemFind]) {
-		a.cancelProjectSearch(a.project)
+	wasFindOpen := a.chrome.isOpen(catalogIndex[itemFind])
+	a.applyChromeLayout(layout)
+	if a.project != nil {
+		if !a.chrome.isOpen(catalogIndex[itemFind]) {
+			a.cancelProjectSearch(a.project)
+		} else if !wasFindOpen {
+			a.prepareProjectSearchWarm(a.project)
+		}
 	}
 	// The Problems list copies the diagnostics it submits to Core. Drop that copy
 	// when the tool window closes; opening it again asks Core for a fresh answer.

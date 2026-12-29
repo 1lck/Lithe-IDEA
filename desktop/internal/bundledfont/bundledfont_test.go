@@ -9,10 +9,12 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 func TestRegisterTakesEachGroupFromItsOwnFiles(t *testing.T) {
@@ -63,6 +65,51 @@ func TestRegisterWithoutFilesRegistersNothing(t *testing.T) {
 	}
 	if set := Register(fstest.MapFS{"Inter-Regular.otf": {Data: []byte("x")}}, nil); set != (Set{}) {
 		t.Fatalf("no registrar named %+v", set)
+	}
+}
+
+func TestUnpackWritesTheInterfaceFontOnce(t *testing.T) {
+	files := fstest.MapFS{
+		"Inter-Regular.otf":         {Data: []byte("regular")},
+		"Inter-Bold.otf":            {Data: []byte("bold")},
+		"Inter-LICENSE.txt":         {Data: []byte("license")},
+		"JetBrainsMono-Regular.ttf": {Data: []byte("mono")},
+	}
+	directory := filepath.Join(t.TempDir(), "fonts")
+	paths, err := Unpack(files, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contents []string
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents = append(contents, string(data))
+	}
+	if want := []string{"bold", "regular"}; !slices.Equal(contents, want) {
+		t.Fatalf("unpacked %q, want %q", contents, want)
+	}
+	long := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(paths[0], long, long); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths[1], []byte("cut"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Unpack(files, directory)
+	if err != nil || !slices.Equal(again, paths) {
+		t.Fatalf("unpacked again to %q, %v; want %q", again, err, paths)
+	}
+	if info, err := os.Stat(paths[0]); err != nil || info.ModTime().After(long.Add(time.Minute)) {
+		t.Errorf("a face that was there is written again: %v", err)
+	}
+	if data, err := os.ReadFile(paths[1]); err != nil || string(data) != "regular" {
+		t.Errorf("a damaged face stays: %q, %v", data, err)
+	}
+	if paths, err := Unpack(nil, directory); paths != nil || err != nil {
+		t.Errorf("a build without fonts has %q, %v", paths, err)
 	}
 }
 

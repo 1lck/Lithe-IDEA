@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lithe 稳定测试"
+  short_description: "编写和审查确定性、有界等待、零具体插件依赖的 Viva Go 与 Rust 测试"
+  default_prompt: "使用 $write-stable-tests 编写或审查测试代码，运行静态稳定性门禁和逐项计时检查。"

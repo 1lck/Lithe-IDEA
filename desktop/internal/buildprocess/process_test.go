@@ -427,3 +427,48 @@ func TestSpecEnvironmentKeepsItsOwnPWD(t *testing.T) {
 		t.Fatalf("PWD = %q, want the spec's /chosen", values)
 	}
 }
+
+func TestMergeEnvironmentEntriesCaseInsensitiveOnWindows(t *testing.T) {
+	base := []string{
+		`Path=C:\Windows\System32`,
+		`TEMP=C:\Temp`,
+	}
+	extra := map[string]string{
+		"PATH": `C:\Git\usr\bin;C:\Windows\System32`,
+	}
+	got := mergeEnvironmentEntries(base, extra, "", true)
+	var pathEntries []string
+	for _, entry := range got {
+		if key, _, ok := splitEnvironment(entry); ok && strings.EqualFold(key, "PATH") {
+			pathEntries = append(pathEntries, entry)
+		}
+	}
+	want := `PATH=C:\Git\usr\bin;C:\Windows\System32`
+	if len(pathEntries) != 1 || pathEntries[0] != want {
+		t.Fatalf("PATH entries = %q, want single entry %q (all=%q)", pathEntries, want, got)
+	}
+}
+
+func TestMergeEnvironmentEntriesCaseSensitiveOnUnix(t *testing.T) {
+	base := []string{"path=/a", "HOME=/home/user"}
+	extra := map[string]string{"PATH": "/b"}
+	got := mergeEnvironmentEntries(base, extra, "/work", false)
+	var foundLower, foundUpper, foundPWD string
+	for _, entry := range got {
+		key, value, ok := splitEnvironment(entry)
+		if !ok {
+			continue
+		}
+		switch key {
+		case "path":
+			foundLower = value
+		case "PATH":
+			foundUpper = value
+		case "PWD":
+			foundPWD = value
+		}
+	}
+	if foundLower != "/a" || foundUpper != "/b" || foundPWD != "/work" {
+		t.Fatalf("got path=%q PATH=%q PWD=%q (all=%q)", foundLower, foundUpper, foundPWD, got)
+	}
+}

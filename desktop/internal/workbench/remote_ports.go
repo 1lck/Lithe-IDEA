@@ -215,10 +215,12 @@ type remotePorts struct {
 	confirmOpen bool
 	// notice is the window's message about the last action, such as the forward limit, "" for none.
 	notice string
-	// add is the field a port is typed into; adding is set while Core reads the address typed, and
-	// addRefused is the reason Core refused the last one, "" when it did not.
+	// add is the field a port is typed into; adding is set while Core reads the address typed,
+	// addGen invalidates in-flight parses across session resets, and addRefused is the reason Core
+	// refused the last one, "" when it did not.
 	add        ui.Field
 	adding     bool
+	addGen     uint64
 	addRefused string
 	// reading is set while a reading runs or the next one is scheduled; shown is set each time the
 	// window is drawn, so a reading that finds it unset since the last one stops reading. stopTimer
@@ -268,6 +270,9 @@ func (ports *remotePorts) reset() {
 	ports.stoppingAll = false
 	ports.confirm, ports.confirmOpen = nil, false
 	ports.local, ports.localOpen, ports.localInvalid = nil, false, false
+	ports.adding = false
+	ports.addGen++
+	ports.addRefused = ""
 	ports.notice = ""
 	// The rules ended with the session and are never started again on their own.
 	ports.rule, ports.ruleOpen = nil, false
@@ -525,8 +530,8 @@ func (a *App) scheduleRemotePorts(p *project) {
 // interface; without it Core refuses such a target and the window asks.
 func (a *App) forwardRemotePort(p *project, key remotePortKey, host string, confirmed bool, surface actionSurface) {
 	r := p.remote
-	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 {
-		// log-exempt: 非用户操作：没有会话或这一行已有操作在进行，按钮此时不可用。
+	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：没有会话、这一行已有操作在进行或正在停止全部转发，按钮此时不可用。
 		return
 	}
 	a.performed("remote.ports.forward", surface)
@@ -584,8 +589,8 @@ func (a *App) forwardStarted(p *project, session string, key remotePortKey, host
 // chooseRemoteLocalPort asks for the local port of row key, starting from the one it uses now.
 func (a *App) chooseRemoteLocalPort(p *project, key remotePortKey, surface actionSurface) {
 	r := p.remote
-	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 {
-		// log-exempt: 非用户操作：没有会话或这一行已有操作在进行，菜单项此时不可用。
+	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：没有会话、这一行已有操作在进行或正在停止全部转发，菜单项此时不可用。
 		return
 	}
 	a.performed("remote.ports.localPort", surface)
@@ -606,8 +611,13 @@ func (a *App) chooseRemoteLocalPort(p *project, key remotePortKey, surface actio
 // local port it listens on, by stopping it and starting it again. A forward already on that port
 // stays as it is.
 func (a *App) applyRemoteLocalPort(p *project) {
-	ports := &p.remote.ports
-	if ports.local == nil {
+	r := p.remote
+	if r == nil || r.closed || r.session == "" {
+		// log-exempt: 非用户操作：没有会话或工作区已关闭，应用按钮此时不可用。
+		return
+	}
+	ports := &r.ports
+	if ports.local == nil || ports.busy[*ports.local] != 0 || ports.stoppingAll {
 		return
 	}
 	key := *ports.local
@@ -637,8 +647,8 @@ func (a *App) applyRemoteLocalPort(p *project) {
 // confirmed when the forward started, so it is not asked about again.
 func (a *App) moveRemotePort(p *project, key remotePortKey, forward core.RemoteForward, port uint16) {
 	r := p.remote
-	if r.closed || r.session == "" || r.ports.busy[key] != 0 {
-		// log-exempt: 非用户操作：没有会话或这一行已有操作在进行，按钮此时不可用。
+	if r.closed || r.session == "" || r.ports.busy[key] != 0 || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：没有会话、这一行已有操作在进行或正在停止全部转发，按钮此时不可用。
 		return
 	}
 	a.performed("remote.ports.move", surfaceButton)
@@ -678,20 +688,25 @@ func (a *App) moveRemotePort(p *project, key remotePortKey, forward core.RemoteF
 
 // confirmRemotePort forwards the target waiting for confirmation, which the user confirmed.
 func (a *App) confirmRemotePort(p *project) {
-	ports := &p.remote.ports
-	pending := ports.confirm
-	ports.confirm, ports.confirmOpen = nil, false
-	if pending == nil {
+	r := p.remote
+	if r == nil || r.closed || r.session == "" {
+		// log-exempt: 非用户操作：没有会话或工作区已关闭，确认按钮此时不可用。
 		return
 	}
+	ports := &r.ports
+	pending := ports.confirm
+	if pending == nil || ports.busy[pending.key] != 0 || ports.stoppingAll {
+		return
+	}
+	ports.confirm, ports.confirmOpen = nil, false
 	a.forwardRemotePort(p, pending.key, pending.host, true, surfaceButton)
 }
 
 // stopRemotePort stops the forward of row key.
 func (a *App) stopRemotePort(p *project, key remotePortKey, id uint64, surface actionSurface) {
 	r := p.remote
-	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 {
-		// log-exempt: 非用户操作：没有会话或这一行已有操作在进行，按钮此时不可用。
+	if r == nil || r.closed || r.session == "" || r.ports.busy[key] != 0 || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：没有会话、这一行已有操作在进行或正在停止全部转发，按钮此时不可用。
 		return
 	}
 	a.performed("remote.ports.stop", surface)
@@ -797,8 +812,8 @@ func (a *App) stopAllRemotePorts(p *project, surface actionSurface) {
 // text so it can be corrected.
 func (a *App) addRemotePort(p *project, surface actionSurface) {
 	r := p.remote
-	if r == nil || r.closed || r.ports.adding {
-		// log-exempt: 非用户操作：工作区已关闭或上一个地址正在解析，按钮此时不可用。
+	if r == nil || r.closed || r.session == "" || r.ports.adding || r.ports.stoppingAll {
+		// log-exempt: 非用户操作：工作区已关闭、没有会话、上一个地址正在解析或正在停止全部转发，按钮此时不可用。
 		return
 	}
 	ports := &r.ports
@@ -808,13 +823,19 @@ func (a *App) addRemotePort(p *project, surface actionSurface) {
 		return
 	}
 	ports.adding = true
+	ports.addGen++
+	gen, session := ports.addGen, r.session
 	kernel := a.kernel
 	a.background(p, remotePortsTimeout, func(ctx context.Context) func(*App) {
 		address, err := kernel.RemoteParseForwardAddress(ctx, text)
 		return func(a *App) {
+			if ports.addGen != gen {
+				// log-exempt: 用户取消：会话已重置，这次地址解析结果不再适用。
+				return
+			}
 			ports.adding = false
-			if r.closed {
-				// log-exempt: 用户取消：工作区已关闭，添加的端口随窗口一起丢弃。
+			if r.closed || r.session != session {
+				// log-exempt: 用户取消：工作区已关闭或会话已更换，添加的端口不再适用。
 				return
 			}
 			if _, reason, refused := core.RemoteConnectionFieldError(err); refused {

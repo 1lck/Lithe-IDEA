@@ -547,3 +547,24 @@ func BenchmarkLineStart(b *testing.B) {
 		_ = r.LineStart(i % 500_000)
 	}
 }
+
+// LineSpan is LineStart and LineEnd for every line, also for lines that end in another leaf
+// than they begin in, lines past the last and a text without a line break.
+func TestLineSpanIsLineStartAndLineEnd(t *testing.T) {
+	texts := []string{"", "one line", "\n", "a\n\nb\n", strings.Repeat("x", 3*maxLeaf) + "\ny\n" + strings.Repeat("z", maxLeaf+7)}
+	var b strings.Builder
+	for i := range 4000 {
+		b.WriteString(strings.Repeat("w", i%97))
+		b.WriteByte('\n')
+	}
+	texts = append(texts, b.String(), b.String()+"tail")
+	for _, text := range texts {
+		r := New([]byte(text))
+		for line := -1; line <= r.LineCount()+1; line++ {
+			start, end := r.LineSpan(line)
+			if start != r.LineStart(line) || end != r.LineEnd(line) {
+				t.Fatalf("LineSpan(%d) of %d bytes = %d, %d, want %d, %d", line, len(text), start, end, r.LineStart(line), r.LineEnd(line))
+			}
+		}
+	}
+}

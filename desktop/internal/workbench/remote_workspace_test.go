@@ -51,6 +51,8 @@ type remoteHostKernel struct {
 	mu sync.Mutex
 	// refuse is the status the next connections end with; "" connects.
 	refuse core.RemoteProbeStatus
+	// sshHost overrides the default reachable fixture host.
+	sshHost string
 	// state is the heartbeat's answer; once, when set, is the next heartbeat's alone.
 	state    error
 	once     error
@@ -68,6 +70,8 @@ type remoteHostKernel struct {
 	modified map[string]int64
 	// kinds are the host paths that are not regular files.
 	kinds map[string]core.RemoteFileKind
+	// symlinkTargets are the stored targets of symlink host paths.
+	symlinkTargets map[string]string
 	// fileErr fails the next request for a host file, once; writeErr fails the next write, once.
 	fileErr, writeErr error
 	// fileSessions are the sessions the requests for host files went over.
@@ -97,6 +101,8 @@ type remoteHostKernel struct {
 	devcontainers remoteHostDevcontainers
 	// close is what the host sessions run and keep (remote_close_test.go).
 	close remoteHostClose
+	// fsOps records host file management mutations (remote_files_test.go).
+	fsOps remoteHostFileOps
 }
 
 // remoteHostClose is what the host's sessions run and keep. Each SSH session N has the key "key-N"
@@ -114,6 +120,9 @@ type remoteHostClose struct {
 	// close a session it was asked to keep.
 	kept       map[string][]core.RemoteProgram
 	refuseKeep bool
+	// resumable makes the host keep every session whose connection broke, so presenting its token
+	// resumes it with its programs.
+	resumable bool
 	// resumes are what each SSH connection presented, nil for nothing.
 	resumes []*core.RemoteResume
 	// ended are the programs each request to end some named.
@@ -128,11 +137,14 @@ func (c *remoteHostClose) session(n int, resume *core.RemoteResume) *core.Remote
 		c.keys = map[string]string{}
 	}
 	id := "session-" + strconv.Itoa(n)
-	session := &core.RemoteSession{ID: id, HostName: "devbox", UserName: "dev", HomeDirectory: remoteTestHome, SessionKey: "key-" + strconv.Itoa(n)}
-	if resume != nil && resume.Token == "token-"+strings.TrimPrefix(resume.Key, "key-") {
+	session := &core.RemoteSession{ID: id, HostName: "devbox", UserName: "dev", HomeDirectory: remoteTestHome, SessionKey: "key-" + strconv.Itoa(n), SessionBinding: strings.Repeat("b", 64)}
+	session.ResumeConsumed = resume != nil && resume.Binding == session.SessionBinding
+	if session.ResumeConsumed && resume.Token == "token-"+strings.TrimPrefix(resume.Key, "key-") {
 		if kept, ok := c.kept[resume.Key]; ok {
 			delete(c.kept, resume.Key)
 			session.SessionKey, session.Resumed, session.KeptPrograms = resume.Key, true, kept
+		} else if c.resumable {
+			session.SessionKey, session.Resumed = resume.Key, true
 		}
 	}
 	token := "token-" + strings.TrimPrefix(session.SessionKey, "key-")
@@ -173,7 +185,11 @@ func (k *remoteHostKernel) RemoteConnect(_ context.Context, request core.RemoteC
 	if request.WSL != nil {
 		return k.wsl.connect(k.connects, request)
 	}
-	if request.Connection.Host != remoteTestHost {
+	expectedHost := k.sshHost
+	if expectedHost == "" {
+		expectedHost = remoteTestHost
+	}
+	if request.Connection.Host != expectedHost {
 		return core.RemoteConnectResult{Status: core.RemoteProbeUnreachable}, nil
 	}
 	if k.refuse != "" {
@@ -245,6 +261,16 @@ func (k *remoteHostKernel) ResolveRunConfigurations(ctx context.Context, root st
 	return k.Client.ResolveRunConfigurations(ctx, root, plugins)
 }
 
+func (k *remoteHostKernel) InspectRunConfigurations(ctx context.Context, request core.RunConfigInspectRequest) (core.RunConfigInspection, error) {
+	if binding := core.RemoteWorkspaceOf(ctx); binding != nil {
+		if !binding.CapturedConnection(ctx).IsCurrent() || request.Root != binding.LocalRoot() {
+			return core.RunConfigInspection{}, errors.New("remote inspection requires the project's captured connection")
+		}
+		return core.RunConfigInspection{Status: core.RunConfigStatusMissing}, nil
+	}
+	return k.Client.InspectRunConfigurations(ctx, request)
+}
+
 func (k *remoteHostKernel) GenerateRunConfigurations(ctx context.Context, root string, runs json.RawMessage) (core.RunConfigGeneration, error) {
 	if binding := core.RemoteWorkspaceOf(ctx); binding != nil {
 		if connection := binding.CapturedConnection(ctx); connection == nil || root != binding.LocalRoot() {
@@ -264,6 +290,22 @@ func (k *remoteHostKernel) RunConfigurationTypes(ctx context.Context, plugins *c
 		return nil, nil, nil
 	}
 	return k.Client.RunConfigurationTypes(ctx, plugins)
+}
+
+// Keep the fake host's settings and build discovery on the same simulated
+// connection as its tree. There is no real server behind these session IDs.
+func (k *remoteHostKernel) ReadWorkspaceConfiguration(ctx context.Context, path string, limit int64) (*string, error) {
+	if core.RemoteWorkspaceOf(ctx) == nil {
+		return k.Client.ReadWorkspaceConfiguration(ctx, path, limit)
+	}
+	return nil, nil
+}
+
+func (k *remoteHostKernel) DetectBuildSystemsWithOptions(ctx context.Context, root string, manifests []json.RawMessage, options core.BuildDetectOptions) (core.BuildDetection, error) {
+	if core.RemoteWorkspaceOf(ctx) == nil {
+		return k.Client.DetectBuildSystemsWithOptions(ctx, root, manifests, options)
+	}
+	return core.BuildDetection{}, nil
 }
 
 func (k *remoteHostKernel) ListDirectories(ctx context.Context, _ string, paths []string) ([]core.DirectoryListing, error) {
@@ -491,7 +533,7 @@ func (h *harness) openBrowsedProject(t *testing.T, b *remoteBrowser) *project {
 
 // Connect lists the host account's home folder, its folders and links to folders with hidden ones
 // last, and Open opens the selected one as a remote workspace: its root is a placeholder of the
-// cache directory, its title names the connection, the status bar shows the connection, and the
+// cache directory, its title names the connection, the title bar shows the connection, and the
 // folder is remembered with the connection. Neither the host nor its paths are logged.
 func TestRemoteWorkspaceOpensTheChosenFolder(t *testing.T) {
 	h, k, _, logger := remoteWorkspaceHarness(t)
@@ -503,9 +545,11 @@ func TestRemoteWorkspaceOpensTheChosenFolder(t *testing.T) {
 	if got, want := b.files, []string{"notes.txt"}; !slices.Equal(got, want) {
 		t.Fatalf("listed files %q, want %q", got, want)
 	}
-	if !h.shows(i18n.SharedFormat(lang, "desktop.remote.browse.title", map[string]string{"name": remoteTestHost})) ||
-		!h.showsWrapped(remoteSkippedText(lang, 1)) || !h.shows("notes.txt") {
-		t.Fatal("the browser does not show the connection with the home folder's entries")
+	wantTitle := i18n.SharedFormat(lang, "desktop.remote.browse.title", map[string]string{"name": remoteTestHost})
+	wantSkipped := remoteSkippedText(lang, 1)
+	if !h.shows(wantTitle) || !h.showsWrapped(wantSkipped) || !h.shows("notes.txt") {
+		t.Fatalf("the browser does not show the connection with the home folder's entries: title=%v (%q) skipped=%v (%q) notes=%v",
+			h.shows(wantTitle), wantTitle, h.showsWrapped(wantSkipped), wantSkipped, h.shows("notes.txt"))
 	}
 	if servers := k.servers[0]; len(servers) != 1 || servers[0].Path != "/bundle/lithe-server" {
 		t.Fatalf("connected with %+v, want the client's server builds", servers)
@@ -518,7 +562,7 @@ func TestRemoteWorkspaceOpensTheChosenFolder(t *testing.T) {
 	}
 	entry := savedRemoteConnections(t, h)[0]
 	anchor, _ := h.app.remoteAnchor()
-	if want := remoteplaceholder.Root(anchor, entry.ID, remoteTestHome+"/project"); p.root != want {
+	if want := remoteplaceholder.Root(anchor, entry.ID+"/"+entry.TargetFingerprint, remoteTestHome+"/project"); p.root != want {
 		t.Fatalf("root %q, want the placeholder %q", p.root, want)
 	}
 	if !slices.Equal(entry.RecentFolders, []string{remoteTestHome + "/project"}) {
@@ -527,7 +571,7 @@ func TestRemoteWorkspaceOpensTheChosenFolder(t *testing.T) {
 	if got, want := h.app.projectDisplayName(p), "project [SSH: "+remoteTestHost+"]"; got != want {
 		t.Fatalf("title %q, want %q", got, want)
 	}
-	if !h.shows("README.md") || !h.shows(remoteStatusText(lang, r)) || !h.showsWrapped(i18n.Shared(lang, "desktop.remote.workspace.safeBanner")) {
+	if !h.shows("README.md") || !h.remoteHostHasStatus(r) || !h.showsWrapped(i18n.Shared(lang, "desktop.remote.workspace.safeBanner")) {
 		t.Fatal("the workspace does not show its tree, its connection and that it is in safe mode")
 	}
 	if got := k.listings; len(got) == 0 || slices.Contains(got, "") {
@@ -614,7 +658,7 @@ func TestRemoteWorkspaceReconnectsAfterMissedHeartbeats(t *testing.T) {
 		if d := h.fire(t, timers); d != remoteHeartbeatInterval {
 			t.Fatalf("heartbeat after %v, want %v", d, remoteHeartbeatInterval)
 		}
-		if r.link != remoteUnresponsive || r.session != "session-1" || !h.shows(remoteStatusText(lang, r)) {
+		if r.link != remoteUnresponsive || r.session != "session-1" || !h.remoteHostHasStatus(r) {
 			t.Fatalf("after %d misses: link %v, session %q", miss, r.link, r.session)
 		}
 	}
@@ -640,7 +684,7 @@ func TestRemoteWorkspaceReconnectsAfterMissedHeartbeats(t *testing.T) {
 	if got := k.count(func(k *remoteHostKernel) int { return k.connects }); got != 1+len(want) {
 		t.Fatalf("connected %d times, want the first and %d attempts", got, len(want))
 	}
-	if r.link != remoteDisconnected || !h.shows(remoteStatusText(lang, r)) {
+	if r.link != remoteDisconnected || !h.remoteHostHasStatus(r) {
 		t.Fatalf("link %v after the last attempt, want disconnected", r.link)
 	}
 
@@ -674,8 +718,8 @@ func TestRemoteWorkspaceReconnectsAfterMissedHeartbeats(t *testing.T) {
 			t.Fatalf("%s logged %d times, want once", operation, got)
 		}
 	}
-	actions := []string{"remote.workspace.reconnect", "remote.workspace.disconnect"}
-	if got := remoteActions(logger); !slices.Equal(got[len(got)-2:], actions) {
+	actions := []string{"remote.hosts.open", "remote.workspace.reconnect", "remote.hosts.open", "remote.workspace.disconnect"}
+	if got := remoteActions(logger); !slices.Equal(got[len(got)-len(actions):], actions) {
 		t.Fatalf("performed %q, want it to end with %q", got, actions)
 	}
 	if event := loggedAny(t, logger, remoteTestHost, remoteTestHome); event != "" {

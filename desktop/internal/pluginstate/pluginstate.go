@@ -14,8 +14,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
-// stateFile is the preference file holding every explicit choice.
-const stateFile = "plugin-state.json"
+// FileName is the preference file holding every explicit choice.
+const FileName = "plugin-state.json"
 
 // ErrInvalidPlugin reports a plugin ID that cannot be a key.
 var ErrInvalidPlugin = errors.New("plugin state record is not valid")
@@ -95,7 +95,7 @@ func (s *Store) List() ([]Entry, error) {
 
 func (s *Store) load() (file, error) {
 	contents := file{SchemaVersion: 1}
-	found, err := s.preferences.Load(stateFile, &contents)
+	found, err := s.preferences.Load(FileName, &contents)
 	if err != nil {
 		return file{}, fmt.Errorf("read plugin state: %w", err)
 	}
@@ -113,7 +113,7 @@ func (s *Store) load() (file, error) {
 
 func (s *Store) save(contents file) error {
 	contents.SchemaVersion = 1
-	if err := s.preferences.Save(stateFile, contents); err != nil {
+	if err := s.preferences.Save(FileName, contents); err != nil {
 		return fmt.Errorf("write plugin state: %w", err)
 	}
 	return nil

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.terminal.zoomIn",
+      "description": "Terminal context menu and Find Action: increase the terminal font size by one point",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.terminal.zoomOut",
+      "description": "Terminal context menu and Find Action: decrease the terminal font size by one point",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.terminal.zoomReset",
+      "description": "Terminal context menu and Find Action: reset the terminal font size to the default (13 pt)",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.terminal.zoomIn": "Increase Terminal Font Size",
+      "desktop.terminal.zoomOut": "Decrease Terminal Font Size",
+      "desktop.terminal.zoomReset": "Reset Terminal Font Size"
+    },
+    "zh-CN": {
+      "desktop.terminal.zoomIn": "放大终端字体",
+      "desktop.terminal.zoomOut": "缩小终端字体",
+      "desktop.terminal.zoomReset": "重置终端字体大小"
+    }
+  }
+}

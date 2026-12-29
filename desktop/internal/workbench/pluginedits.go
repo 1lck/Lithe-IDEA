@@ -166,6 +166,11 @@ func (a *App) applySemanticFormatting(pending *semanticPending, event core.Backe
 // the result in the editor as one undoable edit spanning only the changed text.
 // The result is dropped when the document changed while Core worked.
 func (a *App) applyEditsToDocument(p *project, d *document, edits []core.PluginTextEdit, operation string) {
+	if d.large {
+		// Core applies edits to a text it is handed whole; no server serves a large document,
+		// so nothing asks for this.
+		return
+	}
 	documentID, revision := d.id, d.view.Revision()
 	snapshot := d.view.TextSnapshot()
 	line, column := d.caretView().CaretUTF16()

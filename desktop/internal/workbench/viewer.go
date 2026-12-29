@@ -145,14 +145,24 @@ type viewerTab struct {
 	truncated bool
 }
 
-// openViewer shows path in a viewer tab of kind, selecting the one that shows it already.
-func (a *App) openViewer(p *project, path string, kind viewerKind) {
+// openViewerWith shows path in a viewer tab of kind, placing or moving it into the right split
+// relative to anchor when rightSplit is set.
+func (a *App) openViewerWith(p *project, path string, kind viewerKind, rightSplit bool, anchor string) {
 	if t := p.viewers.byPath(path); t != nil {
+		if rightSplit {
+			a.moveMemberToRightSplit(p, viewerMember(t.id), anchor)
+		}
 		a.selectViewer(p, t.id)
 		return
 	}
 	id := p.viewers.next + 1
-	group, ok := a.placeEditorMember(p, viewerMember(id))
+	var group string
+	var ok bool
+	if rightSplit {
+		group, ok = a.placeEditorMemberInRightSplit(p, viewerMember(id), anchor)
+	} else {
+		group, ok = a.placeEditorMember(p, viewerMember(id))
+	}
 	if !ok {
 		return
 	}

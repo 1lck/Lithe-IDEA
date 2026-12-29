@@ -44,11 +44,13 @@ const (
 )
 
 // MemoryRole names a process the client started for a role. An empty Name shows the
-// process name.
+// process name. Roles with the same non-empty GroupID are folded under one parent entry.
 type MemoryRole struct {
 	ProcessID int64  `json:"processId"`
 	Kind      string `json:"kind"`
 	Name      string `json:"name"`
+	GroupID   string `json:"groupId,omitempty"`
+	GroupName string `json:"groupName,omitempty"`
 }
 
 // MemoryRequest is the process table of one moment and the roles of the processes the
@@ -131,13 +133,15 @@ type MemoryCategory struct {
 }
 
 // MemoryEntry is one process of the instance other than the host, with the processes Core
-// counts under it.
+// counts under it, or a grouped entry folding one or more roles under one label.
 type MemoryEntry struct {
-	Kind         string `json:"kind"`
-	Name         string `json:"name"`
-	ProcessID    int64  `json:"processId"`
-	Bytes        uint64 `json:"bytes"`
-	ProcessCount int    `json:"processCount"`
+	Kind         string        `json:"kind"`
+	Name         string        `json:"name"`
+	ProcessID    int64         `json:"processId"`
+	Bytes        uint64        `json:"bytes"`
+	ProcessCount int           `json:"processCount"`
+	GroupID      string        `json:"groupId,omitempty"`
+	Children     []MemoryEntry `json:"children,omitempty"`
 	MemoryUsage
 }
 

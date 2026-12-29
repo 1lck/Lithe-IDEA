@@ -3,24 +3,23 @@ package settingswindow
 import (
 	"errors"
 	"strconv"
-	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
-// settingsListMinHeight is the least height of a form's settings list: a window too short to
-// give it that scrolls the page instead of squeezing the list. It still fits whole under an
-// installed plugin's header and tabs in the smallest window.
-const settingsListMinHeight = 160
-
 // scopeChoices are the two scopes a plugin's settings are edited in: global, then project.
-var scopeChoices = []int{0, 1}
+var (
+	scopeChoices               = []int{0, 1}
+	openPluginSettingFiles     = app.OpenFiles
+	openPluginSettingDirectory = app.OpenDirectory
+)
 
 // scopeLabel is the words of scope.
 func (w *window) scopeLabel(scope int) string {
@@ -36,14 +35,15 @@ func (w *window) scopeLabel(scope int) string {
 // above the toolbar, which parts the form from what its parent shows above it; a page that
 // opens on the form leaves it out.
 //
-// The panel grows into the height its parent leaves under what sits above it, and the rows'
-// list fills what the panel's header leaves, so the last row ends at the bottom of the page
-// and not at a fixed height above blank space. The list keeps settingsListMinHeight, so the
-// parent must be a scroll that grows its content to the viewport: a short window scrolls
-// the page rather than cutting the list's last rows off under the window's buttons.
-func (w *window) pluginSettingsPanel(c ui.C, id string, ruled bool) {
+// The panel has no scroll of its own: its header, the plugin's region and all of its rows
+// are declared whole and scroll with the page its parent scrolls. Core caps a page at
+// MAX_SETTINGS settings and MAX_SETTING_ACTIONS actions, so the rows of one form are a short
+// form, which the project's scrolling rules let a view declare without virtualizing it. A
+// scroll of the panel's own would take only the height a tall region leaves it, scroll inside
+// that height once the page is at its end, and cut its first rows off under the region.
+func (w *window) pluginSettingsPanel(id string, ruled bool) {
 	if !w.selectPluginForm(id) {
-		ui.Wrap(c, i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.draftLimit")).Color(w.pal.danger)
+		ui.Wrap(i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.draftLimit")).Color(w.pal.danger)
 		return
 	}
 	p := w.pluginSettings
@@ -61,33 +61,43 @@ func (w *window) pluginSettingsPanel(c ui.C, id string, ruled bool) {
 	}
 	p.follow(language)
 	if p.sources != nil {
-		w.sourceSettingsPanel(c, p.sources)
+		w.sourceSettingsPanel(p.sources)
 		return
 	}
 	page := w.dynamic.selected(w.dynamicPage)
 	compiler := page != nil && page.Kind == "compiler"
-	ui.Column(c).FillWidth().Grow(1).Gap(10).Children(func() {
-		if !compiler {
+	// A view that owns all its values has no host draft to save. Tool pickers on
+	// contributed pages still need the host's global/project scope switch.
+	state := &p.editor.Snapshot.State
+	noRows := p.loaded && len(state.Rows) == 0 && len(p.layout) == 0
+	standalone := noRows && len(state.Actions) == 0 && w.pluginRegionOf(p).ViewFunction() != "" &&
+		(w.region == nil || !w.region.hasTools)
+	regionOnly := standalone || (noRows && w.dynamicPage == "")
+	ui.Column().FillWidth().Grow(1).Gap(10).Children(func() {
+		if !compiler && !standalone {
 			if ruled {
-				ui.Row(c).FillWidth().Height(1).Background(w.pal.line)
+				ui.Row().FillWidth().Height(1).Background(w.pal.line)
 			}
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				ui.Text(c, i18n.Shared(language, "desktop.pluginSettings.title")).FontSize(14).Weight(gfx.WeightSemibold).Color(w.pal.text)
-				ui.Spacer(c)
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				ui.Text(i18n.Shared(language, "desktop.pluginSettings.title")).FontSize(14).Weight(gfx.WeightSemibold).Color(w.pal.text)
+				if regionOnly {
+					return
+				}
+				ui.Spacer()
 				reloadLabel := i18n.Shared(language, "desktop.pluginSettings.reload")
 				if p.hasDraft() {
 					reloadLabel = i18n.Shared(language, "desktop.pluginSettings.discardReload")
 				}
-				if ui.Button(c, reloadLabel).Outline().Disabled(p.running).Clicked() {
+				if ui.Button(reloadLabel).Outline().Disabled(p.running).Clicked() {
 					p.load(id)
 				}
-				if ui.Button(c, i18n.Shared(language, "desktop.pluginSettings.save")).Disabled(p.running || p.stale || !p.loaded || !p.hasDraft()).Clicked() {
+				if ui.Button(i18n.Shared(language, "desktop.pluginSettings.save")).Primary().Disabled(p.running || p.stale || !p.loaded || !p.hasDraft()).Clicked() {
 					p.save()
 				}
 			})
 		}
 		if p.stale {
-			ui.Wrap(c, i18n.Shared(language, "desktop.pluginSettings.sourceChanged")).Color(w.pal.danger)
+			ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.sourceChanged")).Color(w.pal.danger)
 		}
 		if p.failed != nil {
 			message := i18n.Shared(language, "desktop.pluginSettings.failed")
@@ -108,20 +118,20 @@ func (w *window) pluginSettingsPanel(c ui.C, id string, ruled bool) {
 			if errors.Is(p.failed, configfile.ErrConflict) {
 				message = i18n.Shared(language, "desktop.pluginSettings.conflict")
 			}
-			ui.Wrap(c, message).FontSize(12).Color(w.pal.danger)
+			ui.Wrap(message).FontSize(12).Color(w.pal.danger)
 			var unavailable *pluginbackend.SessionUnavailableError
 			if errors.As(p.failed, &unavailable) && unavailable.Detail != "" {
-				ui.Wrap(c, unavailable.Detail).FontSize(12).Color(w.pal.danger)
+				ui.Wrap(unavailable.Detail).FontSize(12).Color(w.pal.danger)
 			}
 		}
 		if p.running {
-			ui.Text(c, i18n.Shared(language, "native.loading")).FontSize(12).Color(w.pal.muted)
+			ui.Text(i18n.Shared(language, "native.loading")).FontSize(12).Color(w.pal.muted)
 		}
 		if w.ctrl.opts.PluginRuntime != nil {
 			runtime := w.ctrl.opts.PluginRuntime(id)
 			if runtime.RestartRequired || runtime.Restarting {
-				ui.Wrap(c, i18n.Shared(language, "desktop.pluginSettings.restartRequired")).FontSize(12).Color(w.pal.muted)
-				if w.ctrl.opts.RestartPlugin != nil && ui.Button(c, i18n.Shared(language, "desktop.pluginSettings.restart")).Disabled((!runtime.Running && !runtime.Failed) || runtime.Restarting || p.running || !p.loaded || runtime.Version != p.editor.Snapshot.State.Metadata.Version).Clicked() {
+				ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.restartRequired")).FontSize(12).Color(w.pal.muted)
+				if w.ctrl.opts.RestartPlugin != nil && ui.Button(i18n.Shared(language, "desktop.pluginSettings.restart")).Primary().Disabled((!runtime.Running && !runtime.Failed) || runtime.Restarting || p.running || !p.loaded || runtime.Version != p.editor.Snapshot.State.Metadata.Version).Clicked() {
 					scope := "global"
 					if p.scope == 1 {
 						scope = "project"
@@ -131,102 +141,93 @@ func (w *window) pluginSettingsPanel(c ui.C, id string, ruled bool) {
 			}
 		}
 		if p.saved {
-			ui.Text(c, i18n.Shared(language, "desktop.pluginSettings.saved")).FontSize(12).Color(w.pal.muted)
+			ui.Text(i18n.Shared(language, "desktop.pluginSettings.saved")).FontSize(12).Color(w.pal.muted)
 		}
 		if p.editor.Snapshot.State.PluginID != id || (!p.loaded && len(p.controls[p.scope]) == 0) {
 			return
 		}
 		if compiler {
-			w.pluginSettingActions(c)
-			w.pluginRegion(c, p, true)
+			w.pluginSettingActions()
+			w.pluginRegion(p, true)
 			for _, item := range p.layout {
 				if item.action {
-					w.pluginSettingActionRow(c, item.row)
+					w.pluginSettingActionRow(item.row)
 				}
 			}
 			return
 		}
-		ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			if p.running || p.hasDraft() {
-				// A scope change would drop the draft of the other scope's rows, so the list is
-				// replaced by the words of the scope in force.
-				ui.Text(c, w.scopeLabel(p.scope)).FontSize(12).Color(w.pal.muted).Width(180)
-			} else if ui.Select(c, &p.scope, scopeChoices, w.scopeLabel).Width(180).Label(i18n.Shared(language, "desktop.pluginSettings.scope")).Changed() {
-				p.saved = false
-				p.failed = nil
+		if regionOnly {
+			w.pluginRegion(p, false)
+			if w.region == nil {
+				ui.Text(i18n.Shared(language, "desktop.pluginSettings.empty")).FontSize(12).Color(w.pal.muted)
 			}
-			w.infoButton(c, i18n.Shared(language, "desktop.pluginSettings.scopeHelp"))
+			return
+		}
+		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			scopeLabel := i18n.Shared(language, "desktop.pluginSettings.scope")
+			if p.running || p.hasDraft() {
+				// A scope change would drop the draft of the other scope's rows. Use a
+				// separate identity and value copy so any open popup closes immediately.
+				shown := p.scope
+				ui.Part("scope-disabled")
+				ui.Select(&shown, scopeChoices, w.scopeLabel).Width(180).Label(scopeLabel).Disabled(true)
+			} else {
+				ui.Part("scope")
+				if ui.Select(&p.scope, scopeChoices, w.scopeLabel).Width(180).Label(scopeLabel).Changed() {
+					p.saved = false
+					p.failed = nil
+				}
+			}
+			w.infoButton(i18n.Shared(language, "desktop.pluginSettings.scopeHelp"))
 		})
 		source := p.editor.Snapshot.GlobalPath()
 		if p.scope == 1 {
 			source = p.editor.Snapshot.ProjectPath()
 		}
 		if source == "" {
-			ui.Wrap(c, i18n.Shared(language, "desktop.pluginSettings.openProject")).FontSize(12).Color(w.pal.muted)
+			ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.openProject")).FontSize(12).Color(w.pal.muted)
 		} else {
 			if remote := p.editor.Snapshot.ProjectConnectionName(); p.scope == 1 && remote != "" {
 				label := i18n.SharedFormat(language, "desktop.pluginSettings.remoteConnection", map[string]string{"name": remote})
-				ui.Wrap(c, label).FontSize(11).Color(w.pal.muted)
+				ui.Wrap(label).FontSize(11).Color(w.pal.muted)
 			}
-			ui.Wrap(c, source).FontSize(11).Color(w.pal.muted)
+			ui.Wrap(source).FontSize(11).Color(w.pal.muted)
 		}
-		w.pluginSettingActions(c)
+		w.pluginSettingActions()
 		// The plugin's region sits between the header and its declared rows, which stay.
-		w.pluginRegion(c, p, source != "")
+		w.pluginRegion(p, source != "")
 		if len(p.layout) == 0 {
 			if w.region == nil {
-				ui.Text(c, i18n.Shared(language, "desktop.pluginSettings.empty")).FontSize(12).Color(w.pal.muted)
+				ui.Text(i18n.Shared(language, "desktop.pluginSettings.empty")).FontSize(12).Color(w.pal.muted)
 			}
 			return
 		}
 		// Core's section references are walked in Core's order, without sorting or
-		// regrouping them; the list declares only the rows in its viewport.
-		ui.List(c, &p.rows, len(p.layout), func(row ui.ListRow) {
-			w.pluginSettingsListRow(row, p, source != "")
-		}).Scrollbars().FillWidth().Grow(1).MinHeight(settingsListMinHeight).Label(i18n.Shared(language, "desktop.pluginSettings.title"))
-	})
-}
-
-// pluginSettingsListRow declares one row of the form's list: a section title, a setting
-// or an action.
-func (w *window) pluginSettingsListRow(row ui.ListRow, p *pluginSettingsForm, hasSource bool) {
-	c := row.C
-	item := p.layout[row.Index]
-	row.Element.FillWidth().Children(func() {
-		switch {
-		case item.action:
-			w.pluginSettingActionRow(c, item.row)
-		case item.row < 0:
-			ui.Row(c).FillWidth().Height(28).Items(ui.Center).Children(func() {
-				ui.Text(c, item.title).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
-			})
-		default:
-			w.pluginSettingRow(c, item.row, hasSource)
-		}
-	})
-}
-
-// readOnlyField shows value as a field that cannot be edited. Box.Disabled does not apply to
-// a TextField in pinned Viva, so the field is the text it holds inside a frame, which
-// assistive technology and the platform see as a read-only text field that takes no input.
-func (w *window) readOnlyField(c ui.C, label, value string) {
-	ui.Row(c).Grow(1).MinWidth(0).Height(30).PadX(10).Border(1, w.pal.line).Radius(6).Items(ui.Center).
-		HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleTextField, Value: value, ReadOnly: true, Disabled: true}).
-		Children(func() {
-			ui.Text(c, value).FontSize(13).Color(w.pal.muted).Ellipsis()
-		})
-}
-
-// readOnlyList shows a list value that cannot be edited one item per line, as the TextArea
-// shows it while it can be, so a read-only list is not cut down to its first item.
-func (w *window) readOnlyList(c ui.C, label, value string) {
-	ui.Column(c).FillWidth().MinWidth(0).PadX(10).PadY(6).Gap(2).Border(1, w.pal.line).Radius(6).
-		HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleTextField, Value: value, ReadOnly: true, Disabled: true}).
-		Children(func() {
-			for index, line := range strings.Split(value, "\n") {
-				ui.Text(c.Key(strconv.Itoa(index)), line).FontSize(13).Color(w.pal.muted).FillWidth().Ellipsis()
+		// regrouping them. The rows hold their own vertical padding, so they sit in a
+		// column of their own rather than taking the gap the panel parts its header with.
+		ui.Part("rows")
+		ui.Column().FillWidth().Shrink(0).Children(func() {
+			for index := range p.layout {
+				ui.KeyInt(index)
+				w.pluginSettingsFormRow(p.layout[index], source != "")
 			}
 		})
+	})
+}
+
+// pluginSettingsFormRow declares one row of the form: a section title, a setting or an
+// action.
+func (w *window) pluginSettingsFormRow(item pluginSettingLayout, hasSource bool) {
+	switch {
+	case item.action:
+		w.pluginSettingActionRow(item.row)
+	case item.row < 0:
+		ui.Row().FillWidth().Shrink(0).Height(28).Items(ui.Center).Children(func() {
+			ui.Text(item.title).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
+		})
+	default:
+		w.pluginSettingRow(item.row, hasSource)
+	}
 }
 
 // pluginSettingRow declares one setting on one line: its title on the leading side, and on
@@ -235,7 +236,7 @@ func (w *window) readOnlyList(c ui.C, label, value string) {
 // title where the pane is too narrow for both. What is known about the value, and the
 // options of a multiple choice, follow under the line. Whatever the user does with the
 // control changes the draft only.
-func (w *window) pluginSettingRow(c ui.C, index int, hasSource bool) {
+func (w *window) pluginSettingRow(index int, hasSource bool) {
 	p := w.pluginSettings
 	language := w.marketLanguage()
 	row := &p.editor.Snapshot.State.Rows[index]
@@ -247,19 +248,20 @@ func (w *window) pluginSettingRow(c ui.C, index int, hasSource bool) {
 	control := &p.controls[p.scope][index]
 	disabled := p.running || !p.loaded || !editor.Editable || !hasSource
 	text := declaration.Kind != "boolean" && declaration.Kind != "enum" && declaration.Kind != "multiSelect"
-	ui.Column(c).FillWidth().Shrink(0).Gap(4).PadY(6).Children(func() {
+	uistyle.SettingsRow().Children(func() {
 		// The title starts the line, and the value with its buttons ends it. A value typed in
 		// or chosen from a list shares the line with the title two to three, and moves under
 		// it, buttons and all, when the pane has no room for both at their minimum widths; a
 		// switch leaves the title the rest of the line.
-		ui.Flow(c).FillWidth().MinHeight(30).Items(ui.Center).Gap(8).LineGap(6).Children(func() {
-			ui.Row(c.Part("title")).Basis(0).Grow(2).Shrink(1).MinWidth(120).Items(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, declaration.Title).FontSize(12).Weight(gfx.WeightSemibold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+		uistyle.SettingsLine().Children(func() {
+			uistyle.SettingsTitle().Children(func() {
+				ui.Text(declaration.Title).FontSize(12).Weight(gfx.WeightSemibold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
 				if declaration.Description != "" {
-					w.infoButton(c, declaration.Description)
+					w.infoButton(declaration.Description)
 				}
 			})
-			value := ui.Row(c.Part("value")).Shrink(0).Justify(ui.End).Items(ui.Center).Gap(8)
+			ui.Part("value")
+			value := ui.Row().Shrink(0).Justify(ui.End).Items(ui.Center).Gap(8)
 			switch declaration.Kind {
 			case "enum":
 				value = value.Basis(0).Grow(3).MinWidth(220)
@@ -272,33 +274,40 @@ func (w *window) pluginSettingRow(c ui.C, index int, hasSource bool) {
 				case "boolean":
 					// The title on the line names the switch, so the switch carries the title
 					// for assistive technology only and shows no caption of its own.
-					if ui.Switch(c, &control.input.On, "").Label(declaration.Title).Disabled(disabled).Changed() {
+					if ui.Switch(&control.input.On, "").Label(declaration.Title).Disabled(disabled).Changed() {
 						control.reset = false
 					}
 				case "enum":
 					labels := declaration.Options
 					label := func(option int) string { return labels[option].Title }
 					if disabled {
-						ui.Text(c, label(control.input.Selected)).FontSize(12).Color(w.pal.muted).Grow(1).MinWidth(0).MaxWidth(230).TextEnd().Ellipsis()
-					} else if ui.Select(c, &control.input.Selected, control.options, label).Grow(1).MinWidth(120).MaxWidth(230).Label(declaration.Title).Changed() {
-						control.reset = false
+						// Render under a separate identity and value copy so an open popup closes
+						// immediately on transition and cannot mutate the draft.
+						shown := control.input.Selected
+						ui.Part("enum-disabled")
+						ui.Select(&shown, control.options, label).Grow(1).MinWidth(120).MaxWidth(230).Label(declaration.Title).Disabled(true)
+					} else {
+						ui.Part("enum")
+						if ui.Select(&control.input.Selected, control.options, label).Grow(1).MinWidth(120).MaxWidth(230).Label(declaration.Title).Changed() {
+							control.reset = false
+						}
 					}
 				case "multiSelect":
 					// Its options are listed under the line.
 				default:
-					if disabled {
-						w.readOnlyField(c, declaration.Title, control.text)
-					} else {
-						ui.TextField(c, &control.text, declaration.Title, declaration.Placeholder).Grow(1).MinWidth(0).Height(30)
+					before := control.text
+					ui.TextField(&control.text, declaration.Title, declaration.Placeholder).ReadOnly(disabled).Grow(1).MinWidth(0).Height(30)
+					if control.text != before {
+						w.inv.Invalidate()
 					}
 					if declaration.Kind == "file" || declaration.Kind == "directory" {
-						if ui.Button(c, i18n.Shared(language, "desktop.pluginSettings.browse")).Outline().Small().Shrink(0).Disabled(disabled).Clicked() {
+						if ui.Button(i18n.Shared(language, "desktop.pluginSettings.browse")).Outline().Small().Shrink(0).Disabled(disabled).Clicked() && !disabled {
 							// The native picker blocks, so it runs after the paint.
-							c.After(func() { w.pickPluginSettingPath(index) })
+							ui.After(func() { w.pickPluginSettingPath(index) })
 						}
 					}
 				}
-				if ui.Button(c, i18n.Shared(language, "desktop.pluginSettings.reset")).Outline().Small().Shrink(0).Disabled(disabled).Clicked() {
+				if ui.Button(i18n.Shared(language, "desktop.pluginSettings.reset")).Outline().Small().Shrink(0).Disabled(disabled).Clicked() && !disabled {
 					control.apply(editor.ResetInput)
 					control.reset = true
 				}
@@ -309,40 +318,72 @@ func (w *window) pluginSettingRow(c ui.C, index int, hasSource bool) {
 		}
 		if declaration.Kind == "multiSelect" {
 			for i, option := range declaration.Options {
-				ui.Row(c.Key(option.Value)).Height(26).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-					if ui.Checkbox(c, &control.input.Checks[i], option.Title).Disabled(disabled).Changed() {
+				ui.Key(option.Value)
+				ui.Row().Height(26).FillWidth().Items(ui.Center).Gap(8).Children(func() {
+					if ui.Checkbox(&control.input.Checks[i], option.Title).Disabled(disabled).Changed() {
 						control.reset = false
 					}
 				})
 			}
 		}
 		if declaration.Kind == "integer" && declaration.Minimum != nil && declaration.Maximum != nil {
-			ui.Text(c, i18n.SharedFormat(language, "desktop.pluginSettings.range", map[string]string{"minimum": strconv.FormatInt(*declaration.Minimum, 10), "maximum": strconv.FormatInt(*declaration.Maximum, 10), "unit": declaration.Unit})).FontSize(11).Color(w.pal.muted).Ellipsis()
+			ui.Text(i18n.SharedFormat(language, "desktop.pluginSettings.range", map[string]string{"minimum": strconv.FormatInt(*declaration.Minimum, 10), "maximum": strconv.FormatInt(*declaration.Maximum, 10), "unit": declaration.Unit})).FontSize(11).Color(w.pal.muted).Ellipsis()
 		}
 		if editor.InvalidStored {
-			ui.Text(c, i18n.Shared(language, "desktop.pluginSettings.invalidStored")).FontSize(11).Color(w.pal.danger)
+			ui.Text(i18n.Shared(language, "desktop.pluginSettings.invalidStored")).FontSize(11).Color(w.pal.danger)
 		} else if !editor.Editable {
-			ui.Text(c, i18n.Shared(language, "desktop.pluginSettings.globalOnly")).FontSize(11).Color(w.pal.muted)
+			ui.Text(i18n.Shared(language, "desktop.pluginSettings.globalOnly")).FontSize(11).Color(w.pal.muted)
 		}
 	})
 }
 
+func pluginSettingRowEditable(p *pluginSettingsForm, scope, index int) bool {
+	if p == nil || p.running || !p.loaded || scope < 0 || scope >= len(p.controls) {
+		return false
+	}
+	if index < 0 || index >= len(p.editor.Snapshot.State.Rows) || index >= len(p.controls[scope]) {
+		return false
+	}
+	source := p.editor.Snapshot.GlobalPath()
+	editors := p.editor.Snapshot.State.Editors.Global
+	if scope == 1 {
+		source = p.editor.Snapshot.ProjectPath()
+		editors = p.editor.Snapshot.State.Editors.Project
+	}
+	if source == "" || index >= len(editors) {
+		return false
+	}
+	return editors[index].Editable
+}
+
 func (w *window) pickPluginSettingPath(index int) {
 	p := w.pluginSettings
+	if p == nil {
+		return
+	}
+	scope := p.scope
+	if !pluginSettingRowEditable(p, scope, index) {
+		return
+	}
+	pluginID := p.editor.Snapshot.State.PluginID
 	declaration := p.editor.Snapshot.State.Rows[index].Declaration
 	var path string
 	var err error
 	if declaration.Kind == "directory" {
-		path, err = app.OpenDirectory(app.OpenDirectoryOptions{Title: declaration.Title})
+		path, err = openPluginSettingDirectory(app.OpenDirectoryOptions{Title: declaration.Title})
 	} else {
 		var paths []string
-		paths, err = app.OpenFiles(app.OpenFileOptions{Title: declaration.Title})
+		paths, err = openPluginSettingFiles(app.OpenFileOptions{Title: declaration.Title})
 		if len(paths) > 0 {
 			path = paths[0]
 		}
 	}
 	// log-exempt: 用户取消：关闭原生文件选择器不修改草稿。
 	if errors.Is(err, app.ErrCanceled) {
+		return
+	}
+	// Drop late picker results and errors once the form is replaced, switched, or disabled.
+	if w.pluginSettings != p || p.scope != scope || p.editor.Snapshot.State.PluginID != pluginID || !pluginSettingRowEditable(p, scope, index) {
 		return
 	}
 	if err != nil {
@@ -352,9 +393,11 @@ func (w *window) pickPluginSettingPath(index int) {
 		}
 		return
 	}
-	if path != "" {
-		control := &p.controls[p.scope][index]
-		control.text = path
-		control.reset = false
+	if path == "" {
+		return
 	}
+	control := &p.controls[scope][index]
+	control.text = path
+	control.reset = false
+	w.inv.Invalidate()
 }

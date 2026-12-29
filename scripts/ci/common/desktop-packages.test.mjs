@@ -4,25 +4,30 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { packageNames, packageTargets, verifyPackages } from './desktop-packages.mjs';
+import { packageMatrix, packageNames, packageTargets, verifyPackages } from './desktop-packages.mjs';
 
 const version = '0.7.0';
-test('both channels cover all five targets and twelve downloadable packages', () => {
+test('both channels cover all five targets and eight downloadable packages', () => {
   assert.deepEqual(packageTargets.map(({ os, arch }) => `${os}/${arch}`),
     ['darwin/arm64', 'darwin/amd64', 'windows/amd64', 'linux/amd64', 'linux/arm64']);
+  assert.deepEqual(packageMatrix().map(({ os, arches, runner }) => `${os}:${arches}@${runner}`),
+    ['darwin:arm64@macos-26', 'darwin:amd64@macos-26', 'windows:amd64@windows-2022', 'linux:amd64@ubuntu-22.04', 'linux:arm64@ubuntu-22.04-arm']);
+  // Windows packages in a job of its own; together the two jobs still cover every target once.
+  assert.deepEqual(packageMatrix('windows').map(({ os }) => os), ['windows']);
+  assert.deepEqual([...packageMatrix('darwin', 'linux'), ...packageMatrix('windows')].map(({ runner, arch }) => `${runner}/${arch}`).sort(),
+    packageMatrix().map(({ runner, arch }) => `${runner}/${arch}`).sort());
+  assert.throws(() => packageMatrix('macos'), /Unsupported/);
   const names = packageNames(version);
-  assert.equal(names.length, 12);
+  assert.equal(names.length, 8);
   for (const arch of ['arm64', 'amd64']) {
     for (const format of ['dmg', 'zip']) assert.ok(names.includes(`lithe-${version}-darwin-${arch}.${format}`));
-    assert.ok(names.includes(`lithe_${version}_${arch}.deb`));
+    assert.deepEqual(packageNames(version, 'linux', arch), [`lithe-${version}-linux-${arch}.tar.gz`]);
   }
-  assert.ok(names.includes(`lithe-${version}-1.x86_64.rpm`));
-  assert.ok(names.includes(`lithe-${version}-1.aarch64.rpm`));
   assert.throws(() => packageNames(version, 'windows', 'arm64'), /Unsupported/);
   assert.throws(() => packageNames('../bad'), /version/);
 });
 
-test('publication refuses missing Intel, missing RPM, corrupt or unexpected artifacts', { timeout: 15000 }, async () => {
+test('publication refuses missing Intel, missing Linux ARM64, corrupt or unexpected artifacts', { timeout: 15000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'lithe-artifact-inventory-'));
   try {
     const names = packageNames(version);
@@ -32,7 +37,7 @@ test('publication refuses missing Intel, missing RPM, corrupt or unexpected arti
       await writeFile(path.join(root, `${name}.sha256`), `${createHash('sha256').update(bytes).digest('hex')}  ${name}\n`);
     }
     await verifyPackages(version, root);
-    for (const name of [`lithe-${version}-darwin-amd64.dmg`, `lithe-${version}-1.aarch64.rpm`]) {
+    for (const name of [`lithe-${version}-darwin-amd64.dmg`, `lithe-${version}-linux-arm64.tar.gz`]) {
       const bytes = await readFile(path.join(root, name));
       await rm(path.join(root, name));
       await assert.rejects(verifyPackages(version, root), /missing|ENOENT/i);
@@ -55,8 +60,28 @@ test('both workflow matrices and publication gates consume the common package co
     const source = await readFile(new URL(`../../../.github/workflows/${workflow}.yml`, import.meta.url), 'utf8');
     assert.match(source, /matrix: \$\{\{ fromJSON\(needs.prepare.outputs.matrix\) \}\}/);
     assert.match(source, /node scripts\/ci\/common\/desktop-packages.mjs matrix/);
-    if (workflow === 'desktop-release') assert.match(source, /desktop-packages.mjs verify/);
+    assert.match(source, /desktop-packages.mjs matrix darwin linux\)/);
+    assert.match(source, /desktop-packages.mjs matrix windows\)/);
+    // Only the Windows package waits for the Windows Core, and nothing is published without it.
+    const jobs = Object.fromEntries(source.replaceAll('\r\n', '\n').split('\njobs:\n')[1]
+      .split(/\n(?=  [\w-]+:\n)/).map((text) => [text.trim().split(':')[0], text]));
+    assert.doesNotMatch(jobs.build, /needs[^\n]*windows-core/);
+    assert.match(jobs['build-windows'], /needs: \[prepare, remote-server, windows-core\]/);
+    assert.match(jobs['build-windows'], /matrix: \$\{\{ fromJSON\(needs.prepare.outputs.windows_matrix\) \}\}/);
+    assert.match(jobs['build-windows'], /steps: \*package-steps/);
+    assert.match(jobs.publish, /needs:\n      - prepare\n      - build\n      - build-windows\n/);
+    if (workflow === 'desktop-release') {
+      assert.match(source, /desktop-packages.mjs verify/);
+      // This job runs with !cancelled(), so both results have to be checked by name.
+      assert.match(jobs.publish, /needs.build.result == 'success' && needs.build-windows.result == 'success'/);
+      assert.match(jobs['resume-ci'], /needs:\n      - prepare\n      - build\n      - build-windows\n/);
+    }
     else {
+      assert.ok(
+        source.indexOf('ref: ${{ github.workflow_sha }}') < source.indexOf('node scripts/ci/common/desktop-packages.mjs matrix')
+        && source.indexOf('node scripts/ci/common/desktop-packages.mjs matrix') < source.indexOf('ref: ${{ env.SOURCE_BRANCH }}'),
+        'AutoBuild must resolve the matrix from github.workflow_sha before checking out SOURCE_BRANCH',
+      );
       const publisher = await readFile(new URL('../desktop-autobuild/publish-autobuild.sh', import.meta.url), 'utf8');
       assert.match(publisher, /desktop-packages.mjs" verify/);
       assert.ok(publisher.indexOf('desktop-packages.mjs" verify') < publisher.indexOf('if ! gh release view'));

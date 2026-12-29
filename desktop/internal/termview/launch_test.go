@@ -73,7 +73,7 @@ func (h *heldStart) view(t *testing.T, config Config) *View {
 		default:
 		}
 	}
-	view := New(config)
+	view := testView(config)
 	t.Cleanup(func() {
 		ended := view.Close()
 		h.release()
@@ -111,8 +111,8 @@ func TestAShellStartsOffTheWindowThreadAndGetsWhatWasTypedMeanwhile(t *testing.T
 	if view.Pump() || view.shell != nil {
 		t.Fatal("a Pump before the start finished took a shell over")
 	}
-	if _, ok := view.Key(gfx.KeyEvent{Target: gfx.Item(1), Key: gfx.KeyEnter}); !ok {
-		t.Fatal("the terminal did not take a key while its shell started")
+	if n, status := view.native.(*peer).Stream.Write([]byte{'\r'}); n != 1 || status != 0 {
+		t.Fatal("native input during launch was refused")
 	}
 	if !view.Paste("echo hi") || !view.SendLine("ls") {
 		t.Fatal("input for a starting shell was refused")
@@ -145,8 +145,10 @@ func TestAShellIsToldTheGridLaidOutWhileItStarted(t *testing.T) {
 
 	view.Start()
 	within(t, held.entered, "the start to begin")
-	cols, rows := view.screen.Size()
-	view.fit(geometry{cols: cols + 10, rows: rows + 5})
+	cols, rows := view.stream.cols, view.stream.rows
+	if view.native.(*peer).Stream.Resize(uint32(cols+10), uint32(rows+5), 800, 600) != 0 {
+		t.Fatal("resize rejected")
+	}
 
 	held.release()
 	within(t, held.woken, "the finished start to wake the window")

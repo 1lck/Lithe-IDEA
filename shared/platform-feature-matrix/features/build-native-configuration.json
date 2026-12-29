@@ -2,34 +2,70 @@
   "id": "build-native-configuration",
   "area": "扩展",
   "group": "插件与主题",
-  "capability": "Build Provider 协议 7 读取原生配置的实际来源、原值和生效值；macOS 通用插件设置页维护草稿、明确目标保存、条件原子替换和上游回读，安装目录只读，秘密字段不经过 Provider 或界面",
+  "capability": "通过构建提供者读取原生配置并确认写回实际来源。",
+  "owner": "Plugin Platform / Build",
+  "verification": "无头端到端已通过合成构建提供者覆盖来源回显、继承与覆盖区分、项目包装器显式读取门禁、工作区信任拦截、私密暂存原子写回、冲突拒绝、选项过期拦截、保存后回读核验与安装包只读；验收项目包装器的显式读取门禁时，先等项目自动同步完成再观察：同步受信任的项目本来就会运行它的包装器来探测版本，不算未经同意的读取。仍待原生窗口交互及 Windows/Linux 实机验收。",
+  "notes": "宿主已接入 Core 的 build.configurationPlan / build.decodeConfiguration / build.configurationEditPlan / build.decodeConfigurationEdit，在设置窗口的构建系统页和插件 Installed -> Settings 标签页展示原生配置分区，并通过 desktop/internal/buildconfig 管理受保护目录拒绝、符号链接别名降级、私密暂存文件与条件原子发布。declaredNativeConfiguration 解码清单失败时显式返回错误并由 BuildPlugins 汇总上报，不再静默吞错。三平台 verificationStatus 保持 pending，待原生窗口及 Windows/Linux 实机验收。",
   "macos": {
-    "implementationStatus": "missing",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/workbench/catalog.go",
-      "desktop/internal/workbench/shell.go",
-      "desktop/internal/workbench/app.go",
-      "desktop/internal/workbench/chrome.go",
-      "desktop/internal/pluginhost/pluginhost.go"
+      "desktop/internal/core/build_configuration.go",
+      "desktop/internal/core/build_configuration_test.go",
+      "desktop/internal/core/remote_session.go",
+      "desktop/internal/core/remote_session_test.go",
+      "desktop/internal/buildconfig/store.go",
+      "desktop/internal/buildconfig/store_test.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/pluginservice/builds_test.go",
+      "desktop/internal/pluginhost/pluginhost.go",
+      "desktop/internal/workbench/build_native_configuration.go",
+      "desktop/internal/workbench/build_native_configuration_test.go",
+      "desktop/internal/settingswindow/build_native_config_view.go",
+      "desktop/internal/settingswindow/build_native_config_test.go",
+      "desktop/internal/settingswindow/build_native_config_visual_test.go"
     ]
   },
   "windows": {
-    "implementationStatus": "missing",
+    "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "docs/viva-migration.md",
-      "desktop/internal/workbench/catalog.go",
-      "desktop/internal/workbench/shell.go",
-      "desktop/internal/workbench/app.go",
-      "desktop/internal/workbench/chrome.go",
-      "desktop/internal/pluginhost/pluginhost.go"
+      "desktop/internal/core/build_configuration.go",
+      "desktop/internal/core/build_configuration_test.go",
+      "desktop/internal/core/remote_session.go",
+      "desktop/internal/core/remote_session_test.go",
+      "desktop/internal/buildconfig/store.go",
+      "desktop/internal/buildconfig/store_test.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/pluginservice/builds_test.go",
+      "desktop/internal/pluginhost/pluginhost.go",
+      "desktop/internal/workbench/build_native_configuration.go",
+      "desktop/internal/workbench/build_native_configuration_test.go",
+      "desktop/internal/settingswindow/build_native_config_view.go",
+      "desktop/internal/settingswindow/build_native_config_test.go",
+      "desktop/internal/settingswindow/build_native_config_visual_test.go"
     ]
   },
-  "owner": "Plugin Platform / Build",
-  "verification": "Core 定向 120 项和 macOS 配置/生命周期 11 项通过。Node SDK 58 项、Java SDK 单元测试与 Node/Java SDK 端到端示例通过。设置页原生控件在 600/900 宽度、浅色/深色主题四个组合通过，已记录截图；发行组合与正式 SDK 锁定尚未完成，因此保持 pending；Windows 通用编辑器和原生保存 adapter 已接入准备中的插件设置入口；Build 产品准入关闭，未进行 Windows 实机验收。执行 BuildNativeConfigurationTests、NativeConfigurationSettingsControlTests 与 BuildSystemServiceTests；手工从插件注册的设置页读取、启用覆盖、保存/取消/重载，覆盖外部编辑、旧选项 ABA、切换项目、插件停用和读取失败。 自动读取项目 Wrapper 或自动工具解析失败时不发 Provider 请求；显式读取才运行项目工具，定向测试通过。 只读探针还验证继承、保存后回读和 CLI 指定的实际仓库均未被创建。 Windows 前端覆盖继承值回显/启用覆盖、取消不写、保存后上游回读、来源间草稿保留、失效/冲突/读回失败、只读及迟到文件选择；设置关闭后重开保留草稿。旧数据迁移和 Windows/WebView2 实机工作流仍待完成，missing/not-applicable 表示产品尚未准入。 本机受影响前端 120 项（新增原生设置 9 项）、CI Build 同范围 59 项、隔离生命周期 6 项通过，类型检查与生产前端构建通过；Windows 原生未执行。 Review 后 v7 已移除 XML 根/路径绑定及 Core XML 编辑器，改为提供者生成私有暂存内容、返回来源/哈希回执，宿主保留确认、冲突检查、元数据保护、原子发布和回读。127 项 macOS 回归、Node/Java SDK 的 JSON 配置 E2E、Windows 前端 71 项和类型检查通过；Windows 原生事务新增通用 JSON/错误哈希/清理测试，既有 watcher 的 4 个失败另记，未验证 Windows 实机。暂存写入禁止 CREATE，取消/撤销的迟到回复不能发布或重建文件；私密内容不进入 RPC/可观察状态。",
-  "notes": "Viva：Build Provider 协议的原生配置读取与写回未接入，pluginhost.go 在“未呈现”中列出 native configuration；插件设置页走通用 settings 贡献，没有 Provider 原生配置的草稿、条件替换与回读。",
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/build_configuration.go",
+      "desktop/internal/core/build_configuration_test.go",
+      "desktop/internal/core/remote_session.go",
+      "desktop/internal/core/remote_session_test.go",
+      "desktop/internal/buildconfig/store.go",
+      "desktop/internal/buildconfig/store_test.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/pluginservice/builds_test.go",
+      "desktop/internal/pluginhost/pluginhost.go",
+      "desktop/internal/workbench/build_native_configuration.go",
+      "desktop/internal/workbench/build_native_configuration_test.go",
+      "desktop/internal/settingswindow/build_native_config_view.go",
+      "desktop/internal/settingswindow/build_native_config_test.go",
+      "desktop/internal/settingswindow/build_native_config_visual_test.go"
+    ]
+  },
   "legacy": {
     "revision": "5a54c41aa37a4e6e6b68918a4b05765b9dd07a36",
     "macos": {

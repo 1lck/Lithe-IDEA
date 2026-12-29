@@ -1,0 +1,335 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/draw"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/bgra"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+)
+
+// Resolve relative URLs against this tab, including escaped spaces and ../
+// links to a sibling folder. The host checks containment again on access.
+func (w *previewWindow) relativePath(destination string) string {
+	if w.rootID == "" || w.path == "" {
+		return ""
+	}
+	u, err := url.Parse(destination)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Path == "" || path.IsAbs(u.Path) || strings.ContainsAny(u.Path, "\\:\x00") {
+		return ""
+	}
+	file := path.Join(path.Dir(w.path), u.Path)
+	if file == "." || file == ".." || strings.HasPrefix(file, "../") {
+		return ""
+	}
+	return file
+}
+
+func (w *previewWindow) followLink(destination string) {
+	link, err := url.Parse(destination)
+	if err != nil {
+		return
+	}
+	switch link.Scheme {
+	case "http", "https", "mailto":
+		if err := app.OpenURL(link.String()); err != nil {
+			w.m.notifyError(w.ref, tr(w.lang, "preview.linkFailed"))
+		}
+	case "":
+		if strings.HasPrefix(destination, "#") {
+			w.jumpAnchor(link.Fragment)
+			return
+		}
+		file := w.relativePath(destination)
+		if file == "" {
+			return
+		}
+		if file == w.path && link.Fragment != "" {
+			w.jumpAnchor(link.Fragment)
+			return
+		}
+		resource := map[string]string{"rootID": w.rootID, "path": file}
+		go func() {
+			if _, err := w.m.host().Editor().Open(w.ref, map[string]any{"resource": resource}); err != nil {
+				w.m.notifyError(w.ref, tr(w.lang, "preview.linkFailed"))
+			}
+		}()
+	}
+}
+
+// Limit both decoded pixels and concurrent work per tab. Viva displays the
+// alternate text while loading and for unsupported or truncated images.
+const (
+	maxImages           = 48
+	maxImageBytes       = 48 << 20
+	maxImagePixels      = 4 << 20
+	maxRemoteImageBytes = 8 << 20
+	maxConcurrentImages = 4
+)
+
+var (
+	nextImageID       atomic.Uint64
+	remoteImageClient = &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			scheme := strings.ToLower(req.URL.Scheme)
+			if scheme != "http" && scheme != "https" {
+				return errors.New("unsupported redirect scheme")
+			}
+			return nil
+		},
+	}
+)
+
+func (w *previewWindow) resetImages() {
+	w.images = nil
+	w.imageBytes = 0
+	w.invalidateImageLayouts()
+}
+
+func (w *previewWindow) cacheImageBitmap(key string, bmp gfx.Bitmap) {
+	if key == "" || bmp.Width <= 0 || len(bmp.Pix) == 0 {
+		return
+	}
+	if w.images == nil {
+		w.images = make(map[string]*gfx.Bitmap)
+	}
+	if len(w.images) >= maxImages || w.imageBytes+len(bmp.Pix) > maxImageBytes {
+		return
+	}
+	slot := new(gfx.Bitmap)
+	*slot = bmp
+	w.images[key] = slot
+	w.imageBytes += len(bmp.Pix)
+}
+
+func (w *previewWindow) invalidateImageLayouts() {
+	w.laidWidth = -1
+	if w.live != nil {
+		w.sourceView.ClearDocBlocks()
+		w.live.installed = false
+	}
+}
+
+func isRemoteHTTPURL(dest string) bool {
+	u, err := url.Parse(strings.TrimSpace(dest))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	return scheme == "http" || scheme == "https"
+}
+
+func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
+	if strings.HasPrefix(destination, videoSlotScheme) {
+		return videoPlaceholderBitmap(), true
+	}
+	if isRemoteHTTPURL(destination) {
+		return w.previewRemoteImage(destination)
+	}
+	file := w.relativePath(destination)
+	if file == "" {
+		return gfx.Bitmap{}, false
+	}
+	if cached := w.images[file]; cached != nil {
+		return *cached, cached.Width > 0
+	}
+	if len(w.images) >= maxImages || w.imageBytes >= maxImageBytes || w.loadingImages >= maxConcurrentImages {
+		return gfx.Bitmap{}, false
+	}
+	if w.images == nil {
+		w.images = make(map[string]*gfx.Bitmap)
+	}
+	slot := new(gfx.Bitmap)
+	w.images[file] = slot
+	w.loadingImages++
+	targetW := w.imageWidths[destination]
+	if targetW == 0 {
+		targetW = w.imageWidths[file]
+	}
+	resource := map[string]string{"rootID": w.rootID, "path": file}
+	go func() {
+		raw, err := w.m.host().Workspace().ReadFile(w.ref, map[string]any{"resource": resource})
+		var bitmap gfx.Bitmap
+		if err == nil {
+			bitmap = decodeImage(raw, targetW)
+		}
+		w.post(func() {
+			w.loadingImages--
+			if w.closed {
+				return
+			}
+			if w.images[file] == slot && w.imageBytes+len(bitmap.Pix) <= maxImageBytes {
+				*slot = bitmap
+				w.imageBytes += len(bitmap.Pix)
+			}
+			w.invalidateImageLayouts()
+			w.wakes.Invalidate()
+		})
+	}()
+	return gfx.Bitmap{}, false
+}
+
+func (w *previewWindow) previewRemoteImage(rawURL string) (gfx.Bitmap, bool) {
+	if w.m.settings.get().DisableRemoteImages {
+		return gfx.Bitmap{}, false
+	}
+	if cached := w.images[rawURL]; cached != nil {
+		return *cached, cached.Width > 0
+	}
+	if len(w.images) >= maxImages || w.imageBytes >= maxImageBytes || w.loadingImages >= maxConcurrentImages {
+		return gfx.Bitmap{}, false
+	}
+	if w.images == nil {
+		w.images = make(map[string]*gfx.Bitmap)
+	}
+	slot := new(gfx.Bitmap)
+	w.images[rawURL] = slot
+	w.loadingImages++
+	targetW := w.imageWidths[rawURL]
+	fetch := w.fetchRemoteImage
+	if fetch == nil {
+		fetch = fetchRemoteImageHTTP
+	}
+	go func() {
+		data, contentType, err := fetch(rawURL)
+		var bitmap gfx.Bitmap
+		if err == nil && len(data) > 0 {
+			bitmap = decodeImageBytes(data, contentType, rawURL, targetW)
+		}
+		if bitmap.Width == 0 {
+			// Fall back to deterministic shields.io badge synthesis if URL encodes a static badge.
+			bitmap = decodeSVGBadge(nil, rawURL, targetW)
+		}
+		w.post(func() {
+			w.loadingImages--
+			if w.closed {
+				return
+			}
+			if w.images[rawURL] == slot && w.imageBytes+len(bitmap.Pix) <= maxImageBytes {
+				*slot = bitmap
+				w.imageBytes += len(bitmap.Pix)
+			}
+			w.invalidateImageLayouts()
+			w.wakes.Invalidate()
+		})
+	}()
+	return gfx.Bitmap{}, false
+}
+
+func fetchRemoteImageHTTP(rawURL string) ([]byte, string, error) {
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("User-Agent", "Lithe-Markdown-Studio/0.1")
+	req.Header.Set("Accept", "image/png,image/jpeg,image/gif,image/svg+xml,*/*;q=0.5")
+	resp, err := remoteImageClient.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", errors.New(resp.Status)
+	}
+	limited := io.LimitReader(resp.Body, maxRemoteImageBytes+1)
+	data, err := io.ReadAll(limited)
+	if err != nil || len(data) > maxRemoteImageBytes {
+		return nil, "", errors.New("image too large")
+	}
+	return data, resp.Header.Get("Content-Type"), nil
+}
+
+func decodeImage(raw json.RawMessage, targetW int) gfx.Bitmap {
+	var file struct {
+		IsTruncated bool
+		Base64      []byte
+	}
+	if json.Unmarshal(raw, &file) != nil || file.IsTruncated {
+		return gfx.Bitmap{}
+	}
+	return decodeImageBytes(file.Base64, "", "", targetW)
+}
+
+func decodeImageBytes(data []byte, contentType, srcURL string, targetW int) gfx.Bitmap {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		return gfx.Bitmap{}
+	}
+	ct := strings.ToLower(contentType)
+	if strings.Contains(ct, "svg") || bytes.HasPrefix(trimmed, []byte("<svg")) ||
+		(bytes.HasPrefix(trimmed, []byte("<?xml")) && bytes.Contains(trimmed[:min(len(trimmed), 256)], []byte("<svg"))) {
+		return decodeSVGBadge(trimmed, srcURL, targetW)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Height <= 0 || cfg.Width <= 0 || cfg.Width > maxImagePixels/cfg.Height {
+		return gfx.Bitmap{}
+	}
+	decoded, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return gfx.Bitmap{}
+	}
+	if targetW > 0 && cfg.Width > targetW {
+		decoded = downscaleNearestBox(decoded, targetW)
+	}
+	return bgra.Bitmap(decoded, nextImageID.Add(1))
+}
+
+// downscaleNearestBox shrinks an image proportionally to dstW pixels wide so
+// explicit HTML <img width="112"> / <img width="280"> attributes display cleanly.
+func downscaleNearestBox(src image.Image, dstW int) image.Image {
+	b := src.Bounds()
+	srcW, srcH := b.Dx(), b.Dy()
+	if srcW <= 0 || srcH <= 0 || dstW <= 0 || srcW <= dstW {
+		return src
+	}
+	dstH := max(1, (srcH*dstW+srcW/2)/srcW)
+	rgba := image.NewRGBA(image.Rect(0, 0, srcW, srcH))
+	draw.Draw(rgba, rgba.Bounds(), src, b.Min, draw.Src)
+	out := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	for y := 0; y < dstH; y++ {
+		sy0 := y * srcH / dstH
+		sy1 := max(sy0+1, (y+1)*srcH/dstH)
+		for x := 0; x < dstW; x++ {
+			sx0 := x * srcW / dstW
+			sx1 := max(sx0+1, (x+1)*srcW/dstW)
+			var r, g, bl, a uint32
+			var n uint32
+			for sy := sy0; sy < sy1; sy++ {
+				for sx := sx0; sx < sx1; sx++ {
+					off := sy*rgba.Stride + sx*4
+					r += uint32(rgba.Pix[off])
+					g += uint32(rgba.Pix[off+1])
+					bl += uint32(rgba.Pix[off+2])
+					a += uint32(rgba.Pix[off+3])
+					n++
+				}
+			}
+			if n > 0 {
+				doff := y*out.Stride + x*4
+				out.Pix[doff] = byte(r / n)
+				out.Pix[doff+1] = byte(g / n)
+				out.Pix[doff+2] = byte(bl / n)
+				out.Pix[doff+3] = byte(a / n)
+			}
+		}
+	}
+	return out
+}

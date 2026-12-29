@@ -2,6 +2,7 @@ package editorview
 
 import (
 	"context"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -98,14 +99,12 @@ func PrepareInlayHints(ctx context.Context, text rope.Rope, revision int, specs 
 		})
 		value, _ := text.Substring(text.LineStart(line), text.LineEnd(line))
 		hints := make([]preparedInlayHint, 0, len(items))
-		at, cell := 0, 0
 		for _, item := range items {
 			label, runs, textCells := prepareInlayLabel(item.Label)
 			if textCells == 0 {
 				continue
 			}
 			byteCol := inlayByteColumn(value, item.UTF16Column)
-			cell = inlayCells(value[at:byteCol], cell)
 			left, right := 0, 0
 			if item.PaddingLeft {
 				left = 1
@@ -115,15 +114,14 @@ func PrepareInlayHints(ctx context.Context, text rope.Rope, revision int, specs 
 			}
 			hintCells := left + textCells + right
 			hints = append(hints, preparedInlayHint{
-				id: item.ID, byteCol: byteCol, cell: cell, label: label,
+				id: item.ID, byteCol: byteCol, label: label,
 				padLeft: left, textCells: textCells, cells: hintCells,
 				interactive: item.Interactive, runs: runs,
 			})
 			out.maxRuns = max(out.maxRuns, len(runs))
-			at, cell = byteCol, cell+hintCells
 		}
 		if len(hints) > 0 {
-			cells := inlayCells(value[at:], cell)
+			cells := layoutInlayLine(value, hints)
 			out.lines[line] = inlayLine{hints: hints, cells: cells}
 			out.order = append(out.order, line)
 			out.widest = max(out.widest, cells)
@@ -131,6 +129,19 @@ func PrepareInlayHints(ctx context.Context, text rope.Rope, revision int, specs 
 	}
 	slices.Sort(out.order)
 	return out, nil
+}
+
+// layoutInlayLine measures text and hints together so tabs use the same
+// columns after local edits as they did in the worker's layout.
+func layoutInlayLine(line string, hints []preparedInlayHint) int {
+	at, cells := 0, 0
+	for i := range hints {
+		hint := &hints[i]
+		cells = inlayCells(line[at:hint.byteCol], cells)
+		hint.cell = cells
+		at, cells = hint.byteCol, cells+hint.cells
+	}
+	return inlayCells(line[at:], cells)
 }
 
 func inlayByteColumn(line string, column int) int {
@@ -191,6 +202,10 @@ func (v *View) SetPreparedInlayHints(prepared PreparedInlayHints) bool {
 		v.ClearInlayHints()
 		return true
 	}
+	// The View owns the line index it edits. Hint slices remain shared with
+	// the prepared result until the view needs to lay out an edited line.
+	prepared.lines = maps.Clone(prepared.lines)
+	prepared.order = slices.Clone(prepared.order)
 	v.replaceInlayHints(prepared)
 	v.inlayRuns = slices.Grow(v.inlayRuns[:0], prepared.maxRuns)
 	return true
@@ -211,6 +226,14 @@ func (v *View) replaceInlayHints(prepared PreparedInlayHints) {
 		v.inlay = inlayState{prepared: prepared}
 		return
 	}
+	if len(v.docs.active) > 0 || v.docs.activeDirty {
+		anchor := v.captureDocScrollAnchor(v.lineH, v.area.Y, v.textLeft, v.scrollX)
+		v.inlay = inlayState{prepared: prepared}
+		v.reflowInlayRows()
+		v.rebuildActiveDocBlocks()
+		v.restoreDocScrollAnchor(anchor)
+		return
+	}
 	row := int(v.scroll / v.lineH)
 	line, sub := v.rowLine(row)
 	part := v.scroll - float32(row)*v.lineH
@@ -221,8 +244,114 @@ func (v *View) replaceInlayHints(prepared PreparedInlayHints) {
 	v.scroll = float32(v.lineRow(line)+sub)*v.lineH + part
 }
 
+// shiftInlayHints moves the displayed anchors through a local edit. The
+// window still owns the original server response and its semantic revision.
+func (v *View) shiftInlayHints(before rope.Rope, start, oldEnd, newEnd int) {
+	if !v.HasInlayHints() {
+		return
+	}
+	p := &v.inlay.prepared
+	p.text, p.revision = v.text, v.revision
+	v.inlay.rowDeltas = v.inlay.rowDeltas[:0]
+	v.mm.key.valid = false
+
+	first, oldLast, newLast := before.LineOf(start), before.LineOf(oldEnd), v.text.LineOf(newEnd)
+	delta := newLast - oldLast
+	lo, _ := slices.BinarySearch(p.order, first)
+	hi, _ := slices.BinarySearch(p.order, oldLast+1)
+	if lo == hi && (delta == 0 || hi == len(p.order)) {
+		return
+	}
+	startCol := start - before.LineStart(first)
+	oldEndCol := oldEnd - before.LineStart(oldLast)
+	newEndCol := newEnd - v.text.LineStart(newLast)
+	left := p.lines[first].hints
+	right := p.lines[oldLast].hints
+	prefix := sort.Search(len(left), func(i int) bool { return left[i].byteCol > startCol })
+	suffix := sort.Search(len(right), func(i int) bool { return right[i].byteCol >= oldEndCol })
+	if first == oldLast {
+		// Insertion at an anchor keeps the hint before the inserted text.
+		suffix = max(suffix, prefix)
+	}
+	left, right = left[:prefix], right[suffix:]
+
+	for _, line := range p.order[lo:hi] {
+		delete(p.lines, line)
+		delete(v.inlay.wraps, line)
+	}
+	if delta != 0 && hi < len(p.order) {
+		lines := make(map[int]inlayLine, len(p.lines))
+		var wraps map[int][]wrapRow
+		if len(v.inlay.wraps) > 0 {
+			wraps = make(map[int][]wrapRow, len(v.inlay.wraps))
+		}
+		for i, line := range p.order {
+			if i >= lo && i < hi {
+				continue
+			}
+			target := line
+			if i >= hi {
+				target += delta
+				p.order[i] = target
+			}
+			lines[target] = p.lines[line]
+			if rows := v.inlay.wraps[line]; rows != nil {
+				wraps[target] = rows
+			}
+		}
+		p.lines, v.inlay.wraps = lines, wraps
+	}
+
+	// Copy only the affected anchors; unaffected geometry stays shared.
+	var edited [2]int
+	n := 0
+	if first == newLast {
+		if v.layoutEditedInlayLine(first, left, right, newEndCol-oldEndCol) {
+			edited[n], n = first, n+1
+		}
+	} else {
+		if v.layoutEditedInlayLine(first, left, nil, 0) {
+			edited[n], n = first, n+1
+		}
+		if v.layoutEditedInlayLine(newLast, nil, right, newEndCol-oldEndCol) {
+			edited[n], n = newLast, n+1
+		}
+	}
+	p.order = slices.Replace(p.order, lo, hi, edited[:n]...)
+	p.widest = 0
+	for _, line := range p.order {
+		p.widest = max(p.widest, p.lines[line].cells)
+	}
+	if len(p.order) == 0 {
+		v.inlay = inlayState{}
+	}
+}
+
+func (v *View) layoutEditedInlayLine(line int, left, right []preparedInlayHint, shift int) bool {
+	if len(left)+len(right) == 0 {
+		return false
+	}
+	start, end := v.text.LineStart(line), v.text.LineEnd(line)
+	if end-start > longLine {
+		return false
+	}
+	hints := slices.Concat(left, right)
+	for i := len(left); i < len(hints); i++ {
+		hints[i].byteCol += shift
+	}
+	text, _ := v.text.Substring(start, end)
+	v.inlay.prepared.lines[line] = inlayLine{hints: hints, cells: layoutInlayLine(text, hints)}
+	return true
+}
+
 func (v *View) reflowInlayRows() {
 	v.inlay.wraps = nil
+	v.reflowShiftedInlayRows()
+}
+
+// The base row index has already followed the edit. Recompute the extra
+// rows while reusing geometry for hinted lines the edit left untouched.
+func (v *View) reflowShiftedInlayRows() {
 	v.inlay.rowDeltas = v.inlay.rowDeltas[:0]
 	if !v.wrapping() || !v.HasInlayHints() {
 		return
@@ -230,7 +359,6 @@ func (v *View) reflowInlayRows() {
 	v.mm.key.valid = false
 	v.ensureRows()
 	prepared := &v.inlay.prepared
-	v.inlay.wraps = make(map[int][]wrapRow)
 	total := 0
 	for _, line := range prepared.order {
 		if v.fold.hides(line) {
@@ -239,10 +367,16 @@ func (v *View) reflowInlayRows() {
 		data := prepared.lines[line]
 		rows := oneRow
 		if data.cells > v.wrapCols {
-			rows = wrapLineWithHints(nil, v.ref(line).text, data.hints, v.wrapCols)
-			v.inlay.wraps[line] = rows
+			rows = v.inlay.wraps[line]
+			if rows == nil {
+				rows = wrapLineWithHints(nil, v.ref(line).text, data.hints, v.wrapCols)
+				if v.inlay.wraps == nil {
+					v.inlay.wraps = make(map[int][]wrapRow)
+				}
+				v.inlay.wraps[line] = rows
+			}
 		}
-		if change := len(rows) - int(v.wraps[line].rows); change != 0 {
+		if change := len(rows) - int(v.wraps.at(line).rows); change != 0 {
 			total += change
 			v.inlay.rowDeltas = append(v.inlay.rowDeltas, inlayRowDelta{line: line, total: total})
 		}
@@ -278,8 +412,13 @@ func (v *View) VisibleLineRange() (firstLine, lastLine int, ok bool) {
 	if !ok {
 		return 0, 0, false
 	}
-	firstLine, _ = v.rowLine(firstRow)
-	lastLine, _ = v.rowLine(lastRow)
+	firstDR := v.displayRowAt(firstRow)
+	lastDR := v.displayRowAt(lastRow)
+	firstLine = firstDR.line
+	lastLine = lastDR.line
+	if lastDR.kind == displayDocBlock {
+		lastLine = v.docs.active[lastDR.block].endLine
+	}
 	return firstLine, lastLine, true
 }
 
@@ -294,8 +433,13 @@ func (v *View) ViewportLineRanges(dst []LineSpan, marginRows int) []LineSpan {
 	if !ok {
 		return dst
 	}
-	first, _ := v.rowLine(firstRow)
-	last, _ := v.rowLine(lastRow)
+	firstDR := v.displayRowAt(firstRow)
+	lastDR := v.displayRowAt(lastRow)
+	first := firstDR.line
+	last := lastDR.line
+	if lastDR.kind == displayDocBlock {
+		last = v.docs.active[lastDR.block].endLine
+	}
 	if len(v.fold.collapsed) == 0 || first == last {
 		return append(dst, LineSpan{first, last})
 	}
@@ -304,9 +448,9 @@ func (v *View) ViewportLineRanges(dst []LineSpan, marginRows int) []LineSpan {
 	for line := first; line < last; {
 		next := line + 1
 		if v.fold.hides(next) {
-			// Hidden lines share the next visible line's first row. Map that row
-			// back once, regardless of how many logical lines the fold hides.
-			next, _ = v.rowLine(v.rowStartForLine(next))
+			// Hidden lines share the next visible line's first base row. Map that
+			// base row back once, regardless of how many logical lines the fold hides.
+			next, _ = v.baseRowLine(v.rowStartForLine(next))
 			dst = append(dst, span)
 			span.First = next
 		}
@@ -353,7 +497,11 @@ func (v *View) InlayHintAt(x, y float32) (int, gfx.Rect, bool) {
 	if rowIndex < 0 || rowIndex >= v.rowCount() {
 		return 0, gfx.Rect{}, false
 	}
-	line, sub := v.rowLine(rowIndex)
+	dr := v.displayRowAt(rowIndex)
+	if dr.kind == displayDocBlock {
+		return 0, gfx.Rect{}, false
+	}
+	line, sub := dr.line, dr.sub
 	hints := v.lineInlayHints(line)
 	if len(hints) == 0 {
 		return 0, gfx.Rect{}, false
@@ -467,8 +615,9 @@ func (v *View) paintSingleHint(canvas *gfx.Canvas, h *preparedInlayHint, shift i
 	copy(runs, h.runs)
 	for i := range runs {
 		runs[i].Color = fg
+		runs[i].Weight = v.font.Weight
 	}
-	style := gfx.TextStyle{Size: max(v.font.Size-1, 9), Color: fg, MonoFace: v.font.Face}
+	style := gfx.TextStyle{Size: max(v.font.Size-1, 9), Weight: v.font.Weight, Color: fg, MonoFace: v.font.Face}
 	rect := gfx.Rect{X: textX, Y: y + (v.lineH-v.cellH)/2, Width: float32(math.Ceil(float64(textWidth))) + 1, Height: v.cellH}
 	canvas.LabelRuns(h.label, rect, style, v.cellW, runs)
 }

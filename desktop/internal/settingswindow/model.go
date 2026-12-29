@@ -19,18 +19,20 @@ import (
 type pageID uint8
 
 const (
-	// pageAppearance is the group "Appearance & Behavior"; the six pages after it belong to it.
+	// pageAppearance is the group "Appearance & Behavior"; the four pages after it belong to it.
 	pageAppearance pageID = iota
 	pageGeneral
 	pageNetwork
+	pageDirectoryMarks
+	pageProcessTermination
+	pageKeymap
 	pageEditor
 	pageFonts
-	pageKeymap
-	pageProcessTermination
+	pageFileTypeMappings
 	// pagePlugins is a page on the top level of the sidebar.
 	pagePlugins
 	// pageVersionControl is the group "Version Control", which also has a page of its own:
-	// the directory of its pages. The Git page after it belongs to it.
+	// the directory of its pages. Git is its subpage.
 	pageVersionControl
 	pageGit
 	// pageBuild is the group "Build, Execution, Deployment", which also has a page of its
@@ -71,9 +73,11 @@ var parents = [pageCount]pageID{
 	pageAppearance:         noPage,
 	pageGeneral:            pageAppearance,
 	pageNetwork:            pageAppearance,
-	pageEditor:             pageAppearance,
-	pageFonts:              pageAppearance,
-	pageKeymap:             pageAppearance,
+	pageEditor:             noPage,
+	pageFileTypeMappings:   pageEditor,
+	pageDirectoryMarks:     pageAppearance,
+	pageFonts:              pageEditor,
+	pageKeymap:             noPage,
 	pageProcessTermination: pageAppearance,
 	pagePlugins:            noPage,
 	pageVersionControl:     noPage,
@@ -116,12 +120,12 @@ func isGroup(id pageID) bool {
 }
 
 // ownsPage says whether the group id also opens a page of its own when its row is
-// chosen, instead of only expanding and collapsing: Version Control, Build, Execution,
+// chosen. Editor shows its preferences. Version Control, Build, Execution,
 // Deployment and Languages & Frameworks open the directory of their pages
 // (version_control_view.go, build_directory_view.go, languages_view.go), which the
 // breadcrumb above one of those pages links to as well.
 func ownsPage(id pageID) bool {
-	return id == pageVersionControl || id == pageBuild || id == pageLanguages
+	return id == pageEditor || id == pageVersionControl || id == pageBuild || id == pageLanguages
 }
 
 // titleOf is the name of an entry in the language of messages.
@@ -135,6 +139,10 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.Network
 	case pageEditor:
 		return messages.Editor
+	case pageFileTypeMappings:
+		return messages.FileTypeMappings
+	case pageDirectoryMarks:
+		return messages.DirectoryMarks
 	case pageFonts:
 		return messages.Fonts
 	case pageKeymap:
@@ -259,6 +267,10 @@ func matches(messages *i18n.SettingsMessages, id pageID, query string) bool {
 // matches keeps all its pages, since the user named the whole group; otherwise only the
 // pages that match are kept under it. A group with nothing to show is dropped.
 func appendVisible(dst []row, messages *i18n.SettingsMessages, open *[pageCount]bool, query string) []row {
+	return appendVisibleFiltered(dst, messages, open, query, true)
+}
+
+func appendVisibleFiltered(dst []row, messages *i18n.SettingsMessages, open *[pageCount]bool, query string, showTerminal bool) []row {
 	searching := query != ""
 	for id := pageID(0); id < pageCount; id++ {
 		if parents[id] != noPage {
@@ -277,6 +289,9 @@ func appendVisible(dst []row, messages *i18n.SettingsMessages, open *[pageCount]
 		dst = append(dst, row{page: id, group: true, expanded: expanded})
 		if expanded {
 			for child := id + 1; child < pageCount && parents[child] == id; child++ {
+				if child == pageTerminal && !showTerminal {
+					continue
+				}
 				if own || matches(messages, child, query) {
 					dst = append(dst, row{page: child, level: 1})
 				}
@@ -340,17 +355,80 @@ func kindTitle(language i18n.Language, kind string) string {
 	return i18n.Shared(language, "desktop.buildSettings.kindBuildSystem")
 }
 
-// pageKeywords are the words besides its title a search finds a page by.
-func pageKeywords(language i18n.Language, id pageID) string {
+// pageTabKeywords names the tabs of a page that groups its cards under tabs, in the order
+// its tab bar shows them, with the words besides the page's title that find each tab's cards.
+func pageTabKeywords(language i18n.Language, id pageID) ([]string, func(string) string) {
 	switch id {
 	case pageGeneral:
-		return i18n.Shared(language, "desktop.cli.title")
+		return generalTabValues[:], func(tab string) string {
+			switch tab {
+			case generalTabAppearance:
+				return i18n.Shared(language, "desktop.theme.light") + " " +
+					i18n.Shared(language, "desktop.theme.dark") + " " +
+					i18n.Shared(language, "desktop.theme.cardsTitle") + " " +
+					i18n.Shared(language, "settings.mac.appearance")
+			case generalTabWorkbench:
+				return i18n.Shared(language, "desktop.settings.treeNameLimit") + " " +
+					i18n.Shared(language, "desktop.settings.treeNameDuration")
+			case generalTabCLI:
+				return i18n.Shared(language, "desktop.cli.title")
+			}
+			return ""
+		}
+	case pageEditor:
+		return editorTabValues[:], func(tab string) string {
+			switch tab {
+			case editorTabDisplay:
+				return i18n.Shared(language, "desktop.editorPrefs.autoCompletion") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.rainbowBrackets") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.rainbowVariables") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.indentGuides") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.rainbowIndentGuides")
+			case editorTabCode:
+				return i18n.Shared(language, "desktop.editorPrefs.folding.keywords")
+			}
+			return ""
+		}
+	}
+	return nil, nil
+}
+
+// searchTab is the tab of page whose cards a folded query finds by their keywords. A query
+// that names the page itself picks no tab, so the page opens on the tab it was left on.
+func searchTab(language i18n.Language, id pageID, query string) (string, bool) {
+	tabs, keywords := pageTabKeywords(language, id)
+	for _, tab := range tabs {
+		if words := keywords(tab); words != "" && strings.Contains(strings.ToLower(words), query) {
+			return tab, true
+		}
+	}
+	return "", false
+}
+
+// pageKeywords are the words besides its title a search finds a page by.
+func pageKeywords(language i18n.Language, id pageID) string {
+	if tabs, keywords := pageTabKeywords(language, id); tabs != nil {
+		words := make([]string, 0, len(tabs))
+		for _, tab := range tabs {
+			if text := keywords(tab); text != "" {
+				words = append(words, text)
+			}
+		}
+		return strings.Join(words, " ")
+	}
+	switch id {
+	case pageFileTypeMappings:
+		return i18n.Shared(language, "desktop.fileTypeMappings.keywords")
+	case pageGit:
+		return i18n.Shared(language, "desktop.git.execution.keywords")
 	case pageBuild:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsBuild")
 	case pageToolchains:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsToolchains")
 	case pageDebuggers:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsDebuggers")
+	case pageTerminal:
+		return i18n.Shared(language, "desktop.settings.terminal.keywords")
 	case pageConsole:
 		return i18n.Shared(language, "desktop.consoleSettings.keywords")
 	case pageTrustedLocations:
@@ -379,31 +457,6 @@ const (
 	themeDark  = "dark"
 )
 
-// themeValues are the segments of the appearance choice in the order they are shown, as
-// the values they store.
-var themeValues = [...]string{"", themeLight, themeDark}
-
-// themeIndex is the segment of the appearance choice for a stored theme. A value the
-// choice does not know falls on the first segment, which follows the system, as the
-// workbench does for it.
-func themeIndex(theme string) int {
-	for index, value := range themeValues {
-		if value == theme {
-			return index
-		}
-	}
-	return 0
-}
-
-// themeValue is the theme to store for a segment of the appearance choice, the reverse of
-// themeIndex. A segment out of range stores the empty theme.
-func themeValue(index int) string {
-	if index < 0 || index >= len(themeValues) {
-		return ""
-	}
-	return themeValues[index]
-}
-
 // languageIndex is the option of the language list for a stored code. Option 0 follows
 // the system, which is what an empty or unknown code does; the languages follow in the
 // order i18n lists them.
@@ -427,17 +480,6 @@ func languageCode(index int) string {
 		return ""
 	}
 	return i18n.Languages[index-1].Code()
-}
-
-// themeLabelsFor are the words of the appearance choice's segments, in the order of
-// themeValues. The first segment follows the system and says what that is now, so the user
-// sees which look "follow the system" gives before choosing it.
-func themeLabelsFor(messages *i18n.SettingsMessages, systemDark bool) []string {
-	effective := messages.Light
-	if systemDark {
-		effective = messages.Dark
-	}
-	return []string{messages.FollowSystem(effective), messages.Light, messages.Dark}
 }
 
 // languageLabelsFor are the options of the language list, in the order languageIndex counts
@@ -482,6 +524,7 @@ func sanitize(v Values) Values {
 		v.EditorTabOverflow = ""
 	}
 	v.Fonts = fontprefs.Normalize(v.Fonts)
+	v.InterfaceWeight = fontprefs.ClampWeight(v.InterfaceWeight)
 	return v
 }
 
@@ -509,8 +552,7 @@ func newSession(current Values) *session {
 }
 
 // show opens page and expands the group it is in, so the row that is selected is on the
-// screen. An entry that is a group or does not exist is left alone: a group has no page of
-// its own.
+// screen. Ignore unknown entries and groups without their own page.
 func (s *session) show(page pageID) {
 	if page >= pageCount || (isGroup(page) && !ownsPage(page)) {
 		return

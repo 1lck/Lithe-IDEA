@@ -277,7 +277,8 @@ func TestRemotePluginTerminalRequiresFreshConsentAndRunsOnTheHost(t *testing.T) 
 	if finished.err != nil || finished.session == nil {
 		t.Fatalf("approved launch = %v, %v", finished.session, finished.err)
 	}
-	k.terminals.await(t, "the approved host terminal", func() bool { return len(k.terminals.started()) == 1 })
+	// Opening a hidden terminal also needs the window to mount its asynchronous provider.
+	h.await("the approved host terminal", func() bool { return len(k.terminals.started()) == 1 })
 	run := k.terminals.started()[0]
 	open := run.open
 	if run.session != p.remote.session || open.Cwd != "" || open.ScopedCwd == nil ||
@@ -327,7 +328,8 @@ func (h *harness) awaitTerminal(term *terminal, text string) {
 	want := strings.Join(strings.Fields(text), "")
 	h.await("the terminal's text", func() bool {
 		term.view.Pump()
-		return strings.Contains(strings.Join(strings.Fields(term.view.RetainedText(1<<16)), ""), want)
+		return strings.Contains(strings.Join(strings.Fields(term.view.RetainedText(1<<16)), ""), want) ||
+			strings.Contains(strings.Join(strings.Fields(term.view.Message()), ""), want)
 	})
 }
 
@@ -596,6 +598,81 @@ func TestRemoteShellSendsTheSizeAndChunkedInputInOrder(t *testing.T) {
 	}
 	if lost, failed := reports.snapshot(); len(lost) != 0 || len(failed) != 0 {
 		t.Fatalf("lost %d, failed %q", len(lost), failed)
+	}
+}
+
+// A transport that has no output to echo must still release a writer. Drive
+// the sender synchronously so the refusal precedes the acknowledgement.
+func TestRemoteShellWakesBlockedWriterAndReportsPermanentRefusal(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		k := &remoteHostKernel{testKernel: &testKernel{Client: core.NewClient()}}
+		run := &remoteHostRun{session: "current", echo: make(chan []byte, 1)}
+		k.terminals.runs = []*remoteHostRun{run}
+		s := remoteTestShellAlone(&remoteShellReports{})
+		s.ctx, s.done, s.host.kernel = t.Context(), make(chan struct{}), k
+		s.session, s.terminal = run.session, 1
+		if refused {
+			s.session = "expired"
+		}
+		wakes := 0
+		s.host.notify = func() { wakes++ }
+		s.host.lost = func(string, error) {}
+		if !s.Write(make([]byte, remoteTerminalInputLimit)) || s.Write([]byte("x")) {
+			t.Fatal("input bound not enforced")
+		}
+		s.sendNext()
+		if wakes != 1 || (s.StreamError() != nil) != refused || s.Write([]byte("x")) == refused {
+			t.Fatalf("refused=%v wakes=%d error=%v", refused, wakes, s.StreamError())
+		}
+	}
+}
+
+func TestRemoteShellCancelledBeforeStarted(t *testing.T) {
+	binding := core.NewRemoteWorkspace(t.TempDir(), remoteTestHome, nil)
+	binding.Attach("current")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	k := &remoteHostKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	k.terminals.refuse = context.Canceled
+	host := remoteTerminalHost{ctx: ctx, kernel: k, binding: binding, notify: func() {}}
+	if stream, err := host.start(80, 24); stream != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled start: %v, %v", stream, err)
+	}
+}
+
+type remoteTerminalExitBeforeWriteReply struct {
+	Kernel
+	exit func()
+}
+
+func (k remoteTerminalExitBeforeWriteReply) RemoteTerminalWrite(context.Context, string, uint64, []byte) (bool, error) {
+	k.exit()
+	return false, nil
+}
+
+func (remoteTerminalExitBeforeWriteReply) RemoteRunTerminal(context.Context, string, core.RemoteTerminalOpen, core.RemoteTerminalEvents) (core.RemoteTerminalExit, error) {
+	return core.RemoteTerminalExit{}, nil
+}
+
+func TestRemoteShellStopsWhenWriteIsAcknowledgedAfterExit(t *testing.T) {
+	reports := &remoteShellReports{}
+	s := remoteTestShellAlone(reports)
+	s.ctx, s.done = t.Context(), make(chan struct{})
+	s.host.kernel = remoteTerminalExitBeforeWriteReply{exit: func() {
+		// The terminal stream finishes before the independent write RPC answers.
+		s.run(core.RemoteTerminalOpen{})
+	}}
+	if !s.Write([]byte("pending input\n")) {
+		t.Fatal("the terminal did not queue the input")
+	}
+	if s.sendNext() {
+		t.Fatal("the sender continued after the terminal exited")
+	}
+	if s.Write([]byte("after exit")) || s.Err() != nil {
+		t.Fatalf("a clean exit did not close input: %v", s.Err())
+	}
+	if _, failed := reports.snapshot(); len(failed) != 0 {
+		t.Fatalf("a clean exit reported failures: %v", failed)
 	}
 }
 

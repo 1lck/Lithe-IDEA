@@ -21,10 +21,10 @@
 
 | 部分 | 语言 | 来源 |
 | --- | --- | --- |
-| 界面与平台适配（`desktop/`） | Go + [Viva](https://github.com/vivaui/viva)，经 [Lithe-IDEA/viva](https://github.com/Lithe-IDEA/viva) 固定到 commit（见 `desktop/go.mod` 的 `replace`） | 本仓库 |
+| 界面与平台适配（`desktop/`） | Go + [Viva](https://github.com/vivaui/viva)，经 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) 固定到 commit（见 `desktop/go.mod` 的 `replace`） | 本仓库 |
 | 共享内核 `liblithe_core.a` 和 IDE API 辅助程序 `lithe-mcp` | Rust | [Lithe-core-rust](https://github.com/Lithe-IDEA/Lithe-core-rust)，修订固定在 `scripts/desktop/build-desktop-core.sh` 的 `PINNED_CORE_REVISION` |
 
-Viva 由 `desktop/go.mod` 的 `replace` 固定到 Lithe-IDEA/viva 的 commit，修复先进 fork 再向上游提 PR，规则见 [Viva fork 维护与 commit 固定](../../.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md)。
+Viva 由 `desktop/go.mod` 的 `replace` 固定到 Lithe-IDEA/Lithe-viva 的 commit，修复先进 fork 再向上游提 PR，规则见 [Viva fork 维护与 commit 固定](../../.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md)。
 
 Go 通过 cgo 静态链接 Rust 内核，所以**不能直接运行 `go build` 或 `go test`**，否则会因为找不到 `lithe_core.h` 或 `liblithe_core.a` 而失败。所有 Go 命令都要经过 `desktop/Makefile` 或 `scripts/desktop/desktop-go.sh`，它们会：
 
@@ -47,27 +47,29 @@ Go 通过 cgo 静态链接 Rust 内核，所以**不能直接运行 `go build` �
 | 工具 | 版本要求 | 用途 |
 | --- | --- | --- |
 | Git | 任意较新版本 | 克隆本仓库和 Lithe-core-rust |
-| Go | **1.27.3**（`desktop/go.mod` 的 `toolchain` 行） | 编译桌面客户端 |
+| Go | **1.27.5**（`desktop/go.mod` 的 `toolchain` 行） | 编译桌面客户端 |
 | Rust | **1.100.0**（仓库根目录 `rust-toolchain.toml` 固定），通过 rustup 安装 | 编译 Rust 内核 |
 | C 编译器 | 见各平台章节 | cgo 编译和链接 |
 | GNU make 和 Bash | — | 运行 `desktop/Makefile` 和 `scripts/desktop/*.sh` |
-| Node.js | 20.11 或更新，推荐当前 LTS | 只用于 i18n 和脚本检查，构建和运行客户端不需要 |
+| Node.js | 22.11 或更新，CI 使用 24 LTS | 只用于 i18n 和脚本检查，构建和运行客户端不需要 |
 
-关于 Go 版本：不同 Go 版本的 `gofmt` 输出不同（1.27 对齐长 map 键的方式与 1.26 不一样），CI 用 `go.mod` 里的 1.27.3 检查格式。请安装 **Go 1.27.3**，并确认 `go` 和 `gofmt` 来自同一个安装：
+关于 Go 版本：不同 Go 版本的 `gofmt` 输出不同（1.27 对齐长 map 键的方式与 1.26 不一样），CI 用 `go.mod` 里的 1.27.5 检查格式。请安装 **Go 1.27.5**，并确认 `go` 和 `gofmt` 来自同一个安装：
 
 ```bash
 cd desktop
-go version          # 应输出 go1.27.3
+go version          # 应输出 go1.27.5
 command -v go gofmt # 两者应在同一个目录
 ```
 
-本机装的是更旧的 Go 时，`go` 命令会按 `toolchain` 行自动下载 1.27.3，但 `make fmt` 直接调用的 `gofmt` 仍是旧版本；装的是更新的 Go 时，`go` 不会降级。这两种情况都会导致本地格式化结果和 CI 不一致。
+本机装的是更旧的 Go 时，`go` 命令会按 `toolchain` 行自动下载 1.27.5，但 `make fmt` 直接调用的 `gofmt` 仍是旧版本；装的是更新的 Go 时，`go` 不会降级。这两种情况都会导致本地格式化结果和 CI 不一致。
 
 关于 Rust 版本：仓库根目录的 `rust-toolchain.toml` 固定 Rust 版本，与 CI 和 Lithe-core-rust 一致。
 
 - 只需要用 rustup 装好 Rust，不需要 `rustup default` 切换版本：在仓库目录里第一次运行 `cargo` 或 `make` 时，rustup 会自动下载固定的版本。Homebrew 或发行版包管理器安装的 Rust 不读这个文件，请改用 rustup。
 - 额外的编译目标（Windows 的 `x86_64-pc-windows-gnu`、在 Apple 芯片上打 Intel 包用的 `x86_64-apple-darwin`）要在仓库目录里运行 `rustup target add`，才会装到固定的版本上。
 - 固定的版本升级后，rustup 会自动下载新版本，但额外的编译目标要重新添加一次；第一次构建会完整重新编译 Rust 内核。
+
+关于 Node.js 版本：脚本在 Node.js 22.11 及以上运行，CI 固定使用 24 LTS。Node.js 24 的 Linux 官方包要求 glibc 2.28，与本仓 Linux 产物的兼容底线相同；Node.js 25 起还要求系统提供 `libatomic`，升级到这些版本前须确认构建容器和 CI 机器已安装。
 
 ## 三、macOS
 
@@ -79,7 +81,7 @@ command -v go gofmt # 两者应在同一个目录
 # Xcode 命令行工具：提供 clang、make、git，以及 Rust 内核构建时 bindgen 需要的 libclang
 xcode-select --install
 
-# Go 和 Node.js（以 Homebrew 为例；也可以从 https://go.dev/dl/ 下载 go1.27.3 安装包）
+# Go 和 Node.js（以 Homebrew 为例；也可以从 https://go.dev/dl/ 下载 go1.27.5 安装包）
 brew install go node
 
 # Rust（官方安装脚本）
@@ -99,9 +101,8 @@ clang --version && make --version | head -1 && go version && rustc --version && 
 ```bash
 git clone https://github.com/1lck/Lithe-IDEA.git
 cd Lithe-IDEA
-git switch preview
 
-make -C desktop run
+make run
 ```
 
 `make run`（等同于 `make dev`）会以 `dev` 构建标签编译 `.artifacts/desktop/bin/lithe` 并在前台启动。开发版的 Dock 图标带 “Dev” 角标，界面中的产品名不变。关闭窗口或按 ⌘Q 退出后，命令结束。
@@ -122,8 +123,8 @@ Rust 内核在 Windows 上必须编成 `x86_64-pc-windows-gnu` 目标，因为 c
 # Git for Windows（提供 Git Bash）
 winget install --id Git.Git -e
 
-# Go：从 https://go.dev/dl/ 下载 go1.27.3.windows-amd64.msi 安装。
-# winget 安装的是最新版，可能高于 1.27.3，见第二节“关于 Go 版本”。
+# Go：从 https://go.dev/dl/ 下载 go1.27.5.windows-amd64.msi 安装。
+# winget 安装的是最新版，可能高于 1.27.5，见第二节“关于 Go 版本”。
 
 # rustup；首次运行 rustup-init 时按提示安装 Visual Studio 生成工具
 winget install --id Rustlang.Rustup -e
@@ -144,7 +145,7 @@ choco install mingw -y
 打开一个新的 Git Bash 检查：
 
 ```bash
-go version                       # go1.27.3 windows/amd64
+go version                       # go1.27.5 windows/amd64
 rustc -vV | grep host            # host: x86_64-pc-windows-msvc
 gcc --version
 mingw32-make --version
@@ -166,14 +167,13 @@ export PATH="/c/<上一步输出的目录>:$PATH"
 ```bash
 git clone -c core.autocrlf=false https://github.com/1lck/Lithe-IDEA.git
 cd Lithe-IDEA
-git switch preview
 
 # 在仓库目录里安装 rust-toolchain.toml 固定的 Rust 版本，并给它添加 GNU 目标
 rustup toolchain install
 rustup target add x86_64-pc-windows-gnu
 rustup target list --installed   # 包含 x86_64-pc-windows-gnu
 
-mingw32-make -C desktop run
+mingw32-make run
 ```
 
 产物是 `.artifacts/desktop/bin/lithe.exe`。Windows 上 MinGW 提供的 GNU make 叫 `mingw32-make`，下文出现的 `make` 在 Windows 上都换成 `mingw32-make`。
@@ -222,11 +222,11 @@ Ubuntu 24.04 及更新版本中 `libglib2.0-0` 已改名为 `libglib2.0-0t64`，
 
 ### 2. 安装 Go、Rust 和 Node.js
 
-发行版仓库里的 Go 通常不是 1.27.3，建议使用官方压缩包（arm64 机器把 `amd64` 换成 `arm64`）：
+发行版仓库里的 Go 通常不是 1.27.5，建议使用官方压缩包（arm64 机器把 `amd64` 换成 `arm64`）：
 
 ```bash
-curl -LO https://go.dev/dl/go1.27.3.linux-amd64.tar.gz
-sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.27.3.linux-amd64.tar.gz
+curl -LO https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.27.5.linux-amd64.tar.gz
 echo 'export PATH=/usr/local/go/bin:$PATH' >> ~/.bashrc
 
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -243,24 +243,25 @@ gcc --version && make --version | head -1 && go version && rustc --version && no
 ```bash
 git clone https://github.com/1lck/Lithe-IDEA.git
 cd Lithe-IDEA
-git switch preview
 
-make -C desktop run
+make run
 ```
 
 ## 六、日常开发命令
 
-在仓库根目录用 `make -C desktop <目标>`，或在 `desktop/` 目录中直接 `make <目标>`（Windows 用 `mingw32-make`）：
+在仓库根目录或 `desktop/` 目录中运行 `make <目标>`（Windows 用 `mingw32-make`）。根目录的 `Makefile` 只把目标原样转给 `desktop/Makefile`，两处效果相同：
 
 | 命令 | 作用 |
 | --- | --- |
-| `make run` / `make dev` | 编译开发版（`dev` 标签）并启动 |
+| `make run` / `make dev` | 打包并测试同仓插件，编译注入了这些插件的开发版（`dev` 标签）并启动；`NO_TESTS=1` 跳过插件测试，`NO_PLUGINS=1` 不带插件，见[本地运行时注入](../../module/README.md#本地运行时注入) |
+| `make sandbox version=0.8.33` | 打包一份指定版本号的预览版，用独立的用户数据和可控网络启动，见[预览沙盒](#预览沙盒) |
+| `make sandbox-net mode=offline` | 查看或切换正在运行的预览沙盒的网络 |
 | `make build` | 只编译开发版，输出到 `.artifacts/desktop/bin/lithe[.exe]` |
 | `make core` | 只编译并暂存 debug 版 Rust 内核 |
-| `make test` | 运行全部 Go 测试 |
-| `make vet` | 运行 `go vet` |
+| `make test` | 全包按默认标签测试，再对 Makefile 列出的包追加 `dev` 测试 |
+| `make vet` | 分别用默认标签和 `dev` 运行 `go vet` |
 | `make fmt` / `make fmt-check` | 用 `gofmt` 格式化全部文件 / 只列出需要格式化的文件 |
-| `make check` | `fmt-check`、`vet` 和 `test`，与 macOS CI 车道相同 |
+| `make check` | 运行三平台 CI 共用的 [check.sh](../../scripts/desktop/check.sh)，按平台与构建标签分组 |
 | `make package NO_SIGN=1` | 编译不带 `dev` 标签的发布版，并打包到 `dist/desktop/<os>-<arch>/` |
 | `make version` | 打印 `desktop/viva.toml` 中的版本号 |
 | `make clean` | 删除客户端构建和安装包（保留 Rust 内核缓存） |
@@ -268,8 +269,10 @@ make -C desktop run
 只跑某个包或某个测试时，直接调用 `desktop-go.sh`。它会自己切换到 `desktop/` 目录，所以包路径相对于 `desktop/`：
 
 ```bash
-scripts/desktop/desktop-go.sh test ./internal/editor -run TestName -count=1
+./scripts/desktop/desktop-go.sh test -tags dev -count=1 -run '^TestName$' ./internal/workbench
 ```
+
+把 `TestName` 换成实际测试名，确认测试被选中。UI 改动另按[界面验证要求](../../.agents/skills/develop-lithe/SKILL.md#ui-改动必须提供无头截图证据)核验无头截图和原生交互。
 
 常用环境变量：
 
@@ -288,20 +291,41 @@ LITHE_CORE_RUST_DIR=$HOME/Dev/Lithe-core-rust make -C desktop run
 
 打包说明：
 
-- `make package` 默认产出 macOS 的 `app,zip,dmg`、Windows 的 `nsis,zip`、Linux 的 `tar.gz,deb`；用 `FORMAT=zip` 等只生成指定格式。
+- `make package` 默认产出 macOS 的 `app,zip,dmg`、Windows 的 `nsis,zip`、Linux 的 `tar.gz,deb,rpm`；用 `FORMAT=zip` 等只生成指定格式。
 - 在 Apple 芯片的 Mac 上打 Intel 包：先在仓库目录里运行 `rustup target add x86_64-apple-darwin`，再 `make package ARCH=amd64 NO_SIGN=1`。
 - Windows 生成 NSIS 安装包需要 NSIS（`choco install nsis -y`）。
+
+### 预览沙盒
+
+开发版带 `dev` 标签，更新渠道、版本判断等功能和正式包不同，而且和已安装的 Lithe 共用数据目录。要在本地按正式包的样子试这些功能，用预览沙盒：
+
+```bash
+make sandbox version=0.8.33                          # 打包 0.8.33，以全新用户启动，关闭窗口即结束
+make sandbox version=0.8.33 net=slow keep=1          # 沿用上次沙盒的数据，在慢网络下启动
+make sandbox-net mode=offline                        # 另开终端：把正在运行的沙盒切到断网
+make sandbox version=0.8.33 scenario=new-user trust=1
+make sandbox version=0.8.33 scenario=marketplace net=timeout
+```
+
+- 版本号必须是 `MAJOR.MINOR.PATCH`，写成 `version=0.8.33`。`make sandbox --version=0.8.33` 会被 make 当成它自己的选项而报错。不写时取 `desktop/viva.toml` 的版本。
+- 包只编一次，不带 `dev` 标签，用临时清单改写版本号和包标识（`app.lithe.viva.sandbox`），不登记文件类型和 URL 协议，macOS 上用临时签名，不注入更新公钥。产物、数据和日志都在 `.artifacts/desktop/sandbox/<版本>/<os>-<arch>/`，其中 `home/` 是沙盒程序的用户目录，不会读写上表的正式数据目录。 `open=PATH` 打开指定项目，相对路径按敲 make 时所在的目录算（`make sandbox open=.` 在仓库根目录执行时打开的就是仓库，不是 `desktop/`）。
+- 每次启动都是全新用户：`home/` 先清空，没有设置、插件、登录、最近项目和 Git、Shell 配置。程序只拿到从访达、资源管理器或桌面启动时也有的环境变量，终端里的 `JAVA_HOME`、`GOPATH`、`LITHE_*` 等不会带进去（Windows 保留 `PATH`）。沙盒以 `LITHE_SANDBOX_PROFILE` 指出这份 `home/`：登录令牌、插件凭据都存在 `home/credentials/` 里，不读写系统钥匙串、Windows 凭据管理器或 Linux Secret Service，所以在沙盒里登录、退出都不会动正式安装的那一份；沙盒里也不注册 CLI（正式安装的 shell 配置和 Windows 的 `PATH` 不会被写），需要时用 `make run`。要复现“用了一阵之后”的问题，加 `keep=1` 沿用上次沙盒的数据；场景总是从空数据开始。
+- 网络：[sandbox.mjs](../../scripts/desktop/sandbox.mjs) 把沙盒程序的 `HTTP(S)_PROXY` 指向本机的[故障代理](../../scripts/desktop/sandbox-network.mjs)。`net=` 和 `make sandbox-net mode=` 可选 `normal`、`offline`（拒绝连接，切换时切断已有连接）、`slow`（先延迟再限速）、`timeout`（连接挂住不应答）、`flaky`（随机拒绝约三成）。本机原本配置了 `http://` 代理时，`normal` 经它出网。每个请求的去向和结果都记在 `network.log`。只有遵守代理环境变量的流量受控：Lithe 自己的 HTTP 请求、插件后端和 Git 等子进程通常遵守；直接建 TCP 连接或忽略代理变量的程序不受控。代理每次启动生成一个令牌，只有拿到它（`HTTP(S)_PROXY` 的地址里就有）的进程能建立连接，本机其他用户的进程用不了开发者的上游代理凭据；切换网络的地址另带一个令牌，只写进仅本人可读的 `.artifacts/desktop/sandbox/running.json`，所以本机别的进程即使找到端口也改不了沙盒的网络。Windows 下凭据和控制文件在创建时使用仅当前用户可访问的受保护 DACL，写入前核验所有者和权限，无法确认就拒绝写入。
+- 场景：`scenario=` 只通过命令行、二次启动转交和 `lithe://` 链接驱动程序，从程序写的文件、会话日志和 `network.log` 判断结果，不抢键盘鼠标，也不需要辅助功能权限。每步打印 PASS 或 FAIL，报告写到 `scenario-<名字>.json`，失败时以非零码退出。
+  - `new-user`：清空数据，打开一个测试项目，确认项目成为最近项目和恢复项目，强制退出后不带参数重启，确认项目仍在且本次启动重新打开了它（`recent-projects-v2.json` 里该项目的打开时间晚于这次启动，光有旧文件不算）、日志报告上次会话未正常结束、正式数据目录没有被写入。新用户打开项目时 Lithe 会问是否信任，这一步需要在窗口里点“信任”，脚本等 3 分钟；加 `trust=1` 则按“以前信任过此项目”的用户启动，无人值守也能跑完。
+  - `marketplace`：用 `net=` 的网络（默认 `offline`）打开一个虚构插件的市场链接，确认 Lithe 加载成功或报告失败且不退出；网络不是 `normal` 时再切回 `normal`，重启后确认市场能加载。加载与否以程序自己为准：代理只说明网络做了什么，一条连上的隧道并不等于目录已加载——以设置窗口接受目录后记录的 `plugins.marketplace.load.finished` 或市场加载失败事件为准，单个镜像被拒不影响成功回退。已打开的市场显示失败后，再点链接只会把窗口提到前面，要点刷新才会重试，所以恢复步骤用重启验证。
+- 窗口里的点击和输入不自动化。Viva 自绘界面，没有可用的辅助功能树；需要时由人在窗口里操作，场景在日志里等待结果。
 
 退出开发版后，确认没有残留进程：
 
 ```bash
-pgrep -fl '.artifacts/desktop/bin/lithe'      # macOS / Linux
+pgrep -fl '.artifacts/desktop/(bin|sandbox)/'  # macOS / Linux
 tasklist //FI "IMAGENAME eq lithe.exe"        # Windows（Git Bash）
 ```
 
 ## 七、开发版的数据目录
 
-`dev` 标签只给 Dock 图标加 “Dev” 角标，**开发版和已安装的正式版 Lithe Desktop 读写同一套偏好、插件和日志目录**。调试会改写偏好或插件的功能前，先备份下表中的目录。
+`dev` 标签启用 Viva 属性检查，影响 Dock 角标和更新渠道判断。**开发版和已安装的正式版 Lithe Desktop 读写同一套偏好、插件和日志目录**。调试会改写偏好或插件的功能前，先备份下表中的目录。
 
 | 内容 | macOS | Windows | Linux |
 | --- | --- | --- | --- |
@@ -313,24 +337,23 @@ Linux 的偏好目录和插件目录按 `$XDG_CONFIG_HOME` 解析，表中是未
 
 ## 八、在多个 worktree 中开发
 
-- 每个 worktree 有自己的 `.artifacts/desktop/`（Rust 内核检出、Cargo 输出和暂存库），新 worktree 第一次构建要完整编译一次 Rust 内核。两个 worktree 的 Core 固定版本、Viva 版本、平台和工具链都相同时，可以在 macOS 用 `cp -cR <已有 worktree>/.artifacts/desktop <新 worktree>/.artifacts/` 克隆一份再构建，构建脚本只重编 Core 自己的 crate；不要用链接或让两个 worktree 共用同一个目录。
-- Cargo 的 crate 下载缓存（`~/.cargo/registry`）、Go 的模块缓存和构建缓存是所有 worktree 共用的全局缓存，新 worktree 不会重复下载依赖。不要为某个 worktree 另设 `GOCACHE`、`GOMODCACHE` 或 `CARGO_HOME`，也不要清空它们。新 worktree 第一次编译仍会重编 `desktop/` 下的包和 cgo 包，这是正常现象。
-- 详细说明见 [`docs/ci-builds.md` 的“独立工作树的本地编译”](../ci-builds.md#独立工作树的本地编译)。
+先按[检出与缓存规则](../../.agents/skills/develop-lithe/references/checkout-and-cache.md)选择空闲检出。工作树各自拥有 `.artifacts/desktop/`，只有依赖版本、工具链、平台和架构匹配且没有本地 Core 覆盖时才能按规则复制。不得复制运行时数据或共享同一编译目录。Go 和 Cargo 的全局缓存保持原位。各类资源的生命周期见[独立工作树的本地编译](../ci-builds.md#独立工作树的本地编译)。
 
 ## 九、提交前检查
 
-在本地运行与 CI 相同的检查：
+本地只检查受影响的包和用例，全量格式、vet 与测试由 [Desktop CI](../../.github/workflows/desktop-ci.yml) 执行。按[验证与交付](../../.agents/skills/develop-lithe/SKILL.md#十一验证与交付)选择专项检查，测试代码还要遵循 [write-stable-tests](../../.agents/skills/write-stable-tests/SKILL.md)。例如，修改设置窗口时可从仓库根目录运行：
 
 ```bash
-make -C desktop check                                      # gofmt、vet 和测试
+./scripts/desktop/desktop-go.sh test -tags dev -race ./internal/settingswindow
 node scripts/i18n/verify-app-language-localization.mjs     # 界面文案都走 i18n
 node scripts/i18n/generate-i18n.mjs --check                # i18n 生成结果是最新的
 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh
 ```
 
 - 新增或修改界面文案时，先在 `shared/i18n/` 补齐中英词条，再运行 `node scripts/i18n/generate-i18n.mjs`，规则见 [`shared/i18n/README.md`](../../shared/i18n/README.md)。
+- 改动工作台窗口中影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时，按 [工作台性能基线](../../.agents/skills/develop-lithe/references/workbench-performance.md) 在改动前后各运行一次 `scripts/desktop/perf/workbench-bench.sh`。
 - 改动编辑器模块（`desktop/internal/editor/**`、`desktop/internal/editorview/**`）时，按 [编辑器性能基线](../../.agents/skills/develop-lithe/references/editor-performance.md) 在改动前后各运行一次 `scripts/desktop/perf/editor-bench.sh run`，把对比写进 PR 说明。
-- PR 默认以 Draft 提交，Draft 只运行 Linux 检查；本地验证通过、可以评审时再用 `gh pr ready` 触发完整 CI。
+- `desktop/` 有变更时核对[功能矩阵](platform-parity.md)。提交后自审完整差异，按[贡献流程](../../CONTRIBUTING.md)准备 Draft、独立评审和当前提交的 CI 证据。
 
 ## 十、常见问题
 
@@ -348,7 +371,7 @@ node scripts/i18n/generate-i18n.mjs --check                # i18n 生成结果�
 
 **`make fmt-check` 在本地通过、CI 失败，或反过来**
 
-本地 `gofmt` 不是 1.27.3，见第二节“关于 Go 版本”。
+本地 `gofmt` 不是 1.27.5，见第二节“关于 Go 版本”。
 
 **首次构建长时间停在 `git clone` / `git fetch`，或下载依赖很慢**
 

@@ -5,13 +5,98 @@ import (
 	"encoding/json"
 )
 
+// RunConfigGeneratorMetadata records which provider run snapshot Core's
+// in-memory generated layer was materialized from.
+type RunConfigGeneratorMetadata struct {
+	ProviderRunFingerprint string `json:"providerRunFingerprint,omitempty"`
+}
+
 // RunConfigGenerated is Core's generated run configuration layer: the runs the
 // build provider plugins declare. The entries stay raw: their fields differ by
 // type and the host only lists and forwards them, so Core remains the one place
 // that knows their shape.
 type RunConfigGenerated struct {
-	Version        int               `json:"version"`
-	Configurations []json.RawMessage `json:"configurations"`
+	Version        int                         `json:"version"`
+	Generator      *RunConfigGeneratorMetadata `json:"generator,omitempty"`
+	Configurations []json.RawMessage           `json:"configurations"`
+}
+
+const (
+	// RunConfigStatusReady reports that Core has a generated layer or a saved runnable configuration.
+	RunConfigStatusReady = "ready"
+	// RunConfigStatusMissing reports that neither a generated layer nor a saved runnable configuration exists.
+	RunConfigStatusMissing = "missing"
+
+	// RunConfigDiagnosticStaleProviderModel is emitted by runConfig.inspect when Core's
+	// in-memory generated layer was produced from a different providerRuns snapshot.
+	RunConfigDiagnosticStaleProviderModel = "staleProviderModel"
+)
+
+// RunConfigDiagnostic is one finding returned by runConfig.inspect or runConfig.resolve.
+type RunConfigDiagnostic struct {
+	ID   string `json:"id,omitempty"`
+	Code string `json:"code"`
+	// Path is the workspace-relative file a diagnostic about a whole saved document
+	// names, such as a plugin's TOML document that cannot be read; Core left the
+	// configurations it holds out.
+	Path    string `json:"path,omitempty"`
+	Message string `json:"message"`
+}
+
+// RunConfigPaths lists the workspace-relative document locations reported by runConfig.inspect.
+type RunConfigPaths struct {
+	Configurations string `json:"configurations"`
+	Local          string `json:"local"`
+	Plugins        string `json:"plugins"`
+}
+
+// RunConfigInspectRequest is the input of runConfig.inspect.
+type RunConfigInspectRequest struct {
+	Root          string          `json:"root"`
+	LocalDocument json.RawMessage `json:"localDocument,omitempty"`
+	ProviderRuns  json.RawMessage `json:"providerRuns,omitempty"`
+}
+
+// RunConfigInspection is what runConfig.inspect returns without mutating the workspace.
+type RunConfigInspection struct {
+	Status             string                `json:"status"`
+	RequiresGeneration bool                  `json:"requiresGeneration"`
+	Generated          *RunConfigGenerated   `json:"generated,omitempty"`
+	LocalToolchains    json.RawMessage       `json:"localToolchains,omitempty"`
+	Toolchain          json.RawMessage       `json:"toolchain,omitempty"`
+	Diagnostics        []RunConfigDiagnostic `json:"diagnostics"`
+	Paths              RunConfigPaths        `json:"paths"`
+}
+
+// HasDiagnostic reports whether Diagnostics contains an entry with the given Core code.
+func (i RunConfigInspection) HasDiagnostic(code string) bool {
+	for _, d := range i.Diagnostics {
+		if d.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+// NeedsGeneration reports whether the host should regenerate Core's in-memory
+// generated layer for the inspected providerRuns snapshot.
+func (i RunConfigInspection) NeedsGeneration() bool {
+	return i.RequiresGeneration || i.Status != RunConfigStatusReady || i.HasDiagnostic(RunConfigDiagnosticStaleProviderModel)
+}
+
+// InspectRunConfigurations validates root's run configuration documents and compares
+// Core's in-memory generated layer against request.ProviderRuns without writing files.
+func (c *Client) InspectRunConfigurations(ctx context.Context, request RunConfigInspectRequest) (RunConfigInspection, error) {
+	const command = "runConfig.inspect"
+	var result RunConfigInspection
+	if err := c.Execute(ctx, command, request, &result); err != nil {
+		return RunConfigInspection{}, err
+	}
+	if result.Status != RunConfigStatusReady && result.Status != RunConfigStatusMissing {
+		return RunConfigInspection{}, newParseError(command, "runConfig.inspect returned an invalid status", result.Status)
+	}
+	result.Diagnostics = nonNil(result.Diagnostics)
+	return result, nil
 }
 
 // RunConfigGeneration is the outcome of generating the provider runs.

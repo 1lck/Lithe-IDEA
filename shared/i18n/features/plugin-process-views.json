@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.processView.starting",
+      "description": "Shown in a plugin window while the plugin starts. {title} is the window.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    },
+    {
+      "id": "desktop.processView.failed",
+      "description": "Shown in a plugin window that could not open. {title} is the window, {reason} the plugin's own words or the error.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.processView.stopped",
+      "description": "Shown in a plugin window whose plugin process ended. {title} is the window.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    },
+    {
+      "id": "desktop.processView.tryAgain",
+      "description": "Button that opens a plugin window again after it could not open.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.processView.startAgain",
+      "description": "Button that starts a plugin window again after its process ended.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.processView.stalled",
+      "description": "Notice over a plugin window whose plugin does not answer input. {title} is the window.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    },
+    {
+      "id": "desktop.processView.restart",
+      "description": "Button that ends a plugin process that does not respond and starts it again.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.processView.version",
+      "description": "Shown in a plugin window whose plugin was built for another version of the application. {title} is the window.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.processView.starting": "Starting {title}…",
+      "desktop.processView.failed": "{title} could not open: {reason}",
+      "desktop.processView.stopped": "{title} has stopped.",
+      "desktop.processView.startAgain": "Start again",
+      "desktop.processView.stalled": "{title} is not responding.",
+      "desktop.processView.restart": "Restart",
+      "desktop.processView.version": "{title} needs another version of Lithe. Update Lithe and the plugin.",
+      "desktop.processView.tryAgain": "Try again"
+    },
+    "zh-CN": {
+      "desktop.processView.starting": "正在启动{title}…",
+      "desktop.processView.failed": "{title}无法打开：{reason}",
+      "desktop.processView.stopped": "{title}已停止运行。",
+      "desktop.processView.startAgain": "重新启动",
+      "desktop.processView.stalled": "{title}没有响应。",
+      "desktop.processView.restart": "强制重启",
+      "desktop.processView.version": "{title}需要其他版本的 Lithe。请更新 Lithe 和这个插件。",
+      "desktop.processView.tryAgain": "重试"
+    }
+  }
+}

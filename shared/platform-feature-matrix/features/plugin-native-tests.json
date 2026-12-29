@@ -1,0 +1,39 @@
+{
+  "id": "plugin-native-tests",
+  "area": "扩展",
+  "group": "插件与主题",
+  "capability": "插件发起原生测试，在测试面板查看结果、跳转源码，并按支持的粒度重跑。",
+  "owner": "Extensions / Tests",
+  "verification": "用合成构建实例和独立测试运行器分别发起测试，核对进度、结果树、源码跳转与重跑；完成回调读取结果分页后关闭上下文，旧会话不能继续访问结果。",
+  "notes": "仅受信任的本地工作区可运行；重跑粒度取决于原实例或独立运行器的声明，结果分页仅在所属完成回调期间可读。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hosttests.go",
+      "desktop/internal/workbench/plugin_tests.go",
+      "desktop/internal/workbench/tests.go",
+      "desktop/internal/workbench/native_test_runner_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hosttests.go",
+      "desktop/internal/workbench/plugin_tests.go",
+      "desktop/internal/workbench/tests.go",
+      "desktop/internal/workbench/native_test_runner_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/pluginservice/hosttests.go",
+      "desktop/internal/workbench/plugin_tests.go",
+      "desktop/internal/workbench/tests.go",
+      "desktop/internal/workbench/native_test_runner_test.go"
+    ]
+  }
+}

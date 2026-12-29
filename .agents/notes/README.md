@@ -38,23 +38,24 @@ testing/
 3. 做新方案时再查看 `.agents/notes/proposed/`。
 4. 遇到看似熟悉但可能被否过的方案时查看 `.agents/notes/rejected/`。
 
-本地校验：
+笔记记录的是决策依据。重跑验证前，按[当前开发规范](../skills/develop-lithe/SKILL.md)核对命令、构建标签和测试名称。评审与合入按[贡献流程](../../CONTRIBUTING.md)取证，工程看板只用于查找关联记录。
+
+本地校验笔记结构和路径可运行下列命令。
 
 ```bash
 ./scripts/agent-notes/verify-agent-notes.sh
 ```
 
-本地生成看板：
+仅查看本地资料可运行 `node scripts/agent-notes/build-agent-notes-board.mjs --offline`，没有缓存时 PR 与 Issue 列表可能为空。需要刷新跨仓库数据时启动本地看板，用完关闭服务。
 
 ```bash
-node scripts/agent-notes/build-agent-notes-board.mjs \
-  --bundle .agents/notes .artifacts/agent-notes-board/index.html "Lithe 工程决策看板"
+node scripts/agent-notes/serve-agent-notes-board.mjs --open
 ```
 
-看板是从 Note 生成的只读视图，不要手写或提交生成的 `index.html`。
+看板是从 Note 和 GitHub 数据生成的只读视图，不要手写或提交生成的站点。
 
-在线查看：
+在线查看（快照：每次桌面端发版后重新生成，每 6 小时检查一次、有变化才重新生成，也可以在页面右上角点“更新快照”手动运行）：
 
-[工程决策看板](https://1lck.github.io/Lithe-IDEA/)
+[工程看板](https://1lck.github.io/Lithe-IDEA/)
 
 该链接使用 GitHub Pages 默认地址，不依赖项目自有域名。

@@ -39,8 +39,7 @@ func startBackend(config Config) (backend, error) {
 	if pwd := workingDirectoryVariable(dir); pwd != "" {
 		inherited = append(withoutVariables(inherited, []string{"PWD"}), "PWD="+pwd)
 	}
-	env := append(withoutVariables(inherited, config.Unset), "TERM=xterm-256color", "COLORTERM=truecolor")
-	env = withUTF8Locale(append(env, config.Env...))
+	env := withUTF8Locale(applyTerminalEnvironment(inherited, config.Unset, config.Env, false))
 	bash := filepath.Base(program) == "bash"
 	args := config.Args
 	// runtime is the private directory of an integrated shell's startup files:
@@ -68,6 +67,25 @@ func startBackend(config Config) (backend, error) {
 	cmd := exec.Command(program, args...)
 	cmd.Dir = dir
 	cmd.Env = env
+	if promptToken != "" {
+		// FD 3 carries one bounded line (at most 129 bytes). Fill the pipe
+		// before launch, without a writer goroutine or a token in argv/env.
+		r, w, err := os.Pipe()
+		if err != nil {
+			removeRuntime()
+			return backend{}, err
+		}
+		defer r.Close()
+		_, err = w.WriteString(promptToken + "\n")
+		if closeErr := w.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			removeRuntime()
+			return backend{}, err
+		}
+		cmd.ExtraFiles = []*os.File{r}
+	}
 	size := &pty.Winsize{Cols: uint16(max(config.Cols, 1)), Rows: uint16(max(config.Rows, 1))}
 	master, err := pty.StartWithSize(cmd, size)
 	if err != nil {
@@ -76,6 +94,34 @@ func startBackend(config Config) (backend, error) {
 	}
 	// A terminal's shell is recorded until it ends, so a leftover can be offered for ending at start-up.
 	untrack := processledger.Track(processledger.KindTerminal, cmd.Process.Pid)
+	var interruptInput, closeAtInput func()
+	if bash && promptToken != "" {
+		interruptInput = func() {
+			// A terminal interrupt abandons even an unfinished multiline input.
+			_, _ = master.Write([]byte{3})
+		}
+		closeAtInput = func() {
+			// Invoke the close function through the shell's own Readline macro.
+			// Unlike written command text, the key sequence cannot become part
+			// of the user's unfinished input.
+			_, _ = master.Write([]byte("\x1b[9020~"))
+		}
+	}
+	var inputReady func() bool
+	if bash && promptToken != "" {
+		inputReady = func() bool {
+			control, err := master.SyscallConn()
+			if err != nil {
+				return false
+			}
+			input := false
+			readErr := control.Control(func(fd uintptr) {
+				attributes, err := unix.IoctlGetTermios(int(fd), ioctlReadTermios)
+				input = err == nil && attributes.Lflag&unix.ICANON == 0 && attributes.Lflag&unix.ECHO == 0
+			})
+			return readErr == nil && input
+		}
+	}
 	return backend{
 		io: master,
 		resize: func(cols, rows int) {
@@ -118,8 +164,11 @@ func startBackend(config Config) (backend, error) {
 			})
 			return readErr == nil && err == nil && group > 0 && group != cmd.Process.Pid
 		},
-		promptToken:         promptToken,
-		retryHangupAtPrompt: bash && promptToken != "",
+		promptToken:    promptToken,
+		pid:            cmd.Process.Pid,
+		inputReady:     inputReady,
+		interruptInput: interruptInput,
+		closeAtInput:   closeAtInput,
 	}, nil
 }
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,8 +35,11 @@ const (
 	CodeContextExpired       = "plugin.host.contextExpired"
 	CodeRemoteDisconnected   = "plugin.host.remoteDisconnected"
 	CodeUnsupportedOption    = "plugin.host.unsupportedOption"
-	codeInvalidParams        = "plugin.host.invalidParams"
-	codeAuthorityUnsupported = "plugin.host.authorityUnsupported"
+	CodeTimeout              = "plugin.host.timeout"
+	CodeUnavailable          = "plugin.host.unavailable"
+	CodeInvalidParams        = "plugin.host.invalidParams"
+	CodeAuthorityUnsupported = "plugin.host.authorityUnsupported"
+	codeAuthorityUnsupported = CodeAuthorityUnsupported
 )
 
 // Position is a one-based line and one-based UTF-16 column, as the contract
@@ -134,6 +136,23 @@ type PromptRequest struct {
 	Actions []string
 }
 
+// SnapshotRequest asks for the text of a document, or with Offset for the part that starts there.
+// Offsets count the UTF-8 bytes of the text.
+type SnapshotRequest struct {
+	DocumentID string `json:"documentID"`
+	Offset     *int   `json:"offset"`
+	// ExpectedVersion refuses any other version with CodeVersionConflict. Core requires it for
+	// every part after the first, so parts of two versions are never joined.
+	ExpectedVersion *int `json:"expectedVersion"`
+}
+
+// DocumentSnapshot is what SnapshotRequest asked for. ByteCount is the length of the whole text.
+type DocumentSnapshot struct {
+	Document  DocumentSummary
+	Text      string
+	ByteCount int
+}
+
 // Workbench is what the window provides to the host services. Every method does
 // its work on the window's thread and returns when it is done or ctx ends; none
 // is called with a lock held. Errors that are not *HostError become a generic
@@ -141,9 +160,10 @@ type PromptRequest struct {
 type Workbench interface {
 	// Documents lists the open text documents of the project at root.
 	Documents(ctx context.Context, root string) ([]DocumentSummary, error)
-	// Snapshot returns a document and its live text. A document longer than
-	// maxBytes is refused with CodeLimitExceeded before its text is copied.
-	Snapshot(ctx context.Context, root, documentID string, maxBytes int) (DocumentSummary, string, error)
+	// Snapshot returns a document and its live text, or a part of it. A text longer than
+	// DocumentSnapshotMaxBytes is refused with CodeLimitExceeded before it is copied, unless
+	// the request asks for a part.
+	Snapshot(ctx context.Context, root string, request SnapshotRequest) (DocumentSnapshot, error)
 	// Active is the foreground text document, or nil.
 	Active(ctx context.Context, root string) (*DocumentSummary, error)
 	Selections(ctx context.Context, root, documentID string) (SelectionsResult, error)
@@ -155,6 +175,57 @@ type Workbench interface {
 	Prompt(ctx context.Context, request PromptRequest) (*int, error)
 	// OpenExternal opens an http or https address in the system browser.
 	OpenExternal(ctx context.Context, address string) error
+	// RecentProjectsList reads the application's recent projects list and
+	// retention capacity. A remote entry carries only its display name, no
+	// connection route. The list is global to the application, not per workspace.
+	RecentProjectsList(ctx context.Context) (RecentProjectsListResult, error)
+	// RecentProjectsEdit applies a batch of operations (upsert, remove,
+	// setPinned, setTags) atomically to the latest list. operations is the
+	// plugin's operations array, validated by Core. dryRun computes without
+	// saving or publishing. Work already queued is not undone by a cancellation.
+	RecentProjectsEdit(ctx context.Context, operations json.RawMessage, dryRun bool) (RecentProjectsChangeResult, error)
+	// RecentProjectsSetCapacity sets the unpinned retention capacity (1-200).
+	// dryRun computes without saving or publishing. Lowering trims the unpinned
+	// projects beyond the limit; pinned projects are unaffected. Work already
+	// queued is not undone by a cancellation.
+	RecentProjectsSetCapacity(ctx context.Context, capacity int, dryRun bool) (RecentProjectsCapacityResult, error)
+}
+
+// RecentProjectView is one entry of RecentProjectsListResult. A remote project
+// carries only its display name in Remote, never the connection route.
+type RecentProjectView struct {
+	Path         string               `json:"path"`
+	LastOpenedAt int64                `json:"lastOpenedAt"`
+	Pinned       bool                 `json:"pinned"`
+	Tags         []string             `json:"tags"`
+	Remote       *RecentProjectRemote `json:"remote,omitempty"`
+}
+
+// RecentProjectRemote is the display name of a remote project, the only remote
+// field recentProjects.list exposes.
+type RecentProjectRemote struct {
+	Name string `json:"name"`
+}
+
+// RecentProjectsListResult is the recent projects list and retention capacity.
+type RecentProjectsListResult struct {
+	Capacity        int                 `json:"capacity"`
+	DefaultCapacity int                 `json:"defaultCapacity"`
+	Entries         []RecentProjectView `json:"entries"`
+}
+
+// RecentProjectsChangeResult names the paths an edit newly retained and the
+// paths no longer retained after the batch and the capacity.
+type RecentProjectsChangeResult struct {
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
+}
+
+// RecentProjectsCapacityResult is the capacity a setCapacity applied and the
+// paths it trimmed.
+type RecentProjectsCapacityResult struct {
+	Capacity int      `json:"capacity"`
+	Removed  []string `json:"removed"`
 }
 
 // hostFailureOf converts a Workbench error into the failure the backend sees.
@@ -166,7 +237,7 @@ func hostFailureOf(err error) *pluginhost.Failure {
 	case errors.Is(err, context.Canceled):
 		return failure(pluginhost.CodeCancelled, "The request was cancelled.")
 	case errors.Is(err, context.DeadlineExceeded):
-		return failure("plugin.host.timeout", "The host's deadline passed.")
+		return failure(CodeTimeout, "The host's deadline passed.")
 	}
 	return failure(pluginhost.CodeHostFailure, err.Error())
 }
@@ -253,16 +324,6 @@ func relativePath(root, path string) *string {
 
 // RelativePath is exported for Workbench implementations.
 func RelativePath(root, path string) *string { return relativePath(root, path) }
-
-// httpURL validates the URL browser/openExternal opens: absolute, http or https,
-// with a host and no embedded credentials.
-func httpURL(raw string) (string, error) {
-	parsed, err := url.Parse(raw)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || len(raw) > 4096 {
-		return "", fmt.Errorf("%w: only http and https addresses open", ErrResource)
-	}
-	return parsed.String(), nil
-}
 
 // detailsOf encodes failure details; details are optional, so an encoding
 // problem drops them rather than the failure.

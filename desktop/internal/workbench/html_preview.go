@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/webpreview"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -66,7 +67,10 @@ type htmlPreviewState struct {
 
 // isHTMLDocument reports whether d is an HTML file, by its name.
 func isHTMLDocument(d *document) bool {
-	if d == nil || d.virtual {
+	if d != nil && d.previewKind == "HTML" {
+		return true
+	}
+	if d == nil || d.virtual || d.large {
 		return false
 	}
 	switch strings.ToLower(filepath.Ext(d.path)) {
@@ -96,29 +100,31 @@ func (a *App) htmlState(d *document) *htmlPreviewState {
 
 // htmlDocument declares the body of group for HTML file d in the file's mode: the source, the
 // page, or the two in equal halves.
-func (a *App) htmlDocument(c ui.C, p *project, group string, d *document) {
+func (a *App) htmlDocument(p *project, group string, d *document) {
 	switch d.pageMode {
 	case pageSource:
-		a.documentView(c, group, d)
+		a.documentView(group, d)
 		return
 	case pageOnly:
 		d.group = group
-		a.htmlPage(c, p, d)
+		a.htmlPage(p, d)
 		return
 	}
-	ui.Row(c).Fill().Children(func() {
-		ui.Column(c.Part("source")).Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.documentView(c, group, d)
+	ui.Row().Fill().Children(func() {
+		ui.Part("source")
+		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
+			a.documentView(group, d)
 		})
-		ui.Row(c).Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
-		ui.Column(c.Part("page")).Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.htmlPage(c, p, d)
+		ui.Row().Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
+		ui.Part("page")
+		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
+			a.htmlPage(p, d)
 		})
 	})
 }
 
 // htmlPage declares d's page under the viewer's bar, once Core named its site.
-func (a *App) htmlPage(c ui.C, p *project, d *document) {
+func (a *App) htmlPage(p *project, d *document) {
 	s := a.htmlState(d)
 	a.askHTMLSite(p, d, s)
 	var entry *previewPage
@@ -129,38 +135,43 @@ func (a *App) htmlPage(c ui.C, p *project, d *document) {
 		a.giveHTML(d, s)
 	}
 	language := a.language()
-	ui.Column(c.Part("html")).Fill().Background(a.colors.Editor).Clip().Children(func() {
-		a.viewerToolbar(c, viewerBar{name: filepath.Base(d.path), actions: func() { a.htmlActions(c, p, d, s, entry) }})
+	name := filepath.Base(d.path)
+	ui.Part("html")
+	ui.Column().Fill().Background(a.colors.Editor).Clip().Children(func() {
+		bar := viewerBar{name: name, actions: func() { a.htmlActions(p, d, s, entry) }}
+		if !s.too {
+			bar.info = siteBarInfo(entry, name)
+		}
+		a.viewerToolbar(bar)
 		switch {
 		case s.failed:
-			a.panelMessage(c, i18n.Shared(language, "desktop.htmlPreview.failed"), a.colors.Subtle)
+			a.panelMessage(i18n.Shared(language, "desktop.htmlPreview.failed"), a.colors.Subtle)
 		case entry == nil:
 			// Core has not named the site yet.
 		case s.too:
-			a.panelMessage(c, i18n.Shared(language, "desktop.htmlPreview.tooLarge"), a.colors.Subtle)
+			a.panelMessage(i18n.Shared(language, "desktop.htmlPreview.tooLarge"), a.colors.Subtle)
 		default:
-			a.showPreviewPage(c, entry)
+			a.showSiteBody(entry, func() {
+				if d.html == s && s.entry == entry {
+					entry.close()
+					s.entry = nil
+					a.invalidator.Invalidate()
+				}
+			})
 		}
 	})
 }
 
 // htmlActions declares the buttons of d's page on the viewer's bar: back, forward and load
 // again while the page is shown, and open in the system browser.
-func (a *App) htmlActions(c ui.C, p *project, d *document, s *htmlPreviewState, entry *previewPage) {
+func (a *App) htmlActions(p *project, d *document, s *htmlPreviewState, entry *previewPage) {
 	language := a.language()
-	if entry != nil && !entry.closed && !s.too {
-		if a.viewerIconButton(c.Part("back"), i18n.Shared(language, "desktop.htmlPreview.back"), icons.ChevronLeft) {
-			entry.view.Back()
+	a.siteNavActions(entry, s.too)
+	if browserPreviewable(d) {
+		ui.Part("browser")
+		if a.viewerIconButton(i18n.Shared(language, "desktop.editorMenu.openInBrowser"), icons.ExternalLink) {
+			ui.After(func() { a.openInBrowser(p, d, surfaceButton) })
 		}
-		if a.viewerIconButton(c.Part("forward"), i18n.Shared(language, "desktop.htmlPreview.forward"), icons.ChevronRight) {
-			entry.view.Forward()
-		}
-		if a.viewerIconButton(c.Part("reload"), i18n.Shared(language, "desktop.htmlPreview.reload"), icons.RefreshCw) {
-			entry.view.Reload()
-		}
-	}
-	if a.viewerIconButton(c.Part("browser"), i18n.Shared(language, "desktop.editorMenu.openInBrowser"), icons.ExternalLink) {
-		c.After(func() { a.openInBrowser(p, d, surfaceButton) })
 	}
 }
 
@@ -171,7 +182,7 @@ func (a *App) askHTMLSite(p *project, d *document, s *htmlPreviewState) {
 		return
 	}
 	s.asked = true
-	path, root := d.path, p.root
+	path, root := d.path, p.previewWorkspaceRoot()
 	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		site, err := kernel.HTMLPreviewSite(ctx, path, root)
 		return func(a *App) {
@@ -200,7 +211,7 @@ func (a *App) htmlWebPage(p *project, d *document, s *htmlPreviewState) *preview
 	}
 	// A page opened again is given the text again.
 	s.entry, s.given = nil, -1
-	path, root := d.path, p.root
+	path, root := d.path, p.previewWorkspaceRoot()
 	var entry *previewPage
 	entry = a.openPreviewPage(webpreview.Config{
 		Page:    webpreview.SitePage,
@@ -212,6 +223,13 @@ func (a *App) htmlWebPage(p *project, d *document, s *htmlPreviewState) *preview
 			if entry != nil && s.entry == entry {
 				a.followDocumentLink(p, path, address, nil)
 			}
+		},
+		OnProcessFailed: func(failure app.WebProcessFailure) {
+			if entry != nil && s.entry == entry && isWebProcessHostGone(failure) {
+				entry.close()
+				s.entry = nil
+			}
+			a.invalidator.Invalidate()
 		},
 	}, func() bool {
 		return a.project == p && p.docs.find(d.id) == d && d.html == s && s.entry == entry && a.htmlPreviewable(d)

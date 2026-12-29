@@ -102,10 +102,11 @@ type logView struct {
 
 	// bodyRect is where the commit list and the details were laid out in the last paint, read
 	// from the draw callback bodyDraw gave their box. hasBody says the box was declared.
-	bodyRect ui.Rect
-	bodyDraw func(*ui.DrawContext)
-	hasBody  bool
-	details  bool
+	bodyRect       ui.Rect
+	bodyDraw       func(*ui.DrawContext)
+	graphHoverDraw func(*ui.DrawContext)
+	hasBody        bool
+	details        bool
 
 	// barWidth is the width of the commit list's filter bar and filtersWidth that of its filters
 	// at their own width, as the last paint laid them out, read from the draw callbacks barDraw
@@ -116,9 +117,12 @@ type logView struct {
 
 	// refs is the tree of the reference pane, refItems what its visible rows are and refSel
 	// the reference selected in it, as the paint being drawn has it.
-	refs     ui.TreeState
-	refItems []logRefRow
-	refSel   string
+	refs      ui.TreeState
+	refItems  []logRefRow
+	refKey    logRefRowsKey
+	refShown  int
+	refsDrawn bool
+	refSel    string
 	// refMarks are HEAD and the references a Cmd, Ctrl or Shift click marked in the pane, by key,
 	// which the Delete button and the menu delete together (branch_delete.go); refAnchor is the
 	// row a Shift click extends from. Core's workspace.rowSelection decides both. refScope is
@@ -136,16 +140,21 @@ type logView struct {
 	compareRoot   string
 	// commits is the commit list; slotRow is the row each draw slot paints and painters the
 	// callbacks that paint them.
-	commits  ui.ListState
-	slotRow  [logRowSlots]int
-	painters [logRowSlots]func(*ui.DrawContext)
+	commits    ui.ListState
+	prefetch   logScrollSample
+	slotRow    [logRowSlots]int
+	painters   [logRowSlots]func(*ui.DrawContext)
+	graphHover logGraphHover
+	// columns are the resizable columns of the commit list.
+	columns logColumns
+	// Arrow highlights refer to the commit projection being painted.
+	hoveredGraphArrow, focusedGraphArrow logGraphArrowHighlight
+	pressedGraphArrow                    logGraphArrowPress
 	// chosen is the commits chosen in the list, by logCommitKey of their hashes: Primary or
-	// Shift with a click chooses several, for the commit menu's actions on a range. keyRows is
-	// the rows the list's Key names, as the paint being drawn has them, and keys the key of
-	// every commit hash it has shown (hashKey).
-	chosen  ui.Selection
-	keyRows []core.GraphRow
-	keys    map[string]int
+	// Shift with a click chooses several. The list and its selection share the
+	// numeric keys of the repository and commit pairs they have shown.
+	chosen ui.Selection
+	keys   map[logCommitIdentity]int
 
 	// focus is the field to give the keyboard to in the next paint.
 	focus gfx.ID
@@ -175,21 +184,23 @@ type logView struct {
 	fileWidthOf   string
 	fileWidthFont float32
 
-	colors       map[int32]gfx.Color
-	colorsDark   bool
-	dates        map[string]string
-	upstream     map[string]string
-	upstreamFor  *logSection
-	upstreamRefs int
+	colors        map[int32]gfx.Color
+	colorsDark    bool
+	dates         map[string]string
+	arrowTips     logGraphArrowTips
+	arrowPainters logGraphArrowPainters
+	upstream      map[string]string
+	upstreamFor   logSliceKey[core.GitReference]
 	// dateWidth is the width of the date column, measured for fonts dateFonts.
 	dateWidth float32
 	dateFonts uint32
+	// root is the column at the left of the commit list that marks or names each commit's
+	// repository (gitlog_root_column.go).
+	root logRootColumn
 }
 
 func newLogView() logView {
 	v := logView{detailWidth: logDetailsWidth}
-	v.refSplit.Pos = logRefsWidth
-	v.filesSplit.Pos = logFilesHeight
 	v.refs.RowHeight = logItemHeight
 	return v
 }
@@ -201,10 +212,14 @@ func (v *logView) reset() {
 	}
 	v.file, v.folder = "", ""
 	v.dates = nil
-	v.upstream = nil
+	v.arrowTips = logGraphArrowTips{}
+	v.pressedGraphArrow = logGraphArrowPress{}
+	v.upstream, v.upstreamFor = nil, logSliceKey[core.GitReference]{}
+	v.releaseRefRows()
 	v.commits = ui.ListState{Label: v.commits.Label}
+	v.prefetch = logScrollSample{}
 	v.chosen.Clear()
-	v.keyRows, v.keys = nil, nil
+	v.keys = nil
 	v.files = ui.ListState{}
 	v.refs.ListState = ui.ListState{}
 	v.forgetLogRefMarks()
@@ -229,22 +244,6 @@ func (v *logView) capture() {
 func (v *logView) adoptDetails() {
 	room := v.bodyWidth - shellSplitter
 	v.detailWidth = min(max(room-v.detailSplit.Pos, logDetailsMin), max(room-logCommitsMin, logDetailsMin))
-}
-
-// splitKey gives a key to the splitter of the log tab that has the keyboard: a Page does not
-// route a splitter's arrows, so the window forwards them.
-func (v *logView) splitKey(event gfx.KeyEvent) gfx.EventResult {
-	if r := v.refSplit.Key(event); r.Handled {
-		return r
-	}
-	if r := v.filesSplit.Key(event); r.Handled {
-		return r
-	}
-	if r := v.detailSplit.Key(event); r.Handled {
-		v.adoptDetails()
-		return r
-	}
-	return gfx.EventResult{}
 }
 
 // logCommitLabel is the accessible name and type-ahead text of row i of the commit list: the

@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -141,7 +142,7 @@ func (m *Model) presentExport() {
 }
 
 func (m *Model) setExportRange(scope exportRange) {
-	if m.export.scope == scope {
+	if m.exportBusy() || m.export.scope == scope {
 		return
 	}
 	m.export.scope = scope
@@ -149,7 +150,7 @@ func (m *Model) setExportRange(scope exportRange) {
 }
 
 func (m *Model) setExportFilterOnly(only bool) {
-	if m.export.currentFilterOnly == only {
+	if m.exportBusy() || m.export.currentFilterOnly == only {
 		return
 	}
 	m.export.currentFilterOnly = only
@@ -157,7 +158,7 @@ func (m *Model) setExportFilterOnly(only bool) {
 }
 
 func (m *Model) setExportEnvironment(include bool) {
-	if m.export.includeEnvironment == include {
+	if m.exportBusy() || m.export.includeEnvironment == include {
 		return
 	}
 	m.export.includeEnvironment = include
@@ -421,7 +422,7 @@ var errPreviewExpired = errors.New("the diagnostic preview expired; prepare it a
 // confirmExport asks where to save the staged bundle and saves it there.
 func (m *Model) confirmExport() {
 	e := &m.export
-	if e.phase != exportAwaiting || e.choosing || m.opts.SaveFile == nil {
+	if m.exportBusy() || e.phase != exportAwaiting || m.opts.SaveFile == nil {
 		return
 	}
 	if m.now().Sub(e.stagedAt) > previewLifetime {
@@ -454,7 +455,7 @@ func (m *Model) confirmExport() {
 // exportTo packs the staged bundle into a zip archive at destination.
 func (m *Model) exportTo(destination string) {
 	e := &m.export
-	if e.manifest == nil || e.root == "" || e.phase == exportExporting || e.phase == exportCompleted {
+	if m.exportBusy() || e.manifest == nil || e.root == "" || e.phase == exportCompleted {
 		return
 	}
 	root, token := e.root, e.generation
@@ -587,21 +588,7 @@ func bundlePath(content, relative string) (string, error) {
 
 // writeAtomic replaces path with data: a reader sees the old file or the whole new one.
 func writeAtomic(path string, data []byte) error {
-	dir, name := filepath.Split(path)
-	file, err := os.CreateTemp(dir, "."+name+".*.tmp")
-	if err != nil {
-		return err
-	}
-	temp := file.Name()
-	defer os.Remove(temp)
-	if _, err := file.Write(data); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temp, path)
+	return atomicfile.Write(path, data, 0o600)
 }
 
 // zipFolder packs folder into a zip archive at destination, with the folder itself at the

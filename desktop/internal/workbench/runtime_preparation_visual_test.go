@@ -10,14 +10,16 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
 )
 
-// TestVisualRuntimePreparationStatus captures the real status menu while a
-// synthetic language service prepares a runtime, including its cancel action.
+// TestVisualRuntimePreparationStatus captures the bottom status bar progress,
+// one-shot floating toast, and opened status menu while a synthetic language
+// service prepares a runtime, including its cancel action.
 func TestVisualRuntimePreparationStatus(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -60,11 +62,17 @@ func TestVisualRuntimePreparationStatus(t *testing.T) {
 				_, cancel := context.WithCancel(p.ctx)
 				t.Cleanup(cancel)
 				preparation := &pluginServerPreparation{project: p, cancel: cancel}
-				preparation.progress.Store(&pluginruntime.Progress{ID: "engine", Phase: "downloading", Received: 48 << 20, Total: 192 << 20})
 				h.app.pluginServerPreparations = map[string]*pluginServerPreparation{"fixture": preparation}
-				h.app.invalidator.Invalidate()
+				progress := pluginruntime.Progress{ID: "engine", Phase: "downloading", Received: 48 << 20, Total: 192 << 20}
+				h.app.reportRuntimePreparationProgress(preparation, "fixture", progress)
 				h.settleChain()
-				h.click(center(h.button(itemLSP)))
+				if err := session.Advance(time.Second); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Screenshot(filepath.Join(out, "runtime-progress-toast-"+theme+"-"+language+".png")); err != nil {
+					t.Fatal(err)
+				}
+				h.clickNamed(i18n.Shared(h.app.language(), "desktop.lsp.runtimePreparingAction"))
 				h.settleChain()
 				h.clickNamed("fixture")
 				h.settleChain()

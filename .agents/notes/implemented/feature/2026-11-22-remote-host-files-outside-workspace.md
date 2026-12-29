@@ -20,12 +20,14 @@ Issue #2231 的 R0 要求能打开工作区文件夹以外的主机文件（例�
 
 - 入口是状态栏连接菜单的“打开主机上的文件…”，没有会话时不可用。弹窗挂在窗口顶部，和 Search Everywhere 的位置一致，路径框默认 `~/`。
 - 列表显示路径最后一个“/”之前的文件夹，按其后的文字不分大小写筛选名称开头，文件夹在前；只有输入以“.”开头时才列隐藏条目。上下键移动，Tab 补全，回车进入文件夹或打开文件，没有匹配时回车按输入的路径打开，Esc 关闭。
+- 路径框聚焦时，单行编辑器会先消费上下方向键，只靠窗口层 `onKey` 收不到按键；路径框通过 `TextField.OnKey` 把 `↑`/`↓` 交给 `remoteHostFilesKey` 切换选中项并用 `a.colors.Selection` 高亮当前选中行，输入法组词期间不拦截。注册 `OnKey` 后带修饰键的上下键也会绕过原生编辑器，macOS 的 `⌘` 或 `⌥`、Windows 与 Linux 的 `Ctrl` 配合上下键移动光标到首尾，单按 `Shift` 或叠加 `Shift` 扩展选区并保持选中行不变（#3044）。
 - 不用 Search Everywhere 的原因：它的第一个字符 `/` 已经被“操作”页签占用，主机路径正好都以 `/` 开头，混在一起会让 `/etc` 变成搜操作。
 
 ### 文件夹外的文件用 Core 的占位路径，只读打开
 
 - 本机路径一律由 `remoteplaceholder.LocalPath` 求出：工作区内的在占位根下，工作区外的在占位根旁的 `.lithe-remote-host` 下。Git 返回的工作区外路径本来就用这个规则（见 `remoteplaceholder.Outside`），文件打开沿用它，所以标签页、Git 差异里同一个主机文件只有一个本机键。
 - `document.hostOutside` 标记文件夹外的文档：打开时 `SetReadOnly(true)`，“切换只读”被拒绝并提示原因；`remoteDocuments.save/create` 对这类路径返回 `errRemoteReadOnly`，不发任何写请求。这是 S25 的落地：信任只覆盖工作区文件夹，文件夹外的文件不该因为打开了工作区就能改。
+- 路径位于工作区内也不能只靠客户端的字符串判断：编辑器每次写入都把主机工作区根传给服务器，服务器相对已打开的目录句柄定位写入位置，拒绝根以下父目录或文件条目的符号链接。旧服务不支持这项检查时拒绝保存，不能退回无根目录的通用主机写入。通用主机文件 API 仍可显式写工作区外的路径，编辑器不能借它扩大保存范围。
 - 状态栏导航路径显示 `~` 开头的主机路径（不暴露占位目录），复制路径菜单不提供“复制相对路径”，因为它不在项目里。
 - 主机监听只覆盖工作区文件夹，文件夹外的文件不会收到变化通知；它们和其他文档一样在重连和关闭前与主机比对，没有编辑时重新载入。
 
@@ -53,7 +55,8 @@ Issue #2231 的 R0 要求能打开工作区文件夹以外的主机文件（例�
 
 ## 验证
 
-- `desktop/internal/workbench/remote_host_files_test.go` 的 `TestRemoteOpenFileOnHost`：列表筛选、隐藏条目、进入文件夹、Tab 补全、工作区内可编辑、工作区外只读且保存/新建被拒、状态栏主机路径、非绝对路径提示、日志不含主机和路径。
+- `desktop/internal/workbench/remote_host_files_test.go` 的 `TestRemoteOpenFileOnHost`、`TestRemoteHostFilesQueryArrowsSelectAndOpen` 与 `TestRemoteHostFilesLeavesCompositionKeysToInputMethod`：列表筛选、隐藏条目、路径框聚焦时上下键切换选中项（含修饰键光标/选区移动、输入法组词不拦截与空列表边界）、进入文件夹、Tab 补全、工作区内可编辑、工作区外只读且保存/新建被拒、状态栏主机路径、非绝对路径提示、日志不含主机和路径。
+- `desktop/internal/workbench/remote_host_files_visual_test.go` 的 `TestVisualRemoteHostFilesSelection`：浅色/深色主题与中英文下打开弹窗初始高亮与按 `↓` 后选中高亮切换的无头截图验证。
 - `desktop/internal/remoteplaceholder` 的 `TestHostAndLocalPathsMapBothWays` 覆盖 `Outside`。
 - `TestVisualRemoteWorkspace` 的 `host-file`、`host-file-readonly` 无头截图（`docs/assets/remote-workspace/`）。
 - 真实 SSH 主机上的整机验收和 Windows 上的验证尚未完成。

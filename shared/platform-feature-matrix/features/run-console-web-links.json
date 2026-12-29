@@ -2,10 +2,10 @@
   "id": "run-console-web-links",
   "area": "运行与调试",
   "group": "运行输出",
-  "capability": "运行和测试控制台里的 http/https 网址可点击，在系统浏览器中打开（例如 Spring Boot、Vite 启动后打印的访问地址），不需要任何插件声明匹配器",
+  "capability": "点击运行和测试输出中的网页地址，可在系统默认浏览器打开。",
   "owner": "Run",
-  "notes": "Viva 共享实现。网址由 Core 的 outputLinks.match 在插件匹配器之后识别，返回不带插件的 url 链接；网址止于空白、引号、尖括号，不含句末标点和未配对的右括号，被插件链接覆盖的部分归插件链接。没有安装插件时只对含 :// 的行请求 Core。打开失败时提示 desktop.editor.linkOpenFailed。",
-  "verification": "运行一个打印“Tomcat started on http://localhost:8080/.”的服务，确认网址带下划线且句号不在链接内，点击后系统浏览器打开该地址；没有安装任何插件时同样可点。自动化：outputlinks_test.go 的 TestRunOutputWebAddressOpensInTheBrowser；Core 侧见 Lithe-core-rust#84 的 fixture。",
+  "verification": "用内置脚本或合成测试提供者输出普通及带颜色的网页地址，点击后检查系统浏览器收到完整地址；浏览器启动失败时检查提示。",
+  "notes": "网页链接识别无需插件匹配器；只接受网页协议。Linux 打开外部地址依赖桌面环境提供的系统打开器。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,6 +13,7 @@
       "desktop/internal/core/output_links.go",
       "desktop/internal/workbench/outputlinks.go",
       "desktop/internal/workbench/outputlinks_view.go",
+      "desktop/internal/workbench/pluginworkbench.go",
       "desktop/internal/workbench/outputlinks_test.go"
     ]
   },
@@ -23,6 +24,18 @@
       "desktop/internal/core/output_links.go",
       "desktop/internal/workbench/outputlinks.go",
       "desktop/internal/workbench/outputlinks_view.go",
+      "desktop/internal/workbench/pluginworkbench.go",
+      "desktop/internal/workbench/outputlinks_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/output_links.go",
+      "desktop/internal/workbench/outputlinks.go",
+      "desktop/internal/workbench/outputlinks_view.go",
+      "desktop/internal/workbench/pluginworkbench.go",
       "desktop/internal/workbench/outputlinks_test.go"
     ]
   }

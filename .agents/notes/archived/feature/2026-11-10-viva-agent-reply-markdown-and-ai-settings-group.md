@@ -5,7 +5,7 @@
 
 ## 归档原因
 
-2026-11-12 用户决定 Viva 桌面端不做 Agent 对话，Agent 回复的 Markdown 视图、已归档对话的本地隐藏列表，以及 Agents/指令/技能/Hooks/MCP 设置页都已删除。AI 设置分组现在只有“AI → 生成 → IDE 连接”，见[Viva 桌面端不做 Agent 对话，只保留 AI 生成](../../implemented/feature/2026-11-12-viva-agent-conversation-removed.md)；Markdown 文件双栏编辑器的渲染页仍用 Viva 的 Markdown 视图。
+2026-11-12 用户决定 Viva 桌面端不做 Agent 对话，Agent 回复的 Markdown 视图、已归档对话的本地隐藏列表，以及 Agents/指令/技能/Hooks/MCP 设置页都已删除。AI 设置分组现在只有“AI → 生成 → IDE 连接”，见[Viva 桌面端不做 Agent 对话，只保留 AI 生成](2026-11-12-viva-agent-conversation-removed.md)；Markdown 文件双栏编辑器的渲染页仍用 Viva 的 Markdown 视图。
 
 ## 先说结论
 

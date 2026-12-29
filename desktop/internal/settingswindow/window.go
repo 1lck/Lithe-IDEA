@@ -1,11 +1,13 @@
 package settingswindow
 
 import (
-	"math"
+	"runtime"
 	"sync"
 	"sync/atomic"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
@@ -13,12 +15,14 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
+	"github.com/vivaui/viva/ui/inputnumber"
 )
 
 // The metrics of the window, after the macOS client's settings window and the log window.
 const (
 	// windowWidth and windowHeight are the size the window opens at until the user gives it
-	// another, which it then keeps (Values.WindowWidth, Options.WindowResized).
+	// another, which it then keeps (Values.Window, Options.WindowLeft).
 	windowWidth, windowHeight = 1270, 700
 	windowMinWidth            = 900
 	windowMinHeight           = 668
@@ -32,26 +36,22 @@ const (
 
 	// rowHeight is the height of a row of the sidebar.
 	rowHeight = 24
-	// chevronSlot is the room a group's chevron takes in front of a row, which is the column
-	// Viva's Tree gives its own chevrons; the rows that are not groups keep it empty so every
-	// tile lines up.
-	chevronSlot  = 24
-	chevronGlyph = 12
-	// tileSize is the rounded square in front of a top-level row, tileGlyph the white glyph
-	// in it, and tileGap the space between the tile and the title.
-	tileSize   = 20
-	tileRadius = 4
-	tileGlyph  = 12
-	tileGap    = 8
-	// childIndent is where the title of a row inside a group starts, under the title of the
-	// group. levelIndent is the Tree's step of a level, which a row's content pads up to where
-	// its title starts.
-	childIndent = chevronSlot + tileSize + tileGap
-	levelIndent = childIndent / 2
+	// Keep leaf labels aligned with branches at the same depth.
+	chevronSlot = 24
+	levelIndent = 16
 	// sectionHeight is the height of a section's title in the search, the prototype's .hd.
 	sectionHeight = 26
 	// crumbHeight is the height of the breadcrumb, the prototype's .crumb.
 	crumbHeight = 42
+	// pageTitleFont is the size of the title a page that groups its cards under tabs heads
+	// its content with, pageTitlePadTop the room above it and pageTitleGap the room between
+	// it and the tabs under it.
+	pageTitleFont   = 20
+	pageTitlePadTop = 18
+	pageTitleGap    = 8
+	// tabScrollStride is the room the scroll areas of one page's tabs take in the page's
+	// name, so each tab scrolls on its own.
+	tabScrollStride = 16
 
 	// contentPad is the margin of the page at its sides.
 	contentPad = 26
@@ -78,32 +78,52 @@ const (
 // window is one open settings window and the model of its Page. Everything in it runs on
 // its window thread, but for the fields that say so.
 type window struct {
-	cli              cliRegistration
-	searchDraft      searchPreferencesDraft
-	editorDelay      ui.Field
-	editorDelayReady bool
-	editorPrefsError string
-	scheme           schemeDraft
-	ctrl             *Controller
-	sess             *session
+	structure                *projectStructure
+	appearance               *appearance.Snapshot
+	themeEditor              themeEditor
+	preferenceCache          core.WorkbenchPreferenceCache
+	cli                      cliRegistration
+	associations             associationRegistration
+	searchDraft              searchPreferencesDraft
+	gitExecutable            gitExecutableDraft
+	gitIdentity              gitIdentityDraft
+	gitExecution             gitExecutionDraft
+	fileTypeDraft            fileTypeMappingsDraft
+	dirMarksDraft            directoryMarksDraft
+	editorDelay              ui.Field
+	editorDelayReady         bool
+	editorPrefsError         string
+	editorPreferencesChanged atomic.Pointer[editorPreferencesUpdate]
+	valuesChanged            atomic.Pointer[Values]
+	rainbowLight             rainbowPaletteEditor
+	rainbowDark              rainbowPaletteEditor
+	scheme                   schemeDraft
+	ctrl                     *Controller
+	sess                     *session
 
 	// win, stopWatch and gone are guarded by ctrl.mu: Controller.Open fills them in from the
 	// thread that opened the window, and the window's own thread reads and clears them.
 	win       *app.Window
 	stopWatch func()
 	gone      bool
-	// openedSize is the size the window opened at and size the size of its content in the last
-	// frame the system reported, which is kept when it differs (closed, Controller.ResizedWindow).
-	// size is guarded by ctrl.mu too: the window's thread sets it, and the owner may read it
-	// from its own thread.
-	openedSize windowSize
-	size       windowSize
+	// kept is the state the window opened with and left how the user has left it since, which
+	// is kept when it differs (closed, Controller.LeftWindow). left is guarded by ctrl.mu too:
+	// the window's thread sets it, and the owner may read it from its own thread.
+	kept, left WindowState
+	// notedPage and notedPluginPage are the page left last took, read on the window's thread
+	// only (notePage).
+	notedPage, notedPluginPage string
+	// restoredPluginPage says the window reopened on a plugin page the catalog has not yet
+	// been read for (checkRestoredPluginPage).
+	restoredPluginPage bool
 
 	inv  app.Invalidator
 	page *ui.Page
 
-	market  *marketplaceState
-	install *pluginInstallDialog
+	market      *marketplaceState
+	marketIcons marketplaceIcons
+	install     *pluginInstallDialog
+	updateAll   *pluginUpdateAllDialog
 	// commands is the Installed tab's check of the commands plugins need and the dialog that
 	// installs them (command_install.go).
 	commands *commandInstalls
@@ -112,10 +132,15 @@ type window struct {
 	// filter and detail (installed_view.go).
 	pluginTab int
 	installed installedState
-	// pluginMenuOpen says the plugin page's gear menu is open, and repositoriesOpen the
-	// window that manages the plugin repositories.
-	pluginMenuOpen   bool
-	repositoriesOpen bool
+	// changelog is the releases the Installed tab's changelog has read (installed_changelog.go).
+	changelog changelogState
+	// overview is the plugin introduction the detail showed last (marketplace_view.go).
+	overview overviewText
+	// pluginMenuOpen says the plugin page's gear menu is open, repositoriesOpen the window that
+	// manages plugin repositories, and nativeExecutionOpen the global native run mode dialog.
+	pluginMenuOpen      bool
+	repositoriesOpen    bool
+	nativeExecutionOpen bool
 	// marketSplit is the plugin list's divider. marketPreferred is the width the user chose,
 	// which a narrow window clamps only for as long as it is narrow, marketApplied the width
 	// the last paint gave the divider (a different Pos means the user moved it since) and
@@ -130,14 +155,23 @@ type window struct {
 	// window's own thread.
 	requestedPage         atomic.Uint32
 	pluginRegistryChanged atomic.Bool
+	// raised says Controller.open raised the window since its last paint; marketRecheck that
+	// the plugin page, the next time it is painted, reads its plugins again when they are
+	// stale, which entering the page or raising the window asks for. marketShown is whether
+	// the last paint showed the plugin page.
+	raised        atomic.Bool
+	marketRecheck bool
+	marketShown   bool
 	// toolchains is the Build settings page's draft and loaded snapshot.
-	toolchains *toolchainState
-	stepping   *steppingState
+	toolchains        *toolchainState
+	stepping          *steppingState
+	buildNativeConfig *buildNativeConfigState
 	// apply is the footer's write of the Build pages' drafts.
 	apply buildApply
 	// kinds is the list of each kind of plugin pages under Build, by the kind's place in
 	// buildKinds: its filter, its rows and the page it last showed.
-	kinds [len(buildKinds)]kindState
+	kinds         [len(buildKinds)]kindState
+	expandedKinds [len(buildKinds)]bool
 	// languages is the directory of the Languages & Frameworks page (languages_view.go).
 	languages      ui.ListState
 	pluginSettings *pluginSettingsForm
@@ -153,16 +187,13 @@ type window struct {
 	settingsNotices chan string
 	// terminal is the Terminal page's list of installed shells.
 	terminal terminalShellState
+	// terminalSettings hosts the active terminal provider plugin's native settings view.
+	terminalSettings    *terminalSettingsHost
+	terminalProviderKey string
 	// fonts is the Fonts page's list of installed fixed-pitch families, and fontEdit the
 	// places checked on it and the unsaved look being set up for them (fonts_view.go).
 	fonts    fontListState
 	fontEdit fontEditState
-	// generation is the Generation page's state (ai_generation.go).
-	generation *aiGeneration
-	// scrollbackField is the Terminal page's history field; scrollbackEditing says the user
-	// typed in it since the stored number was last shown.
-	scrollbackField   ui.Field
-	scrollbackEditing bool
 	// stopTimeField is the Process Termination page's stop time field; stopTimeEditing says
 	// the user typed in it since the stored time was last shown.
 	stopTimeField   ui.Field
@@ -188,13 +219,23 @@ type window struct {
 	// searchField is the sidebar's search and marketQuery the marketplace's text.
 	searchField ui.Field
 	marketQuery string
-	// queryMu guards queryWanted, the query a request set for the next paint (requestQuery).
-	queryMu     sync.Mutex
-	queryWanted *string
+	// queryMu guards queryWanted, the query a request set for the next paint (requestQuery),
+	// installedWanted, the plugin one asked the Installed tab to show (requestInstalled), and
+	// listingWanted, the plugin one asked the Marketplace to show (requestMarketplacePlugin).
+	queryMu         sync.Mutex
+	queryWanted     *string
+	installedWanted *string
+	listingWanted   *string
+	// generalTab and editorTab are the tabs the General and Editor pages show, empty for the
+	// tab each opens on. They are kept while the window is open, so a page the user comes
+	// back to shows the tab it was left on.
+	generalTab, editorTab string
 	// The values the controls of the pages write into, set from the session's values in
 	// each paint: a change the control makes is what the window then applies.
-	themePick, languagePick, tabRowsPick, tabOverflowPick, shellPick, projectOpenPick, backgroundStrengthPick string
-	marketSourcePick                                                                                          int
+	treeNameField, treeDurationField                                                    *inputnumber.InputNumber
+	treeNameValue, treeDurationValue                                                    float64
+	languagePick, tabRowsPick, tabOverflowPick, projectOpenPick, backgroundStrengthPick string
+	marketSourcePick                                                                    int
 	// marketSourceDraft is the index URL being typed; marketSourceNotice the last refusal.
 	marketSourceDraft  string
 	marketSourceNotice string
@@ -224,8 +265,7 @@ type window struct {
 	nav       ui.TreeState
 	crumbs    []crumb
 
-	// The words of the two lists, built for labelsFor.
-	themeLabels    []string
+	// The words of the language list, built for labelsFor.
 	languageLabels []string
 	languageCodes  []string
 	labelsFor      labelsKey
@@ -234,9 +274,10 @@ type window struct {
 
 // rowsKey is everything Core's projection of the sidebar is computed from.
 type rowsKey struct {
-	text  *i18n.Messages
-	query string
-	open  [pageCount]bool
+	expandedKinds [len(buildKinds)]bool
+	text          *i18n.Messages
+	query         string
+	open          [pageCount]bool
 }
 
 // sidebarKey is everything the sidebar's rows are computed from: Core's projection, and while
@@ -250,8 +291,7 @@ type sidebarKey struct {
 
 // labelsKey is everything the words of the two lists are computed from.
 type labelsKey struct {
-	text       *i18n.Messages
-	systemDark bool
+	text *i18n.Messages
 }
 
 // windowSize is the size of a window's content area, in logical pixels.
@@ -259,20 +299,9 @@ type windowSize struct {
 	width, height int
 }
 
-// openingSize is the size a window opens at: the one the user last gave it, or the default
-// when none is kept, and never under the smallest.
-func openingSize(width, height int) windowSize {
-	if width <= 0 || height <= 0 {
-		width, height = windowWidth, windowHeight
-	}
-	return windowSize{width: max(width, windowMinWidth), height: max(height, windowMinHeight)}
-}
-
 // newWindow returns a window whose values start from the settings in force.
 func newWindow(c *Controller, current Values) *window {
 	w := &window{ctrl: c, sess: newSession(current)}
-	w.openedSize = openingSize(current.WindowWidth, current.WindowHeight)
-	w.size = w.openedSize
 	width := current.MarketplaceWidth
 	if width <= 0 {
 		width = marketListWidth
@@ -282,16 +311,28 @@ func newWindow(c *Controller, current Values) *window {
 	w.marketApplied = w.marketPreferred
 	w.market = newMarketplaceState(c.opts.Marketplace)
 	w.market.official = c.opts.MarketplaceOfficial
+	w.market.bundled = c.opts.MarketplaceBundled
 	w.market.installed = c.opts.MarketplaceInstalled
 	w.market.customFetch = c.opts.FetchMarketplaceSource
-	w.market.setCustom(c.opts.MarketplaceSources)
+	marketplaceSources := c.opts.MarketplaceSources
+	if current.MarketplaceSources != nil {
+		marketplaceSources = current.MarketplaceSources
+	}
+	w.market.setCustom(marketplaceSources)
 	w.market.reportDiscarded = c.opts.MarketplaceError
 	w.market.search.rank = c.opts.MarketplaceRank
 	if current.MarketplaceQuery != nil {
 		w.marketQuery = *current.MarketplaceQuery
 		w.pluginTab = pluginTabMarketplace
 	}
+	if current.InstalledPlugin != nil {
+		w.showInstalled(*current.InstalledPlugin)
+	}
+	if current.MarketplacePlugin != nil {
+		w.showMarketplacePlugin(*current.MarketplacePlugin)
+	}
 	w.market.search.report = c.opts.MarketplaceError
+	w.marketIcons = newMarketplaceIcons(c.opts.MarketplaceIcon, c.opts.MarketplaceIconError)
 	w.pluginSettings = newPluginSettingsForm(c.opts.PluginSettings)
 	w.pluginForms = make(map[string]*pluginSettingsForm)
 	w.settingsNotices = make(chan string, 64)
@@ -303,20 +344,24 @@ func newWindow(c *Controller, current Values) *window {
 	w.commands = newCommandInstalls(c.opts.CommandInstalls, func(operation string, err error) { reportSettingsError(c.opts, operation, err) }, func() { w.inv.Invalidate() })
 	w.stepping = newSteppingState(c.opts.SteppingAdapters, c.opts.NormalizeSteppingFilters)
 	w.terminal = newTerminalShellState(c.opts.TerminalShells)
-	w.fonts = newFontListState(c.opts.MonospaceFamilies)
-	w.generation = newAIGeneration(c.opts, func() { w.inv.Invalidate() })
+	w.fonts = newFontListState(c.opts.MonospaceFamilies, c.opts.AutomaticTerminalFamily)
+	w.changelog = newChangelogState(c.opts.PluginReleases, func(err error) { reportSettingsError(c.opts, "plugin_releases", err) })
 	w.nav.Node, w.nav.Key, w.nav.RowHeight, w.nav.Indent = w.navNode, w.navKey, rowHeight, levelIndent
+	w.restoreState(current.Window)
 	return w
 }
 
 // config is the native window's configuration: the Page paints it and routes its input.
 func (w *window) config() app.Config {
-	w.page = ui.NewPage(ui.PageConfig{View: w.view, Theme: &w.theme, Background: &w.background, Invalidator: &w.inv, BarStyle: uistyle.Bars})
-	config := ui.Configure(w.page, app.Config{
+	w.page = ui.NewPage(ui.PageConfig{
+		View: w.view, Theme: &w.theme, Background: &w.background, Invalidator: &w.inv, BarStyle: uistyle.Bars,
+		// Paths, values and sidebar entries cut short with an ellipsis show their whole value
+		// when the pointer rests on them.
+		EllipsisTooltips: true,
+	})
+	config := desktop.Configure(w.page, app.Config{
 		Title:          w.ctrl.text().Settings.Title,
 		Icon:           appicon.Window(),
-		Width:          w.openedSize.width,
-		Height:         w.openedSize.height,
 		MinWidth:       windowMinWidth,
 		MinHeight:      windowMinHeight,
 		WindowMode:     app.WindowCustomTitlebar,
@@ -325,11 +370,22 @@ func (w *window) config() app.Config {
 		Invalidator:    &w.inv,
 		OnWake:         w.wake,
 		OnFrameChange:  w.framed,
+		OnMaximize:     w.maximized,
 		OnClosed:       w.closed,
+		OnActivate:     w.refreshAssociations,
 		// Chords of printable keys reach the window as shortcuts, not as keys of the
 		// control that has the focus; the one the Keymap page records arrives here.
 		OnShortcut: w.recordShortcut,
 	})
+	if runtime.GOOS == "darwin" {
+		// A transparent border color hides Viva's inner stroke and keeps the native window frame.
+		config.WindowBorderColor = func() app.Color { return app.Color{} }
+	}
+	if w.structure != nil {
+		config.Title = w.ctrl.text().Commands.ProjectStructure
+		config.OnActivate = nil
+	}
+	w.applyState(&config)
 	paint := config.Paint
 	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
 		w.prepare(size)
@@ -355,6 +411,66 @@ func (w *window) requestQuery(query string) {
 	w.inv.Invalidate()
 }
 
+// requestInstalled asks the window to show the plugin pluginID on the Installed tab on its next
+// paint; it is safe to call from any goroutine.
+func (w *window) requestInstalled(pluginID string) {
+	w.queryMu.Lock()
+	w.installedWanted = &pluginID
+	w.queryMu.Unlock()
+	w.inv.Invalidate()
+}
+
+// takeInstalled returns the plugin a request asked the Installed tab to show, once.
+func (w *window) takeInstalled() (string, bool) {
+	w.queryMu.Lock()
+	defer w.queryMu.Unlock()
+	if w.installedWanted == nil {
+		return "", false
+	}
+	id := *w.installedWanted
+	w.installedWanted = nil
+	return id, true
+}
+
+// showInstalled switches the plugin page to the Installed tab on the Features of pluginID, where
+// its missing commands show, with every plugin listed so that a search or a filter that leaves it
+// out does not hide it.
+func (w *window) showInstalled(pluginID string) {
+	w.pluginTab = pluginTabInstalled
+	w.installed.query, w.installed.filters, w.installed.filterOpen = "", [installedGroupCount]int{}, false
+	w.installed.selected, w.installed.tab = pluginID, installedFeatures
+}
+
+// requestMarketplacePlugin asks the window to show the plugin pluginID on the Marketplace on its
+// next paint; it is safe to call from any goroutine.
+func (w *window) requestMarketplacePlugin(pluginID string) {
+	w.queryMu.Lock()
+	w.listingWanted = &pluginID
+	w.queryMu.Unlock()
+	w.inv.Invalidate()
+}
+
+// takeMarketplacePlugin returns the plugin a request asked the Marketplace to show, once.
+func (w *window) takeMarketplacePlugin() (string, bool) {
+	w.queryMu.Lock()
+	defer w.queryMu.Unlock()
+	if w.listingWanted == nil {
+		return "", false
+	}
+	id := *w.listingWanted
+	w.listingWanted = nil
+	return id, true
+}
+
+// showMarketplacePlugin switches the plugin page to the Marketplace on pluginID in the community
+// store, the store a lithe://plugins/ link names, with the search emptied so that the list shows
+// the plugin.
+func (w *window) showMarketplacePlugin(pluginID string) {
+	w.pluginTab = pluginTabMarketplace
+	w.marketQuery = ""
+	w.market.showLinked(pluginID)
+}
+
 // takeQuery returns the query a request set, once.
 func (w *window) takeQuery() (string, bool) {
 	w.queryMu.Lock()
@@ -370,12 +486,27 @@ func (w *window) takeQuery() (string, bool) {
 // wake runs on the window thread right before each repaint an Invalidate requested. It
 // takes a page request and what the plugin registry and the settings sources changed.
 func (w *window) wake() {
+	if w.structure != nil {
+		if w.pluginRegistryChanged.Swap(false) || w.settingsChanged.Swap(false) {
+			w.structure.refresh()
+		}
+		return
+	}
+	w.takeEditorPreferences()
+	w.takePublishedValues()
 	if q, ok := w.takeQuery(); ok {
 		// A search the workbench asks for is a search of the marketplace.
 		w.marketQuery = q
 		w.pluginTab = pluginTabMarketplace
 	}
+	if id, ok := w.takeInstalled(); ok {
+		w.showInstalled(id)
+	}
+	if id, ok := w.takeMarketplacePlugin(); ok {
+		w.showMarketplacePlugin(id)
+	}
 	if w.pluginRegistryChanged.Swap(false) {
+		w.closeTerminalSettings()
 		w.dynamic.invalidate()
 		w.commands.invalidate()
 		w.rowsValid = false
@@ -400,6 +531,10 @@ func (w *window) wake() {
 		w.searchField.SetText("")
 		w.selectSettingsPage(pageID(requested-1), "")
 	}
+	if w.raised.Swap(false) {
+		w.marketRecheck = true
+	}
+	w.wakeUpdateAll()
 }
 
 // watchSystem makes the window repaint when the system switches between its light and dark
@@ -426,34 +561,22 @@ func (w *window) native() *app.Window {
 	return w.win
 }
 
-// framed takes the size of the window's content from a frame the system reports. It is the
-// window's own size: Viva reports no frame while the window is full screen, maximized or
-// minimized. A live resize reports every step, so the size is only noted here and kept when
-// the window closes, never written per frame.
-func (w *window) framed(frame gfx.Rect) {
-	size := windowSize{width: int(math.Round(float64(frame.Width))), height: int(math.Round(float64(frame.Height)))}
-	if size.width <= 0 || size.height <= 0 {
-		return
-	}
-	w.ctrl.mu.Lock()
-	w.size = size
-	w.ctrl.mu.Unlock()
-}
-
-// resized is the size the user gave the window since it opened, if any. The caller holds
-// ctrl.mu.
-func (w *window) resized() (windowSize, bool) {
-	return w.size, w.size != w.openedSize
-}
-
 // closed runs once the native window is gone, however it was closed: the session is over,
 // the system look is no longer watched, the controller forgets the window, so the next Open
-// makes a new one, and a size the user gave the window is kept for that one. The Page has
+// makes a new one, and the state the user left the window in is kept for that one. The Page has
 // cancelled its effects by then.
 func (w *window) closed() {
+	w.cancelThemePreview()
+	for _, text := range w.installed.programTexts {
+		if text.highlighter != nil {
+			text.highlighter.Close()
+		}
+	}
+	w.marketIcons.reset(0)
 	w.closeRegion()
+	w.closeTerminalSettings()
 	w.dismissPluginInstall()
-	if w.ctrl.opts.PluginInstallsClosed != nil {
+	if w.structure == nil && w.ctrl.opts.PluginInstallsClosed != nil {
 		w.ctrl.opts.PluginInstallsClosed()
 	}
 	w.sess.finished.Store(true)
@@ -465,13 +588,16 @@ func (w *window) closed() {
 	if c.current == w {
 		c.current = nil
 	}
-	size, resized := w.resized()
+	if c.structure == w {
+		c.structure = nil
+	}
+	state, changed := w.changedState()
 	c.mu.Unlock()
 	if stop != nil {
 		stop()
 	}
-	if resized && c.opts.WindowResized != nil {
-		c.opts.WindowResized(size.width, size.height)
+	if w.structure == nil && changed && c.opts.WindowLeft != nil {
+		c.opts.WindowLeft(state)
 	}
 }
 
@@ -508,12 +634,26 @@ func (w *window) prepare(size gfx.Size) {
 	w.extent = max(0, size.Width-sidebarWidth-1)
 	w.text = w.ctrl.text()
 	w.dark = windowDark(w.sess.values.Theme, w.ctrl.systemDark())
-	w.pal = paletteFor(w.dark)
-	w.bp = buildPaletteFor(w.dark)
-	if !w.themed || w.themedDark != w.dark {
+	var snapshot *appearance.Snapshot
+	if read := w.ctrl.opts.Themes; read != nil {
+		w.takeThemePublication(read())
+		mode := w.sess.values.Theme
+		if p := w.themeEditor.current; p != nil && p.PreviewMode != "" {
+			mode = p.PreviewMode
+		}
+		w.dark = windowDark(mode, w.ctrl.systemDark())
+		snapshot = w.themeEditor.current.Look(w.dark)
+	}
+	if !w.themed || w.themedDark != w.dark || w.appearance != snapshot {
+		w.appearance = snapshot
+		w.pal = themedPalette(paletteFor(w.dark), snapshot)
+		w.bp = themedControls(buildPaletteFor(w.dark), snapshot)
 		w.theme, w.themed, w.themedDark = windowTheme(w.dark, w.pal), true, w.dark
 	}
 	w.background = w.pal.window
+	if w.structure != nil {
+		return
+	}
 	w.query = foldQuery(w.searchField.Text())
 	w.refreshRows()
 	w.refreshLabels()
@@ -521,6 +661,12 @@ func (w *window) prepare(size gfx.Size) {
 
 // collect takes the result of each background request on the window thread.
 func (w *window) collect() {
+	if w.structure != nil {
+		w.advanceApply(w.toolchains.take(), steppingResult{})
+		w.collectStructure()
+		return
+	}
+	w.marketIcons.take()
 	toolchainFailed := w.toolchains.take()
 	saved, err, done := w.stepping.take()
 	if done && err == nil {
@@ -529,15 +675,21 @@ func (w *window) collect() {
 	w.advanceApply(toolchainFailed, steppingResult{done: done, err: err})
 	w.terminal.take()
 	w.fonts.take()
+	w.changelog.take()
 	w.takeKeymapImport()
+	w.takeKeymapImportProviders()
 	w.takeSearchPreferences()
+	w.takeGitExecutable()
+	w.takeGitIdentity()
+	w.takeGitExecution()
+	w.takeFileTypeMappings()
+	w.takeDirectoryMarks()
 	w.commands.take()
 	if w.dynamic.take() {
 		w.rowsValid = false
 	}
-	previous := w.market.status
-	w.market.take()
-	w.reportMarket(previous)
+	ended, kept := w.market.take()
+	w.reportMarket(ended, kept)
 	w.market.search.take(w.market, w.marketQuery)
 	w.pluginSettings.take()
 	for _, form := range w.pluginForms {
@@ -548,42 +700,102 @@ func (w *window) collect() {
 }
 
 // reportMarket tells the owner how the fetch that just ended went: that it failed, or how
-// many entries of the index were rejected.
-func (w *window) reportMarket(previous marketStatus) {
-	if previous != marketLoading {
+// many entries of the index were rejected. kept is the failure of a background refresh, which
+// leaves the plugins it refreshed shown; the owner logs it like any other failure.
+func (w *window) reportMarket(ended bool, kept error) {
+	if !ended {
 		return
 	}
 	switch {
-	case w.market.status == marketFailed && w.ctrl.opts.MarketplaceError != nil:
-		w.ctrl.opts.MarketplaceError(w.market.err)
-	case w.market.status == marketReady && len(w.market.snapshot.Index.Rejected) > 0 && w.ctrl.opts.MarketplaceRejected != nil:
-		w.ctrl.opts.MarketplaceRejected(len(w.market.snapshot.Index.Rejected))
+	case kept != nil:
+		if w.ctrl.opts.MarketplaceError != nil {
+			w.ctrl.opts.MarketplaceError(kept)
+		}
+	case w.market.status == marketFailed:
+		if w.ctrl.opts.MarketplaceError != nil {
+			if len(w.market.failures) > 0 {
+				for _, failure := range w.market.failures {
+					if failure.err != nil {
+						w.ctrl.opts.MarketplaceError(failure.err)
+					}
+				}
+			} else if w.market.err != nil {
+				w.ctrl.opts.MarketplaceError(w.market.err)
+			}
+			for _, err := range w.market.backgroundErrors {
+				if err != nil {
+					w.ctrl.opts.MarketplaceError(err)
+				}
+			}
+		}
+		w.market.backgroundErrors = nil
+	case w.market.status == marketReady:
+		if w.ctrl.opts.MarketplaceError != nil {
+			for _, failure := range w.market.failures {
+				if failure.err != nil {
+					w.ctrl.opts.MarketplaceError(failure.err)
+				}
+			}
+			for _, err := range w.market.backgroundErrors {
+				if err != nil {
+					w.ctrl.opts.MarketplaceError(err)
+				}
+			}
+		}
+		w.market.backgroundErrors = nil
+		if n := len(w.market.snapshot.Index.Rejected); n > 0 && w.ctrl.opts.MarketplaceRejected != nil {
+			w.ctrl.opts.MarketplaceRejected(n)
+		}
+		if w.ctrl.opts.MarketplaceReady != nil {
+			w.ctrl.opts.MarketplaceReady()
+		}
 	}
 }
 
 // declareWork declares every background request the window has asked for. It runs at the end
 // of the declaration, so a request made while the page was declared starts in the same
 // paint, and in every paint, so leaving a page does not cancel what it asked for.
-func (w *window) declareWork(c ui.C) {
-	w.declareCLI(c)
+func (w *window) declareWork() {
+	w.declareCLI()
+	w.declareAssociations()
 	if d := &w.searchDraft; d.effect != nil && d.work != nil {
-		ui.Effect(c, d.effect, d.work)
+		ui.Effect(d.effect, d.work)
 	}
-	w.toolchains.declare(c)
-	w.stepping.declare(c)
-	w.terminal.declare(c)
-	w.fonts.declare(c)
+	if d := &w.gitExecutable; d.effect != nil && d.work != nil {
+		ui.Effect(d.effect, d.work)
+	}
+	if d := &w.gitIdentity; d.effect != nil && d.work != nil {
+		ui.Effect(d.effect, d.work)
+	}
+	if d := &w.gitExecution; d.effect != nil && d.work != nil {
+		ui.Effect(d.effect, d.work)
+	}
+	if d := &w.fileTypeDraft; d.effect != nil && d.work != nil {
+		ui.Effect(d.effect, d.work)
+	}
+	if d := &w.dirMarksDraft; d.effect != nil && d.work != nil {
+		ui.Effect(d.effect, d.work)
+	}
+	w.toolchains.declare()
+	w.stepping.declare()
+	w.buildNativeConfig.declare()
+	w.terminal.declare()
+	w.fonts.declare()
+	w.changelog.declare()
 	if s := &w.keyImport; s.open && s.effect != nil && s.request != nil {
-		ui.Effect(c, s.effect, s.request)
+		ui.Effect(s.effect, s.request)
 	}
-	w.commands.declare(c)
-	w.dynamic.declare(c)
-	w.market.declare(c)
-	w.market.search.declare(c)
-	w.pluginSettings.declare(c)
+	if s := &w.keyImport; s.open && s.providersEffect != nil && !s.providersLoaded {
+		ui.Effect(s.providersEffect, s.providersGen)
+	}
+	w.commands.declare()
+	w.dynamic.declare()
+	w.market.declare()
+	w.market.search.declare()
+	w.pluginSettings.declare()
 	for _, form := range w.pluginForms {
 		if form != w.pluginSettings {
-			form.declare(c)
+			form.declare()
 		}
 	}
 }
@@ -591,10 +803,12 @@ func (w *window) declareWork(c ui.C) {
 // refreshRows rebuilds the sidebar's rows when the language, the search or the expanded
 // groups have changed since they were built.
 func (w *window) refreshRows() {
-	key := rowsKey{text: w.text, query: w.query, open: w.sess.open}
+	key := rowsKey{expandedKinds: w.expandedKinds, text: w.text, query: w.query, open: w.sess.open}
 	projected := w.ctrl.opts.SettingsNavigation != nil
 	if projected {
 		w.dynamic.request(key)
+	} else if w.ctrl.opts.TerminalProviders != nil {
+		w.dynamic.request(rowsKey{})
 	}
 	full := sidebarKey{rows: key, revision: w.dynamic.revision}
 	if w.query != "" {
@@ -607,7 +821,7 @@ func (w *window) refreshRows() {
 	if projected {
 		pages = w.dynamic.rows
 	} else {
-		pages = appendVisible(nil, &w.text.Settings, &key.open, w.query)
+		pages = appendVisibleFiltered(nil, &w.text.Settings, &key.open, w.query, len(w.dynamic.terminalProviders) != 0)
 	}
 	if w.query == "" {
 		w.rows = pages
@@ -620,12 +834,10 @@ func (w *window) refreshRows() {
 // refreshLabels rebuilds the words of the appearance choice and the language list when the
 // language or the system's look has changed since they were built.
 func (w *window) refreshLabels() {
-	systemDark := w.ctrl.systemDark()
-	key := labelsKey{text: w.text, systemDark: systemDark}
+	key := labelsKey{text: w.text}
 	if w.labelsValid && key == w.labelsFor {
 		return
 	}
-	w.themeLabels = themeLabelsFor(&w.text.Settings, systemDark)
 	w.languageLabels = languageLabelsFor(&w.text.Settings, w.ctrl.opts.SystemLanguage)
 	if w.languageCodes == nil {
 		w.languageCodes = append([]string{""}, make([]string, len(i18n.Languages))...)
@@ -707,6 +919,17 @@ func (w *window) setFonts(fonts []fontprefs.Font, force bool) {
 	}
 }
 
+func (w *window) setInterfaceWeight(weight fontprefs.Weight, force bool) {
+	weight = fontprefs.ClampWeight(weight)
+	if w.sess.finished.Load() || (!force && w.sess.values.InterfaceWeight == weight) {
+		return
+	}
+	w.sess.values.InterfaceWeight = weight
+	if w.ctrl.opts.SetInterfaceWeight != nil {
+		w.ctrl.opts.SetInterfaceWeight(weight)
+	}
+}
+
 // setHideGitGutter and setInlineGitBlame store a change of a Version Control switch and hand it
 // to the settings owner at once, as setTabRows does.
 func (w *window) setHideGitGutter(value bool, force bool) {
@@ -716,6 +939,18 @@ func (w *window) setHideGitGutter(value bool, force bool) {
 	w.sess.values.HideGitGutter = value
 	if w.ctrl.opts.SetHideGitGutter != nil {
 		w.ctrl.opts.SetHideGitGutter(value)
+	}
+}
+
+// setHideToolStripes stores a change of the workbench tool stripe switch and hands it to
+// the settings owner at once, like setHideGitGutter.
+func (w *window) setHideToolStripes(hide bool, force bool) {
+	if w.sess.finished.Load() || (!force && w.sess.values.HideToolStripes == hide) {
+		return
+	}
+	w.sess.values.HideToolStripes = hide
+	if w.ctrl.opts.SetHideToolStripes != nil {
+		w.ctrl.opts.SetHideToolStripes(hide)
 	}
 }
 
@@ -748,6 +983,18 @@ func (w *window) setHideParentReferences(value bool, force bool) {
 	w.sess.values.HideParentReferences = value
 	if w.ctrl.opts.SetHideParentReferences != nil {
 		w.ctrl.opts.SetHideParentReferences(value)
+	}
+}
+
+// setAutoUpdateRejectedPush stores a change of the rejected push switch and hands it to the
+// settings owner at once, like setHideGitGutter.
+func (w *window) setAutoUpdateRejectedPush(value bool) {
+	if w.sess.finished.Load() || w.sess.values.AutoUpdateRejectedPush == value {
+		return
+	}
+	w.sess.values.AutoUpdateRejectedPush = value
+	if w.ctrl.opts.SetAutoUpdateRejectedPush != nil {
+		w.ctrl.opts.SetAutoUpdateRejectedPush(value)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
@@ -27,16 +28,19 @@ func TestVisualMemoryDetails(t *testing.T) {
 		TotalBytes: 302 * mib,
 		Categories: []core.MemoryCategory{{Kind: core.MemoryHost, Bytes: 302 * mib, ProcessCount: 1}},
 	}
-	for _, look := range []struct{ theme, language, empty string }{
-		{"dark", "zh-Hans", "Lithe 目前没有启动其他进程。"},
-		{"light", "en", "Lithe has not started any other process."},
+	for _, look := range []struct {
+		theme, language, empty string
+		lang                   i18n.Language
+	}{
+		{"dark", "zh-Hans", "Lithe 目前没有启动其他进程。", i18n.Chinese},
+		{"light", "en", "Lithe has not started any other process.", i18n.English},
 	} {
 		for _, scene := range []struct {
 			id      string
 			summary core.MemorySummary
 			shows   string
 		}{
-			{"memory-details", memorySummaryFixture(), "Quill Tools · Quill"},
+			{"memory-details", memorySummaryFixture(look.lang), "Quill Tools"},
 			{"memory-details-host-only", only, look.empty},
 		} {
 			t.Run(scene.id+"-"+look.theme, func(t *testing.T) {
@@ -64,6 +68,18 @@ func TestVisualMemoryDetails(t *testing.T) {
 				}
 				if scene.id != "memory-details" {
 					return
+				}
+				clickMemoryGroup(h, "Quill Tools")
+				h.await("Quill Tools children unfolded", func() bool {
+					return h.shows(i18n.Shared(look.lang, "desktop.memory.roleBuildService"))
+				})
+				clickMemoryGroup(h, "Ink")
+				h.await("Ink child unfolded", func() bool {
+					return h.shows(i18n.Shared(look.lang, "desktop.memory.rolePluginService"))
+				})
+				h.settleChain()
+				if err := session.Screenshot(filepath.Join(out, "memory-details-expanded-"+look.theme+".png")); err != nil {
+					t.Fatal(err)
 				}
 				restOnMemoryHelp(h)
 				if err := session.Screenshot(filepath.Join(out, "memory-details-help-"+look.theme+".png")); err != nil {

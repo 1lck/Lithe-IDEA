@@ -5,13 +5,19 @@ package loginenv
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 )
+
+var errIncompleteLoginEnv = errors.New("login shell environment output missing delimiters")
 
 const (
 	// coldStartTimeout bounds the first start, which has no cached PATH: a profile that waits on
@@ -22,8 +28,14 @@ const (
 )
 
 // Activate applies the login shell's PATH to this process. Call it at startup, before Core starts
-// threads that read the environment. It returns the background read to start afterwards, or nil.
-func Activate() func() {
+// threads that read the environment. It returns the cache update to run afterwards, or nil.
+func Activate() func() error {
+	return ActivateWithLogger(nil)
+}
+
+// ActivateWithLogger applies the login shell's PATH to this process and records
+// app.shell.environment spans through emitter for cold-start and background refresh reads.
+func ActivateWithLogger(emitter coreapi.LogEmitter) func() error {
 	mu.Lock()
 	activated = true
 	mu.Unlock()
@@ -39,22 +51,23 @@ func Activate() func() {
 	}
 	if cached != "" {
 		_ = os.Setenv("PATH", mergedPath(cached, os.Getenv("PATH")))
-		return func() {
+		return func() error {
 			// This process keeps the PATH it started with; the next launch takes the new one.
-			if values := captureLoginEnvironment(refreshTimeout); values != nil {
+			if values := captureLoginEnvironment(context.Background(), emitter, sourceRefresh, refreshTimeout); values != nil {
 				remember(values)
-				writeCache(cache, values["PATH"])
+				return writeCache(cache, values["PATH"])
 			}
+			return nil
 		}
 	}
-	values := captureLoginEnvironment(coldStartTimeout)
+	values := captureLoginEnvironment(context.Background(), emitter, sourceStartup, coldStartTimeout)
 	if values == nil {
 		return nil
 	}
 	remember(values)
 	if path := values["PATH"]; path != "" {
-		writeCache(cache, path)
 		_ = os.Setenv("PATH", mergedPath(path, os.Getenv("PATH")))
+		return func() error { return writeCache(cache, path) }
 	}
 	return nil
 }
@@ -62,26 +75,45 @@ func Activate() func() {
 // captureLoginEnvironment starts the user's shell as an interactive login shell and returns its
 // environment, or nil when it fails or does not finish within timeout. A shell that runs too long
 // is ended with every job its profile left in its process group.
-func captureLoginEnvironment(timeout time.Duration) map[string]string {
+func captureLoginEnvironment(ctx context.Context, emitter coreapi.LogEmitter, source string, timeout time.Duration) map[string]string {
 	shell := os.Getenv("SHELL")
 	if !strings.HasPrefix(shell, "/") {
 		shell = "/bin/zsh"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	span := coreapi.StartLogSpan(ctx, emitter, spanEventShellEnvironment, coreapi.LevelInfo, coreapi.LevelWarn, map[string]any{
+		"shell":  coreapi.LogTokenField(filepath.Base(shell), "shell"),
+		"source": source,
+	})
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, shell, "-ilc", "printf '"+marker+"'; /usr/bin/env -0; printf '"+marker+"'")
+	command := exec.CommandContext(runCtx, shell, "-ilc", "printf '"+marker+"'; /usr/bin/env -0; printf '"+marker+"'")
 	command.Env = append(os.Environ(), SkipVariable+"=1")
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
+	command.Cancel = func() error {
+		if command.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+	}
 	command.WaitDelay = time.Second
 	var output bytes.Buffer
 	command.Stdout = &output
 	// Both markers prove the output is complete, whatever the shell's exit status.
-	_ = command.Run()
-	if ctx.Err() != nil {
+	runErr := command.Run()
+	if runCtx.Err() != nil {
+		span.Fail(runCtx.Err(), nil)
 		return nil
 	}
-	return parse(output.Bytes())
+	values := parse(output.Bytes())
+	if values == nil {
+		if runErr == nil {
+			runErr = errIncompleteLoginEnv
+		}
+		span.Fail(runErr, nil)
+		return nil
+	}
+	span.Finish(map[string]any{"variables": len(values)})
+	return values
 }
 
 // cachePath is where the login PATH is cached: <user cache>/Lithe/login-path.
@@ -94,18 +126,9 @@ func cachePath() string {
 }
 
 // writeCache replaces the cached PATH through a temporary file, so a reader never sees half of it.
-func writeCache(path, value string) {
+func writeCache(path, value string) error {
 	if path == "" || value == "" {
-		return
+		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return
-	}
-	temp := path + ".tmp"
-	if err := os.WriteFile(temp, []byte(value+"\n"), 0o600); err != nil {
-		return
-	}
-	if err := os.Rename(temp, path); err != nil {
-		_ = os.Remove(temp)
-	}
+	return atomicfile.Write(path, []byte(value+"\n"), 0o600)
 }

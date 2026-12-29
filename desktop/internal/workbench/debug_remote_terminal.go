@@ -28,9 +28,11 @@ func (a *App) openRemoteDebugTerminal(p *project, session *debugSession, event c
 				message = unavailable
 			}
 		}
-		a.replyDebugReverseRequest(p, session, func(ctx context.Context) (core.DebugUpdate, error) {
-			return a.kernel.DebugRunInTerminalResponse(ctx, session.id, event.RequestID, pid, message)
-		})
+		response := core.DebugRunInTerminalResponse{SessionID: session.id, RequestID: event.RequestID, Success: pid > 0, Message: message}
+		if pid > 0 {
+			response.ProcessID = &pid
+		}
+		a.respondRunInTerminal(p, session, response)
 	}
 	request := event.RunInTerminal
 	switch {

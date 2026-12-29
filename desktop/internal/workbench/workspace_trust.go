@@ -47,6 +47,8 @@ type projectTrust struct {
 	// codeAllowed tells the plans built on background goroutines whether the project's code may
 	// run (BuildPlanRequest.ProjectCodeAllowed and the like).
 	codeAllowed atomic.Bool
+	// revision distinguishes status reads across a change in trust on the same session.
+	revision uint64
 	// asking is set while the question to trust the project is shown, so a second action does
 	// not queue a second question.
 	asking bool
@@ -101,13 +103,36 @@ func (a *App) askToOpenUntrusted(trust toolchain.WorkspaceTrust) {
 	}
 	if trust.OfferedLocation != nil {
 		home, _ := os.UserHomeDir()
-		prompt.check = i18n.SharedFormat(language, "desktop.trust.location", map[string]string{"folder": trustFolderLabel(*trust.OfferedLocation, home)})
+		folder := *trust.OfferedLocation
+		short := trustFolderLabel(folder, home)
+		prompt.check = i18n.SharedFormat(language, "desktop.trust.location", map[string]string{"folder": short})
+		if short != welcomeShorten(filepath.FromSlash(folder), home) {
+			prompt.checkFull = i18n.SharedFormat(language, "desktop.trust.location", map[string]string{"folder": filepath.FromSlash(folder)})
+		}
+	}
+	var opening *pluginFolderOpen
+	if a.sessions != nil {
+		opening = a.sessions.pluginOpens[a]
+	}
+	if opening != nil {
+		opening.prompt = prompt
 	}
 	prompt.onAnswer = func(choice *int) {
+		if opening != nil {
+			opening.prompt = nil
+			if opening.ctx.Err() != nil {
+				choice = nil
+			}
+		}
 		if choice == nil || *choice == 0 {
+			a.openingRoot = ""
 			// A project tab made to open the folder has nothing to show without it.
 			if a.project == nil {
 				a.sessions.leave(a)
+			}
+			if a.sessions != nil && !a.sessions.closing {
+				a.sessions.saveWorkspaceSession()
+				a.sessions.settleRestoredFocus()
 			}
 			return
 		}
@@ -116,11 +141,17 @@ func (a *App) askToOpenUntrusted(trust toolchain.WorkspaceTrust) {
 			a.openProjectWithTrust(trust.Root, trusted && saved)
 		})
 	}
+	if opening != nil && opening.ctx.Err() != nil {
+		prompt.onAnswer(nil)
+		return
+	}
 	a.prompts.queue = append(a.prompts.queue, prompt)
+	if a.sessions != nil {
+		a.sessions.settleRestoredFocus()
+	}
 }
 
-// trustFolderMaxRunes is the longest folder the trust question's checkbox names in full: the
-// checkbox is one line in a dialog 520 points wide.
+// trustFolderMaxRunes bounds the displayed path excerpt, not the label's rendered width.
 const trustFolderMaxRunes = 48
 
 // trustFolderLabel is how the checkbox names folder: under home as "~" plus the rest, as IDEA
@@ -178,31 +209,40 @@ func (a *App) askToTrustProject(p *project, proceed func()) {
 		return
 	}
 	p.trust.asking = true
+	prompt := a.projectTrustPrompt()
+	prompt.onAnswer = func(choice *int) {
+		p.trust.asking = false
+		if choice == nil || *choice != 1 || a.project != p {
+			return
+		}
+		if p.remote != nil {
+			a.trustRemoteProject(p, proceed)
+			return
+		}
+		a.trustOpenProject(p, func(trusted bool) {
+			if trusted && proceed != nil {
+				proceed()
+			}
+		})
+	}
+	a.prompts.queue = append(a.prompts.queue, prompt)
+}
+
+// projectTrustPrompt is the host's question, never supplied by a plugin.
+func (a *App) projectTrustPrompt() *pluginPrompt {
 	language := a.language()
-	a.prompts.queue = append(a.prompts.queue, &pluginPrompt{
+	return &pluginPrompt{
 		title: i18n.Shared(language, "desktop.trust.title"),
 		text:  i18n.Shared(language, "desktop.trust.actionText"),
 		actions: []string{
 			i18n.Shared(language, "desktop.trust.stayInSafeMode"),
 			i18n.Shared(language, "desktop.trust.trustProject"),
 		},
-		onAnswer: func(choice *int) {
-			p.trust.asking = false
-			if choice == nil || *choice != 1 || a.project != p {
-				return
-			}
-			a.trustOpenProject(p, proceed)
-		},
-	})
+	}
 }
 
-// trustOpenProject saves the trust of the open project p, read again so the decision is saved
-// against the catalog as it is now, and leaves safe mode.
-func (a *App) trustOpenProject(p *project, proceed func()) {
-	if p.remote != nil {
-		a.trustRemoteProject(p, proceed)
-		return
-	}
+// trustOpenProject saves a confirmed local decision, reporting failure as well as success.
+func (a *App) trustOpenProject(p *project, done func(bool)) {
 	kernel, globalRoot, root := a.kernel, a.globalToolchainRoot(), p.root
 	a.background(p, workspaceTrustTimeout, func(ctx context.Context) func(*App) {
 		trust, err := toolchain.ReadWorkspaceTrust(ctx, kernel, globalRoot, root)
@@ -210,16 +250,14 @@ func (a *App) trustOpenProject(p *project, proceed func()) {
 			if err != nil {
 				a.backgroundFailed("workspace_trust_read", err)
 				a.notifyError(i18n.SharedFormat(a.language(), "desktop.trust.saveFailed", map[string]string{"reason": err.Error()}))
+				done(false)
 				return
 			}
 			a.saveWorkspaceTrust(trust, true, false, func(saved bool) {
-				if !saved || a.project != p {
-					return
+				if saved && a.project == p {
+					a.applyProjectTrust(p, true)
 				}
-				a.applyProjectTrust(p, true)
-				if proceed != nil {
-					proceed()
-				}
+				done(saved && a.project == p && p.trust.allowed())
 			})
 		}
 	})
@@ -262,16 +300,40 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 	if trusted == was {
 		return
 	}
+	p.trust.revision++
+	if a.project == p && a.plugins != nil && a.plugins.Contexts != nil {
+		a.plugins.Contexts.SetTrusted(p.root, trusted)
+	}
+	p.build.savedMarkerStamps = nil
+	p.build.watchMarkerStamps = nil
+	if a.project == p {
+		a.publishBuildNativeConfigs(p)
+	}
 	if !trusted {
+		a.cancelBuildBackendActivation(p)
+		a.clearFileGitMenu()
+		a.clearFileVcsMenu()
+		a.closeVcsAnnotates(p)
+		a.clearVcsGutters(p)
+		a.closeVcsConsoleFind(p)
+		p.comparePicker.close()
 		a.closeGitObservation(p)
+		a.closeVcsObservation(p)
+		// The working copies may change while watches are suspended. Invalidate
+		// unfinished detection and reads before another trusted session starts.
+		p.vcs.generation++
+		p.vcs.detected, p.vcs.detecting, p.vcs.redetectPending = false, false, false
+		p.vcs.replaceDetection(a.vcsWindowsShown(), core.VcsDetection{})
+		p.nested.invalidateDiscovery()
 		a.loadGit(p)
 		return
 	}
 	a.loadGit(p)
 	a.startGitObservation(p)
-	if p.remote == nil {
-		p.vcs.clearFailures()
-	}
+	a.armAutoFetch(p)
+	a.publishAutoFetchRepos()
+	a.loadNestedRepos(p)
+	a.scheduleVcsRedetect(p)
 	for index := range p.build.instances {
 		instance := &p.build.instances[index]
 		if instance.modelUntrusted {
@@ -285,6 +347,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		}
 	} else {
 		a.loadTitleRunConfigs(p)
+		a.activatePluginBuildBackends(p)
 		a.retryFailedPluginServers()
 	}
 }
@@ -298,11 +361,12 @@ func (a *App) skipUntrustedModel(instance *buildInstance) {
 
 // safeModePanel declares what a tool window shows in safe mode in place of what it would read by
 // running project code: message, and the button that asks to trust the project.
-func (a *App) safeModePanel(c ui.C, p *project, message string) {
-	ui.Column(c).Fill().Center().Gap(8).PadX(shellContentPad).Children(func() {
-		ui.Paragraph(c, message, 3).FillWidth().TextCenter().Color(a.colors.Subtle)
-		if ui.Button(c.Key("trust"), i18n.Shared(a.language(), "desktop.trust.bannerLink")).Ghost().Disabled(p.trust.asking).Clicked() {
-			c.After(func() { a.askToTrustProject(p, nil) })
+func (a *App) safeModePanel(p *project, message string) {
+	ui.Column().Fill().Center().Gap(8).PadX(shellContentPad).Children(func() {
+		ui.Paragraph(message, 3).FillWidth().TextCenter().Color(a.colors.Subtle)
+		ui.Key("trust")
+		if ui.Button(i18n.Shared(a.language(), "desktop.trust.bannerLink")).Ghost().Disabled(p.trust.asking).Clicked() {
+			ui.After(func() { a.askToTrustProject(p, nil) })
 		}
 	})
 }
@@ -310,9 +374,9 @@ func (a *App) safeModePanel(c ui.C, p *project, message string) {
 // remoteLocalOnlyPanel declares what a tool window that reads or runs the project on this
 // computer shows in a remote workspace: that it does not work there yet. Trust does not change
 // it, so it has no button.
-func (a *App) remoteLocalOnlyPanel(c ui.C) {
-	ui.Column(c).Fill().Center().PadX(shellContentPad).Children(func() {
-		ui.Paragraph(c, i18n.Shared(a.language(), "desktop.remote.workspace.localOnly"), 3).FillWidth().TextCenter().Color(a.colors.Subtle)
+func (a *App) remoteLocalOnlyPanel() {
+	ui.Column().Fill().Center().PadX(shellContentPad).Children(func() {
+		ui.Paragraph(i18n.Shared(a.language(), "desktop.remote.workspace.localOnly"), 3).FillWidth().TextCenter().Color(a.colors.Subtle)
 	})
 }
 
@@ -320,16 +384,17 @@ func (a *App) remoteLocalOnlyPanel(c ui.C) {
 // that asks to trust it, as IDEA's editor notification does. A remote workspace's notice also
 // stands over its empty editor: in safe mode it says so, with the link, and trusted it says what
 // works in a remote workspace, with none.
-func (a *App) safeModeNotice(c ui.C, p *project) {
+func (a *App) safeModeNotice(p *project) {
 	background, border, foreground := gfx.RGB24(0xFFF6E9), gfx.RGB24(0xF4CD9A), gfx.RGB24(0x000000)
 	if a.colors.Dark {
 		background, border, foreground = gfx.RGB24(0x44321D), gfx.RGB24(0x694820), gfx.RGB24(0xD1D3D9)
 	}
 	language := a.language()
-	ui.Column(c).FillWidth().Shrink(0).Background(background).Children(func() {
-		ui.Row(c.Part("top")).FillWidth().Height(1).Shrink(0).Background(border)
-		ui.Row(c).FillWidth().Gap(conflictGap).PadX(conflictPadX).PadY(conflictPadY).Items(ui.Center).Children(func() {
-			ui.Icon(c, icons.BannerWarning).Size(conflictIcon, conflictIcon).Shrink(0).Color(gfx.RGB24(0xFFFFFF))
+	ui.Column().FillWidth().Shrink(0).Background(background).Children(func() {
+		ui.Part("top")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)
+		ui.Row().FillWidth().Gap(conflictGap).PadX(conflictPadX).PadY(conflictPadY).Items(ui.Center).Children(func() {
+			ui.Icon(icons.BannerWarning).Size(conflictIcon, conflictIcon).Shrink(0).Color(gfx.RGB24(0xFFFFFF))
 			text, link := i18n.Shared(language, "desktop.trust.banner"), true
 			switch {
 			case p.remote != nil && p.safeMode():
@@ -337,11 +402,15 @@ func (a *App) safeModeNotice(c ui.C, p *project) {
 			case p.remote != nil:
 				text, link = i18n.Shared(language, "desktop.remote.workspace.banner"), false
 			}
-			ui.Paragraph(c, text, conflictMaxRows).FontSize(13).Color(foreground).Grow(1).Shrink(1)
-			if link && ui.Button(c.Key("trust"), i18n.Shared(language, "desktop.trust.bannerLink")).Link().Disabled(p.trust.asking).Clicked() {
-				c.After(func() { a.askToTrustProject(p, nil) })
+			ui.Paragraph(text, conflictMaxRows).FontSize(13).Color(foreground).Grow(1).Shrink(1)
+			if link {
+				ui.Key("trust")
+				if ui.Button(i18n.Shared(language, "desktop.trust.bannerLink")).Link().Disabled(p.trust.asking).Clicked() {
+					ui.After(func() { a.askToTrustProject(p, nil) })
+				}
 			}
 		})
-		ui.Row(c.Part("bottom")).FillWidth().Height(1).Shrink(0).Background(border)
+		ui.Part("bottom")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(border)
 	})
 }

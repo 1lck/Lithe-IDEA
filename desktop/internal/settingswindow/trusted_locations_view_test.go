@@ -22,6 +22,8 @@ type fakeLocationsLoader struct {
 	fakeToolchainLoader
 	mu        sync.Mutex
 	locations []string
+	// loadErr, when set, fails trusted location reads.
+	loadErr error
 	// commitErr is returned after a write lands, as when the read-back fails.
 	commitErr error
 	saved     chan []toolchain.LocationChange
@@ -33,6 +35,9 @@ func (f *fakeLocationsLoader) LoadTrustedLocations(context.Context) (toolchain.T
 	f.locationLoads.Add(1)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.loadErr != nil {
+		return toolchain.TrustedLocations{}, f.loadErr
+	}
 	return toolchain.TrustedLocations{Locations: slices.Clone(f.locations)}, nil
 }
 
@@ -220,8 +225,17 @@ func TestTrustedLocationsApplyReadsAStaleListFirst(t *testing.T) {
 	}
 }
 
+func wrappedCount(d *windowDriver, text string) int {
+	var lines []string
+	for _, run := range d.driver.Snapshot().Texts {
+		lines = append(lines, run.Value)
+	}
+	return strings.Count(strings.Join(lines, " "), text)
+}
+
 // A write that landed but could not be read back leaves no list to show: the page reads it
-// again, and the drafts, now on disk, are gone.
+// again, and the drafts, now on disk, and the page's reload-required notice are gone once that
+// read succeeds. The footer keeps the previous apply failure until the next Apply.
 func TestTrustedLocationsCommittedApplyReadsTheListAgain(t *testing.T) {
 	loader := &fakeLocationsLoader{commitErr: errors.Join(toolchain.ErrPinCommitted, errors.New("readback failed"))}
 	loader.set(savedFolder)
@@ -233,7 +247,68 @@ func TestTrustedLocationsCommittedApplyReadsTheListAgain(t *testing.T) {
 		t.Fatalf("footer failure = %v", w.apply.failed)
 	}
 	d.until("the list to be read again", func() bool { return loader.locationLoads.Load() > before && l.loaded && !l.busy() })
+	d.pump()
+	if l.failed != nil {
+		t.Fatalf("ErrPinCommitted remained after automatic reload succeeded: %v", l.failed)
+	}
+	if got := wrappedCount(d, en("desktop.toolchains.reloadAfterSave")); got != 1 {
+		t.Fatalf("reload-after-save notice count = %d after automatic reload succeeded, want 1 (footer only)", got)
+	}
 	if l.drafts() != 0 || locationMarks(l)[addedFolder] != locationSaved {
 		t.Fatalf("after the committed write marks = %v, drafts = %d", locationMarks(l), l.drafts())
 	}
+}
+
+// An automatic reload keeps ErrPinCommitted visible when the read fails, and keeps
+// non-ErrPinCommitted failures such as ErrPinConflict visible when a stale list reloads.
+func TestTrustedLocationsAutomaticReloadErrorScoping(t *testing.T) {
+	t.Run("failed automatic reload keeps ErrPinCommitted", func(t *testing.T) {
+		loader := &fakeLocationsLoader{commitErr: errors.Join(toolchain.ErrPinCommitted, errors.New("readback failed"))}
+		loader.set(savedFolder)
+		w, d, l := locationsWindow(t, loader, pageTrustedLocations)
+		d.changeLocation(l, addedFolder, true)
+		loader.mu.Lock()
+		loader.loadErr = errors.New("reload failed")
+		loader.mu.Unlock()
+		before := loader.locationLoads.Load()
+		d.applyBuild()
+		if !errors.Is(w.apply.failed, toolchain.ErrPinCommitted) {
+			t.Fatalf("footer failure = %v", w.apply.failed)
+		}
+		d.until("the automatic reload to fail", func() bool {
+			return loader.locationLoads.Load() > before && l.readFailed != nil && !l.busy()
+		})
+		d.pump()
+		if !errors.Is(l.failed, toolchain.ErrPinCommitted) {
+			t.Fatalf("failed = %v, want ErrPinCommitted retained after failed reload", l.failed)
+		}
+		if got := wrappedCount(d, en("desktop.toolchains.reloadAfterSave")); got != 2 {
+			t.Fatalf("reload-after-save notice count = %d after failed reload, want 2 (page and footer)", got)
+		}
+	})
+
+	t.Run("stale automatic reload keeps ErrPinConflict", func(t *testing.T) {
+		loader := &fakeLocationsLoader{}
+		loader.set(savedFolder)
+		_, d, l := locationsWindow(t, loader, pageTrustedLocations)
+		d.changeLocation(l, addedFolder, true)
+		loader.set(savedFolder, otherFolder)
+		d.applyBuild()
+		if !errors.Is(l.failed, toolchain.ErrPinConflict) {
+			t.Fatalf("failed = %v, want ErrPinConflict", l.failed)
+		}
+		before := loader.locationLoads.Load()
+		l.markStale()
+		d.pump()
+		d.until("the stale list to reload", func() bool {
+			return loader.locationLoads.Load() > before && l.loaded && !l.busy()
+		})
+		d.pump()
+		if !errors.Is(l.failed, toolchain.ErrPinConflict) {
+			t.Fatalf("failed = %v, want ErrPinConflict retained after stale reload", l.failed)
+		}
+		if got := wrappedCount(d, en("desktop.toolchains.sourceChanged")); got != 2 {
+			t.Fatalf("source-changed notice count = %d after stale reload, want 2 (page and footer)", got)
+		}
+	})
 }

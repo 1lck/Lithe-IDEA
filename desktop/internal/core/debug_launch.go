@@ -100,20 +100,12 @@ func (c *Client) PlanDebugExecutable(ctx context.Context, manifest json.RawMessa
 	return result.Plan, nil
 }
 
-// DebugStartArguments validates facts and projects them through the adapter's bindings.
-func (c *Client) DebugStartArguments(ctx context.Context, manifest json.RawMessage, adapterID, request string, facts DebugStartFacts) (map[string]any, error) {
-	start, err := c.PlanDebugStart(ctx, manifest, adapterID, request, facts, nil)
-	if err != nil {
-		return nil, err
-	}
-	return start.Arguments, nil
-}
-
-// PlanDebugStart is DebugStartArguments with the connection Core reports for a
-// remote attach, so the host can ask the user before it connects. configuration
-// is a plugin backend's own DAP arguments from lithe/host/debug/start, nil for a
-// start the user made; Core puts each of its keys over the adapter's arguments,
-// so the result goes to the adapter unchanged.
+// PlanDebugStart validates facts and projects them through the adapter's
+// bindings, and returns the connection Core reports for a remote attach, so the
+// host can ask the user before it connects. configuration is a plugin backend's
+// own DAP arguments from lithe/host/debug/start, nil for a start the user made;
+// Core puts each of its keys over the adapter's arguments, so the result goes to
+// the adapter unchanged.
 func (c *Client) PlanDebugStart(ctx context.Context, manifest json.RawMessage, adapterID, request string, facts DebugStartFacts, configuration map[string]any) (DebugStart, error) {
 	const command = "debug.adapters.startArguments"
 	var result struct {

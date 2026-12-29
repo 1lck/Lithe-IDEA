@@ -2,13 +2,11 @@ package workbench
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 // steppingAdapters lists the installed debug adapters that declare stepping filters
@@ -25,7 +23,7 @@ func (a *App) steppingAdapters(ctx context.Context) ([]settingswindow.SteppingAd
 	plugins, pluginErr := a.plugins.DebugPlugins(ctx, entries)
 	var adapters []settingswindow.SteppingAdapter
 	for _, plugin := range plugins {
-		pluginName := toolchain.PluginNames([]json.RawMessage{plugin.Manifest})[plugin.PluginID]
+		pluginName := plugin.DisplayName
 		for _, declaration := range plugin.Adapters {
 			defaults, ok := core.DeclaredSteppingFilters(declaration.Features, declaration.Defaults)
 			if !ok || slices.ContainsFunc(adapters, func(s settingswindow.SteppingAdapter) bool { return s.ID == declaration.AdapterID }) {

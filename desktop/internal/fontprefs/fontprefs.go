@@ -14,6 +14,7 @@
 package fontprefs
 
 import (
+	"encoding/json"
 	"math"
 	"slices"
 	"strings"
@@ -36,6 +37,36 @@ const (
 // sorted in.
 var Scopes = []Scope{Editor, Terminal, Output}
 
+// Weight stores a requested numeric weight. Zero preserves the platform default.
+type Weight int
+
+const (
+	MinWeight             = 100
+	DefaultWeight         = 400
+	MaxWeight             = 900
+	WeightRegular  Weight = 0
+	WeightMedium   Weight = 500
+	WeightSemibold Weight = 600
+	WeightBold     Weight = 700
+)
+
+// UnmarshalJSON also accepts the original named settings. An invalid weight
+// must not prevent unrelated settings from loading.
+func (weight *Weight) UnmarshalJSON(data []byte) error {
+	var n int
+	if json.Unmarshal(data, &n) == nil {
+		*weight = ClampWeight(Weight(n))
+		return nil
+	}
+	var name string
+	if err := json.Unmarshal(data, &name); err != nil {
+		*weight = WeightRegular
+		return nil
+	}
+	*weight = map[string]Weight{"medium": WeightMedium, "semibold": WeightSemibold, "bold": WeightBold}[name]
+	return nil
+}
+
 // The ranges of a font's size and line spacing.
 const (
 	// DefaultSize is the size, in points, of a font that names none.
@@ -51,11 +82,13 @@ const (
 )
 
 // Font is one font of the list and the scopes it applies to. A zero field is the default:
-// an empty Family is the system's fixed-pitch font, a zero Size is DefaultSize and a zero
-// LineSpacing is automatic, which is AutoLineSpacing of each scope.
+// an empty Family is the system's fixed-pitch font, a zero Size is DefaultSize, a zero
+// LineSpacing is automatic, which is AutoLineSpacing of each scope, and a zero Weight is
+// WeightRegular.
 type Font struct {
 	Family      string  `json:"family,omitempty"`
 	Size        float32 `json:"size,omitempty"`
+	Weight      Weight  `json:"weight,omitempty"`
 	LineSpacing float32 `json:"lineSpacing,omitempty"`
 	Ligatures   bool    `json:"ligatures,omitempty"`
 	Scopes      []Scope `json:"scopes"`
@@ -67,6 +100,8 @@ type Resolved struct {
 	Family string
 	// Size is the size in points.
 	Size float32
+	// Weight is the face of the family the text is drawn in.
+	Weight Weight
 	// LineSpacing is the height of a line as a multiple of the height of a character cell,
 	// and Auto says it is the scope's automatic spacing rather than one the user set.
 	LineSpacing float32
@@ -114,6 +149,38 @@ func ClampSize(size float32) float32 {
 	return min(max(float32(math.Round(float64(size))), MinSize), MaxSize)
 }
 
+// ClampWeight canonicalizes regular so resetting to 400 clears overrides.
+func ClampWeight(weight Weight) Weight {
+	if weight < MinWeight || weight > MaxWeight || weight == DefaultWeight {
+		return WeightRegular
+	}
+	return weight
+}
+
+// Number is the value shown by the numeric field.
+func (weight Weight) Number() int {
+	if w := ClampWeight(weight); w != WeightRegular {
+		return int(w)
+	}
+	return DefaultWeight
+}
+
+// Value interpolates Viva style coordinates, retaining its named anchors.
+// Backends can quantize these coordinates when selecting an available face.
+func (weight Weight) Value() float32 {
+	w := weight.Number()
+	switch {
+	case w < 400:
+		return float32(w-400) / 375
+	case w < 500:
+		return float32((w-400)*15) / 10000
+	case w < 600:
+		return float32(1500+(w-500)*8) / 10000
+	default:
+		return float32(2300+(w-600)*17) / 10000
+	}
+}
+
 // ClampLineSpacing keeps a line spacing that is not automatic within MinLineSpacing and
 // MaxLineSpacing, rounded to a step. Zero or less, or not a number, is automatic and stays
 // zero.
@@ -149,6 +216,7 @@ func Normalize(fonts []Font) []Font {
 		out = append(out, Font{
 			Family:      strings.TrimSpace(font.Family),
 			Size:        ClampSize(font.Size),
+			Weight:      ClampWeight(font.Weight),
 			LineSpacing: ClampLineSpacing(font.LineSpacing),
 			Ligatures:   font.Ligatures,
 			Scopes:      scopes,
@@ -176,7 +244,7 @@ func For(fonts []Font, scope Scope) Resolved {
 			break
 		}
 	}
-	resolved := Resolved{Family: font.Family, Size: font.Size, LineSpacing: font.LineSpacing, Ligatures: font.Ligatures}
+	resolved := Resolved{Family: font.Family, Size: font.Size, Weight: font.Weight, LineSpacing: font.LineSpacing, Ligatures: font.Ligatures}
 	if resolved.LineSpacing == 0 {
 		resolved.LineSpacing, resolved.Auto = AutoLineSpacing(scope), true
 	}
@@ -219,7 +287,7 @@ func Assign(fonts []Font, scopes []Scope, font Font) []Font {
 // line spacing is the same automatic spacing in both, even though it resolves differently in
 // each scope.
 func SameLook(a, b Font) bool {
-	return a.Family == b.Family && a.Size == b.Size && a.LineSpacing == b.LineSpacing && a.Ligatures == b.Ligatures
+	return a.Family == b.Family && a.Size == b.Size && a.Weight == b.Weight && a.LineSpacing == b.LineSpacing && a.Ligatures == b.Ligatures
 }
 
 // Equal says whether a and b mean the same list.

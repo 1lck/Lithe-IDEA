@@ -55,6 +55,9 @@ func (a *App) closeClone() {
 func (a *App) cancelClone() {
 	c := &a.clone
 	if c.busy {
+		if c.cancelling {
+			return
+		}
 		c.cancelling = true
 		if c.cancel != nil {
 			c.cancel()
@@ -66,6 +69,9 @@ func (a *App) cancelClone() {
 
 func (a *App) chooseCloneParent() {
 	c := &a.clone
+	if !c.open || c.busy {
+		return
+	}
 	generation := c.generation
 	title := i18n.Shared(a.language(), "desktop.clone.parent")
 	a.background(nil, 0, func(context.Context) func(*App) {

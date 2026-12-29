@@ -1,0 +1,39 @@
+{
+  "id": "git-patch-exchange",
+  "area": "版本控制",
+  "group": "Git",
+  "capability": "导出、预览和应用版本控制补丁",
+  "owner": "Git",
+  "verification": "导出工作区或选中提交的补丁，再选择补丁预览正向、反向及暂存选项；确认后应用，预览后改变仓库状态应拒绝。取消不写文件，初始提交导出应明确提示限制。",
+  "notes": "仅支持本地受信任仓库；初始提交没有可用的导出基线。应用补丁不创建提交，也不承诺整体事务回滚。",
+  "macos": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/git_patch.go",
+      "desktop/internal/workbench/git_patch.go",
+      "desktop/internal/workbench/git_patch_view.go",
+      "desktop/internal/workbench/git_patch_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/git_patch.go",
+      "desktop/internal/workbench/git_patch.go",
+      "desktop/internal/workbench/git_patch_view.go",
+      "desktop/internal/workbench/git_patch_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/git_patch.go",
+      "desktop/internal/workbench/git_patch.go",
+      "desktop/internal/workbench/git_patch_view.go",
+      "desktop/internal/workbench/git_patch_test.go"
+    ]
+  }
+}

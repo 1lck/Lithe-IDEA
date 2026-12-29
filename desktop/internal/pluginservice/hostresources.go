@@ -17,10 +17,19 @@ type hostResource struct {
 	pluginID  string
 	sessionID string
 	workspace ContextRef
-	limited   bool
+	// pool is the limit the resource counts against, empty for none.
+	pool string
+	// Passive UI decorations are cleared on teardown but must not keep a backend alive.
+	passive bool
 	// dispose releases the resource. It runs once, without the registry lock.
 	dispose func()
 }
+
+// The limits of hostResource.pool.
+const (
+	nativePool   = "native"
+	documentPool = "document"
+)
 
 // hostResources is the registry of backend-owned resources.
 //
@@ -39,18 +48,25 @@ func newHostResources() *hostResources {
 
 // add records a resource and returns its subscription ID.
 func (r *hostResources) add(caller pluginhost.Caller, workspace ContextRef, dispose func()) string {
-	return r.addLimited(caller, workspace, dispose, 0)
+	return r.register(caller, workspace, dispose, 0, "", false)
 }
 
 // addLimited caps limited resources held by one backend session for callers that
-// allocate a native registration. A zero limit preserves uncapped callers.
+// allocate a native registration, which all count together. A zero limit
+// preserves uncapped callers.
 func (r *hostResources) addLimited(caller pluginhost.Caller, workspace ContextRef, dispose func(), limit int) string {
+	return r.register(caller, workspace, dispose, limit, nativePool, false)
+}
+
+func (r *hostResources) register(caller pluginhost.Caller, workspace ContextRef, dispose func(), limit int, pool string, passive bool) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if limit > 0 {
+	if limit <= 0 {
+		pool = ""
+	} else {
 		count := 0
 		for _, resource := range r.byID {
-			if resource.limited && resource.sessionID == caller.SessionID {
+			if resource.pool == pool && resource.sessionID == caller.SessionID {
 				count++
 			}
 		}
@@ -60,7 +76,7 @@ func (r *hostResources) addLimited(caller pluginhost.Caller, workspace ContextRe
 	}
 	r.next++
 	id := "s-" + strconv.FormatUint(r.next, 10)
-	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, workspace: workspace, limited: limit > 0, dispose: dispose}
+	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, workspace: workspace, pool: pool, passive: passive, dispose: dispose}
 	return id
 }
 
@@ -77,6 +93,15 @@ func (r *hostResources) dispose(caller pluginhost.Caller, id string) {
 	r.mu.Unlock()
 	if resource.dispose != nil {
 		resource.dispose()
+	}
+}
+
+// forget drops a lease whose owner has already performed its cleanup.
+func (r *hostResources) forget(caller pluginhost.Caller, id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if resource := r.byID[id]; resource != nil && resource.pluginID == caller.PluginID && resource.sessionID == caller.SessionID {
+		delete(r.byID, id)
 	}
 }
 
@@ -97,6 +122,21 @@ func (r *hostResources) releaseWhere(match func(*hostResource) bool) {
 	}
 }
 
+// hasSession reports whether the backend owns resources that keep it alive.
+func (r *hostResources) hasSession(sessionID string) bool {
+	if r == nil || sessionID == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, resource := range r.byID {
+		if resource.sessionID == sessionID && !resource.passive {
+			return true
+		}
+	}
+	return false
+}
+
 // releaseSession releases everything a backend session created.
 func (r *hostResources) releaseSession(sessionID string) {
 	r.releaseWhere(func(resource *hostResource) bool { return resource.sessionID == sessionID })
@@ -105,11 +145,6 @@ func (r *hostResources) releaseSession(sessionID string) {
 // releaseContext releases resources owned by the generation that expired.
 func (r *hostResources) releaseContext(workspace ContextRef) {
 	r.releaseWhere(func(resource *hostResource) bool { return resource.workspace == workspace })
-}
-
-// releasePlugin releases everything one plugin holds, for disable and update.
-func (r *hostResources) releasePlugin(pluginID string) {
-	r.releaseWhere(func(resource *hostResource) bool { return resource.pluginID == pluginID })
 }
 
 type disposeParams struct {

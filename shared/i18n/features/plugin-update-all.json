@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.marketplace.updateAll",
+      "description": "Button on the Installed plugins tab summary row to update all installed plugins with available updates.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.marketplace.updateAllHelp",
+      "description": "Tooltip for the Update All button explaining automatic approval reuse and confirmation behavior.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.updateAllTitle",
+      "description": "Modal title when confirming a batch update of installed plugins.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.updateAllPrompt",
+      "description": "Prompt text in the batch update confirmation modal.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.marketplace.updateAllStart",
+      "description": "Primary confirm button in the batch update confirmation modal.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.updateAllProgress",
+      "description": "Progress description showing the active plugin name, target version, and position in the batch.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "version": "string",
+        "current": "integer",
+        "total": "integer"
+      }
+    },
+    {
+      "id": "desktop.marketplace.updateAllSkip",
+      "description": "Button to skip the current plugin during batch update permission review and continue to the next.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.updateAllCancelAll",
+      "description": "Button to cancel the active plugin update and abort all remaining updates in the batch.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.updateAllComplete",
+      "description": "Modal title when all plugins in the batch updated successfully.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.updateAllFinished",
+      "description": "Modal title when the batch update finishes with skipped or failed plugins.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.updateAllSummary",
+      "description": "Summary count line in the batch update completion modal.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "updated": "integer",
+        "skipped": "integer",
+        "failed": "integer"
+      }
+    },
+    {
+      "id": "desktop.marketplace.updateAllStatusUpdated",
+      "description": "Status label for a plugin that updated successfully in the batch summary.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.updateAllStatusSkipped",
+      "description": "Status label for a plugin skipped by the user in the batch summary.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.updateAllStatusFailed",
+      "description": "Status label for a plugin that failed to update in the batch summary.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.updateAllRetryFailed",
+      "description": "Button in the batch completion modal to retry only the failed plugins.",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.marketplace.updateAll": "Update All ({count})",
+      "desktop.marketplace.updateAllHelp": "Download and update all installed plugins with available updates. Plugins from the same marketplace source with unchanged permissions and programs update automatically; any plugin with changes asks for confirmation first.",
+      "desktop.marketplace.updateAllTitle": "Update All Plugins",
+      "desktop.marketplace.updateAllPrompt": "Download and update all available plugin updates ({count})? Plugins from the same marketplace source with unchanged permissions and programs update without asking again; any plugin with changes or installed from disk will pause for your confirmation.",
+      "desktop.marketplace.updateAllStart": "Update All",
+      "desktop.marketplace.updateAllProgress": "{name} · {version} ({current}/{total})",
+      "desktop.marketplace.updateAllSkip": "Skip",
+      "desktop.marketplace.updateAllCancelAll": "Cancel All",
+      "desktop.marketplace.updateAllComplete": "All Updates Complete",
+      "desktop.marketplace.updateAllFinished": "Plugin Updates Finished",
+      "desktop.marketplace.updateAllSummary": "Updated: {updated}, Skipped: {skipped}, Failed: {failed}",
+      "desktop.marketplace.updateAllStatusUpdated": "Updated",
+      "desktop.marketplace.updateAllStatusSkipped": "Skipped",
+      "desktop.marketplace.updateAllStatusFailed": "Failed",
+      "desktop.marketplace.updateAllRetryFailed": "Retry Failed"
+    },
+    "zh-CN": {
+      "desktop.marketplace.updateAll": "全部更新 ({count})",
+      "desktop.marketplace.updateAllHelp": "下载并更新全部有新版的已安装插件。同市场来源且权限与程序声明无变化的插件将自动继续，有变化的插件会先请求确认。",
+      "desktop.marketplace.updateAllTitle": "全部更新插件",
+      "desktop.marketplace.updateAllPrompt": "是否下载并更新全部 {count} 个有新版的插件？同市场来源且权限与程序声明无变化的插件会自动继续；权限或程序有变化、或从磁盘安装的插件会暂停并请求确认。",
+      "desktop.marketplace.updateAllStart": "开始更新",
+      "desktop.marketplace.updateAllProgress": "{name} · {version} ({current}/{total})",
+      "desktop.marketplace.updateAllSkip": "跳过",
+      "desktop.marketplace.updateAllCancelAll": "取消全部",
+      "desktop.marketplace.updateAllComplete": "全部更新完成",
+      "desktop.marketplace.updateAllFinished": "批量更新已结束",
+      "desktop.marketplace.updateAllSummary": "已更新 {updated} 个，已跳过 {skipped} 个，失败 {failed} 个",
+      "desktop.marketplace.updateAllStatusUpdated": "已更新",
+      "desktop.marketplace.updateAllStatusSkipped": "已跳过",
+      "desktop.marketplace.updateAllStatusFailed": "失败",
+      "desktop.marketplace.updateAllRetryFailed": "重试失败项"
+    }
+  }
+}

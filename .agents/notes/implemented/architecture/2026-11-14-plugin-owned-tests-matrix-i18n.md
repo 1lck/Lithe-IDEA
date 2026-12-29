@@ -107,7 +107,7 @@ if pkg == "" { t.Skip("no Java plugin") }
 
 - `.agents/skills/develop-lithe/SKILL.md`
 - `.agents/skills/create-lithe-plugin/SKILL.md`
-- `.agents/skills/lithe-code-review/references/review-policy.md`
+- `.agents/skills/lithe-code-review/SKILL.md`
 - `.agents/skills/write-stable-tests/SKILL.md`
 - `.github/pull_request_template.md`
 - `shared/platform-feature-matrix/metadata.json`

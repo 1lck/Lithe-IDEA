@@ -20,36 +20,56 @@ var browserExtensions = map[string]bool{".html": true, ".htm": true, ".xhtml": t
 
 // browserPreviewable reports whether d is a file on disk a browser can show.
 func browserPreviewable(d *document) bool {
-	return d != nil && !d.virtual && d.path != "" && browserExtensions[strings.ToLower(filepath.Ext(d.path))]
+	return d != nil && !d.virtual && d.path != "" && browserPathPreviewable(d.path)
 }
 
-// openInBrowser saves d when it has changes and opens the file in the default web browser. The
-// system is asked off the window thread: on macOS the handoff waits for open to report.
+// browserPathPreviewable reports whether the file at path is one a browser shows.
+func browserPathPreviewable(path string) bool {
+	return browserExtensions[strings.ToLower(filepath.Ext(path))]
+}
+
+// openInBrowser saves d when it has changes and opens the file in the default web browser.
 func (a *App) openInBrowser(p *project, d *document, surface actionSurface) {
 	if !browserPreviewable(d) {
 		return
 	}
-	open := func() {
-		path := d.path
-		a.background(nil, 0, func(context.Context) func(*App) {
-			err := app.OpenPathInBrowser(path)
-			return func(a *App) {
-				if err != nil {
-					a.operationFailed("editor_open_in_browser", documentLogError(err))
-					a.notifyError(i18n.SharedFormat(a.language(), "desktop.editorMenu.openInBrowserFailed", map[string]string{"reason": err.Error()}))
-					return
-				}
-				a.performed("editor.openInBrowser", surface)
-			}
-		})
-	}
 	if d.dirty() || d.saving {
 		a.saveBeforeClose(p, d, func(ok bool) {
 			if ok {
-				open()
+				a.browserOpen(d.path, surface)
 			}
 		})
 		return
 	}
-	open()
+	a.browserOpen(d.path, surface)
+}
+
+// openPathInBrowser opens the file at path in the default web browser, through its editor when
+// the file is open, so its unsaved changes are saved first.
+func (a *App) openPathInBrowser(p *project, path string, surface actionSurface) {
+	for _, d := range p.docs.list {
+		if !d.virtual && d.path == path {
+			a.openInBrowser(p, d, surface)
+			return
+		}
+	}
+	if browserPathPreviewable(path) {
+		a.browserOpen(path, surface)
+	}
+}
+
+// browserOpen hands the file at path to the default web browser. The system is asked off the
+// window thread: on macOS the handoff waits for open to report.
+func (a *App) browserOpen(path string, surface actionSurface) {
+	a.background(nil, 0, func(context.Context) func(*App) {
+		err := app.OpenPathInBrowser(path)
+		return func(a *App) {
+			if err != nil {
+				a.operationFailed("editor_open_in_browser", documentLogError(err))
+				a.notifyError(i18n.SharedFormat(a.language(), "desktop.editorMenu.openInBrowserFailed", map[string]string{"reason": err.Error()}))
+				return
+			}
+			a.performed("editor.openInBrowser", surface)
+		}
+	})
 }

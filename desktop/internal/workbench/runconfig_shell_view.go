@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -18,10 +19,14 @@ const runConfigShellCustom = "\x00custom"
 
 // runConfigShellPick is the state of one interpreter list. choice is the entry shown, bound by
 // its address, so the list keeps its identity across paints; custom says Custom… is chosen,
-// which shows the field for a program of the user's own until another entry is chosen.
+// which shows the field for a program of the user's own until another entry is chosen. busy
+// and epoch rotate the active Part name after returning from the disabled copy so Viva does not
+// resurrect a SelectState that was left Open.
 type runConfigShellPick struct {
 	choice string
 	custom bool
+	busy   bool
+	epoch  uint64
 }
 
 // shellPick is the state of field's interpreter list, made the first time it is drawn.
@@ -105,13 +110,13 @@ func runConfigShellChoices(language i18n.Language, automatic *string, shells []l
 // family this host does not know. The installed shells are looked for again once per form,
 // off the window thread, so a shell installed since the menu last looked is listed, and the
 // list fills in when they are found.
-func (a *App) drawRunConfigShellPicker(c ui.C, p *project, f *runConfigForm, field core.RunEditorField, label string, ready bool) bool {
+func (a *App) drawRunConfigShellPicker(p *project, f *runConfigForm, field core.RunEditorField, label string, ready bool, isReady func() bool) bool {
 	kind, ok := runConfigShellKind(field.ShellFamily)
 	text := f.texts[field.ID]
 	if !ok || text == nil {
 		return false
 	}
-	// Asked on this paint, not through ui.C.After: the form first shows in a paint that may
+	// Asked on this paint, not through ui.After: the form first shows in a paint that may
 	// deliver no click, and such a paint drops what is deferred. The search runs in the
 	// background, so asking here does not hold the paint.
 	if !f.shellsAsked {
@@ -127,17 +132,39 @@ func (a *App) drawRunConfigShellPicker(c ui.C, p *project, f *runConfigForm, fie
 		pick.choice = current
 	}
 	shown := pick.choice
-	ui.Column(c.Part("shell")).Grow(1).MinWidth(0).Gap(6).Children(func() {
-		ui.Select(c.Part("choice"), &pick.choice, choices, func(choice string) string { return labels[choice] }).
-			FillWidth().MinWidth(0).Label(label).Disabled(!ready)
-		if pick.choice != shown {
-			pick.custom = pick.choice == runConfigShellCustom
-			if !pick.custom && pick.choice != *text {
-				*text = pick.choice
-				c.After(func() {
-					a.performed("run.configuration.form.interpreter.choose", surfaceMenu)
-					a.runConfigFormEdited(p, f)
-				})
+	ui.Part("shell")
+	ui.Column().Grow(1).MinWidth(0).Gap(6).Children(func() {
+		if !ready {
+			if !pick.busy {
+				pick.busy = true
+				pick.epoch++
+			}
+			// Separate identity bound to a local copy closes an open popup immediately when busy.
+			shownChoice := pick.choice
+			ui.Part("choice-disabled")
+			ui.Select(&shownChoice, choices, func(choice string) string { return labels[choice] }).
+				FillWidth().MinWidth(0).Label(label).Disabled(true)
+		} else {
+			pick.busy = false
+			if pick.epoch == 0 {
+				ui.Part("choice")
+			} else {
+				ui.Part("choice-" + strconv.FormatUint(pick.epoch, 10))
+			}
+			ui.Select(&pick.choice, choices, func(choice string) string { return labels[choice] }).
+				FillWidth().MinWidth(0).Label(label)
+			if pick.choice != shown {
+				pick.custom = pick.choice == runConfigShellCustom
+				if !pick.custom && pick.choice != *text {
+					*text = pick.choice
+					ui.After(func() {
+						if !isReady() {
+							return
+						}
+						a.performed("run.configuration.form.interpreter.choose", surfaceMenu)
+						a.runConfigFormEdited(p, f)
+					})
+				}
 			}
 		}
 		if !pick.custom {
@@ -145,13 +172,19 @@ func (a *App) drawRunConfigShellPicker(c ui.C, p *project, f *runConfigForm, fie
 		}
 		// The field is named apart from the list above it, as the toolchain settings name theirs.
 		named := i18n.Shared(language, "desktop.runConfig.interpreterCustomField")
-		box := ui.TextField(c.Part("custom"), text, named, runConfigFieldPlaceholder(language, field)).FillWidth().MinWidth(0).Disabled(!ready).
+		ui.Part("custom")
+		box := ui.TextField(text, named, runConfigFieldPlaceholder(language, field)).FillWidth().MinWidth(0).Disabled(!ready).
 			Action(icons.FolderOpen, i18n.Shared(language, "desktop.runConfig.browse"))
 		if box.Changed() {
-			c.After(func() { a.runConfigFormEdited(p, f) })
+			a.markRunConfigFormEdited(p, f)
 		}
 		if box.ActionClicked() {
-			c.After(func() { a.browseRunConfigField(p, f, field, label) })
+			ui.After(func() {
+				if !isReady() {
+					return
+				}
+				a.browseRunConfigField(p, f, field, label)
+			})
 		}
 	})
 	return true

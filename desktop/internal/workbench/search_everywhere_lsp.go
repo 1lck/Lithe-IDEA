@@ -2,8 +2,7 @@ package workbench
 
 import (
 	"context"
-	"net/url"
-	"path/filepath"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,15 +44,33 @@ type everywhereSymbolState struct {
 	query             string
 	cancel            context.CancelFunc
 	pending           []*semanticPending
-	items             []core.WorkspaceSymbol
+	items             []everywhereResolvedSymbol
 	itemKeys          map[string]bool
 	servers           []string
-	ranked            []core.WorkspaceSearchMatch
-	// lspKeys are the keys of the matches this state added to the Search Everywhere list, so
-	// they can be taken out again before the list is rebuilt.
-	lspKeys      map[string]bool
+	ranked            []everywhereRankedSymbol
+	// lspKinds maps the key of each match this state added to the Search Everywhere list to
+	// the symbol's LSP SymbolKind: the keys let the matches be taken out again before the list
+	// is rebuilt, and the kind picks the row's icon.
+	lspKinds     map[string]int
 	rankRevision uint64
 	deadline     *time.Timer
+}
+
+// everywhereResolvedSymbol holds only what ranking and display need. Path is
+// relative to the captured project root. A negative line means no source range.
+type everywhereResolvedSymbol struct {
+	core.RankCandidate
+	kind int
+	line int
+	key  string
+}
+
+// everywhereRankedSymbol is a workspace symbol turned into a Search Everywhere match, with the
+// LSP SymbolKind its server reported. The kind stays in the host, because Core's search result
+// contract has no field for it; only the row's icon reads it.
+type everywhereRankedSymbol struct {
+	match      core.WorkspaceSearchMatch
+	symbolKind int
 }
 
 // everywhereMatchKey is the identity of a match for de-duplication: path, line and name.
@@ -73,6 +90,7 @@ func (a *App) startEverywhereSymbols(p *project, query string, scope int) {
 	st.generation++
 	st.query = query
 	st.items, st.itemKeys, st.ranked, st.servers = nil, nil, nil, nil
+	st.lspKinds = nil
 	// Language servers do not run for a remote workspace yet; its symbols are the ones Core
 	// finds in the host's files.
 	if strings.TrimSpace(query) == "" || !everywhereShowsSymbols(scope) || a.plugins == nil || p.remote != nil {
@@ -125,7 +143,6 @@ func (a *App) requestEverywhereSymbols(p *project) {
 	// The goroutine reads its own copy: the window thread keeps the list as answers arrive.
 	pendings := submitted
 	plugins := a.plugins
-	request := core.PluginSemanticRequest{Operation: pluginSemanticWorkspaceSymbols, Query: query}
 	a.background(p, 0, func(context.Context) func(*App) {
 		timer := time.NewTimer(everywhereSymbolDelay)
 		defer timer.Stop()
@@ -134,6 +151,20 @@ func (a *App) requestEverywhereSymbols(p *project) {
 		case <-ctx.Done():
 			return func(*App) {}
 		}
+		lspQuery := query
+		if split, err := core.NewClient().SymbolSearchQuery(ctx, query); err != nil {
+			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				errCopy := err
+				a.post(func(a *App) {
+					if st.generation == generation {
+						a.backgroundFailed("workspace_symbol_query", errCopy)
+					}
+				})
+			}
+		} else if split.Member != "" {
+			lspQuery = split.Member
+		}
+		request := core.PluginSemanticRequest{Operation: pluginSemanticWorkspaceSymbols, Query: lspQuery}
 		type started struct {
 			pending   *semanticPending
 			operation string
@@ -264,49 +295,124 @@ func (a *App) applyWorkspaceSymbols(pending *semanticPending, event core.Backend
 	if failed {
 		return
 	}
-	symbols, err := core.PluginWorkspaceSymbols(event)
-	if err != nil {
-		a.backgroundFailed("workspace_symbols", err)
+	if len(st.items) >= everywhereSymbolLimit {
 		return
 	}
+	generation, root := st.generation, p.root
+	cancel := a.background(p, searchTimeout, func(ctx context.Context) func(*App) {
+		symbols, err := core.PluginWorkspaceSymbols(event)
+		var items []everywhereResolvedSymbol
+		if err == nil {
+			items, err = a.resolveWorkspaceSymbols(ctx, root, symbols)
+		}
+		return func(a *App) {
+			if st.generation != generation || errors.Is(err, context.Canceled) {
+				return
+			}
+			if err != nil {
+				a.backgroundFailed("workspace_symbols", err)
+				return
+			}
+			a.addWorkspaceSymbols(p, items)
+		}
+	})
+	previousCancel := st.cancel
+	st.cancel = func() {
+		if previousCancel != nil {
+			previousCancel()
+		}
+		cancel()
+	}
+}
+
+// resolveWorkspaceSymbols stops after a full page of distinct project results.
+// Invalid URIs and duplicates consume no result slots. No later page can
+// contribute once a server alone has supplied the combined result limit.
+func (a *App) resolveWorkspaceSymbols(ctx context.Context, root string, symbols []core.WorkspaceSymbol) ([]everywhereResolvedSymbol, error) {
+	seen := make(map[string]bool)
+	items := make([]everywhereResolvedSymbol, 0, min(len(symbols), everywhereSymbolLimit))
+	for page := range slices.Chunk(symbols, everywhereSymbolLimit) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		uris := make([]string, len(page))
+		for i, symbol := range page {
+			uris[i] = symbol.URI
+		}
+		paths, err := a.documentPaths(ctx, uris)
+		if err != nil {
+			return nil, err
+		}
+		for i, symbol := range page {
+			if paths[i] == "" || symbol.Name == "" {
+				continue
+			}
+			path, ok := projectRelative(root, paths[i])
+			if !ok {
+				continue
+			}
+			line := -1
+			if symbol.Range != nil {
+				line = symbol.Range.Start.Line
+			}
+			key := everywhereMatchKey(path, line, symbol.Name)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			items = append(items, everywhereResolvedSymbol{
+				RankCandidate: core.RankCandidate{Name: symbol.Name, Path: path, Container: symbol.ContainerName},
+				kind:          symbol.Kind, line: line, key: key,
+			})
+			if len(items) == everywhereSymbolLimit {
+				return items, nil
+			}
+		}
+	}
+	return items, nil
+}
+
+// addWorkspaceSymbols merges distinct project symbols from the servers and
+// ranks an immutable snapshot of the combined result.
+func (a *App) addWorkspaceSymbols(p *project, symbols []everywhereResolvedSymbol) {
+	st := &p.everywhereSymbols
 	if st.itemKeys == nil {
 		st.itemKeys = map[string]bool{}
 	}
-	added := false
+	before := len(st.items)
 	for _, symbol := range symbols {
 		if len(st.items) >= everywhereSymbolLimit {
 			break
 		}
-		path, ok := everywhereSymbolPath(p, symbol.URI)
-		if !ok || symbol.Name == "" {
-			continue
+		if !st.itemKeys[symbol.key] {
+			st.itemKeys[symbol.key] = true
+			st.items = append(st.items, symbol)
 		}
-		line := -1
-		if symbol.Range != nil {
-			line = symbol.Range.Start.Line
-		}
-		key := everywhereMatchKey(path, line, symbol.Name)
-		if st.itemKeys[key] {
-			continue
-		}
-		st.itemKeys[key] = true
-		st.items = append(st.items, symbol)
-		added = true
 	}
-	if !added {
+	if len(st.items) == before {
 		return
 	}
-	candidates := make([]core.RankCandidate, 0, len(st.items))
-	for _, item := range st.items {
-		path, _ := everywhereSymbolPath(p, item.URI)
-		candidates = append(candidates, core.RankCandidate{Name: item.Name, Path: path})
-	}
-	items := append([]core.WorkspaceSymbol(nil), st.items...)
+	items := slices.Clone(st.items)
 	st.rankRevision++
 	rankRevision := st.rankRevision
 	query, generation, kernel := st.query, st.generation, a.kernel
 	a.background(p, searchTimeout, func(ctx context.Context) func(*App) {
-		order, err := kernel.RankNames(ctx, query, candidates)
+		candidates := make([]core.RankCandidate, len(items))
+		for i, item := range items {
+			candidates[i] = item.RankCandidate
+		}
+		var (
+			order []int
+			err   error
+		)
+		if ranker, ok := kernel.(interface {
+			RankSymbolNames(context.Context, string, []core.RankCandidate) ([]int, error)
+		}); ok {
+			order, err = ranker.RankSymbolNames(ctx, query, candidates)
+		} else {
+			order, err = kernel.RankNames(ctx, query, candidates)
+		}
+		ranked := everywhereRankedMatches(items, order)
 		return func(a *App) {
 			if st.generation != generation || st.rankRevision != rankRevision {
 				return
@@ -315,7 +421,7 @@ func (a *App) applyWorkspaceSymbols(pending *semanticPending, event core.Backend
 				a.backgroundFailed("workspace_symbols_rank", err)
 				return
 			}
-			st.ranked = everywhereRankedMatches(p, items, order)
+			st.ranked = ranked
 			a.everywhereSymbolsMerge(p)
 		}
 	})
@@ -331,48 +437,30 @@ func removePendingEntry(list []*semanticPending, pending *semanticPending) []*se
 	return list
 }
 
-// everywhereSymbolPath is the project-relative slash path of a symbol's file URI, or false when the
-// file is not in the project.
-func everywhereSymbolPath(p *project, uri string) (string, bool) {
-	target, err := url.Parse(uri)
-	if err != nil || strings.ToLower(target.Scheme) != "file" {
-		return "", false
-	}
-	abs := fileURIPath(target)
-	relative, ok := projectRelative(p.root, abs)
-	if !ok {
-		return "", false
-	}
-	return filepath.ToSlash(relative), true
-}
-
-// everywhereRankedMatches turns the symbols in Core's ranking order into search matches. A symbol
-// without a range opens its file without moving the caret, so its line is left empty.
-func everywhereRankedMatches(p *project, items []core.WorkspaceSymbol, order []int) []core.WorkspaceSearchMatch {
-	matches := make([]core.WorkspaceSearchMatch, 0, len(order))
+// everywhereRankedMatches turns the symbols in Core's ranking order into search matches, each
+// keeping its symbol's SymbolKind. A symbol without a range opens its file without moving the
+// caret, so its line is left empty.
+func everywhereRankedMatches(items []everywhereResolvedSymbol, order []int) []everywhereRankedSymbol {
+	matches := make([]everywhereRankedSymbol, 0, len(order))
 	for _, index := range order {
 		if index < 0 || index >= len(items) {
 			continue
 		}
 		item := items[index]
-		path, ok := everywhereSymbolPath(p, item.URI)
-		if !ok {
-			continue
-		}
 		kind := "symbol"
-		if everywhereTypeKinds[item.Kind] {
+		if everywhereTypeKinds[item.kind] {
 			kind = "type"
 		}
 		name := item.Name
-		match := core.WorkspaceSearchMatch{Kind: kind, Path: path, Preview: name, SymbolName: &name}
-		if item.ContainerName != "" {
-			match.Preview = item.ContainerName + "." + name
+		match := core.WorkspaceSearchMatch{Kind: kind, Path: item.Path, Preview: name, SymbolName: &name}
+		if item.Container != "" {
+			match.Preview = item.Container + "." + name
 		}
-		if item.Range != nil {
-			line := item.Range.Start.Line + 1
+		if item.line >= 0 {
+			line := item.line + 1
 			match.Line = &line
 		}
-		matches = append(matches, match)
+		matches = append(matches, everywhereRankedSymbol{match: match, symbolKind: item.kind})
 	}
 	return matches
 }
@@ -380,18 +468,18 @@ func everywhereRankedMatches(p *project, items []core.WorkspaceSymbol, order []i
 // everywhereStripSymbols takes the symbol matches out of the list, before a Core answer rebuilds it.
 func (a *App) everywhereStripSymbols(p *project) {
 	st := &p.everywhereSymbols
-	if len(st.lspKeys) == 0 {
+	if len(st.lspKinds) == 0 {
 		return
 	}
 	s := &p.everywhere
 	kept := s.matches[:0:0]
 	for _, match := range s.matches {
-		if !st.lspKeys[everywhereMatchOf(match)] {
+		if _, added := st.lspKinds[everywhereMatchOf(match)]; !added {
 			kept = append(kept, match)
 		}
 	}
 	s.matches = kept
-	st.lspKeys = nil
+	st.lspKinds = nil
 }
 
 // everywhereSymbolsMerge appends the ranked symbols of the tab to the list, skipping any the Core
@@ -410,7 +498,8 @@ func (a *App) everywhereSymbolsMerge(p *project) {
 	for _, match := range s.matches {
 		seen[everywhereMatchOf(match)] = true
 	}
-	for _, match := range st.ranked {
+	for _, ranked := range st.ranked {
+		match := ranked.match
 		// The tab's kinds, which on All leave out what its filter unticked.
 		if !slices.Contains(strings.Split(s.options.kinds, ","), match.Kind) {
 			continue
@@ -420,10 +509,10 @@ func (a *App) everywhereSymbolsMerge(p *project) {
 			continue
 		}
 		seen[key] = true
-		if st.lspKeys == nil {
-			st.lspKeys = map[string]bool{}
+		if st.lspKinds == nil {
+			st.lspKinds = map[string]int{}
 		}
-		st.lspKeys[key] = true
+		st.lspKinds[key] = ranked.symbolKind
 		s.matches = append(s.matches, match)
 	}
 }

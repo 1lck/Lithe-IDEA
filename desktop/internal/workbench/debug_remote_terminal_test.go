@@ -70,7 +70,7 @@ func TestRemoteDebugTerminalRepliesWithHostPIDAndStopsWithSession(t *testing.T) 
 		// the only field added to the result Core would send on a real host.
 		directory := "src"
 		update.Events[0].RunInTerminal.RemoteDirectory = &directory
-		h.app.applyDebugUpdate(p, session, update)
+		h.app.applyDebugUpdate(p, session, update, nil)
 	}
 	type reply struct {
 		Sequence int    `json:"request_seq"`

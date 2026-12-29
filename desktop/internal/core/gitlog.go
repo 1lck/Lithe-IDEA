@@ -54,6 +54,10 @@ type GitHistoryPage struct {
 	// NextCursor continues the walk with GitHistoryPage; empty when the page reaches the end.
 	NextCursor string `json:"nextCursor,omitempty"`
 	HasMore    bool   `json:"hasMore"`
+	// ResumeToken lets Core verify the loaded prefix if NextCursor expires.
+	ResumeToken string `json:"resumeToken,omitempty"`
+	// HistoryChanged tells the caller to reload its view instead of appending this page.
+	HistoryChanged bool `json:"historyChanged,omitempty"`
 	// LimitReached says the walk stopped at the most commits its first page asked for while
 	// the history goes on; HasMore is then false.
 	LimitReached bool `json:"limitReached,omitempty"`
@@ -63,7 +67,10 @@ type GitHistoryPage struct {
 type GitCommitFile struct {
 	// Status is the normalized name-status code, such as "A", "M", "D" or "R".
 	Status string `json:"status"`
-	Path   string `json:"path"`
+	// Path is the display spelling Git reports, including any quoting and escaping.
+	Path string `json:"path"`
+	// LiteralPath is the unescaped repository-relative identity, empty when Core cannot supply it.
+	LiteralPath string `json:"literalPath,omitempty"`
 }
 
 // GitCommitDetail is one commit with the body of its message.
@@ -89,7 +96,9 @@ type gitHistoryPageRequest struct {
 	Cursor    string `json:"cursor,omitempty"`
 	Limit     int    `json:"limit"`
 	// MaxCommits is the most commits the walk reads in all; zero leaves it to the kernel.
-	MaxCommits int `json:"maxCommits,omitempty"`
+	MaxCommits  int    `json:"maxCommits,omitempty"`
+	TrackResume bool   `json:"trackResume,omitempty"`
+	ResumeToken string `json:"resumeToken,omitempty"`
 }
 
 type gitCursorRequest struct {
@@ -124,7 +133,8 @@ func (c *Client) GitReferences(ctx context.Context, root string) (GitReferences,
 // The walk starts at reference, a full or short reference name, or at every reference
 // when reference is empty. A non-empty cursor continues the walk of an earlier page and
 // must be asked with the same reference; the kernel drops a cursor that was idle for two
-// minutes and keeps at most eight, so a stale cursor fails and the history is reloaded.
+// minutes and keeps at most eight. To opt in to recovery, supply one resumeToken:
+// empty on the first request, then the token returned with the current cursor.
 // A walk that is not continued to its end should be released with CloseGitHistoryCursor.
 //
 // maxCommits, 1 to 100,000, is the most commits the walk reads in all, fixed by its first
@@ -132,8 +142,11 @@ func (c *Client) GitReferences(ctx context.Context, root string) (GitReferences,
 // The page that stops at the bound while the history goes on says LimitReached.
 //
 // GitHistoryPage starts git and blocks; call it from a background goroutine.
-func (c *Client) GitHistoryPage(ctx context.Context, root, reference, cursor string, limit, maxCommits int) (GitHistoryPage, error) {
+func (c *Client) GitHistoryPage(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (GitHistoryPage, error) {
 	request := gitHistoryPageRequest{Root: root, Reference: reference, Order: "date", Cursor: cursor, Limit: limit, MaxCommits: maxCommits}
+	if len(resumeToken) != 0 {
+		request.TrackResume, request.ResumeToken = cursor == "", resumeToken[0]
+	}
 	var page GitHistoryPage
 	if err := c.Execute(ctx, "git.historyPage", request, &page); err != nil {
 		return GitHistoryPage{}, err
@@ -158,6 +171,23 @@ func (c *Client) CloseGitHistoryCursor(ctx context.Context, root, cursor string)
 func (c *Client) GitCommitFiles(ctx context.Context, root, commit string) ([]GitCommitFile, error) {
 	var response gitFilesResponse
 	if err := c.Execute(ctx, "git.commitFiles", gitCommitRequest{Root: root, Commit: commit}, &response); err != nil {
+		return nil, err
+	}
+	return nonNil(response.Files), nil
+}
+
+// GitCommitFilesExact returns the rows of commit that change the repository path exactly: its
+// destination, a deletion, or the source of a true rename. root must be the repository root.
+//
+// GitCommitFilesExact starts git and blocks; call it from a background goroutine.
+func (c *Client) GitCommitFilesExact(ctx context.Context, root, commit, path string) ([]GitCommitFile, error) {
+	request := struct {
+		Root      string `json:"root"`
+		Commit    string `json:"commit"`
+		ExactPath string `json:"exactPath"`
+	}{Root: root, Commit: commit, ExactPath: path}
+	var response gitFilesResponse
+	if err := c.Execute(ctx, "git.commitFiles", request, &response); err != nil {
 		return nil, err
 	}
 	return nonNil(response.Files), nil
@@ -238,6 +268,7 @@ type GraphLabel struct {
 // AdjacentPosition in the row above (Direction "up") or below ("down").
 type GraphElement struct {
 	ID               string `json:"id"`
+	HoverChain       int    `json:"hoverChain,omitempty"`
 	Position         int    `json:"position"`
 	AdjacentPosition int    `json:"adjacentPosition"`
 	Direction        string `json:"direction"`
@@ -253,6 +284,7 @@ type GraphElement struct {
 // GraphRow is the layout of one visible commit.
 type GraphRow struct {
 	CommitHash    string         `json:"commitHash"`
+	HoverChain    int            `json:"hoverChain,omitempty"`
 	Lane          int            `json:"lane"`
 	LaneCount     int            `json:"laneCount"`
 	ColorID       int32          `json:"colorId"`
@@ -274,6 +306,9 @@ type Graph struct {
 	CurrentBranchHashes []string `json:"currentBranchHashes"`
 }
 
+// graphResult opts a fresh GitGraph destination into direct envelope decoding.
+type graphResult Graph
+
 // GitGraph lays out the commit graph of the commits in request. It runs no process.
 func (c *Client) GitGraph(ctx context.Context, request GraphRequest) (Graph, error) {
 	mode := "compact"
@@ -289,13 +324,13 @@ func (c *Client) GitGraph(ctx context.Context, request GraphRequest) (Graph, err
 		CurrentBranch:     request.CurrentBranch,
 		CheckedOutHeads:   request.CheckedOutHeads,
 	}
-	var graph Graph
+	var graph graphResult
 	if err := c.Execute(ctx, "git.graphProjection", wire, &graph); err != nil {
 		return Graph{}, err
 	}
 	graph.Rows = nonNil(graph.Rows)
 	graph.CurrentBranchHashes = nonNil(graph.CurrentBranchHashes)
-	return graph, nil
+	return Graph(graph), nil
 }
 
 // ReferenceTreeNode is one node of the reference tree: a folder made of a name part
@@ -337,14 +372,22 @@ func (c *Client) GitReferenceTree(ctx context.Context, names []string, prioritiz
 
 // GitChangedFolder is one folder of changed files (git.changedFileGroups): Path from the top
 // of the repository, "" for the top itself, and Files, indices into the grouped paths of the
-// files directly in it, in name order.
+// files directly in it, in name order. Depth and Label are only set by GitChangedFolderTree:
+// how many folder rows the folder's row is under, and what the row shows.
 type GitChangedFolder struct {
 	Path  string `json:"path"`
 	Files []int  `json:"files"`
+	Depth int    `json:"depth,omitempty"`
+	Label string `json:"label,omitempty"`
 }
 
 type changedFileGroupsRequest struct {
-	Paths []string `json:"paths"`
+	Paths []string               `json:"paths"`
+	Nest  *changedFileGroupsNest `json:"nest,omitempty"`
+}
+
+type changedFileGroupsNest struct {
+	Compact bool `json:"compact,omitempty"`
 }
 
 type changedFileGroupsResponse struct {
@@ -354,7 +397,19 @@ type changedFileGroupsResponse struct {
 // GitChangedFileGroups groups repository-relative paths by folder, folders and files in the
 // project tree's natural order. It runs no process.
 func (c *Client) GitChangedFileGroups(ctx context.Context, paths []string) ([]GitChangedFolder, error) {
-	request := changedFileGroupsRequest{Paths: nonNil(paths)}
+	return c.changedFileGroups(ctx, changedFileGroupsRequest{Paths: nonNil(paths)})
+}
+
+// GitChangedFolderTree groups paths as GitChangedFileGroups does and lists them as the folder
+// tree a folder view shows: the folders above them without files of their own come too, in the
+// same order, each with its Depth and Label. With compact, a folder other than the top that
+// holds no file and one folder shares that folder's row, whose Label joins the chain's names
+// with "/". It runs no process.
+func (c *Client) GitChangedFolderTree(ctx context.Context, paths []string, compact bool) ([]GitChangedFolder, error) {
+	return c.changedFileGroups(ctx, changedFileGroupsRequest{Paths: nonNil(paths), Nest: &changedFileGroupsNest{Compact: compact}})
+}
+
+func (c *Client) changedFileGroups(ctx context.Context, request changedFileGroupsRequest) ([]GitChangedFolder, error) {
 	var response changedFileGroupsResponse
 	if err := c.Execute(ctx, "git.changedFileGroups", request, &response); err != nil {
 		return nil, err

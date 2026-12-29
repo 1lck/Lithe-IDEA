@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -136,7 +137,11 @@ type beforeLaunchRun struct {
 	language         i18n.Language
 	messages         i18n.BuildMessages
 	instances        [][]buildInstance
+	captures         [][]buildModelInputCapture
 	remote           *remoteRunHost
+	logs             core.LogEmitter
+	// automaticShells are the process steps whose shell interpreter is left automatic.
+	automaticShells map[string]bool
 }
 
 // runBeforeLaunchSteps starts each step in order off the window thread and waits for it;
@@ -145,7 +150,10 @@ type beforeLaunchRun struct {
 func (a *App) runBeforeLaunchSteps(p *project, op *buildOperation, steps []core.RunBeforeLaunchItem, start func()) {
 	run := beforeLaunchRun{
 		root: p.root, kernel: a.kernel, language: a.language(), messages: a.text.Build,
-		instances: make([][]buildInstance, len(steps)),
+		instances:       make([][]buildInstance, len(steps)),
+		captures:        make([][]buildModelInputCapture, len(steps)),
+		logs:            a.logSink,
+		automaticShells: automaticShellRuns(p.runConfigs.list),
 	}
 	if a.plugins != nil {
 		run.pluginRoot = a.plugins.Root
@@ -153,10 +161,15 @@ func (a *App) runBeforeLaunchSteps(p *project, op *buildOperation, steps []core.
 	for index, step := range steps {
 		if step.Task != nil {
 			run.instances[index] = p.runTypeInstances(step.Task.RunTypeKey)
+			captures := make([]buildModelInputCapture, len(run.instances[index]))
+			for i, inst := range run.instances[index] {
+				captures[i] = p.captureBuildModelInputs(inst)
+			}
+			run.captures[index] = captures
 		}
 	}
 	if p.remote != nil {
-		host := a.remoteRunHostFor(p, op)
+		host := a.remoteRunHostOf(p, op)
 		run.remote = &host
 	}
 	a.background(p, 0, func(ctx context.Context) func(*App) {
@@ -169,7 +182,7 @@ func (a *App) runBeforeLaunchSteps(p *project, op *buildOperation, steps []core.
 				"index": fmt.Sprint(index + 1), "count": fmt.Sprint(len(steps)), "name": step.Name,
 			})
 			a.streamBuildOutput(p, op, "\x1b[2m"+header+"\x1b[0m\n")
-			if err := a.runBeforeLaunchStep(ctx, p, op, run, run.instances[index], step); err != nil {
+			if err := a.runBeforeLaunchStep(ctx, p, op, run, run.instances[index], run.captures[index], step); err != nil {
 				return func(a *App) { a.failBeforeLaunch(p, op, step, err) }
 			}
 		}
@@ -186,37 +199,40 @@ func (a *App) runBeforeLaunchSteps(p *project, op *buildOperation, steps []core.
 // runBeforeLaunchStep starts one step's process with its output in op's console and waits
 // for it to exit. instances are the detected instances of the build system whose task the
 // step runs, nil for a process run.
-func (a *App) runBeforeLaunchStep(ctx context.Context, p *project, op *buildOperation, run beforeLaunchRun, instances []buildInstance, step core.RunBeforeLaunchItem) error {
+func (a *App) runBeforeLaunchStep(ctx context.Context, p *project, op *buildOperation, run beforeLaunchRun, instances []buildInstance, captures []buildModelInputCapture, step core.RunBeforeLaunchItem) error {
 	bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 	defer cancel()
 	prepare, release := op.bind(bounded)
 	defer release()
 	output := func(text string) { a.streamBuildOutput(p, op, text) }
 	if step.Task != nil {
-		return a.runBeforeLaunchTask(prepare, p, run, instances, step, output)
+		return a.runBeforeLaunchTask(prepare, op, p, run, instances, captures, step, output)
 	}
 	if run.remote != nil {
-		return run.remote.runStep(ctx, prepare, step)
+		return run.remote.runStep(ctx, prepare, op, step)
 	}
-	process, cleanup, err := a.startConfiguredProcess(prepare, prepare, run.kernel, run.language, run.root, step.ConfigurationID, output)
+	process, span, cleanup, err := a.startConfiguredProcess(prepare, prepare, run.kernel, run.language, run.logs, run.root, step.ConfigurationID, run.automaticShells[step.ConfigurationID], output)
 	defer cleanup()
 	if err != nil {
+		span.finishStartError(prepare, op, err, err)
 		return err
 	}
-	return process.Wait()
+	err = process.Wait()
+	span.finishExit(prepare, op, err, err)
+	return err
 }
 
 // runBeforeLaunchTask starts the process of a plugin's task step under ctx and waits for it:
 // Core plans the build system's command with the saved values, at the step's working
 // directory, and the build tool of the instance the plan picks runs it. A build system with
 // no detected instance cannot run the task.
-func (a *App) runBeforeLaunchTask(ctx context.Context, p *project, run beforeLaunchRun, instances []buildInstance, step core.RunBeforeLaunchItem, output func(string)) error {
+func (a *App) runBeforeLaunchTask(ctx context.Context, op *buildOperation, p *project, run beforeLaunchRun, instances []buildInstance, captures []buildModelInputCapture, step core.RunBeforeLaunchItem, output func(string)) error {
 	if len(instances) == 0 || run.pluginRoot == "" {
 		return errors.New(run.messages.TargetMissing)
 	}
 	task := *step.Task
-	planned, err := a.planDeclaredProcess(ctx, p, run.root, run.pluginRoot, instances, run.messages, func(manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
-		return run.kernel.PlanBeforeLaunchTask(ctx, manifest, task.BuildSystemID, run.root, core.BeforeLaunchTaskPlanRequest{
+	planned, releaseLeases, err := a.declaredProcessSpec(ctx, run.kernel, p, run.root, run.pluginRoot, instances, captures, run.messages, func(planCtx context.Context, manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
+		return run.kernel.PlanBeforeLaunchTask(planCtx, manifest, task.BuildSystemID, run.root, core.BeforeLaunchTaskPlanRequest{
 			Task: task, WorkingDirectory: step.WorkingDirectory, Instances: sources.instances,
 			PluginDirectory: sources.pluginDirectory, WorkspaceStateDirectory: sources.stateDirectory,
 			ProjectCodeAllowed: p.trust.allowed(),
@@ -225,9 +241,16 @@ func (a *App) runBeforeLaunchTask(ctx context.Context, p *project, run beforeLau
 	if err == nil {
 		err = ctx.Err()
 	}
+	for _, capture := range captures {
+		if err == nil && !capture.isCurrent() {
+			err = errBuildModelInputsRevoked
+		}
+	}
 	if err != nil {
+		releaseLeases()
 		return err
 	}
+	releaseLeases()
 	if run.remote != nil {
 		host := *run.remote
 		host.label = core.NewRemoteResourceLabel("run", step.Name)
@@ -235,13 +258,18 @@ func (a *App) runBeforeLaunchTask(ctx context.Context, p *project, run beforeLau
 		if err != nil {
 			return err
 		}
-		return host.waitStep(ctx, start)
+		return host.waitStep(ctx, op, start)
 	}
-	process, err := planned.startLocal(ctx, run.root, output)
+	spec := planned.local
+	span := startRunProcessSpan(ctx, run.logs, spec.Executable)
+	process, err := buildprocess.Start(ctx, spec, func(_ buildprocess.Stream, text string) { output(text) })
 	if err != nil {
+		span.finishStartError(ctx, op, err, err)
 		return err
 	}
-	return process.Wait()
+	err = process.Wait()
+	span.finishExit(ctx, op, err, err)
+	return err
 }
 
 // failBeforeLaunch ends op because step did not exit with 0, naming the step and its exit
@@ -310,44 +338,45 @@ func (a *App) cancelBeforeLaunch(p *project) {
 // drawBeforeLaunchConfirmation declares the question whether to run the steps a project file
 // names: each step's name and what it starts. Run remembers the list for this project; Cancel
 // does not start the configuration. A stop while it is open closes it.
-func (a *App) drawBeforeLaunchConfirmation(c ui.C, p *project) {
+func (a *App) drawBeforeLaunchConfirmation(p *project) {
 	ask := p.runConfigs.beforeLaunch
 	if ask == nil {
 		return
 	}
 	cancel := func() { a.cancelBeforeLaunch(p) }
 	if !a.ownsLiveOperation(p, ask.op) {
-		c.After(cancel)
+		ui.After(cancel)
 		return
 	}
 	language := a.language()
 	open := true
 	title := i18n.Shared(language, "desktop.runConfig.beforeLaunch.confirmTitle")
-	closed := ui.ModalWith(c, &open, title, ui.ModalSpec{Width: 520}, func() {
-		k := c.Part("run-before-launch-confirm")
-		ui.Column(k).FillWidth().Gap(8).Children(func() {
-			ui.Paragraph(k, i18n.SharedFormat(language, "desktop.runConfig.beforeLaunch.confirmBody", map[string]string{"name": ask.name}), 4).Color(a.colors.Text)
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 520}, func() {
+		ui.Part("run-before-launch-confirm")
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			ui.Paragraph(i18n.SharedFormat(language, "desktop.runConfig.beforeLaunch.confirmBody", map[string]string{"name": ask.name}), 4).Color(a.colors.Text)
 			for index, step := range ask.steps {
-				row := k.Part(fmt.Sprint(index))
-				ui.Column(row).FillWidth().Gap(2).Children(func() {
-					ui.Text(row, fmt.Sprintf("%d. %s", index+1, step.Name)).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis()
+				ui.Part(fmt.Sprint(index))
+				ui.Column().FillWidth().Gap(2).Children(func() {
+					ui.Text(fmt.Sprintf("%d. %s", index+1, step.Name)).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis()
 					if step.Summary != "" {
-						ui.Text(row, step.Summary).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
+						ui.Text(step.Summary).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 					}
 				})
 			}
 		})
 	}, func() {
-		ui.Row(c.Part("run-before-launch-confirm-footer")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.Spacer(c)
-			if ui.Button(c, i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
-				c.After(func() {
+		ui.Part("run-before-launch-confirm-footer")
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			ui.Spacer()
+			if ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
+				ui.After(func() {
 					a.performed("run.beforeLaunch.cancel", surfaceButton)
 					cancel()
 				})
 			}
-			if ui.Button(c, i18n.Shared(language, "desktop.runConfig.beforeLaunch.confirmRun")).Clicked() {
-				c.After(func() {
+			if ui.Button(i18n.Shared(language, "desktop.runConfig.beforeLaunch.confirmRun")).Primary().Clicked() {
+				ui.After(func() {
 					p.runConfigs.beforeLaunch = nil
 					a.performed("run.beforeLaunch.allow", surfaceButton)
 					a.approveBeforeLaunch(p.root, ask.fingerprint)
@@ -357,6 +386,6 @@ func (a *App) drawBeforeLaunchConfirmation(c ui.C, p *project) {
 		})
 	})
 	if closed {
-		c.After(cancel)
+		ui.After(cancel)
 	}
 }

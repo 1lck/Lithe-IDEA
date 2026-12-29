@@ -1,0 +1,54 @@
+{
+  "id": "plugin-search-providers",
+  "area": "扩展",
+  "group": "插件与主题",
+  "capability": "插件向全局搜索（Search Everywhere）注册自定义搜索提供者，支持在全部标签页混排、动态独立标签页及超出折叠，并支持文件定位与插件函数激活。",
+  "owner": "Extensions",
+  "verification": "使用合成插件后端注册多个搜索提供者（含 file 与 function 目标），核对重复与数量上限拒绝、防抖查询、Core 统一解码与排序、All 混排与过滤器开关、动态标签页及溢出菜单、文件预览/跳转与函数激活、订阅释放与取消清理，并附明暗主题与中英文无头截图。",
+  "notes": "归属 API-08，新增宿主方法 lithe/host/workspace/registerSearchProvider（权限 workspace.searchProviders，本地工作区，单插件单上下文上限 8 个）；Core 命令 plugins.searchProviders.decode 负责结果校验、去重与匹配排序，不提升任何系统 API 或协议版本。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/plugin_session.go",
+      "desktop/internal/core/plugin_search_test.go",
+      "desktop/internal/pluginservice/hostsearch.go",
+      "desktop/internal/pluginservice/hostsearch_test.go",
+      "desktop/internal/workbench/search_everywhere_plugins.go",
+      "desktop/internal/workbench/search_everywhere.go",
+      "desktop/internal/workbench/search_everywhere_view.go",
+      "desktop/internal/workbench/search_everywhere_plugins_test.go",
+      "desktop/internal/workbench/search_everywhere_plugins_visual_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/plugin_session.go",
+      "desktop/internal/core/plugin_search_test.go",
+      "desktop/internal/pluginservice/hostsearch.go",
+      "desktop/internal/pluginservice/hostsearch_test.go",
+      "desktop/internal/workbench/search_everywhere_plugins.go",
+      "desktop/internal/workbench/search_everywhere.go",
+      "desktop/internal/workbench/search_everywhere_view.go",
+      "desktop/internal/workbench/search_everywhere_plugins_test.go",
+      "desktop/internal/workbench/search_everywhere_plugins_visual_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/plugin_session.go",
+      "desktop/internal/core/plugin_search_test.go",
+      "desktop/internal/pluginservice/hostsearch.go",
+      "desktop/internal/pluginservice/hostsearch_test.go",
+      "desktop/internal/workbench/search_everywhere_plugins.go",
+      "desktop/internal/workbench/search_everywhere.go",
+      "desktop/internal/workbench/search_everywhere_view.go",
+      "desktop/internal/workbench/search_everywhere_plugins_test.go",
+      "desktop/internal/workbench/search_everywhere_plugins_visual_test.go"
+    ]
+  }
+}

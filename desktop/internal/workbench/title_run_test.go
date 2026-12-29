@@ -107,6 +107,9 @@ func TestTitleRunOnCurrentFileExplainsAConfigurationIsNeeded(t *testing.T) {
 	if h.app.titleRunLabel() != h.app.text.Title.CurrentFile || len(gate.requests) != 0 {
 		t.Fatalf("label %q, %d run requests", h.app.titleRunLabel(), len(gate.requests))
 	}
+	if h.app.chrome.isOpen(catalogIndex[itemRun]) {
+		t.Fatal("Current File Run with no runnable target must not open an empty Run window")
+	}
 }
 
 // Debug on a configuration whose run declares no adapter names the configuration and plans
@@ -185,7 +188,7 @@ func TestStaticModelDetectionResolvesRunConfigurations(t *testing.T) {
 	p := h.app.project
 	since := p.runConfigs.generation
 	h.app.post(func(a *App) {
-		a.finishBuildDetection(p, p.build.generation, []buildInstance{runConfigInstance("app")}, nil)
+		a.finishBuildDetection(p, p.build.generation, []buildInstance{runConfigInstance("app")}, nil, nil)
 	})
 	awaitRunConfigsAfter(t, h, p, since)
 	if len(p.runConfigs.list) != 1 || p.runConfigs.list[0].Name != "Run Main" || h.app.titleRunLabel() != "Run Main" {

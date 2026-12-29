@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -19,6 +19,9 @@ import (
 
 // BackendRequest is the workspace a language server serves.
 type BackendRequest struct {
+	// ProviderSelected binds the pending start to the exact selected package
+	// before preparing any runtime. The caller may cancel a superseded start.
+	ProviderSelected func(pluginID, version string)
 	// RootURI and WorkingDirectory are the workspace root.
 	RootURI          any
 	WorkingDirectory string
@@ -43,6 +46,8 @@ type LanguageSession struct {
 	// PluginID and Version identify the package that is running.
 	PluginID string
 	Version  string
+	// PluginName labels workspace preparation when there is no editor yet.
+	PluginName string
 	// LanguageID identifies the exact declaration used by this session.
 	LanguageID string
 	// Warnings preserves partial discovery failures for the owning log boundary.
@@ -58,18 +63,41 @@ type LanguageSession struct {
 	// started for. A plugin backend reaches the server through them.
 	ContextID         string
 	ContextGeneration uint64
+	// WorkspaceID is the opaque, stable per-workspace-root identity used to scope
+	// Core log channels across restarts and project reopens without exposing paths.
+	WorkspaceID string
 	// Generation is raised each time the server starts for the context, so a
 	// backend can tell which process a state or a notification belongs to.
 	Generation uint64
 	// temporary is the scratch directory of one backend-resolved start; it is
 	// removed when the process ends.
 	temporary string
+	// launch is set when the backend's launch answer carried the server's
+	// workspace configuration; an immediate setting change asks it again.
+	launch *launchConfiguration
 	languageSessionState
 }
 
 // ServesAttachment reports whether the server belongs to this exact workspace connection.
 func (s *LanguageSession) ServesAttachment(connection *core.RemoteWorkspaceConnection) bool {
 	return (s.remote == nil && connection == nil) || s.remote.SameAttachment(connection)
+}
+
+// LanguageServerProviderID returns the provider identifier passed to Core when starting the
+// language server owned by pluginID.
+func LanguageServerProviderID(pluginID string) string {
+	return pluginID + "/language-server"
+}
+
+// LanguageServerProviderIDForWorkspace returns the provider identifier passed to Core when
+// starting pluginID's language server for an opaque workspaceID, keeping distinct open
+// projects on separate Core log channels while preserving log continuity when the same
+// project is closed and reopened without exposing workspace paths.
+func LanguageServerProviderIDForWorkspace(pluginID, workspaceID string) string {
+	if workspaceID == "" {
+		return LanguageServerProviderID(pluginID)
+	}
+	return pluginID + "/language-server/" + workspaceID
 }
 
 // StartLanguageServer starts the language server of the plugin that serves
@@ -79,9 +107,16 @@ func (s *LanguageSession) ServesAttachment(connection *core.RemoteWorkspaceConne
 // the ordinary case for most files, not a failure.
 func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanager.Entry, languageID string, request BackendRequest) (*LanguageSession, error) {
 	ctx = core.WithoutRemoteWorkspace(ctx)
-	entry, ok, err := s.LanguageServerProvider(ctx, entries, languageID)
+	provider, ok, err := s.languageServerProvider(ctx, entries, languageID)
+	entry := provider.entry
 	if !ok {
 		return nil, err
+	}
+	if request.ProviderSelected != nil {
+		request.ProviderSelected(entry.Installed.ID, entry.Installed.Version)
+		if cancelErr := ctx.Err(); cancelErr != nil {
+			return nil, errors.Join(err, cancelErr)
+		}
 	}
 	ctx, preparation, preparationErr := s.beginRuntimePreparation(ctx, entry.Installed.ID)
 	if preparationErr != nil {
@@ -97,10 +132,7 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		s.EndAttempt(ctx, attempt, core.StageResolve, cause)
 		return nil, errors.Join(err, cause)
 	}
-	manifest, readErr := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
-	if readErr != nil {
-		return fail(readErr)
-	}
+	manifest := provider.manifest
 	workspaceContext, contextErr := s.workspaceForBackend(ctx, request)
 	if contextErr != nil {
 		return fail(contextErr)
@@ -133,14 +165,16 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 			workspacePlan = &plan
 		}
 	}
-	var runtimeErr error
-	if uiProcess {
-		runtimes, runtimeErr = s.EnsureRuntimesWithSettings(ctx, manifest, entry.Installed.Path, entry.Installed.ID, entry.Installed.Version, false, settings, request.RuntimeProgress)
-	} else {
-		runtimes, runtimeErr = s.prepareRemoteRuntimes(ctx, entry.Installed, manifest, request.RemoteConnection, workspaceContext.HostPlatform(), request.RuntimeProgress)
-	}
-	if runtimeErr != nil {
-		return fail(runtimeErr)
+	if provider.declared.HasManagedRuntimes {
+		var runtimeErr error
+		if uiProcess {
+			runtimes, runtimeErr = s.ensureRuntimes(ctx, manifest, entry.Installed.Path, entry.Installed.ID, entry.Installed.Version, false, &settings, request.RuntimeProgress)
+		} else {
+			runtimes, runtimeErr = s.prepareRemoteRuntimes(ctx, entry.Installed, manifest, request.RemoteConnection, workspaceContext.HostPlatform(), request.RuntimeProgress)
+		}
+		if runtimeErr != nil {
+			return fail(runtimeErr)
+		}
 	}
 	if _, contextErr := s.workspaceForBackend(ctx, request); contextErr != nil {
 		return fail(contextErr)
@@ -152,13 +186,18 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 	defer cancelStart()
 	// State lives beside the installed versions, never inside one: an installed
 	// package is read-only for the host, and a version directory that changed
-	// would no longer match the digest the user approved.
-	stateDirectory := pluginpkg.VersionStateRoot(s.Root, entry.Installed.ID, entry.Installed.Version)
+	// would no longer match the digest the user approved. Plugin-wide state
+	// survives version updates and is removed on uninstall.
+	stateDirectory := pluginpkg.DataRoot(s.Root, entry.Installed.ID)
+	workspaceID := ""
+	if workspaceContext.Path != "" && s.Contexts != nil {
+		workspaceID = s.Contexts.RootID(entry.Installed.ID, workspaceContext.Path)
+	}
 	start := pluginbackend.StartRequest{
 		Manifest:           manifest,
 		PackageDirectory:   entry.Installed.Path,
 		PluginID:           entry.Installed.ID,
-		ProviderID:         entry.Installed.ID + "/language-server",
+		ProviderID:         LanguageServerProviderIDForWorkspace(entry.Installed.ID, workspaceID),
 		LanguageID:         languageID,
 		Attempt:            attempt,
 		StateDirectory:     stateDirectory,
@@ -182,8 +221,10 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		start.PrepareRemote = s.RemoteDeployment(entry.Installed, manifest, workspaceContext.HostPlatform(), request.RuntimeProgress)
 	}
 	temporary := ""
-	if declaresBackendLaunch(manifest, languageID) {
-		resolved, resolveErr := s.resolveBackendLaunch(ctx, entry.Installed.ID, entry.Installed.Version, manifest, languageID, workspaceContext, start, runtimes, uiProcess)
+	var launch *launchConfiguration
+	retention, hasRetention := declaredLanguageServerStateRetention(manifest, languageID)
+	if provider.server.BackendLaunch {
+		resolved, resolveErr := s.resolveBackendLaunch(ctx, entry.Installed.ID, entry.Installed.Version, manifest, languageID, workspaceContext, start, runtimes, provider.declared.RequiresTools, uiProcess)
 		if resolveErr != nil {
 			if core.IsLaunchRemoteUnsupported(resolveErr) {
 				return nil, err
@@ -193,36 +234,36 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		start.Plan = resolved.plan
 		start.WorkspaceStateDirectory = resolved.directories.workspaceState
 		temporary = resolved.directories.temporary
+		start.ServerTemporaryDirectory = temporary
+		launch = resolved.configuration
+	} else if uiProcess && hasRetention && workspaceContext.Path != "" {
+		workspaceState, dirErr := languageServerWorkspaceStateDir(s.Root, entry.Installed.ID, languageID, workspaceContext.Path)
+		if dirErr != nil {
+			return fail(dirErr)
+		}
+		if mkdirErr := os.MkdirAll(workspaceState, 0o700); mkdirErr != nil {
+			return fail(mkdirErr)
+		}
+		s.touchLanguageServerWorkspaceState(ctx, workspaceState)
+		start.WorkspaceStateDirectory = workspaceState
 	}
 	if _, contextErr := s.workspaceForBackend(ctx, request); contextErr != nil {
-		removeTemporary(temporary)
+		s.removeTemporary(ctx, temporary)
 		return fail(contextErr)
 	}
 	started, startErr := s.Backend.Start(ctx, start)
 	if startErr != nil {
-		removeTemporary(temporary)
+		s.removeTemporary(ctx, temporary)
 		if core.IsLaunchRemoteUnsupported(startErr) {
 			return nil, err
 		}
 		return fail(startErr)
 	}
-	if _, contextErr := s.workspaceForBackend(ctx, request); contextErr != nil {
-		preparation.retryCleanup = func(stopCtx context.Context) error {
-			disposed, err := s.Backend.StopAndDispose(stopCtx, started)
-			if disposed {
-				removeTemporary(temporary)
-			}
-			return s.runtimeStopFailure(stopCtx, disposed, err)
-		}
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), backendStopTimeout)
-		cleanupErr = preparation.retryCleanup(stopCtx)
-		cancel()
-		return fail(errors.Join(contextErr, cleanupErr))
-	}
 	session := &LanguageSession{
 		PluginID:          entry.Installed.ID,
 		Version:           entry.Installed.Version,
 		LanguageID:        languageID,
+		PluginName:        provider.declared.Identity.DisplayName,
 		Warnings:          err,
 		manifest:          append(json.RawMessage(nil), manifest...),
 		workspace:         request.WorkingDirectory,
@@ -231,9 +272,32 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		Documents:         pluginlsp.New(s.kernel, started.ID),
 		ContextID:         workspaceContext.ContextID,
 		ContextGeneration: workspaceContext.Generation,
+		WorkspaceID:       workspaceID,
 		temporary:         temporary,
+		launch:            launch,
 	}
-	s.registerLanguageSession(session)
+	_, contextErr = s.workspaceForBackend(ctx, request)
+	if contextErr == nil {
+		contextErr = preparation.publish(ctx, func() { s.registerLanguageSession(session) })
+	}
+	if contextErr != nil {
+		preparation.retryCleanup = func(stopCtx context.Context) error {
+			return session.disposal.run(stopCtx, func() (bool, error) {
+				disposed, err := s.Backend.StopAndDispose(stopCtx, started)
+				if disposed {
+					s.removeTemporary(stopCtx, temporary)
+				}
+				return disposed, s.runtimeStopFailure(stopCtx, disposed, err)
+			})
+		}
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), backendStopTimeout)
+		cleanupErr = preparation.retryCleanup(stopCtx)
+		cancel()
+		return fail(errors.Join(contextErr, cleanupErr))
+	}
+	if hasRetention && workspaceContext.Path != "" {
+		s.pruneLanguageServerState(ctx, entry.Installed.ID, languageID, retention, workspaceContext.Path)
+	}
 	return session, nil
 }
 
@@ -268,16 +332,37 @@ func (s *Service) ServeLanguageSession(ctx context.Context, session *LanguageSes
 	if session == nil {
 		return nil
 	}
+	// Register cancellation before the reader can acquire the drain gate.
+	// Teardown either cancels this wait or prevents it from starting.
+	session.mu.Lock()
+	if session.ended {
+		session.mu.Unlock()
+		return nil
+	}
+	if session.cancelServe != nil {
+		session.mu.Unlock()
+		return errors.New("language session already has an event reader")
+	}
+	reader, cancel := context.WithCancel(ctx)
+	session.cancelServe = cancel
+	session.mu.Unlock()
 	// The service sees the events plugin backends depend on (completions of the
 	// requests they forward, lifecycle changes, forwarded notifications) before
 	// the window's observer, which keeps owning diagnostics and semantic answers.
 	defer session.end()
-	return s.Backend.Serve(ctx, session.Session, func(event core.BackendEvent) {
+	err := s.Backend.Serve(reader, session.Session, func(event core.BackendEvent) {
+		if reader.Err() != nil {
+			return
+		}
 		s.observeLanguage(session, event)
 		if observe != nil {
 			observe(event)
 		}
 	})
+	if errors.Is(err, context.Canceled) && reader.Err() != nil && ctx.Err() == nil {
+		return nil
+	}
+	return err
 }
 
 // RequestLanguageSession submits one semantic request to the session and returns
@@ -294,43 +379,39 @@ func (s *Service) StopLanguageServer(ctx context.Context, session *LanguageSessi
 	if session == nil {
 		return nil
 	}
-	session.end()
-	s.observeLanguage(session, core.BackendEvent{Type: "stateChanged", State: "stopped"})
-	disposed, err := s.Backend.StopAndDispose(ctx, session.Session)
-	if disposed {
-		s.unregisterLanguageSession(session)
-		removeTemporary(session.temporary)
-	}
-	return err
-}
-
-type languageServerDeclaration struct {
-	LanguageServers []struct {
-		LanguageID string `json:"languageID"`
-		Launch     struct {
-			Kind string `json:"kind"`
-		} `json:"launch"`
-	} `json:"languageServers"`
-}
-
-// declaresBackendLaunch reports whether the plugin's backend resolves the launch
-// of the language server for languageID.
-func declaresBackendLaunch(manifest json.RawMessage, languageID string) bool {
-	var declaration languageServerDeclaration
-	if json.Unmarshal(manifest, &declaration) != nil {
-		return false
-	}
-	for _, server := range declaration.LanguageServers {
-		if server.LanguageID == languageID {
-			return server.Launch.Kind == "backend"
+	return session.disposal.run(ctx, func() (bool, error) {
+		session.end()
+		s.observeLanguage(session, core.BackendEvent{Type: "stateChanged", State: "stopped"})
+		disposed, err := s.Backend.StopAndDispose(ctx, session.Session)
+		if disposed {
+			s.unregisterLanguageSession(session)
+			s.removeTemporary(ctx, session.temporary)
 		}
-	}
-	return false
+		return disposed, err
+	})
 }
 
-func removeTemporary(directory string) {
-	if directory != "" {
-		_ = os.RemoveAll(directory)
+func (s *Service) removeTemporary(ctx context.Context, directory string) {
+	if directory == "" {
+		return
+	}
+	removeAll := os.RemoveAll
+	if s != nil && s.removeTempDir != nil {
+		removeAll = s.removeTempDir
+	}
+	err := removeAll(directory)
+	if err == nil {
+		return
+	}
+	// log-exempt: 预期的缺失：临时目录尚未创建或已被移除。
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if s != nil && s.TempCleanupFailed != nil {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		s.TempCleanupFailed(ctx, err)
 	}
 }
 
@@ -343,30 +424,33 @@ func removeTemporary(directory string) {
 // The error summarises plugins whose manifests could not be read; the others are
 // still searched, so one broken package does not hide a working provider.
 func (s *Service) LanguageServerProvider(ctx context.Context, entries []pluginmanager.Entry, languageID string) (pluginmanager.Entry, bool, error) {
+	provider, ok, err := s.languageServerProvider(ctx, entries, languageID)
+	return provider.entry, ok, err
+}
+
+type languageProvider struct {
+	installedManifest
+	declared core.PluginContributions
+	server   core.ContributedLanguageServer
+}
+
+func (s *Service) languageServerProvider(ctx context.Context, entries []pluginmanager.Entry, languageID string) (languageProvider, bool, error) {
 	if s == nil || languageID == "" {
-		return pluginmanager.Entry{}, false, nil
+		return languageProvider{}, false, nil
 	}
-	var failures []error
-	selected, selectionErr := s.selectInstalled(ctx, entries, false)
-	if selectionErr != nil {
-		failures = append(failures, selectionErr)
-	}
-	for _, entry := range selected {
-		manifest, err := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
-		}
-		var declaration languageServerDeclaration
-		if err := json.Unmarshal(manifest, &declaration); err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
-		}
-		for _, server := range declaration.LanguageServers {
+	snapshot, err := s.ReadInstalled(ctx, entries)
+	provider, ok := snapshot.languageServerProvider(languageID)
+	return provider, ok, errors.Join(err, snapshot.catalogErr)
+}
+
+func (snapshot InstalledSnapshot) languageServerProvider(languageID string) (languageProvider, bool) {
+	for i, installed := range snapshot.manifests {
+		declared := snapshot.contributions(i)
+		for _, server := range declared.LanguageServers {
 			if server.LanguageID == languageID {
-				return entry, true, errors.Join(failures...)
+				return languageProvider{installedManifest: installed, declared: declared, server: server}, true
 			}
 		}
 	}
-	return pluginmanager.Entry{}, false, errors.Join(failures...)
+	return languageProvider{}, false
 }

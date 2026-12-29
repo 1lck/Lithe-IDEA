@@ -163,41 +163,58 @@ func (a *App) runConfigStepRowOf(p *project, language i18n.Language, entry core.
 // name fold it, and under it the framed list. title is the section's name and help the tip of
 // its ⓘ; edited, when set, runs after each change, so an editor that tracks its edits by flag
 // sees it.
-func (a *App) drawRunConfigBeforeLaunch(c ui.C, p *project, steps *runConfigSteps, title, help string, candidates []core.RunConfigurationName, tasks []core.RunTaskKind, ready bool, edited func()) {
-	k := c.Part("before-launch")
-	ui.Column(k).FillWidth().Gap(6).Children(func() {
-		a.drawRunConfigStepsTitle(k, steps, title, help)
+func (a *App) drawRunConfigBeforeLaunch(p *project, steps *runConfigSteps, title, help string, candidates []core.RunConfigurationName, tasks []core.RunTaskKind, ready bool, isReady func() bool, edited func()) {
+	if !ready {
+		// Close open Before Launch popups immediately when the section becomes busy or read-only.
+		steps.menu, steps.choose, steps.replace = false, false, -1
+	}
+	ui.Column().FillWidth().Gap(6).Children(func() {
+		a.drawRunConfigStepsTitle(p, steps, title, help)
 		if !steps.collapsed {
-			a.drawRunConfigStepsList(k, p, steps, title, candidates, tasks, ready, edited)
+			a.drawRunConfigStepsList(p, steps, title, candidates, tasks, ready, isReady, edited)
 		}
 	})
 }
 
 // drawRunConfigStepsTitle declares the title row of the section, as IDEA's titled separator:
 // the arrow and name that fold the section, the ⓘ with help, and a line to the row's end.
-func (a *App) drawRunConfigStepsTitle(c ui.C, steps *runConfigSteps, title, help string) {
+func (a *App) drawRunConfigStepsTitle(p *project, steps *runConfigSteps, title, help string) {
 	language := a.language()
 	open := !steps.collapsed
 	name, chevron := i18n.Shared(language, "native.collapseSection"), icons.ChevronDown
 	if !open {
 		name, chevron = i18n.Shared(language, "native.expandSection"), icons.ChevronRight
 	}
-	ui.Row(c.Part("title")).FillWidth().Height(24).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
-		k := c.Part("fold")
-		fold := ui.Row(k).Shrink(0).Items(ui.Center).Gap(4).
-			HitWith(ui.ID(k), name+" "+title, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open})
+	ui.Part("title")
+	ui.Row().FillWidth().Height(24).Shrink(0).Items(ui.Center).Gap(4).Children(func() {
+		ui.Part("fold")
+		expanded := open
+		fold := ui.DisclosureBase(&expanded, name+" "+title).
+			Shrink(0).Items(ui.Center).Gap(4).PadSides(2, 4, 2, 2).
+			Radius(a.theme.Metrics.RadiusItem()).
+			Hover(ui.Look{}.Background(a.colors.Hover)).
+			Pressed(ui.Look{}.Background(a.colors.Active)).
+			Focus(ui.Look{}.Ring(2, a.theme.Ring))
 		fold.Children(func() {
-			ui.Icon(k, chevron).Size(12, 12).Shrink(0).Color(a.colors.Subtle)
-			ui.Text(k, title).Shrink(0)
+			ui.Icon(chevron).Size(12, 12).Shrink(0).Color(a.colors.Subtle)
+			ui.Text(title).Shrink(0)
 		})
-		if fold.Clicked() {
-			c.After(func() { steps.collapsed = !steps.collapsed })
+		if fold.Changed() {
+			wantCollapsed := !expanded
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				steps.collapsed = wantCollapsed
+			})
 		}
 		if help != "" {
-			ui.Button(c.Part("help"), i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
+			ui.Part("help")
+			ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
 				Size(18, 18).Shrink(0).Tooltip(help).TooltipOn(ui.TooltipRight)
 		}
-		ui.Row(c.Part("line")).Grow(1).MinWidth(0).Height(1).Background(a.colors.Line)
+		ui.Part("line")
+		ui.Row().Grow(1).MinWidth(0).Height(1).Background(a.colors.Line)
 	})
 }
 
@@ -208,17 +225,24 @@ func (a *App) drawRunConfigStepsTitle(c ui.C, steps *runConfigSteps, title, help
 // The pencil edits a task an installed plugin declares in its form, and a run step by the list
 // of configurations to run. A step whose configuration or plugin is gone shows in red and
 // stays until removed. title names the list.
-func (a *App) drawRunConfigStepsList(c ui.C, p *project, steps *runConfigSteps, title string, candidates []core.RunConfigurationName, tasks []core.RunTaskKind, ready bool, edited func()) {
+func (a *App) drawRunConfigStepsList(p *project, steps *runConfigSteps, title string, candidates []core.RunConfigurationName, tasks []core.RunTaskKind, ready bool, isReady func() bool, edited func()) {
 	language := a.language()
+	readyNow := func() bool {
+		return a.project == p && (isReady == nil || isReady())
+	}
 	changed := func() {
 		if edited != nil {
 			edited()
 		}
 	}
-	change := func(apply func()) {
-		c.After(func() {
-			apply()
-			changed()
+	change := func(apply func() bool) {
+		ui.After(func() {
+			if !readyNow() {
+				return
+			}
+			if apply() {
+				changed()
+			}
 		})
 	}
 	names := make(map[string]string, len(candidates))
@@ -238,59 +262,101 @@ func (a *App) drawRunConfigStepsList(c ui.C, p *project, steps *runConfigSteps, 
 		return ready && index >= 0 && index < len(items) && (items[index].Task == nil || rows[index].kind != nil)
 	}
 	remove := func(index int) {
-		change(func() {
+		change(func() bool {
+			if index < 0 || index >= len(steps.items) {
+				return false
+			}
 			a.performed("run.configuration.form.beforeLaunch.remove", surfaceButton)
 			steps.items = slices.Delete(slices.Clone(steps.items), index, index+1)
 			steps.selected = min(index, len(steps.items)-1)
+			return true
 		})
 	}
 	move := func(index, to int) {
-		change(func() {
+		change(func() bool {
+			if index < 0 || index >= len(steps.items) || to < 0 || to >= len(steps.items) {
+				return false
+			}
 			a.performed("run.configuration.form.beforeLaunch.move", surfaceButton)
 			moved := slices.Clone(steps.items)
 			moveRunConfigStep(moved, index, to)
 			steps.items, steps.selected = moved, to
+			return true
 		})
 	}
 	edit := func(index int) {
+		if !editable(index) {
+			return
+		}
 		if task := rows[index].kind; items[index].Task != nil && task != nil {
-			kind, values := *task, items[index].Task.Values
-			c.After(func() {
+			runTypeKey := items[index].Task.Task.RunTypeKey
+			ui.After(func() {
+				if !readyNow() || index < 0 || index >= len(steps.items) {
+					return
+				}
+				live := steps.items[index]
+				if live.Task == nil || live.Task.Task.RunTypeKey != runTypeKey {
+					return
+				}
+				kind := runConfigTaskKind(tasks, live.Task.Task.RunTypeKey)
+				if kind == nil {
+					return
+				}
 				a.performed("run.configuration.form.beforeLaunch.edit", surfaceButton)
-				a.openRunConfigTask(p, steps, kind, index, values, changed)
+				a.openRunConfigTask(p, steps, *kind, index, live.Task.Values, changed)
 			})
 			return
 		}
-		c.After(func() { steps.menu, steps.choose, steps.replace = false, true, index })
+		ui.After(func() {
+			if !readyNow() || index < 0 || index >= len(steps.items) || steps.items[index].Task != nil {
+				return
+			}
+			steps.menu, steps.choose, steps.replace = false, true, index
+		})
 	}
 	full := len(items) >= runConfigBeforeLaunchLimit
-	ui.Column(c.Part("frame")).FillWidth().Border(1, a.colors.Line).Radius(a.theme.Metrics.RadiusItem()).Clip().Children(func() {
-		ui.Row(c.Part("toolbar")).FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(2).PadX(4).Children(func() {
-			add, clicked := a.gitToolButton(c.Part("add"), i18n.Shared(language, "desktop.runConfig.beforeLaunchAdd"), icons.Plus, steps.menu || steps.choose, !ready || full)
+	ui.Part("frame")
+	ui.Column().FillWidth().Border(1, a.colors.Line).Radius(a.theme.Metrics.RadiusItem()).Clip().Children(func() {
+		ui.Part("toolbar")
+		ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(2).PadX(4).Children(func() {
+			ui.Part("add")
+			add, clicked := a.gitToolButton(i18n.Shared(language, "desktop.runConfig.beforeLaunchAdd"), icons.Plus, steps.menu || steps.choose, !ready || full)
 			if clicked {
-				c.After(func() { steps.menu, steps.choose = !steps.menu && !steps.choose, false })
+				ui.After(func() {
+					if !readyNow() || len(steps.items) >= runConfigBeforeLaunchLimit {
+						return
+					}
+					steps.menu, steps.choose, steps.replace = !steps.menu && !steps.choose, false, -1
+				})
 			}
-			a.drawRunConfigStepsMenu(c, p, steps, add, tasks, changed)
-			a.drawRunConfigStepsChooser(c, p, steps, add, candidates, change)
-			if a.gitIconButton(c.Part("remove"), i18n.Shared(language, "desktop.runConfig.beforeLaunchRemove"), icons.Minus, false, !ready || selected < 0) {
+			a.drawRunConfigStepsMenu(p, steps, add, tasks, ready, readyNow, changed)
+			a.drawRunConfigStepsChooser(p, steps, add, candidates, ready, readyNow, change)
+			ui.Part("remove")
+			if a.gitIconButton(i18n.Shared(language, "desktop.runConfig.beforeLaunchRemove"), icons.Minus, false, !ready || selected < 0) {
 				remove(selected)
 			}
-			if a.gitIconButton(c.Part("edit"), i18n.Shared(language, "desktop.runConfig.beforeLaunchEdit"), icons.Pencil, false, !editable(selected)) {
+			ui.Part("edit")
+			if a.gitIconButton(i18n.Shared(language, "desktop.runConfig.beforeLaunchEdit"), icons.Pencil, false, !editable(selected)) {
 				edit(selected)
 			}
-			if a.gitIconButton(c.Part("up"), i18n.Shared(language, "desktop.runConfig.beforeLaunchUp"), icons.ArrowUp, false, !ready || selected <= 0) {
+			ui.Part("up")
+			if a.gitIconButton(i18n.Shared(language, "desktop.runConfig.beforeLaunchUp"), icons.ArrowUp, false, !ready || selected <= 0) {
 				move(selected, selected-1)
 			}
-			if a.gitIconButton(c.Part("down"), i18n.Shared(language, "desktop.runConfig.beforeLaunchDown"), icons.ArrowDown, false, !ready || selected < 0 || selected >= len(items)-1) {
+			ui.Part("down")
+			if a.gitIconButton(i18n.Shared(language, "desktop.runConfig.beforeLaunchDown"), icons.ArrowDown, false, !ready || selected < 0 || selected >= len(items)-1) {
 				move(selected, selected+1)
 			}
 		})
-		ui.Row(c.Part("toolbar-line")).FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
+		ui.Part("toolbar-line")
+		ui.Row().FillWidth().Height(1).Shrink(0).Background(a.colors.Line)
 		height := float32(runConfigBeforeLaunchRows*treelist.RowHeight + 2*treelist.PadY)
-		ui.Column(c.Part("rows")).FillWidth().Height(height).Shrink(0).Children(func() {
+		ui.Part("rows")
+		ui.Column().FillWidth().Height(height).Shrink(0).Children(func() {
 			if len(items) == 0 {
-				ui.Column(c.Part("empty")).FillWidth().Grow(1).Center().PadX(12).Children(func() {
-					ui.Paragraph(c, i18n.Shared(language, "desktop.runConfig.beforeLaunchEmpty"), 2).TextCenter().Color(a.colors.Subtle)
+				ui.Part("empty")
+				ui.Column().FillWidth().Grow(1).Center().PadX(12).Children(func() {
+					ui.Paragraph(i18n.Shared(language, "desktop.runConfig.beforeLaunchEmpty"), 2).TextCenter().Color(a.colors.Subtle)
 				})
 				return
 			}
@@ -303,7 +369,8 @@ func (a *App) drawRunConfigStepsList(c ui.C, p *project, steps *runConfigSteps, 
 			if !steps.list.Changed() && steps.list.Selected() != selected {
 				steps.list.Select(selected)
 			}
-			list := ui.List(c.Part("list"), &steps.list, len(items), func(row ui.ListRow) {
+			ui.Part("list")
+			list := ui.List(&steps.list, len(items), func(row ui.ListRow) {
 				a.drawRunConfigStepRow(row, rows[row.Index], row.Selected())
 			}).Scrollbars().Label(title).Grow(1).FillWidth().PadY(treelist.PadY)
 			if steps.list.Changed() {
@@ -324,7 +391,7 @@ func (a *App) drawRunConfigStepsList(c ui.C, p *project, steps *runConfigSteps, 
 // drawRunConfigStepRow declares the row of one step: its icon, its name, red when what it
 // names is gone, and what a task runs. The selected row is highlighted across the list.
 func (a *App) drawRunConfigStepRow(row ui.ListRow, step runConfigStepRow, selected bool) {
-	c := row.C
+
 	box := row.Element.Height(treelist.RowHeight).Items(ui.Center).Gap(6).PadX(8)
 	if selected {
 		box = box.Background(a.colors.Selection)
@@ -336,10 +403,10 @@ func (a *App) drawRunConfigStepRow(row ui.ListRow, step runConfigStepRow, select
 		if step.missing {
 			color = a.theme.Danger
 		}
-		ui.Icon(c, step.icon).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
-		ui.Text(c, step.name).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+		ui.Icon(step.icon).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
+		ui.Text(step.name).Color(color).Ellipsis().Shrink(1).MinWidth(0)
 		if step.summary != "" {
-			ui.Text(c.Part("summary"), step.summary).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
+			ui.Text(step.summary).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 		}
 	})
 }
@@ -353,23 +420,32 @@ func (a *App) paintRunConfigMenuTitle(canvas *gfx.Canvas, bounds gfx.Rect, title
 // drawRunConfigStepsMenu declares IDEA's "Add New Task" menu under "+": its title, then "Run
 // Another Configuration", which opens the list of configurations to run, and an item per task
 // kind the installed plugins declare, which opens the kind's form.
-func (a *App) drawRunConfigStepsMenu(c ui.C, p *project, steps *runConfigSteps, anchor ui.Box, tasks []core.RunTaskKind, changed func()) {
-	if !steps.menu {
+func (a *App) drawRunConfigStepsMenu(p *project, steps *runConfigSteps, anchor ui.Box, tasks []core.RunTaskKind, ready bool, readyNow func() bool, changed func()) {
+	if !ready || !steps.menu {
 		return
 	}
 	language := a.language()
-	ui.Menu(c.Part("add-menu"), anchor, &steps.menu, func(menu *ui.MenuItems) {
+	ui.Menu(anchor, &steps.menu, func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 320)
 		title := i18n.Shared(language, "desktop.runConfig.beforeLaunchMenuTitle")
 		menu.Content(runConfigMenuTitleHeight, func(canvas *gfx.Canvas, bounds gfx.Rect, _ gfx.Theme) {
 			a.paintRunConfigMenuTitle(canvas, bounds, title)
 		})
 		if menu.Item(i18n.Shared(language, "desktop.runConfig.beforeLaunchRunAnother")).Icon(icons.Play).Clicked() {
-			c.After(func() { steps.menu, steps.choose, steps.replace = false, true, -1 })
+			ui.After(func() {
+				if !readyNow() || len(steps.items) >= runConfigBeforeLaunchLimit {
+					return
+				}
+				steps.menu, steps.choose, steps.replace = false, true, -1
+			})
 		}
 		for _, kind := range tasks {
+			kind := kind
 			if menu.Item(kind.DisplayName).Icon(a.runTaskIcon(&kind)).Clicked() {
-				c.After(func() {
+				ui.After(func() {
+					if !readyNow() || len(steps.items) >= runConfigBeforeLaunchLimit {
+						return
+					}
 					a.performed("run.configuration.form.beforeLaunch.addTask", surfaceButton)
 					a.openRunConfigTask(p, steps, kind, -1, kind.Values, changed)
 				})
@@ -381,8 +457,9 @@ func (a *App) drawRunConfigStepsMenu(c ui.C, p *project, steps *runConfigSteps, 
 // drawRunConfigStepsChooser declares IDEA's "Choose Configuration to Execute" list under "+":
 // its title, then every configuration no step runs yet, or a note that there is none. The one
 // chosen joins the list at its end, or takes the place of the step being edited.
-func (a *App) drawRunConfigStepsChooser(c ui.C, p *project, steps *runConfigSteps, anchor ui.Box, candidates []core.RunConfigurationName, change func(func())) {
-	if !steps.choose {
+func (a *App) drawRunConfigStepsChooser(p *project, steps *runConfigSteps, anchor ui.Box, candidates []core.RunConfigurationName, ready bool, readyNow func() bool, change func(func() bool)) {
+	if !ready || !steps.choose {
+		steps.replace = -1
 		return
 	}
 	language := a.language()
@@ -394,7 +471,7 @@ func (a *App) drawRunConfigStepsChooser(c ui.C, p *project, steps *runConfigStep
 			left = append(left, candidate)
 		}
 	}
-	ui.Menu(c.Part("choose-menu"), anchor, &steps.choose, func(menu *ui.MenuItems) {
+	ui.Menu(anchor, &steps.choose, func(menu *ui.MenuItems) {
 		menu.WidthRange(220, 360)
 		title := i18n.Shared(language, "desktop.runConfig.beforeLaunchChooseTitle")
 		menu.Content(runConfigMenuTitleHeight, func(canvas *gfx.Canvas, bounds gfx.Rect, _ gfx.Theme) {
@@ -404,21 +481,35 @@ func (a *App) drawRunConfigStepsChooser(c ui.C, p *project, steps *runConfigStep
 			menu.Item(i18n.Shared(language, "desktop.runConfig.beforeLaunchNoCandidates")).Disabled(true)
 		}
 		for _, candidate := range left {
-			if menu.Item(candidate.Name).Icon(a.runConfigDraftIcon(p, candidate.ID)).Clicked() {
+			candidateID := candidate.ID
+			if menu.Item(candidate.Name).Icon(a.runConfigDraftIcon(p, candidateID)).Clicked() {
 				replace := steps.replace
-				change(func() {
-					entry := core.RunBeforeLaunchEntry{ConfigurationID: candidate.ID}
+				change(func() bool {
+					if !readyNow() {
+						return false
+					}
 					items := slices.Clone(steps.items)
-					if replace >= 0 && replace < len(items) {
+					duplicate := slices.ContainsFunc(items, func(entry core.RunBeforeLaunchEntry) bool {
+						return entry.Task == nil && entry.ConfigurationID == candidateID
+					})
+					if replace >= 0 {
+						if replace >= len(items) || items[replace].Task != nil || (duplicate && items[replace].ConfigurationID != candidateID) {
+							steps.replace = -1
+							return false
+						}
 						a.performed("run.configuration.form.beforeLaunch.replace", surfaceButton)
-						items[replace] = entry
+						items[replace] = core.RunBeforeLaunchEntry{ConfigurationID: candidateID}
 						steps.selected = replace
 					} else {
+						if len(items) >= runConfigBeforeLaunchLimit || duplicate {
+							return false
+						}
 						a.performed("run.configuration.form.beforeLaunch.add", surfaceButton)
-						items = append(items, entry)
+						items = append(items, core.RunBeforeLaunchEntry{ConfigurationID: candidateID})
 						steps.selected = len(items) - 1
 					}
 					steps.items, steps.choose, steps.replace = items, false, -1
+					return true
 				})
 			}
 		}
@@ -520,13 +611,13 @@ func (a *App) checkRunConfigTask(p *project, t *runConfigTaskEdit) {
 // drawRunConfigTask declares the open task form over the Run/Debug Configurations dialog: the
 // kind's fields, and OK, which has Core check the values, and Cancel. It closes with the
 // dialog.
-func (a *App) drawRunConfigTask(c ui.C, p *project) {
+func (a *App) drawRunConfigTask(p *project) {
 	t := p.runConfigs.task
 	if t == nil {
 		return
 	}
 	if !p.runConfigs.dialog.open {
-		c.After(func() { p.closeRunConfigTask(t) })
+		p.closeRunConfigTask(t)
 		return
 	}
 	language := a.language()
@@ -535,22 +626,30 @@ func (a *App) drawRunConfigTask(c ui.C, p *project) {
 		title = i18n.SharedFormat(language, "desktop.runConfig.taskAddTitle", map[string]string{"name": t.kind.DisplayName})
 	}
 	open := true
-	closed := ui.ModalWith(c, &open, title, ui.ModalSpec{Description: t.kind.Description, Width: 560}, func() {
-		k := c.Part("run-config-task")
-		ui.Column(k).FillWidth().Gap(10).Children(func() {
-			a.drawRunConfigFormFields(k, p, t.form, !t.checking)
+	closed := ui.Modal(&open, title, ui.ModalSpec{Description: t.kind.Description, Width: 560}, func() {
+		ui.Part("run-config-task")
+		ui.Column().FillWidth().Gap(10).Children(func() {
+			a.drawRunConfigFormFields(p, t.form, !t.checking)
 			if t.failure != "" {
-				ui.Paragraph(k.Part("failure"), t.failure, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+				ui.Paragraph(t.failure, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			}
 		})
 	}, func() {
-		ui.Row(c.Part("run-config-task-footer")).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.Spacer(c)
-			if ui.Button(c, i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
-				c.After(func() { p.closeRunConfigTask(t) })
+		ui.Part("run-config-task-footer")
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+			ui.Spacer()
+			if ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
+				ui.After(func() {
+					if a.project == p && p.runConfigs.task == t {
+						p.closeRunConfigTask(t)
+					}
+				})
 			}
-			if ui.Button(c, i18n.Shared(language, "desktop.runConfig.ok")).Disabled(t.checking).Clicked() {
-				c.After(func() {
+			if ui.Button(i18n.Shared(language, "desktop.runConfig.ok")).Primary().Disabled(t.checking).Clicked() {
+				ui.After(func() {
+					if a.project != p || p.runConfigs.task != t || t.checking {
+						return
+					}
 					a.performed("run.configuration.form.beforeLaunch.taskOk", surfaceButton)
 					a.checkRunConfigTask(p, t)
 				})
@@ -558,6 +657,10 @@ func (a *App) drawRunConfigTask(c ui.C, p *project) {
 		})
 	})
 	if closed {
-		c.After(func() { p.closeRunConfigTask(t) })
+		ui.After(func() {
+			if a.project == p && p.runConfigs.task == t {
+				p.closeRunConfigTask(t)
+			}
+		})
 	}
 }

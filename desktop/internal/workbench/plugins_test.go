@@ -8,18 +8,23 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
@@ -29,6 +34,73 @@ import (
 type pluginArchiveTransport func(*http.Request) (*http.Response, error)
 
 func (f pluginArchiveTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestRefreshPluginStateKeepsInstalledFactsAndReportsMetadataFailures(t *testing.T) {
+	const id, version = "dev.lithe.test.broken-facts", "1.0.0"
+	preferences := newPluginSnapshotStore(t)
+	root := t.TempDir()
+	install := func(id, manifest string) pluginpkg.Installed {
+		t.Helper()
+		staging, err := pluginpkg.NewStaging(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(staging, pluginpkg.ManifestFile), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		installed, err := pluginpkg.Install(root, id, version, staging)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return installed
+	}
+	installed := install(id, "{")
+	fixture, err := os.ReadFile(contractfixture.Path("fixtures/manifest/hello-lithe.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Core validates the manifest, so the healthy row is the hello fixture under this test's ID.
+	healthyManifest := strings.ReplaceAll(strings.ReplaceAll(string(fixture), "dev.lithe.fixture.hello", "dev.lithe.test.healthy-facts"), `"Hello Lithe"`, `"Fixture"`)
+	healthy := install("dev.lithe.test.healthy-facts", healthyManifest)
+	viewManifest, err := os.ReadFile(contractfixture.Path("fixtures/ui/view-panel.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawn := install("dev.lithe.fixture.view-panel", string(viewManifest))
+	if err := os.WriteFile(filepath.Join(preferences.Dir(), "plugin-approvals.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &treeRecordingLog{}
+	h := newHarnessWithOptions(t, Options{Kernel: kernel, PluginKernel: kernel, PluginRoot: root, Store: preferences, Logs: logger, LogKernel: kernel})
+	h.settle()
+	h.app.refreshPluginState()
+	h.settle()
+
+	facts := h.app.pluginFacts.Load()
+	if facts == nil || len(*facts) != 3 {
+		t.Fatalf("installed facts = %v, want the degraded row and the two healthy ones", facts)
+	}
+	if item := (*facts)[0]; item.ID != id || item.Version != version || item.Path != installed.Path || item.Name != "" || item.Source != "" {
+		t.Fatalf("installed row = %+v, want basic package facts", item)
+	}
+	if item := (*facts)[1]; item.ID != healthy.ID || item.Name != "Fixture" {
+		t.Fatalf("installed row = %+v, want the readable manifest despite the approval failure", item)
+	}
+	if item := (*facts)[2]; item.ID != drawn.ID || !slices.Equal(item.Interfaces, []string{settingswindow.PluginInterfaceView}) {
+		t.Fatalf("installed row = %+v, want how the plugin draws its interface", item)
+	}
+	var diagnostics []string
+	for _, event := range loggedEvents(logger, backgroundFailedEvent) {
+		if event.Fields["operation"] == "plugin_list" {
+			diagnostics = append(diagnostics, event.Fields["error"].(string))
+		}
+	}
+	if len(diagnostics) != 1 || strings.Count(diagnostics[0], "read plugin approvals") != 1 ||
+		!strings.Contains(diagnostics[0], "decode installed manifest") || !strings.Contains(diagnostics[0], id) {
+		t.Fatalf("inventory diagnostics = %v, want one event with both causes", diagnostics)
+	}
+}
 
 func TestMarketplaceRetryReusesBytesAndStillRejectsTampering(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
@@ -298,20 +370,36 @@ func TestConfirmedInstallIsEnabledAndUninstallRemovesItsState(t *testing.T) {
 // Removing an adapter's package must wait for the native process, not just the
 // plugin backend: on Windows the executable cannot be removed while it runs.
 func TestUninstallWaitsForTheDebugAdapter(t *testing.T) {
-	h := debugHarness(t)
+	logger := &treeRecordingLog{}
+	options := debugFixtureOptions(t, debugFixtureManifest)
+	options.Logs = logger
+	h := newHarnessWithOptions(t, options)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "debug.marker"), []byte("debug"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p := openDebugPanel(t, h, root)
+	// Publishing the installed plugins also starts a fresh read of the adapter package.
+	pluginID := p.debug.adapters[0].PluginID
+	h.app.refreshPluginState()
+	awaitStateWithin(t, h, debugAdapterExitWait, "the installed adapter list to finish refreshing", func() bool {
+		states := h.app.pluginState.Load()
+		return states != nil && (*states)[pluginID].Installed && p.debug.loaded && !p.debug.loading
+	})
 	h.app.startDebug(p)
 	session := p.debug.activeSession()
 	awaitStateWithin(t, h, debugAdapterExitWait, "the adapter's ready event", func() bool { return p.debug.state == "paused" })
-	h.app.refreshPluginState()
-	h.settle()
 	h.app.uninstallPlugin(session.adapter.PluginID)
 	awaitStateWithin(t, h, debugAdapterExitWait, "the adapter package's removal", func() bool {
+		for _, event := range loggedEvents(logger, operationFailedEvent) {
+			if event.Fields["operation"] == "plugin_uninstall" {
+				t.Fatalf("uninstalling the adapter: %v", event.Fields["error"])
+			}
+		}
 		_, err := os.Stat(session.adapter.Directory)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
 		return errors.Is(err, os.ErrNotExist)
 	})
 	select {
@@ -330,13 +418,13 @@ type uninstallOrderKernel struct {
 	destroyed chan bool
 }
 
-func (k *uninstallOrderKernel) DestroyPluginBackend(ctx context.Context, id string) error {
+func (k *uninstallOrderKernel) DestroyPluginBackend(ctx context.Context, id string) (core.PluginBackendDestroyReceipt, error) {
 	_, statErr := os.Stat(k.directory)
-	err := k.Client.DestroyPluginBackend(ctx, id)
-	if err == nil {
+	receipt, err := k.Client.DestroyPluginBackend(ctx, id)
+	if err == nil && receipt.Destroyed {
 		k.destroyed <- statErr == nil
 	}
-	return err
+	return receipt, err
 }
 
 func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
@@ -347,10 +435,21 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 				manifest = vcsFixtureManifest
 			}
 			kernel := &uninstallOrderKernel{testKernel: &testKernel{Client: core.NewClient()}, destroyed: make(chan bool, 16)}
-			h := providerTestsHarnessWith(t, manifest, kernel)
+			logger := &treeRecordingLog{}
+			options := providerTestsOptions(t, manifest, kernel)
+			options.Logs = logger
+			h := newHarnessWithOptions(t, options)
 			const id = "dev.lithe.test.provider-tests"
 			directory := filepath.Join(h.app.plugins.Root, id, "1.0.0")
 			kernel.directory = directory
+			// Uninstall ignores an unknown plugin. Publish its installation before
+			// opening a project, so the first refresh cannot trigger new adapter
+			// reads of the package while the test is trying to delete it.
+			h.app.refreshPluginState()
+			h.await("the installed provider", func() bool {
+				states := h.app.pluginState.Load()
+				return states != nil && (*states)[id].Installed && (*states)[id].Version == "1.0.0"
+			})
 			root := t.TempDir()
 			if err := os.WriteFile(filepath.Join(root, "fixture.marker"), nil, 0o600); err != nil {
 				t.Fatal(err)
@@ -362,17 +461,18 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 			p := h.app.project
 			var client *buildprovider.Client
 			runtime := p.vcs.runtime()
+			appKernel := h.app.kernel
 			h.app.background(p, 30*time.Second, func(ctx context.Context) func(*App) {
-				uri, err := h.app.kernel.PluginDocumentURI(ctx, root, "auto")
+				uri, err := appKernel.PluginDocumentURI(ctx, root, "auto")
 				var started *buildprovider.Client
 				if err == nil && role == "build" {
-					started, err = h.app.buildProvider(ctx, p, buildInstance{
+					started, err = h.app.buildProvider(ctx, appKernel, p, buildInstance{
 						BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
 						PluginID:      id, Version: "1.0.0", PackageDirectory: directory, Manifest: json.RawMessage(manifest),
 					})
 				} else if err == nil {
-					started, err = runtime.session(ctx, h.app.plugins, root, uri,
-						vcsWindow{PluginID: id, Version: "1.0.0", Directory: directory, Manifest: json.RawMessage(manifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, true, h.app.pluginLogDirectory)
+					started, err = runtime.session(ctx, h.app, p, uri,
+						vcsWindow{PluginID: id, Version: "1.0.0", Directory: directory, Manifest: json.RawMessage(manifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, nil)
 				}
 				return func(*App) {
 					if err != nil {
@@ -385,12 +485,23 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 			if client == nil {
 				t.Fatal("the provider did not start")
 			}
-			h.app.refreshPluginState()
-			h.settle()
+			if client.Closed() {
+				t.Fatal("the provider stopped before uninstall")
+			}
 			h.app.uninstallPlugin(id)
-			awaitStateWithin(t, h, 30*time.Second, "the provider package's removal", func() bool {
+			awaitStateWithinDiag(t, h, 30*time.Second, "the provider package's removal", func() bool {
+				for _, event := range loggedEvents(logger, operationFailedEvent) {
+					if event.Fields["operation"] == "plugin_uninstall" {
+						t.Fatalf("uninstalling the provider: %v", event.Fields["error"])
+					}
+				}
 				_, err := os.Stat(directory)
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
 				return errors.Is(err, os.ErrNotExist)
+			}, func() string {
+				return fmt.Sprintf("closed=%t, active lifecycle=%t, %s", client.Closed(), h.app.plugins.HasActiveLifecycle(id), h.taskState())
 			})
 			if !client.Closed() {
 				t.Fatal("the provider was still live when its files were removed")
@@ -414,8 +525,8 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 				h.app.invalidateVcs(p)
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
-				_, err := p.vcs.runtime().session(ctx, h.app.plugins, root, "",
-					vcsWindow{PluginID: id, Version: "1.0.0"}, core.PluginSettingsState{}, true, h.app.pluginLogDirectory)
+				_, err := p.vcs.runtime().session(ctx, h.app, p, "",
+					vcsWindow{PluginID: id, Version: "1.0.0"}, core.PluginSettingsState{}, nil)
 				if !errors.Is(err, buildprovider.ErrClosed) {
 					t.Fatalf("catalog refresh reopened a removed plugin: %v", err)
 				}
@@ -462,14 +573,18 @@ func TestUninstallWaitsForAProviderStillStartingInHiddenTab(t *testing.T) {
 	hidden.app.plugins = service
 	hidden.open(t.TempDir())
 	h.app.sessions = &windowSessions{list: []*App{h.app, hidden.app}, active: h.app}
-	h.app.refreshPluginState()
-	h.settle()
 	const id = "dev.lithe.test.provider-tests"
+	h.app.refreshPluginState()
+	h.await("provider installed in the active tab", func() bool {
+		states := h.app.pluginState.Load()
+		return states != nil && (*states)[id].Installed
+	})
 	directory := filepath.Join(service.Root, id, "1.0.0")
 	var release sync.Once
 	t.Cleanup(func() { release.Do(func() { close(kernel.release) }) })
+	hiddenKernel := hidden.app.kernel
 	hidden.app.background(hidden.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
-		_, err := hidden.app.buildProvider(ctx, hidden.app.project, buildInstance{
+		_, err := hidden.app.buildProvider(ctx, hiddenKernel, hidden.app.project, buildInstance{
 			BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"}, PluginID: id,
 			Version: "1.0.0", PackageDirectory: directory, Manifest: json.RawMessage(providerTestsManifest),
 		})
@@ -503,7 +618,7 @@ func TestUninstallWaitsForAProviderStillStartingInHiddenTab(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	_, err = hidden.app.buildProvider(ctx, hidden.app.project, buildInstance{PluginID: id})
+	_, err = hidden.app.buildProvider(ctx, hidden.app.kernel, hidden.app.project, buildInstance{PluginID: id})
 	if !errors.Is(err, buildprovider.ErrClosed) {
 		t.Fatalf("a stale request could start the uninstalled plugin: %v", err)
 	}
@@ -518,7 +633,7 @@ func TestEnableReopensVcsAfterCatalogRefresh(t *testing.T) {
 	h.open(root)
 	p := h.app.project
 	const id = "dev.lithe.test.provider-tests"
-	stop := p.vcs.runtime().detachPlugin(id)
+	_, stop := h.app.detachLocalPluginPrograms(id)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := stop(ctx); err != nil {
@@ -531,8 +646,8 @@ func TestEnableReopensVcsAfterCatalogRefresh(t *testing.T) {
 	h.app.background(p, 30*time.Second, func(ctx context.Context) func(*App) {
 		uri, err := h.app.kernel.PluginDocumentURI(ctx, root, "auto")
 		if err == nil {
-			_, err = sessions.session(ctx, h.app.plugins, root, uri,
-				vcsWindow{PluginID: id, Version: "1.0.0", Directory: filepath.Join(h.app.plugins.Root, id, "1.0.0"), Manifest: json.RawMessage(vcsFixtureManifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, true, h.app.pluginLogDirectory)
+			_, err = sessions.session(ctx, h.app, p, uri,
+				vcsWindow{PluginID: id, Version: "1.0.0", Directory: filepath.Join(h.app.plugins.Root, id, "1.0.0"), Manifest: json.RawMessage(vcsFixtureManifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, nil)
 		}
 		return func(*App) {
 			if err != nil {
@@ -541,4 +656,111 @@ func TestEnableReopensVcsAfterCatalogRefresh(t *testing.T) {
 		}
 	})
 	h.settle()
+}
+
+type localeRecordingKernel struct {
+	*testKernel
+	mu     sync.Mutex
+	starts []core.PluginBackendStart
+	stops  int
+}
+
+func (k *localeRecordingKernel) StartPluginBackend(_ context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error) {
+	k.mu.Lock()
+	k.starts = append(k.starts, request)
+	k.mu.Unlock()
+	return core.PluginBackendStarted{SessionID: "locale-session"}, nil
+}
+
+func (k *localeRecordingKernel) WaitBackendEvents(ctx context.Context, _ string, _ int) ([]core.BackendEvent, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (k *localeRecordingKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
+	k.mu.Lock()
+	k.stops++
+	k.mu.Unlock()
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
+
+func (k *localeRecordingKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
+}
+
+func TestWorkbenchSeedsAndUpdatesPluginLocaleWithoutRestartingRunningSessions(t *testing.T) {
+	kernel := &localeRecordingKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	root := t.TempDir()
+	preferences := newPluginSnapshotStore(t)
+	h := newHarnessWithOptions(t, Options{
+		Kernel: kernel, PluginKernel: kernel, PluginRoot: root, Store: preferences, Languages: []string{"zh-Hans"},
+	})
+	h.settle()
+	if h.app.plugins == nil || h.app.plugins.Backend == nil {
+		t.Fatal("workbench did not attach plugin service")
+	}
+	if got := h.app.plugins.Backend.Locale(); got != "zh-Hans" {
+		t.Fatalf("startup runner Locale = %q, want zh-Hans", got)
+	}
+
+	const pluginID = "org.example.workbench-locale"
+	packageDir := filepath.Join(root, pluginID, "1.0.0")
+	if err := os.MkdirAll(filepath.Join(packageDir, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	currentExe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exeBytes, err := os.ReadFile(currentExe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageDir, "bin", "backend"), exeBytes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"schemaVersion":0,"id":"` + pluginID + `","displayName":"Locale Fixture","version":"1.0.0","pluginAPIVersion":0,"requires":{"backend":0},"vendor":{"id":"org.example","displayName":"Test","signatureRequirement":"none"},"permissions":["backend.launch"],"activationEvents":["onWorkspaceOpen"],"backend":{"launch":{"kind":"packaged","path":"bin/backend"}}}`
+	if err := os.WriteFile(filepath.Join(packageDir, pluginpkg.ManifestFile), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	startSession := func() {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, startErr := h.app.plugins.Backend.Start(ctx, pluginbackend.StartRequest{
+			Manifest:         json.RawMessage(manifest),
+			PackageDirectory: packageDir,
+			PluginID:         pluginID,
+			ProviderID:       "pluginBackend:" + pluginID,
+			StateDirectory:   t.TempDir(),
+			Architecture:     core.PluginArchitecture(),
+			RootURI:          "file:///workspace",
+			WorkingDirectory: t.TempDir(),
+		}); startErr != nil {
+			t.Fatal(startErr)
+		}
+	}
+
+	startSession()
+	h.app.setLanguage("en")
+	h.settle()
+	if got := h.app.plugins.Backend.Locale(); got != "en" {
+		t.Fatalf("updated runner Locale = %q, want en", got)
+	}
+	kernel.mu.Lock()
+	stopsAfterSwitch := kernel.stops
+	startsBeforeNext := len(kernel.starts)
+	kernel.mu.Unlock()
+	if stopsAfterSwitch != 0 || startsBeforeNext != 1 {
+		t.Fatalf("language switch restarted running session: starts=%d stops=%d", startsBeforeNext, stopsAfterSwitch)
+	}
+
+	startSession()
+	kernel.mu.Lock()
+	starts := append([]core.PluginBackendStart(nil), kernel.starts...)
+	kernel.mu.Unlock()
+	if len(starts) != 2 || starts[0].Locale != "zh-Hans" || starts[1].Locale != "en" {
+		t.Fatalf("recorded start locales = %+v, want [zh-Hans en]", starts)
+	}
 }

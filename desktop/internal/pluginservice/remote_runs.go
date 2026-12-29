@@ -95,6 +95,9 @@ func (r *Runs) startRemote(ctx, lifetime context.Context, run *hostRun, remote *
 	if refusal := remote.refusal(ctx); refusal != nil {
 		return nil, false, refusal
 	}
+	if refusal := r.bindRunTest(run, start); refusal != nil {
+		return nil, false, refusal
+	}
 	launch := start.Debug != nil && start.Debug.Target.Kind == "launch"
 	if start.Placement == core.ProcessPlacementUI || (start.Debug != nil && !launch && start.Debug.Target.Kind != "connection") {
 		return nil, false, unsupportedRemoteWorkspace()
@@ -119,6 +122,7 @@ func (r *Runs) startRemote(ctx, lifetime context.Context, run *hostRun, remote *
 		}
 	}
 
+	r.beginProcessSpan(run, executable.Path)
 	environment := runEnvironment(executable.Environment, start.Environment)
 	pathPrepend := executable.PathPrepend
 	if _, explicit := start.Environment["PATH"]; explicit {
@@ -186,7 +190,7 @@ func (r *Runs) resolveRemoteRunExecutable(ctx context.Context, entry pluginmanag
 		executable := path.Join(directory, start.Executable.Value)
 		return RunExecutable{Path: executable}, nil
 	default:
-		return RunExecutable{}, failure(codeInvalidParams, "The executable kind is unknown.")
+		return RunExecutable{}, failure(CodeInvalidParams, "The executable kind is unknown.")
 	}
 }
 
@@ -200,7 +204,7 @@ func (remote *remoteRun) startFailure(ctx context.Context, err error) *pluginhos
 		case core.CodeConnectionClosed:
 			return failure(CodeRemoteDisconnected, "The remote workspace is disconnected.")
 		case core.CodeInvalidRequest, core.CodeWorkspaceNotFound:
-			return failure(codeInvalidParams, coreErr.Message)
+			return failure(CodeInvalidParams, coreErr.Message)
 		case core.CodePermissionDenied:
 			return failure(CodePermissionDenied, coreErr.Message)
 		case core.CodeProcessFailed:
@@ -212,7 +216,7 @@ func (remote *remoteRun) startFailure(ctx context.Context, err error) *pluginhos
 				case "UNKNOWN_METHOD", "UNSUPPORTED":
 					return unsupportedRemoteWorkspace()
 				case "INVALID_PATH", "NOT_A_DIRECTORY":
-					return failure(codeInvalidParams, coreErr.Message)
+					return failure(CodeInvalidParams, coreErr.Message)
 				}
 			}
 		}

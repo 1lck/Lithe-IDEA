@@ -39,6 +39,7 @@ func (a *App) operationContext(parent context.Context) context.Context {
 func (a *App) within(op operation, apply func(*App)) {
 	previous := a.op
 	a.op = op
+	a.noteFrameOperation(op.id)
 	defer func() { a.op = previous }()
 	apply(a)
 }
@@ -53,6 +54,7 @@ func (a *App) operating(config app.Config) app.Config {
 	config.OnModifierTap = operatingOn(a, config.OnModifierTap)
 	config.OnScroll = operatingOn(a, config.OnScroll)
 	config.OnFileDrop = operatingOn(a, config.OnFileDrop)
+	config.OnAccess = operatingOn(a, config.OnAccess)
 	if focusLost := config.OnFocusLost; focusLost != nil {
 		config.OnFocusLost = func() gfx.EventResult {
 			defer a.endOperation()

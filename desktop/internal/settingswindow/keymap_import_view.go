@@ -1,6 +1,7 @@
 package settingswindow
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"strconv"
@@ -14,27 +15,83 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
+var (
+	openKeymapImportFiles     = app.OpenFiles
+	openKeymapImportDirectory = app.OpenDirectory
+)
+
 func (w *window) openKeymapImport() {
 	s := &w.keyImport
+	s.gen++
 	s.open, s.ready, s.busy, s.failure = true, false, false, nil
 	s.result = keymapImportResult{}
 	s.request = nil
 	s.effect = nil
 	s.format = "vscode"
 	s.name.SetText("")
+	s.providers = nil
+	s.providersLoaded = false
+	s.providersGen++
+	if load := w.ctrl.opts.KeymapImportProviders; load != nil {
+		s.providersEffect = ui.NewEffectKeyed[[]KeymapImportProvider, int](func(ctx context.Context, _ int) ([]KeymapImportProvider, error) {
+			return load(ctx), nil
+		})
+	} else {
+		s.providersEffect = nil
+	}
 }
 
 func (w *window) pickKeymapSource() {
 	defer w.inv.Invalidate()
 	s := &w.keyImport
+	if !s.open || s.busy || w.sess.finished.Load() {
+		return
+	}
+	gen := s.gen
 	format := s.format
+	if pluginID, providerID, isPlugin := parsePluginKeymapSource(format); isPlugin {
+		dir, err := openKeymapImportDirectory(app.OpenDirectoryOptions{Title: i18n.Shared(w.marketLanguage(), "desktop.keymapImport.chooseFolder")})
+		// log-exempt: 用户取消：关闭原生选择器不读取或保存快捷键。
+		if errors.Is(err, app.ErrCanceled) {
+			return
+		}
+		if !s.open || s.busy || s.gen != gen || s.format != format || w.sess.finished.Load() {
+			return
+		}
+		if err != nil {
+			s.failure = keymapimport.ErrSource
+			w.reportEssentialsFailure("keymap_import", keymapimport.ErrSource)
+			return
+		}
+		if dir == "" {
+			return
+		}
+		if s.name.Text() == "" {
+			s.name.SetText(filepath.Base(dir))
+		}
+		state, current := w.keymapImportInputs()
+		w.startKeymapImport(&keymapImportWork{
+			Path:           dir,
+			Format:         format,
+			PluginID:       pluginID,
+			ProviderID:     providerID,
+			ImportProvider: w.ctrl.opts.ImportKeymapFromProvider,
+			State:          state,
+			Current:        current,
+		})
+		return
+	}
 	pattern := "*.json;*.jsonc"
 	if format == "idea" {
 		pattern = "*.xml"
 	}
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: i18n.Shared(w.marketLanguage(), "desktop.keymapImport.chooseFile"), Filters: []app.FileFilter{{Name: i18n.Shared(w.marketLanguage(), "desktop.keymapImport.fileFilter"), Pattern: pattern}}})
+	paths, err := openKeymapImportFiles(app.OpenFileOptions{Title: i18n.Shared(w.marketLanguage(), "desktop.keymapImport.chooseFile"), Filters: []app.FileFilter{{Name: i18n.Shared(w.marketLanguage(), "desktop.keymapImport.fileFilter"), Pattern: pattern}}})
 	// log-exempt: 用户取消：关闭原生选择器不读取或保存快捷键。
 	if errors.Is(err, app.ErrCanceled) {
+		return
+	}
+	// Drop late picker results and errors once the dialog closed, reopened, switched format, or entered busy.
+	if !s.open || s.busy || s.gen != gen || s.format != format || w.sess.finished.Load() {
 		return
 	}
 	if err != nil {
@@ -42,7 +99,7 @@ func (w *window) pickKeymapSource() {
 		w.reportEssentialsFailure("keymap_import", keymapimport.ErrSource)
 		return
 	}
-	if len(paths) == 0 || !s.open || s.busy {
+	if len(paths) == 0 {
 		return
 	}
 	if s.name.Text() == "" {
@@ -56,6 +113,12 @@ func (w *window) keymapImportFailure(err error) string {
 	language := w.marketLanguage()
 	if errors.Is(err, keymapimport.ErrChanged) || errors.Is(err, errKeymapImportStale) {
 		return i18n.Shared(language, "desktop.keymapImport.changed")
+	}
+	if errors.Is(err, ErrKeymapImportUnrecognized) {
+		return i18n.Shared(language, "desktop.keymapImport.unrecognized")
+	}
+	if errors.Is(err, ErrKeymapImportProviderUnavailable) {
+		return i18n.Shared(language, "desktop.keymapImport.providerUnavailable")
 	}
 	var failure *core.Error
 	if errors.As(err, &failure) {
@@ -71,78 +134,131 @@ func (w *window) keymapImportFailure(err error) string {
 	return i18n.Shared(language, "desktop.keymapImport.failed")
 }
 
-func (w *window) keymapImportDialog(c ui.C) {
+func (w *window) keymapImportDialog() {
 	s := &w.keyImport
 	if !s.open {
 		return
 	}
 	language := w.marketLanguage()
-	ui.ModalWith(c.Part("keymap-import-dialog"), &s.open, i18n.Shared(language, "desktop.keymapImport.title"), ui.ModalSpec{Width: 620}, func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).Items(ui.Center).Children(func() {
-				source := s.format
-				if ui.Select(c.Part("source"), &source, []string{"vscode", "idea"}, func(value string) string {
+	applying := s.busy && s.request != nil && s.request.Apply
+	open := s.open
+	ui.Part("keymap-import-dialog")
+	closed := ui.Modal(&open, i18n.Shared(language, "desktop.keymapImport.title"), ui.ModalSpec{Width: 620, NoClose: applying}, func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
+			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+				sourceLabel := i18n.Shared(language, "desktop.keymapImport.source")
+				options := []string{"vscode", "idea"}
+				providerLabels := make(map[string]string, len(s.providers))
+				for _, provider := range s.providers {
+					key := pluginKeymapSource(provider.PluginID, provider.ProviderID)
+					options = append(options, key)
+					label := provider.DisplayName
+					if label == "" {
+						label = provider.ProviderID
+					}
+					providerLabels[key] = label
+				}
+				labelOf := func(value string) string {
 					if value == "idea" {
 						return i18n.Shared(language, "desktop.keymapImport.idea")
 					}
-					return i18n.Shared(language, "desktop.keymapImport.vscode")
-				}).Width(230).Label(i18n.Shared(language, "desktop.keymapImport.source")).Disabled(s.busy).Changed() {
-					s.format = source
-					s.ready = false
-					s.failure = nil
-					s.result = keymapImportResult{}
+					if value == "vscode" {
+						return i18n.Shared(language, "desktop.keymapImport.vscode")
+					}
+					if label, ok := providerLabels[value]; ok {
+						return label
+					}
+					return value
 				}
-				w.infoButton(c, i18n.Shared(language, "desktop.keymapImport.help"))
-				if ui.Button(c, i18n.Shared(language, "desktop.keymapImport.chooseFile")).Outline().Disabled(s.busy).Clicked() {
-					c.After(w.pickKeymapSource)
+				if s.busy {
+					shown := s.format
+					ui.Part("source-disabled")
+					ui.Select(&shown, options, labelOf).Width(230).Label(sourceLabel).Disabled(true)
+				} else {
+					source := s.format
+					ui.Part("source")
+					if ui.Select(&source, options, labelOf).Width(230).Label(sourceLabel).Changed() {
+						s.format = source
+						s.ready = false
+						s.failure = nil
+						s.result = keymapImportResult{}
+						w.inv.Invalidate()
+					}
+				}
+				_, _, isPlugin := parsePluginKeymapSource(s.format)
+				helpText := i18n.Shared(language, "desktop.keymapImport.help")
+				chooseText := i18n.Shared(language, "desktop.keymapImport.chooseFile")
+				if isPlugin {
+					helpText = i18n.Shared(language, "desktop.keymapImport.providerHelp")
+					chooseText = i18n.Shared(language, "desktop.keymapImport.chooseFolder")
+				}
+				w.infoButton(helpText)
+				if ui.Button(chooseText).Outline().Shrink(0).Disabled(s.busy).Clicked() && !s.busy {
+					ui.After(w.pickKeymapSource)
 				}
 			})
-			w.settingsRow(c, i18n.Shared(language, "desktop.keymapImport.name"), "", func() {
-				ui.TextField(c, &s.name, i18n.Shared(language, "desktop.keymapImport.name"), "").Grow(1).MinWidth(0).Disabled(s.busy)
+			w.settingsRow(i18n.Shared(language, "desktop.keymapImport.name"), "", func() {
+				ui.TextField(&s.name, i18n.Shared(language, "desktop.keymapImport.name"), "").Grow(1).MinWidth(0).Disabled(s.busy)
 			})
 			if s.busy {
-				ui.Text(c, i18n.Shared(language, "desktop.keymapImport.working")).Color(w.pal.muted)
+				ui.Text(i18n.Shared(language, "desktop.keymapImport.working")).Color(w.pal.muted)
 			}
 			if s.failure != nil {
-				ui.Wrap(c, w.keymapImportFailure(s.failure)).Color(w.pal.danger)
+				ui.Wrap(w.keymapImportFailure(s.failure)).Color(w.pal.danger)
 			}
 			if !s.ready {
 				return
 			}
 			p := s.result.Preview
-			ui.Text(c, s.result.Snapshot.Path()).Ellipsis().Color(w.pal.muted)
-			ui.Text(c, i18n.SharedFormat(language, "desktop.keymapImport.summary", map[string]string{"imported": strconv.Itoa(len(p.Imported)), "skipped": strconv.Itoa(len(p.Skipped)), "conflicts": strconv.Itoa(len(p.Conflicts))}))
+			shownPath := s.result.Path
+			if shownPath == "" {
+				shownPath = s.result.Snapshot.Path()
+			}
+			ui.Text(shownPath).Ellipsis().Color(w.pal.muted)
+			ui.Text(i18n.SharedFormat(language, "desktop.keymapImport.summary", map[string]string{"imported": strconv.Itoa(len(p.Imported)), "skipped": strconv.Itoa(len(p.Skipped)), "conflicts": strconv.Itoa(len(p.Conflicts))}))
 			if p.Inherited {
-				ui.Wrap(c, i18n.Shared(language, "desktop.keymapImport.inherited")).Color(w.pal.muted)
+				ui.Wrap(i18n.Shared(language, "desktop.keymapImport.inherited")).Color(w.pal.muted)
 			}
 			if len(p.Conflicts) > 0 {
-				ui.Wrap(c, i18n.Shared(language, "desktop.keymapImport.conflicts")).Color(w.pal.danger)
+				ui.Wrap(i18n.Shared(language, "desktop.keymapImport.conflicts")).Color(w.pal.danger)
 			}
 			count := len(p.Imported) + len(p.Displaced) + len(p.Conflicts) + len(p.Skipped)
 			if count == 0 {
-				ui.Text(c, i18n.Shared(language, "desktop.keymapImport.empty")).Color(w.pal.muted)
+				ui.Text(i18n.Shared(language, "desktop.keymapImport.empty")).Color(w.pal.muted)
 			} else {
-				ui.List(c, &s.rows, count, func(row ui.ListRow) {
+				ui.List(&s.rows, count, func(row ui.ListRow) {
 					row.Element.FillWidth().Height(46).Children(func() {
-						ui.Column(row.C).FillWidth().Gap(3).Children(func() {
+						ui.Column().FillWidth().Gap(3).Children(func() {
 							title, detail := w.keymapImportRow(row.Index, p)
-							ui.Text(row.C, title).FontSize(12).Ellipsis()
-							ui.Text(row.C, detail).FontSize(11).Color(w.pal.muted).Ellipsis()
+							ui.Text(title).FontSize(12).Ellipsis()
+							ui.Text(detail).FontSize(11).Color(w.pal.muted).Ellipsis()
 						})
 					})
 				}).Scrollbars().FillWidth().Height(float32(min(230, count*46))).Label(i18n.Shared(language, "desktop.keymapImport.preview"))
 			}
 		})
 	}, func() {
-		if ui.Button(c, w.text.Settings.Cancel).Outline().Clicked() {
-			s.open = false
+		if ui.Button(w.text.Settings.Cancel).Outline().Disabled(applying).Clicked() && !applying {
+			open = false
 		}
-		if ui.Button(c, i18n.Shared(language, "desktop.keymapImport.apply")).Disabled(s.busy || !s.ready || len(s.result.Preview.Imported) == 0 || len(s.result.Preview.Conflicts) > 0 || strings.TrimSpace(s.name.Text()) == "").Clicked() {
+		canApply := !s.busy && s.ready && s.request != nil && len(s.result.Preview.Imported) > 0 && len(s.result.Preview.Conflicts) == 0 && strings.TrimSpace(s.name.Text()) != ""
+		if ui.Button(i18n.Shared(language, "desktop.keymapImport.apply")).Primary().Disabled(!canApply).Clicked() && canApply {
 			previous := s.request
-			w.startKeymapImport(&keymapImportWork{Format: s.format, Name: s.name.Text(), Snapshot: s.result.Snapshot, State: previous.State, Current: previous.Current, Apply: true})
+			pluginID, providerID, _ := parsePluginKeymapSource(s.format)
+			w.startKeymapImport(&keymapImportWork{
+				Format:       s.format,
+				PluginID:     pluginID,
+				ProviderID:   providerID,
+				Name:         s.name.Text(),
+				Snapshot:     s.result.Snapshot,
+				PluginResult: s.result.PluginResult,
+				State:        previous.State,
+				Current:      previous.Current,
+				Apply:        true,
+			})
 		}
 	})
-	if !s.open {
+	if (closed || !open) && !applying {
 		w.closeKeymapImport()
 	}
 }
@@ -153,11 +269,11 @@ func (w *window) keymapImportActionTitle(id string) string {
 	}
 	return id
 }
-func importKeys(keys []string) string {
+func (w *window) importKeys(keys []string) string {
 	parts := make([]string, 0, len(keys))
 	for _, text := range keys {
 		if chord, ok := shortcuts.Decode(text); ok {
-			parts = append(parts, shortcuts.Keycaps(chord))
+			parts = append(parts, shortcuts.Text(w.text, chord))
 		}
 	}
 	return strings.Join(parts, ", ")
@@ -166,7 +282,7 @@ func (w *window) keymapImportRow(index int, p keymapimport.Preview) (string, str
 	language := w.marketLanguage()
 	if index < len(p.Imported) {
 		row := p.Imported[index]
-		keys := importKeys(row.Keys)
+		keys := w.importKeys(row.Keys)
 		if len(row.Keys) == 0 {
 			keys = i18n.Shared(language, "desktop.keymapImport.unbound")
 		}
@@ -175,12 +291,12 @@ func (w *window) keymapImportRow(index int, p keymapimport.Preview) (string, str
 	index -= len(p.Imported)
 	if index < len(p.Displaced) {
 		row := p.Displaced[index]
-		return w.keymapImportActionTitle(row.ID), i18n.SharedFormat(language, "desktop.keymapImport.displaced", map[string]string{"keys": importKeys(row.Keys)})
+		return w.keymapImportActionTitle(row.ID), i18n.SharedFormat(language, "desktop.keymapImport.displaced", map[string]string{"keys": w.importKeys(row.Keys)})
 	}
 	index -= len(p.Displaced)
 	if index < len(p.Conflicts) {
 		row := p.Conflicts[index]
-		return w.keymapImportActionTitle(row.ID), i18n.SharedFormat(language, "desktop.keymapImport.conflictWith", map[string]string{"owner": w.keymapImportActionTitle(row.Owner), "key": importKeys([]string{row.Key})})
+		return w.keymapImportActionTitle(row.ID), i18n.SharedFormat(language, "desktop.keymapImport.conflictWith", map[string]string{"owner": w.keymapImportActionTitle(row.Owner), "key": w.importKeys([]string{row.Key})})
 	}
 	index -= len(p.Conflicts)
 	row := p.Skipped[index]
@@ -193,12 +309,16 @@ func (w *window) keymapImportSkipReason(reason string) string {
 		return i18n.Shared(language, "desktop.keymapImport.skipConditional")
 	case "sequence":
 		return i18n.Shared(language, "desktop.keymapImport.skipSequence")
+	case "binding_sequence":
+		return i18n.Shared(language, "desktop.keymapImport.skipBindingSequence")
 	case "arguments":
 		return i18n.Shared(language, "desktop.keymapImport.skipArguments")
 	case "removal":
 		return i18n.Shared(language, "desktop.keymapImport.skipRemoval")
 	case "unsupported_key", "unsupported_rule":
 		return i18n.Shared(language, "desktop.keymapImport.skipKey")
+	case "binding_unsupported_key":
+		return i18n.Shared(language, "desktop.keymapImport.skipBindingKey")
 	default:
 		return i18n.Shared(language, "desktop.keymapImport.skipUnmapped")
 	}

@@ -2,7 +2,6 @@ package settingswindow
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -10,9 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 	"github.com/vivaui/viva/app"
 )
 
@@ -242,31 +239,5 @@ func TestCancellingTheInstallDialogStopsTheInstallation(t *testing.T) {
 	waitClosed(t, "the cancel to reach the installation", f.cancelled)
 	if w.commands.dialog != nil {
 		t.Fatal("the dialog stayed open after the cancel")
-	}
-}
-
-func TestCommandInstallFailuresAreLocalized(t *testing.T) {
-	format := func(key string, values map[string]string) string { return i18n.SharedFormat(i18n.English, key, values) }
-	for _, test := range []struct {
-		err  error
-		want string
-	}{
-		{&pluginhost.CommandInstallError{Code: pluginhost.CommandInstallFailedCode, ExitCode: 3}, format("desktop.plugins.commandInstallFailed", map[string]string{"code": "3"})},
-		{&pluginhost.CommandInstallError{Code: pluginhost.CommandInstallFailedCode, ExitCode: -1}, i18n.Shared(i18n.English, "desktop.plugins.commandInstallStopped")},
-		{&pluginhost.CommandInstallError{Code: pluginhost.CommandInstallTimedOutCode, Timeout: 5 * time.Minute}, format("desktop.plugins.commandInstallTimedOut", map[string]string{"seconds": "300"})},
-		{&pluginhost.CommandInstallError{Code: pluginhost.CommandInstallCommandsMissingCode, Commands: []string{"a", "b"}, Directory: "/d"},
-			format("desktop.plugins.commandInstallCommandsMissing", map[string]string{"commands": commandList([]string{"a", "b"}), "directory": "/d"})},
-		{&pluginhost.CommandInstallError{Code: pluginhost.CommandInstallDownloadFailedCode, Err: errors.New("HTTP 404")},
-			format("desktop.plugins.commandInstallDownloadFailed", map[string]string{"reason": "HTTP 404"})},
-		{&pluginhost.CommandInstallError{Code: pluginhost.CommandInstallChecksumMismatchCode, Err: errors.New("digest differs")},
-			i18n.Shared(i18n.English, "desktop.plugins.commandInstallChecksumMismatch")},
-		{&pluginhost.CommandInstallError{Code: pluginhost.CommandInstallArchiveInvalidCode, Err: errors.New("entry escapes the root")},
-			format("desktop.plugins.commandInstallArchiveInvalid", map[string]string{"reason": "entry escapes the root"})},
-		{&toolchain.UnavailableError{Tool: "dev.example:builder", Code: "notFound"}, format("desktop.plugins.commandInstallToolMissing", map[string]string{"tool": "Builder"})},
-		{errors.New("disk full"), format("desktop.plugins.commandInstallError", map[string]string{"reason": "disk full"})},
-	} {
-		if got := commandInstallFailureText(i18n.English, "Builder", test.err); got != test.want {
-			t.Errorf("%v: %q, want %q", test.err, got, test.want)
-		}
 	}
 }

@@ -261,6 +261,128 @@ func TestLSPInlayHintsReleaseWhenDisabled(t *testing.T) {
 	}
 }
 
+func newInlayEditFixture(t *testing.T, result json.RawMessage) *semanticFixture {
+	t.Helper()
+	f := newSemanticFixture(t)
+	a := f.h.app
+	clock := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return clock }
+	a.editorPreferences.InlayHints = true
+	f.server.features = map[string]bool{featureInlayHints: true, featureInlayHintResolve: true}
+	a.invalidator.Invalidate()
+	f.h.settle()
+	f.waitForRequests(t, 1)
+	f.h.settle()
+	f.deliver(t, "op-1", pluginMethodInlayHints, result)
+	f.h.settleChain()
+	if !f.d.view.HasInlayHints() {
+		t.Fatal("fixture did not install initial inlay hints")
+	}
+	return f
+}
+
+func (f *semanticFixture) inlayLabelBounds(t *testing.T, value string) gfx.Rect {
+	t.Helper()
+	for _, label := range f.h.driver.Snapshot().Labels {
+		if label.Value == value {
+			return label.Bounds
+		}
+	}
+	t.Fatalf("the editor frame did not draw hint %q", value)
+	return gfx.Rect{}
+}
+
+func TestLSPInlayHintsStayVisibleWhileEditing(t *testing.T) {
+	f := newInlayEditFixture(t, json.RawMessage(`{"hints":[{"position":{"line":0,"utf16Column":1},"label":"old:"}]}`))
+	before := f.inlayLabelBounds(t, "old:")
+	f.d.view.SetSelection(0, 0)
+	f.h.typeText("x")
+	if !f.d.view.HasInlayHints() {
+		t.Error("the first edited frame lost the previous hint")
+	} else if after := f.inlayLabelBounds(t, "old:"); after.X <= before.X {
+		t.Errorf("the shown hint did not follow its text: %v to %v", before, after)
+	}
+	f.waitForRequests(t, 2)
+	f.h.settle()
+	if !f.d.view.HasInlayHints() {
+		t.Error("the in-flight refresh left the editor without hints")
+	}
+	// Inject the reply before pumping the window. The worker can prepare the
+	// new layout but only the next pump can install it.
+	f.h.app.applyPluginSemanticEvent(f.server, core.BackendEvent{
+		Type: pluginSemanticCompleted, OperationID: "op-2", Method: pluginMethodInlayHints,
+		Result: json.RawMessage(`{"hints":[{"position":{"line":0,"utf16Column":2},"label":"new:"}]}`),
+	})
+	if !f.d.view.HasInlayHints() {
+		t.Error("receiving a reply cleared the hints before its layout was installed")
+	}
+	f.h.settleChain()
+	f.inlayLabelBounds(t, "new:")
+	if f.h.shows("old:") {
+		t.Fatal("installing the new layout kept the old hint")
+	}
+}
+
+func TestLSPInlayHintEditsApplyOnlyForTheTextTheyWereComputedFor(t *testing.T) {
+	f := newInlayEditFixture(t, json.RawMessage(`{"hints":[{"position":{"line":0,"utf16Column":1},"label":"old:","textEdits":[{"range":{"start":{"line":0,"utf16Column":1},"end":{"line":0,"utf16Column":1}},"newText":"OLD"}]}]}`))
+	f.d.view.SetSelection(0, 0)
+	f.h.typeText("x")
+	f.waitForRequests(t, 2)
+	f.h.settle()
+	old := f.inlayLabelBounds(t, "old:")
+	f.h.app.applyPluginSemanticEvent(f.server, core.BackendEvent{
+		Type: pluginSemanticCompleted, OperationID: "op-2", Method: pluginMethodInlayHints,
+		Result: json.RawMessage(`{"hints":[{"position":{"line":0,"utf16Column":2},"label":"new:","textEdits":[{"range":{"start":{"line":0,"utf16Column":2},"end":{"line":0,"utf16Column":2}},"newText":"NEW"}]}]}`),
+	})
+	click := func(bounds gfx.Rect) {
+		t.Helper()
+		point := center(bounds)
+		f.h.app.inlayHintPointer(gfx.PointerEvent{
+			Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, ClickCount: 2, X: point.X, Y: point.Y,
+		}, f.p, f.d, f.d.view)
+		f.h.settleChain()
+	}
+	click(old)
+	if got := f.d.view.TextSnapshot().String(); got != "xone\n" {
+		t.Fatalf("double click while replacement was preparing edited the document: %q", got)
+	}
+	click(f.inlayLabelBounds(t, "new:"))
+	if got := f.d.view.TextSnapshot().String(); got != "xoNEWne\n" {
+		t.Fatalf("double click on the installed answer left %q, want current edit", got)
+	}
+}
+
+func TestLSPInlayHintResolveSkipsAnEditedRevision(t *testing.T) {
+	f := newInlayEditFixture(t, json.RawMessage(`{"hints":[{"position":{"line":0,"utf16Column":1},"label":"old:","resolvePayload":{"id":1}}]}`))
+	f.d.view.SetSelection(0, 0)
+	f.h.typeText("x")
+	f.waitForRequests(t, 2)
+	f.h.settle()
+	move := func(label string) {
+		t.Helper()
+		point := center(f.inlayLabelBounds(t, label))
+		f.h.app.inlayHintPointer(gfx.PointerEvent{Kind: gfx.PointerMove, X: point.X, Y: point.Y}, f.p, f.d, f.d.view)
+		f.h.settleChain()
+	}
+	resolveCount := func() int {
+		count := 0
+		for i, total := 0, f.kernel.requestCount(); i < total; i++ {
+			if f.kernel.request(i).Operation == string(pluginSemanticResolveInlayHint) {
+				count++
+			}
+		}
+		return count
+	}
+	move("old:")
+	if got := resolveCount(); got != 0 {
+		t.Fatalf("hovering the old hint submitted %d resolve requests", got)
+	}
+	f.deliver(t, "op-2", pluginMethodInlayHints, json.RawMessage(`{"hints":[{"position":{"line":0,"utf16Column":2},"label":"new:","resolvePayload":{"id":2}}]}`))
+	f.h.settleChain()
+	move("new:")
+	f.h.await("resolve for the installed hint", func() bool { return resolveCount() == 1 })
+}
+
 func TestLSPInlayHintsRetryAndStopAfterFailure(t *testing.T) {
 	f := newSemanticFixture(t)
 	a := f.h.app

@@ -46,7 +46,8 @@ func (a *App) placeScratch(p *project, entry draftstore.Entry, content editorvie
 		d.scratch, d.virtual = true, false
 		d.view.SetReadOnly(false)
 		d.view.GoToNavigation(entry.Line, entry.Column, false)
-		a.flushCheckpoint(p, d, false)
+		a.writeCheckpoint(p, d, false, true)
+		a.refreshOpenFilesSearchIfActive(p)
 	}
 }
 func (a *App) openScratchList() {
@@ -74,6 +75,9 @@ func (a *App) openScratchList() {
 	})
 }
 func (a *App) openScratch(p *project, path string) {
+	if a.recovery == nil {
+		return
+	}
 	storage := a.recovery.store
 	a.background(p, kernelCallTimeout, func(context.Context) func(*App) {
 		entry, found, err := storage.Load("", path)
@@ -144,6 +148,7 @@ func (a *App) saveScratchAs(p *project, d *document) {
 				a.flushCheckpoint(p, d, true)
 			}
 			a.openFile(p, path)
+			a.refreshOpenFilesSearchIfActive(p)
 			a.notifyInfo(i18n.Shared(a.language(), "desktop.drafts.saved"))
 		}
 	})
@@ -158,29 +163,32 @@ func writeScratchFile(path string, data []byte) error {
 	}
 	return documentio.WriteGuarded(path, data, expected)
 }
-func (a *App) scratchPopup(c ui.C) {
+func (a *App) scratchPopup() {
 	v, p := &a.drafts, a.project
 	if !v.open || p == nil {
 		return
 	}
-	ui.ModalWith(c.Part("scratch-files"), &v.open, i18n.Shared(a.language(), "desktop.drafts.list"), ui.ModalSpec{Width: 620}, func() {
+	ui.Part("scratch-files")
+	ui.Modal(&v.open, i18n.Shared(a.language(), "desktop.drafts.list"), ui.ModalSpec{Width: 620}, func() {
 		if !v.loading && len(v.entries) == 0 {
-			ui.Text(c, i18n.Shared(a.language(), "desktop.drafts.empty")).Color(a.colors.Subtle)
+			ui.Text(i18n.Shared(a.language(), "desktop.drafts.empty")).Color(a.colors.Subtle)
 		}
-		ui.List(c.Part("entries"), &v.list, len(v.entries), func(item ui.ListRow) {
-			row, index := item.C, item.Index
+		ui.Part("entries")
+		ui.List(&v.list, len(v.entries), func(item ui.ListRow) {
+			index := item.Index
 			entry := v.entries[index]
-			ui.Row(row).FillWidth().Items(ui.Center).Gap(8).Children(func() {
-				if ui.Button(row, entry.Name).Ghost().Grow(1).Disabled(v.loading).Clicked() {
-					c.After(func() { v.open = false; a.openScratch(p, entry.Path) })
+			ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+				if ui.Button(entry.Name).Ghost().Grow(1).Disabled(v.loading).Clicked() {
+					ui.After(func() { v.open = false; a.openScratch(p, entry.Path) })
 				}
-				if ui.Button(row, i18n.Shared(a.language(), "desktop.drafts.discard")).Outline().Small().Disabled(v.loading).Clicked() {
-					c.After(func() {
+				if ui.Button(i18n.Shared(a.language(), "desktop.drafts.discard")).Outline().Small().Disabled(v.loading).Clicked() {
+					ui.After(func() {
 						v.loading = true
 						if d := p.docs.byPath(entry.Path); d != nil && d.scratch {
 							a.removeDocument(p, d)
 						}
 						a.enqueueCheckpoint(checkpoint{entry: entry, remove: true, after: func(a *App) {
+							a.refreshScratchTree()
 							if a.project == p && v.open {
 								a.openScratchList()
 							}
@@ -190,8 +198,8 @@ func (a *App) scratchPopup(c ui.C) {
 			})
 		}).Scrollbars().Height(300)
 	}, func() {
-		if ui.Button(c, i18n.Shared(a.language(), "desktop.drafts.new")).Clicked() {
-			c.After(func() { v.open = false; a.newScratch(p) })
+		if ui.Button(i18n.Shared(a.language(), "desktop.drafts.new")).Primary().Clicked() {
+			ui.After(func() { v.open = false; a.newScratch(p) })
 		}
 	})
 }

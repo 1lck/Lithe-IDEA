@@ -22,6 +22,8 @@ type fakeKernel struct {
 	requests    []core.PluginDocumentSyncRequest
 	saves       []string
 	closed      []string
+	watched     [][]core.PluginWorkspaceFileChange
+	watchErr    error
 }
 
 func (k *fakeKernel) SyncPluginDocument(_ context.Context, request core.PluginDocumentSyncRequest) (core.PluginDocumentSync, error) {
@@ -50,6 +52,14 @@ func (k *fakeKernel) ClosePluginDocument(_ context.Context, _ string, uri string
 		return k.closeErr
 	}
 	k.closed = append(k.closed, uri)
+	return nil
+}
+
+func (k *fakeKernel) NotifyPluginWorkspaceFilesChanged(_ context.Context, _ string, changes []core.PluginWorkspaceFileChange) error {
+	if k.watchErr != nil {
+		return k.watchErr
+	}
+	k.watched = append(k.watched, append([]core.PluginWorkspaceFileChange(nil), changes...))
 	return nil
 }
 
@@ -263,5 +273,61 @@ func TestChangeCarriesRangesAsGiven(t *testing.T) {
 	want := `[{"range":{"start":{"line":1,"utf16Column":1},"end":{"line":1,"utf16Column":2}},"text":"x"}]`
 	if string(encoded) != want {
 		t.Fatalf("changes = %s", encoded)
+	}
+}
+
+func TestWorkspaceFilesChangedSkipsOpenDocumentsAndEmptyBatches(t *testing.T) {
+	kernel := &fakeKernel{}
+	tracker := New(kernel, "session-1")
+	if _, err := tracker.Open(context.Background(), Document{URI: documentURI, LanguageID: "java", Text: "class A {}"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Empty batches never cross the wire.
+	if err := tracker.WorkspaceFilesChanged(context.Background(), nil); err != nil {
+		t.Fatalf("empty batch: %v", err)
+	}
+	if len(kernel.watched) != 0 {
+		t.Fatalf("empty batch reached kernel: %+v", kernel.watched)
+	}
+
+	// A batch holding only open documents is completely filtered.
+	if err := tracker.WorkspaceFilesChanged(context.Background(), []core.PluginWorkspaceFileChange{
+		{URI: documentURI, Kind: core.PluginWorkspaceFileChanged},
+	}); err != nil {
+		t.Fatalf("open-only batch: %v", err)
+	}
+	if len(kernel.watched) != 0 {
+		t.Fatalf("open document batch reached kernel: %+v", kernel.watched)
+	}
+
+	// Non-open URI and Path-based changes are forwarded in order while the open URI is dropped.
+	const otherURI = "file:///workspace/B.java"
+	err := tracker.WorkspaceFilesChanged(context.Background(), []core.PluginWorkspaceFileChange{
+		{URI: documentURI, Kind: core.PluginWorkspaceFileChanged},
+		{URI: otherURI, Kind: core.PluginWorkspaceFileDeleted},
+		{Path: "/workspace/C.java", Kind: core.PluginWorkspaceFileChanged},
+	})
+	if err != nil {
+		t.Fatalf("mixed batch: %v", err)
+	}
+	if len(kernel.watched) != 1 || len(kernel.watched[0]) != 2 {
+		t.Fatalf("watched batches = %+v, want 1 batch of 2 items", kernel.watched)
+	}
+	if kernel.watched[0][0].URI != otherURI || kernel.watched[0][0].Kind != core.PluginWorkspaceFileDeleted {
+		t.Fatalf("first forwarded = %+v", kernel.watched[0][0])
+	}
+	if kernel.watched[0][1].Path != "/workspace/C.java" || kernel.watched[0][1].Kind != core.PluginWorkspaceFileChanged {
+		t.Fatalf("second forwarded = %+v", kernel.watched[0][1])
+	}
+
+	// Incomplete setup is rejected.
+	if err := New(nil, "session-1").WorkspaceFilesChanged(context.Background(), nil); err == nil {
+		t.Fatal("expected error without kernel")
+	}
+	if err := New(&fakeKernel{}, "").WorkspaceFilesChanged(context.Background(), []core.PluginWorkspaceFileChange{
+		{URI: otherURI, Kind: core.PluginWorkspaceFileChanged},
+	}); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("err = %v, want ErrNoSession", err)
 	}
 }

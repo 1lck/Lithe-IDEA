@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -41,6 +42,7 @@ type runtimeResolverKernel struct {
 	stop           func(context.Context, string) error
 	destroy        func(context.Context, string) error
 	waitError      func(string) error
+	invoke         func(string)
 	starts         atomic.Int32
 	stops          atomic.Int32
 }
@@ -94,9 +96,13 @@ func (k *runtimeResolverKernel) InvokePluginFunctionInContext(ctx context.Contex
 		Candidates   map[string]string               `json:"candidates"`
 		Dependencies []core.ManagedRuntimeDependency `json:"dependencies"`
 		Settings     map[string]json.RawMessage      `json:"settings"`
+		Language     string                          `json:"language"`
 	}
 	if err := json.Unmarshal(params, &request); err != nil {
 		return "", err
+	}
+	if k.invoke != nil {
+		k.invoke(request.Language)
 	}
 	answer := core.ManagedRuntimeResolution{Runtimes: []core.ManagedRuntimeInstallation{}, Missing: []string{}}
 	for _, dependency := range request.Dependencies {
@@ -137,26 +143,28 @@ func (k *runtimeResolverKernel) InvokePluginFunctionInContext(ctx context.Contex
 	}
 }
 
-func (k *runtimeResolverKernel) StopPluginBackend(ctx context.Context, session string) error {
+func (k *runtimeResolverKernel) StopPluginBackend(ctx context.Context, session string, _ int) (core.PluginBackendStopReceipt, error) {
 	k.stops.Add(1)
 	if k.stop != nil {
-		return k.stop(ctx, session)
+		if err := k.stop(ctx, session); err != nil {
+			return core.PluginBackendStopReceipt{State: "failed", Disposable: true}, err
+		}
 	}
-	return nil
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 }
-func (k *runtimeResolverKernel) DestroyPluginBackend(ctx context.Context, session string) error {
+func (k *runtimeResolverKernel) DestroyPluginBackend(ctx context.Context, session string) (core.PluginBackendDestroyReceipt, error) {
 	if k.destroy != nil {
 		if err := k.destroy(ctx, session); err != nil {
-			return err
+			return core.PluginBackendDestroyReceipt{}, err
 		}
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.queues[session] == nil {
-		return errors.New("unknown fixture session")
+		return core.PluginBackendDestroyReceipt{}, errors.New("unknown fixture session")
 	}
 	delete(k.queues, session)
-	return nil
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 func (k *runtimeResolverKernel) SetDetailedDiagnostics(context.Context, string, bool) error {
 	return nil
@@ -203,14 +211,7 @@ func runtimeFixture(t *testing.T) (json.RawMessage, []byte, string) {
 	if err := os.MkdirAll(filepath.Join(packageRoot, "bin"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	image, err := os.ReadFile(executable)
-	if err != nil {
-		t.Fatal(err)
-	}
+	image := runtimeFixtureBinary(t)
 	if err := os.WriteFile(filepath.Join(packageRoot, "bin", "resolver"), image, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -269,10 +270,38 @@ func TestRuntimePreparationReusesExternalAndManagedHomesAcrossUpdates(t *testing
 	}
 }
 
-func TestOldPluginDoesNotStartRuntimePreparation(t *testing.T) {
-	service := &Service{}
-	if _, err := service.EnsureRuntimes(context.Background(), json.RawMessage(`{"id":"dev.lithe.test.legacy"}`), "", "", "", true, nil); err != nil {
-		t.Fatal(err)
+type runtimePlanSpy struct {
+	*core.Client
+	plans int
+}
+
+func (k *runtimePlanSpy) PlanManagedRuntimes(context.Context, json.RawMessage, core.ManagedRuntimePlatform) (core.ManagedRuntimePlan, error) {
+	k.plans++
+	return core.ManagedRuntimePlan{}, errors.New("unexpected runtime preparation")
+}
+
+func TestLegacyAndUnmanagedManifestsDoNotStartRuntimePreparation(t *testing.T) {
+	const id = "dev.lithe.test.legacy"
+	valid := encodeManifest(t, fixtureDeclaration(t, "manifest/hello-lithe.plugin.json", id))
+	for _, tc := range []struct {
+		name     string
+		manifest json.RawMessage
+		wantErr  error
+	}{
+		{"legacy rejected by Core", json.RawMessage(`{"id":"dev.lithe.test.legacy"}`), ErrPackageRead},
+		{"valid without managed runtimes", json.RawMessage(valid), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kernel := &runtimePlanSpy{Client: core.NewClient()}
+			service := &Service{kernel: kernel, Root: t.TempDir()}
+			environment, err := service.EnsureRuntimes(t.Context(), tc.manifest, "", id, "1.0.0", true, nil)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("EnsureRuntimes error = %v, want %v", err, tc.wantErr)
+			}
+			if kernel.plans != 0 || len(environment.Runtimes) != 0 || len(environment.Tools) != 0 || len(environment.Facts) != 0 {
+				t.Fatalf("unexpected runtime preparation: plans=%d, environment=%+v", kernel.plans, environment)
+			}
+		})
 	}
 }
 
@@ -397,7 +426,7 @@ func TestRuntimePreparationUsesEffectiveWorkspaceSettingsSnapshot(t *testing.T) 
 	if err != nil || saved.Readback == nil {
 		t.Fatalf("workspace settings save: %+v, %v", saved, err)
 	}
-	environment, err := service.EnsureRuntimesWithSettings(ctx, manifest, packageRoot, "dev.lithe.test.managed-environment", "1.0.0", false, saved.Readback.State, nil)
+	environment, err := service.ensureRuntimes(ctx, manifest, packageRoot, "dev.lithe.test.managed-environment", "1.0.0", false, &saved.Readback.State, nil)
 	if err != nil || environment.Runtimes["alpha"].Home != projectHome || environment.Runtimes["beta"].Home != projectHome {
 		t.Fatalf("workspace preparation=%+v, error=%v", environment, err)
 	}
@@ -585,8 +614,12 @@ func TestRuntimeInstallationAdmissionCoversPublicationAfterPreparation(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	var finishOnce sync.Once
-	release := func() { finishOnce.Do(finish) }
+	finishOnce := sync.OnceValue(finish)
+	release := func() {
+		if err := finishOnce(); err != nil {
+			t.Error(err)
+		}
+	}
 	t.Cleanup(release)
 	// Preparation has finished, but the approved operation still owns publication.
 	uninstallDone := make(chan struct{})
@@ -757,5 +790,68 @@ func TestRuntimeLanguageServerOwnershipSurvivesFailedDisposal(t *testing.T) {
 	}
 	if _, err := os.Stat(temporary); !errors.Is(err, os.ErrNotExist) || kernel.stops.Load() != 2 {
 		t.Fatalf("late cleanup state=%v stops=%d", err, kernel.stops.Load())
+	}
+}
+
+func TestEnsureRuntimesUsesSingleLocaleSnapshotAcrossPreparationAndResolve(t *testing.T) {
+	manifest, _, packageRoot := runtimeFixture(t)
+	home := runtimePayload(t)
+	kernel := &runtimeResolverKernel{
+		Client:   core.NewClient(),
+		queues:   make(map[string]chan core.BackendEvent),
+		external: map[string]string{"alpha": home, "beta": home},
+	}
+	service, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetRuntimeLanguage("zh-Hans")
+	installed := installRuntimeFixture(t, service.Root, packageRoot, manifest)
+
+	var startLocale, resolveLanguage string
+	kernel.start = func(_ context.Context, request core.PluginBackendStart) error {
+		startLocale = request.Locale
+		// Simulate the user changing UI language right after preparation backend starts
+		// but before resolve executes: both preparation and resolve must use one snapshot.
+		service.SetRuntimeLanguage("en")
+		return nil
+	}
+	kernel.invoke = func(language string) {
+		resolveLanguage = language
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := service.EnsureRuntimes(ctx, manifest, installed, "dev.lithe.test.managed-environment", "1.0.0", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if startLocale != "zh-Hans" {
+		t.Fatalf("preparation start Locale = %q, want zh-Hans", startLocale)
+	}
+	if resolveLanguage != "zh-Hans" {
+		t.Fatalf("resolve language = %q, want zh-Hans", resolveLanguage)
+	}
+	if got := service.Backend.Locale(); got != "en" {
+		t.Fatalf("updated runner Locale = %q, want en", got)
+	}
+}
+
+func TestOrderedToolDownloadsFollowCoreReleaseLines(t *testing.T) {
+	offer := func(id string) core.ToolDownload {
+		return core.ToolDownload{ManagedRuntimeDependency: core.ManagedRuntimeDependency{ID: id}}
+	}
+	plan := core.ManagedRuntimePlan{
+		ToolDownloads: []core.ToolDownload{offer("alpha-2"), offer("alpha-3"), offer("beta-3"), offer("loose")},
+		ToolDownloadReleases: []core.ToolDownloadRelease{
+			{Tool: "compiler", Release: "3", Downloads: []string{"alpha-3", "beta-3"}},
+			{Tool: "compiler", Release: "2", Downloads: []string{"alpha-2", "missing"}},
+		},
+	}
+	var got []string
+	for _, download := range orderedToolDownloads(plan) {
+		got = append(got, download.ID)
+	}
+	if want := []string{"alpha-3", "beta-3", "alpha-2", "loose"}; !slices.Equal(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
 	}
 }

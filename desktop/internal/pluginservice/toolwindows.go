@@ -4,18 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"path/filepath"
-	"sort"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
-// ToolWindow is one tool window a plugin declares under ui.toolWindows: a
-// plain text window (`ui` 1) or a page of the plugin's package (`ui` 2).
+// ToolWindow is one tool window a plugin declares under ui.toolWindows: with one body.
 type ToolWindow struct {
-	PluginID string
+	PluginID      string
+	PluginVersion string
 	// PluginName is the plugin's display name, which the host's own text
 	// about the window, such as a dialog title, names it by.
 	PluginName string
@@ -26,91 +24,88 @@ type ToolWindow struct {
 	Manifest json.RawMessage
 	ID       string
 	Title    string
-	// Placement is the initial dock: "left", "bottom" or "right".
+	// Placement is the initial dock or a root in Project.
 	Placement string
-	Order     int
+	// LanguageID starts this plugin’s declared language server when a Project root opens.
+	LanguageID string
+	Order      int
 	// Text is the literal content of a text window.
 	Text string
 	// Web is the package-relative entry document of a web window.
 	Web string
 	// View is the backend view function that draws the window's body for each view event
 	// (pluginview); empty for the other kinds.
-	View string
-	// IconHost is the declared host icon ID ("database", "git", ...), empty when the window
-	// declares none. Package resources are not read as icons.
+	View       string
+	NativeView *core.PluginNativeView
+	// ProcessView is a body the plugin's backend draws in its own process (processview.go).
+	ProcessView *core.PluginProcessView
+	// CustomEditor says this is the body of a ui.customEditors entry (customeditors.go).
+	CustomEditor bool
+	// Header is "plugin" when the process draws the docked title row.
+	Header string
+	// IconHost names a host icon; Icon instead names read-only package resources.
 	IconHost string
+	Icon     pluginicons.Declaration
 }
 
 // ToolWindows reads the tool windows of every enabled plugin, ordered by
 // plugin ID, then by the declared order and ID. A broken manifest is
 // reported without hiding the others.
 func (s *Service) ToolWindows(ctx context.Context, entries []pluginmanager.Entry) ([]ToolWindow, error) {
+	snapshot, readErr := s.ReadInstalled(ctx, entries)
+	contributions, err := snapshot.ToolWindows()
+	return contributions, errors.Join(readErr, err)
+}
+
+// ToolWindows lists the tool windows in the order Core's catalog sorted them.
+func (snapshot InstalledSnapshot) ToolWindows() ([]ToolWindow, error) {
 	var windows []ToolWindow
-	var failures []error
-	selected, selectionErr := s.selectInstalled(ctx, entries, false)
-	if selectionErr != nil {
-		failures = append(failures, selectionErr)
+	for _, window := range snapshot.catalog.ToolWindows {
+		installed := snapshot.manifests[window.PluginIndex]
+		declared := ToolWindow{
+			PluginID: window.PluginID, PluginVersion: installed.entry.Installed.Version, PluginName: window.PluginName, Package: installed.entry.Installed.Path,
+			Manifest: installed.manifest, ID: window.ID, Title: window.Title, Placement: window.Placement, LanguageID: window.LanguageID,
+			Order: window.Order, Text: window.Text, Web: window.Web, View: window.View, NativeView: window.NativeView,
+			ProcessView: window.ProcessView, Header: window.Header,
+		}
+		if icon := window.Icon; icon != nil {
+			declared.IconHost = icon.Host
+			declared.Icon = pluginicons.Declaration{Path: icon.Path, DarkPath: icon.DarkPath, Mode: icon.Mode}
+		}
+		windows = append(windows, declared)
 	}
-	sort.Slice(selected, func(i, j int) bool { return selected[i].Installed.ID < selected[j].Installed.ID })
-	for _, entry := range selected {
-		manifest, err := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
+	return windows, snapshot.catalogErr
+}
+
+// ApplicationWindow is one window a plugin declares under ui.windows: a window of the application
+// rather than of a workspace, which the plugin's backend draws (processview.go).
+type ApplicationWindow struct {
+	PluginID   string
+	PluginName string
+	// Package is the installed package directory: an updated plugin has another one.
+	Package     string
+	ID          string
+	Title       string
+	ProcessView core.PluginProcessView
+	// Size and MinimumSize are those of the body in points; zero when the plugin leaves them open.
+	Size, MinimumSize core.ContributedWindowSize
+}
+
+// ApplicationWindows lists the windows of the application in the order Core's catalog sorted them.
+func (snapshot InstalledSnapshot) ApplicationWindows() []ApplicationWindow {
+	var windows []ApplicationWindow
+	for _, window := range snapshot.catalog.Windows {
+		declared := ApplicationWindow{
+			PluginID: window.PluginID, PluginName: window.PluginName, Package: snapshot.manifests[window.PluginIndex].entry.Installed.Path,
+			ID: window.ID, Title: window.Title, ProcessView: window.ProcessView,
 		}
-		var declared struct {
-			DisplayName string `json:"displayName"`
-			UI          struct {
-				ToolWindows []struct {
-					ID        string `json:"id"`
-					Title     string `json:"title"`
-					Placement string `json:"placement"`
-					Order     int    `json:"order"`
-					Text      string `json:"text"`
-					View      *struct {
-						Function string `json:"function"`
-					} `json:"view"`
-					Web *struct {
-						Entry string `json:"entry"`
-					} `json:"web"`
-					Icon *struct {
-						Host string `json:"host"`
-					} `json:"icon"`
-				} `json:"toolWindows"`
-			} `json:"ui"`
+		if window.Size != nil {
+			declared.Size = *window.Size
 		}
-		if err := json.Unmarshal(manifest, &declared); err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, err))
-			continue
+		if window.MinimumSize != nil {
+			declared.MinimumSize = *window.MinimumSize
 		}
-		first := len(windows)
-		for _, window := range declared.UI.ToolWindows {
-			if window.ID == "" {
-				failures = append(failures, fmt.Errorf("%s: %w", entry.Installed.ID, errors.New("a tool window has no id")))
-				continue
-			}
-			declaredWindow := ToolWindow{
-				PluginID: entry.Installed.ID, PluginName: declared.DisplayName, Package: entry.Installed.Path, Manifest: manifest,
-				ID: window.ID, Title: window.Title, Placement: window.Placement, Order: window.Order, Text: window.Text,
-			}
-			if window.Web != nil {
-				declaredWindow.Web = window.Web.Entry
-			}
-			if window.Icon != nil {
-				declaredWindow.IconHost = window.Icon.Host
-			}
-			if window.View != nil {
-				declaredWindow.View = window.View.Function
-			}
-			windows = append(windows, declaredWindow)
-		}
-		own := windows[first:]
-		sort.SliceStable(own, func(i, j int) bool {
-			if own[i].Order != own[j].Order {
-				return own[i].Order < own[j].Order
-			}
-			return own[i].ID < own[j].ID
-		})
+		windows = append(windows, declared)
 	}
-	return windows, errors.Join(failures...)
+	return windows
 }

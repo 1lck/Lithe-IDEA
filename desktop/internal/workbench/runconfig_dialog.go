@@ -215,6 +215,9 @@ func (a *App) openRunConfigDialog(p *project, id string) {
 
 // closeRunConfigDialog closes the dialog and drops every draft; answers still out are ignored.
 func (a *App) closeRunConfigDialog(p *project) {
+	if p == nil || p.runConfigs.dialog.saving {
+		return
+	}
 	d := &p.runConfigs.dialog
 	if t := p.runConfigs.task; t != nil {
 		p.closeRunConfigTask(t)
@@ -252,7 +255,7 @@ func (draft *runConfigDraft) dirty() bool {
 	case draft.form != nil:
 		return draft.form.open && (draft.form.dirty || draft.form.id == "")
 	case draft.editor != nil:
-		return draft.editor.dirty()
+		return draft.pendingCopy() || draft.editor.dirty()
 	}
 	return draft.pendingCopy()
 }
@@ -271,6 +274,9 @@ func (draft *runConfigDraft) busy() bool {
 // selectRunConfigDraft selects configuration key and reads its editor the first time.
 func (a *App) selectRunConfigDraft(p *project, key string) {
 	d := &p.runConfigs.dialog
+	if d.saving {
+		return
+	}
 	d.selected, d.node, d.newMenu, d.folderError = key, runConfigDialogNode{}, runConfigNewMenuClosed, ""
 	if d.drafts[key] != nil {
 		return
@@ -300,11 +306,14 @@ func (d *runConfigDialog) selectRunConfigDialogNode(node runConfigDialogNode) {
 
 // selectRunConfigDialogRow selects the configuration, group or folder of a row of the tree.
 func (a *App) selectRunConfigDialogRow(p *project, row runConfigDialogRow) {
+	d := &p.runConfigs.dialog
+	if d.saving {
+		return
+	}
 	if row.key != "" {
 		a.selectRunConfigDraft(p, row.key)
 		return
 	}
-	d := &p.runConfigs.dialog
 	if d.selected != "" || d.node != row.node {
 		d.selectRunConfigDialogNode(row.node)
 	}
@@ -315,6 +324,9 @@ func (a *App) selectRunConfigDialogRow(p *project, row runConfigDialogRow) {
 // one, the new configuration goes in that folder, as in IDEA.
 func (a *App) addRunConfigDraft(p *project, kind runConfigKind, values map[string]json.RawMessage) {
 	d := &p.runConfigs.dialog
+	if d.saving {
+		return
+	}
 	group := kind.groupKey()
 	folder := d.node.folder
 	if d.selected != "" {
@@ -472,7 +484,7 @@ func (p *project) runConfigDialogGroupKey(key string) string {
 		if kind, ok := runConfigKindOf(*configuration); ok {
 			return kind.groupKey()
 		}
-		return runConfigGroupKey(configuration)
+		return p.runConfigs.treeGroup(configuration)
 	}
 	if draft := p.runConfigs.dialog.drafts[key]; draft != nil {
 		if draft.form != nil {
@@ -549,7 +561,7 @@ func (p *project) collectRunConfigDialogRows(a *App) {
 			continue
 		}
 		place(configuration.ID, runConfigDialogGroup{
-			key: runConfigGroupKey(configuration), title: p.runConfigGroupTitle(language, configuration), icon: icons.Wrench, order: len(s.types) + 1,
+			key: s.treeGroup(configuration), title: p.runConfigGroupTitle(language, configuration), icon: a.providerIcon(p, configuration, icons.Wrench), order: len(s.types) + 1,
 		})
 	}
 	for _, key := range d.added {
@@ -767,6 +779,9 @@ func (p *project) ungroupRunConfigFolder() {
 // list. The first manual order is the one the tree shows, so turning sorting off moves nothing.
 func (p *project) toggleRunConfigDialogSort() {
 	d := &p.runConfigs.dialog
+	if d.saving {
+		return
+	}
 	sorted := !p.runConfigDialogSorted()
 	if !sorted && d.order == nil {
 		d.order = d.displayOrder()
@@ -886,6 +901,10 @@ func (a *App) runConfigDraftUnavailable(p *project, key string) string {
 func (a *App) runConfigDialogRunnable(p *project) bool {
 	d := &p.runConfigs.dialog
 	draft := d.drafts[d.selected]
+	if draft != nil && draft.pendingCopy() && draft.editor != nil {
+		source := p.runConfigs.configuration(draft.copyOf)
+		return source != nil && draft.editor.ready() && strings.TrimSpace(draft.copyName) != "" && p.runConfigurationReady(*source)
+	}
 	if draft == nil || draft.copyOf != "" || a.runConfigDraftUnavailable(p, d.selected) != "" {
 		return false
 	}
@@ -939,7 +958,7 @@ func (a *App) applyRunConfigDialog(p *project, step runConfigDialogStep) {
 	}
 	// The save order follows the tree, so a configuration added since the last paint saves too.
 	p.collectRunConfigDialogRows(a)
-	d.saving, d.failure = true, ""
+	d.saving, d.failure, d.newMenu = true, "", runConfigNewMenuClosed
 	generation := d.generation
 	current := func() bool { return d.generation == generation }
 	failedAt := func(key, failure string) {
@@ -978,9 +997,12 @@ func (a *App) applyRunConfigDialog(p *project, step runConfigDialogStep) {
 				})
 				return
 			}
-			a.saveRunConfigEditor(p, draft.editor, func(ok bool) {
+			a.saveRunConfigEditor(p, draft, func(ok bool) {
 				if !ok {
 					failedAt(draft.key, "")
+				} else if current() && draft.pendingCopy() {
+					d.rekey(draft, draft.editor.id)
+					draft.copied = true
 				}
 				done(ok)
 			})
@@ -1050,6 +1072,7 @@ func (a *App) applyRunConfigDialog(p *project, step runConfigDialogStep) {
 		if ok {
 			s := &p.runConfigs
 			if id := d.selected; id != "" && !strings.HasPrefix(id, runConfigNewKey) {
+				s.temporary = nil
 				s.reveal, s.currentFile = id, false
 				if step == runConfigDialogRun {
 					s.start, s.startAction = id, titleActionRun
@@ -1090,7 +1113,7 @@ func (p *project) runConfigDialogSaveOrder() (saves, copies []string) {
 		draft := d.drafts[key]
 		switch {
 		case draft == nil || !draft.dirty() || slices.Contains(saves, key) || slices.Contains(copies, key):
-		case draft.pendingCopy():
+		case draft.pendingCopy() && draft.editor == nil:
 			copies = append(copies, key)
 		default:
 			saves = append(saves, key)
