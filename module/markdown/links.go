@@ -138,6 +138,9 @@ func isRemoteHTTPURL(dest string) bool {
 }
 
 func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
+	if strings.HasPrefix(destination, technicalScheme) {
+		return w.technicalImage(destination)
+	}
 	if strings.HasPrefix(destination, videoSlotScheme) {
 		return videoPlaceholderBitmap(), true
 	}

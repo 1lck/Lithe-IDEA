@@ -3,6 +3,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -18,6 +20,41 @@ func (h *testHost) acceptEdit() {
 	}
 	h.reply(id, object{"documentID": "doc", "version": h.w.version + 1, "applied": true})
 	h.dispatch()
+}
+
+func TestSlashAtWritingCaret(t *testing.T) {
+	for _, tc := range []struct {
+		src, typed string
+		at         int
+	}{{"正文", "/", len("正文")}, {"Hello world", "/", 5}, {"", "／", 0}, {"# Notes", "/", 2}, {"  ", "/", 0}} {
+		t.Run(tc.src+tc.typed, func(t *testing.T) {
+			h, s := openLiveEditor(t, tc.src)
+			w := h.w
+			w.sourceView.SetSelection(tc.at, tc.at)
+			if err := s.Type(tc.typed); err != nil {
+				t.Fatal(err)
+			}
+			h.acceptEdit()
+			if err := s.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			if w.slash == nil || !w.slash.visible {
+				t.Fatalf("missing menu: %q", w.draftText())
+			}
+			if err := s.Type("table"); err != nil {
+				t.Fatal(err)
+			}
+			h.acceptEdit()
+			if err := s.Keys("tab"); err != nil {
+				t.Fatal(err)
+			}
+			h.acceptEdit()
+			got := w.draftText()
+			if !strings.HasPrefix(got, tc.src[:tc.at]) || !strings.HasSuffix(got, tc.src[tc.at:]) || !strings.Contains(got, "| --- |") || strings.Contains(got, tc.typed) {
+				t.Fatalf("incorrect replacement: %q", got)
+			}
+		})
+	}
 }
 
 func TestLiveSlashKeyboardAndClick(t *testing.T) {
@@ -39,6 +76,9 @@ func TestLiveSlashKeyboardAndClick(t *testing.T) {
 	check(s.Frame())
 	if w.slash == nil || !s.HasText("一级标题") || !s.HasText("六级标题") || !s.HasText("插入示例") {
 		t.Fatalf("missing menu %v", s.Texts())
+	}
+	if dir := os.Getenv("LITHE_MD_VISUAL_OUT"); dir != "" {
+		check(s.Screenshot(filepath.Join(dir, "slash-zh.png")))
 	}
 	check(s.Keys("down"))
 	check(s.Keys("down"))
@@ -149,9 +189,10 @@ func TestLiveSlashPreservesLiteralInput(t *testing.T) {
 	}
 	check(s.Compose("/"))
 	typeText("/")
-	if w.slash != nil {
-		t.Fatal("IME commit started a slash query")
+	if w.slash == nil || !w.slash.visible {
+		t.Fatal("committed IME slash did not open insert menu")
 	}
+	check(s.Keys("escape"))
 	check(s.Keys("enter"))
 	h.acceptEdit()
 	typeText("/")
