@@ -161,7 +161,7 @@ var moduleStrings = map[string]msgPair{
 	"status.statsCodeLines":         {"Code block lines", "代码块行数"},
 	"status.statsReadTime":          {"Estimated read time", "预计阅读时长"},
 	"status.statsMethodTitle":       {"Counting rules", "统计口径说明"},
-	"status.statsMethod":            {"Counts prose body only. Excludes closed leading YAML front matter, Markdown syntax markers, link/image URLs, HTML comments, inline code, and fenced or indented code blocks. Character count excludes whitespace by default; paragraph count excludes blank lines, headings, horizontal rules, and code blocks.", "仅统计正文内容，不含文首闭合 YAML Front Matter、Markdown 语法标记、链接/图片地址、HTML 注释、行内代码及围栏/缩进代码块。默认字符数不含空白（详情中另列含空白总数）；段落数不含空行、标题、分隔线与代码块。"},
+	"status.statsMethod":            {"Prose only; excludes front matter, Markdown markup, code blocks, and spaces.", "仅计正文，不含 Front Matter、Markdown 标记、代码块与空白。"},
 	"live.large":                    {"Showing source for this large file. You can keep editing.", "文件较大，已显示源码，可继续编辑。"},
 	"layout.resize":                 {"Resize split panes", "调整双栏比例"},
 	"settings.contentWidth":         {"Text width", "正文宽度"},
