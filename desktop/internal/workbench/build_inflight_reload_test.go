@@ -143,8 +143,11 @@ func TestBuildInFlightOutermostDirProbesDoNotSelfChain(t *testing.T) {
 		planGate = gate
 		gateMu.Unlock()
 
-		h.open(root)
+		// Replace native watches before the first pump so late notifications
+		// from fixture writes cannot mix with the batches each case sends.
+		h.app.openProject(root)
 		p := h.app.project
+		installQuietWorkspaceWatches(p)
 
 		awaitStateWithin(t, h, 8*time.Second, "initial detection ready and watch active", func() bool {
 			return p.build.loaded && !p.build.loading && p.build.watchReady &&
@@ -320,11 +323,12 @@ func TestBuildInFlightOutermostDirProbesDoNotSelfChain(t *testing.T) {
 		})
 		defer releaseGate(gateMu, planGate)
 
-		h.app.post(func(a *App) {
-			p.build.watchReady = false
-			p.build.watchResyncPending = false
-			a.applyBuildMarkerWatch(p, true, true, nil, app.DirectoryChanges{})
-		})
+		p.build.watchReady = false
+		p.build.watchResyncPending = false
+		h.app.applyBuildMarkerWatch(p, true, true, nil, app.DirectoryChanges{})
+		if !p.build.watchReady || !p.build.markerRefreshing {
+			t.Fatal("empty watchJustReady did not start a marker refresh")
+		}
 		awaitStateWithin(t, h, 5*time.Second, "watchJustReady refresh settles", func() bool {
 			return !p.build.markerRefreshing
 		})

@@ -53,6 +53,11 @@ const (
 // reads or writes it.
 type runConfigDialog struct {
 	open bool
+	// launchAction records whether the dialog was opened by showSettingsBeforeLaunch
+	// for a Run or Debug launch of launchActionConfigID; titleActionNone means a
+	// normal edit opening or that the user switched to another configuration.
+	launchAction         titleAction
+	launchActionConfigID string
 	// generation rejects the answer of a save chain whose dialog was closed or reopened since.
 	generation uint64
 	// selected is the draft key of the selected configuration, and node the group or folder
@@ -213,6 +218,25 @@ func (a *App) openRunConfigDialog(p *project, id string) {
 	}
 }
 
+// openRunConfigDialogForLaunch opens the dialog for configuration id before launching
+// with action (Run or Debug). Confirming saves and launches once without re-prompting.
+func (a *App) openRunConfigDialogForLaunch(p *project, id string, action titleAction) {
+	a.openRunConfigDialog(p, id)
+	if p != nil {
+		p.runConfigs.dialog.launchAction = action
+		p.runConfigs.dialog.launchActionConfigID = id
+	}
+}
+
+// effectiveLaunchAction returns the pre-launch action only while the dialog still
+// selects the configuration that triggered it.
+func (d *runConfigDialog) effectiveLaunchAction() titleAction {
+	if d.launchAction != titleActionNone && d.selected != "" && d.selected == d.launchActionConfigID {
+		return d.launchAction
+	}
+	return titleActionNone
+}
+
 // closeRunConfigDialog closes the dialog and drops every draft; answers still out are ignored.
 func (a *App) closeRunConfigDialog(p *project) {
 	if p == nil || p.runConfigs.dialog.saving {
@@ -224,7 +248,7 @@ func (a *App) closeRunConfigDialog(p *project) {
 	}
 	d.dropDrafts()
 	d.generation++
-	d.open, d.saving, d.newMenu = false, false, runConfigNewMenuClosed
+	d.open, d.saving, d.newMenu, d.launchAction, d.launchActionConfigID = false, false, runConfigNewMenuClosed, titleActionNone, ""
 }
 
 // dropDrafts closes every draft's editor.
@@ -277,6 +301,9 @@ func (a *App) selectRunConfigDraft(p *project, key string) {
 	if d.saving {
 		return
 	}
+	if d.launchAction != titleActionNone && key != d.launchActionConfigID {
+		d.launchAction, d.launchActionConfigID = titleActionNone, ""
+	}
 	d.selected, d.node, d.newMenu, d.folderError = key, runConfigDialogNode{}, runConfigNewMenuClosed, ""
 	if d.drafts[key] != nil {
 		return
@@ -301,6 +328,7 @@ func (a *App) selectRunConfigDraft(p *project, key string) {
 // its name.
 func (d *runConfigDialog) selectRunConfigDialogNode(node runConfigDialogNode) {
 	d.selected, d.node, d.newMenu = "", node, runConfigNewMenuClosed
+	d.launchAction, d.launchActionConfigID = titleActionNone, ""
 	d.folderName, d.folderError = node.folder, ""
 }
 
@@ -1075,7 +1103,12 @@ func (a *App) applyRunConfigDialog(p *project, step runConfigDialogStep) {
 				s.temporary = nil
 				s.reveal, s.currentFile = id, false
 				if step == runConfigDialogRun {
-					s.start, s.startAction = id, titleActionRun
+					action := d.effectiveLaunchAction()
+					if action == titleActionNone {
+						action = titleActionRun
+					}
+					s.start, s.startAction = id, action
+					s.skipSettingsPrompt = id
 				}
 			}
 			if step != runConfigDialogApply {
@@ -1258,6 +1291,9 @@ func (d *runConfigDialog) rekey(draft *runConfigDraft, id string) {
 	}
 	if d.selected == old {
 		d.selected = id
+	}
+	if d.launchActionConfigID == old {
+		d.launchActionConfigID = id
 	}
 	if row, ok := d.ids["c\x00"+old]; ok {
 		d.ids["c\x00"+id] = row

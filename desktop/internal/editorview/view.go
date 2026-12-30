@@ -1405,7 +1405,11 @@ func (v *View) leadingSpace(line int) string {
 func (v *View) verticalTarget(row int) int {
 	if v.goal < 0 {
 		l, rows, k := v.caretPlace()
-		v.goal = v.cellsAt(l, v.caret-l.start) - rows[k].cells
+		if len(rows) > 0 {
+			v.goal = v.cellsAt(l, v.caret-l.start) - rows[k].cells
+		} else {
+			v.goal = 0
+		}
 	}
 	dr := v.displayRowAt(row)
 	if dr.kind == displayDocBlock {

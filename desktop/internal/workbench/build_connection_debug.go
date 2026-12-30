@@ -117,13 +117,24 @@ func (a *App) prepareConnectionDebug(p *project, configurationType string, start
 
 // debugRunConfiguration debugs configuration id, whose run declares a public debug type: the
 // configuration's saved launch options apply as for Run, with the debuggee suspended for the
-// selected adapter.
+// selected adapter. When showSettingsBeforeLaunch is enabled, it opens the dialog first.
 func (a *App) debugRunConfiguration(p *project, id, configurationType string) {
+	skipPrompt := a.consumeSkipSettingsPrompt(p, id)
+	if configuration := p.runConfigs.configuration(id); configuration != nil && configuration.ShowSettingsBeforeLaunch && !skipPrompt {
+		a.openRunConfigDialogForLaunch(p, id, titleActionDebug)
+		return
+	}
+	a.debugRunConfigurationConfirmed(p, id, configurationType)
+}
+
+func (a *App) debugRunConfigurationConfirmed(p *project, id, configurationType string) {
 	a.prepareConnectionDebug(p, configurationType, func(debug connectionDebug) {
 		// A run of the configuration that runs is stopped first and debugged once it ended.
 		a.startRun(p, configurationRunKey(id), func(a *App, p *project) {
 			// log-exempt: reported：startRunConfigurationWith reports why a start cannot happen.
-			_, _ = a.startRunConfigurationWith(p, id, &debug)
+			if _, err := a.startRunConfigurationWith(p, id, &debug); err == nil {
+				a.activateLaunchToolWindow(p, p.runConfigs.configuration(id), titleActionDebug)
+			}
 		})
 	})
 }

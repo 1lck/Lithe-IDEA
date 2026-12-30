@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -128,6 +129,15 @@ func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, place 
 	}
 	imageFailed := func(err error) { a.backgroundFailedIn(ctx, "plugin_view_image", err) }
 	v := &pluginViewState{window: current, language: language, images: pluginview.NewImages(current.Package, wake, imageFailed)}
+	// Capability checks run on the view worker. Closing a view can race a
+	// cancelled open and must never start another check or another backend.
+	probe, canProbe := a.kernel.(interface {
+		CheckPluginView(context.Context, json.RawMessage, core.PluginViewSurface) (core.PluginViewFeatures, error)
+	})
+	var lifetime pluginservice.ViewLifetime
+	features := pluginViewFeatures(func(ctx context.Context) (core.PluginViewFeatures, error) {
+		return probe.CheckPluginView(ctx, current.Manifest, core.PluginViewSurface{ToolWindowID: current.ID})
+	})
 	v.session = pluginview.NewSession(pluginview.Options{
 		Call: func(ctx context.Context, event, view json.RawMessage, closing bool) (json.RawMessage, bool, error) {
 			if !closing && current.Placement == "project" && current.LanguageID != "" && len(view) == 0 {
@@ -136,7 +146,16 @@ func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, place 
 					return nil, false, err
 				}
 			}
-			drawn, changed, err := plugins.CallView(ctx, pluginservice.ToolWindowViewCall(current, root, event, view, closing))
+			call := pluginservice.ToolWindowViewCall(current, root, event, view, closing)
+			if canProbe {
+				supported, err := features(ctx, closing)
+				if err != nil {
+					a.viewCallFailed(ctx, pluginViewOperation, err)
+				} else if supported.ReleaseOnClose {
+					call.Lifetime = &lifetime
+				}
+			}
+			drawn, changed, err := plugins.CallView(ctx, call)
 			a.viewCallFailed(ctx, pluginViewOperation, err)
 			return drawn, changed, err
 		},

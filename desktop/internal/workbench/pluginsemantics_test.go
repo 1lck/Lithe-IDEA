@@ -527,6 +527,43 @@ func TestCompletionPopupAlignsWithCaretWhenLightbulbVisible(t *testing.T) {
 	}
 }
 
+func TestCodeActionLightbulbDoesNotPanicWhenCaretOnFoldedLine(t *testing.T) {
+	f := newSemanticFixture(t)
+	if err := f.h.driver.Resize(900, 600); err != nil {
+		t.Fatal(err)
+	}
+	const caretLine = 5
+	f.placeCompletionCaret(t, 0)
+	f.server.features = map[string]bool{featureCodeActions: true}
+	f.h.app.storeRawPluginDiagnostics(f.server.session.PluginID, f.d.path, []core.PluginDiagnostic{{
+		Range: core.PluginDiagnosticRange{
+			Start: core.PluginDiagnosticPosition{Line: caretLine, UTF16Column: 0},
+			End:   core.PluginDiagnosticPosition{Line: caretLine, UTF16Column: 4},
+		},
+		Message: "syntax error",
+	}})
+	f.d.view.SetFoldRanges([]editorview.FoldRange{{StartLine: 2, EndLine: 8}})
+	if !f.d.view.ToggleFold(2) {
+		t.Fatal("ToggleFold(2) failed")
+	}
+	// Move the caret into the folded range and pump a frame: semanticPopups runs
+	// codeActionLightbulb -> CaretRect before Paint runs revealHiddenCaret.
+	f.d.view.GoToNavigation(caretLine, 0, false)
+	f.h.app.invalidator.Invalidate()
+	if err := f.h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if f.d.view.Folded(2) {
+		t.Fatal("range 2-8 remained folded after painting a caret inside it")
+	}
+	if got, _ := f.d.caretView().CaretUTF16(); got != caretLine {
+		t.Fatalf("caret ended on line %d, want %d", got, caretLine)
+	}
+	if _, ok := f.d.caretView().CaretRect(); !ok {
+		t.Fatal("CaretRect should be valid after the frame unfolds the caret line")
+	}
+}
+
 func TestCompletionPopupBoundsLongSignatureMeasurement(t *testing.T) {
 	kernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	canvas := &gfx.Canvas{}
@@ -941,11 +978,19 @@ func TestFormatDocumentAppliesLocalEditsOnUndoStack(t *testing.T) {
 	if got := f.kernel.request(0); got.Operation != pluginSemanticFormatting || got.Position != nil {
 		t.Fatalf("format request = %+v", got)
 	}
-	f.deliver(t, "op-1", pluginMethodFormatting, formatEditsResult(t, core.PluginTextEdit{
+	checkFormattingUndo(t, f, pluginMethodFormatting)
+}
+
+func checkFormattingUndo(t *testing.T, f *semanticFixture, method string) {
+	t.Helper()
+	before := f.d.view.Revision()
+	f.deliver(t, "op-1", method, formatEditsResult(t, core.PluginTextEdit{
 		Range:   core.PluginDocumentRange{Start: core.PluginDocumentPosition{Line: 0, UTF16Column: 0}, End: core.PluginDocumentPosition{Line: 0, UTF16Column: 3}},
 		NewText: "ONE",
 	}))
-	f.h.settle()
+	// If the reply arrives before the operation ID, processing the ID
+	// starts a second background task. Wait for the edit itself.
+	f.h.await("formatting to update the document", func() bool { return f.d.view.Revision() != before })
 	data, _ := f.d.view.Text()
 	if string(data) != "ONE\n" {
 		t.Fatalf("text = %q", data)
@@ -980,20 +1025,7 @@ func TestFormatSelectionSendsRangeAndAppliesOnUndoStack(t *testing.T) {
 	if got.Operation != pluginSemanticRangeFormatting || got.Range == nil || *got.Range != want || got.FormattingOptions == nil {
 		t.Fatalf("range format request = %+v", got)
 	}
-	f.deliver(t, "op-1", pluginMethodRangeFormatting, formatEditsResult(t, core.PluginTextEdit{
-		Range:   core.PluginDocumentRange{Start: core.PluginDocumentPosition{Line: 0, UTF16Column: 0}, End: core.PluginDocumentPosition{Line: 0, UTF16Column: 3}},
-		NewText: "ONE",
-	}))
-	f.h.settle()
-	if data, _ := f.d.view.Text(); string(data) != "ONE\n" {
-		t.Fatalf("text = %q", data)
-	}
-	if !f.d.view.Undo() {
-		t.Fatal("range formatting is not on the undo stack")
-	}
-	if data, _ := f.d.view.Text(); string(data) != "one\n" {
-		t.Fatalf("undo text = %q", data)
-	}
+	checkFormattingUndo(t, f, pluginMethodRangeFormatting)
 }
 
 func TestFormatSelectionDropsAnswerForChangedDocument(t *testing.T) {

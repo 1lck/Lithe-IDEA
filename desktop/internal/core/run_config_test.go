@@ -320,3 +320,90 @@ func TestProviderLaunchInputsDecodesActiveTools(t *testing.T) {
 		t.Fatalf("cli tool = %+v, want /fixture/run-cli/bin/cli", got)
 	}
 }
+
+// Sparse defaults and explicit overrides for showSettingsBeforeLaunch,
+// activateToolWindow and focusToolWindow must decode and round-trip cleanly
+// through saveConfiguration, resolve, editorForm and updateOptions.
+func TestRunConfigurationLaunchOptionsDecodeAndRoundTrip(t *testing.T) {
+	var sparse RunConfiguration
+	if err := json.Unmarshal([]byte(`{"id":"user:demo","name":"Demo","provider":"process.executable"}`), &sparse); err != nil {
+		t.Fatal(err)
+	}
+	if sparse.ShowSettingsBeforeLaunch || sparse.ActivateToolWindow != nil || !sparse.ActivatesToolWindow() || sparse.FocusToolWindow || sparse.FocusesToolWindow() {
+		t.Fatalf("sparse defaults = %+v", sparse)
+	}
+
+	var overridden RunConfiguration
+	if err := json.Unmarshal([]byte(`{"id":"user:demo","name":"Demo","provider":"process.executable","showSettingsBeforeLaunch":true,"activateToolWindow":false,"focusToolWindow":true}`), &overridden); err != nil {
+		t.Fatal(err)
+	}
+	if !overridden.ShowSettingsBeforeLaunch || overridden.ActivateToolWindow == nil || *overridden.ActivateToolWindow || overridden.ActivatesToolWindow() || !overridden.FocusToolWindow || overridden.FocusesToolWindow() {
+		t.Fatalf("independent override = %+v", overridden)
+	}
+
+	client := NewClient()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	root := t.TempDir()
+
+	form, err := client.RunEditorForm(ctx, RunEditorFormRequest{Root: root, Provider: "process.shell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeIdx := slices.IndexFunc(form.Fields, func(f RunEditorField) bool { return f.ID == "beforeLaunch" })
+	if beforeIdx < 0 || beforeIdx+3 >= len(form.Fields) {
+		t.Fatalf("editorForm fields missing launch options after beforeLaunch: %+v", form.Fields)
+	}
+	for offset, wantID := range []string{"showSettingsBeforeLaunch", "activateToolWindow", "focusToolWindow"} {
+		field := form.Fields[beforeIdx+1+offset]
+		if field.ID != wantID || field.Kind != "checkbox" {
+			t.Fatalf("field[%d] = %+v, want checkbox %s", beforeIdx+1+offset, field, wantID)
+		}
+	}
+
+	values := map[string]json.RawMessage{
+		"name":                     json.RawMessage(`"LaunchFlags"`),
+		"source":                   json.RawMessage(`"text"`),
+		"text":                     json.RawMessage(`"echo ok\n"`),
+		"workingDirectory":         json.RawMessage(`"."`),
+		"showSettingsBeforeLaunch": json.RawMessage(`true`),
+		"activateToolWindow":       json.RawMessage(`false`),
+		"focusToolWindow":          json.RawMessage(`true`),
+	}
+	saved, err := client.SaveRunConfiguration(ctx, RunConfigurationSave{
+		Root: root, Provider: "process.shell", Values: values,
+	})
+	if err != nil || saved.Status != "saved" {
+		t.Fatalf("save = %+v, %v", saved, err)
+	}
+	writeRunConfigChanges(t, root, saved.Changes)
+
+	resolved, err := client.ResolveRunConfigurations(ctx, root, nil)
+	if err != nil || len(resolved.Configurations) != 1 {
+		t.Fatalf("resolve = %+v, %v", resolved, err)
+	}
+	cfg := resolved.Configurations[0]
+	if !cfg.ShowSettingsBeforeLaunch || cfg.ActivatesToolWindow() || !cfg.FocusToolWindow || cfg.FocusesToolWindow() {
+		t.Fatalf("saved config = %+v", cfg)
+	}
+
+	// updateOptions with nil leaves omitted flags intact.
+	activateTrue := true
+	changes, err := client.UpdateRunConfigurationOptions(ctx, RunOptionsEdit{
+		Root: root, Scope: "local", ConfigurationID: cfg.ID,
+		WorkingDirectory: cfg.Cwd, Environment: cfg.Env,
+		ActivateToolWindow: &activateTrue,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRunConfigChanges(t, root, changes)
+	resolved, err = client.ResolveRunConfigurations(ctx, root, nil)
+	if err != nil || len(resolved.Configurations) != 1 {
+		t.Fatalf("resolve after updateOptions = %+v, %v", resolved, err)
+	}
+	cfg = resolved.Configurations[0]
+	if !cfg.ShowSettingsBeforeLaunch || !cfg.ActivatesToolWindow() || !cfg.FocusToolWindow || !cfg.FocusesToolWindow() {
+		t.Fatalf("updated config = %+v", cfg)
+	}
+}
