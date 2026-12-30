@@ -27,6 +27,7 @@ type inlineRun struct {
 }
 
 type inlineProjection struct {
+	groups        []markerPair
 	task, checked bool
 	source        string
 	block         markdown.Block
@@ -212,14 +213,26 @@ func matchInline(src string, at int, s markdown.Span) (inlineRun, bool) {
 }
 
 func (p *inlineProjection) bytes() int {
-	return int(unsafe.Sizeof(*p)) + cap(p.runs)*int(unsafe.Sizeof(inlineRun{})) + (len(p.runs)+2)*int(unsafe.Sizeof(locatorPart{})) + len(p.source)
+	return int(unsafe.Sizeof(*p)) + cap(p.groups)*int(unsafe.Sizeof(markerPair{})) + cap(p.runs)*int(unsafe.Sizeof(inlineRun{})) + (len(p.runs)+2)*int(unsafe.Sizeof(locatorPart{})) + len(p.source)
 }
 
 func (p *inlineProjection) updateActive(caret int) bool {
 	active := -1
-	if caret >= 0 {
+	// Inner groups are appended first, so entering a nested style reveals
+	// just its own two delimiters, even across multiple text runs.
+	for _, g := range p.groups {
+		if caret > p.runs[g.open].start && caret < p.runs[g.close].end {
+			active = g.open
+			break
+		}
+	}
+	if caret >= 0 && active < 0 {
 		for i, r := range p.runs {
 			if caret < r.start {
+				break
+			}
+			if caret >= r.start && caret <= r.end && r.span.Image != "" {
+				active = i
 				break
 			}
 			if caret < r.end && r.start != r.body && (caret > r.start || r.span.Text == "") {
@@ -245,19 +258,34 @@ func (p *inlineProjection) SetCaret(doc *markdown.Document, caret int) bool {
 	}
 	l := liveLocator{parts: p.parts[:0]}
 	out := make([]markdown.Span, 0, len(p.runs)+2)
+	closing := -1
+	for _, g := range p.groups {
+		if g.open == active {
+			closing = g.close
+			break
+		}
+	}
 	for i, r := range p.runs {
+		if r.span.Image != "" {
+			if i == active {
+				r.span.Image = ""
+				r.span.Style = markdown.Mono
+			}
+			out = l.appendSpan(out, r.start, r.end, r.span)
+			continue
+		}
 		if i == 0 && p.task && active != 0 {
 			out = l.appendSpan(out, r.body, r.body, markdown.Span{Text: "\u2003\u2002"})
 		}
 		if p.checked && active != 0 {
 			r.span.Style |= markdown.Strike
 		}
-		out = l.appendInline(out, p.source, r, i == active)
+		out = l.appendInline(out, p.source, r, i == active || i == closing)
 	}
 	p.parts = l.parts
 	doc.Reset()
 	b := p.block
-	if active == 0 && p.runs[0].span.Text == "" {
+	if active == 0 && closing < 0 && p.runs[0].span.Text == "" {
 		b.Quote = 0
 		if b.Kind == markdown.Item {
 			b.Kind = markdown.Paragraph

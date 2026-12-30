@@ -194,7 +194,8 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	src := v.TextSnapshot()
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
 	var doc markdown.Document
-	if strings.ContainsRune(text, '<') || strings.Contains(text, "![[") || containsVideoSyntax(text) {
+	_, _, _, _, fenced := parseFenceLine(text)
+	if !fenced && (strings.ContainsRune(text, '<') || strings.Contains(text, "![[") || containsVideoSyntax(text)) {
 		processed := preprocessRichMarkdown(text)
 		var rawDoc markdown.Document
 		rawDoc.Parse(processed)
@@ -222,10 +223,23 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	prepared := editorview.PreparedDocBlock{
 		DocGeneration: gen, Revision: rev, BlockID: id, ContentHash: hash, Doc: doc,
 	}
-	if projection := newInlineProjection(&doc, text); projection != nil {
+	projection := newInlineProjection(&doc, text)
+	if projection != nil && strings.Contains(text, "$") && !strings.Contains(text, "$$") && !strings.Contains(text, `\$`) {
+		projection.addInlineMath()
+	} else if technicalBlocks(&prepared.Doc, text) {
+		v.InstallPreparedDocBlock(prepared)
+		return
+	}
+	if projection == nil {
+		projection = nestedProjection(&doc, text)
+	}
+	if projection != nil {
 		projection.SetCaret(&prepared.Doc, -1)
 		prepared.Projection = projection
 		prepared.EstimatedIRBytes = projection.bytes() + prepared.Doc.AllocatedBytes()
+	} else if code := newFenceProjection(&doc, text); code != nil {
+		prepared.Projection = code
+		prepared.EstimatedIRBytes = code.bytes() + prepared.Doc.AllocatedBytes()
 	} else if table := newTableProjection(&prepared.Doc, text); table != nil {
 		prepared.Projection = table
 		prepared.EstimatedIRBytes = table.bytes() + prepared.Doc.AllocatedBytes()
@@ -276,6 +290,7 @@ func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liv
 }
 
 func (w *previewWindow) liveEdited(edit editorview.Edit) {
+	w.technical.trimOnEdit()
 	if w.live == nil {
 		return
 	}

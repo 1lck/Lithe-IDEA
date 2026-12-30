@@ -26,13 +26,14 @@ func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputConte
 		if direct && event.Kind == app.TextPaste && event.Text == "" && w.tryPasteClipboardImage() {
 			return app.TextState{Redraw: true}, nil
 		}
-		startQuery := direct && start == end && event.Text == "/" && !w.m.settings.get().DisableSlashMenu
+		startQuery := start == end && (event.Text == "/" || event.Text == "／") && !w.m.settings.get().DisableSlashMenu
+		revision := v.Revision()
 		state, err := native(event)
 		if err == nil && event.Kind == app.TextInsert {
 			if event.Text == " " && w.tryTaskInputRule() {
 				return app.TextState{Redraw: true}, nil
 			}
-			if w.slash != nil || startQuery {
+			if v.Revision() != revision && (w.slash != nil || startQuery) {
 				w.updateSlash(false)
 			}
 		}

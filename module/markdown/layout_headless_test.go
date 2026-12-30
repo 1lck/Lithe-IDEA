@@ -16,6 +16,57 @@ import (
 	"github.com/vivaui/viva/headless"
 )
 
+func openMarkdownTools(t *testing.T, s *headless.Session, w *previewWindow) {
+	t.Helper()
+	if _, err := s.Locate(tr(w.lang, "settings.open")); err == nil {
+		return
+	}
+	if err := s.ClickLabel(tr(w.lang, "preview.tools")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Frame(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFloatingMarkdownTools(t *testing.T) {
+	h, s := openLiveEditor(t, "# Test\n\ntext")
+	w := h.w
+	if w.sourceArea.Y > 12 || s.HasText("notes.md") {
+		t.Fatalf("header still occupies space: %v", w.sourceArea)
+	}
+	trigger, err := s.Locate(tr(w.lang, "preview.tools"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trigger.Bounds.Width > 34 || trigger.Bounds.X < 900 {
+		t.Fatal(trigger.Bounds)
+	}
+	if err := s.Move(trigger.Bounds.X+10, trigger.Bounds.Y+10); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Locate(tr(w.lang, "mode.split")); err != nil {
+		t.Fatal(err)
+	}
+	if dir := os.Getenv("LITHE_MD_VISUAL_OUT"); dir != "" {
+		if err := s.Screenshot(filepath.Join(dir, "tools-open.png")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Move(150, 200); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Locate(tr(w.lang, "mode.split")); err == nil {
+		t.Fatal("toolbar did not collapse")
+	}
+}
+
 func TestMarkdownEditorInANarrowGroup(t *testing.T) {
 	store, err := loadSettingsStore(t.TempDir())
 	if err != nil {
@@ -40,6 +91,7 @@ func TestMarkdownEditorInANarrowGroup(t *testing.T) {
 		t.Error("source must be editable")
 	}
 	region := w.region()
+	openMarkdownTools(t, session, w)
 	if w.area.X < region.X || w.area.Right() > region.Right() || w.area.Width < 180 || w.area.Bottom() > region.Bottom() {
 		t.Errorf("preview clipped in narrow group: %+v", w.area)
 	}
@@ -91,6 +143,7 @@ func TestTypingInTheFileTabUpdatesTheHostAndPreview(t *testing.T) {
 	if w.version != 9 || w.rawSource != "# 🙂甲乙" {
 		t.Fatal("stale read replaced user input")
 	}
+	openMarkdownTools(t, session, w)
 	if err := session.ClickLabel(tr(w.lang, "settings.open")); err != nil {
 		t.Fatal(err)
 	}
@@ -377,6 +430,7 @@ func TestModeMemoryAndSplitRatioSurfaceSaveFailure(t *testing.T) {
 	check(session.Frame())
 
 	// Failing mode-memory save surfaces banner without mutating persisted FileModes.
+	openMarkdownTools(t, session, w)
 	check(session.ClickLabel(tr(w.lang, "mode.preview")))
 	check(session.Frame())
 	if w.saveError == "" {
@@ -394,6 +448,7 @@ func TestModeMemoryAndSplitRatioSurfaceSaveFailure(t *testing.T) {
 	store.mu.Lock()
 	store.path = writablePath
 	store.mu.Unlock()
+	openMarkdownTools(t, session, w)
 	check(session.ClickLabel(tr(w.lang, "mode.split")))
 	check(session.Frame())
 	if w.saveError != "" {
