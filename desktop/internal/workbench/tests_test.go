@@ -331,8 +331,8 @@ func TestTestsPanelDropsStaleResultAndBoundsOutput(t *testing.T) {
 	h.app.streamTestOutput(p, 3, decoder, strings.Repeat("line\n", testOutputMaxLines+50))
 	h.settle()
 	output := &p.tests.output
-	if len(output.lines) > testOutputMaxLines || output.lines[0].text != "line" {
-		t.Fatalf("output has %d lines starting %q, want at most %d of this run's", len(output.lines), output.lines[0].text, testOutputMaxLines)
+	if output.lines.Len() > testOutputMaxLines || output.row(0).text != "line" {
+		t.Fatalf("output has %d lines starting %q, want at most %d of this run's", output.lines.Len(), output.row(0).text, testOutputMaxLines)
 	}
 	if output.bytes > testOutputBytes {
 		t.Fatalf("output has %d bytes, want at most %d", output.bytes, testOutputBytes)
@@ -367,8 +367,8 @@ func TestStopTestsForProjectAdvancesGeneration(t *testing.T) {
 	h.app.streamTestOutput(p, staleGen, decoder, "stale-output\n")
 	h.settle()
 	h.app.finishTestRun(p, staleGen, testSelection{}, core.BuildTestResults{Summary: core.BuildTestSummary{Total: 1, Passed: 1}}, core.BuildTestTermination{Kind: "exited"})
-	if p.tests.hasResults || !p.tests.running || p.tests.generation != nextGen || len(p.tests.output.lines) != 0 {
-		t.Fatalf("stale generation %d mutated run at generation %d: hasResults=%v running=%v lines=%d", staleGen, nextGen, p.tests.hasResults, p.tests.running, len(p.tests.output.lines))
+	if p.tests.hasResults || !p.tests.running || p.tests.generation != nextGen || p.tests.output.lines.Len() != 0 {
+		t.Fatalf("stale generation %d mutated run at generation %d: hasResults=%v running=%v lines=%d", staleGen, nextGen, p.tests.hasResults, p.tests.running, p.tests.output.lines.Len())
 	}
 }
 
