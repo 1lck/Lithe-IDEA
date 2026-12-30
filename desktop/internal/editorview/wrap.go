@@ -611,6 +611,9 @@ func (v *View) caretPlace() (lineRef, []wrapRow, int) {
 
 // caretRow is the row the caret is on.
 func (v *View) caretRow() int {
+	if r, ok := v.projectedCaret(v.caret); ok {
+		return int((r.Y - v.area.Y + v.scroll) / v.lineH)
+	}
 	l, _, k := v.caretPlace()
 	return v.lineRow(l.line) + k
 }
@@ -621,6 +624,9 @@ func (v *View) caretRow() int {
 func (v *View) columnOnRow(line, sub int, cells float32) int {
 	l := v.ref(line)
 	rows := v.rowsOf(l)
+	if len(rows) == 0 {
+		return 0
+	}
 	sub = min(max(sub, 0), len(rows)-1)
 	row := rows[sub]
 	end := l.size

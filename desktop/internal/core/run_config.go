@@ -63,6 +63,27 @@ type RunConfiguration struct {
 	// AllowMultipleInstances lets a new run start beside one still running instead of
 	// stopping it first.
 	AllowMultipleInstances bool `json:"allowMultipleInstances,omitempty"`
+	// ShowSettingsBeforeLaunch opens the configuration editor before launching;
+	// launching proceeds on confirm.
+	ShowSettingsBeforeLaunch bool `json:"showSettingsBeforeLaunch,omitempty"`
+	// ActivateToolWindow opens or switches to the Run, Debug or Services tool window
+	// on launch. Omitted means true; use ActivatesToolWindow to read the effective value.
+	ActivateToolWindow *bool `json:"activateToolWindow,omitempty"`
+	// FocusToolWindow moves keyboard focus to the Run, Debug or Services tool window
+	// on launch when ActivateToolWindow is also enabled.
+	FocusToolWindow bool `json:"focusToolWindow,omitempty"`
+}
+
+// ActivatesToolWindow reports whether launching opens or switches to the Run,
+// Debug or Services tool window. Omitted in JSON defaults to true.
+func (r RunConfiguration) ActivatesToolWindow() bool {
+	return r.ActivateToolWindow == nil || *r.ActivateToolWindow
+}
+
+// FocusesToolWindow reports whether launching moves keyboard focus to the tool
+// window. FocusToolWindow takes effect only when ActivateToolWindow is enabled.
+func (r RunConfiguration) FocusesToolWindow() bool {
+	return r.ActivatesToolWindow() && r.FocusToolWindow
 }
 
 // RunBeforeLaunchStep is one saved step of a configuration's beforeLaunch: the
@@ -303,6 +324,11 @@ type RunOptionsEdit struct {
 	// the editor field's value; an empty list removes them (and in the local layer
 	// hides the project's).
 	BeforeLaunch *[]RunBeforeLaunchEntry `json:"beforeLaunch,omitempty"`
+	// ShowSettingsBeforeLaunch, ActivateToolWindow and FocusToolWindow update the
+	// launch behavior flags when set; nil preserves the saved value in Core.
+	ShowSettingsBeforeLaunch *bool `json:"showSettingsBeforeLaunch,omitempty"`
+	ActivateToolWindow       *bool `json:"activateToolWindow,omitempty"`
+	FocusToolWindow          *bool `json:"focusToolWindow,omitempty"`
 	// RunTypePlugins are the enabled plugins, so Core can check the task steps.
 	RunTypePlugins *RunTypePlugins `json:"runTypePlugins,omitempty"`
 	// Plugins is the enabled plugin list of ResolveRunConfigurations, so a plugin

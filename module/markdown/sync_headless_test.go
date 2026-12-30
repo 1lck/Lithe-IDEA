@@ -55,6 +55,7 @@ func TestReverseScrollAndWrappedSourceLines(t *testing.T) {
 		t.Fatalf("horizontal scroll: source=(%v,%v) preview=%v baseline=%v", x, y, w.scroll, w.lastSourceScroll)
 	}
 	w.lastSourceScroll = 0
+	openMarkdownTools(t, session, w)
 	check(session.ClickLabel(tr(w.lang, "gutter.hide")))
 	check(session.Frame())
 	if w.sourceMarkers != nil {
@@ -82,6 +83,7 @@ func TestReverseScrollAndWrappedSourceLines(t *testing.T) {
 	if w.scroll == preview {
 		t.Fatal("preview ignored first source scroll")
 	}
+	openMarkdownTools(t, session, w)
 	check(session.ClickLabel(tr(w.lang, "sync.on")))
 	check(session.Frame())
 	preview = w.scroll
@@ -133,6 +135,7 @@ func TestSyncScrollAndSourceLineButtonsSurfaceSaveFailure(t *testing.T) {
 	check(session.Frame())
 
 	// Sync scroll toggle write failure surfaces error banner and keeps toggle enabled.
+	openMarkdownTools(t, session, w)
 	check(session.ClickLabel(tr(w.lang, "sync.on")))
 	check(session.Frame())
 	if w.saveError == "" {
@@ -151,6 +154,7 @@ func TestSyncScrollAndSourceLineButtonsSurfaceSaveFailure(t *testing.T) {
 	if w.saveError != "" {
 		t.Fatalf("dismiss did not clear saveError: %q", w.saveError)
 	}
+	openMarkdownTools(t, session, w)
 	check(session.ClickLabel(tr(w.lang, "gutter.show")))
 	check(session.Frame())
 	if w.saveError == "" {
@@ -167,11 +171,13 @@ func TestSyncScrollAndSourceLineButtonsSurfaceSaveFailure(t *testing.T) {
 	store.mu.Lock()
 	store.path = filepath.Join(t.TempDir(), "settings.json")
 	store.mu.Unlock()
+	openMarkdownTools(t, session, w)
 	check(session.ClickLabel(tr(w.lang, "sync.on")))
 	check(session.Frame())
 	if w.saveError != "" || w.syncScrollEnabled() {
 		t.Fatalf("after writable retry sync toggle: saveError=%q enabled=%v", w.saveError, w.syncScrollEnabled())
 	}
+	openMarkdownTools(t, session, w)
 	check(session.ClickLabel(tr(w.lang, "gutter.show")))
 	check(session.Frame())
 	if w.saveError != "" || !w.showSourceLineNumbers() {

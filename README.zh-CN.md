@@ -42,7 +42,7 @@ https://github.com/user-attachments/assets/17e2325b-afed-4bbb-9926-a962f777269b
   </tr>
   <tr>
     <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/qq-group-qr.png" width="280" alt="Lithe QQ 群二维码"></a></td>
-    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr-2026-12-22.png" width="280" alt="Lithe 微信群二维码"></a></td>
+    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr-2026-12-30.png" width="280" alt="Lithe 微信群二维码"></a></td>
   </tr>
 </table>
 </div>
@@ -326,32 +326,12 @@ node scripts/i18n/generate-i18n.mjs --check
   </tr>
   <tr>
     <td width="112" align="center">
-      <a href="https://www.deepsiderapi.com/?utm_source=lithe">
-        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/deepsider-api.jpg" width="112" alt="DeepSider API">
-      </a>
-    </td>
-    <td>
-      <a href="https://www.deepsiderapi.com/?utm_source=lithe"><strong>DeepSider API</strong></a> 一站式接入 GPT、Claude、Gemini、DeepSeek 等主流模型，采用官方渠道，低至官方定价 2.9 折，实时监控、透明计费。
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
       <a href="https://zeusnorun.com/register?ref=AZD4UMG9">
         <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/zeus.png" width="64" alt="Zeus 宙斯中转站">
       </a>
     </td>
     <td>
       <a href="https://zeusnorun.com/register?ref=AZD4UMG9"><strong>Zeus 宙斯中转站</strong></a> 提供 GPT、Claude、Grok 及 GPT Image 中转服务，最低 0.08 倍率，支持开票与对公付款，全站 GPT 模型开启免费 Fast！
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
-      <a href="https://www.atlascloud.ai/zh">
-        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
-      </a>
-    </td>
-    <td>
-      <a href="https://www.atlascloud.ai/zh"><strong>Atlas Cloud</strong></a> 提供 <strong>400 多种模型</strong>的 AI 中转服务，开发者可以在同一平台探索和比较模型。感谢 Atlas Cloud 对 Lithe 的支持！
     </td>
   </tr>
   <tr>

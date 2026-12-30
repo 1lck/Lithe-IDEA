@@ -11,10 +11,11 @@ import (
 // servicePanel is local to one project. Opening the panel does not select a
 // new title-bar target, nor does filtering the Build tree hide a service.
 type servicePanel struct {
-	browser  runConfigBrowser
-	selected string
-	logID    string
-	log      runConsoleState
+	browser      runConfigBrowser
+	selected     string
+	logID        string
+	log          runConsoleState
+	focusConsole bool
 }
 
 func (s *servicePanel) showLog(id string) {

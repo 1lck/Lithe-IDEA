@@ -390,8 +390,9 @@ func (v *View) paintExtraCarets(canvas *gfx.Canvas, look Look) {
 	primary := v.caret
 	for _, s := range v.extra {
 		v.caret = s.caret
-		x, y := v.caretPoint()
-		v.paintConfiguredCaret(canvas, x, y, look.Caret)
+		if x, y, ok := v.caretPoint(); ok {
+			v.paintConfiguredCaret(canvas, x, y, look.Caret)
+		}
 	}
 	v.caret = primary
 }

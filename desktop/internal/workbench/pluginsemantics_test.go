@@ -527,6 +527,43 @@ func TestCompletionPopupAlignsWithCaretWhenLightbulbVisible(t *testing.T) {
 	}
 }
 
+func TestCodeActionLightbulbDoesNotPanicWhenCaretOnFoldedLine(t *testing.T) {
+	f := newSemanticFixture(t)
+	if err := f.h.driver.Resize(900, 600); err != nil {
+		t.Fatal(err)
+	}
+	const caretLine = 5
+	f.placeCompletionCaret(t, 0)
+	f.server.features = map[string]bool{featureCodeActions: true}
+	f.h.app.storeRawPluginDiagnostics(f.server.session.PluginID, f.d.path, []core.PluginDiagnostic{{
+		Range: core.PluginDiagnosticRange{
+			Start: core.PluginDiagnosticPosition{Line: caretLine, UTF16Column: 0},
+			End:   core.PluginDiagnosticPosition{Line: caretLine, UTF16Column: 4},
+		},
+		Message: "syntax error",
+	}})
+	f.d.view.SetFoldRanges([]editorview.FoldRange{{StartLine: 2, EndLine: 8}})
+	if !f.d.view.ToggleFold(2) {
+		t.Fatal("ToggleFold(2) failed")
+	}
+	// Move the caret into the folded range and pump a frame: semanticPopups runs
+	// codeActionLightbulb -> CaretRect before Paint runs revealHiddenCaret.
+	f.d.view.GoToNavigation(caretLine, 0, false)
+	f.h.app.invalidator.Invalidate()
+	if err := f.h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if f.d.view.Folded(2) {
+		t.Fatal("range 2-8 remained folded after painting a caret inside it")
+	}
+	if got, _ := f.d.caretView().CaretUTF16(); got != caretLine {
+		t.Fatalf("caret ended on line %d, want %d", got, caretLine)
+	}
+	if _, ok := f.d.caretView().CaretRect(); !ok {
+		t.Fatal("CaretRect should be valid after the frame unfolds the caret line")
+	}
+}
+
 func TestCompletionPopupBoundsLongSignatureMeasurement(t *testing.T) {
 	kernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	canvas := &gfx.Canvas{}

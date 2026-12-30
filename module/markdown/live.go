@@ -38,10 +38,6 @@ type liveEditor struct {
 	candidates  []editorview.DocBlockCandidate
 	first, last int
 	installed   bool
-	// The view invalidates an edited block immediately. Republish its new hash
-	// only when the caret leaves it, so plain typing reuses the candidate list.
-	pending     bool
-	pendingLine int
 }
 
 // The editor rope is authoritative until another view needs a full snapshot.
@@ -110,6 +106,26 @@ func (w *previewWindow) stopLiveEditing() {
 	w.live = nil
 }
 
+// The initial insertion point belongs before the first visible word, after
+// any structural prefix. Home and Left can still reach the source markers.
+func (w *previewWindow) placeBodyCaret(v *editorview.View, line int) {
+	src := v.TextSnapshot()
+	at := src.LineStart(line)
+	if len(w.parsed.Blocks) > 0 && w.parsed.Blocks[0].Kind == markdown.Table && w.parsed.Blocks[0].Start == at-w.fmOffset {
+		b := w.parsed.Blocks[0]
+		if cells := tableRanges(w.parsed.Source()[b.Start:b.End], b.Columns); len(cells) > 0 {
+			at += cells[0].start
+			v.SetSelection(at, at)
+			return
+		}
+	}
+	if src.LineEnd(line)-at <= maxLiveBlockBytes {
+		prefix := stripBlockRe.FindString(src.Line(line))
+		at += len(prefix)
+	}
+	v.SetSelection(at, at)
+}
+
 func (w *previewWindow) collapseFrontMatterInLive(v *editorview.View) {
 	if w.frontMatter == nil || w.fmLines < 2 {
 		v.SetFoldRanges(nil)
@@ -125,8 +141,7 @@ func (w *previewWindow) collapseFrontMatterInLive(v *editorview.View) {
 		for bodyLine < src.LineCount()-1 && strings.TrimSpace(src.Line(bodyLine)) == "" {
 			bodyLine++
 		}
-		at := src.LineStart(bodyLine)
-		v.SetSelection(at, at)
+		w.placeBodyCaret(v, bodyLine)
 	}
 	rng := []editorview.FoldRange{{StartLine: 0, EndLine: endLine}}
 	v.SetFoldRanges(rng)
@@ -146,6 +161,8 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		v.SetWrap(true)
 		v.SetDocRenderDefault(true)
 		v.SetDocBlockCallbacks(editorview.DocBlockCallbacks{
+			DecorateSpan: w.decorateInline,
+			Inline:       true,
 			RequestParse: w.parseLiveBlock,
 			SourceOffset: liveSourceOffset,
 			Image:        w.previewImage,
@@ -165,13 +182,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		first, last = 0, liveMargin
 	}
 	if l.installed && first >= l.first && last <= l.last {
-		if !l.pending {
-			return
-		}
-		_, caret := v.SelectionOffsets()
-		if !v.ReadOnly() && v.TextSnapshot().LineOf(caret) == l.pendingLine {
-			return
-		}
+		return
 	}
 	l.first, l.last = first-liveMargin, last+liveMargin
 	l.candidates = l.candidates[:0]
@@ -186,7 +197,6 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		}
 	}
 	v.SetDocBlockCandidates(1, v.Revision(), l.candidates)
-	l.pending = false
 	l.installed = true
 }
 
@@ -195,7 +205,8 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	src := v.TextSnapshot()
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
 	var doc markdown.Document
-	if strings.ContainsRune(text, '<') || strings.Contains(text, "![[") || containsVideoSyntax(text) {
+	_, _, _, _, fenced := parseFenceLine(text)
+	if !fenced && (strings.ContainsRune(text, '<') || strings.Contains(text, "![[") || containsVideoSyntax(text)) {
 		processed := preprocessRichMarkdown(text)
 		var rawDoc markdown.Document
 		rawDoc.Parse(processed)
@@ -216,35 +227,47 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 			}
 		}
 	}
-	// Format task list items cleanly so live checkbox overlays replace "[ ]" / "[x]".
-	if len(doc.Blocks) > 0 && doc.Blocks[0].Kind == markdown.Item {
-		spans := doc.Spans(&doc.Blocks[0])
-		if len(spans) > 0 {
-			for _, prefix := range []struct {
-				raw     string
-				checked bool
-			}{
-				{"[ ] ", false}, {"[x] ", true}, {"[X] ", true},
-			} {
-				if strings.HasPrefix(spans[0].Text, prefix.raw) {
-					spans[0].Text = "\u200b\u2003\u2002" + spans[0].Text[len(prefix.raw):]
-					if prefix.checked {
-						for i := range spans {
-							spans[i].Style |= markdown.Strike
-						}
-					}
-					break
-				}
-			}
-		}
-	}
 	// Parsing a single item out of its list loses its parent's indentation.
 	if i := w.live.lowerBound(first); i < len(w.live.blocks) && len(doc.Blocks) == 1 {
 		doc.Blocks[0].Level = w.live.blocks[i].level
 	}
-	v.InstallPreparedDocBlock(editorview.PreparedDocBlock{
+	prepared := editorview.PreparedDocBlock{
 		DocGeneration: gen, Revision: rev, BlockID: id, ContentHash: hash, Doc: doc,
-	})
+	}
+	projection := newInlineProjection(&doc, text)
+	if projection != nil && strings.Contains(text, "$") && !strings.Contains(text, "$$") && !strings.Contains(text, `\$`) {
+		projection.addInlineMath()
+	} else if technicalBlocks(&prepared.Doc, text) {
+		v.InstallPreparedDocBlock(prepared)
+		return
+	}
+	if projection == nil {
+		projection = nestedProjection(&doc, text)
+	}
+	if projection != nil {
+		projection.SetCaret(&prepared.Doc, -1)
+		prepared.Projection = projection
+		prepared.EstimatedIRBytes = projection.bytes() + prepared.Doc.AllocatedBytes()
+	} else if code := newFenceProjection(&doc, text); code != nil {
+		prepared.Projection = code
+		prepared.EstimatedIRBytes = code.bytes() + prepared.Doc.AllocatedBytes()
+	} else if table := newTableProjection(&prepared.Doc, text); table != nil {
+		prepared.Projection = table
+		prepared.EstimatedIRBytes = table.bytes() + prepared.Doc.AllocatedBytes()
+	} else if len(doc.Blocks) == 1 && doc.Blocks[0].Kind == markdown.Item {
+		// Even when complex markup needs source editing, reserve room for
+		// the checkbox and strike completed tasks in reading mode.
+		spans := doc.Spans(&doc.Blocks[0])
+		if m := taskLineRe.FindStringSubmatchIndex(text); m != nil && len(spans) > 0 && strings.HasPrefix(spans[0].Text, text[m[3]:m[5]+1]) {
+			spans[0].Text = "\u2003\u2002" + strings.TrimLeft(spans[0].Text[3:], " \t")
+			if text[m[4]] != ' ' {
+				for i := range spans {
+					spans[i].Style |= markdown.Strike
+				}
+			}
+		}
+	}
+	v.InstallPreparedDocBlock(prepared)
 }
 
 func (l *liveEditor) lowerBound(line int) int {
@@ -296,6 +319,7 @@ func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liv
 }
 
 func (w *previewWindow) liveEdited(edit editorview.Edit) {
+	w.technical.trimOnEdit()
 	if w.live == nil {
 		return
 	}
@@ -351,9 +375,6 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
 	l.fragment.Parse(text)
 	next := l.index(&l.fragment, computeLineStarts(text), first)
-	if delta == 0 && edit.StartLine == edit.EndLine && l.updateActiveBlock(edit.StartLine, l.blocks[lo:hi], next) {
-		return true
-	}
 	if delta != 0 {
 		for i := hi; i < len(l.blocks); i++ {
 			l.blocks[i].first += delta
@@ -364,28 +385,6 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	l.blocks = slices.Replace(l.blocks, lo, hi, next...)
 	l.installed = false
 	return true
-}
-
-// An edit confined to the active block only changes the hash we will need
-// when the caret leaves. Rebuild immediately if the boundaries changed.
-func (l *liveEditor) updateActiveBlock(line int, old, next []liveBlock) bool {
-	if !l.installed || l.pending && l.pendingLine != line || len(old) != len(next) {
-		return false
-	}
-	for i, b := range next {
-		if b.first > line || b.last < line {
-			continue
-		}
-		prior := old[i]
-		prior.hash = b.hash
-		if prior != b || !slices.Equal(old[:i], next[:i]) || !slices.Equal(old[i+1:], next[i+1:]) {
-			return false
-		}
-		old[i] = b
-		l.pending, l.pendingLine = true, line
-		return true
-	}
-	return false
 }
 
 func (b liveBlock) nested() bool {

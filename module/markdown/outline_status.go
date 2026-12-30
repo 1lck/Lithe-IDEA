@@ -37,12 +37,14 @@ func (w *previewWindow) activeHeadingIndex() int {
 	return active
 }
 
+const outlinePanelWidth = 220
+
 func (w *previewWindow) declareOutlineSidebar(look windowLook) {
 	w.syncPreview()
 	c := look.Colors
 	ui.Row().FillHeight().Width(1).Shrink(0).Background(c.Line)
 	ui.Part("outline-sidebar")
-	ui.Column().FillHeight().Width(220).Shrink(0).Background(c.Panel).Clip().Children(func() {
+	ui.Column().FillHeight().Width(outlinePanelWidth).Shrink(0).Background(c.Panel).Clip().Children(func() {
 		ui.Row().FillWidth().Height(34).Shrink(0).PadSides(0, 8, 0, 12).Items(ui.Center).Children(func() {
 			ui.Text(tr(w.lang, "outline.title")).FontSize(11.5).Weight(gfx.WeightMedium).Color(c.Subtle).Grow(1).Shrink(1)
 			unpinLabel := tr(w.lang, "outline.unpin")
@@ -114,9 +116,9 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 	}
 	bounds := ui.Rect{
 		X:      x,
-		Y:      area.Y + 24,
+		Y:      area.Y + 44,
 		Width:  20,
-		Height: min(height, area.Height-48),
+		Height: min(height, area.Height-68),
 	}
 	active := w.activeHeadingIndex()
 	topLevel := w.headings[0].level

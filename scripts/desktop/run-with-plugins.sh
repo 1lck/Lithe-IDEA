@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Packages and tests the registered modules, several at once when the computer has room for it,
-# builds the Dev client with them injected and starts it. The first line lists the plugins; each
-# build and each module's tests then report how long they took. PLUGIN_JOBS=N sets how many modules
-# are worked on at the same time. Module output goes to .artifacts/plugin-logs/.
+# Packages the registered modules (and tests them with --test), several at once when the computer
+# has room for it, builds the Dev client with them injected and starts it. The first line lists the
+# plugins; each build (and each module's tests, when enabled) then reports how long it took.
+# PLUGIN_JOBS=N sets how many modules are worked on at the same time. Module output goes to
+# .artifacts/plugin-logs/.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd -P)"
 DESKTOP_DIR="$ROOT_DIR/desktop"
 CATALOG="${LITHE_OFFICIAL_PLUGINS:-$ROOT_DIR/module/official-plugins.json}"
 BUILD_ONLY=0
-RUN_TESTS=1
+RUN_TESTS=0
 FILTER_PLUGIN=""
 
 while [[ $# -gt 0 ]]; do
@@ -18,16 +19,20 @@ while [[ $# -gt 0 ]]; do
             BUILD_ONLY=1
             shift
             ;;
-        --no-tests)
-            RUN_TESTS=0
+        --test)
+            RUN_TESTS=1
             shift
             ;;
         --plugin)
-            FILTER_PLUGIN="${2:-}"
+            if [[ $# -lt 2 || -z "${2:-}" ]]; then
+                echo "usage: run-with-plugins.sh [--build-only] [--test] [--plugin NAME[,NAME...]]" >&2
+                exit 2
+            fi
+            FILTER_PLUGIN="${FILTER_PLUGIN:+$FILTER_PLUGIN,}$2"
             shift 2
             ;;
         *)
-            echo "usage: run-with-plugins.sh [--build-only] [--no-tests] [--plugin NAME]" >&2
+            echo "usage: run-with-plugins.sh [--build-only] [--test] [--plugin NAME[,NAME...]]" >&2
             exit 2
             ;;
     esac
@@ -87,29 +92,40 @@ if not os.path.exists(catalog_path):
         sys.exit('Missing plugin catalog: ' + catalog_path)
     sys.exit(0)
 data = json.load(open(catalog_path))
+filters = [part.strip() for part in filt.split(",") if part.strip()] if filt else []
+if filt and not filters:
+    sys.stderr.write(f"Empty plugin filter: {filt!r}\n")
+    sys.exit(1)
+matched_filters = set()
 selected = []
 for p in data.get("plugins", []):
     if p.get("target") and p["target"] != target:
         continue
     rel = p.get("localArchive", "")
     mod_name = rel.split("/")[0] if rel else ""
-    if filt and filt not in (p.get("id", ""), mod_name):
-        continue
     if split == '1':
         if p.get('updateOnly') or p.get('target') != target:
             continue
     elif p.get("updateOnly"):
         continue
-    # bundle-plugins embeds only default modules. Only this staging copy is changed.
-    p["defaultBundled"] = True
     mod_dir = os.path.join(module_root, mod_name)
     has_build = os.path.isfile(os.path.join(mod_dir, "Makefile")) or os.path.isfile(os.path.join(mod_dir, "scripts", "build", "plugin.sh"))
     if not has_build:
         continue
+    if filters:
+        keys = {p.get("id", ""), mod_name}
+        hits = [f for f in filters if f in keys]
+        if not hits:
+            continue
+        matched_filters.update(hits)
+    # bundle-plugins embeds only default modules. Only this staging copy is changed.
+    p["defaultBundled"] = True
     selected.append(p)
-if filt and not selected:
-    sys.stderr.write(f"No matching registered module with build script for target {target} (filter={filt!r})\n")
-    sys.exit(1)
+if filters:
+    missing = [f for f in filters if f not in matched_filters]
+    if missing:
+        sys.stderr.write(f"No matching registered module with build script for target {target} (filter={','.join(missing)!r})\n")
+        sys.exit(1)
 if split == '1' and len(selected) != 1:
     sys.exit('Expected exactly one development module')
 if not selected:
@@ -133,10 +149,11 @@ if [[ -n "${CI:-}" ]]; then
     IS_CI=1
 fi
 
-# Local runs package each module and then test it. A module that fails to build is left out and a
-# failed test is only reported, so one broken toolchain or test does not block the client. CI runs
-# the modules' full checks one by one instead and fails on any error. Both sign with a throwaway key
-# and go through the same bundle-plugins review; release signing stays with package-desktop.sh.
+# Local runs package each module, and run its tests only when --test is given. A module that fails
+# to build is left out and a failed test is only reported, so one broken toolchain or test does not
+# block the client. CI runs the modules' full checks one by one instead and fails on any error. Both
+# sign with a throwaway key and go through the same bundle-plugins review; release signing stays
+# with package-desktop.sh.
 LOG_DIR="$ROOT_DIR/.artifacts/plugin-logs"
 mkdir -p "$LOG_DIR"
 
@@ -255,8 +272,8 @@ else
     if [[ $LIMIT != 1 && -z ${LITHE_CORE_RUST_DIR:-} && ! -d "$ROOT_DIR/.artifacts/desktop/lithe-core-rust/source/.git" ]]; then
         "$ROOT_DIR/scripts/desktop/build-desktop-core.sh" --checkout-only >/dev/null
     fi
-    what="Building and testing"
-    if [[ $RUN_TESTS != 1 ]]; then what="Building"; fi
+    what="Building"
+    if [[ $RUN_TESTS == 1 ]]; then what="Building and testing"; fi
     echo "==> $what the plugins, $LIMIT at a time"
     # The jobs stay in this script's process group, so Ctrl-C ends them too, and run at a lower
     # priority, so the computer stays usable.

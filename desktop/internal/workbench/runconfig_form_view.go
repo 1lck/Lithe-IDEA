@@ -97,8 +97,24 @@ func runConfigFieldLabel(language i18n.Language, id string) (string, bool) {
 		return i18n.Shared(language, "desktop.runConfig.fieldProgram"), true
 	case "beforeLaunch":
 		return i18n.Shared(language, "desktop.runConfig.fieldBeforeLaunch"), true
+	case "showSettingsBeforeLaunch":
+		return i18n.Shared(language, "desktop.runConfig.fieldShowSettingsBeforeLaunch"), true
+	case "activateToolWindow":
+		return i18n.Shared(language, "desktop.runConfig.fieldActivateToolWindow"), true
+	case "focusToolWindow":
+		return i18n.Shared(language, "desktop.runConfig.fieldFocusToolWindow"), true
 	}
 	return "", false
+}
+
+// isRunLaunchOptionField reports whether id is one of the three Before launch
+// behavior checkboxes rendered in a compact row beneath the Before launch list.
+func isRunLaunchOptionField(id string) bool {
+	switch id {
+	case "showSettingsBeforeLaunch", "activateToolWindow", "focusToolWindow":
+		return true
+	}
+	return false
 }
 
 // runConfigFieldTitle is the title of field: the host's for a field it knows, else the
@@ -128,6 +144,8 @@ func runConfigFieldHelp(language i18n.Language, provider string, field core.RunE
 		return i18n.Shared(language, "desktop.runConfig.interpreterHelp")
 	case field.ID == "beforeLaunch":
 		return i18n.Shared(language, "desktop.runConfig.beforeLaunchHelp")
+	case field.ID == "focusToolWindow":
+		return i18n.Shared(language, "desktop.runConfig.focusToolWindowHelp")
 	case field.ID == "interpreterArguments":
 		return i18n.Shared(language, "desktop.runConfig.interpreterArgumentsHelp")
 	case field.ID == "programArguments":
@@ -271,7 +289,7 @@ func (a *App) drawRunConfigFormFields(p *project, f *runConfigForm, ready bool) 
 	language := a.language()
 	values := f.collect()
 	drawn := map[string]bool{}
-	var header, body, sections []core.RunEditorField
+	var header, body, sections, launchOptions []core.RunEditorField
 	for _, field := range f.fields {
 		if !f.drawable(language, field) || !visibleRunConfigField(field, values) {
 			continue
@@ -280,6 +298,8 @@ func (a *App) drawRunConfigFormFields(p *project, f *runConfigForm, ready bool) 
 		switch {
 		case field.Kind == runFieldBeforeLaunch:
 			sections = append(sections, field)
+		case isRunLaunchOptionField(field.ID):
+			launchOptions = append(launchOptions, field)
 		case field.Placement == "header":
 			header = append(header, field)
 		default:
@@ -326,11 +346,88 @@ func (a *App) drawRunConfigFormFields(p *project, f *runConfigForm, ready bool) 
 			a.drawRunConfigFormError(f, field.ID, 0)
 		})
 	}
+	if len(launchOptions) > 0 {
+		a.drawRunConfigFormLaunchOptions(p, f, launchOptions, ready)
+	}
 	for _, wrong := range f.fields {
 		if !drawn[wrong.ID] {
 			a.drawRunConfigFormError(f, wrong.ID, 0)
 		}
 	}
+}
+
+// drawRunConfigFormLaunchOptions renders the Before launch behavior checkboxes emitted
+// by Core in a single compact row beneath the Before launch list. Disabling
+// focusToolWindow when activateToolWindow is false preserves its stored value.
+func (a *App) drawRunConfigFormLaunchOptions(p *project, f *runConfigForm, fields []core.RunEditorField, ready bool) {
+	language := a.language()
+	activateFlag := f.flags["activateToolWindow"]
+	activateEnabled := activateFlag == nil || *activateFlag
+	ui.Part("launch-options")
+	ui.Column().FillWidth().Gap(4).Children(func() {
+		ui.Row().FillWidth().Items(ui.Center).Gap(12).Children(func() {
+			for _, field := range fields {
+				label, _ := runConfigFieldTitle(language, field)
+				disabled := !ready || (field.ID == "focusToolWindow" && !activateEnabled)
+				ui.Key(field.ID)
+				ui.Row().Shrink(0).Items(ui.Center).Gap(4).Children(func() {
+					if ui.Checkbox(f.flags[field.ID], label).Disabled(disabled).Changed() {
+						a.markRunConfigFormEdited(p, f)
+					}
+					a.runConfigFormHelp(language, f.kind.provider, field)
+				})
+			}
+		})
+		for _, field := range fields {
+			a.drawRunConfigFormError(f, field.ID, 0)
+		}
+	})
+}
+
+// drawRunConfigLaunchOptionsRow renders the three Before launch behavior checkboxes
+// for editors that do not use runConfig.editorForm (build provider runs).
+func (a *App) drawRunConfigLaunchOptionsRow(language i18n.Language, showSettings, activateWindow, focusWindow *bool, ready bool, changed func()) {
+	onChange := func() {
+		if changed != nil {
+			changed()
+		}
+		if canvas := ui.Canvas(); canvas != nil {
+			canvas.RequestFrame()
+		}
+	}
+	activateEnabled := activateWindow == nil || *activateWindow
+	ui.Part("launch-options")
+	ui.Row().FillWidth().Items(ui.Center).Gap(12).Children(func() {
+		if showSettings != nil {
+			ui.Part("showSettingsBeforeLaunch")
+			ui.Row().Shrink(0).Items(ui.Center).Gap(4).Children(func() {
+				if ui.Checkbox(showSettings, i18n.Shared(language, "desktop.runConfig.fieldShowSettingsBeforeLaunch")).Disabled(!ready).Changed() {
+					onChange()
+				}
+			})
+		}
+		if activateWindow != nil {
+			ui.Part("activateToolWindow")
+			ui.Row().Shrink(0).Items(ui.Center).Gap(4).Children(func() {
+				if ui.Checkbox(activateWindow, i18n.Shared(language, "desktop.runConfig.fieldActivateToolWindow")).Disabled(!ready).Changed() {
+					onChange()
+				}
+			})
+		}
+		if focusWindow != nil {
+			ui.Part("focusToolWindow")
+			ui.Row().Shrink(0).Items(ui.Center).Gap(4).Children(func() {
+				if ui.Checkbox(focusWindow, i18n.Shared(language, "desktop.runConfig.fieldFocusToolWindow")).Disabled(!ready || !activateEnabled).Changed() {
+					onChange()
+				}
+				if help := i18n.Shared(language, "desktop.runConfig.focusToolWindowHelp"); help != "" {
+					ui.Part("help")
+					ui.Button(i18n.Shared(language, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().
+						Size(18, 18).Shrink(0).Tooltip(help).TooltipOn(ui.TooltipRight)
+				}
+			})
+		}
+	})
 }
 
 // drawRunConfigFormHeaderField declares a field of the top row: the name grows, a checkbox

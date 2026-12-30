@@ -124,7 +124,7 @@ test('split acceptance requires a matching package, embeds it as a default and n
   assert.ok(!existsSync(join(root, 'desktop/internal/pluginservice/bundled')));
 });
 
-test('local runs build and test modules side by side, time them and start whatever the tests say', t => {
+test('local runs build modules side by side by default and only run module tests with --test', t => {
   const scripts = fileURLToPath(new URL('.', import.meta.url));
   const root = mkdtempSync(join(scripts, '.module-report-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -185,7 +185,22 @@ test('local runs build and test modules side by side, time them and start whatev
     return { stdout, stderr };
   };
 
-  const { stdout, stderr } = run();
+  const defaultRun = run();
+  assert.equal(defaultRun.stdout.split('\n')[0], `==> Bundling 5 plugin(s): ${plugins.map(p => p.id).join(', ')}`);
+  assert.match(defaultRun.stdout, /Building the plugins, 2 at a time/);
+  assert.doesNotMatch(defaultRun.stdout, /tests/);
+  for (const name of ['left', 'right']) {
+    assert.match(defaultRun.stdout, new RegExp(`test\\.${name} 1\\.2\\.0 +built in \\d+s`));
+    assert.ok(!existsSync(join(root, `${name}.test`)), `ran ${name} tests without --test`);
+  }
+  assert.match(defaultRun.stdout, /test\.broken 1\.2\.0 +build FAILED after \d+s[^]*test\.broken failed to build:\n +\| no compiler\n/);
+  assert.match(defaultRun.stdout, /4 of 5 plugin\(s\) built, in \d+s/);
+  assert.ok(!existsSync(join(root, 'broken.started')), 'tested a module without --test');
+  assert.match(defaultRun.stdout, /Built Lithe in \d+s[^]*client started\n$/);
+  assert.match(defaultRun.stderr, /without dev\.lithe\.test\.broken/);
+  assert.doesNotMatch(defaultRun.stderr, /tests failed/);
+
+  const { stdout, stderr } = run('--test');
   assert.equal(stdout.split('\n')[0], `==> Bundling 5 plugin(s): ${plugins.map(p => p.id).join(', ')}`);
   assert.match(stdout, /Building and testing the plugins, 2 at a time/);
   for (const name of ['left', 'right']) {
@@ -200,7 +215,71 @@ test('local runs build and test modules side by side, time them and start whatev
   assert.match(stderr, /without dev\.lithe\.test\.broken/);
   assert.match(stderr, /tests failed for dev\.lithe\.test\.flawed/);
 
-  const skipped = run('--no-tests');
-  assert.doesNotMatch(skipped.stdout, /tests/);
-  assert.match(skipped.stdout, /client started\n$/);
+  const subset = run('--plugin', 'flawed,dev.lithe.test.unavailable,flawed');
+  assert.equal(
+    subset.stdout.split('\n')[0],
+    '==> Bundling 2 plugin(s): dev.lithe.test.flawed, dev.lithe.test.unavailable',
+  );
+  assert.match(subset.stdout, /2 of 2 plugin\(s\) built, in \d+s/);
+  assert.doesNotMatch(subset.stdout, /tests/);
+  assert.match(subset.stdout, /client started\n$/);
+
+  const missingFilter = spawnSync('bash', ['scripts/desktop/run-with-plugins.sh', '--plugin', 'flawed,nonexistent'], {
+    cwd: root, timeout: 10000, encoding: 'utf8', env: { HOME: root, PATH: `${root}/bin:${process.env.PATH}`, PLUGIN_JOBS: '1' },
+  });
+  assert.notEqual(missingFilter.status, 0);
+  assert.match(missingFilter.stderr, /No matching registered module.*nonexistent/);
+});
+
+test('Makefile passes --test only when make run-like goals are paired with test, keeping make test intact', t => {
+  const scripts = fileURLToPath(new URL('.', import.meta.url));
+  const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+  const root = mkdtempSync(join(scripts, '.makefile-dispatch-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ['bin', 'desktop', 'scripts/desktop']) mkdirSync(join(root, dir), { recursive: true });
+  const script = (name, body) => writeFileSync(join(root, name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o755 });
+  copyFileSync(join(repoRoot, 'Makefile'), join(root, 'Makefile'));
+  copyFileSync(join(repoRoot, 'desktop/Makefile'), join(root, 'desktop/Makefile'));
+  writeFileSync(join(root, 'desktop/viva.toml'), 'version = "0.0.1"\n');
+  script('bin/go', `case "$*" in
+    'env GOEXE') : ;;
+    'env GOARCH') echo arm64 ;;
+    'env GOOS') echo darwin ;;
+    *) exit 1 ;;
+  esac`);
+  const logFile = join(root, 'calls.log');
+  script('scripts/desktop/run-with-plugins.sh', `printf 'run-with-plugins%s\\n' "\${*:+ $*}" >> "${logFile}"`);
+  script('scripts/desktop/desktop-go.sh', `printf 'desktop-go%s\\n' "\${*:+ $*}" >> "${logFile}"`);
+
+  const invoke = (...args) => {
+    rmSync(logFile, { force: true });
+    const { status, stdout, stderr } = spawnSync('make', args, {
+      cwd: root, timeout: 10000, encoding: 'utf8', env: { HOME: root, PATH: `${root}/bin:${process.env.PATH}` },
+    });
+    assert.equal(status, 0, stdout + stderr);
+    return existsSync(logFile) ? readFileSync(logFile, 'utf8').trim().split('\n') : [];
+  };
+
+  assert.deepEqual(invoke('run'), ['run-with-plugins']);
+  assert.deepEqual(invoke('dev'), ['run-with-plugins']);
+  assert.deepEqual(invoke('run', 'test'), ['run-with-plugins --test']);
+  assert.deepEqual(invoke('test', 'run'), ['run-with-plugins --test']);
+  assert.deepEqual(invoke('dev', 'test'), ['run-with-plugins --test']);
+  assert.deepEqual(invoke('run-plugin', 'test'), ['run-with-plugins --test']);
+  assert.deepEqual(invoke('run', 'plugin=sample', 'test'), ['run-with-plugins --test --plugin sample']);
+  assert.deepEqual(invoke('run', 'test', 'plugin=sample'), ['run-with-plugins --test --plugin sample']);
+  assert.deepEqual(invoke('run', 'plugin=alpha,beta'), ['run-with-plugins --plugin alpha,beta']);
+  assert.deepEqual(invoke('run', 'plugin=alpha,beta', 'test'), ['run-with-plugins --test --plugin alpha,beta']);
+  assert.deepEqual(invoke('build-plugin'), ['run-with-plugins --build-only']);
+  assert.deepEqual(invoke('build-plugin', 'test'), ['run-with-plugins --build-only --test']);
+
+  const testCalls = invoke('test');
+  assert.equal(testCalls.length, 2);
+  assert.equal(testCalls[0], 'desktop-go test ./...');
+  assert.match(testCalls[1], /^desktop-go test -tags dev /);
+
+  const buildTestCalls = invoke('build', 'test');
+  assert.equal(buildTestCalls.length, 3);
+  assert.match(buildTestCalls[0], /^desktop-go build -tags dev /);
+  assert.equal(buildTestCalls[1], 'desktop-go test ./...');
 });
