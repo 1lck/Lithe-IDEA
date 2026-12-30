@@ -80,6 +80,11 @@ func TestRunConfigLaunchOptionsFormRendersDisablesAndSaves(t *testing.T) {
 	})
 	f = d.drafts["user:demo"].form
 	h.settleChain()
+	beforeHit = h.pageHit(i18n.Shared(lang, "native.collapseSection") + " " + i18n.Shared(lang, "desktop.runConfig.fieldBeforeLaunch"))
+	if err := h.driver.Scroll(gfx.ScrollEvent{X: beforeHit.Bounds.X + 20, Y: beforeHit.Bounds.Y, DeltaY: 2000, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
 	if !h.pageHit(focusLabel).Disabled || !*f.flags["focusToolWindow"] {
 		t.Fatalf("reopened focusToolWindow disabled=%v value=%v, want true/true", h.pageHit(focusLabel).Disabled, *f.flags["focusToolWindow"])
 	}
@@ -260,18 +265,31 @@ func TestRunConfigFocusEmptyConsoleDoesNotStealLater(t *testing.T) {
 		t.Fatal("activateLaunchToolWindow with focusToolWindow=false left stale focusConsole set")
 	}
 
-	// Clear focus, emit delayed output into the previously empty run, and confirm
-	// focus is not stolen by the Run console.
-	if err := h.driver.LoseFocus(); err != nil {
-		t.Fatal(err)
+	// Move focus to a different focusable control, emit delayed output into the
+	// previously empty run, and confirm focus is not stolen back by the Run console.
+	consoleFocused := h.driver.Snapshot().Focused
+	moved := false
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Focusable && !hit.Disabled && hit.Bounds.Width > 0 && hit.Bounds.Height > 0 && hit.ID != consoleFocused {
+			h.click(center(hit.Bounds))
+			moved = true
+			break
+		}
+	}
+	if !moved {
+		t.Fatal("no alternate focusable control found to move focus away")
 	}
 	h.settleChain()
+	focusedBefore := h.driver.Snapshot().Focused
+	if focusedBefore == consoleFocused || focusedBefore.IsZero() {
+		t.Fatalf("failed to move focus away from console: console=%v after=%v", consoleFocused, focusedBefore)
+	}
 	h.app.post(func(a *App) {
 		entry.output.apply(outputChunk{lines: []styledLine{{text: "delayed output"}}})
 	})
 	h.settleChain()
-	if got := h.driver.Snapshot().Focused; !got.IsZero() {
-		t.Fatalf("delayed output stole focus: got %v, want zero", got)
+	if got := h.driver.Snapshot().Focused; got != focusedBefore {
+		t.Fatalf("delayed output stole focus: got %v, want %v", got, focusedBefore)
 	}
 }
 
