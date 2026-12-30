@@ -621,6 +621,9 @@ func (v *View) caretRow() int {
 func (v *View) columnOnRow(line, sub int, cells float32) int {
 	l := v.ref(line)
 	rows := v.rowsOf(l)
+	if len(rows) == 0 {
+		return 0
+	}
 	sub = min(max(sub, 0), len(rows)-1)
 	row := rows[sub]
 	end := l.size

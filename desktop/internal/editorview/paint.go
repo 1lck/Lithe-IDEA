@@ -323,15 +323,16 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 			v.paintExtraCarets(canvas, look)
 		}
 		if v.activeDocBlockAtLine(caretLine) < 0 {
-			x, y := v.caretPoint()
-			if v.vimBlock() {
-				// The Vim modes draw the caret as a block over its character, solid, and let the
-				// text show through it.
-				block := look.Caret
-				block.Alpha *= 0.6
-				canvas.Fill(gfx.Rect{X: float32(math.Round(float64(x))), Y: y, Width: v.cellW, Height: v.lineH}, block)
-			} else {
-				v.paintConfiguredCaret(canvas, x, y, look.Caret)
+			if x, y, ok := v.caretPoint(); ok {
+				if v.vimBlock() {
+					// The Vim modes draw the caret as a block over its character, solid, and let the
+					// text show through it.
+					block := look.Caret
+					block.Alpha *= 0.6
+					canvas.Fill(gfx.Rect{X: float32(math.Round(float64(x))), Y: y, Width: v.cellW, Height: v.lineH}, block)
+				} else {
+					v.paintConfiguredCaret(canvas, x, y, look.Caret)
+				}
 			}
 		}
 	}
@@ -908,18 +909,25 @@ func (v *View) compositionRoom() (row, at, cells int) {
 	if !v.preedit.Composing || v.preedit.Value == "" {
 		return 0, 0, 0
 	}
-	l, _, k := v.caretPlace()
+	l, rows, k := v.caretPlace()
+	if len(rows) == 0 {
+		return 0, 0, 0
+	}
 	for _, r := range v.preedit.Value {
 		cells += runeCells(r, 0)
 	}
 	return k, v.cellsAt(l, v.caret-l.start), cells
 }
 
-// caretPoint is the top left corner of the caret.
-func (v *View) caretPoint() (float32, float32) {
+// caretPoint is the top left corner of the caret. The third result is false
+// when the caret's line is hidden by a fold and has no laid-out rows.
+func (v *View) caretPoint() (float32, float32, bool) {
 	l, rows, k := v.caretPlace()
+	if len(rows) == 0 {
+		return 0, 0, false
+	}
 	cells := v.cellsAt(l, v.caret-l.start) - rows[k].cells
-	return v.textLeft + float32(cells)*v.cellW - v.scrollX, v.area.Y + float32(v.lineRow(l.line)+k)*v.lineH - v.scroll
+	return v.textLeft + float32(cells)*v.cellW - v.scrollX, v.area.Y + float32(v.lineRow(l.line)+k)*v.lineH - v.scroll, true
 }
 
 // blinkOn says whether the caret shows in this frame, and asks for the frame that turns it
@@ -936,7 +944,10 @@ func (v *View) blinkOn(canvas *gfx.Canvas) bool {
 
 // revealCaret scrolls the least that brings the caret's row and column into view.
 func (v *View) revealCaret() {
-	l, _, k := v.caretPlace()
+	l, rows, k := v.caretPlace()
+	if len(rows) == 0 {
+		return
+	}
 	top := float32(v.lineRow(l.line)+k) * v.lineH
 	if top < v.scroll {
 		v.scroll = top
