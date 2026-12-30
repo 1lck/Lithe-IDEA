@@ -162,6 +162,16 @@ func TestIntegrationStartsOnlyBashAndZshWithATokenTheScriptCanCarry(t *testing.T
 	}
 }
 
+// bashStartupFile is the user startup file Bash reads in this OS's default
+// interactive terminal mode: .bash_profile for login shells (macOS), .bashrc
+// for non-login interactive shells (Linux).
+func bashStartupFile() string {
+	if defaultLoginShell() {
+		return ".bash_profile"
+	}
+	return ".bashrc"
+}
+
 // A shell started without Args and with a token reports its prompt and the start
 // and status of every command, runs the user's own startup and prompt hooks, and
 // is still idle at its prompt and busy while a command runs.
@@ -178,7 +188,7 @@ func TestIntegratedShellReportsPromptsAndCommands(t *testing.T) {
 				t.Fatal(err)
 			}
 			profile := "printf 'user-profile-loaded\\n'\n"
-			file := ".bash_profile"
+			file := bashStartupFile()
 			if name == "bash" {
 				profile += "PS1='user-prompt> '; PROMPT_COMMAND='printf \"user-hook\\n\"'\n"
 			} else {
@@ -576,7 +586,7 @@ func TestAwaitProcessEndBeforeParentReaps(t *testing.T) {
 // hangup is killed. The shell is the process the terminal started, so the kill
 // ends it, and the directory goes with it.
 func TestClosingAShellDuringItsStartupRemovesItsPrivateDirectory(t *testing.T) {
-	for _, test := range []struct{ name, file string }{{"bash", ".bash_profile"}, {"zsh", ".zshrc"}} {
+	for _, test := range []struct{ name, file string }{{"bash", bashStartupFile()}, {"zsh", ".zshrc"}} {
 		t.Run(test.name, func(t *testing.T) {
 			program, err := exec.LookPath(test.name)
 			if err != nil {
@@ -645,7 +655,7 @@ func TestIntegratedBashDebugTrapReportsEachCommandLineOnce(t *testing.T) {
 					t.Fatal(err)
 				}
 				// This fixture starts sh directly rather than through the FD 3 backend.
-				args := integrationArgsWith(program, true, "debug-trap-token", dir)
+				args := integrationArgsWith(program, defaultLoginShell(), true, "debug-trap-token", dir)
 				args[1] = strings.Replace(args[1], "IFS= read -r _motty_token <&3\nexec 3<&-", "_motty_token=debug-trap-token", 1)
 				return Config{Shell: "/bin/sh", Args: args, Env: env}
 			}, program, profile.text)
@@ -730,7 +740,7 @@ func bashAtLeast(t *testing.T, program string, major, minor int) bool {
 func checkCommandStartReports(t *testing.T, config func(env []string, runtimeDir string) Config, program, profile string) {
 	t.Helper()
 	home, runtimeDir := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte(profile), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, bashStartupFile()), []byte(profile), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config([]string{"HOME=" + home, "SHELL=" + program, "TMPDIR=" + runtimeDir, "LANG=en_US.UTF-8"}, runtimeDir)
@@ -778,14 +788,22 @@ func checkCommandStartReports(t *testing.T, config func(env []string, runtimeDir
 	emptyDirectory(t, runtimeDir)
 }
 
-// A login shell reads ~/.bashrc only through the login profile that sources
-// it. The startup shim must run the user's startup files the way that login
-// shell does: sourcing ~/.bashrc after the profile already did would run the
-// user's interactive startup twice on the distributions whose profiles source it.
+// The startup shim must run the user's startup files the same way as an
+// ordinary interactive shell on this OS: a login shell on macOS (reading
+// ~/.bashrc only through the login profile that sources it, never twice), and
+// a non-login interactive shell on Linux (reading ~/.bashrc directly without
+// re-running /etc/profile or login profiles).
 func TestIntegratedBashStartupMatchesALoginShell(t *testing.T) {
 	program, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash unavailable")
+	}
+	loginMode := defaultLoginShell()
+	plainArgs := []string{"-i"}
+	wantBashrcOnly := 1
+	if loginMode {
+		plainArgs = []string{"-l", "-i"}
+		wantBashrcOnly = 0
 	}
 	for _, test := range []struct {
 		name, profile string
@@ -794,8 +812,9 @@ func TestIntegratedBashStartupMatchesALoginShell(t *testing.T) {
 		// The Debian, Ubuntu and RHEL default: the login profile sources
 		// ~/.bashrc itself.
 		{"login-profile-sources-bashrc", "if [ -r \"$HOME/.bashrc\" ]; then . \"$HOME/.bashrc\"; fi\n", 1},
-		// No login profile: a login shell never reads ~/.bashrc.
-		{"bashrc-only", "", 0},
+		// No login profile: a login shell never reads ~/.bashrc, whereas a
+		// non-login interactive shell reads ~/.bashrc directly.
+		{"bashrc-only", "", wantBashrcOnly},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			home, runtimeDir := t.TempDir(), t.TempDir()
@@ -817,13 +836,13 @@ func TestIntegratedBashStartupMatchesALoginShell(t *testing.T) {
 				s.exit("exit 0\r", 0)
 				return s.output
 			}
-			login := read(Config{Shell: program, Args: []string{"-l", "-i"}, Dir: home, Env: env, Unset: []string{"TERM_PROGRAM"}})
+			plain := read(Config{Shell: program, Args: plainArgs, Dir: home, Env: env, Unset: []string{"TERM_PROGRAM"}})
 			shim := read(Config{Shell: program, PromptToken: "startup-token", Dir: home, Env: env, Unset: []string{"TERM_PROGRAM"}})
-			if runs := strings.Count(login, "user-bashrc"); runs != test.want {
-				t.Fatalf("the fixture's login shell ran ~/.bashrc %d time(s), want %d: %q", runs, test.want, login)
+			if runs := strings.Count(plain, "user-bashrc"); runs != test.want {
+				t.Fatalf("the fixture's plain shell ran ~/.bashrc %d time(s), want %d: %q", runs, test.want, plain)
 			}
 			if runs := strings.Count(shim, "user-bashrc"); runs != test.want {
-				t.Fatalf("the startup shim ran ~/.bashrc %d time(s); a login shell runs it %d time(s): %q", runs, test.want, shim)
+				t.Fatalf("the startup shim ran ~/.bashrc %d time(s); a plain shell runs it %d time(s): %q", runs, test.want, shim)
 			}
 			emptyDirectory(t, runtimeDir)
 		})
@@ -848,6 +867,9 @@ func TestIntegratedZshHistorySurvivesSessions(t *testing.T) {
 		{name: "empty-history", rc: "HISTFILE="},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			if test.login != "" && !defaultLoginShell() {
+				t.Skip("non-login zsh does not source .zlogin")
+			}
 			home, runtimeDir := t.TempDir(), t.TempDir()
 			env := []string{"HOME=" + home, "SHELL=" + program, "TMPDIR=" + runtimeDir, "TERM=xterm-256color", "LANG=en_US.UTF-8"}
 			unset := []string{"ZDOTDIR", "TERM_PROGRAM"}
@@ -872,10 +894,14 @@ func TestIntegratedZshHistorySurvivesSessions(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// Compare with an ordinary login shell on this machine, including
+			// Compare with an ordinary interactive shell on this machine, including
 			// what the user's rc file saw before choosing its own history path.
 			diagnostic := `printf '\036history=%s\037rc=%s\036' "${HISTFILE-}" "$_test_rc_histfile"`
-			plain := exec.Command(program, "-lic", diagnostic)
+			plainFlag := "-ic"
+			if defaultLoginShell() {
+				plainFlag = "-lic"
+			}
+			plain := exec.Command(program, plainFlag, diagnostic)
 			plain.Env = append(withoutVariables(os.Environ(), unset), env...)
 			data, err := plain.CombinedOutput()
 			if err != nil {

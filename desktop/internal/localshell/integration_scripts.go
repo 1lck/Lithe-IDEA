@@ -2,8 +2,23 @@ package localshell
 
 import (
 	"path"
+	"runtime"
 	"strings"
 )
+
+// defaultLoginShell reports whether an interactive terminal shell starts as a
+// login shell on this operating system. macOS GUI apps inherit launchd's
+// minimal environment without running login profiles, so macOS terminals start
+// login shells. Linux desktop sessions already run /etc/profile and ~/.profile
+// at login, so Linux terminals start non-login interactive shells that source
+// ~/.bashrc / ~/.zshrc without re-running /etc/profile ahead of user overrides.
+func defaultLoginShell() bool {
+	return defaultLoginShellForOS(runtime.GOOS)
+}
+
+func defaultLoginShellForOS(goos string) bool {
+	return goos == "darwin"
+}
 
 // The Bash and Zsh shell integration: a short sh program that starts the user's
 // shell with its own startup files and then adds prompt hooks. The hooks report
@@ -37,12 +52,17 @@ import (
 // result is nil for a shell that is not a recognized absolute Bash or Zsh path,
 // or a token that is not accepted, and the shell then starts as itself.
 func integrationArgs(shell, token, dir string) []string {
-	return integrationArgsWith(shell, false, token, dir)
+	return integrationArgsFor(shell, defaultLoginShell(), token, dir)
 }
 
-// integrationArgsWith is integrationArgs with integrationScriptWith's forceTrap.
-func integrationArgsWith(shell string, forceTrap bool, token, dir string) []string {
-	script := integrationScriptWith(shell, forceTrap, token)
+// integrationArgsFor is integrationArgs with an explicit login-shell mode.
+func integrationArgsFor(shell string, login bool, token, dir string) []string {
+	return integrationArgsWith(shell, login, false, token, dir)
+}
+
+// integrationArgsWith is integrationArgsFor with integrationScriptWith's forceTrap.
+func integrationArgsWith(shell string, login, forceTrap bool, token, dir string) []string {
+	script := integrationScriptWith(shell, login, forceTrap, token)
 	if script == "" {
 		return nil
 	}
@@ -52,10 +72,11 @@ func integrationArgsWith(shell string, forceTrap bool, token, dir string) []stri
 // integrationScriptWith is the sh program that starts shell, taken as its first
 // argument, with reporting bound to token, writing the startup files into the
 // directory named by its third argument and then becoming the shell; empty when
-// the shell or token is not accepted. forceTrap takes the DEBUG-trap path for
-// command-start reports that only Bash before 4.4 needs, so that it can be
-// tested on a current Bash.
-func integrationScriptWith(shell string, forceTrap bool, token string) string {
+// the shell or token is not accepted. login selects login-shell startup (macOS
+// and WSL) versus non-login interactive startup (Linux). forceTrap takes the
+// DEBUG-trap path for command-start reports that only Bash before 4.4 needs, so
+// that it can be tested on a current Bash.
+func integrationScriptWith(shell string, login, forceTrap bool, token string) string {
 	if token == "" || !validIntegrationToken(token) {
 		return ""
 	}
@@ -66,7 +87,7 @@ func integrationScriptWith(shell string, forceTrap bool, token string) string {
 	if name != "bash" && name != "zsh" {
 		return ""
 	}
-	return startScript(name, forceTrap, true)
+	return startScript(name, login, forceTrap, true)
 }
 
 // validIntegrationToken accepts the tokens the scripts can carry unquoted.
@@ -77,10 +98,13 @@ func validIntegrationToken(token string) bool {
 }
 
 // startScript starts the shell in $1 ("bash" or "zsh") with a private startup
-// that sources the user's own files and then adds the prompt hooks. With owned,
+// that sources the user's own files and then adds the prompt hooks. With login,
+// the shell runs login startup files (/etc/profile + login profile for Bash, -l
+// and .zprofile/.zlogin for Zsh); without login, it runs non-login interactive
+// startup (~/.bashrc for Bash, .zshenv/.zshrc without -l for Zsh). With owned,
 // the private directory is $3, made and removed by the caller, and sh becomes
 // the shell; without, sh makes it, waits for the shell and removes it.
-func startScript(name string, forceTrap, owned bool) string {
+func startScript(name string, login, forceTrap, owned bool) string {
 	script := `if [ -n "${2-}" ]; then cd -- "$2" 2>/dev/null; fi
 _motty_umask=$(umask)
 umask 077
@@ -96,18 +120,30 @@ umask 077
 	} else {
 		readToken = "unset _motty_token\n_motty_token=$MOTTY_PROMPT_TOKEN\nunset MOTTY_PROMPT_TOKEN\n"
 		launch = "MOTTY_PROMPT_TOKEN=$_motty_wsl_token "
-		script += `_motty_dir=$(mktemp -d "${TMPDIR:-/tmp}/motty-shell.XXXXXXXX") || { umask "$_motty_umask"; exec "$1" -l; }
+		fallbackFlags := ""
+		if login {
+			fallbackFlags = " -l"
+		}
+		script += `_motty_dir=$(mktemp -d "${TMPDIR:-/tmp}/motty-shell.XXXXXXXX") || { umask "$_motty_umask"; exec "$1"` + fallbackFlags + `; }
 trap 'rm -rf -- "$_motty_dir"' 0
 trap 'exit 129' HUP
 trap 'exit 143' TERM
 `
 	}
 	if name == "bash" {
-		script += "cat > \"$_motty_dir/bashrc\" <<'MOTTY_BASH'\n" + readToken + bashIntegration(forceTrap) + "\nMOTTY_BASH\n" +
+		script += "cat > \"$_motty_dir/bashrc\" <<'MOTTY_BASH'\n" + readToken + bashIntegration(login, forceTrap) + "\nMOTTY_BASH\n" +
 			`umask "$_motty_umask"
 MOTTY_SHELL_DIR=$_motty_dir ` + launch + `"$1" --rcfile "$_motty_dir/bashrc" -i
 `
 	} else {
+		zshFiles := ".zprofile .zshrc .zlogin"
+		zshFinal := ".zlogin"
+		zshFlags := " -l"
+		if !login {
+			zshFiles = ".zshrc"
+			zshFinal = ".zshrc"
+			zshFlags = ""
+		}
 		script += `cat > "$_motty_dir/.zshenv" <<'MOTTY_ENV'
 ` + readToken + `_motty_runtime=$ZDOTDIR
 _motty_user_zdotdir=$MOTTY_USER_ZDOTDIR
@@ -118,7 +154,7 @@ ZDOTDIR=$_motty_user_zdotdir
 _motty_user_zdotdir=${ZDOTDIR-$HOME}
 ZDOTDIR=$_motty_runtime
 MOTTY_ENV
-for _motty_file in .zprofile .zshrc .zlogin; do
+for _motty_file in ` + zshFiles + `; do
 cat > "$_motty_dir/$_motty_file" <<'MOTTY_START'
 ZDOTDIR=$_motty_user_zdotdir
 # /etc/zshrc can derive HISTFILE from the private ZDOTDIR. Repair that default
@@ -128,21 +164,21 @@ if [[ ${HISTFILE-} == "$_motty_runtime/.zsh_history" ]]; then
 fi
 MOTTY_START
 printf '[[ -r "$ZDOTDIR/%s" ]] && source "$ZDOTDIR/%s"\n' "$_motty_file" "$_motty_file" >> "$_motty_dir/$_motty_file"
-if [ "$_motty_file" != .zlogin ]; then
+if [ "$_motty_file" != ` + zshFinal + ` ]; then
 cat >> "$_motty_dir/$_motty_file" <<'MOTTY_NEXT'
 _motty_user_zdotdir=${ZDOTDIR-$HOME}
 ZDOTDIR=$_motty_runtime
 MOTTY_NEXT
 fi
 done
-cat >> "$_motty_dir/.zlogin" <<'MOTTY_ZSH'
+cat >> "$_motty_dir/` + zshFinal + `" <<'MOTTY_ZSH'
 ` + zshIntegration() + `
 if [[ -z $_motty_user_zdotdir_set && $ZDOTDIR == $HOME ]]; then unset ZDOTDIR; fi
 rm -rf -- "$_motty_runtime"
 unset _motty_runtime _motty_user_zdotdir _motty_user_zdotdir_set
 MOTTY_ZSH
 umask "$_motty_umask"
-MOTTY_USER_ZDOTDIR=${ZDOTDIR-$HOME} MOTTY_USER_ZDOTDIR_SET=${ZDOTDIR+x} ZDOTDIR=$_motty_dir ` + launch + `"$1" -l
+MOTTY_USER_ZDOTDIR=${ZDOTDIR-$HOME} MOTTY_USER_ZDOTDIR_SET=${ZDOTDIR+x} ZDOTDIR=$_motty_dir ` + launch + `"$1"` + zshFlags + `
 `
 	}
 	if !owned {
@@ -177,9 +213,9 @@ _motty_shell=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)
 set -- "$_motty_shell"
 case ${_motty_shell##*/} in
 bash)
-` + startScript("bash", false, false) + `;;
+` + startScript("bash", true, false, false) + `;;
 zsh)
-` + startScript("zsh", false, false) + `;;
+` + startScript("zsh", true, false, false) + `;;
 *)
     exec "$_motty_shell" -l
     ;;
@@ -214,15 +250,19 @@ const promptReportFunction = `__motty_report() {
     return "$_motty_status"
 }`
 
-func bashIntegration(forceTrap bool) string {
+func bashIntegration(login, forceTrap bool) string {
 	force := "0"
 	if forceTrap {
 		force = "1"
 	}
-	return bashIntegrationHead + commandFinishedFunction + closeFunction + promptReportFunction + strings.ReplaceAll(bashIntegrationTail, "__MOTTY_FORCE__", force)
+	head := bashInteractiveIntegrationHead
+	if login {
+		head = bashLoginIntegrationHead
+	}
+	return head + commandFinishedFunction + closeFunction + promptReportFunction + strings.ReplaceAll(bashIntegrationTail, "__MOTTY_FORCE__", force)
 }
 
-const bashIntegrationHead = `_motty_runtime=$MOTTY_SHELL_DIR
+const bashLoginIntegrationHead = `_motty_runtime=$MOTTY_SHELL_DIR
 unset MOTTY_SHELL_DIR
 # A login shell reads /etc/profile and the first of these login profiles, and
 # ~/.bashrc only when that profile sources it. Sourcing ~/.bashrc here as well
@@ -231,6 +271,13 @@ unset MOTTY_SHELL_DIR
 for _motty_profile in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
     if [[ -r $_motty_profile ]]; then source "$_motty_profile"; break; fi
 done
+`
+
+const bashInteractiveIntegrationHead = `_motty_runtime=$MOTTY_SHELL_DIR
+unset MOTTY_SHELL_DIR
+# A non-login interactive shell reads ~/.bashrc (after any system bashrc
+# compiled into Bash) without re-sourcing /etc/profile or login profiles.
+[[ -r "$HOME/.bashrc" ]] && source "$HOME/.bashrc"
 `
 
 // commandFinishedFunction runs before user prompt hooks, which may replace the
