@@ -141,16 +141,16 @@ func processUmask(t *testing.T) os.FileMode {
 
 func TestIntegrationStartsOnlyBashAndZshWithATokenTheScriptCanCarry(t *testing.T) {
 	for _, shell := range []string{"", "bash", "zsh", "/bin/sh", "/usr/bin/fish", "/bin/bash\n", "/bin/bash;touch /tmp/no"} {
-		if args := integrationArgs(shell, "token", "/dir"); args != nil {
+		if args := integrationArgs(shell, defaultLoginShell(), "token", "/dir"); args != nil {
 			t.Errorf("unsupported shell %q started through the integration", shell)
 		}
 	}
 	for _, token := range []string{"", "a;b", "a b", "a'b", "a$b", strings.Repeat("a", 129)} {
-		if args := integrationArgs("/bin/zsh", token, "/dir"); args != nil {
+		if args := integrationArgs("/bin/zsh", defaultLoginShell(), token, "/dir"); args != nil {
 			t.Errorf("token %q was put into the script", token)
 		}
 	}
-	args := integrationArgs("/usr/local/bin/bash", "Tok-en_2", "/private dir")
+	args := integrationArgs("/usr/local/bin/bash", defaultLoginShell(), "Tok-en_2", "/private dir")
 	if len(args) != 6 || args[0] != "-c" || args[2] != "sh" || args[3] != "/usr/local/bin/bash" || args[4] != "" || args[5] != "/private dir" {
 		t.Fatalf("args = %q", args)
 	}
@@ -901,9 +901,12 @@ func TestIntegratedZshHistorySurvivesSessions(t *testing.T) {
 			if defaultLoginShell() {
 				plainFlag = "-lic"
 			}
-			plain := exec.Command(program, plainFlag, diagnostic)
+			probe, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			plain := exec.CommandContext(probe, program, plainFlag, diagnostic)
+			plain.WaitDelay = time.Second
 			plain.Env = append(withoutVariables(os.Environ(), unset), env...)
 			data, err := plain.CombinedOutput()
+			cancel()
 			if err != nil {
 				t.Fatalf("ordinary zsh: %v: %q", err, data)
 			}

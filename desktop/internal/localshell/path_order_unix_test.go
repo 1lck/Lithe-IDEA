@@ -26,7 +26,7 @@ func TestDefaultLoginShellByOS(t *testing.T) {
 }
 
 func TestIntegrationScriptLoginVsNonLoginModes(t *testing.T) {
-	linuxBash := integrationArgsFor("/bin/bash", false, "tok", "/dir")
+	linuxBash := integrationArgs("/bin/bash", false, "tok", "/dir")
 	if linuxBash == nil {
 		t.Fatal("non-login bash integration returned nil")
 	}
@@ -37,12 +37,12 @@ func TestIntegrationScriptLoginVsNonLoginModes(t *testing.T) {
 		t.Fatalf("non-login bash integration must source ~/.bashrc: %q", linuxBash[1])
 	}
 
-	macBash := integrationArgsFor("/bin/bash", true, "tok", "/dir")
+	macBash := integrationArgs("/bin/bash", true, "tok", "/dir")
 	if macBash == nil || !strings.Contains(macBash[1], "source /etc/profile") {
 		t.Fatalf("login bash integration must source /etc/profile: %q", macBash)
 	}
 
-	linuxZsh := integrationArgsFor("/bin/zsh", false, "tok", "/dir")
+	linuxZsh := integrationArgs("/bin/zsh", false, "tok", "/dir")
 	if linuxZsh == nil {
 		t.Fatal("non-login zsh integration returned nil")
 	}
@@ -53,7 +53,7 @@ func TestIntegrationScriptLoginVsNonLoginModes(t *testing.T) {
 		t.Fatalf("non-login zsh integration must install hooks in .zshrc: %q", linuxZsh[1])
 	}
 
-	macZsh := integrationArgsFor("/bin/zsh", true, "tok", "/dir")
+	macZsh := integrationArgs("/bin/zsh", true, "tok", "/dir")
 	if macZsh == nil || !strings.Contains(macZsh[1], `exec "$1" -l`) || !strings.Contains(macZsh[1], `cat >> "$_motty_dir/.zlogin"`) {
 		t.Fatalf("login zsh integration must run -l and install hooks in .zlogin: %q", macZsh)
 	}
@@ -117,7 +117,7 @@ export PATH
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := integrationArgsFor(program, false, "linux-bash-token", dir)
+	args := integrationArgs(program, false, "linux-bash-token", dir)
 	args[1] = strings.Replace(args[1], "IFS= read -r _motty_token <&3\nexec 3<&-", "_motty_token=linux-bash-token", 1)
 
 	env := []string{
@@ -214,7 +214,7 @@ func TestNonLoginZshIntegrationSkipsLoginProfilesAndPreservesHooks(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := integrationArgsFor(program, false, "linux-zsh-token", dir)
+	args := integrationArgs(program, false, "linux-zsh-token", dir)
 	args[1] = strings.Replace(args[1], "IFS= read -r _motty_token <&3\nexec 3<&-", "_motty_token=linux-zsh-token", 1)
 
 	s := startIntegrated(t, Config{

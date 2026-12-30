@@ -51,16 +51,11 @@ func defaultLoginShellForOS(goos string) bool {
 // private directory the caller made and removes once the shell has ended. The
 // result is nil for a shell that is not a recognized absolute Bash or Zsh path,
 // or a token that is not accepted, and the shell then starts as itself.
-func integrationArgs(shell, token, dir string) []string {
-	return integrationArgsFor(shell, defaultLoginShell(), token, dir)
-}
-
-// integrationArgsFor is integrationArgs with an explicit login-shell mode.
-func integrationArgsFor(shell string, login bool, token, dir string) []string {
+func integrationArgs(shell string, login bool, token, dir string) []string {
 	return integrationArgsWith(shell, login, false, token, dir)
 }
 
-// integrationArgsWith is integrationArgsFor with integrationScriptWith's forceTrap.
+// integrationArgsWith is integrationArgs with integrationScriptWith's forceTrap.
 func integrationArgsWith(shell string, login, forceTrap bool, token, dir string) []string {
 	script := integrationScriptWith(shell, login, forceTrap, token)
 	if script == "" {

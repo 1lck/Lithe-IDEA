@@ -66,7 +66,7 @@ func startBackend(config Config) (backend, error) {
 		// directory the shell starts as itself.
 		if integrationScriptWith(program, login, false, config.PromptToken) != "" {
 			if made, err := os.MkdirTemp(temporaryDirectory(env), "motty-shell."); err == nil {
-				program, args, runtime = "/bin/sh", integrationArgsFor(program, login, config.PromptToken, made), made
+				program, args, runtime = "/bin/sh", integrationArgs(program, login, config.PromptToken, made), made
 				promptToken = config.PromptToken
 			}
 		}
