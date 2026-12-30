@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -72,6 +73,11 @@ func TestFocusModeFreezesRangeDuringIMEComposition(t *testing.T) {
 	v.applyText(app.TextEvent{Kind: app.TextSetMarked, Text: "zhongwen"})
 	if !v.IsComposing() {
 		t.Fatal("expected composing state")
+	}
+	// Source and split views have no custom resolver, even during preedit.
+	v.SetFocusRangeFunc(nil)
+	if !v.writing.focusValid {
+		t.Fatal("unchanged focus resolver discarded the composing paragraph")
 	}
 	startComp, endComp, _ := v.FocusLineRange()
 	if startComp != startBefore || endComp != endBefore {
@@ -221,5 +227,54 @@ func TestTypewriterModeCenteringOverscrollPauseAndResume(t *testing.T) {
 	_, clamped := v.ScrollOffset()
 	if clamped >= overscrolled {
 		t.Fatalf("disabling typewriter should clamp overscroll: before=%v after=%v", overscrolled, clamped)
+	}
+}
+
+func TestTypewriterRetargetsAnAbsoluteRowDuringRapidTyping(t *testing.T) {
+	r := newWheelRig(t)
+	r.SetPresentation(Presentation{TypewriterMode: true})
+	const line = 45
+	offset := r.TextSnapshot().LineStart(line)
+	r.SetSelection(offset, offset)
+	for i := 0; i < 5; i++ {
+		r.applyText(app.TextEvent{Kind: app.TextInsert, Text: "a"})
+		r.frame(16 * time.Millisecond)
+	}
+	r.frame(time.Second)
+	if got, want := r.LineTop(line)+r.LineHeight()/2, r.bounds.Y+r.rowsHeight()/2; !near(got, want) {
+		t.Fatalf("repeated keypresses moved the caret past center: got %v, want %v", got, want)
+	}
+}
+
+func TestFocusModeIncludesExtraCarets(t *testing.T) {
+	v := newTestView(t, "alpha\n\nbeta\n\ngamma")
+	v.SetPresentation(Presentation{FocusMode: true})
+	v.SetSelection(0, 0)
+	v.FocusLineRange()
+	offset := v.TextSnapshot().LineStart(4)
+	v.extra = []span{{anchor: offset, caret: offset}}
+	if first, last, ok := v.FocusLineRange(); !ok || first != 0 || last != 4 {
+		t.Fatalf("focus bounds %d..%d omitted the extra caret", first, last)
+	}
+}
+
+func TestTypewriterPendingFrameKeepsTheExistingDestination(t *testing.T) {
+	r := newWheelRig(t)
+	r.SetPresentation(Presentation{TypewriterMode: true})
+	const line = 36
+	at := r.text.LineStart(line)
+	r.SetSelection(at, at)
+	r.scroll = 40
+	r.activateTypewriter()
+	r.applyTypewriter(&r.canvas)
+	first := r.writing.typewriterMotion.target
+	if first <= r.scroll {
+		t.Fatalf("first frame must still be moving: pos=%v target=%v", r.scroll, first)
+	}
+	r.clock += 16 * time.Millisecond
+	r.activateTypewriter()
+	r.applyTypewriter(&r.canvas)
+	if second := r.writing.typewriterMotion.target; !near(first, second) {
+		t.Fatalf("retargeting the same line changed its destination: %v -> %v", first, second)
 	}
 }

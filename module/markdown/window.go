@@ -235,7 +235,12 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 
 func (w *previewWindow) config() app.Config {
 	var tree gfx.Tree
-	w.uiTheme = lookFromSurroundings(&w.around).Theme
+	// The native appearance is unavailable until a driver is running.
+	// declareEditor applies the live palette on the first frame.
+	w.uiTheme = gfx.LightTheme()
+	if w.around.theme != nil {
+		w.uiTheme = lookFromSurroundings(&w.around).Theme
+	}
 	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Theme: &w.uiTheme, Invalidator: w.wakes})
 	return desktop.Configure(w.page, app.Config{Title: tr(w.lang, "settings.heading"), OnShortcut: w.sourceShortcut, Tree: &tree, Invalidator: w.wakes})
 }

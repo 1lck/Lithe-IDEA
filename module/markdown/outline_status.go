@@ -195,14 +195,14 @@ func (w *previewWindow) declareStatusStrip(look windowLook, width float32) {
 		statsBtn.Children(func() {
 			ui.Text(summary).FontSize(11).Color(c.Subtle)
 		})
-		if statsBtn.Clicked() {
+		if stats.ready && statsBtn.Clicked() {
 			w.statsOpen = !w.statsOpen
 			if !w.statsOpen {
 				w.statsInfoOpen = false
 			}
 			w.wakes.Invalidate()
 		}
-		if w.statsOpen {
+		if stats.ready && w.statsOpen {
 			w.declareStatsPopover(look, statsBtn, stats)
 		}
 		if stats.ready && width >= 700 {

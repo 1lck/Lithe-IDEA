@@ -273,3 +273,14 @@ func TestStatsRepeatedSnapshotConsumesCompletedResult(t *testing.T) {
 		t.Fatalf("repeated snapshot discarded completed statistics: %+v", w.stats)
 	}
 }
+
+func TestWritingCountsUseNeutralEnglishLabels(t *testing.T) {
+	for key, label := range map[string]string{"fm.count": "Properties", "status.lines": "Lines"} {
+		for _, n := range []string{"0", "1", "2"} {
+			got := trFormat(i18n.English, key, map[string]string{"count": n})
+			if want := label + " " + n; got != want {
+				t.Errorf("%s = %q, want %q", key, got, want)
+			}
+		}
+	}
+}

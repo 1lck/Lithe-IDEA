@@ -37,6 +37,9 @@ type writingState struct {
 // SetFocusRangeFunc installs an optional owner-provided block resolver for FocusMode
 // (for example, live Markdown blocks). Passing nil restores bounded blank-line detection.
 func (v *View) SetFocusRangeFunc(fn FocusRangeFunc) {
+	if fn == nil && v.writing.focusRangeFunc == nil {
+		return
+	}
 	v.writing.focusRangeFunc = fn
 	v.writing.focusValid = false
 }
@@ -85,16 +88,25 @@ func (v *View) resolveFocusLines() (int, int) {
 	if v.preedit.Composing && w.focusValid {
 		return min(w.focusStart, lines-1), min(w.focusEnd, lines-1)
 	}
+	// Include the last selected byte, or the caret itself for an empty
+	// selection. An extra caret at column zero belongs to its own line.
 	selStart, selEnd := v.Selection()
+	if selEnd > selStart {
+		selEnd--
+	}
+	for _, extra := range v.extra {
+		start, end := extra.lo(), extra.hi()
+		if end > start {
+			end--
+		}
+		selStart, selEnd = min(selStart, start), max(selEnd, end)
+	}
 	if w.focusValid && w.focusRevision == v.revision && w.focusSelStart == selStart && w.focusSelEnd == selEnd {
 		return w.focusStart, w.focusEnd
 	}
 
 	startLine := v.text.LineOf(selStart)
 	endLine := v.text.LineOf(selEnd)
-	if selEnd > selStart && endLine > startLine && v.text.LineStart(endLine) == selEnd {
-		endLine--
-	}
 
 	focusStart, focusEnd := startLine, endLine
 	if w.focusRangeFunc != nil {
@@ -171,13 +183,23 @@ func (v *View) applyTypewriter(canvas *gfx.Canvas) {
 	if w.typewriterPending && !w.typewriterPaused {
 		w.typewriterPending = false
 		v.wheel = wheelMotion{}
-		l, _, k := v.caretPlace()
-		caretTop := float32(v.lineRow(l.line)+k) * v.lineH
-		target := min(max(caretTop+v.lineH/2-v.rowsHeight()/2, 0), maxY)
+		var center float32
+		if caret, ok := v.projectedCaret(v.caret); ok {
+			center = caret.Y - v.area.Y + v.scroll + caret.Height/2
+		} else {
+			l, _, k := v.caretPlace()
+			center = float32(v.lineRow(l.line)+k)*v.lineH + v.lineH/2
+		}
+		target := min(max(center-v.rowsHeight()/2, 0), maxY)
 		delta := target - v.scroll
 		if delta < -0.5 || delta > 0.5 {
 			if canvas != nil && canvas.HasClock() && !canvas.ReduceMotion() {
-				v.scroll = w.typewriterMotion.step(v.clock, v.scroll, delta, maxY)
+				// The caret gives an absolute target. Only wheel notches
+				// should add their distance to an unfinished animation.
+				if w.typewriterMotion.target != target || w.typewriterMotion.last != v.scroll {
+					w.typewriterMotion = wheelAxis{}
+					v.scroll = w.typewriterMotion.step(v.clock, v.scroll, delta, maxY)
+				}
 			} else {
 				v.scroll = target
 				w.typewriterMotion = wheelAxis{}

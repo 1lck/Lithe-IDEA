@@ -3945,7 +3945,7 @@ var sharedCatalogs = map[string]map[string]string{
 		"desktop.markdown.statsParagraphs":                                "Paragraphs",
 		"desktop.markdown.statsReadMinutes":                               "~{minutes} min",
 		"desktop.markdown.statsReadTime":                                  "Estimated read time",
-		"desktop.markdown.statsSummary":                                   "ZH {cjk} · EN {en} · {chars} chars · {paras} ¶",
+		"desktop.markdown.statsSummary":                                   "ZH {cjk} · EN {en} · Chars {chars} · ¶ {paras}",
 		"desktop.markdown.statsTitle":                                     "Document statistics",
 		"desktop.markdown.strikeSymbol":                                   "S",
 		"desktop.markdown.strikethrough":                                  "Strikethrough",

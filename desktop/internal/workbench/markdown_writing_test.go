@@ -1,14 +1,17 @@
 package workbench
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
@@ -94,4 +97,67 @@ func TestMarkdownWritingModesAndAsyncStatusBarStats(t *testing.T) {
 	h.await("stats method text", func() bool {
 		return h.app.markdownStats.methodOpen
 	})
+}
+
+type failedMarkdownStatsKernel struct {
+	*testKernel
+	calls atomic.Int32
+}
+
+func (k *failedMarkdownStatsKernel) MarkdownStatsChunks(context.Context, core.EditorTextSource) (core.MarkdownStats, error) {
+	if k.calls.Add(1) == 1 {
+		return core.MarkdownStats{}, context.DeadlineExceeded
+	}
+	return core.MarkdownStats{Chars: 2}, nil
+}
+
+func TestMarkdownStatsFailureStaysWithItsRevision(t *testing.T) {
+	k := &failedMarkdownStatsKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarness(t, k)
+	v := editorview.New(editorview.Config{Content: editorview.Prepare([]byte("x"))})
+	defer v.Close()
+	d := &document{previewKind: "Markdown", view: v}
+	defer h.app.clearMarkdownStatsFor(d)
+	h.app.markdownStats.debounceFunc = func(int) time.Duration { return 0 }
+	h.app.syncMarkdownStats(d)
+	awaitResult := func() {
+		t.Helper()
+		deadline := time.NewTimer(3 * time.Second)
+		defer deadline.Stop()
+		for h.app.markdownStats.scheduled {
+			select {
+			case <-h.driver.Wakes():
+				h.app.drain()
+			case <-deadline.C:
+				t.Fatal("statistics result was not posted")
+			}
+		}
+	}
+	awaitResult()
+	for range 8 {
+		h.app.syncMarkdownStats(d)
+	}
+	if h.app.markdownStats.scheduled || k.calls.Load() != 1 {
+		t.Fatal("unchanged failed revision retried during repaint")
+	}
+	v.ShowContent(editorview.Prepare([]byte("xy")))
+	h.app.syncMarkdownStats(d)
+	awaitResult()
+	if k.calls.Load() != 2 || !h.app.markdownStats.ready || h.app.markdownStats.stats.Chars != 2 {
+		t.Fatal("fresh revision did not recover")
+	}
+	// A different document can have exactly the same revision number.
+	next := &document{previewKind: "Markdown", view: v}
+	defer h.app.clearMarkdownStatsFor(next)
+	state := &h.app.markdownStats
+	state.open, state.methodOpen = true, true
+	h.app.syncMarkdownStats(next)
+	if state.ready || state.open || state.methodOpen || state.stats != (core.MarkdownStats{}) {
+		t.Fatal("switching documents exposed stale statistics")
+	}
+	awaitResult()
+	if !state.ready || state.doc != next || k.calls.Load() != 3 {
+		t.Fatal("new document did not get its own statistics")
+	}
+
 }

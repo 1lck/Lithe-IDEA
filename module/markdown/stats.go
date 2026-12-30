@@ -105,6 +105,11 @@ func (w *previewWindow) pollStats() docStats {
 		if curHas {
 			curRev = w.sourceView.Revision()
 		}
+		// The first frame can create the editor after the raw snapshot was
+		// queued. A changed draft either advances docSeq or marks previewDirty.
+		if !res.hasRev && curHas && !w.previewDirty {
+			res.hasRev, res.rev = true, curRev
+		}
 		if res.hasRev == curHas && (!curHas || res.rev == curRev) {
 			w.stats = res
 		}

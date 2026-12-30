@@ -279,17 +279,16 @@ func (w *previewWindow) liveFocusRange(selStartLine, selEndLine int) (int, int, 
 	if l == nil || len(l.blocks) == 0 {
 		return 0, 0, false
 	}
-	startIdx := l.lowerBound(selStartLine)
-	endIdx := l.lowerBound(selEndLine)
-	if startIdx >= len(l.blocks) || l.blocks[startIdx].first > selStartLine {
-		return 0, 0, false
+	// Keep selected separator lines without expanding across a blank edge
+	// into the adjacent unselected block.
+	first, last := selStartLine, selEndLine
+	if i := l.lowerBound(first); i < len(l.blocks) && l.blocks[i].first <= first {
+		first = l.blocks[i].first
 	}
-	first := l.blocks[startIdx].first
-	last := l.blocks[startIdx].last
-	if endIdx < len(l.blocks) && l.blocks[endIdx].first <= selEndLine {
-		last = max(last, l.blocks[endIdx].last)
+	if i := l.lowerBound(last); i < len(l.blocks) && l.blocks[i].first <= last {
+		last = l.blocks[i].last
 	}
-	return first, max(last, selEndLine), true
+	return first, last, true
 }
 
 func countLiveHeadings(blocks []liveBlock) int {

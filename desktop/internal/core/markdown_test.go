@@ -44,6 +44,14 @@ func (s sliceTextSource) ReadAt(offset int, buffer []byte) int {
 	return copy(buffer, s[offset:])
 }
 
+func TestChunkedCommandsRejectMissingSource(t *testing.T) {
+	client := NewClient()
+	_, err := client.MarkdownStatsChunks(testContext(t), nil)
+	requireCode(t, err, CodeInvalidRequest)
+	_, err = client.FindEditorTextChunks(testContext(t), nil, EditorFindRequest{})
+	requireCode(t, err, CodeInvalidRequest)
+}
+
 func TestMarkdownStatsSharedFixture(t *testing.T) {
 	data, err := os.ReadFile(contractfixture.CoreFixture("editor/markdown-stats-v1.json"))
 	if err != nil {

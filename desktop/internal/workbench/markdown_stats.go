@@ -35,8 +35,8 @@ type markdownStatsState struct {
 	revision     int
 	ready        bool
 	stats        core.MarkdownStats
-	schedDoc     *document
-	schedRev     int
+	generation   uint64
+	failed       bool
 	scheduled    bool
 	open         bool
 	methodOpen   bool
@@ -56,7 +56,7 @@ func (a *App) stopMarkdownStats() {
 		s.cancel = nil
 	}
 	s.scheduled = false
-	s.schedDoc = nil
+	s.generation++
 }
 
 func (a *App) clearMarkdownStatsFor(d *document) {
@@ -64,10 +64,11 @@ func (a *App) clearMarkdownStatsFor(d *document) {
 		return
 	}
 	s := &a.markdownStats
-	if s.doc == d || s.schedDoc == d {
+	if s.doc == d {
 		a.stopMarkdownStats()
 		s.doc = nil
 		s.revision = 0
+		s.failed = false
 		s.ready = false
 		s.stats = core.MarkdownStats{}
 		s.open = false
@@ -81,19 +82,18 @@ func (a *App) syncMarkdownStats(d *document) {
 	}
 	s := &a.markdownStats
 	rev := d.view.Revision()
-	if s.ready && s.doc == d && s.revision == rev {
+	// Repainting must not retry a failed request. A new revision or
+	// selecting another document starts a fresh generation.
+	if s.doc == d && s.revision == rev && (s.scheduled || s.ready || s.failed) {
 		return
 	}
-	if s.scheduled && s.schedDoc == d && s.schedRev == rev {
-		return
-	}
-	immediate := s.doc != d || !s.ready
-	if s.doc != d {
-		s.ready = false
-		s.open = false
-		s.methodOpen = false
-	}
+	immediate := s.doc != d
 	a.stopMarkdownStats()
+	generation := s.generation
+	s.doc, s.revision = d, rev
+	s.ready, s.failed = false, false
+	s.stats = core.MarkdownStats{}
+	s.open, s.methodOpen = false, false
 
 	snap := d.view.TextSnapshot()
 	delay := markdownStatsDebounceNormal
@@ -107,15 +107,9 @@ func (a *App) syncMarkdownStats(d *document) {
 	}
 
 	s.scheduled = true
-	s.schedDoc = d
-	s.schedRev = rev
-
 	launch := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), markdownStatsTimeout)
-		s.cancel = cancel
 		kernel := a.kernel
-		go func() {
-			defer cancel()
+		s.cancel = a.background(a.project, markdownStatsTimeout, func(ctx context.Context) func(*App) {
 			var (
 				res core.MarkdownStats
 				err error
@@ -128,32 +122,30 @@ func (a *App) syncMarkdownStats(d *document) {
 			default:
 				err = &core.Error{Command: "markdown.stats", Code: core.CodeNotSupported, Details: "missing_markdown_stats_kernel"}
 			}
-			a.post(func(a *App) {
+			return func(a *App) {
 				st := &a.markdownStats
-				if !st.scheduled || st.schedDoc != d || st.schedRev != rev {
+				if st.generation != generation || !st.scheduled {
 					return
 				}
 				st.scheduled = false
 				st.cancel = nil
+				if d.view == nil || d.view.Revision() != rev {
+					return
+				}
 				if err != nil {
 					// log-exempt: 用户取消：文档切换、关闭或新编辑取代了正在进行的字数统计。
 					var ce *core.Error
+					st.failed = true
 					if errors.Is(err, context.Canceled) || (errors.As(err, &ce) && ce.Code == core.CodeCancelled) {
 						return
 					}
 					a.backgroundFailed("markdown_stats", err)
 					return
 				}
-				if d.view == nil || d.view.Revision() != rev {
-					return
-				}
-				st.doc = d
-				st.revision = rev
 				st.stats = res
 				st.ready = true
-				a.invalidator.Invalidate()
-			})
-		}()
+			}
+		})
 	}
 
 	if delay <= 0 {
@@ -163,7 +155,7 @@ func (a *App) syncMarkdownStats(d *document) {
 	s.timer = time.AfterFunc(delay, func() {
 		a.post(func(a *App) {
 			st := &a.markdownStats
-			if !st.scheduled || st.schedDoc != d || st.schedRev != rev {
+			if st.generation != generation || !st.scheduled {
 				return
 			}
 			st.timer = nil
@@ -175,19 +167,15 @@ func (a *App) syncMarkdownStats(d *document) {
 func (a *App) markdownStatusBarItem() {
 	d := a.selectedEditorDocument()
 	if d == nil || d.view == nil || !isMarkdownDocument(d) {
-		if a.markdownStats.doc != nil || a.markdownStats.scheduled {
-			a.stopMarkdownStats()
-			a.markdownStats.doc = nil
-			a.markdownStats.ready = false
-			a.markdownStats.open = false
-			a.markdownStats.methodOpen = false
-		}
+		a.clearMarkdownStatsFor(a.markdownStats.doc)
 		return
 	}
 	a.syncMarkdownStats(d)
-
-	lang := a.language()
 	s := &a.markdownStats
+	if s.failed {
+		return
+	}
+	lang := a.language()
 	var label string
 	if !s.ready {
 		label = i18n.Shared(lang, "desktop.markdown.statsCounting")
@@ -216,14 +204,14 @@ func (a *App) markdownStatusBarItem() {
 	btn.Children(func() {
 		a.chromeStatusLabel(label)
 	})
-	if btn.Clicked() {
+	if btn.Clicked() && s.ready {
 		s.open = !s.open
 		if !s.open {
 			s.methodOpen = false
 		}
 		a.invalidator.Invalidate()
 	}
-	if s.open {
+	if s.open && s.ready {
 		a.markdownStatsPopover(btn, lang, s.stats)
 	}
 }

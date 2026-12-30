@@ -340,5 +340,6 @@ func (v *View) ShowContent(content Content) {
 	if v.preedit.Composing {
 		return
 	}
+	v.writing = writingState{focusRangeFunc: v.writing.focusRangeFunc}
 	v.replaceContent(content, false)
 }

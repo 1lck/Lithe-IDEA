@@ -1531,6 +1531,7 @@ func (a *App) closeDocuments(p *project) {
 		watch.close()
 	}
 	for _, d := range p.docs.list {
+		a.clearMarkdownStatsFor(d)
 		a.closePreviewsOfDocument(d)
 		if d.markdown != nil {
 			d.markdown.cancelImages()

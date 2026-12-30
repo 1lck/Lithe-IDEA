@@ -404,7 +404,6 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 						dc.Canvas.RequestFrame()
 					}
 				} else {
-					v.SetFocusRangeFunc(nil)
 					v.SetPresentation(editorview.Presentation{
 						FocusMode:      prefs.FocusMode,
 						TypewriterMode: prefs.TypewriterMode,

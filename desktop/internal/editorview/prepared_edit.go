@@ -166,6 +166,7 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 	v.lastKind, v.goal = editOther, -1
 	v.dirty = prepared.dirty
 	v.moved()
+	v.activateTypewriter()
 	v.reportEdit(prepared.change)
 	return true
 }

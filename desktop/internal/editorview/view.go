@@ -1062,6 +1062,7 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 		v.vimShiftMarks(start, end, len(text))
 	}
 	v.revision++
+	v.activateTypewriter()
 	v.clearCursorHistory()
 	newLast := v.text.LineOf(start + len(text))
 	v.measureEdited(firstLine, newLast, adjusted, adjustedCells)
@@ -1184,6 +1185,7 @@ func (v *View) restore(s snapshot) {
 	v.compare()
 	v.moved()
 	if changed {
+		v.activateTypewriter()
 		v.reportEdit(change)
 	}
 }

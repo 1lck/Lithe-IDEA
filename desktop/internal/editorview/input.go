@@ -554,6 +554,9 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	}
 	if v.painted {
 		if result, ok := v.docBodyPointer(event); ok {
+			if event.Kind == gfx.PointerDown {
+				v.pauseTypewriter()
+			}
 			result.Repaint = result.Repaint || blameRes.Repaint || iconHoverRepaint
 			return result, true
 		}
