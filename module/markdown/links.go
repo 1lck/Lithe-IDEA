@@ -20,7 +20,58 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/bgra"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 )
+
+// Viva keeps the label but drops non-web destinations. Match spans in source
+// order within each cell/block: identical labels can point at different files.
+func (w *previewWindow) restoreWorkspaceLinks(doc *markdown.Document, source string) {
+	if !strings.Contains(source, "](") {
+		return
+	}
+	restore := func(raw string, spans []markdown.Span) {
+		for i, s := range spans {
+			if s.Text == "" {
+				continue
+			}
+			at := strings.Index(raw, s.Text)
+			if at < 0 {
+				return
+			}
+			rest := raw[at+len(s.Text):]
+			if at > 0 && raw[at-1] == '[' && strings.HasPrefix(rest, "](") {
+				if n := linkEnd(rest[2:]); n >= 0 {
+					dest := strings.TrimSpace(rest[2 : 2+n])
+					rest = rest[3+n:]
+					if s.Image == "" && s.Link == "" && s.Style&markdown.Mono == 0 && (strings.HasPrefix(dest, "#") || w.relativePath(dest) != "") {
+						spans[i].Link = dest
+					}
+				}
+			}
+			raw = rest
+		}
+	}
+	for i := range doc.Blocks {
+		b := &doc.Blocks[i]
+		raw := source[b.Start:b.End]
+		if !strings.Contains(raw, "](") {
+			continue
+		}
+		if b.Kind != markdown.Table {
+			restore(raw, doc.Spans(b))
+			continue
+		}
+		ranges := tableRanges(strings.TrimRight(raw, "\r\n"), b.Columns)
+		cells := doc.Cells(b)
+		if len(ranges) != len(cells) {
+			continue
+		}
+		for j, c := range cells {
+			r := ranges[j]
+			restore(raw[r.start:r.end], doc.CellSpans(c))
+		}
+	}
+}
 
 // Resolve relative URLs against this tab, including escaped spaces and ../
 // links to a sibling folder. The host checks containment again on access.
@@ -51,6 +102,7 @@ func (w *previewWindow) followLink(destination string) {
 		}
 	case "":
 		if strings.HasPrefix(destination, "#") {
+			w.syncPreview()
 			w.jumpAnchor(link.Fragment)
 			return
 		}
@@ -59,6 +111,7 @@ func (w *previewWindow) followLink(destination string) {
 			return
 		}
 		if file == w.path && link.Fragment != "" {
+			w.syncPreview()
 			w.jumpAnchor(link.Fragment)
 			return
 		}
@@ -289,10 +342,10 @@ func decodeImageBytes(data []byte, contentType, srcURL string, targetW int) gfx.
 	if err != nil {
 		return gfx.Bitmap{}
 	}
-	if targetW > 0 && cfg.Width > targetW {
-		decoded = downscaleNearestBox(decoded, targetW)
+	if targetW > 0 && cfg.Width > targetW*imageDensity {
+		decoded = downscaleNearestBox(decoded, targetW*imageDensity)
 	}
-	return bgra.Bitmap(decoded, nextImageID.Add(1))
+	return layoutBitmap(bgra.Bitmap(decoded, nextImageID.Add(1)), targetW)
 }
 
 // downscaleNearestBox shrinks an image proportionally to dstW pixels wide so

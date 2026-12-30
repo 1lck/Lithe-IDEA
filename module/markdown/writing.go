@@ -220,6 +220,17 @@ func (w *previewWindow) writingShortcut(e gfx.KeyEvent) bool {
 		primary = gfx.ModifierMeta
 	}
 	key := strings.ToLower(e.Text)
+	// A hosted printable key is offered as a shortcut before TextInsert. The
+	// host may assume it was handled if the guest is busy painting. Commit
+	// the slash here and consume the chord so it is never inserted twice.
+	if e.Modifiers == 0 && (key == "/" || key == "／") {
+		input := w.sourceInput.Text(app.TextInputContext{ID: e.Target})
+		if input == nil {
+			return false
+		}
+		_, err := input.OnEvent(app.TextEvent{Kind: app.TextInsert, Text: key})
+		return err == nil
+	}
 	if e.Modifiers == primary|gfx.ModifierShift && key == "x" {
 		return w.formatSelection("~~", "")
 	}

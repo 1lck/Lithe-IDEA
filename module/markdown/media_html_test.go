@@ -224,6 +224,9 @@ https://github.com/user-attachments/assets/17e2325b-afed-4bbb-9926-a962f777269b
 	if iconBmp == nil || iconBmp.Width != 112 || iconBmp.Height != 112 {
 		t.Fatalf("downscaled remote PNG = %+v, want 112x112", iconBmp)
 	}
+	if iconBmp.Stride != 224*4 {
+		t.Errorf("112pt image discarded source detail: stride %d", iconBmp.Stride)
+	}
 	badgeBmp := w.images["https://img.shields.io/badge/Windows-x64-0078D4?style=flat"]
 	if badgeBmp == nil || badgeBmp.Width <= 0 || badgeBmp.Height <= 0 {
 		t.Fatalf("SVG badge bitmap = %+v", badgeBmp)
