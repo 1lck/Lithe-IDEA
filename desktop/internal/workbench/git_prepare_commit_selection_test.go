@@ -222,8 +222,10 @@ func TestCommitPrepareSelectionDetectsChangeListDriftAfterPrepare(t *testing.T) 
 	h.settleChain()
 	h.createChangeList(p, "Secondary", changeNamed(t, p, "other.txt"))
 	h.await("secondary list created", func() bool { return p.lists.inUse() && p.listsReady() })
-	h.app.activateChangeList(p, changeListDefaultID)
-	h.settleChain()
+	secondary := p.changeListOf(changeNamed(t, p, "other.txt"))
+	if secondary == changeListDefaultID || p.lists.activeID() != changeListDefaultID {
+		t.Fatalf("before prepare: active = %q, other.txt = %q", p.lists.activeID(), secondary)
+	}
 
 	h.app.prepareCommitSelection(p, p.git.repositoryRoot(p.root), []core.GitChange{changeNamed(t, p, "changed.txt")}, false, surfaceContextMenu)
 	select {
@@ -231,13 +233,20 @@ func TestCommitPrepareSelectionDetectsChangeListDriftAfterPrepare(t *testing.T) 
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for GitPrepareCommitSelection to start")
 	}
-	// Simulate concurrent ChangeList ownership drift before the Core reply returns.
-	p.lists.state.ActiveID = p.changeListOf(changeNamed(t, p, "other.txt"))
+	// A status refresh reloads the stored lists. Persist the switch and exercise
+	// that reload while the prepare call is still blocked.
+	h.app.activateChangeList(p, secondary)
+	h.app.queueChangeLists(p, changeListJob{})
+	h.await("list switch and reload", func() bool { return !p.lists.running })
+	if !p.listsReady() || p.lists.activeID() != secondary {
+		t.Fatalf("after reload: active = %q, want %q, error = %v", p.lists.activeID(), secondary, p.lists.failed)
+	}
 	closeRelease()
 
-	h.await("drift handled and busy cleared", func() bool {
-		return !p.commit.busy && h.app.notice == h.shared("vcs.commitFiles.stagingChanged")
-	})
+	h.await("prepare finished", func() bool { return !p.commit.busy })
+	if !h.notified(h.shared("vcs.commitFiles.stagingChanged")) {
+		t.Fatalf("missing staging change warning: active = %q, last notice = %q", p.lists.activeID(), h.app.notice)
+	}
 	if n := countEventField(log, "app.notification.operation_rejected", "reason", "selection_changed"); n != 1 {
 		t.Fatalf("operation_rejected selection_changed count = %d, want 1", n)
 	}
