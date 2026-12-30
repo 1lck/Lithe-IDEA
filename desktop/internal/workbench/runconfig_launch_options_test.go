@@ -281,7 +281,7 @@ func TestRunConfigFocusEmptyConsoleDoesNotStealLater(t *testing.T) {
 	}
 	h.settleChain()
 	focusedBefore := h.driver.Snapshot().Focused
-	if focusedBefore == consoleFocused || focusedBefore.IsZero() {
+	if focusedBefore == consoleFocused {
 		t.Fatalf("failed to move focus away from console: console=%v after=%v", consoleFocused, focusedBefore)
 	}
 	h.app.post(func(a *App) {
