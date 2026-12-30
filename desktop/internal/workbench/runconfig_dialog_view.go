@@ -627,7 +627,7 @@ func (a *App) drawRunConfigDialogFooter(p *project) {
 	language := a.language()
 	busy := d.busy()
 	launchLabel, launchIcon := i18n.Shared(language, "desktop.runConfig.run"), icons.Play
-	if d.launchAction == titleActionDebug {
+	if d.effectiveLaunchAction() == titleActionDebug {
 		launchLabel, launchIcon = a.text.Title.Debug, icons.Bug
 	}
 	ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {

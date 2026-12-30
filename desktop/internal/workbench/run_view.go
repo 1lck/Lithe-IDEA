@@ -743,10 +743,14 @@ func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, k
 			a.outputFindBar(p, &view.find, &run.output, &view.console)
 		}
 		if run.output.empty() {
-			if focus != nil && *focus && !run.running {
+			ui.Part("empty-output")
+			empty := ui.Row().FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).
+				HitWith(ui.ID(), a.text.Build.Output, gfx.HitOptions{Role: gfx.RoleGroup})
+			if focus != nil && *focus {
+				empty.RequestFocus()
 				*focus = false
 			}
-			ui.Row().FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).Children(func() {
+			empty.Children(func() {
 				ui.Text(a.text.Build.EmptyOutput).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			})
 			return

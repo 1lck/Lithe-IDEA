@@ -54,10 +54,16 @@ func (a *App) debugView(p *project) {
 			})
 		}
 		if waiting {
+			if d.focus {
+				d.focus = false
+			}
 			a.debugPreparationView(p)
 			return
 		}
 		if len(d.adapters) == 0 && !d.loading {
+			if d.focus {
+				d.focus = false
+			}
 			a.panelMessage(t.NoAdapters, a.colors.Subtle)
 			return
 		}
@@ -506,9 +512,18 @@ func (a *App) debugFrames(p *project) {
 // and with its links, which keeps to its end while lines arrive, beside the actions a run's
 // console has on its right: find, soft-wrap, scroll to the end and clear.
 func (a *App) debugConsole(p *project) {
+	label := i18n.Shared(a.language(), "debugger.console")
 	c := p.debug.console
 	if c == nil {
-		a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
+		ui.Part("console-empty")
+		empty := ui.Row().Fill().Center().HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup})
+		if p.debug.focus {
+			empty.RequestFocus()
+			p.debug.focus = false
+		}
+		empty.Children(func() {
+			a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
+		})
 		return
 	}
 	if c.find.refocus {
@@ -517,7 +532,6 @@ func (a *App) debugConsole(p *project) {
 		}
 		c.find.refocus = false
 	}
-	label := i18n.Shared(a.language(), "debugger.console")
 	console := ui.Row().Fill().Clip().Children(func() {
 		ui.Key(c.key)
 		ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
@@ -526,7 +540,15 @@ func (a *App) debugConsole(p *project) {
 				a.outputFindBar(p, &c.find, &c.output, &c.view)
 			}
 			if c.output.empty() {
-				a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
+				ui.Part("console-empty")
+				empty := ui.Row().Fill().Center().HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup})
+				if p.debug.focus {
+					empty.RequestFocus()
+					p.debug.focus = false
+				}
+				empty.Children(func() {
+					a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
+				})
 				return
 			}
 			menu := &outputMenu{

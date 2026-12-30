@@ -365,7 +365,7 @@ func (a *App) drawRunConfigFormLaunchOptions(p *project, f *runConfigForm, field
 	activateEnabled := activateFlag == nil || *activateFlag
 	ui.Part("launch-options")
 	ui.Column().FillWidth().Gap(4).Children(func() {
-		ui.Row().FillWidth().Items(ui.Center).Gap(14).Children(func() {
+		ui.Row().FillWidth().Items(ui.Center).Gap(12).Children(func() {
 			for _, field := range fields {
 				label, _ := runConfigFieldTitle(language, field)
 				disabled := !ready || (field.ID == "focusToolWindow" && !activateEnabled)
@@ -397,7 +397,7 @@ func (a *App) drawRunConfigLaunchOptionsRow(language i18n.Language, showSettings
 	}
 	activateEnabled := activateWindow == nil || *activateWindow
 	ui.Part("launch-options")
-	ui.Row().FillWidth().Items(ui.Center).Gap(14).Children(func() {
+	ui.Row().FillWidth().Items(ui.Center).Gap(12).Children(func() {
 		if showSettings != nil {
 			ui.Part("showSettingsBeforeLaunch")
 			ui.Row().Shrink(0).Items(ui.Center).Gap(4).Children(func() {

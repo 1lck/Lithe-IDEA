@@ -154,19 +154,14 @@ func (a *App) titleRun(p *project) {
 
 // The command palette, keymap and title controls must launch the same target.
 func (a *App) launchSelection(p *project, action titleAction) {
-	cfg := p.titleConfiguration()
-	if action == titleActionDebug {
-		if p.runConfigs.currentFile || (cfg == nil && !p.runConfigsSettled()) {
+	if !p.runConfigs.currentFile && !p.runConfigsSettled() && p.titleConfiguration() == nil {
+		if action == titleActionDebug {
 			a.openToolWindow(itemDebug)
-		} else if cfg != nil && !cfg.ShowSettingsBeforeLaunch && cfg.ActivatesToolWindow() {
-			a.activateLaunchToolWindow(p, cfg, titleActionDebug)
-		}
-	} else if !p.runConfigs.currentFile && (!p.runConfigsSettled() || cfg != nil) {
-		if cfg == nil {
+		} else {
 			a.openToolWindow(itemRun)
-		} else if !cfg.ShowSettingsBeforeLaunch && cfg.ActivatesToolWindow() {
-			a.activateLaunchToolWindow(p, cfg, titleActionRun)
 		}
+	} else if action == titleActionDebug && p.runConfigs.currentFile {
+		a.openToolWindow(itemDebug)
 	}
 	a.titleStart(p, action)
 }
@@ -240,7 +235,7 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 	if p.remote != nil && configuration != nil && !configuration.IsProcess() && !configuration.Unavailable() {
 		// A remote workspace detects no build system and runs no plugin, so only a built-in
 		// configuration starts there; the others say why instead of a missing target.
-		p.runConfigs.pending = titleActionNone
+		p.runConfigs.pending, p.runConfigs.skipSettingsPrompt = titleActionNone, ""
 		a.operationRejected("title_run", "remote_workspace")
 		a.notifyError(i18n.Shared(a.language(), "desktop.run.remote.unsupported"))
 		return
@@ -281,6 +276,7 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 	cancel()
 	p.runConfigs.pending = titleActionNone
 	if err != nil {
+		p.runConfigs.skipSettingsPrompt = ""
 		a.operationFailed("title_run", err)
 		a.notifyError(err.Error())
 		return
@@ -292,23 +288,29 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 		p.runConfigs.pending = action
 		a.loadBuildModel(p, index)
 	case "currentFile":
+		p.runConfigs.skipSettingsPrompt = ""
 		a.performCurrentFileAction(p, action)
 	case "unavailable":
+		p.runConfigs.skipSettingsPrompt = ""
 		a.operationRejected("title_run", "unavailable")
 		a.notifyError(a.runConfigUnavailableText(*configuration))
 	case "unsupported":
+		p.runConfigs.skipSettingsPrompt = ""
 		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.title.configurationNotStartable", map[string]string{"name": configuration.Name}))
 	case "targetMissing":
+		p.runConfigs.skipSettingsPrompt = ""
 		a.operationFailed("title_run", errors.New("the configuration's build instance was not detected"))
 		a.notifyError(a.text.Build.TargetMissing)
 	case "modelFailed":
+		p.runConfigs.skipSettingsPrompt = ""
 		failure := p.build.instances[index].modelError
 		a.operationFailed("title_run", errors.New(failure))
 		a.notifyError(failure)
 	case "run":
 		a.runConfiguration(p, configuration.ID)
 	case "debug":
-		if configuration.ShowSettingsBeforeLaunch && !a.consumeSkipSettingsPrompt(p, configuration.ID) {
+		skipPrompt := a.consumeSkipSettingsPrompt(p, configuration.ID)
+		if configuration.ShowSettingsBeforeLaunch && !skipPrompt {
 			a.openRunConfigDialogForLaunch(p, configuration.ID, titleActionDebug)
 			return
 		}
@@ -327,6 +329,7 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 		a.activateLaunchToolWindow(p, configuration, titleActionDebug)
 		a.debugProviderTarget(p, index, reference.ProjectID, reference.TargetID, reference.Run)
 	case "notDebuggable":
+		p.runConfigs.skipSettingsPrompt = ""
 		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.title.notDebuggable", map[string]string{"name": configuration.Name}))
 	}
 }

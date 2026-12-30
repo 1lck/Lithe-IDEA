@@ -424,26 +424,31 @@ func (a *App) consumeSkipSettingsPrompt(p *project, id string) bool {
 
 // activateLaunchToolWindow opens or switches to the Run, Debug or Services tool window
 // for configuration unless activateToolWindow is false, and requests keyboard focus
-// only when both activateToolWindow and focusToolWindow are enabled.
+// only when both activateToolWindow and focusToolWindow are enabled. It always clears
+// stale focus requests for the target tool window when activation or focus is disabled.
 func (a *App) activateLaunchToolWindow(p *project, configuration *core.RunConfiguration, action titleAction) {
 	if configuration != nil && !configuration.ActivatesToolWindow() {
+		if action == titleActionDebug {
+			p.debug.focus = false
+		} else {
+			p.build.focusConsole = false
+			p.panels.services.focusConsole = false
+		}
 		return
 	}
 	focus := configuration != nil && configuration.FocusesToolWindow()
 	if action == titleActionDebug {
 		a.openToolWindow(itemDebug)
-		if focus {
-			p.debug.focus = true
-		}
+		p.debug.focus = focus
 		return
 	}
 	if !a.showService(p, configuration) {
+		p.panels.services.focusConsole = false
 		a.showBuildConsole(p)
-		if focus {
-			p.build.focusConsole = true
-		}
-	} else if focus {
-		p.panels.services.focusConsole = true
+		p.build.focusConsole = focus
+	} else {
+		p.build.focusConsole = false
+		p.panels.services.focusConsole = focus
 	}
 }
 
@@ -456,8 +461,9 @@ func (a *App) activateLaunchToolWindow(p *project, configuration *core.RunConfig
 // button that is disabled; the IDE API reports it through startRunConfiguration, which
 // leaves the windows as they are.
 func (a *App) runConfiguration(p *project, id string) {
+	skipPrompt := a.consumeSkipSettingsPrompt(p, id)
 	configuration := p.runConfigs.configuration(id)
-	if configuration != nil && configuration.ShowSettingsBeforeLaunch && !a.consumeSkipSettingsPrompt(p, id) {
+	if configuration != nil && configuration.ShowSettingsBeforeLaunch && !skipPrompt {
 		a.openRunConfigDialogForLaunch(p, id, titleActionRun)
 		return
 	}

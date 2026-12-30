@@ -119,7 +119,8 @@ func (a *App) prepareConnectionDebug(p *project, configurationType string, start
 // configuration's saved launch options apply as for Run, with the debuggee suspended for the
 // selected adapter. When showSettingsBeforeLaunch is enabled, it opens the dialog first.
 func (a *App) debugRunConfiguration(p *project, id, configurationType string) {
-	if configuration := p.runConfigs.configuration(id); configuration != nil && configuration.ShowSettingsBeforeLaunch && !a.consumeSkipSettingsPrompt(p, id) {
+	skipPrompt := a.consumeSkipSettingsPrompt(p, id)
+	if configuration := p.runConfigs.configuration(id); configuration != nil && configuration.ShowSettingsBeforeLaunch && !skipPrompt {
 		a.openRunConfigDialogForLaunch(p, id, titleActionDebug)
 		return
 	}

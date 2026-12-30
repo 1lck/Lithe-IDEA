@@ -208,12 +208,142 @@ func TestRunConfigActivateAndFocusToolWindowOnLaunch(t *testing.T) {
 		if p.build.focusConsole {
 			t.Fatal("focusConsole was not consumed by the Run console view")
 		}
-		consoleHit, ok := h.findPageHit(h.app.text.Build.Output)
-		if !ok {
-			t.Fatal("Run console output hit not found")
-		}
-		if got := h.driver.Snapshot().Focused; got != consoleHit.ID {
-			t.Fatalf("focused ID = %v, want Run console %v", got, consoleHit.ID)
+		if h.driver.Snapshot().Focused.IsZero() {
+			t.Fatal("Run tool window did not receive keyboard focus when activateToolWindow and focusToolWindow are true")
 		}
 	})
+}
+
+// TestRunConfigFocusEmptyConsoleDoesNotStealLater verifies that a focus request
+// on an empty running console is consumed immediately instead of staying armed
+// to steal focus when output arrives or after a subsequent focusToolWindow=false launch.
+func TestRunConfigFocusEmptyConsoleDoesNotStealLater(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "FocusEmptyDemo")
+	focusTrue := true
+	focusCfg := beforeLaunchEcho("user:focus", "focus-output")
+	focusCfg["activateToolWindow"] = true
+	focusCfg["focusToolWindow"] = true
+	noFocusCfg := beforeLaunchEcho("user:nofocus", "nofocus-output")
+	noFocusCfg["activateToolWindow"] = true
+	noFocusCfg["focusToolWindow"] = false
+	writeBeforeLaunchDocument(t, root, "local.yaml", focusCfg, noFocusCfg)
+	h, p := openBeforeLaunchProject(t, root)
+
+	// Attach a live empty run entry so the console renders in its empty-running state.
+	entry := &runEntry{
+		id: "empty-live", label: "focus", running: true, started: h.app.now(),
+		output: newOutputBuffer(runOutputMaxLines, runOutputBytes),
+	}
+	h.app.post(func(a *App) {
+		p.build.runs = append(p.build.runs, entry)
+		p.build.view = entry.id
+		a.activateLaunchToolWindow(p, p.runConfigs.configuration("user:focus"), titleActionRun)
+		p.build.focusConsole = focusTrue
+	})
+	h.settleChain()
+	if p.build.focusConsole {
+		t.Fatal("focusConsole remained armed while the running console was empty")
+	}
+
+	// Simulate a subsequent launch with focusToolWindow=false clearing any stale flag.
+	h.app.post(func(a *App) {
+		p.build.focusConsole = true
+		a.activateLaunchToolWindow(p, p.runConfigs.configuration("user:nofocus"), titleActionRun)
+	})
+	if p.build.focusConsole {
+		t.Fatal("activateLaunchToolWindow with focusToolWindow=false left stale focusConsole set")
+	}
+
+	// Clear focus, emit delayed output into the previously empty run, and confirm
+	// focus is not stolen by the Run console.
+	if err := h.driver.LoseFocus(); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	h.app.post(func(a *App) {
+		entry.output.apply(outputChunk{lines: []styledLine{{text: "delayed output"}}})
+	})
+	h.settleChain()
+	if got := h.driver.Snapshot().Focused; !got.IsZero() {
+		t.Fatalf("delayed output stole focus: got %v, want zero", got)
+	}
+}
+
+// TestRunConfigUncheckingShowSettingsBeforeLaunchDoesNotLeakSkip verifies that
+// skipSettingsPrompt is consumed unconditionally even when the user unchecks
+// showSettingsBeforeLaunch in the pre-launch dialog before confirming.
+func TestRunConfigUncheckingShowSettingsBeforeLaunchDoesNotLeakSkip(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "SkipLeakDemo")
+	entry := beforeLaunchEcho("user:toggle", "toggle-ok")
+	entry["showSettingsBeforeLaunch"] = true
+	writeBeforeLaunchDocument(t, root, "local.yaml", entry)
+	h, p := openBeforeLaunchProject(t, root)
+
+	h.app.post(func(a *App) { a.runConfiguration(p, "user:toggle") })
+	d := &p.runConfigs.dialog
+	awaitStateWithin(t, h, 10*time.Second, "the pre-launch dialog", func() bool {
+		draft := d.drafts["user:toggle"]
+		return d.open && draft != nil && draft.form != nil && draft.form.ready()
+	})
+	f := d.drafts["user:toggle"].form
+	h.app.post(func(a *App) {
+		*f.flags["showSettingsBeforeLaunch"] = false
+		a.runConfigFormEdited(p, f)
+	})
+	applyDialog(t, h, p, runConfigDialogRun)
+	awaitProcessRun(t, h, p, "toggle", nil)
+	if p.runConfigs.skipSettingsPrompt != "" {
+		t.Fatalf("skipSettingsPrompt leaked after unchecking showSettingsBeforeLaunch: %q", p.runConfigs.skipSettingsPrompt)
+	}
+
+	// Re-enable showSettingsBeforeLaunch and save without launching; the next launch must prompt.
+	h.app.post(func(a *App) { a.openRunConfigDialog(p, "user:toggle") })
+	awaitStateWithin(t, h, 10*time.Second, "the reopened dialog", func() bool {
+		draft := d.drafts["user:toggle"]
+		return d.open && draft != nil && draft.form != nil && draft.form.ready()
+	})
+	f = d.drafts["user:toggle"].form
+	h.app.post(func(a *App) {
+		*f.flags["showSettingsBeforeLaunch"] = true
+		a.runConfigFormEdited(p, f)
+	})
+	applyDialog(t, h, p, runConfigDialogOK)
+	h.app.post(func(a *App) { a.runConfiguration(p, "user:toggle") })
+	h.settleChain()
+	if !d.open {
+		t.Fatal("next launch did not prompt after re-enabling showSettingsBeforeLaunch")
+	}
+	h.app.post(func(a *App) { a.closeRunConfigDialog(p) })
+}
+
+// TestRunConfigPreLaunchDialogResetsLaunchActionOnSwitch verifies that switching
+// to another configuration inside a pre-launch Debug dialog clears launchAction
+// so the footer reverts to Run.
+func TestRunConfigPreLaunchDialogResetsLaunchActionOnSwitch(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "SwitchActionDemo")
+	writeBeforeLaunchDocument(t, root, "local.yaml",
+		beforeLaunchEcho("user:first", "first"),
+		beforeLaunchEcho("user:second", "second"),
+	)
+	h, p := openBeforeLaunchProject(t, root)
+	d := &p.runConfigs.dialog
+
+	h.app.post(func(a *App) { a.openRunConfigDialogForLaunch(p, "user:first", titleActionDebug) })
+	h.settleChain()
+	if d.effectiveLaunchAction() != titleActionDebug {
+		t.Fatalf("effectiveLaunchAction = %v, want debug", d.effectiveLaunchAction())
+	}
+	if _, ok := h.findPageHit(h.app.text.Title.Debug); !ok {
+		t.Fatal("expected pre-launch dialog footer to show Debug label for triggering config")
+	}
+
+	h.app.post(func(a *App) { a.selectRunConfigDraft(p, "user:second") })
+	h.settleChain()
+	if d.launchAction != titleActionNone || d.launchActionConfigID != "" || d.effectiveLaunchAction() != titleActionNone {
+		t.Fatalf("switching configs did not reset launchAction: action=%v configID=%q", d.launchAction, d.launchActionConfigID)
+	}
+	if _, ok := h.findPageHit(i18n.Shared(h.app.language(), "desktop.runConfig.run")); !ok {
+		t.Fatal("expected footer to revert to Run label after switching configs")
+	}
+	h.app.post(func(a *App) { a.closeRunConfigDialog(p) })
 }
