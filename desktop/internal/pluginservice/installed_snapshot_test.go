@@ -499,7 +499,7 @@ func TestInstalledSummariesAndBuildPresentationLocalizeLabels(t *testing.T) {
 	}
 
 	service := &Service{kernel: &localizedSnapshotKernel{fakeKernel: &fakeKernel{}}}
-	service.SetRuntimeLanguage("zh-CN")
+	service.SetRuntimeLanguage("zh-Hans")
 	ctx := t.Context()
 
 	summaries, err := service.InstalledSummaries(ctx, []pluginmanager.Entry{entry})
@@ -528,7 +528,7 @@ func TestInstalledSummariesAndBuildPresentationLocalizeLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	texts, err := core.NewClient().LocalizeBuildOptions(ctx, "zh-CN", []core.BuildOptionPlugin{{
+	texts, err := core.NewClient().LocalizeBuildOptions(ctx, "zh-Hans", []core.BuildOptionPlugin{{
 		Manifest:      json.RawMessage(manifest),
 		Localizations: map[string]string{"l10n/zh-Hans.json": zh},
 	}})
