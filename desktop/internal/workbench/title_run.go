@@ -154,12 +154,14 @@ func (a *App) titleRun(p *project) {
 
 // The command palette, keymap and title controls must launch the same target.
 func (a *App) launchSelection(p *project, action titleAction) {
-	if action == titleActionDebug {
-		a.openToolWindow(itemDebug)
-	} else if !p.runConfigs.currentFile && (!p.runConfigsSettled() || p.titleConfiguration() != nil) {
-		if !a.showService(p, p.titleConfiguration()) {
+	if !p.runConfigs.currentFile && !p.runConfigsSettled() && p.titleConfiguration() == nil {
+		if action == titleActionDebug {
+			a.openToolWindow(itemDebug)
+		} else {
 			a.openToolWindow(itemRun)
 		}
+	} else if action == titleActionDebug && p.runConfigs.currentFile {
+		a.openToolWindow(itemDebug)
 	}
 	a.titleStart(p, action)
 }
@@ -264,6 +266,7 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 	cancel()
 	p.runConfigs.pending = titleActionNone
 	if err != nil {
+		p.runConfigs.skipSettingsPrompt = ""
 		a.operationFailed("title_run", err)
 		a.notifyError(err.Error())
 		return
@@ -275,36 +278,48 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 		p.runConfigs.pending = action
 		a.loadBuildModel(p, index)
 	case "currentFile":
+		p.runConfigs.skipSettingsPrompt = ""
 		a.performCurrentFileAction(p, action)
 	case "unavailable":
+		p.runConfigs.skipSettingsPrompt = ""
 		a.operationRejected("title_run", "unavailable")
 		a.notifyError(a.runConfigUnavailableText(*configuration))
 	case "unsupported":
+		p.runConfigs.skipSettingsPrompt = ""
 		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.title.configurationNotStartable", map[string]string{"name": configuration.Name}))
 	case "targetMissing":
+		p.runConfigs.skipSettingsPrompt = ""
 		a.operationFailed("title_run", errors.New("the configuration's build instance was not detected"))
 		a.notifyError(a.text.Build.TargetMissing)
 	case "modelFailed":
+		p.runConfigs.skipSettingsPrompt = ""
 		failure := p.build.instances[index].modelError
 		a.operationFailed("title_run", errors.New(failure))
 		a.notifyError(failure)
 	case "run":
 		a.runConfiguration(p, configuration.ID)
 	case "debug":
+		skipPrompt := a.consumeSkipSettingsPrompt(p, configuration.ID)
+		if configuration.ShowSettingsBeforeLaunch && !skipPrompt {
+			a.openRunConfigDialogForLaunch(p, configuration.ID, titleActionDebug)
+			return
+		}
 		if key, ok := configuration.RunTypeReference(); ok {
 			if launcher := p.applicationLauncher(key); launcher != nil && launcher.DebugConfigurationType != "" {
-				a.debugRunConfiguration(p, configuration.ID, launcher.DebugConfigurationType)
+				a.debugRunConfigurationConfirmed(p, configuration.ID, launcher.DebugConfigurationType)
 			}
 			return
 		}
 		// A run that names a public debug type starts suspended so the registered
 		// adapter can attach. A run that names a native adapter prepares a launch.
 		if run, ok := buildRunDeclaration(p.build.instances[index].System, reference.Run); ok && run.DebugAdapter == "" && run.DebugConfigurationType != "" {
-			a.debugRunConfiguration(p, configuration.ID, run.DebugConfigurationType)
+			a.debugRunConfigurationConfirmed(p, configuration.ID, run.DebugConfigurationType)
 			return
 		}
+		a.activateLaunchToolWindow(p, configuration, titleActionDebug)
 		a.debugProviderTarget(p, index, reference.ProjectID, reference.TargetID, reference.Run)
 	case "notDebuggable":
+		p.runConfigs.skipSettingsPrompt = ""
 		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.title.notDebuggable", map[string]string{"name": configuration.Name}))
 	}
 }

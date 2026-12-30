@@ -36,8 +36,12 @@ func Activate() func() error {
 // ActivateWithLogger applies the login shell's PATH to this process and records
 // app.shell.environment spans through emitter for cold-start and background refresh reads.
 func ActivateWithLogger(emitter coreapi.LogEmitter) func() error {
+	origPath, hadOrigPath := os.LookupEnv("PATH")
 	mu.Lock()
 	activated = true
+	pathModified = false
+	inheritedPath = origPath
+	hasInheritedPath = hadOrigPath
 	mu.Unlock()
 	if os.Getenv(SkipVariable) != "" {
 		return nil
@@ -50,7 +54,11 @@ func ActivateWithLogger(emitter coreapi.LogEmitter) func() error {
 		}
 	}
 	if cached != "" {
-		_ = os.Setenv("PATH", mergedPath(cached, os.Getenv("PATH")))
+		if os.Setenv("PATH", mergedPath(cached, origPath)) == nil {
+			mu.Lock()
+			pathModified = true
+			mu.Unlock()
+		}
 		return func() error {
 			// This process keeps the PATH it started with; the next launch takes the new one.
 			if values := captureLoginEnvironment(context.Background(), emitter, sourceRefresh, refreshTimeout); values != nil {
@@ -66,7 +74,11 @@ func ActivateWithLogger(emitter coreapi.LogEmitter) func() error {
 	}
 	remember(values)
 	if path := values["PATH"]; path != "" {
-		_ = os.Setenv("PATH", mergedPath(path, os.Getenv("PATH")))
+		if os.Setenv("PATH", mergedPath(path, origPath)) == nil {
+			mu.Lock()
+			pathModified = true
+			mu.Unlock()
+		}
 		return func() error { return writeCache(cache, path) }
 	}
 	return nil
@@ -87,7 +99,7 @@ func captureLoginEnvironment(ctx context.Context, emitter coreapi.LogEmitter, so
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	command := exec.CommandContext(runCtx, shell, "-ilc", "printf '"+marker+"'; /usr/bin/env -0; printf '"+marker+"'")
-	command.Env = append(os.Environ(), SkipVariable+"=1")
+	command.Env = append(RestoreInheritedPath(os.Environ()), SkipVariable+"=1")
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.Cancel = func() error {
 		if command.Process == nil {

@@ -42,7 +42,7 @@ Join the Lithe community to share feedback, discuss performance and plugins, and
   </tr>
   <tr>
     <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/qq-group-qr.png" width="280" alt="QR code for the Lithe QQ group"></a></td>
-    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr-2026-12-22.png" width="280" alt="QR code for the Lithe WeChat group"></a></td>
+    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr-2026-12-30.png" width="280" alt="QR code for the Lithe WeChat group"></a></td>
   </tr>
 </table>
 </div>
@@ -326,32 +326,12 @@ node scripts/i18n/generate-i18n.mjs --check
   </tr>
   <tr>
     <td width="112" align="center">
-      <a href="https://www.deepsiderapi.com/?utm_source=lithe">
-        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/deepsider-api.jpg" width="112" alt="DeepSider API">
-      </a>
-    </td>
-    <td>
-      <a href="https://www.deepsiderapi.com/?utm_source=lithe"><strong>DeepSider API</strong></a> is a unified LLM API gateway for GPT, Claude, Gemini, and DeepSeek via official channels, starting at 29% of official pricing with transparent billing.
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
       <a href="https://zeusnorun.com/register?ref=AZD4UMG9">
         <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/zeus.png" width="64" alt="Zeus">
       </a>
     </td>
     <td>
       <a href="https://zeusnorun.com/register?ref=AZD4UMG9"><strong>Zeus</strong></a> provides GPT, Claude, Grok, and GPT Image relay access at rates as low as 0.08×, with invoicing, corporate payment support, and free Fast mode enabled across all GPT models!
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
-      <a href="https://www.atlascloud.ai/zh">
-        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
-      </a>
-    </td>
-    <td>
-      <a href="https://www.atlascloud.ai/zh"><strong>Atlas Cloud</strong></a> provides AI model relay services with access to <strong>over 400 models</strong>, giving developers more options through one platform. Thank you to Atlas Cloud for supporting Lithe!
     </td>
   </tr>
   <tr>

@@ -332,7 +332,8 @@ func (w *previewWindow) toggleTaskOnLine(line int) bool {
 	if raw[m[4]:m[5]] == "x" || raw[m[4]:m[5]] == "X" {
 		next = " "
 	}
-	return w.replaceSource(markStart, markEnd, next, markEnd, markEnd)
+	anchor, caret := v.SelectionOffsets()
+	return w.replaceSource(markStart, markEnd, next, anchor, caret)
 }
 
 func (w *previewWindow) declareBlockGutter(look windowLook) {

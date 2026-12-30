@@ -148,11 +148,9 @@ func (w pluginWorkbench) OpenFolder(ctx context.Context, root, caller, path stri
 			finish(true, nil)
 			return
 		}
-		for _, tab := range s.list {
-			if tab.openingRoot != "" && sameProjectRoot(path, tab.openingRoot) {
-				finish(false, hostError(pluginservice.CodeBusy, "The folder is already opening."))
-				return
-			}
+		if s.opening(path) != nil {
+			finish(false, hostError(pluginservice.CodeBusy, "The folder is already opening."))
+			return
 		}
 		// Keep the source project and its unsaved work intact. The new tab runs
 		// the ordinary project-open trust checks with no inherited decision.

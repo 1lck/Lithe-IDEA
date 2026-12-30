@@ -4,7 +4,6 @@ package localshell
 
 import (
 	"errors"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 )
@@ -36,6 +37,14 @@ func startBackend(config Config) (backend, error) {
 		}
 	}
 	inherited := os.Environ()
+	if config.Args == nil {
+		// An interactive user shell runs its own startup files; give it the
+		// PATH this process inherited before loginenv merged the probed login
+		// shell PATH, so system profiles (/etc/profile, macOS path_helper) do
+		// not re-prepend ahead of idempotent user PATH guards (nvm, sdkman,
+		// cargo) and stale cached entries do not leak into fresh shells.
+		inherited = loginenv.RestoreInheritedPath(inherited)
+	}
 	if pwd := workingDirectoryVariable(dir); pwd != "" {
 		inherited = append(withoutVariables(inherited, []string{"PWD"}), "PWD="+pwd)
 	}
@@ -47,14 +56,17 @@ func startBackend(config Config) (backend, error) {
 	// as the shell removes it itself only when its startup gets that far.
 	runtime, promptToken := "", ""
 	if args == nil {
-		args = []string{"-l"}
+		login := defaultLoginShell()
+		if login {
+			args = []string{"-l"}
+		}
 		// Bash and Zsh report their prompts and commands when sh writes
 		// their startup files and then becomes them (see integration_scripts.go),
 		// so the shell is still the process started here. Without a private
 		// directory the shell starts as itself.
-		if integrationScriptWith(program, false, config.PromptToken) != "" {
+		if integrationScriptWith(program, login, false, config.PromptToken) != "" {
 			if made, err := os.MkdirTemp(temporaryDirectory(env), "motty-shell."); err == nil {
-				program, args, runtime = "/bin/sh", integrationArgs(program, config.PromptToken, made), made
+				program, args, runtime = "/bin/sh", integrationArgs(program, login, config.PromptToken, made), made
 				promptToken = config.PromptToken
 			}
 		}

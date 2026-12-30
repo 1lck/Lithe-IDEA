@@ -719,10 +719,10 @@ func (a *App) runStatusText(run *runEntry) string {
 // clear drops the lines the console holds, as trimming does, so a reader of the IDE API that
 // asks past them is told of the gap.
 func (a *App) runConsole(p *project, run *runEntry) {
-	a.runConsoleView(p, run, &run.runConsoleState, "runconsole/")
+	a.runConsoleView(p, run, &run.runConsoleState, "runconsole/", &p.build.focusConsole)
 }
 
-func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, key string) {
+func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, key string, focus *bool) {
 	if view.find.refocus {
 		if !view.find.returnFocus.IsZero() {
 			ui.Canvas().RequestFocus(view.find.returnFocus)
@@ -736,14 +736,24 @@ func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, k
 			services.log.find.invalidate()
 		}
 	}
-	ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
+	ui.Part("console-region")
+	region := ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().
+		HitWith(ui.ID(), a.text.Build.Output, gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
+	if focus != nil && *focus {
+		region.RequestFocus()
+		*focus = false
+	}
+	region.Children(func() {
 		a.runPerformanceChart(p, run)
 		if view.find.open {
 			ui.Part("find")
 			a.outputFindBar(p, &view.find, &run.output, &view.console)
 		}
 		if run.output.empty() {
-			ui.Row().FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).Children(func() {
+			ui.Part("empty-output")
+			empty := ui.Row().FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).
+				HitWith(ui.ID(), a.text.Build.Output, gfx.HitOptions{Role: gfx.RoleGroup})
+			empty.Children(func() {
 				ui.Text(a.text.Build.EmptyOutput).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			})
 			return

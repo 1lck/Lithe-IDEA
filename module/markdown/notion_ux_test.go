@@ -338,6 +338,27 @@ func TestCaptureMarkdownStudioVisualQA(t *testing.T) {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	const writing = "# Release notes\n\nEdit **bold text** beside *italics*, `code`, ==highlights== and [a link](https://example.org).\n\n> 选中文字时，段落保持排版。\n\n- [x] Write the first draft\n- [ ] Review the changes\n\n| Feature | Status |\n| --- | --- |\n| Live editing | Ready |\n| Table navigation |   |"
+	h, live := openLiveEditor(t, writing)
+	live.SetSystemAppearance(app.AppearanceLight)
+	at := strings.Index(writing, "bold") + 2
+	h.w.sourceView.SetSelection(at, at)
+	for range 2 {
+		if err := live.Frame(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := live.Screenshot(filepath.Join(outDir, "inline-light-en.png")); err != nil {
+		t.Fatal(err)
+	}
+	at = strings.Index(writing, "Ready") + 2
+	h.w.sourceView.SetSelection(at, at)
+	if err := live.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if err := live.Screenshot(filepath.Join(outDir, "table-light-en.png")); err != nil {
+		t.Fatal(err)
+	}
 	const sample = "---\ntitle: Lithe Markdown Studio\nstatus: Ready\ntags: [markdown, notion, viva]\n---\n\n# Markdown Studio v2\n\n这里支持**无跳动所见即所得**、左侧块操作柄、斜杠命令与浮动格式栏。\n\n> [!TIP]\n> 使用柔和圆角卡片替代彩色左侧竖条，并自动适配亮暗与 DIY 主题。\n\n## 任务与结构\n\n- [x] 顶栏减法与分段模式胶囊\n- [ ] 右侧悬浮刻度大纲与可固定侧栏\n\n```go\nfunc hello() {\n\tfmt.Println(\"Lithe Markdown Studio\")\n}\n```\n\n## 对比表格\n\n| 模块 | 旧版 | v2 |\n| --- | --- | --- |\n| 顶栏 | 堆叠杂乱 | 38px 轻盈分段 |\n| 块操作 | 缺失 | + / ⋮⋮ 句柄 |\n"
 
 	for _, tc := range []struct {

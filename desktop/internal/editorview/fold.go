@@ -84,6 +84,7 @@ func (v *View) SetFoldRanges(ranges []FoldRange) {
 	next = dedupeFolds(next)
 	f.ranges = next
 	if len(f.collapsed) > 0 {
+		wasHidden := f.hides(v.text.LineOf(v.caret))
 		kept := map[int]int{}
 		for start := range f.collapsed {
 			if r, ok := f.rangeAt(start); ok {
@@ -92,6 +93,9 @@ func (v *View) SetFoldRanges(ranges []FoldRange) {
 		}
 		f.collapsed = kept
 		v.refold()
+		if !wasHidden && !v.reveal {
+			v.keepCaretShown()
+		}
 	}
 }
 

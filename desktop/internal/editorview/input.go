@@ -429,8 +429,11 @@ func (v *View) TextInput(ctx app.TextInputContext) *app.TextInput {
 			cells += runeCells(r, 0)
 		}
 	}
-	x, y := v.caretPoint()
-	v.input.Bounds = gfx.Rect{X: x, Y: y + (v.lineH-v.cellH)/2, Width: float32(cells) * v.cellW, Height: v.cellH}
+	if x, y, ok := v.caretPoint(); ok {
+		v.input.Bounds = gfx.Rect{X: x, Y: y + (v.lineH-v.cellH)/2, Width: float32(cells) * v.cellW, Height: v.cellH}
+	} else {
+		v.input.Bounds = gfx.Rect{}
+	}
 	v.input.FontSize = v.font.Size
 	v.input.MonoFace = v.font.Face
 	v.input.Color = v.themeFG
@@ -571,9 +574,9 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 		}
 		v.extra = nil
 		v.columnDrag = false
-		v.dragging = true
 		v.dragUnit = min(max(event.ClickCount, 1), 3)
 		from, to := v.dragUnitAt(event.X, event.Y)
+		v.dragging = true
 		if event.Modifiers&gfx.ModifierShift != 0 && v.dragUnit == 1 {
 			v.dragFrom, v.dragTo = v.anchor, v.anchor
 		} else {
@@ -658,7 +661,12 @@ func (v *View) offsetAtWithKind(x, y float32) (int, bool) {
 			if !ok {
 				return start, false
 			}
-			local := locate(&entry.doc, visible, v.dragging && v.dragFrom < start)
+			var local int
+			if entry.projection != nil {
+				local = entry.projection.SourceOffset(visible, v.dragging && v.dragFrom < start+entry.projection.SourceOffset(visible, false))
+			} else {
+				local = locate(&entry.doc, visible, v.dragging && v.dragFrom < start)
+			}
 			off := start + min(max(local, 0), v.lineEnd(ab.endLine)-start)
 			for off > start && inside(v.text, off) {
 				off--

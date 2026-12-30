@@ -435,8 +435,16 @@ func BenchmarkWorkbenchSearch(b *testing.B) {
 			h.app.searchView.delay = 0
 			h.open(perfSourceProject(b, scale.count))
 			p := h.app.project
+			// Opening the project queues more work as the window applies results.
+			// Finish it and the setup query's background count before b.Loop.
+			h.treeAtRest(p)
 			h.app.updateProjectSearch(p, queries[1])
-			h.awaitWithin(60*time.Second, "first search", func() bool { return !p.search.loading && len(p.search.matches) > 0 })
+			h.awaitWithin(60*time.Second, "first search and count", func() bool {
+				return !p.search.loading && len(p.search.matches) > 0 && p.search.countCancel == nil
+			})
+			if counts := p.search.counts; counts == nil || counts.Files != scale.count/100 {
+				b.Fatalf("first search counts = %+v, want %d matching files", counts, scale.count/100)
+			}
 			return h, p
 		}
 		found := func(h *harness, p *project) {

@@ -15985,6 +15985,34 @@
       ]
     },
     {
+      "id": "desktop.runConfig.fieldShowSettingsBeforeLaunch",
+      "description": "Checkbox under Before launch that opens the run configuration editor before launching and proceeds on confirm.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldActivateToolWindow",
+      "description": "Checkbox under Before launch that opens or switches to the Run, Debug, or Services tool window on launch.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.fieldFocusToolWindow",
+      "description": "Checkbox under Before launch that moves keyboard focus to the Run, Debug, or Services tool window on launch when Activate tool window is checked.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.runConfig.focusToolWindowHelp",
+      "description": "Tooltip explaining that Focus tool window only takes effect when Activate tool window is checked.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.runConfig.formTooNew",
       "description": "Shown in the run configuration editor when Core describes the form in a newer version than this app understands.",
       "platforms": [

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"runtime/debug"
-	"syscall"
 
 	"github.com/ebitengine/purego"
 )
@@ -59,7 +58,7 @@ func endWaitingChild(child *exec.Cmd) ([]byte, error) {
 		if signal[0] != 'R' {
 			err = fmt.Errorf("unexpected plugin readiness byte %q", signal[0])
 		} else {
-			err = child.Process.Signal(syscall.SIGABRT)
+			err = abortWaitingChild(child.Process)
 		}
 	}
 	if err != nil {

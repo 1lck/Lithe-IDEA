@@ -58,7 +58,15 @@ Run 自己启动的进程还必须随附加的调试会话释放。单独发送 
 - `Declared()` 仍缺 Java Support 要求的 `debugAdapters` 3、`outputLinkMatchers` 1、`projectGenerators` 1、`settings` 2，属其他车道。
 - 远程工作区、run/debug 处理器尚未实现；其余宿主服务见“第二批宿主服务”。按工作区的语言服务器状态保留清理（`plugins.languageServers.stateRetention`）已于 `desktop/internal/pluginservice/state_retention.go` 接入，启动时刷新时间戳并在会话登记后由 Core 选出过期目录、保护多窗口活动工作区与跳过符号链接/非常规文件，失败经 `StateRetentionFailed` 接入工作台脱敏日志。
 
+### 关闭最后一个声明式工具窗口
+
+只靠定时器，一个只负责绘制工具窗口的插件在关闭后仍会占用内存。只要收到关闭事件就停进程，又可能打断另一个窗口、后台请求或新启动的插件版本。因此 Core 按清单和界面归属判断可否提前回收，后端完成自己的清理后还要明确同意。宿主只缓存成功的能力检查。查询失败时保留普通视图行为，下一次交互可以重新检查，关闭时无需等待或重新探测。
+
+宿主把关闭事件绑定到打开时的进程和视图实例。收到同意后，再检查同插件的其他视图、待处理调用、活动通道、自绘窗口、宿主资源和外部占用。只有原进程仍在运行且没有待启动的替代进程时才移入待回收集合。释放注册表锁后，沿用现有的限时停止与销毁确认流程。任何一项不满足都保留普通生命周期。代价是首次绘制时在后台多检查一次清单。旧 Core 不返回授权字段，旧后端可以照常忽略关闭应答。
+
 ## 验证
+
+- 用 `TestCheckPluginViewReleasePolicy` 验证 Core 区分仅服务视图和同时提供设置的插件。用 `TestViewBackendLastOwnerConsent`、`TestCallViewReleaseRequiresTheSameOwner` 和 `TestPluginViewFeaturesRetryWithoutGrantingPartialResults` 核对占用、迟到关闭及失败后的重试。
 
 - `scripts/desktop/desktop-go.sh test ./internal/pluginservice -run 'TestEditorActionRegistrationRefreshesOpenDocuments|TestEditorProviderRegistrationBindsEveryRoutedFunction' -count=1`：经过真实 Core 校验动作和 Provider 注册，并验证动作注册/撤回会刷新窗口。
 - `scripts/desktop/desktop-go.sh test ./internal/workbench -run 'TestRunAttachLoadsAdaptersWithoutOpeningDebugPanel|TestRunLaunchTargetBindsTheRunsProcessIntoTheLaunch' -count=1`：不打开调试面板也能加载目录；适配器启动与参数绑定保持原有流程。

@@ -549,9 +549,13 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #423: bind branch updates to the reviewed Git commits.
 # Core main #428: retain the full upstream ref even before the first fetch.
 # Core main #433: diff.compareSelection filters selection diffs and plans minimal local-EOL restore edits.
-# Core #443 and #445: cancellable Git history and validated plugin run configurations.
-# Core #168 on top of main #329: exercise the matching remote workspace APIs in draft CI.
-PINNED_CORE_REVISION="31fb4d461b53665d635178ecdde97c0fb997e0ce"
+# Core #443: bound history shutdown and distinguish cursor closure from Git failure.
+# Keep the operation ID when cancellation races a plugin function submission.
+# Core main #329: scoped plugin view idle backend release and agent handoff validation (includes #443-#445).
+# Core main #448: Before Launch behavior booleans on run configurations (Refs #2173).
+# Core main #449: localize agent display names and build-system labels (#2493, #2139).
+# Core #168 includes main through #449 and adds remote plugin execution and file watches.
+PINNED_CORE_REVISION="12ccc7e7d536965c244bfbcf28435396407ddaa5"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

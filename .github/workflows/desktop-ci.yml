@@ -683,13 +683,12 @@ jobs:
     needs: [prepare, linux-test, wait-for-release]
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.scope == 'full'
     runs-on: macos-26
-    # Allow for a cold Core and the workbench dev compilation plus all test groups.
-    # Pure vivahead workbench screenshots run on Linux so macOS compiles workbench only once.
-    timeout-minutes: 120
-    # Keep desktop-go.sh's no-DWARF defaults. On the 7 GB macos-26 test runner,
-    # disable compiler optimizations, inlining and backend concurrency on workbench
-    # and tighten GOMEMLIMIT so compile peak RSS (~4.9 GiB) stays below macOS's
-    # memory-compressor wall instead of thrashing kernel CPU for 30+ minutes.
+    # Run 52391356223 reached the first workbench group at minute 116. Allow
+    # another 25 minutes for tests and screenshots plus headroom for a cold Core.
+    # Each workbench group still has its own 10-minute deadline in check.sh.
+    timeout-minutes: 160
+    # Limit compiler memory pressure on the 7 GB runner. The Go heap target
+    # cannot guarantee a fixed process footprint as the workbench grows.
     # Release packaging keeps its own unthrottled build flags.
     env:
       LITHE_CORE_REVISION: ${{ needs.prepare.outputs.core_revision }}
@@ -701,7 +700,7 @@ jobs:
     steps:
       # Leave three minutes for reports and cleanup after a failed workbench group.
       - name: Set workbench failure collection deadline
-        run: echo "LITHE_WORKBENCH_DEADLINE=$(( $(date +%s) + (120 - 3) * 60 ))" >> "$GITHUB_ENV"
+        run: echo "LITHE_WORKBENCH_DEADLINE=$(( $(date +%s) + (160 - 3) * 60 ))" >> "$GITHUB_ENV"
 
       - name: Check out source
         uses: actions/checkout@v7
@@ -787,7 +786,7 @@ jobs:
       - name: Vet and test
         run: |
           # Report the largest processes and swap activity even if the job times out.
-          top -l 120 -s 60 -n 5 -o mem -stats pid,command,cpu,time,mem &
+          top -l 160 -s 60 -n 5 -o mem -stats pid,command,cpu,time,mem &
           monitor=$!
           trap 'kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true' EXIT
           /usr/bin/time -l ./scripts/desktop/check.sh

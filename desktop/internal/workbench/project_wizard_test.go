@@ -83,6 +83,7 @@ func TestProjectWizardOptionsRetainSelectionAcrossFilteringAndBack(t *testing.T)
 	plugin := wizardGeneratorPlugin(t)
 	h := newGeneratorHarness(t, &testKernel{Client: core.NewClient()}, plugin)
 	h.openNewProjectSheet()
+	h.app.newProject.parent = t.TempDir()
 	h.chooseGenerator("Web application", plugin.PluginID+"/features")
 	if h.shows("Version") || h.shows("Dependencies") {
 		t.Fatal("second-page controls on project page")
@@ -114,6 +115,7 @@ func TestProjectWizardAdvanceWaitsForPendingValidationAfterBack(t *testing.T) {
 	}
 	h := newGeneratorHarness(t, kernel, plugin)
 	h.openNewProjectSheet()
+	h.app.newProject.parent = t.TempDir()
 	h.chooseGenerator("Web application", plugin.PluginID+"/features")
 	advanceProjectWizardToOptionPage(h)
 	h.await("dependency list", func() bool { return h.shows("Version") && h.shows("Database") })

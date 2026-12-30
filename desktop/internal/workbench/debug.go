@@ -87,6 +87,8 @@ type debugState struct {
 	// the window can repeat.
 	muted bool
 	rerun func()
+	// focus requests moving keyboard focus to the Debug tool window on its next paint.
+	focus bool
 	// revealSeq orders automatic debugger frame reveals so a slow disk read from an older stop
 	// cannot hijack the editor after stepping onward, resuming, or switching sessions.
 	revealSeq uint64

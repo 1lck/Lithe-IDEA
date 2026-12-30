@@ -130,6 +130,8 @@ type buildState struct {
 	runs     []*runEntry
 	view     string
 	sessions int
+	// focusConsole requests moving keyboard focus to the Run console on its next paint.
+	focusConsole bool
 	// generation rejects a detection or model load that a newer one replaced.
 	generation uint64
 	// dependencies are the loaded dependency trees by instance and project

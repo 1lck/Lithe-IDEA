@@ -54,10 +54,16 @@ func (a *App) debugView(p *project) {
 			})
 		}
 		if waiting {
+			if d.focus {
+				d.focus = false
+			}
 			a.debugPreparationView(p)
 			return
 		}
 		if len(d.adapters) == 0 && !d.loading {
+			if d.focus {
+				d.focus = false
+			}
 			a.panelMessage(t.NoAdapters, a.colors.Subtle)
 			return
 		}
@@ -82,16 +88,28 @@ func (a *App) debugToolbar(p *project) {
 			ui.After(func() { a.rerunDebug(p) })
 		}
 		if session == nil && pending == nil {
+			disabled := len(d.adapters) == 0 || p.waitingForDebug() || d.remote != nil
 			ui.Part("start")
-			if _, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, len(d.adapters) == 0 || p.waitingForDebug() || d.remote != nil); clicked {
+			btn, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, disabled)
+			if d.focus && d.section != debugSectionConsole && !disabled {
+				btn.RequestFocus()
+				d.focus = false
+			}
+			if clicked {
 				ui.After(func() {
 					a.performed("debug.start", surfaceButton)
 					a.startDebug(p)
 				})
 			}
 		} else {
+			disabled := pending != nil && pending.cancelled
 			ui.Part("stop")
-			if _, clicked := a.toolIconButtonWithShortcut(t.Stop, shortcuts.Stop, icons.Square, false, pending != nil && pending.cancelled); clicked {
+			btn, clicked := a.toolIconButtonWithShortcut(t.Stop, shortcuts.Stop, icons.Square, false, disabled)
+			if d.focus && d.section != debugSectionConsole && !disabled {
+				btn.RequestFocus()
+				d.focus = false
+			}
+			if clicked {
 				ui.After(func() {
 					if a.project == p && p.debug.activeSession() == session && p.pendingDebugOperation() == pending {
 						a.stopDebugByUser(p)
@@ -494,9 +512,18 @@ func (a *App) debugFrames(p *project) {
 // and with its links, which keeps to its end while lines arrive, beside the actions a run's
 // console has on its right: find, soft-wrap, scroll to the end and clear.
 func (a *App) debugConsole(p *project) {
+	label := i18n.Shared(a.language(), "debugger.console")
 	c := p.debug.console
 	if c == nil {
-		a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
+		ui.Part("console-empty")
+		empty := ui.Row().Fill().Center().HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup})
+		if p.debug.focus {
+			empty.RequestFocus()
+			p.debug.focus = false
+		}
+		empty.Children(func() {
+			a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
+		})
 		return
 	}
 	if c.find.refocus {
@@ -505,16 +532,26 @@ func (a *App) debugConsole(p *project) {
 		}
 		c.find.refocus = false
 	}
-	label := i18n.Shared(a.language(), "debugger.console")
 	console := ui.Row().Fill().Clip().Children(func() {
 		ui.Key(c.key)
-		ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
+		ui.Part("console-region")
+		region := ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
+		if p.debug.focus {
+			region.RequestFocus()
+			p.debug.focus = false
+		}
+		region.Children(func() {
 			if c.find.open {
 				ui.Part("find")
 				a.outputFindBar(p, &c.find, &c.output, &c.view)
 			}
 			if c.output.empty() {
-				a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
+				ui.Part("console-empty")
+				empty := ui.Row().Fill().Center().HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup})
+				empty.Children(func() {
+					a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
+				})
 				return
 			}
 			menu := &outputMenu{

@@ -65,9 +65,13 @@ type runConfigState struct {
 	// names before it (runconfig_before_launch.go).
 	beforeLaunch *beforeLaunchConfirmation
 	// start is the configuration a save asked to start once the next refresh lists it.
-	// startAction is Debug for a discovered debug entrypoint and defaults to Run.
+	// startAction is Debug for a discovered debug entrypoint or pre-launch Debug prompt
+	// and defaults to Run.
 	start       string
 	startAction titleAction
+	// skipSettingsPrompt suppresses showSettingsBeforeLaunch once for the configuration
+	// confirmed from the Run/Debug Configurations dialog so launching does not re-prompt.
+	skipSettingsPrompt string
 	// findingEntrypoint says Current File is asking the build providers for the open
 	// file's entrypoint (title_run_entrypoints.go), so another press does not ask again.
 	findingEntrypoint bool
@@ -334,7 +338,7 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 		a.loadRunConfigTypes(p, false)
 	}
 	if err != nil {
-		s.reveal, s.start, s.startAction = "", "", titleActionNone
+		s.reveal, s.start, s.startAction, s.skipSettingsPrompt = "", "", titleActionNone, ""
 		s.pendingCurrentFile = titleActionNone
 		if errors.Is(err, context.Canceled) {
 			// log-exempt: 用户取消：项目关闭或刷新被取消时不再记录运行配置刷新失败，也不写入取消文本。
@@ -345,7 +349,7 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 		return
 	}
 	if closing {
-		s.reveal, s.start, s.startAction = "", "", titleActionNone
+		s.reveal, s.start, s.startAction, s.skipSettingsPrompt = "", "", titleActionNone, ""
 		s.pendingCurrentFile = titleActionNone
 		return
 	}
@@ -401,6 +405,8 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 			} else {
 				a.runConfiguration(p, start)
 			}
+		} else {
+			s.skipSettingsPrompt = ""
 		}
 	}
 	if s.configuration(s.selected) == nil {
@@ -418,23 +424,69 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 	}
 }
 
+// consumeSkipSettingsPrompt clears and reports whether configuration id was just
+// confirmed from the pre-launch Run/Debug Configurations dialog.
+func (a *App) consumeSkipSettingsPrompt(p *project, id string) bool {
+	if p.runConfigs.skipSettingsPrompt != "" && p.runConfigs.skipSettingsPrompt == id {
+		p.runConfigs.skipSettingsPrompt = ""
+		return true
+	}
+	return false
+}
+
+// activateLaunchToolWindow opens or switches to the Run, Debug or Services tool window
+// for configuration unless activateToolWindow is false, and requests keyboard focus
+// only when both activateToolWindow and focusToolWindow are enabled. It always clears
+// stale focus requests for the target tool window when activation or focus is disabled.
+func (a *App) activateLaunchToolWindow(p *project, configuration *core.RunConfiguration, action titleAction) {
+	if configuration != nil && !configuration.ActivatesToolWindow() {
+		if action == titleActionDebug {
+			p.debug.focus = false
+		} else {
+			p.build.focusConsole = false
+			p.panels.services.focusConsole = false
+		}
+		return
+	}
+	focus := configuration != nil && configuration.FocusesToolWindow()
+	if action == titleActionDebug {
+		a.openToolWindow(itemDebug)
+		p.debug.focus = focus
+		return
+	}
+	if !a.showService(p, configuration) {
+		p.panels.services.focusConsole = false
+		a.showBuildConsole(p)
+		p.build.focusConsole = focus
+	} else {
+		p.build.focusConsole = false
+		p.panels.services.focusConsole = focus
+	}
+}
+
 // runConfiguration is a press that runs configuration id, from the editor, the list of run
 // configurations or a session's Rerun: it starts the run with the launch options Core
-// resolves from the saved layers and shows its console in Services or Run.
+// resolves from the saved layers and shows its console in Services or Run when
+// activateToolWindow is enabled. When showSettingsBeforeLaunch is enabled, it opens the
+// Run/Debug Configurations dialog instead and proceeds on confirm.
 // A refusal was already told the user or is a press on a
 // button that is disabled; the IDE API reports it through startRunConfiguration, which
 // leaves the windows as they are.
 func (a *App) runConfiguration(p *project, id string) {
+	skipPrompt := a.consumeSkipSettingsPrompt(p, id)
+	configuration := p.runConfigs.configuration(id)
+	if configuration != nil && configuration.ShowSettingsBeforeLaunch && !skipPrompt {
+		a.openRunConfigDialogForLaunch(p, id, titleActionRun)
+		return
+	}
 	start := func(a *App, p *project) {
 		if _, err := a.startRunConfiguration(p, id); err == nil {
-			if !a.showService(p, p.runConfigs.configuration(id)) {
-				a.showBuildConsole(p)
-			}
+			a.activateLaunchToolWindow(p, p.runConfigs.configuration(id), titleActionRun)
 		}
 	}
 	// A configuration that allows several instances starts beside the ones that run; any
 	// other that runs is stopped first and started again once it ended (startRun).
-	if configuration := p.runConfigs.configuration(id); configuration != nil && configuration.AllowMultipleInstances && !p.safeMode() {
+	if configuration != nil && configuration.AllowMultipleInstances && !p.safeMode() {
 		start(a, p)
 		return
 	}
