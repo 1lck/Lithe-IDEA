@@ -6,7 +6,9 @@ The file tab has three modes. **Plain text** shows the Markdown source. **Previe
 
 ## Writing in a file tab
 
-In **Preview**, click a rendered paragraph to reveal its Markdown at the cursor. Moving away restores the layout. Selecting across blocks reveals their source. Copy, paste and undo use the same source buffer in all three modes. Documents over 2 MiB or 50,000 lines open in editable source with a notice. Blocks over 32 KiB stay in source.
+In **Preview**, headings, paragraphs, quotes, tasks and simple list items stay formatted while you type and select text. Move inside emphasis, strikethrough, inline code, a highlight (`==text==`) or a link to edit its delimiters. Move left into a heading or list prefix to edit it. Fenced code, media and complex markup without an exact source mapping reveal their source when edited. Copy, paste and undo use the same source buffer in all three modes. Documents over 2 MiB or 50,000 lines open in editable source with a notice. Blocks over 32 KiB stay in source.
+
+Click a cell in a regular pipe table to edit its contents. Tab and Shift+Tab select the next and previous cells. Enter moves down in the same column; Enter on the last row or Tab in the final cell adds a row. Use Plain text to change separators and alignment.
 
 - Type `/` at the start of a line or after a space, then filter by English or Chinese name. Choose with ↑ or ↓ and press Enter, click a choice, or use Tab to complete the first match. Enter alone preserves a path such as `/table`. Escape dismisses the suggestions and keeps the query. Use `Cmd/Ctrl + /` for the manual menu.
 - For a table, use ← and → for columns and Shift + ↑ or ↓ for rows. Typing replaces the selected first header. The math, Mermaid, footnote, image and table of contents commands insert Markdown templates. Mermaid and math stay as source in this editor.

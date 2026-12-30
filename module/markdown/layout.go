@@ -281,6 +281,9 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 		OnEdit:  w.sourceEdited,
 	})
 	v.SetReadOnly(w.readOnly || w.editFailed)
+	if w.mode == modePreview && w.fmLines == 0 && !w.liveTooLarge() {
+		w.placeBodyCaret(v, 0)
+	}
 	w.sourceView = v
 	w.sourceInput = ui.Handlers{
 		Role: gfx.RoleTerminal,

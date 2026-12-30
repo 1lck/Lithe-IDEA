@@ -1410,9 +1410,15 @@ func (v *View) verticalTarget(row int) int {
 		} else {
 			v.goal = 0
 		}
+		if r, ok := v.projectedCaret(v.caret); ok {
+			v.goal = max(0, int((r.X-v.textLeft)/v.cellW+0.5))
+		}
 	}
 	dr := v.displayRowAt(row)
 	if dr.kind == displayDocBlock {
+		if v.docs.blocks[v.docs.active[dr.block].blockIdx].projection != nil {
+			return v.offsetAt(v.textLeft+float32(v.goal)*v.cellW, v.area.Y+(float32(row)+0.5)*v.lineH-v.scroll)
+		}
 		return v.text.LineStart(dr.line)
 	}
 	return v.text.LineStart(dr.line) + v.columnOnRow(dr.line, dr.sub, float32(v.goal))

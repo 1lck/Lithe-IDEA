@@ -110,6 +110,9 @@ func (w *previewWindow) writingKey(e gfx.KeyEvent) bool {
 	}
 	m := w.slash
 	if m == nil || !m.visible || !m.current(v) {
+		if w.tableKey(e) {
+			return true
+		}
 		if e.Key == gfx.KeyTab && (e.Modifiers == 0 || e.Modifiers == gfx.ModifierShift) {
 			return w.indentListItem(e.Modifiers == gfx.ModifierShift)
 		}

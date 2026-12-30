@@ -132,6 +132,9 @@ func charColumnInSlice(text string, from, to, startCells int, targetCells float3
 // to it. The second result is false before the view has painted or when the
 // caret's line is hidden by a fold.
 func (v *View) CaretRect() (gfx.Rect, bool) {
+	if r, ok := v.projectedCaret(v.caret); ok {
+		return r, true
+	}
 	if !v.painted || v.cellW <= 0 || v.lineH <= 0 {
 		return gfx.Rect{}, false
 	}
@@ -162,6 +165,12 @@ func (v *View) SelectionBounds() (gfx.Rect, bool) {
 	}
 	top := max(v.area.Y, v.area.Y+float32(v.lineRow(startLine.line)+rowIndex(startRows, start-startLine.start))*v.lineH-v.scroll)
 	bottom := min(v.area.Bottom(), v.area.Y+float32(v.lineRow(endLine.line)+rowIndex(endRows, end-endLine.start)+1)*v.lineH-v.scroll)
+	if r, ok := v.projectedCaret(start); ok {
+		top = max(v.area.Y, r.Y)
+	}
+	if r, ok := v.projectedCaret(end); ok {
+		bottom = min(v.area.Bottom(), r.Bottom())
+	}
 	return gfx.Rect{X: x, Y: top, Height: bottom - top}, bottom > top
 }
 
