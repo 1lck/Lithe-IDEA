@@ -1,12 +1,76 @@
 package main
 
 import (
+	"hash/maphash"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/vivaui/viva/markdown"
 )
+
+func TestMovableBlockBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want []sourceUnit
+	}{
+		{"- item\n\n> - quoted\n> body", []sourceUnit{{0, 0}, {2, 3}}},
+		{"> Q1\n\n> Q2", []sourceUnit{{0, 0}, {2, 2}}},
+		{"> Q1\n>\n> Q2", []sourceUnit{{0, 2}}},
+		{"> [!NOTE]\n> A\n\n> [!TIP]\n> B", []sourceUnit{{0, 1}, {3, 4}}},
+		{"- item\n\n # Heading", []sourceUnit{{0, 0}, {2, 2}}},
+		{"- a\n\n1. b", []sourceUnit{{0, 0}, {2, 2}}},
+		{"- a\n  1. b\n\n  continuation\n- c", []sourceUnit{{0, 4}}},
+		{"10. item\n\n  prose", []sourceUnit{{0, 0}, {2, 2}}},
+	} {
+		var doc markdown.Document
+		doc.Parse(tc.src)
+		index := liveEditor{seed: maphash.MakeSeed()}
+		blocks := index.index(&doc, computeLineStarts(tc.src), 0)
+		if got := groupedUnits(nil, blocks, rope.FromString(tc.src).Line); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: units %v, want %v", tc.src, got, tc.want)
+		}
+	}
+}
+
+func TestReorderKeepsBoundariesAndPrefix(t *testing.T) {
+	for _, tc := range []struct {
+		before, after string
+		from, to      int
+	}{
+		{"## A\n   \n## B\n", "## B\n   \n## A\n", 0, 2},
+		{"  A  \r\n \t\r\n  B", "  B\r\n \t\r\n  A  ", 0, 2},
+		{"Para A\n\t\nPara B", "Para B\n\t\nPara A", 2, 0},
+		{utf8BOM + "# A\n\n# B", utf8BOM + "# B\n\n# A", 0, 2},
+		{utf8BOM + "# B\n\n# A", utf8BOM + "# A\n\n# B", 2, 0},
+		{"> A\n\n# H\n\n> B", "> A\n\n> B\n\n# H", 2, 4},
+		{"- a\n\n# H\n\n1. b", "- a\n\n1. b\n\n# H", 2, 4},
+		{"- a\n\n # Heading", " # Heading\n\n- a", 0, 2},
+		{"- a\n\n b", " b\n\n- a", 0, 2},
+		{"- item\n\n> - quoted\n> body", "> - quoted\n> body\n\n- item", 0, 2},
+	} {
+		s := moveSnapshot{text: rope.FromString(tc.before), from: sourceUnit{tc.from, tc.from}}
+		target := sourceUnit{tc.to, tc.to}
+		if tc.to > tc.from {
+			target.last = s.text.LineCount() - 1
+		}
+		p, reason := s.plan(target, tc.from < tc.to)
+		if p == nil || p.text != tc.after {
+			t.Errorf("moving %q: %q, %+v", tc.before, reason, p)
+		}
+	}
+}
+
+func TestSetextOutlineBoundaries(t *testing.T) {
+	const source = "---\n\nFirst\nsecond\n---\n\nNext\n   ===\n\nNot a heading\n    ---"
+	var doc markdown.Document
+	doc.Parse(source)
+	got := sourceHeadings(nil, &doc, computeLineStarts(source), 0)
+	if len(got) != 2 || got[0].text != "First second" || got[0].level != 2 || got[1].text != "Next" || got[1].level != 1 {
+		t.Fatalf("outline: %+v", got)
+	}
+}
 
 func TestReorderSectionKeepsHiddenChildrenAndDuplicateTitles(t *testing.T) {
 	const meta = "---\ntitle: 文档\n---\n"

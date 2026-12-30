@@ -216,6 +216,9 @@ func (w *previewWindow) bindStructureInput(cfg *app.Config) {
 		return key(e)
 	}
 	cfg.OnPointer = func(e gfx.PointerEvent) gfx.EventResult {
+		if w.drag.active && (e.Kind == gfx.PointerDown || e.Kind == gfx.PointerUp) && e.Button != gfx.PointerButtonPrimary {
+			return handled
+		}
 		if e.Kind == gfx.PointerDown {
 			w.cancelStructureDrag(false)
 			if e.Button == gfx.PointerButtonPrimary && w.startSectionDrag(e) {
@@ -230,7 +233,7 @@ func (w *previewWindow) bindStructureInput(cfg *app.Config) {
 		if w.drag.list == nil {
 			pointer(e)
 		}
-		if e.Kind == gfx.PointerExit || !w.dragValid() {
+		if e.Kind == gfx.PointerExit || e.Kind == gfx.PointerMove && !e.Captured || !w.dragValid() {
 			w.cancelStructureDrag(false)
 			return handled
 		}
@@ -335,6 +338,23 @@ func drawDropMarker(dc *ui.DrawContext, r gfx.Rect, color gfx.Color) {
 	dc.Canvas.Rounded(gfx.Rect{X: r.X + radius, Y: r.Y + radius - 1, Width: r.Width - radius, Height: 2}, 1, ink)
 }
 
+func (w *previewWindow) updateDropLabel(drop dropPoint) {
+	d := &w.drag
+	if d.labelRow == drop.row && d.labelAfter == drop.after {
+		return
+	}
+	h := w.headings[drop.row]
+	key := "move.before"
+	if drop.after {
+		key = "move.after"
+		if h.next > drop.row+1 {
+			key = "move.afterSection"
+		}
+	}
+	d.label = trFormat(w.lang, key, map[string]string{"title": shortDragLabel(h.text)})
+	d.labelRow, d.labelAfter = drop.row, drop.after
+}
+
 func (w *previewWindow) declareStructureDrag(look windowLook) {
 	if !w.drag.active {
 		return
@@ -348,24 +368,18 @@ func (w *previewWindow) declareStructureDrag(look windowLook) {
 	}
 	area := w.dragArea()
 	w.scrollDrag(area)
+	// The popover paints both the hint and the marker inside its list.
+	if w.drag.list == &w.contents {
+		return
+	}
 	drop, ok := w.dropAt(w.drag.point)
 	if !ok {
 		return
 	}
 	c := look.Colors
 	d := &w.drag
-	if d.list != nil && (d.labelRow != drop.row || d.labelAfter != drop.after) {
-		key := "move.before"
-		if drop.after {
-			key = "move.after"
-		}
-		d.label = trFormat(w.lang, key, map[string]string{"title": shortDragLabel(w.headings[drop.row].text)})
-		d.labelRow, d.labelAfter = drop.row, drop.after
-	}
-	// A popover is above every application overlay. Paint its insertion
-	// line in the list itself and use the target row for the text hint.
-	if d.list == &w.contents {
-		return
+	if d.list != nil {
+		w.updateDropLabel(drop)
 	}
 	// The gutter accepts drops, but the line belongs to the text column.
 	lineArea := area
@@ -379,7 +393,7 @@ func (w *previewWindow) declareStructureDrag(look windowLook) {
 		Draw(func(dc *ui.DrawContext) { drawDropMarker(dc, dc.Rect, c.Subtle) })
 	const height, gap = 28, 4
 	label := d.label
-	width := min(float32(240), area.Width-8)
+	width := max(0, min(float32(240), area.Width-8))
 	x := min(w.drag.point.X+12, area.Right()-width-4)
 	gy := min(w.drag.point.Y+12, area.Bottom()-height-gap)
 	if gy < marker.Bottom()+gap && gy+height > marker.Y-gap {

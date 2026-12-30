@@ -381,7 +381,8 @@ func (w *previewWindow) applyFrontMatterAndAlerts() {
 		w.fmLines = strings.Count(w.rawSource[:w.frontMatter.End], "\n")
 		w.source = w.rawSource[w.frontMatter.End:]
 	} else {
-		w.source = w.rawSource
+		w.source = strings.TrimPrefix(w.rawSource, utf8BOM)
+		w.fmOffset = len(w.rawSource) - len(w.source)
 	}
 	if !w.fmUserToggled {
 		w.fmExpanded = w.m.settings.get().FrontMatterExpanded

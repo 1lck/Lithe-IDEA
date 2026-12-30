@@ -24,11 +24,11 @@ const (
 
 // Only line ranges and fingerprints survive outside the editor layout cache.
 type liveBlock struct {
-	first, last                 int
-	kind                        markdown.Kind
-	level                       int
-	hash                        uint64
-	quoted, indented, underline bool
+	first, last       int
+	kind              markdown.Kind
+	level             int
+	hash              uint64
+	quoted, underline bool
 }
 
 type liveEditor struct {
@@ -108,6 +108,9 @@ func (w *previewWindow) stopLiveEditing() {
 func (w *previewWindow) placeBodyCaret(v *editorview.View, line int) {
 	src := v.TextSnapshot()
 	at := src.LineStart(line)
+	if line == 0 && w.fmLines == 0 {
+		at += w.fmOffset
+	}
 	if len(w.parsed.Blocks) > 0 && w.parsed.Blocks[0].Kind == markdown.Table && w.parsed.Blocks[0].Start == at-w.fmOffset {
 		b := w.parsed.Blocks[0]
 		if cells := tableRanges(w.parsed.Source()[b.Start:b.End], b.Columns); len(cells) > 0 {
@@ -117,7 +120,8 @@ func (w *previewWindow) placeBodyCaret(v *editorview.View, line int) {
 		}
 	}
 	if src.LineEnd(line)-at <= maxLiveBlockBytes {
-		prefix := stripBlockRe.FindString(src.Line(line))
+		text, _ := src.Substring(at, src.LineEnd(line))
+		prefix := stripBlockRe.FindString(text)
 		at += len(prefix)
 	}
 	v.SetSelection(at, at)
@@ -195,6 +199,9 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	v := w.sourceView
 	src := v.TextSnapshot()
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
+	if first == 0 {
+		text = strings.TrimPrefix(text, utf8BOM)
+	}
 	var doc markdown.Document
 	if strings.ContainsRune(text, '<') || strings.Contains(text, "![[") || containsVideoSyntax(text) {
 		processed := preprocessRichMarkdown(text)
@@ -271,7 +278,6 @@ func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liv
 		}
 		raw := doc.Source()[b.Start:b.End]
 		block.quoted = b.Quote > 0
-		block.indented = strings.HasPrefix(raw, " ") || strings.HasPrefix(raw, "\t")
 		block.underline = b.Kind == markdown.Rule && setextLevel(raw) == 2
 		if b.End-b.Start <= maxLiveBlockBytes {
 			block.hash = maphash.String(l.seed, doc.Source()[b.Start:b.End]) ^ uint64(b.Level)
@@ -335,6 +341,9 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 		last = max(last, l.blocks[hi-1].last+delta)
 	}
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
+	if first == 0 {
+		text = strings.TrimPrefix(text, utf8BOM)
+	}
 	l.fragment.Parse(text)
 	next := l.index(&l.fragment, computeLineStarts(text), first)
 	if delta != 0 {

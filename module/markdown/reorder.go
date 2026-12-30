@@ -88,20 +88,38 @@ type movePlan struct {
 // Compare the actual Markdown blocks after re-parsing both seams. A list,
 // table, or open fence absorbing a neighbour changes at least one unit.
 func sameUnits(before, after string) bool {
-	counts := make(map[string]int)
+	type unitKey struct {
+		text  string
+		kind  markdown.Kind
+		level int
+	}
+	counts := make(map[unitKey]int)
 	var parsed markdown.Document
 	index := liveEditor{seed: maphash.MakeSeed()}
 	for pass, source := range []string{before, after} {
 		parsed.Parse(source)
 		lines := computeLineStarts(source)
 		blocks := index.index(&parsed, lines, 0)
-		units := groupedUnits(nil, blocks)
+		units := groupedUnits(nil, blocks, func(i int) string {
+			line, _, _ := strings.Cut(source[lines[i]:], "\n")
+			return line
+		})
+		block := 0
 		for _, u := range units {
+			for blocks[block].first < u.first {
+				block++
+			}
 			end := len(source)
 			if u.last+1 < len(lines) {
 				end = lines[u.last+1]
 			}
-			key := strings.TrimRight(source[lines[u.first]:end], "\r\n")
+			root := blocks[block]
+			// Viva counts even a single space after a list as nesting. A
+			// paragraph outside the item's content column is a top-level unit.
+			if root.kind == markdown.Paragraph && !root.quoted {
+				root.level = 0
+			}
+			key := unitKey{strings.TrimRight(source[lines[u.first]:end], "\r\n"), root.kind, root.level}
 			if pass == 0 {
 				counts[key]++
 			} else {
@@ -120,6 +138,16 @@ func sameUnits(before, after string) bool {
 	return true
 }
 
+func moveBodyOffset(text string) int {
+	if fm := parseLeadingFrontMatter(text); fm != nil {
+		return fm.End
+	}
+	if strings.HasPrefix(text, utf8BOM) {
+		return len(utf8BOM)
+	}
+	return 0
+}
+
 // Compute in the ORIGINAL coordinate space. Moving down takes the separator
 // after the source, moving up takes the one before it. The document's final
 // line break therefore stays at EOF, including when the final block moves.
@@ -132,19 +160,34 @@ func (s *moveSnapshot) plan(target sourceUnit, after bool) (*movePlan, string) {
 	}
 	a, b := s.from.bounds(src)
 	start, end := target.bounds(src)
+	text := src.String()
+	offset := moveBodyOffset(text)
+	if strings.HasPrefix(text, utf8BOM) {
+		a, start = max(a, len(utf8BOM)), max(start, len(utf8BOM))
+	}
+	if a < offset || start < offset {
+		return nil, "move.invalid"
+	}
 	at := start
 	if after {
 		at = end
 	}
-	text := src.String()
 	left, right := a, b
+	// Move complete blank lines with their whitespace. Stop before the next
+	// block's indentation and after any hard-break spaces in the previous one.
 	if at > b {
-		for right < len(text) && (text[right] == '\r' || text[right] == '\n') {
-			right++
+		for row := src.LineOf(b) + 1; row < src.LineCount(); row++ {
+			right = src.LineStart(row)
+			if !blankLine(src.Line(row)) {
+				break
+			}
 		}
 	} else {
-		for left > 0 && (text[left-1] == '\r' || text[left-1] == '\n') {
-			left--
+		for row := s.from.first - 1; row >= 0; row-- {
+			left = trimCR(src, src.LineEnd(row))
+			if !blankLine(src.Line(row)) {
+				break
+			}
 		}
 	}
 	if at >= left && at <= right {
@@ -204,11 +247,7 @@ func (s *moveSnapshot) plan(target sourceUnit, after bool) (*movePlan, string) {
 	if plan.text == text {
 		return nil, ""
 	}
-	offset := 0
-	if fm := parseLeadingFrontMatter(text); fm != nil {
-		offset = fm.End
-	}
-	if fm := parseLeadingFrontMatter(plan.text); (fm == nil && offset != 0) || (fm != nil && fm.End != offset) ||
+	if moveBodyOffset(plan.text) != offset ||
 		!strings.HasPrefix(plan.text, text[:offset]) || !sameUnits(text[offset:], plan.text[offset:]) {
 		return nil, "move.invalid"
 	}

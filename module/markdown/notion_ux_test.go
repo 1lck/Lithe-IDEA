@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -326,12 +327,12 @@ func TestStructureDragInBothOutlines(t *testing.T) {
 		check(s.Press(x, y))
 		end := y + 2.25*g.height
 		check(s.Move(x, end))
-		check(s.Frame())
+		check(s.Frame()) // first paint after the pointer event
 		hint := "After Same"
 		if pinned {
 			hint = "移至「Same」"
 		}
-		if !s.HasText(hint) {
+		if !s.HasText(hint) || s.HasText("and its subsections") || s.HasText("及其子章节之后") {
 			t.Fatalf("missing drop hint in %s: %v", name, s.Texts())
 		}
 		captureStructureDrag(t, s, name+"-drop")
@@ -400,7 +401,7 @@ func TestBlockDragCancellation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, action := range []string{"escape", "outside", "reload"} {
+	for _, action := range []string{"escape", "outside", "capture", "secondary", "reload"} {
 		check(s.Frame())
 		hit, err := s.Locate(tr(w.lang, "block.actions"))
 		check(err)
@@ -417,6 +418,17 @@ func TestBlockDragCancellation(t *testing.T) {
 			check(s.Keys("escape"))
 		case "outside":
 			x = w.sourceArea.Right() + 1
+		case "capture":
+			w.config().OnPointer(gfx.PointerEvent{Kind: gfx.PointerMove, X: x, Y: end})
+			if w.drag.active {
+				t.Fatal("drag survived lost capture")
+			}
+		case "secondary":
+			w.config().OnPointer(gfx.PointerEvent{Kind: gfx.PointerUp, Button: gfx.PointerButtonSecondary, Captured: true, X: x, Y: end})
+			if !w.drag.active || w.move != nil {
+				t.Fatal("secondary release ended the primary drag")
+			}
+			check(s.Keys("escape"))
 		case "reload":
 			want = "new text"
 			w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: w.path, Version: 2, Text: want, ReadOnly: true})
@@ -429,6 +441,38 @@ func TestBlockDragCancellation(t *testing.T) {
 	check(s.Frame())
 	if _, err := s.Locate(tr(w.lang, "block.actions")); err == nil {
 		t.Fatal("handle in read-only document")
+	}
+}
+
+func TestMoveErrorAndLegacyEditor(t *testing.T) {
+	h, s := openLiveEditor(t, utf8BOM+"# One\n\n# Two")
+	w := h.w
+	w.editSelections = false
+	w.moveError = "move.invalid"
+	if err := s.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.headings) != 2 || w.headings[0].text != "One" {
+		t.Fatalf("BOM outline: %+v", w.headings)
+	}
+	if err := s.ClickLabel(tr(w.lang, "preview.dismiss")); err != nil || w.moveError != "" {
+		t.Fatalf("dismiss: %v, %q", err, w.moveError)
+	}
+	w.moveError = "move.invalid"
+	w.applySnapshot(&documentSnapshot{DocumentID: w.docID, Path: w.path, Version: w.version, Text: w.draftText()})
+	if w.moveError != "" {
+		t.Fatal("refresh kept a stale move error")
+	}
+	w.moveBlock(0, 0, 1)
+	h.dispatch()
+	id, params := h.request("editor/applyEdits")
+	if params["selectionBefore"] != nil || params["selectionAfter"] != nil {
+		t.Fatal("sent selections to a legacy host")
+	}
+	h.reply(id, object{"documentID": "doc", "version": 2, "applied": true})
+	h.dispatch()
+	if w.draftText() != utf8BOM+"# Two\n\n# One" {
+		t.Fatal(w.draftText())
 	}
 }
 

@@ -12,10 +12,11 @@ import (
 type sourceUnit struct{ first, last int }
 
 func setextLevel(line string) int {
-	line = strings.Trim(line, " \t\r")
-	if line == "" {
+	line = strings.TrimRight(line, " \t\r")
+	if line == "" || strings.HasPrefix(line, "    ") {
 		return 0
 	}
+	line = strings.TrimLeft(line, " ")
 	if strings.Trim(line, "=") == "" {
 		return 1
 	}
@@ -33,10 +34,15 @@ func sourceHeadings(out []headingItem, doc *markdown.Document, starts []int, bas
 	// metadata line into a new heading.
 	closingRule := -1
 	if base == 0 && len(starts) > 1 && isYAMLOpen(strings.TrimSuffix(strings.TrimPrefix(doc.Source()[:starts[1]-1], utf8BOM), "\r")) {
+		first, _, _ := strings.Cut(doc.Source()[starts[1]:], "\n")
 		for _, start := range starts[1:] {
 			line, _, _ := strings.Cut(doc.Source()[start:], "\n")
 			if isYAMLClose(strings.TrimSuffix(line, "\r")) {
-				closingRule = start
+				// Keep the invalid metadata fallback for a leading YAML key
+				// or comment. A thematic break can also precede ordinary prose.
+				if strings.Contains(first, ":") || strings.HasPrefix(strings.TrimSpace(first), "#") {
+					closingRule = start
+				}
 				break
 			}
 		}
@@ -82,6 +88,9 @@ func sourceHeadings(out []headingItem, doc *markdown.Document, starts []int, bas
 			if level == 0 {
 				continue
 			}
+			if strings.Contains(title, "\n") {
+				title = strings.Join(strings.Fields(title), " ")
+			}
 		default:
 			continue
 		}
@@ -121,19 +130,72 @@ func sectionDrop(h []headingItem, from, to int, after bool) (int, bool) {
 	return at, at != from && at != h[from].next
 }
 
+// A list continuation starts at the item's content column. A marker at
+// the outer level must match the bullet or ordered-list delimiter.
+func listIndent(line string) (indent int, marker byte, content int) {
+	for len(line) > 0 && (line[0] == ' ' || line[0] == '\t') {
+		if line[0] == '\t' {
+			indent += 4 - indent%4
+		} else {
+			indent++
+		}
+		line = line[1:]
+	}
+	rest := strings.TrimLeft(line, "0123456789")
+	if len(rest) == 0 {
+		return indent, 0, 0
+	}
+	end := indent + len(line) - len(rest) + 1
+	content = end
+	for _, ch := range rest[1:] {
+		if ch == ' ' {
+			content++
+		} else if ch == '\t' {
+			content += 4 - content%4
+		} else {
+			break
+		}
+	}
+	if content == end || content > end+4 {
+		content = end + 1
+	}
+	return indent, rest[0], content
+}
+
 // Viva splits list items, their continued paragraphs, and quoted paragraphs
-// into separate paint blocks. Keep those fragments together when editing.
-func groupedUnits(dst []sourceUnit, blocks []liveBlock) []sourceUnit {
-	list, quoted := false, false
+// into separate paint blocks. A bare blank line ends a quote, a ">" line does not.
+func groupedUnits(dst []sourceUnit, blocks []liveBlock, line func(int) string) []sourceUnit {
+	var marker byte
+	var content int
 	for i, b := range blocks {
-		join := i > 0 && (quoted && b.quoted ||
-			list && (b.kind == markdown.Item || b.nested() || b.indented) ||
-			b.underline && blocks[i-1].kind == markdown.Paragraph && b.first == blocks[i-1].last+1)
+		join := false
+		if b.quoted && i > 0 && blocks[i-1].quoted {
+			join = true
+			for row := blocks[i-1].last + 1; row < b.first; row++ {
+				if !strings.HasPrefix(strings.TrimLeft(line(row), " \t"), ">") {
+					join = false
+					break
+				}
+			}
+		} else if !b.quoted && (marker != 0 || b.kind == markdown.Item) {
+			indent, next, column := listIndent(strings.TrimPrefix(line(b.first), utf8BOM))
+			if marker != 0 && indent >= content {
+				join = true
+			} else if b.kind == markdown.Item {
+				join = marker != 0 && marker == next
+				marker, content = next, column
+			}
+		}
+		if b.underline && i > 0 && !b.quoted && !blocks[i-1].quoted && blocks[i-1].kind == markdown.Paragraph && b.first == blocks[i-1].last+1 {
+			join = true
+		}
 		if join {
 			dst[len(dst)-1].last = b.last
 			continue
 		}
-		list, quoted = b.kind == markdown.Item && !b.quoted, b.quoted
+		if b.quoted || b.kind != markdown.Item {
+			marker = 0
+		}
 		dst = append(dst, sourceUnit{b.first, b.last})
 	}
 	return dst
@@ -144,15 +206,17 @@ func (w *previewWindow) movableBlocks() []sourceUnit {
 		return nil
 	}
 	if w.live.units == nil {
-		w.live.units = groupedUnits(nil, w.live.blocks)
+		w.live.units = groupedUnits(nil, w.live.blocks, w.sourceView.TextSnapshot().Line)
 	}
 	return w.live.units
 }
 
 func (u sourceUnit) bounds(src rope.Rope) (int, int) {
 	last := u.last
-	for last > u.first && strings.TrimSpace(src.Line(last)) == "" {
+	for last > u.first && blankLine(src.Line(last)) {
 		last--
 	}
 	return src.LineStart(u.first), trimCR(src, src.LineEnd(last))
 }
+
+func blankLine(line string) bool { return strings.Trim(line, " \t\r") == "" }

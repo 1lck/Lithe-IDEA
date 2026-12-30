@@ -396,6 +396,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.imageWidths = nil
 	}
 	w.path = snap.Path
+	w.moveError = ""
 	if opened {
 		w.closeSource()
 		w.loaded = true
@@ -557,7 +558,10 @@ func (w *previewWindow) declareNoticeBanners(look windowLook) {
 		w.declareBanner("live-large", tr(w.lang, "live.large"), "", nil, look)
 	}
 	if w.moveError != "" {
-		w.declareBanner("move-error", tr(w.lang, w.moveError), "", nil, look)
+		w.declareBanner("move-error", tr(w.lang, w.moveError), tr(w.lang, "preview.dismiss"), func() {
+			w.moveError = ""
+			w.wakes.Invalidate()
+		}, look)
 	}
 	if w.editFailed {
 		w.declareBanner("edit-error", tr(w.lang, "edit.failed"), tr(w.lang, "edit.recover"), w.recoverDraft, look)
@@ -687,6 +691,9 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 			})
 			ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
 			drop, validDrop := w.contentsDrop()
+			if validDrop {
+				w.updateDropLabel(drop)
+			}
 			ui.List(&w.contents, len(w.headings), func(row ui.ListRow) {
 				w.trackHeading(&w.contentsGeometry, row)
 				h := w.headings[row.Index]
