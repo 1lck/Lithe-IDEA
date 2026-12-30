@@ -744,8 +744,10 @@ func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, k
 		}
 		if run.output.empty() {
 			ui.Part("empty-output")
+			emptyID := ui.ID()
 			empty := ui.Row().FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).
-				HitWith(ui.ID(), a.text.Build.Output, gfx.HitOptions{Role: gfx.RoleGroup})
+				HitWith(emptyID, a.text.Build.Output, gfx.HitOptions{Role: gfx.RoleGroup})
+			view.emptyFocusID = emptyID
 			if focus != nil && *focus {
 				empty.RequestFocus()
 				*focus = false
@@ -787,9 +789,13 @@ func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, k
 			},
 		}
 		consoleBox := a.outputListWithScroll(p, &view.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &view.scrollToEnd, &view.find, menu).Grow(1)
-		if focus != nil && *focus {
+		transferFocus := !view.emptyFocusID.IsZero() && ui.Canvas() != nil && ui.Canvas().Focused() == view.emptyFocusID
+		view.emptyFocusID = gfx.ID{}
+		if (focus != nil && *focus) || transferFocus {
 			consoleBox.RequestFocus()
-			*focus = false
+			if focus != nil {
+				*focus = false
+			}
 		}
 	})
 	ui.Divider()

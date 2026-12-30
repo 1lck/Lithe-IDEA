@@ -31,7 +31,7 @@ func TestRunConfigLaunchOptionsFormRendersDisablesAndSaves(t *testing.T) {
 	activateLabel := i18n.Shared(lang, "desktop.runConfig.fieldActivateToolWindow")
 	focusLabel := i18n.Shared(lang, "desktop.runConfig.fieldFocusToolWindow")
 
-	beforeHit := h.pageHit(i18n.Shared(lang, "desktop.runConfig.fieldBeforeLaunch"))
+	beforeHit := h.pageHit(i18n.Shared(lang, "native.collapseSection") + " " + i18n.Shared(lang, "desktop.runConfig.fieldBeforeLaunch"))
 	showHit := h.pageHit(showLabel)
 	activateHit := h.pageHit(activateLabel)
 	focusHit := h.pageHit(focusLabel)
