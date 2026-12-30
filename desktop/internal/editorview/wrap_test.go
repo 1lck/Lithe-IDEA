@@ -140,8 +140,8 @@ func TestUpDownAndClicksGoByRows(t *testing.T) {
 	if v.caret != cols+3 {
 		t.Fatalf("down from column 3 went to %d, want %d on the next row", v.caret, cols+3)
 	}
-	if _, y := v.caretPoint(); math.Abs(float64(y-v.lineH)) > 0.01 {
-		t.Fatalf("caret on the second row is at y %v, want %v", y, v.lineH)
+	if _, y, ok := v.caretPoint(); !ok || math.Abs(float64(y-v.lineH)) > 0.01 {
+		t.Fatalf("caret on the second row is at y %v (ok=%v), want %v", y, ok, v.lineH)
 	}
 	v.press(gfx.KeyUp, 0)
 	if v.caret != 3 {
