@@ -41,7 +41,7 @@ func (w *previewWindow) restoreWorkspaceLinks(doc *markdown.Document, source str
 			rest := raw[at+len(s.Text):]
 			if at > 0 && raw[at-1] == '[' && strings.HasPrefix(rest, "](") {
 				if n := linkEnd(rest[2:]); n >= 0 {
-					dest := strings.TrimSpace(rest[2 : 2+n])
+					dest := workspaceLinkDestination(rest[2 : 2+n])
 					rest = rest[3+n:]
 					if s.Image == "" && s.Link == "" && s.Style&markdown.Mono == 0 && (strings.HasPrefix(dest, "#") || w.relativePath(dest) != "") {
 						spans[i].Link = dest
@@ -71,6 +71,28 @@ func (w *previewWindow) restoreWorkspaceLinks(doc *markdown.Document, source str
 			restore(raw[r.start:r.end], doc.CellSpans(c))
 		}
 	}
+}
+
+// Keep only the destination of a parsed link. An optional title is not
+// part of the path or fragment. URL decoding belongs to relativePath.
+func workspaceLinkDestination(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if inner, ok := strings.CutPrefix(raw, "<"); ok {
+		dest, _, closed := strings.Cut(inner, ">")
+		if !closed {
+			return ""
+		}
+		return dest
+	}
+	if i := strings.IndexAny(raw, " \t"); i >= 0 {
+		title := strings.TrimSpace(raw[i:])
+		if len(title) >= 2 && ((title[0] == '"' && title[len(title)-1] == '"') ||
+			(title[0] == '\'' && title[len(title)-1] == '\'') ||
+			(title[0] == '(' && title[len(title)-1] == ')')) {
+			return raw[:i]
+		}
+	}
+	return raw
 }
 
 // Resolve relative URLs against this tab, including escaped spaces and ../

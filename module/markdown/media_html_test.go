@@ -18,6 +18,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui/video"
 )
 
@@ -423,6 +424,35 @@ func TestSettingsViewIncludesMediaControls(t *testing.T) {
 	for _, want := range []string{settingImagePaste, settingImagePasteMode, settingImageSyntax, settingRemoteImages} {
 		if !strings.Contains(got, want) {
 			t.Errorf("settings view missing %q", want)
+		}
+	}
+}
+
+func TestWorkspaceLinksKeepDestinationsSeparateFromTitles(t *testing.T) {
+	if got := workspaceLinkDestination("guide.md (details)"); got != "guide.md" {
+		t.Fatalf("parenthesized title changed the path to %q", got)
+	}
+	w := &previewWindow{rootID: "workspace", path: "docs/index.md"}
+	for _, tc := range []struct{ raw, want string }{
+		{`[Guide](guide.md "Read me")`, "guide.md"},
+		{`[Guide](<a%20b.md> 'Details')`, "a%20b.md"},
+		{`[Guide](#intro "Introduction")`, "#intro"},
+		{`[Guide](guide(v2).md#intro)`, "guide(v2).md#intro"},
+
+		{`[Guide](<folder with spaces/guide.md>)`, "folder with spaces/guide.md"},
+		{`[Guide](folder with spaces/guide.md)`, "folder with spaces/guide.md"},
+		{`[Guide](../../escape.md "Outside")`, ""},
+		{`[Guide](https://example.org "Offsite")`, "https://example.org"},
+	} {
+		var doc markdown.Document
+		doc.Parse(tc.raw)
+		w.restoreWorkspaceLinks(&doc, tc.raw)
+		if len(doc.Blocks) != 1 {
+			t.Fatalf("unexpected block count for %q", tc.raw)
+		}
+		spans := doc.Spans(&doc.Blocks[0])
+		if len(spans) != 1 || spans[0].Text != "Guide" || spans[0].Link != tc.want {
+			t.Errorf("%s produced %+v, want destination %q", tc.raw, spans, tc.want)
 		}
 	}
 }
