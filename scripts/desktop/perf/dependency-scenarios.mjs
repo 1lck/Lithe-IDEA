@@ -55,7 +55,7 @@ export const scenarios = {
     ...cases('WorkbenchTypeLayers', ['window', 'workbench', 'console', 'output'], sizes),
   ],
   special: [
-    'BenchmarkConsoleBurst',
+    'BenchmarkConsoleBurst', 'BenchmarkAgentReplyFrame',
     ...cases('MarkdownEditing', ['selection/5actions', 'slashInput/6headings', 'slashPaint/13items']),
     ...cases('GitLogSteady', ['Rows10k/query=', 'Rows10k/query=topic09', 'Selection10k', 'Paint10kRefs50kCommits']),
     ...cases('GitLogAppend100', ['Projection', 'Page'], ['1000', '5000', '10000']),
@@ -88,7 +88,10 @@ export const scenarios = {
     'BenchmarkTokenizeJava',
     'BenchmarkHighlighterLine', 'BenchmarkHighlighterTypeLetter', 'BenchmarkHighlighterKeystroke',
   ],
-  agentManager: cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
+  agentManager: [
+    ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
+    'BenchmarkAgentReplayBurst',
+  ],
   terminal: [
     ...['PlainText', 'ColoredText', 'CJKText', 'Scrollback', 'ScrollbackWide', 'FullScreenRedraw', 'FullScreenRedrawStamped']
       .map(op => `BenchmarkWrite${op}`),

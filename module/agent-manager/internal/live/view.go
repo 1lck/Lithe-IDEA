@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ring"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
@@ -56,8 +57,9 @@ type view struct {
 
 	revision uint64
 	// edits lead from the revision oldest to this one, size is about what they hold.
-	edits         []edit
+	edits         ring.Buffer[edit]
 	oldest        uint64
+	lastRead      uint64
 	size          int
 	header        agents.Header
 	headerChanged uint64
@@ -306,8 +308,22 @@ type change struct {
 
 // put is the change to the row at. size is what it adds to the memory in use.
 func (v *view) put(at, size int) change {
-	entry := v.rows[at].Entry
-	return change{agents.RowEdit{At: at, Row: &entry}, size + 256, true}
+	return change{agents.RowEdit{At: at, Row: new(v.rows[at].Entry)}, size + 256, true}
+}
+
+// A burst of deltas to the same row needs only its latest text. An edit
+// that has reached a reader is immutable, and a cut changes the row indices.
+func (v *view) putDelta(at, size int) change {
+	if n := v.edits.Len(); n > 0 {
+		last := v.edits.At(n - 1)
+		if last.revision > v.lastRead && last.Cut == 0 && last.At == at {
+			v.edits.PopBack()
+			v.size -= last.size
+			last.Row.Text = v.rows[at].Text
+			return change{last.RowEdit, last.size + size, true}
+		}
+	}
+	return v.put(at, size)
 }
 
 func (v *view) add(r row) change {
@@ -324,18 +340,24 @@ func (v *view) apply(e *agents.Event) {
 		v.listFiles()
 	}
 	if made.made || made.Cut > 0 {
-		v.edits = append(v.edits, edit{v.revision, made.RowEdit, made.size})
+		if v.edits.Len() == maxEdits {
+			v.dropEdit()
+		}
+		v.edits.Push(edit{v.revision, made.RowEdit, made.size})
 		v.size += made.size
 	}
-	for len(v.edits) > maxEdits || v.size > maxViewBytes {
-		v.oldest = v.edits[0].revision
-		v.size -= v.edits[0].size
-		v.edits[0] = edit{}
-		v.edits = v.edits[1:]
+	for v.size > maxViewBytes {
+		v.dropEdit()
 	}
 	if v.changeHeader(e) {
 		v.headerChanged = v.revision
 	}
+}
+
+func (v *view) dropEdit() {
+	old := v.edits.PopFront()
+	v.oldest = old.revision
+	v.size -= old.size
 }
 
 func (v *view) changeRows(e *agents.Event) (made change, files bool) {
@@ -351,6 +373,9 @@ func (v *view) changeRows(e *agents.Event) (made change, files bool) {
 		}
 		r := &v.rows[at]
 		before := len(r.Text)
+		// Keep the initial row or a replacement separate from the following
+		// deltas. Only an existing builder continues a previous delta.
+		continuing := e.Delta && r.growing != nil
 		if e.Delta {
 			if r.growing == nil {
 				r.growing = new(strings.Builder)
@@ -362,6 +387,9 @@ func (v *view) changeRows(e *agents.Event) (made change, files bool) {
 			r.Text, r.growing = agents.Clip(e.Text, maxText), nil
 		}
 		v.bytes += len(r.Text) - before
+		if continuing {
+			return v.putDelta(at, len(r.Text)-before), false
+		}
 		return v.put(at, len(e.Text)), false
 	case "toolCall":
 		at, ok := v.index[rowKey{kind: agents.EntryTool, id: e.ToolCallID}]
@@ -457,29 +485,36 @@ func without[T any](items []T, gone func(T) bool) []T {
 
 // read is what changed since the revision after.
 func (v *view) read(after uint64) agents.ViewUpdate {
+	v.lastRead = v.revision
 	update := agents.ViewUpdate{Base: after, Revision: v.revision, Ticket: v.ticket, Room: v.room(), Dropped: v.trimmed + v.lost}
 	if v.opening >= 0 {
 		update.Opening = v.rows[v.opening].Serial
 	}
-	header, files := v.header, v.files
 	if after == 0 || after < v.oldest || after > v.revision {
-		update.Reset, update.Header, update.Files = true, &header, &files
+		update.Reset, update.Header, update.Files = true, new(v.header), new(v.files)
 		update.Rows = make([]agents.Entry, len(v.rows))
 		for at := range v.rows {
 			update.Rows[at] = v.rows[at].Entry
 		}
 		return update
 	}
-	for _, edit := range v.edits {
-		if edit.revision > after {
-			update.Edits = append(update.Edits, edit.RowEdit)
+	// A window usually needs only the last few edits. Revisions can skip
+	// numbers when an event changes only the header.
+	first := v.edits.Len()
+	for first > 0 && v.edits.At(first-1).revision > after {
+		first--
+	}
+	if first < v.edits.Len() {
+		update.Edits = make([]agents.RowEdit, v.edits.Len()-first)
+		for i := range update.Edits {
+			update.Edits[i] = v.edits.At(first + i).RowEdit
 		}
 	}
 	if v.headerChanged > after {
-		update.Header = &header
+		update.Header = new(v.header)
 	}
 	if v.filesChanged > after {
-		update.Files = &files
+		update.Files = new(v.files)
 	}
 	return update
 }
@@ -488,7 +523,7 @@ func (v *view) read(after uint64) agents.ViewUpdate {
 func (v *view) restart() {
 	v.trim()
 	v.revision++
-	v.edits, v.size, v.oldest = nil, 0, v.revision
+	v.edits, v.size, v.oldest = ring.Buffer[edit]{}, 0, v.revision
 	v.headerChanged = v.revision
 	v.listFiles()
 }
