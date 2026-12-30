@@ -1966,6 +1966,12 @@ func (a *App) applyLanguage() {
 	if a.plugins != nil {
 		a.plugins.SetRuntimeLanguage(a.language().Code())
 		a.reloadPluginLanguages()
+		if a.pluginFactsRequest != 0 {
+			a.refreshPluginState()
+		}
+	}
+	if a.project != nil {
+		a.refreshBuildMarkers(a.project)
 	}
 	if a.settingsWindow != nil {
 		a.settingsWindow.Invalidate()

@@ -11,14 +11,15 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
 )
 
-// Build options are named in the plugin's manifest, in the plugin's language. Before detection the build
-// plugins' manifests go through Core's build.localizeOptions with the interface language: Core names the
-// translation files each package may hold (l10n/<language>.json), the host reads them from the installed
-// package, which stays read-only, and Core returns the manifests with the option text of their buildOptions
-// section translated. The instances keep those manifests, so the option dialogs, the run configuration
-// editor, the toolbar toggles and the tree's option nodes all show the translation; IDs, values and arguments
-// are unchanged, so plans are the same. A file that cannot be read or that Core refuses leaves the
-// manifest's wording.
+// Build system names, run names, task names, options and run editors are named in the plugin's manifest,
+// in the plugin's language. Before detection the build plugins' manifests go through Core's
+// build.localizeOptions with the interface language: Core names the translation files each package may
+// hold (l10n/<language>.json), the host reads them from the installed package, which stays read-only,
+// and Core returns the manifests with the text of their buildSystems, buildOptions and buildRunEditors
+// sections translated. The instances keep those manifests and refreshed presentations, so the Build
+// window, option dialogs, run configuration editor, toolbar toggles and tree nodes all show the
+// translation; IDs, values and arguments are unchanged, so plans are the same. A file that cannot be
+// read or that Core refuses leaves the manifest's wording.
 
 // buildOptionTextCache keeps the translation files read for each plugin package and language, so a detection
 // after the first reads no file and asks for localization once. A package is identified by its directory and version: an

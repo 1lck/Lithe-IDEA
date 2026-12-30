@@ -352,13 +352,16 @@ type ContributedCommitAction struct {
 
 // ContributedAgents is a plugin that takes part in API-45, ordered by plugin ID.
 type ContributedAgents struct {
-	PluginIndex  int                        `json:"pluginIndex"`
-	PluginID     string                     `json:"pluginID"`
-	DisplayName  string                     `json:"displayName"`
-	Agents       []string                   `json:"agents"`
-	Permissions  []string                   `json:"permissions"`
-	SessionRoots []string                   `json:"sessionRoots"`
-	Icons        map[string]ContributedIcon `json:"icons"`
+	PluginIndex int      `json:"pluginIndex"`
+	PluginID    string   `json:"pluginID"`
+	DisplayName string   `json:"displayName"`
+	Agents      []string `json:"agents"`
+	// AgentDisplayNames maps agent IDs to localized display names when a translation file applies;
+	// omitted when no agent name is translated.
+	AgentDisplayNames map[string]string          `json:"agentDisplayNames,omitempty"`
+	Permissions       []string                   `json:"permissions"`
+	SessionRoots      []string                   `json:"sessionRoots"`
+	Icons             map[string]ContributedIcon `json:"icons"`
 }
 
 // PluginSummary is one Installed tab row, in the order Core sorted them.
