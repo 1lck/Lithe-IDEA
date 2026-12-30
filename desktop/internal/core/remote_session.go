@@ -956,6 +956,7 @@ var payloadOnlyCommands = map[string]bool{
 	"runConfig.selectContextConfiguration":    true,
 	"search.actions":                          true,
 	"terminal.parseLinkTarget":                true,
+	"plugins.installed.contributions":         true,
 	"plugins.installed.lifecycle":             true,
 	"plugins.installed.select":                true,
 	"plugins.settings.sourceState":            true,

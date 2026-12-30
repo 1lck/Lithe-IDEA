@@ -16,6 +16,7 @@ import (
 type remoteSettingsHelperKernel interface {
 	RunRemoteProcess(context.Context, core.RemoteProcessOpen, core.RemoteProcessEvents) (core.RemoteProcessExit, error)
 	CreateRemoteRuntimeStaging(context.Context, string) (string, error)
+	CreateRemotePluginDirectory(context.Context, string) error
 	ReleaseRemoteRunDirectory(context.Context, string) error
 	WriteRemoteRunFile(context.Context, string, []byte) error
 }
@@ -108,7 +109,14 @@ func runRemoteSettingsHelper(ctx context.Context, kernel remoteSettingsHelperKer
 	if err != nil {
 		return nil, err
 	}
-	input := path.Join(directory, "request.json")
+	// The connection holds a shared lease on the staging root. Atomic writes
+	// lock their parent exclusively, so give the request a private child.
+	// Releasing the same lease removes both directories and the input.
+	requestDir := path.Join(directory, "input")
+	if err := kernel.CreateRemotePluginDirectory(ctx, requestDir); err != nil {
+		return nil, err
+	}
+	input := path.Join(requestDir, "request.json")
 	if err := kernel.WriteRemoteRunFile(ctx, input, request); err != nil {
 		return nil, err
 	}

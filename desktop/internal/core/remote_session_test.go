@@ -274,6 +274,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"lsp.references.query",
 		"plugins.hostApi.authorize",
 		"plugins.hostApi.describe",
+		"plugins.installed.contributions",
 		"runConfig.selectContextConfiguration",
 		"search.actions",
 		"terminal.parseLinkTarget",

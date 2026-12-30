@@ -137,11 +137,20 @@ func TestNativeToolSettingsUseTheSSHHost(t *testing.T) {
 		if len(lines) != count {
 			t.Fatalf("staging paths = %d, want %d", len(lines), count)
 		}
-		for _, file := range lines {
+		for i, file := range lines {
 			if !path.IsAbs(file) {
 				t.Fatal("the helper did not receive an absolute staging path")
 			}
 			checkMissing(path.Dir(file))
+			if i == 0 {
+				// Both markers start with the request. Releasing its lease
+				// must also remove the outer staging directory.
+				root := path.Dir(path.Dir(file))
+				if !strings.HasPrefix(path.Base(root), "settings-request-") {
+					t.Fatal("request was not written below its own staging lease")
+				}
+				checkMissing(root)
+			}
 		}
 	}
 	edit := func(source, text string) core.SourceSettingsEdits {

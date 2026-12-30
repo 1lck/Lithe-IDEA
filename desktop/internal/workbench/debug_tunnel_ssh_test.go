@@ -303,8 +303,9 @@ func TestProviderServiceDebugAttachesOverSSHFromRunConfigurationAndBuild(t *test
 			if err != nil || len(forwards) != 1 || forwards[0].TargetPort < 1 {
 				t.Fatalf("provider attach must have one loopback tunnel: forwards=%+v, err=%v", forwards, err)
 			}
-			serviceIsRunning := func() bool {
-				check, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			serviceIsRunning := func(ctx context.Context) bool {
+				t.Helper()
+				check, cancel := context.WithTimeout(ctx, 10*time.Second)
 				defer cancel()
 				programs, err := client.RemoteRunningPrograms(check, sessionID)
 				if err != nil {
@@ -314,7 +315,7 @@ func TestProviderServiceDebugAttachesOverSSHFromRunConfigurationAndBuild(t *test
 					return program.Kind == core.RemoteProgramProcess && program.ID == process.ID
 				})
 			}
-			if !serviceIsRunning() {
+			if !serviceIsRunning(t.Context()) {
 				t.Fatal("the remote session did not list the provider's running service")
 			}
 			h.app.stopDebugByUser(p)
@@ -329,8 +330,18 @@ func TestProviderServiceDebugAttachesOverSSHFromRunConfigurationAndBuild(t *test
 			if err != nil || len(forwards) != 0 {
 				t.Fatalf("provider stop left forwards: %+v, err=%v", forwards, err)
 			}
-			if serviceIsRunning() {
-				t.Fatal("the provider's debuggee remained active after Stop")
+			// Stop acknowledges the signal. The host reaps the process and
+			// removes its ID from the session inventory asynchronously.
+			stopping, stopWaiting := context.WithTimeout(t.Context(), 5*time.Second)
+			defer stopWaiting()
+			poll := time.NewTicker(25 * time.Millisecond)
+			defer poll.Stop()
+			for serviceIsRunning(stopping) {
+				select {
+				case <-stopping.Done():
+					t.Fatalf("the provider's debuggee %d remained active after Stop", process.ID)
+				case <-poll.C:
+				}
 			}
 		})
 	}
