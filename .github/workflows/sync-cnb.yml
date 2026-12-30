@@ -19,12 +19,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Skip when CNB_TOKEN is not configured
-        if: ${{ secrets.CNB_TOKEN == '' }}
-        run: printf '%s\n' 'CNB_TOKEN is not set; skipping CNB main mirror.'
+      - name: Check CNB token
+        id: check
+        env:
+          HAS_CNB_TOKEN: ${{ secrets.CNB_TOKEN != '' }}
+        run: |
+          if [[ "${HAS_CNB_TOKEN}" == "true" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' 'CNB_TOKEN is not set; skipping CNB main mirror.'
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Check out main
-        if: ${{ secrets.CNB_TOKEN != '' }}
+        if: steps.check.outputs.enabled == 'true'
         uses: actions/checkout@v7
         with:
           ref: main
@@ -32,7 +40,7 @@ jobs:
           persist-credentials: false
 
       - name: Sync main to CNB
-        if: ${{ secrets.CNB_TOKEN != '' }}
+        if: steps.check.outputs.enabled == 'true'
         uses: docker://tencentcom/git-sync
         env:
           PLUGIN_TARGET_URL: "https://cnb.cool/lithe-idea/Lithe-IDEA.git"
