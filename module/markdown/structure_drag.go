@@ -314,6 +314,27 @@ func (w *previewWindow) contentsDrop() (dropPoint, bool) {
 	return w.dropAt(w.drag.point)
 }
 
+// Keep the marker inside its pane, including the first and last drop gaps.
+func dropMarkerBounds(area gfx.Rect, y float32) gfx.Rect {
+	const size = 6
+	return gfx.Rect{
+		X:      area.X + size,
+		Y:      max(area.Y, min(y-size/2, area.Bottom()-size)),
+		Width:  max(0, area.Width-2*size),
+		Height: min(size, area.Height),
+	}
+}
+
+func drawDropMarker(dc *ui.DrawContext, r gfx.Rect, color gfx.Color) {
+	if r.Width < r.Height {
+		return
+	}
+	ink := dc.Fade(color)
+	radius := r.Height / 2
+	dc.Canvas.Rounded(gfx.Rect{X: r.X, Y: r.Y, Width: r.Height, Height: r.Height}, radius, ink)
+	dc.Canvas.Rounded(gfx.Rect{X: r.X + radius, Y: r.Y + radius - 1, Width: r.Width - radius, Height: 2}, 1, ink)
+}
+
 func (w *previewWindow) declareStructureDrag(look windowLook) {
 	if !w.drag.active {
 		return
@@ -346,16 +367,30 @@ func (w *previewWindow) declareStructureDrag(look windowLook) {
 	if d.list == &w.contents {
 		return
 	}
-	y := min(max(area.Y, drop.lineY-1), area.Bottom()-2)
+	// The gutter accepts drops, but the line belongs to the text column.
+	lineArea := area
+	if d.list == nil {
+		left := max(w.sourceArea.X, w.sourceView.TextLeft()-16)
+		lineArea.X, lineArea.Width = left, area.Right()-left
+	}
+	marker := dropMarkerBounds(lineArea, drop.lineY)
 	ui.Key("markdown-drag-line")
-	ui.Overlay(ui.OverlaySpec{Band: ui.LayerDrag, Bounds: ui.Rect{X: area.X, Y: y, Width: area.Width, Height: 2}}).Radius(1).Background(c.Accent)
+	ui.Overlay(ui.OverlaySpec{Band: ui.LayerDrag, Bounds: marker}).
+		Draw(func(dc *ui.DrawContext) { drawDropMarker(dc, dc.Rect, c.Subtle) })
+	const height, gap = 28, 4
 	label := d.label
 	width := min(float32(240), area.Width-8)
 	x := min(w.drag.point.X+12, area.Right()-width-4)
-	gy := min(w.drag.point.Y+12, area.Bottom()-30)
+	gy := min(w.drag.point.Y+12, area.Bottom()-height-gap)
+	if gy < marker.Bottom()+gap && gy+height > marker.Y-gap {
+		gy = marker.Bottom() + gap
+		if gy+height > area.Bottom() {
+			gy = max(area.Y, marker.Y-gap-height)
+		}
+	}
 	ui.Key("markdown-drag-ghost")
-	ui.Overlay(ui.OverlaySpec{Band: ui.LayerDrag, Bounds: ui.Rect{X: x, Y: gy, Width: width, Height: 28}}).
-		Radius(6).Background(c.Panel).Border(1, c.Accent).Shadow(gfx.ShadowMD).PadX(10).Items(ui.Center).Children(func() {
+	ui.Overlay(ui.OverlaySpec{Band: ui.LayerDrag, Bounds: ui.Rect{X: x, Y: gy, Width: width, Height: height}}).
+		Radius(6).Background(c.Panel).Border(1, c.Line.Mix(c.Subtle, 0.55)).Dashed().Shadow(gfx.ShadowSM).PadX(10).Items(ui.Center).Children(func() {
 		ui.Text(label).FontSize(12).Color(c.Text).Ellipsis()
 	})
 }

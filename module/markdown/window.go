@@ -705,8 +705,7 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 			}).Scrollbars().Label(label).FillWidth().Height(height).DrawOver(func(dc *ui.DrawContext) {
 				w.contentsGeometry.measure(dc)
 				if target, ok := w.contentsDrop(); ok {
-					y := min(max(dc.Rect.Y, target.lineY-1), dc.Rect.Bottom()-2)
-					dc.Canvas.Fill(gfx.Rect{X: dc.Rect.X, Y: y, Width: dc.Rect.Width, Height: 2}, look.Colors.Accent)
+					drawDropMarker(dc, dropMarkerBounds(dc.Rect, target.lineY), look.Colors.Subtle)
 				}
 			})
 		})
