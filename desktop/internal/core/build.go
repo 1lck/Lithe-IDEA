@@ -414,16 +414,16 @@ type BuildOptionPlugin struct {
 }
 
 // BuildOptionTexts is Core's answer to build.localizeOptions: one manifest per plugin, in request order, with
-// the option text translated when a file applied, and one translation report per plugin that declares a build
-// option.
+// buildSystems (displayName, run[].name, tasks[].displayName), buildOptions and buildRunEditors text translated
+// when a file applied, and one translation report per plugin that declares a build system.
 type BuildOptionTexts struct {
 	Manifests     []json.RawMessage     `json:"manifests"`
 	Localizations []RunTypeLocalization `json:"localizations"`
 }
 
-// LocalizeBuildOptions asks Core for the build plugins' manifests with their option text in language. Sent
-// without localizations, the reports name the files to read; sent again with them, the manifests are
-// translated.
+// LocalizeBuildOptions asks Core for the build plugins' manifests with their build-system, option and run-editor
+// text in language. Sent without localizations, the reports name the files to read; sent again with them, the
+// manifests are translated.
 func (c *Client) LocalizeBuildOptions(ctx context.Context, language string, plugins []BuildOptionPlugin) (BuildOptionTexts, error) {
 	const command = "build.localizeOptions"
 	var result BuildOptionTexts

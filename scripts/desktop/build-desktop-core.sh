@@ -552,8 +552,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core #443: bound history shutdown and distinguish cursor closure from Git failure.
 # Keep the operation ID when cancellation races a plugin function submission.
 # Core main #329: scoped plugin view idle backend release and agent handoff validation (includes #443-#445).
-# Core main #448, #449: Before Launch behavior booleans (showSettingsBeforeLaunch, activateToolWindow,
-# focusToolWindow) on run configurations (#2173) and plugin l10n for agent display names and buildSystems (#2493, #2139).
+# Core main #448: Before Launch behavior booleans on run configurations (Refs #2173).
+# Core main #449: localize agent display names and build-system labels (#2493, #2139).
 PINNED_CORE_REVISION="53046ec24246aa83f93f8fc696c179ea5104e35d"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
