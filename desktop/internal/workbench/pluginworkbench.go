@@ -338,8 +338,8 @@ func (w pluginWorkbench) Selections(ctx context.Context, root, id string) (plugi
 // composition on the window thread before applying the batch as one undoable
 // step. Documents marked large are rejected before taking a full text copy.
 func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginservice.EditRequest) (pluginservice.EditResult, error) {
-	if (request.SelectionBefore == nil) != (request.SelectionAfter == nil) {
-		return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "Both selections are required.")
+	if (request.SelectionBefore == nil) != (request.SelectionAfter == nil) || request.SelectionBefore != nil && len(request.Edits) == 0 {
+		return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "Supply both selections with a non-empty edit batch.")
 	}
 	coreEdits := make([]core.EditorTextEdit, 0, len(request.Edits))
 	for _, edit := range request.Edits {
@@ -479,6 +479,13 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 			if needsFullSync {
 				d.sync.full, d.sync.pending = wasFull, wasPending
 			}
+			// Core validated the original positions and edit ranges against this snapshot.
+			if request.SelectionAfter != nil && errors.Is(applyErr, editorview.ErrPosition) {
+				return pluginservice.EditResult{}, &pluginservice.HostError{
+					Code: pluginservice.CodeInvalidParams, Message: "Invalid selection in the edited document.",
+					Details: map[string]any{"field": "selectionAfter", "reason": "invalidPosition"},
+				}
+			}
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "An edit or selection has invalid positions.")
 		}
 		return pluginservice.EditResult{DocumentID: documentPublicID(d), Version: d.view.Revision(), Applied: true}, nil
@@ -515,6 +522,7 @@ func editorEditRejectionError(rejection *core.EditorTextEditRejection) error {
 	}
 	if rejection.PositionIndex != nil {
 		details["positionIndex"] = *rejection.PositionIndex
+		details["field"] = "selectionBefore"
 	}
 	return &pluginservice.HostError{
 		Code:    pluginservice.CodeInvalidParams,

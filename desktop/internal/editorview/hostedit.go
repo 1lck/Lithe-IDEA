@@ -205,6 +205,10 @@ func (v *View) applyEdits(edits []TextEdit, original, result *EditSelection) err
 		v.anchor, v.caret = oldAnchor, oldCaret
 	}
 	v.edit(start, oldEnd, text, editOther)
+	if original != nil {
+		v.SetSelection(anchor, caret)
+		return nil
+	}
 	v.anchor, v.caret = min(anchor, v.text.Len()), min(caret, v.text.Len())
 	v.moved()
 	return nil

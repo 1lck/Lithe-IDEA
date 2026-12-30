@@ -317,6 +317,18 @@ func TestPluginWorkbenchEditEmptyBatchAndPreconditionsSkipPlanner(t *testing.T) 
 		t.Fatalf("empty batch = %+v, err=%v, calls=%d", emptyRes, err, spy.calls.Load())
 	}
 
+	start := pluginservice.Position{Line: 1, Column: 1}
+	selection := &pluginservice.Selection{Anchor: start, Active: start}
+	_, err = callOnWindow(h, "empty selection edit", func(ctx context.Context) (pluginservice.EditResult, error) {
+		return w.Edit(ctx, root, pluginservice.EditRequest{
+			DocumentID: documentPublicID(d), ExpectedVersion: rev,
+			SelectionBefore: selection, SelectionAfter: selection,
+		})
+	})
+	if hostErrorCode(err) != pluginservice.CodeInvalidParams || spy.calls.Load() != 0 {
+		t.Fatalf("empty batch with selections: %v", err)
+	}
+
 	_, err = callOnWindow(h, "stale edit", func(ctx context.Context) (pluginservice.EditResult, error) {
 		return w.Edit(ctx, root, pluginservice.EditRequest{
 			DocumentID:      documentPublicID(d),
@@ -426,12 +438,24 @@ func TestPluginWorkbenchEditViaPluginServiceRPC(t *testing.T) {
 			t.Fatalf("selection = %s (%v), want %+v", raw, refusal, want)
 		}
 	}
-	change["selectionAfter"] = pluginservice.Selection{Anchor: pos(3, 4), Active: pos(1, 1)}
 	revision := d.view.Revision()
-	if _, refusal := callRPC("editor/applyEdits", change); refusal == nil || d.view.Revision() != revision {
-		t.Fatal("accepted an invalid result selection")
+	for _, field := range []string{"selectionBefore", "selectionAfter"} {
+		saved := change[field]
+		for _, invalid := range []any{nil, pluginservice.Selection{Anchor: pos(3, 4), Active: pos(1, 1)}} {
+			change[field] = invalid
+			_, refusal := callRPC("editor/applyEdits", change)
+			if refusal == nil || refusal.Code != pluginservice.CodeInvalidParams || d.view.Revision() != revision {
+				t.Fatalf("accepted invalid %s: %v", field, invalid)
+			}
+			if invalid != nil {
+				var details struct{ Field string }
+				if json.Unmarshal(refusal.Details, &details) != nil || details.Field != field {
+					t.Fatalf("missing %s detail: %s", field, refusal.Details)
+				}
+			}
+		}
+		change[field] = saved
 	}
-	change["selectionAfter"] = after
 	if _, refusal := callRPC("editor/applyEdits", change); refusal != nil {
 		t.Fatal(refusal)
 	}
