@@ -56,7 +56,7 @@ func TestViewBackendLastOwnerConsent(t *testing.T) {
 	}
 	current.openViews = 0
 	caller := pluginhost.Caller{PluginID: id, SessionID: current.Session.ID}
-	hold := s.resources.add(caller, "ctx", func() {})
+	hold := s.resources.add(caller, ContextRef{ContextID: "ctx", Generation: 1}, func() {})
 	if s.detachIdleViewBackend(current) {
 		t.Fatal("detached with a host resource")
 	}
