@@ -534,7 +534,14 @@ func (a *App) debugConsole(p *project) {
 	}
 	console := ui.Row().Fill().Clip().Children(func() {
 		ui.Key(c.key)
-		ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
+		ui.Part("console-region")
+		region := ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().
+			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
+		if p.debug.focus {
+			region.RequestFocus()
+			p.debug.focus = false
+		}
+		region.Children(func() {
 			if c.find.open {
 				ui.Part("find")
 				a.outputFindBar(p, &c.find, &c.output, &c.view)
@@ -542,10 +549,6 @@ func (a *App) debugConsole(p *project) {
 			if c.output.empty() {
 				ui.Part("console-empty")
 				empty := ui.Row().Fill().Center().HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup})
-				if p.debug.focus {
-					empty.RequestFocus()
-					p.debug.focus = false
-				}
 				empty.Children(func() {
 					a.panelMessage(i18n.Shared(a.language(), "desktop.debug.consoleEmpty"), a.colors.Subtle)
 				})
@@ -559,11 +562,7 @@ func (a *App) debugConsole(p *project) {
 				toggleWrap: a.toggleRunWrapFromMenu,
 			}
 			ui.Part("lines")
-			consoleBox := a.outputListWithScroll(p, &c.view, outputScopeRun, label, &c.output, 0, a.runWrap, &c.scrollToEnd, &c.find, menu).Grow(1)
-			if p.debug.focus {
-				consoleBox.RequestFocus()
-				p.debug.focus = false
-			}
+			a.outputListWithScroll(p, &c.view, outputScopeRun, label, &c.output, 0, a.runWrap, &c.scrollToEnd, &c.find, menu).Grow(1)
 		})
 		ui.Divider()
 		a.runConsoleActions(p, c.output.empty(), &c.find, &c.view, func() {

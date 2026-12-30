@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -78,6 +80,12 @@ func TestVisualRunConfigLaunchOptions(t *testing.T) {
 				draft := d.drafts["user:server"]
 				return draft != nil && draft.form != nil && draft.form.ready() && draft.form.beforeLaunch != nil
 			})
+			h.settleChain()
+			lang := h.app.language()
+			beforeHit := h.pageHit(i18n.Shared(lang, "native.collapseSection") + " " + i18n.Shared(lang, "desktop.runConfig.fieldBeforeLaunch"))
+			if err := h.driver.Scroll(gfx.ScrollEvent{X: beforeHit.Bounds.X + 20, Y: beforeHit.Bounds.Y, DeltaY: 2000, Precise: true}); err != nil {
+				t.Fatal(err)
+			}
 			shot("default")
 
 			f := d.drafts["user:server"].form

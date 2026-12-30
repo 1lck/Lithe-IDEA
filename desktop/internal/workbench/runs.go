@@ -15,7 +15,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui/textview"
 )
 
@@ -846,8 +845,7 @@ func (a *App) stopRunsForProject(p *project) {
 type runConsoleState struct {
 	// console is the console's selection and scroll state; scrollToEnd requests jumping to
 	// the newest line on the next paint when horizontal scrolling owns the outer scroll area.
-	console      textview.View
-	scrollToEnd  bool
-	find         outputFind
-	emptyFocusID gfx.ID
+	console     textview.View
+	scrollToEnd bool
+	find        outputFind
 }

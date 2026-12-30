@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 // TestRunConfigLaunchOptionsFormRendersDisablesAndSaves verifies that the three
@@ -32,6 +33,11 @@ func TestRunConfigLaunchOptionsFormRendersDisablesAndSaves(t *testing.T) {
 	focusLabel := i18n.Shared(lang, "desktop.runConfig.fieldFocusToolWindow")
 
 	beforeHit := h.pageHit(i18n.Shared(lang, "native.collapseSection") + " " + i18n.Shared(lang, "desktop.runConfig.fieldBeforeLaunch"))
+	if err := h.driver.Scroll(gfx.ScrollEvent{X: beforeHit.Bounds.X + 20, Y: beforeHit.Bounds.Y, DeltaY: 2000, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	beforeHit = h.pageHit(i18n.Shared(lang, "native.collapseSection") + " " + i18n.Shared(lang, "desktop.runConfig.fieldBeforeLaunch"))
 	showHit := h.pageHit(showLabel)
 	activateHit := h.pageHit(activateLabel)
 	focusHit := h.pageHit(focusLabel)

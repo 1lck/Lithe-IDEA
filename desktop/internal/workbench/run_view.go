@@ -736,7 +736,14 @@ func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, k
 			services.log.find.invalidate()
 		}
 	}
-	ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
+	ui.Part("console-region")
+	region := ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().
+		HitWith(ui.ID(), a.text.Build.Output, gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
+	if focus != nil && *focus {
+		region.RequestFocus()
+		*focus = false
+	}
+	region.Children(func() {
 		a.runPerformanceChart(p, run)
 		if view.find.open {
 			ui.Part("find")
@@ -744,14 +751,8 @@ func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, k
 		}
 		if run.output.empty() {
 			ui.Part("empty-output")
-			emptyID := ui.ID()
 			empty := ui.Row().FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).
-				HitWith(emptyID, a.text.Build.Output, gfx.HitOptions{Role: gfx.RoleGroup})
-			view.emptyFocusID = emptyID
-			if focus != nil && *focus {
-				empty.RequestFocus()
-				*focus = false
-			}
+				HitWith(ui.ID(), a.text.Build.Output, gfx.HitOptions{Role: gfx.RoleGroup})
 			empty.Children(func() {
 				ui.Text(a.text.Build.EmptyOutput).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			})
@@ -788,15 +789,7 @@ func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, k
 				}
 			},
 		}
-		consoleBox := a.outputListWithScroll(p, &view.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &view.scrollToEnd, &view.find, menu).Grow(1)
-		transferFocus := !view.emptyFocusID.IsZero() && ui.Canvas() != nil && ui.Canvas().Focused() == view.emptyFocusID
-		view.emptyFocusID = gfx.ID{}
-		if (focus != nil && *focus) || transferFocus {
-			consoleBox.RequestFocus()
-			if focus != nil {
-				*focus = false
-			}
-		}
+		a.outputListWithScroll(p, &view.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &view.scrollToEnd, &view.find, menu).Grow(1)
 	})
 	ui.Divider()
 	a.runConsoleActions(p, run.output.empty(), &view.find, &view.console, func() {
