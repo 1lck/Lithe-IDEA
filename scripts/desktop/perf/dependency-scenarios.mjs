@@ -69,6 +69,8 @@ export const scenarios = {
   ],
   encoding: cases('LargeDocumentEncoding', ['read', 'firstFrame', 'write'], ['gbk', 'utf-16le', 'utf-8-bom'], ['64MiB']),
   modules: [
+    ...cases('SnapshotText', ['original2MiB', 'edited2MiB']), ...cases('PositionRoundTrip', ['ascii2MiB', 'mixed2MiB']),
+    ...cases('MatchSelection', ['next4096', 'all4096']), ...cases('SelectionPaint', ['4096', '65536']),
     ...cases('ProcessGrid', ['opaque', 'fading']), 'BenchmarkProcessWidgets', 'BenchmarkProcessOutput', 'BenchmarkProcessLogPack',
     'BenchmarkDocBlockPaint', 'BenchmarkDocBlockScroll', 'BenchmarkDocBlockNavigate20',
     'BenchmarkTableScroll', 'BenchmarkTableKeyDown',

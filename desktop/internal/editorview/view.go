@@ -737,28 +737,12 @@ func (v *View) GoToNavigation(line, column int, wholeLine bool) bool {
 	}
 	line = min(max(line, 0), v.text.LineCount()-1)
 	v.expandDocBlockAtLine(line)
-	start, end := v.text.LineStart(line), v.lineContentEnd(line)
+	start, end := lineContentSpan(v.text, line)
 	v.anchor, v.caret = start, start
 	if wholeLine {
 		v.caret = end
 	} else {
-		remaining := max(column, 0)
-		v.text.Chunks(start, end, func(chunk string) bool {
-			for len(chunk) > 0 && remaining > 0 {
-				r, size := utf8.DecodeRuneInString(chunk)
-				units := 1
-				if r > 0xffff {
-					units = 2
-				}
-				if units > remaining {
-					return false
-				}
-				remaining -= units
-				v.caret += size
-				chunk = chunk[size:]
-			}
-			return remaining > 0
-		})
+		v.caret, _ = v.text.UTF16Offset(start, end, column)
 		v.anchor = v.caret
 	}
 	v.clickedBracket = bracketClick{}
@@ -771,39 +755,10 @@ func (v *View) CaretUTF16() (int, int) {
 	if v.caretUTF16Valid && v.caretUTF16Offset == v.caret && v.caretUTF16Text.Same(v.text) {
 		return v.caretUTF16Line, v.caretUTF16Column
 	}
-	line := v.text.LineOf(v.caret)
-	column := v.utf16Units(v.text.LineStart(line), v.caret)
+	line, column := v.text.UTF16Position(v.caret)
 	v.caretUTF16Text, v.caretUTF16Offset = v.text, v.caret
 	v.caretUTF16Line, v.caretUTF16Column, v.caretUTF16Valid = line, column, true
 	return line, column
-}
-
-func utf16Length(text string) int {
-	units := 0
-	// Invalid UTF-8 ranges as U+FFFD, one unit, as utf16Units counts it.
-	for _, r := range text {
-		units++
-		if r > 0xffff {
-			units++
-		}
-	}
-	return units
-}
-
-func (v *View) utf16Units(start, end int) int {
-	units := 0
-	v.text.Chunks(start, end, func(chunk string) bool {
-		// A character past the Basic Multilingual Plane takes a surrogate pair. Invalid UTF-8
-		// decodes as U+FFFD, one unit, as utf16Length counts it.
-		for _, r := range chunk {
-			units++
-			if r > 0xffff {
-				units++
-			}
-		}
-		return true
-	})
-	return units
 }
 
 // Caret is the caret's line and column, both from zero; the column counts bytes.
@@ -1049,7 +1004,7 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 		start <= v.caretUTF16Offset && v.caretUTF16Offset <= end && !strings.ContainsRune(text, '\n')
 	column := 0
 	if cacheEdit {
-		column = v.caretUTF16Column - v.utf16Units(start, v.caretUTF16Offset) + utf16Length(text)
+		column = v.caretUTF16Column - v.text.UTF16Units(start, v.caretUTF16Offset) + rope.UTF16Length(text)
 	}
 	adjustedCells, adjusted := v.adjustCaretLine(firstLine, start, end, text)
 	before := v.text
@@ -1115,18 +1070,21 @@ func (v *View) editBetween(start, end int, text string) Edit {
 // bar reads that column on every frame, so a keystroke on a line of megabytes counts the few bytes
 // between the caret and the edit, not the line before it.
 func (v *View) positionAt(offset int) (line, column int) {
+	if !v.caretUTF16Valid || !v.caretUTF16Text.Same(v.text) {
+		return v.text.UTF16Position(offset)
+	}
 	line = v.text.LineOf(offset)
 	lineStart := v.text.LineStart(line)
-	if v.caretUTF16Valid && v.caretUTF16Line == line && v.caretUTF16Text.Same(v.text) {
+	if v.caretUTF16Line == line {
 		known := v.caretUTF16Offset
 		switch {
 		case offset >= known && offset-known < offset-lineStart:
-			return line, v.caretUTF16Column + v.utf16Units(known, offset)
+			return line, v.caretUTF16Column + v.text.UTF16Units(known, offset)
 		case offset < known && known-offset < offset-lineStart:
-			return line, v.caretUTF16Column - v.utf16Units(offset, known)
+			return line, v.caretUTF16Column - v.text.UTF16Units(offset, known)
 		}
 	}
-	return line, v.utf16Units(lineStart, offset)
+	return line, v.text.UTF16Units(lineStart, offset)
 }
 
 // reportEdit gives edit to OnEdit, when the window set one.

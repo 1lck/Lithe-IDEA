@@ -2066,12 +2066,11 @@ func (v *View) docBlockSelected(ab activeDocBlock, selStart, selEnd int) bool {
 	if selStart < selEnd && selStart < blockEnd && selEnd > blockStart {
 		return true
 	}
-	for _, c := range v.extra {
-		a, b := c.anchor, c.caret
-		if a > b {
-			a, b = b, a
+	for _, c := range v.extraFrom(blockStart) {
+		if c.lo() >= blockEnd {
+			break
 		}
-		if a < b && a < blockEnd && b > blockStart {
+		if c.lo() < c.hi() && c.hi() > blockStart {
 			return true
 		}
 	}

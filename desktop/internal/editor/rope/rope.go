@@ -12,6 +12,7 @@ package rope
 
 import (
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -27,7 +28,7 @@ const (
 )
 
 // node is a leaf, which holds text, or an inner node, which holds children of one height less.
-// A node is never changed once it is part of a Rope.
+// Only the lazily computed UTF-16 count can change after construction.
 type node struct {
 	// height is 0 at a leaf; every leaf of a tree is at the same depth.
 	height int
@@ -35,10 +36,12 @@ type node struct {
 	length int
 	// newlines is the number of "\n" bytes below the node.
 	newlines int
+	// units counts UTF-16 code units, so position lookups can skip subtrees.
+	units atomic.Uint64
 	// children are an inner node's subtrees, in order; nil at a leaf.
 	children []*node
-	// text is a leaf's bytes. A leaf made from part of another one shares its memory, as a
-	// substring shares the backing array of the string it is cut from.
+	// text is the exact range of a contiguous subtree, empty on branches
+	// spanning multiple strings. A slice keeps its source alive.
 	text string
 	// source is the entire string retained by a leaf, including bytes outside
 	// its slice. A freshly built single-source tree also records it on branches.
@@ -322,10 +325,7 @@ func (r Rope) LineSpan(line int) (start, end int) {
 			offset += child.length
 		}
 	}
-	at := -1
-	for ; k > 0; k-- {
-		at += 1 + strings.IndexByte(n.text[at+1:], '\n')
-	}
+	at := n.lineBreak(k)
 	start = offset + at + 1
 	if next := strings.IndexByte(n.text[at+1:], '\n'); next >= 0 {
 		return start, start + next
@@ -336,12 +336,19 @@ func (r Rope) LineSpan(line int) (start, end int) {
 // LineOf returns the line that offset is on. The offset of a "\n" is on the line the break ends;
 // an offset past the end is on the last line.
 func (r Rope) LineOf(offset int) int {
-	if r.root == nil || offset <= 0 {
+	if r.root == nil || offset <= 0 || r.root.newlines == 0 {
 		return 0
 	}
 	if offset >= r.root.length {
 		return r.root.newlines
 	}
+	line, _ := r.lineAt(offset)
+	return line
+}
+
+// lineAt also returns the prefix of the leaf before an in-bounds offset,
+// so a caller computing the column can often avoid a second tree search.
+func (r Rope) lineAt(offset int) (int, string) {
 	line := 0
 	n := r.root
 	for n.children != nil {
@@ -354,7 +361,30 @@ func (r Rope) LineOf(offset int) int {
 			line += child.newlines
 		}
 	}
-	return line + strings.Count(n.text[:offset], "\n")
+	return line + strings.Count(n.text[:offset], "\n"), n.text[:offset]
+}
+
+// lineBreak finds the k-th newline in a leaf, counting from one. Count
+// halves in bulk until only a handful of individual searches remain.
+func (n *node) lineBreak(k int) int {
+	if k == n.newlines && n.text[n.length-1] == '\n' {
+		return n.length - 1
+	}
+	lo, hi := 0, n.length
+	for k > 5 && hi-lo > 64 {
+		mid := (lo + hi) / 2
+		count := strings.Count(n.text[lo:mid], "\n")
+		if k <= count {
+			hi = mid
+		} else {
+			k -= count
+			lo = mid
+		}
+	}
+	for ; k > 0; k-- {
+		lo += 1 + strings.IndexByte(n.text[lo:hi], '\n')
+	}
+	return lo - 1
 }
 
 // newlineOffset returns the offset of the k-th "\n" below n, counted from 1; n holds at least k.
@@ -370,16 +400,16 @@ func newlineOffset(n *node, k int) int {
 			offset += child.length
 		}
 	}
-	at := -1
-	for ; k > 0; k-- {
-		at += 1 + strings.IndexByte(n.text[at+1:], '\n')
-	}
-	return offset + at
+	return offset + n.lineBreak(k)
 }
 
 // AppendRange appends the bytes from start to end of r to dst. The range is clamped to r.
 func (r Rope) AppendRange(dst []byte, start, end int) []byte {
-	r.Chunks(start, end, func(chunk string) bool {
+	start, end = max(0, start), min(r.Len(), end)
+	if start >= end {
+		return dst
+	}
+	r.root.parts(start, end, func(chunk string) bool {
 		dst = append(dst, chunk...)
 		return true
 	})
@@ -391,7 +421,8 @@ func (r Rope) AppendLine(dst []byte, line int) []byte {
 	if line < 0 || line >= r.LineCount() {
 		return dst
 	}
-	return r.AppendRange(dst, r.LineStart(line), r.LineEnd(line))
+	start, end := r.LineSpan(line)
+	return r.AppendRange(dst, start, end)
 }
 
 // Line returns line, without the "\n" that ends it. See LineCopied for what it costs.
@@ -409,7 +440,7 @@ func (r Rope) LineCopied(line int) (string, bool) {
 	if r.root == nil || line < 0 || line > r.root.newlines {
 		return "", false
 	}
-	return r.Substring(r.LineStart(line), r.LineEnd(line))
+	return r.Substring(r.LineSpan(line))
 }
 
 // Substring returns the bytes from start to end of r, clamped to r, and whether they had to be
@@ -425,7 +456,7 @@ func (r Rope) Substring(start, end int) (string, bool) {
 	}
 	var joined strings.Builder
 	joined.Grow(end - start)
-	r.Chunks(start, end, func(chunk string) bool {
+	r.root.parts(start, end, func(chunk string) bool {
 		joined.WriteString(chunk)
 		return true
 	})
@@ -455,24 +486,24 @@ func (r Rope) span(start, end int) (string, bool) {
 	return n.text[start:end], true
 }
 
-// Bytes returns a copy of all of r.
+// Bytes returns a writable copy of all of r.
 func (r Rope) Bytes() []byte {
 	return r.AppendRange(make([]byte, 0, r.Len()), 0, r.Len())
 }
 
-// String returns all of r. A rope of one leaf returns the leaf's own memory; a larger one is
-// joined into a new string.
+// String shares a contiguous immutable snapshot. After edits it joins
+// the remaining original subtrees and the new text in one allocation.
 func (r Rope) String() string {
 	if r.root == nil {
 		return ""
 	}
-	if r.root.children == nil {
+	if r.root.text != "" {
 		return r.root.text
 	}
 	var b strings.Builder
 	b.Grow(r.Len())
-	r.Chunks(0, r.Len(), func(chunk string) bool {
-		b.WriteString(chunk)
+	r.root.parts(0, r.Len(), func(part string) bool {
+		b.WriteString(part)
 		return true
 	})
 	return b.String()
@@ -481,7 +512,7 @@ func (r Rope) String() string {
 // ByteAt returns the byte at offset, which must be within r.
 func (r Rope) ByteAt(offset int) byte {
 	n := r.root
-	for n.children != nil {
+	for n.text == "" {
 		for _, child := range n.children {
 			if offset < child.length {
 				n = child
@@ -501,19 +532,24 @@ func (r Rope) Chunks(start, end int, yield func(chunk string) bool) {
 	if start >= end {
 		return
 	}
-	chunks(r.root, start, end, yield)
+	r.root.walkRange(start, end, false, yield)
 }
 
-// chunks walks the leaves of n that overlap start to end, offsets relative to n.
-func chunks(n *node, start, end int, yield func(string) bool) bool {
-	if n.children == nil {
+// parts coalesces contiguous subtrees. Chunks still exposes individual
+// leaves to callers that rely on bounded chunk sizes.
+func (n *node) parts(start, end int, yield func(string) bool) {
+	n.walkRange(start, end, true, yield)
+}
+
+func (n *node) walkRange(start, end int, coalesce bool, yield func(string) bool) bool {
+	if n.children == nil || coalesce && n.text != "" {
 		return yield(n.text[max(start, 0):min(end, n.length)])
 	}
 	offset := 0
 	for _, child := range n.children {
 		next := offset + child.length
 		if next > start {
-			if !chunks(child, start-offset, end-offset, yield) {
+			if !child.walkRange(start-offset, end-offset, coalesce, yield) {
 				return false
 			}
 		}
@@ -739,9 +775,9 @@ func build(text string) *node {
 	if len(text) <= maxLeaf {
 		return newLeaf(text)
 	}
-	leaves, rest := cutLeaves(nil, text, text)
+	leaves, rest := cutLeaves(make([]*node, 0, len(text)/(maxLeaf*3/4)+1), text, text)
 	root := buildLevels(lastLeaves(leaves, rest, text))
-	indexStorage(root, new(storage), 1, text)
+	indexStorage(root, new(storage), 1, text, 0)
 	return root
 }
 
@@ -831,8 +867,9 @@ func splitPoint(text string) int {
 // last line break in its last quarter, or at maxLeaf, never inside a UTF-8 sequence.
 func cutPoint(text string) int {
 	lo := maxLeaf - maxLeaf/4
-	if i := strings.LastIndexByte(text[lo:maxLeaf], '\n'); i >= 0 {
-		return lo + i + 1
+	// Skip the backwards byte loop on long lines. IndexByte scans in blocks.
+	if strings.IndexByte(text[lo:maxLeaf], '\n') >= 0 {
+		return lo + strings.LastIndexByte(text[lo:maxLeaf], '\n') + 1
 	}
 	return runeBoundary(text, maxLeaf, lo, maxLeaf)
 }

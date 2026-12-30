@@ -2,6 +2,7 @@ package editorview
 
 import (
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
@@ -112,7 +113,7 @@ func (v *View) eachCaret(op func() bool) bool {
 	}
 	goal := v.goal
 	acted := false
-	out := make([]span, len(all))
+	shift := 0
 	for i := len(all) - 1; i >= 0; i-- {
 		v.anchor, v.caret = all[i].anchor, all[i].caret
 		v.extra = nil
@@ -125,17 +126,19 @@ func (v *View) eachCaret(op func() bool) bool {
 		if op() {
 			acted = true
 		}
-		delta := v.text.Len() - before
-		out[i] = span{v.anchor, v.caret}
+		shift += v.text.Len() - before
 		if i == primary {
 			goal = v.goal
 		}
-		for j := i + 1; j < len(out); j++ {
-			out[j].anchor += delta
-			out[j].caret += delta
-		}
+		// Record each caret relative to the original document length.
+		// Adding the final shift leaves just the edits to its left.
+		all[i] = span{v.anchor - shift, v.caret - shift}
 	}
-	v.setSpans(out, primary)
+	for i := range all {
+		all[i].anchor += shift
+		all[i].caret += shift
+	}
+	v.setSpans(all, primary)
 	v.goal = goal
 	v.moved()
 	v.goal = goal
@@ -173,8 +176,7 @@ func (v *View) insertAll(text string, kind editKind, paste bool) {
 			parts = lines
 		}
 	}
-	all, _ := v.spans()
-	index := len(all)
+	index := len(v.extra) + 1
 	v.eachCaret(func() bool {
 		index--
 		piece := text
@@ -189,11 +191,22 @@ func (v *View) insertAll(text string, kind editKind, paste bool) {
 // selectedTexts is the text of every selection, in text order, one per line.
 func (v *View) selectedTexts() string {
 	all, _ := v.spans()
-	parts := make([]string, 0, len(all))
+	size := len(all) - 1
 	for _, s := range all {
-		parts = append(parts, string(v.text.AppendRange(nil, s.lo(), s.hi())))
+		size += s.hi() - s.lo()
 	}
-	return strings.Join(parts, "\n")
+	var text strings.Builder
+	text.Grow(size)
+	for i, s := range all {
+		if i > 0 {
+			text.WriteByte('\n')
+		}
+		v.text.Chunks(s.lo(), s.hi(), func(chunk string) bool {
+			text.WriteString(chunk)
+			return true
+		})
+	}
+	return text.String()
 }
 
 // toggleCaret adds a caret at offset, or takes away the one there.
@@ -275,16 +288,21 @@ func (v *View) AddNextOccurrence() bool {
 		v.moved()
 		return true
 	}
-	needle := v.text.AppendRange(nil, start, end)
+	needle, _ := v.text.Substring(start, end)
 	all, _ := v.spans()
-	last := all[len(all)-1].hi()
-	at := v.findFrom(needle, last, all)
+	at := v.nextOccurrence(needle, all)
 	if at < 0 {
 		return false
 	}
-	all = append(all, span{at, at + len(needle)})
-	slices.SortStableFunc(all, func(a, b span) int { return a.lo() - b.lo() })
-	v.setSpans(all, slices.Index(all, span{at, at + len(needle)}))
+	// A new match cannot overlap the original selection. With extra
+	// carets we must still merge any empty caret touching the new range.
+	if len(all) == 1 {
+		v.extra = all
+		v.anchor, v.caret = at, at+len(needle)
+	} else {
+		i := sort.Search(len(all), func(i int) bool { return all[i].lo() >= at })
+		v.setSpans(slices.Insert(all, i, span{at, at + len(needle)}), i)
+	}
 	v.moved()
 	return true
 }
@@ -299,25 +317,26 @@ func (v *View) SelectAllOccurrences() bool {
 			return false
 		}
 	}
-	needle := v.text.AppendRange(nil, start, end)
-	data := v.text.Bytes()
-	var all []span
+	needle, _ := v.text.Substring(start, end)
+	// Matches are already ordered and disjoint. Reuse the selection storage
+	// and remove the primary match once, without sorting or merging it.
+	all := v.extra[:0]
 	primary := 0
-	for at := 0; at <= len(data)-len(needle); {
-		i := strings.Index(string(data[at:]), string(needle))
-		if i < 0 {
-			break
-		}
-		if at+i == start {
+	v.text.Matches(0, v.text.Len(), needle, func(at int) bool {
+		if at == start {
 			primary = len(all)
 		}
-		all = append(all, span{at + i, at + i + len(needle)})
-		at += i + max(len(needle), 1)
-	}
+		all = append(all, span{at, at + len(needle)})
+		return true
+	})
 	if len(all) == 0 {
 		return false
 	}
-	v.setSpans(all, primary)
+	v.anchor, v.caret = all[primary].anchor, all[primary].caret
+	v.extra = slices.Delete(all, primary, primary+1)
+	if len(v.extra) == 0 {
+		v.extra = nil
+	}
 	v.moved()
 	return true
 }
@@ -335,30 +354,25 @@ func (v *View) UnselectOccurrence() bool {
 	return true
 }
 
-// findFrom is the offset of the first occurrence of needle at or after from that is not inside
-// one of taken, going on from the start of the text; -1 when there is none.
-func (v *View) findFrom(needle []byte, from int, taken []span) int {
-	data := string(v.text.Bytes())
-	text := string(needle)
-	free := func(at int) bool {
-		for _, s := range taken {
-			if at < s.hi() && at+len(text) > s.lo() {
-				return false
-			}
-		}
-		return true
+// nextOccurrence starts after the last selection. On wrap, only search
+// the gaps between the ordered selections, so matches cannot overlap them.
+func (v *View) nextOccurrence(needle string, taken []span) int {
+	at := -1
+	first := func(offset int) bool {
+		at = offset
+		return false
 	}
-	for _, base := range []int{from, 0} {
-		for at := base; at <= len(data); {
-			i := strings.Index(data[at:], text)
-			if i < 0 {
-				break
-			}
-			if free(at + i) {
-				return at + i
-			}
-			at += i + 1
+	v.text.Matches(taken[len(taken)-1].hi(), v.text.Len(), needle, first)
+	if at >= 0 {
+		return at
+	}
+	from := 0
+	for _, s := range taken {
+		v.text.Matches(from, s.lo(), needle, first)
+		if at >= 0 {
+			return at
 		}
+		from = max(from, s.hi())
 	}
 	return -1
 }
@@ -384,11 +398,25 @@ func (v *View) cloneCaret(dir int) bool {
 	return true
 }
 
+// Extra selections are ordered and disjoint, including after undo. Skip
+// selections above the viewport, retaining any that extend into it.
+func (v *View) extraFrom(start int) []span {
+	i := sort.Search(len(v.extra), func(i int) bool { return v.extra[i].hi() >= start })
+	return v.extra[i:]
+}
+
 // paintExtraCarets draws the extra selections' carets; their selections are drawn with the
 // primary's (see Paint).
-func (v *View) paintExtraCarets(canvas *gfx.Canvas, look Look) {
+func (v *View) paintExtraCarets(canvas *gfx.Canvas, look Look, firstLine, lastLine int) {
 	primary := v.caret
-	for _, s := range v.extra {
+	start, end := v.text.LineStart(firstLine), v.text.LineEnd(lastLine)
+	for _, s := range v.extraFrom(start) {
+		if s.caret > end {
+			break
+		}
+		if s.caret < start {
+			continue
+		}
 		v.caret = s.caret
 		if x, y, ok := v.caretPoint(); ok {
 			v.paintConfiguredCaret(canvas, x, y, look.Caret)
@@ -400,7 +428,10 @@ func (v *View) paintExtraCarets(canvas *gfx.Canvas, look Look) {
 // extraSelectionCells is the cells of line l the extra selections cover, as ranges.
 func (v *View) extraSelectionCells(l lineRef, out [][2]int) [][2]int {
 	out = out[:0]
-	for _, s := range v.extra {
+	for _, s := range v.extraFrom(l.start) {
+		if s.lo() > l.start+l.size {
+			break
+		}
 		if from, to := v.selectionCells(l, s.lo(), s.hi()); to > from {
 			out = append(out, [2]int{from, to})
 		}
