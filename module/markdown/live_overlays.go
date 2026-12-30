@@ -47,6 +47,9 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 		}
 		switch b.kind {
 		case markdown.Item:
+			if p, ok := v.DocProjectionAt(b.first).(*inlineProjection); ok && p.task && p.active == 0 {
+				continue
+			}
 			w.declareLiveTaskCheckbox(b, top, textLeft, src, look)
 		case markdown.Code:
 			w.declareLiveCodeOverlay(b, top, src, look)
