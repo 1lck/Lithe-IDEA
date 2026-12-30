@@ -1549,15 +1549,13 @@ func (a *App) openPlugins(options Options) {
 	service.ToolchainIssue = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "toolchain_provider_discovery", err)
 	}
-
-	service.WorkspaceWatchIssue = func(ctx context.Context, err error) {
-		a.backgroundFailedIn(ctx, "plugin_workspace_watch", remoteLogError(err))
-	}
 	service.BuildConfigurationIssue = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "plugin_build_configuration_watch", documentLogError(err))
 	}
+	// Native watch failures carry local paths. Core projection errors can also
+	// include the remote host and its paths in the message itself.
 	service.WorkspaceWatchIssue = func(ctx context.Context, err error) {
-		a.backgroundFailedIn(ctx, "plugin_workspace_watch", documentLogError(err))
+		a.backgroundFailedIn(ctx, "plugin_workspace_watch", remoteLogError(err))
 	}
 	service.RuntimeIssue = a.recordPluginRuntimeIssue
 	service.ContextIssue = func(ctx context.Context, err error) {

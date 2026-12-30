@@ -56,7 +56,7 @@ func (c RemoteArchiveCache) Read(ctx context.Context, digest string, consume fun
 	var opened fs.FileInfo
 	err = c.locked(ctx, func() error {
 		info, err := os.Lstat(path)
-		// log-exempt: A missing cache entry is a normal cache miss.
+		// log-exempt: 预期的缺失：缓存中尚无此归档，交由调用方下载。
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
@@ -95,7 +95,7 @@ func (c RemoteArchiveCache) Read(ctx context.Context, digest string, consume fun
 	// A concurrent eviction or replacement must not inherit this hit.
 	return true, c.locked(ctx, func() error {
 		current, err := os.Lstat(path)
-		// log-exempt: Eviction after opening does not invalidate verified bytes.
+		// log-exempt: 预期的缺失：已读取的归档被逐出后无需更新使用时间。
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}

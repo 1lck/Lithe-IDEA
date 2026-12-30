@@ -140,6 +140,7 @@ func (w *remoteWorkspaceWatch) offer(connection *core.RemoteWorkspaceConnection,
 func (s *Service) serveWorkspaceWatch(lifetime context.Context, caller pluginhost.Caller, id string, watch *remoteWorkspaceWatch) {
 	defer s.resources.dispose(caller, id)
 	var sequence uint64
+	var deliveryGap bool
 	for {
 		select {
 		case <-lifetime.Done():
@@ -155,7 +156,7 @@ func (s *Service) serveWorkspaceWatch(lifetime context.Context, caller pluginhos
 		}
 		request := watch.request
 		request.HostPaths = batch.paths
-		request.RequiresRescan = batch.rescan || !batch.connection.IsCurrent()
+		request.RequiresRescan = deliveryGap || batch.rescan || !batch.connection.IsCurrent()
 		if request.RequiresRescan {
 			request.HostPaths = nil
 		}
@@ -191,9 +192,26 @@ func (s *Service) serveWorkspaceWatch(lifetime context.Context, caller pluginhos
 			return
 		}
 		call, cancel = context.WithTimeout(lifetime, 5*time.Second)
-		// Core records notification admission and terminal outcomes.
-		_, _ = s.kernel.SendPluginHostNotification(call, caller.SessionID, notifySubscription, params)
+		sent, err := s.kernel.SendPluginHostNotification(call, caller.SessionID, notifySubscription, params)
 		cancel()
+		if lifetime.Err() != nil {
+			return
+		}
+		if err != nil {
+			// Core omits high-frequency host notifications from request traces.
+			// Report once per gap. The next batch must cover every missed path,
+			// even when sending the rescan itself also fails.
+			if !deliveryGap && s.WorkspaceWatchIssue != nil {
+				s.WorkspaceWatchIssue(lifetime, err)
+			}
+			deliveryGap = true
+			continue
+		}
+		if !sent {
+			// The backend did not negotiate subscription notifications.
+			return
+		}
+		deliveryGap = false
 	}
 }
 

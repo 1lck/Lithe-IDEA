@@ -224,11 +224,14 @@ func (s *Service) sendWorkspaceWatch(parent context.Context, watch *workspaceWat
 		"subscriptionID": id, "sequence": sequence,
 		"event": map[string]any{"rootID": rootID, "changedPaths": events.ChangedPaths, "requiresRescan": events.RequiresRescan},
 	})
-	// Core records lsp.hostNotify's terminal outcome at the request boundary.
 	sent, err := s.kernel.SendPluginHostNotification(ctx, caller.SessionID, notifySubscription, params)
-	if err != nil || !sent {
-		// log-exempt: 同一次失败已经记录过：Core records delivery failure; session closure is cancellation.
+	if err != nil {
+		// A disposed watch cancels its pending send. A delivery timeout on
+		// a live watch, however, ends the stream and must be reported.
+		if parent.Err() == nil && !session.isEnded() && s.WorkspaceWatchIssue != nil {
+			s.WorkspaceWatchIssue(parent, err)
+		}
 		return false
 	}
-	return true
+	return sent
 }
