@@ -1,9 +1,11 @@
 package pluginservice
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -16,6 +18,17 @@ const viewCallTimeout = 2 * time.Second
 // ErrViewNotActivating is a view event for a stopped backend whose manifest does not start it
 // for the view: a tool window without onView:<window ID>.
 var ErrViewNotActivating = errors.New("the plugin's view does not start its backend")
+
+// ViewLifetime binds an opt-in close acknowledgement to the exact process
+// that handled this visible instance. A late close cannot stop a replacement.
+type ViewLifetime struct {
+	owner atomic.Pointer[viewOwner]
+}
+
+type viewOwner struct {
+	session  *BackendSession
+	instance string
+}
 
 // ViewCall is one event of a plugin view (API-13) for its backend view function.
 type ViewCall struct {
@@ -38,7 +51,10 @@ type ViewCall struct {
 	Event json.RawMessage
 	// View is the whole view the host drew last; nil before the first result.
 	View json.RawMessage
-	// Close is a close event: it reaches a running backend only, and its result is ignored.
+	// Lifetime is shared by the events of a single showing, only when Core
+	// reports releaseOnClose. Other backends retain their usual lifetime.
+	Lifetime *ViewLifetime
+	// Close reaches a running backend only and never renders a view.
 	Close bool
 }
 
@@ -79,19 +95,83 @@ func (s *Service) CallView(ctx context.Context, call ViewCall) (json.RawMessage,
 	if err := json.Unmarshal(call.Event, &identity); err != nil {
 		return nil, false, err
 	}
+	// Close may be queued behind a reopen. Its hint applies to the process
+	// that received this instance, even if the same tool window was reused.
+	lifetime := call.Lifetime
+	if call.Surface.ToolWindowID == "" || call.Surface.SettingRegionID != "" || identity.Instance == "" {
+		lifetime = nil
+	}
+	if lifetime != nil {
+		owner := lifetime.owner.Load()
+		if call.Close {
+			if owner == nil || owner.session != session || owner.instance != identity.Instance {
+				return nil, false, nil
+			}
+		} else if owner == nil || owner.session != session || owner.instance != identity.Instance {
+			lifetime.owner.Store(&viewOwner{session: session, instance: identity.Instance})
+		}
+	}
 	s.bindView(call.PluginID, session.Session.ID, contextID, identity.Instance)
 	event, err := s.viewEvent(ctx, call)
 	if err != nil {
 		return nil, false, err
 	}
 	answer, err := session.Call(ctx, call.Function, event, reference, viewCallTimeout)
-	if err != nil || call.Close {
+	if err != nil {
 		return nil, false, err
+	}
+	if call.Close {
+		if lifetime != nil && offersRelease(answer) && s.detachIdleViewBackend(session) {
+			// No registry locks are held during the bounded native shutdown.
+			session.stop()
+		}
+		return nil, false, nil
 	}
 	if len(answer) == 0 || string(answer) == "null" {
 		answer = json.RawMessage(`{}`)
 	}
 	return s.kernel.ApplyPluginViewResult(ctx, call.Manifest, call.Surface, call.View, answer)
+}
+
+// Ordinary and legacy close answers are ignored. Only an explicit consent
+// to shutdown is actionable. No answer can name another process to close.
+func offersRelease(answer json.RawMessage) bool {
+	// Decoding to a map would also accept duplicate releaseBackend keys.
+	var compact bytes.Buffer
+	return json.Compact(&compact, answer) == nil && compact.String() == `{"releaseBackend":true}`
+}
+
+// detachIdleViewBackend checks all visible instances before removing the same
+// session from the running map. WatchView registers before a new view starts,
+// so a concurrent open either retains this process or gets a fresh one.
+func (s *Service) detachIdleViewBackend(session *BackendSession) bool {
+	_, canStop := s.Host.idlePolicy()
+	if session.idleBlocked(canStop) {
+		return false
+	}
+	s.viewRefresh.mu.Lock()
+	defer s.viewRefresh.mu.Unlock()
+	for _, binding := range s.viewRefresh.byInstance {
+		if binding.pluginID == session.PluginID {
+			return false
+		}
+	}
+	h := s.Host
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.sessions[session.PluginID] != session || h.starting[session.PluginID] != nil {
+		return false
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if session.ended || session.detached || session.hasActivityLocked() {
+		return false
+	}
+	// Retain the process until Core confirms disposal, as for timer expiry.
+	h.retireLocked(session)
+	session.detached = true
+	session.signal()
+	return true
 }
 
 // ViewSettings are the plugin's setting values by ID that a view event carries: Effective is

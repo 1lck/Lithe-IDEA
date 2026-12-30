@@ -135,6 +135,62 @@ func TestGitStatusFailureNamesWhoAskedForTheRead(t *testing.T) {
 	}
 }
 
+func TestGitStatusProjectCancellation(t *testing.T) {
+	for _, userAsked := range []bool{false, true} {
+		name := "automatic"
+		if userAsked {
+			name = "reload"
+		}
+		t.Run(name, func(t *testing.T) {
+			h, k := gitOrderHarness(t)
+			p := h.app.project
+			logger := &treeRecordingLog{}
+			h.app.logSink = logger
+			p.git = gitState{loaded: true, status: gitOrderStatus(p, "kept", 2)}
+			completions := 0
+			h.app.readGit(p, userAsked, core.AutomaticRefresh, func(root string, status *core.GitStatus) {
+				completions++
+				if root != p.root || status != nil {
+					t.Fatalf("cancelled read reported root=%q, status=%+v", root, status)
+				}
+			})
+			k.next(t)
+			// An automatic refresh arriving during this read would normally
+			// start a second request as soon as the first one completes.
+			h.app.loadGit(p)
+			read := p.currentGitStatusRead()
+			if read == nil || !p.gitRead.pending {
+				t.Fatal("expected a current status read and a queued refresh")
+			}
+			p.cancel()
+			h.settleChain()
+			if n := countFailures(logger, "git_status"); n != 0 {
+				t.Fatalf("project cancellation logged %d git_status failures", n)
+			}
+			if completions != 1 || !read.completed || read.status != nil || p.currentGitStatusRead() != read || p.gitRead.generation != 0 {
+				t.Fatalf("cancelled read restarted or did not finish once: completions=%d, flight=%+v", completions, p.gitRead)
+			}
+			assertGitOrder(t, p, "kept", 2)
+			if p.git.err != nil || h.notified(h.app.text.Git.Failed(context.Canceled.Error())) {
+				t.Fatal("project cancellation published a failed Git status")
+			}
+		})
+	}
+}
+
+func TestGitStatusCancellationWithoutProjectCloseStillReportsFailure(t *testing.T) {
+	h, k := gitOrderHarness(t)
+	p := h.app.project
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	h.app.loadGit(p)
+	k.next(t) <- gitStatusAnswer{err: context.Canceled}
+	h.await("status failure on a live project", func() bool { return errors.Is(p.git.err, context.Canceled) })
+	if !hasFailedEvent(logger, backgroundFailedEvent, "git_status") {
+		t.Fatal("an independent status failure was silently dropped")
+	}
+}
+
 func TestGitStatusLatestFailureIsNotReplacedByOlderSuccess(t *testing.T) {
 	h, k := gitOrderHarness(t)
 	p := h.app.project
