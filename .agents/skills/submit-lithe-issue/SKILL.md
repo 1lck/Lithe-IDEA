@@ -31,7 +31,7 @@ description: >-
 
 ### 开发时的技术债与缺失平台
 
-按 [develop-lithe 第九、十节](../develop-lithe/SKILL.md)与[贡献流程](../../../CONTRIBUTING.md)核对触发条件。只读审查中列出缺失的跟进单，不代作者发布。内部跟进直接使用代码、矩阵和验证证据，无须采集个人设备和网络信息。
+先按[碰到旧问题](../develop-lithe/references/coding.md#碰到旧问题)判断是否真的要建单：顺手能修的当次修掉，只有需要单独设计的大块才建，同一原因合成一张。缺失平台的跟进单按[贡献流程](../../../CONTRIBUTING.md)处理。只读审查中只列出建议，不代作者发布。内部跟进直接使用代码、矩阵和验证证据，无须采集个人设备和网络信息。
 
 1. 用 `gh issue list --repo 1lck/Lithe-IDEA --state all --search '<符号或模块>' --limit 50 --json number,title,state,url` 查重，阅读候选正文。同因且范围一致的开放 Issue 可以复用。已关闭的核对原因和修复版本，不能用已完成的单代替新回归或未覆盖的平台。
 2. 读取默认分支的[功能建议模板](../../../.github/ISSUE_TEMPLATE/feature_request.yml)，用 `gh label list --repo 1lck/Lithe-IDEA --limit 200` 核实标签。技术债写清路径与符号、检索依据、保留代价、清理方案和优先级，加 `refactor`。该标签缺失时报告，不自行创建。
@@ -58,7 +58,7 @@ description: >-
 
 现有行为出错使用问题报告模板；新增能力或改善工作流使用功能建议模板。
 清理无用代码或重构的 Issue 使用功能建议模板并加 `refactor` 标签，填写要求见
-`develop-lithe` Skill 第九节。
+上文“开发时的技术债与缺失平台”。
 无法确定时先问清“当前行为哪里出错，还是希望增加什么能力”。一个 Issue
 只处理一个可独立说明的问题，多个无关现象应分别整理。
 

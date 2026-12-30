@@ -10,15 +10,15 @@ fail locally with a useful diagnostic instead of waiting for a CI job timeout.
 
 ## Local verification ownership
 
-Follow [develop-lithe](../develop-lithe/SKILL.md#本地定向验证与-desktop-ci): run only affected packages and cases locally. The lead coordinates builds, including timing, screenshot and benchmark runners. Delegates return suggested commands unless assigned a specific check. Leave full-suite coverage to Desktop CI.
+Follow [develop-lithe](../develop-lithe/references/verification.md#本地只跑相关的): run only affected packages and cases locally. The lead coordinates builds, including timing, screenshot and benchmark runners. Delegates return suggested commands unless assigned a specific check. Leave full-suite coverage to Desktop CI.
 
 ## Toolchain boundaries
 
 - Viva desktop timing uses Go, Node.js and `scripts/desktop/desktop-go.sh`
   (macOS: `zsh`; Windows: PowerShell + Git Bash). Reuse an existing matching
   Core build instead of triggering cold builds.
-- Local Windows verification runs in the local Parallels VM under
-  [debug-windows-on-parallels](../debug-windows-on-parallels/SKILL.md).
+- Day-to-day verification runs on macOS; Desktop CI covers Windows. Use a real
+  Windows machine only when [debug-windows](../debug-windows/SKILL.md) applies.
 - `DesktopGo` is the only supported Windows timing scope. Run Rust tests in the
   linked external Core checkout under its own rules.
 
@@ -28,7 +28,7 @@ Follow [develop-lithe](../develop-lithe/SKILL.md#本地定向验证与-desktop-c
   [references/windows-and-rust.md](references/windows-and-rust.md).
 - HTML/JUnit reports, performance budgets and CI artifacts:
   [references/test-reporting.md](references/test-reporting.md).
-- UI changes: follow `develop-lithe` section 五 (headless scenarios + attached
+- UI changes: follow [interface.md](../develop-lithe/references/interface.md) (headless scenarios + attached
   PNG screenshots). Timing reports alone are not UI evidence.
 
 ## Preserve these invariants
@@ -68,7 +68,8 @@ Follow [develop-lithe](../develop-lithe/SKILL.md#本地定向验证与-desktop-c
 
 Tests in this repository and in the Core repository have zero dependency on any
 concrete plugin. The definitions, the allowed inputs and the self-check command
-are in `develop-lithe`, section 三, “插件归属与宿主零依赖”; this section only
+are in [plugin architecture](../develop-lithe/references/plugin-architecture.md),
+“插件归属与宿主零依赖”; this section only
 states what that means for writing a test.
 
 - A host test never reads a concrete plugin's package, repository checkout,

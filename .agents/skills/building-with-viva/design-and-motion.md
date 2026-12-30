@@ -81,7 +81,7 @@ Viva（`gfx/motion.go`）已原生提供 8 条缓动曲线、`gfx.SpringMotion(d
 
 ## 四、无头截图自审清单
 
-凡涉及可见 UI 改动，除跑完 [develop-lithe](../develop-lithe/SKILL.md#五界面与交互) 要求的无头截图外，提交前打开 PNG 按四项核验：
+凡涉及可见 UI 改动，除跑完 [develop-lithe](../develop-lithe/references/interface.md#界面改动附截图) 要求的无头截图外，提交前打开 PNG 按四项核验：
 
 1. **主题与 DIY 兼容性**：默认浅色 + 默认深色均核验（涉及配色、表面或壁纸改动时，补验一组自定义配色或壁纸场景），确认无写死颜色、无隐身图标/文字、无漏配 `PrimaryForeground`。
 2. **双语与窄宽边界**：中英文双语 + 窄窗口/最小宽度下核验，确认无徽标压扁、无文字重叠截断、无意外横向滚动。

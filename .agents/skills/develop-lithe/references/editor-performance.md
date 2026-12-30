@@ -1,6 +1,6 @@
 # 编辑器性能基线
 
-修改 Viva 编辑器或它的性能基线时遵守本页。通用性能规则见 [Lithe 开发规范](../SKILL.md) 第四节；本页路径都相对于仓库根目录。决策原因和被否方案见 `.agents/notes/implemented/testing/2026-11-09-viva-editor-performance-baseline.md`。
+修改 Viva 编辑器或它的性能基线时遵守本页。通用性能规则见[性能与内存](performance.md)；本页路径都相对于仓库根目录。决策原因和被否方案见 `.agents/notes/implemented/testing/2026-11-09-viva-editor-performance-baseline.md`。
 
 ## 适用范围
 
