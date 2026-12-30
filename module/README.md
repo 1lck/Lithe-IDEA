@@ -65,14 +65,15 @@ make -C module/github check
 
 | 命令 | 作用 |
 | --- | --- |
-| `make run` | 注入全部已登记模块后启动 |
-| `make run plugin=github` | 只注入指定的已登记模块，可写模块目录名或插件 ID |
-| `make build-plugin` | 只构建带注入模块的客户端，不启动 |
+| `make run` | 打包并注入全部已登记模块后启动（不跑模块测试） |
+| `make run test` | 同 `make run`，并运行每个模块的 `test` |
+| `make run plugin=github` | 只注入指定的已登记模块，可写模块目录名或插件 ID，多个用英文逗号分隔（如 `plugin=github,markdown`，可加 `test`） |
+| `make build-plugin` | 只构建带注入模块的客户端，不启动（可加 `test`） |
 | `NO_PLUGINS=1 make run` | 不注入模块，构建普通 Dev 客户端 |
 
-本地先列出要注入的插件，再对每个模块依次执行 `package` 和 `test`，给出各自的用时和测试结果，全部结束后构建 Lithe。同时处理几个模块由启动时的空闲情况决定，每个模块预留 2 个空闲核和 3 GB 可用内存，至少 1 个，可用 `PLUGIN_JOBS=2 make run` 指定。模块任务以较低优先级运行。
+本地先列出要注入的插件，再对每个模块执行 `package`（仅在传入 `test` 时继续执行 `test`），给出各自的用时和结果，全部结束后构建 Lithe。同时处理几个模块由启动时的空闲情况决定，每个模块预留 2 个空闲核和 3 GB 可用内存，至少 1 个，可用 `PLUGIN_JOBS=2 make run` 指定。模块任务以较低优先级运行。
 
-模块打包失败时跳过它，测试失败只提示，都不影响启动。每一步的完整输出在 `.artifacts/plugin-logs/`，失败时直接显示末尾部分。`NO_TESTS=1 make run` 跳过测试，`make build-plugin` 不执行测试。本机缺少模块 `test` 需要的条件时，`test` 应以状态 77 退出，并把原因作为最后一行输出，这里会显示为跳过。
+模块打包失败时跳过它，测试失败只提示，都不影响启动。每一步的完整输出在 `.artifacts/plugin-logs/`，失败时直接显示末尾部分。本机缺少模块 `test` 需要的条件时，`test` 应以状态 77 退出，并把原因作为最后一行输出，这里会显示为跳过。
 
 设置了 `CI` 环境变量时改为执行模块的 `check`，任何模块失败都会中止。两种情况都经过 `bundle-plugins` 的签名与清单校验；一次性密钥只用于开发，正式发布签名仍由下面的打包流程负责。
 

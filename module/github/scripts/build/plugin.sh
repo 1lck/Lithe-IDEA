@@ -43,7 +43,7 @@ if [[ $mode == check ]]; then
     fi
     "$python" -B tests/test_package.py -v
 fi
-# "make run" reports a module's tests as skipped, not failed, when they exit with 77: this computer
+# "make run test" reports a module's tests as skipped, not failed, when they exit with 77: this computer
 # lacks something they need. The last line printed is the reason it shows.
 unavailable=1
 if [[ $mode == test ]]; then unavailable=77; fi

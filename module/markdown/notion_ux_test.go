@@ -307,6 +307,7 @@ func TestStructureDragInBothOutlines(t *testing.T) {
 		w.outlinePinned = pinned
 		g := &w.outlineGeometry
 		if !pinned {
+			openMarkdownTools(t, s, w)
 			check(s.ClickLabel(tr(w.lang, "preview.contents")))
 			check(s.Advance(250 * time.Millisecond)) // settle the popover on the virtual clock
 			g = &w.contentsGeometry
@@ -348,6 +349,32 @@ func TestStructureDragInBothOutlines(t *testing.T) {
 		if got := w.draftText(); got != last+"\n\n"+first || a <= c || got[c:a] != "甲🙂" {
 			t.Fatalf("pinned=%v selection=%d..%d text=%q", pinned, a, c, got)
 		}
+	}
+}
+
+func TestContentsDragStopsWhenToolbarNoLongerFits(t *testing.T) {
+	h, s := openLiveEditor(t, "# One\n\n# Two")
+	w := h.w
+	openMarkdownTools(t, s, w)
+	if err := s.ClickLabel(tr(w.lang, "preview.contents")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Advance(250 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	g := w.contentsGeometry
+	x, y := g.bounds.X+24, g.top+g.height/2
+	if err := s.Press(x, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Move(x, y+1.25*g.height); err != nil || !w.drag.moved {
+		t.Fatalf("start drag: %v", err)
+	}
+	if err := s.Resize(190, 640); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Frame(); err != nil || w.contentsOpen || w.drag.active {
+		t.Fatalf("contents or drag survived toolbar collapse: %v", err)
 	}
 }
 

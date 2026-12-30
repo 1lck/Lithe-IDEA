@@ -68,15 +68,6 @@ func (item *slashItem) title(lang i18n.Language) string {
 	return item.label.en
 }
 
-func slashTriggerPunct(r rune) bool {
-	switch r {
-	case '。', '，', '：', '；', '！', '？', '、', '（', '【', '「', '『', '《':
-		return true
-	default:
-		return false
-	}
-}
-
 func insideBacktickCode(raw string, pos int) bool {
 	if pos < 0 {
 		return false
@@ -113,25 +104,32 @@ func insideBacktickCode(raw string, pos int) bool {
 }
 
 func slashQuery(val string) (beforePrefix, query string, ok bool) {
-	idx := strings.LastIndexByte(val, '/')
+	idx := strings.LastIndexAny(val, "/／")
 	if idx < 0 {
 		return "", "", false
 	}
-	after := val[idx+1:]
+	_, sizeSlash := utf8.DecodeRuneInString(val[idx:])
+	after := val[idx+sizeSlash:]
 	if strings.ContainsAny(after, " \t\r\n/") {
 		return "", "", false
 	}
 	if idx == 0 {
 		return "", after, true
 	}
-	prev, size := utf8.DecodeLastRuneInString(val[:idx])
+	prev, _ := utf8.DecodeLastRuneInString(val[:idx])
 	if prev == ' ' || prev == '\t' {
-		return val[:idx-size], after, true
-	}
-	if slashTriggerPunct(prev) {
 		return val[:idx], after, true
 	}
-	return "", "", false
+	// Don't intercept URLs, filesystem paths or repeated separators.
+	token := val[:idx]
+	if split := strings.LastIndexAny(token, " \t，。！？、"); split >= 0 {
+		_, n := utf8.DecodeRuneInString(token[split:])
+		token = token[split+n:]
+	}
+	if strings.ContainsAny(token, "/／\\:@") || strings.Contains(token, ".") {
+		return "", "", false
+	}
+	return val[:idx], after, true
 }
 
 func mermaidTemplate(id, newline string) (string, bool) {

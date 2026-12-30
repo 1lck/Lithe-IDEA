@@ -321,6 +321,7 @@ func testLiveEditingInFileTab(t *testing.T) {
 		t.Fatal("arrow selection skipped rendered block")
 	}
 	for _, mode := range []viewMode{modeSource, modeSplit, modePreview} {
+		openMarkdownTools(t, session, w)
 		check(session.ClickLabel(tr(w.lang, "mode."+string(mode))))
 		check(session.Frame())
 		a, b := v.Selection()

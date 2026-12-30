@@ -347,7 +347,7 @@ var editorModes = [...]struct {
 	{modeSplit, icons.Columns2},
 }
 
-func (w *previewWindow) declareModeSwitch(look windowLook, width float32) {
+func (w *previewWindow) declareModeSwitch(look windowLook) {
 	c := look.Colors
 	ui.Row().Height(28).Pad(2).Gap(1).Shrink(0).Radius(7).Background(c.Panel).Border(1, c.Line).Items(ui.Center).Children(func() {
 		for _, entry := range editorModes {
@@ -361,18 +361,9 @@ func (w *previewWindow) declareModeSwitch(look windowLook, width float32) {
 				button.Background(c.Editor).Border(1, c.Line)
 				ink = c.Text
 			}
-			if width >= 520 {
-				button.PadX(8)
-			} else {
-				button.Width(24)
-			}
+			button.Width(24)
 			button.Children(func() {
-				ui.Row().Items(ui.Center).Gap(5).Children(func() {
-					ui.Icon(entry.icon).Size(14, 14).Color(ink)
-					if width >= 520 {
-						ui.Text(label).Color(ink).FontSize(12).Weight(gfx.WeightMedium)
-					}
-				})
+				ui.Icon(entry.icon).Size(14, 14).Color(ink)
 			})
 			if button.Clicked() {
 				w.switchViewMode(entry.mode)

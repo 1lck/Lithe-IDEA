@@ -20,6 +20,7 @@ func (w *previewWindow) close() {
 	w.cancelStructureDrag(false)
 	w.move = nil
 	w.closed = true
+	w.technical.clear()
 	w.refreshPending = false
 	w.closeSource()
 	w.closeVideoPlayers()
