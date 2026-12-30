@@ -90,6 +90,25 @@ func BenchmarkMatchSelection(b *testing.B) {
 	}
 }
 
+func BenchmarkStreamSelection(b *testing.B) {
+	const needle = "target"
+	row := needle + strings.Repeat(" ", 4096-len(needle)-1) + "\n"
+	part := strings.Repeat(row, 32)
+	var builder rope.Builder
+	for range 4 {
+		builder.Append(strings.Clone(part))
+	}
+	v := View{text: builder.Rope(), caret: len(needle)}
+	if !v.SelectAllOccurrences() || len(v.extra) != 127 {
+		b.Fatal("missing streamed matches")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		v.anchor, v.caret, v.extra = 0, len(needle), nil
+		v.SelectAllOccurrences()
+	}
+}
+
 func BenchmarkSelectionPaint(b *testing.B) {
 	const row = "target := append(result, value)\n"
 	for _, count := range []int{4096, 65536} {

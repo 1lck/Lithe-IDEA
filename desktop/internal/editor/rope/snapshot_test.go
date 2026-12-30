@@ -43,6 +43,46 @@ func TestSnapshotReadAfterEdits(t *testing.T) {
 	}
 }
 
+func TestStreamRangesAfterAppend(t *testing.T) {
+	first := strings.Repeat("abc😀\n", 65536) + "target-"
+	last := "value" + strings.Repeat("中x\n", 32768)
+	var b Builder
+	b.Append(first)
+	part := b.Rope()
+	b.Append(last[:6]) // Split inside a UTF-8 character.
+	b.Append(last[6:])
+	full := b.Rope()
+	text := first + last
+	at := len(first) + 20000
+	edited := full.Insert(at, []byte("!"))
+	for _, tc := range []struct {
+		r    Rope
+		want string
+	}{
+		{part, first},
+		{full, text},
+		{edited, text[:at] + "!" + text[at:]},
+	} {
+		if tc.r.String() != tc.want || string(tc.r.Bytes()) != tc.want {
+			t.Fatal("stream snapshot mismatch")
+		}
+		largest := 0
+		tc.r.root.parts(0, tc.r.Len(), func(part string) bool {
+			largest = max(largest, len(part))
+			return true
+		})
+		if largest <= maxLeaf {
+			t.Fatal("a large append was still read leaf by leaf")
+		}
+		checkMatches(t, tc.r, tc.want, 0, tc.r.Len(), "target-value")
+		for i := 0; i < len(tc.want); i += 131 {
+			if tc.r.ByteAt(i) != tc.want[i] {
+				t.Fatalf("wrong byte at %d", i)
+			}
+		}
+	}
+}
+
 func TestMatchesAcrossJoins(t *testing.T) {
 	// Small independent pieces exercise patterns that cross several joins.
 	r := Rope{root: fromNodes([]*node{newLeaf("abcab"), newLeaf("a"), newLeaf("b"), newLeaf("ababc"), newLeaf("abcababa")})}

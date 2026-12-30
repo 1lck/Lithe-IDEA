@@ -776,7 +776,7 @@ func build(text string) *node {
 		return newLeaf(text)
 	}
 	leaves, rest := cutLeaves(make([]*node, 0, len(text)/(maxLeaf*3/4)+1), text, text)
-	root := buildLevels(lastLeaves(leaves, rest, text))
+	root := buildLevels(lastLeaves(leaves, rest, text), nil)
 	indexStorage(root, new(storage), 1, text, 0)
 	return root
 }
@@ -826,7 +826,7 @@ func lastLeaves(leaves []*node, rest, source string) []*node {
 
 // buildLevels returns a balanced tree over leaves, in order, or nil when there are none. It
 // does not change leaves.
-func buildLevels(leaves []*node) *node {
+func buildLevels(leaves []*node, runs []streamRun) *node {
 	if len(leaves) == 0 {
 		return nil
 	}
@@ -835,6 +835,9 @@ func buildLevels(leaves []*node) *node {
 		level := make([]*node, 0, parents)
 		for i := range parents {
 			level = append(level, fromNodes(leaves[i*len(leaves)/parents:(i+1)*len(leaves)/parents]))
+		}
+		if len(runs) > 0 {
+			indexRuns(level, runs)
 		}
 		leaves = level
 	}
