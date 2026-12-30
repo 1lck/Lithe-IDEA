@@ -1,11 +1,13 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 )
@@ -85,5 +87,40 @@ func TestApplyPluginViewResultContractFixtures(t *testing.T) {
 				t.Fatalf("unexpected fixture expected status %q", tc.Expected.Status)
 			}
 		})
+	}
+}
+
+func TestCheckPluginViewReleasePolicy(t *testing.T) {
+	raw, err := os.ReadFile(contractfixture.Path("fixtures/ui/view-panel.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client := NewClient()
+	surface := PluginViewSurface{ToolWindowID: "dev.lithe.fixture.view-panel.explorer"}
+	mixed, err := client.CheckPluginView(ctx, raw, surface)
+	if err != nil || mixed.ReleaseOnClose {
+		t.Fatalf("panel with settings: %+v, %v", mixed, err)
+	}
+	var source map[string]any
+	if err := json.Unmarshal(raw, &source); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"settings", "settingRegions", "settingActions", "requiresTools"} {
+		delete(source, key)
+	}
+	source["requires"] = map[string]int{"backend": 0, "ui": 0}
+	plain, err := json.Marshal(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := client.CheckPluginView(ctx, plain, surface)
+	if err != nil || !checked.ReleaseOnClose {
+		t.Fatalf("view-only panel: %+v, %v", checked, err)
+	}
+	wrong, err := client.CheckPluginView(ctx, plain, PluginViewSurface{ToolWindowID: "dev.lithe.fixture.view-panel.missing"})
+	if err == nil || wrong != (PluginViewFeatures{}) {
+		t.Fatalf("unowned tool window: %+v, %v", wrong, err)
 	}
 }

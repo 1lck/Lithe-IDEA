@@ -30,7 +30,7 @@ func (a *App) openProject(path string) {
 		a.askRemoveUnavailableRecent(path)
 		return
 	}
-	if a.project == nil || a.sessions.showing(path) != nil {
+	if a.project == nil || a.sessions.showing(path) != nil || a.sessions.opening(path) != nil {
 		a.openProjectThisWindow(path)
 		return
 	}
@@ -50,14 +50,18 @@ func sameProjectRoot(path, root string) bool {
 	return err == nil && filepath.Clean(abs) == filepath.Clean(root)
 }
 
-// openProjectThisWindow opens path in this window: it shows the tab that already has it, opens it
-// here when this workbench has no project, and otherwise opens it in a new project tab.
+// openProjectThisWindow reuses the tab for this folder even before its trust
+// decision completes. A different folder needs a tab of its own while we wait.
 func (a *App) openProjectThisWindow(path string) {
 	if open := a.sessions.showing(path); open != nil {
 		a.sessions.activate(open)
 		return
 	}
-	if a.project == nil || a.sessions == nil {
+	if pending := a.sessions.opening(path); pending != nil {
+		a.sessions.activate(pending)
+		return
+	}
+	if a.sessions == nil || (a.project == nil && a.openingRoot == "") {
 		a.openProjectHere(path)
 		return
 	}

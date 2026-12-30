@@ -670,16 +670,27 @@ func TestAppSettingsRecoveryKeepsEditorPreferences(t *testing.T) {
 		corrupt, geometryOnly bool
 	}{{"missing/full", false, false}, {"missing/geometry", false, true}, {"corrupt/full", true, false}, {"corrupt/geometry", true, true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t, &testKernel{Client: core.NewClient()})
-			h.settle()
+			// Exercise the writer before Config starts background readers that can
+			// hold settings.json open while the test removes it on Windows.
+			a := pendingSettingsWindow(t, themedTestStore(t, "dark").Dir())
 			want := core.EditorStoredPreferences{LineNumbers: new(false), FoldMethodsByDefault: new(true)}
 			resolved, err := core.NewClient().ResolveEditorPreferences(t.Context(), want)
 			if err != nil {
 				t.Fatal(err)
 			}
-			h.app.setEditorPreferences(want, resolved)
-			h.settle()
-			path := filepath.Join(h.store.Dir(), settingsFile)
+			a.setEditorPreferences(want, resolved)
+			if idle := a.settingsPublication.settingsSaveIdle(); idle != nil {
+				awaitSettingsSave(t, idle, "initial editor preferences save")
+			}
+			checkSaved := func(stage string) {
+				t.Helper()
+				var saved settings
+				if found, err := a.store.Load(settingsFile, &saved); err != nil || !found || !reflect.DeepEqual(saved.EditorPreferences, want) {
+					t.Fatalf("editor snapshot %s recovery: %+v (found=%t, err=%v)", stage, saved.EditorPreferences, found, err)
+				}
+			}
+			checkSaved("before")
+			path := filepath.Join(a.store.Dir(), settingsFile)
 			if tc.corrupt {
 				err = os.WriteFile(path, []byte("{"), 0o600)
 			} else {
@@ -690,13 +701,10 @@ func TestAppSettingsRecoveryKeepsEditorPreferences(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), settingsFlushTimeout)
 			defer cancel()
-			if err := h.app.enqueueSettingsSave(tc.geometryOnly, nil).wait(ctx); err != nil {
+			if err := a.enqueueSettingsSave(tc.geometryOnly, nil).wait(ctx); err != nil {
 				t.Fatal(err)
 			}
-			var saved settings
-			if found, err := h.store.Load(settingsFile, &saved); err != nil || !found || !reflect.DeepEqual(saved.EditorPreferences, want) {
-				t.Fatalf("editor snapshot lost on recovery: %+v (found=%t, err=%v)", saved.EditorPreferences, found, err)
-			}
+			checkSaved("after")
 		})
 	}
 }

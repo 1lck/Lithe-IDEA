@@ -139,6 +139,10 @@ func (a *App) gitReadFinished(p *project, generation uint64) {
 	}
 	pending := p.gitRead.pending
 	p.gitRead = gitReadFlight{}
+	if p.ctx != nil && p.ctx.Err() != nil {
+		// A queued refresh cannot outlive its project.
+		return
+	}
 	p.observe.readAt = gitObserveNow()
 	if pending {
 		a.loadGit(p)
@@ -270,6 +274,11 @@ func (a *App) readGit(p *project, userAsked bool, policy func(context.Context) c
 			// Deferred first, so it runs last: the read that follows starts after this answer is
 			// published, and cannot drop it.
 			defer a.gitReadFinished(p, read.generation)
+			// log-exempt: 用户取消：项目关闭时保留上次状态，通知等待者本次读取没有结果。
+			if p.ctx != nil && p.ctx.Err() != nil && errors.Is(err, context.Canceled) {
+				a.finishGitStatusRead(p, &read, nil, p.currentGitStatusRead, done)
+				return
+			}
 			wasRepo := p.git.isRepository()
 			switch {
 			case core.IsGitUntrustedWorkspace(err):

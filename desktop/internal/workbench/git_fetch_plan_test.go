@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/gfx"
@@ -307,21 +308,87 @@ func TestFetchOptionsSettingsErrorAndCancellationLogging(t *testing.T) {
 			p.cancel()
 			return core.GitFetchSettings{}, context.Canceled
 		}
-		beforeBg := len(loggedEvents(logger, backgroundFailedEvent))
-		beforeOp := len(loggedEvents(logger, operationFailedEvent))
 		h.app.openFetchOptions(p)
 		s := &p.log.sync
 		h.await("fetch settings settled", func() bool { return s.dialog == syncDialogFetch && !s.settingsLoading })
 		if s.settingsNote != "" {
 			t.Fatalf("settingsNote = %q on project cancellation, want empty", s.settingsNote)
 		}
-		if got := len(loggedEvents(logger, backgroundFailedEvent)); got != beforeBg {
-			t.Fatalf("unexpected %s on project cancellation: %+v", backgroundFailedEvent, loggedEvents(logger, backgroundFailedEvent))
-		}
-		if got := len(loggedEvents(logger, operationFailedEvent)); got != beforeOp {
-			t.Fatalf("unexpected %s on project cancellation: %+v", operationFailedEvent, loggedEvents(logger, operationFailedEvent))
+		if countFailures(logger, "git_fetch_settings") != 0 {
+			t.Fatalf("cancelled settings read logged a failure: %+v", loggedEvents(logger, backgroundFailedEvent))
 		}
 	})
+}
+
+// The log can refresh the operation state while the Fetch dialog reads its
+// defaults. Control the two replies independently of the Git process.
+type fetchRefreshKernel struct {
+	fetchPlanTestKernel
+	stateFn func(context.Context) error
+}
+
+func (k *fetchRefreshKernel) GitOperationState(ctx context.Context, _ string) (core.GitOperation, error) {
+	return core.GitOperation{}, k.stateFn(ctx)
+}
+
+func TestFetchRefreshCancellationLogging(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		stateFirst bool
+		stateErr   error
+	}{
+		{name: "state_first", stateFirst: true},
+		{name: "settings_first"},
+		{name: "state_timeout", stateErr: context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Only the first reply observes project cancellation immediately.
+			// The other waits for that reply, bounded even on test failure.
+			first, second := newBlockingGate(t), newBlockingGate(t)
+			replies, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			wait := func(ctx context.Context, leads bool) error {
+				if leads {
+					defer second.Release()
+					return first.SignalAndWait(ctx)
+				}
+				if err := second.SignalAndWait(replies); err != nil {
+					return err
+				}
+				return ctx.Err()
+			}
+			k := &fetchRefreshKernel{fetchPlanTestKernel: fetchPlanTestKernel{gitKernel: gitKernel{Client: core.NewClient()}}}
+			k.stateFn = func(ctx context.Context) error {
+				err := wait(ctx, tc.stateFirst)
+				if tc.stateErr != nil && err == context.Canceled {
+					return tc.stateErr
+				}
+				return err
+			}
+			k.settingsFn = func(ctx context.Context, _ string) (core.GitFetchSettings, error) {
+				return core.GitFetchSettings{}, wait(ctx, !tc.stateFirst)
+			}
+			h := newHarness(t, k)
+			h.open(t.TempDir())
+			h.settleChain()
+			p := h.app.project
+			p.git = gitState{loaded: true, status: core.GitStatus{RepositoryRoot: p.root, Branch: "main"}}
+			logger := &treeRecordingLog{}
+			h.app.logSink = logger
+			h.app.loadGitOperation(p)
+			h.app.openFetchOptions(p)
+			first.AwaitStarted(t, "first read")
+			second.AwaitStarted(t, "second read")
+			p.cancel()
+			h.settle()
+			if s := &p.log.sync; s.settingsLoading || s.settingsNote != "" || countFailures(logger, "git_fetch_settings") != 0 {
+				t.Fatalf("cancelled settings read did not finish silently: loading=%t note=%q", s.settingsLoading, s.settingsNote)
+			}
+			if got := hasFailedEvent(logger, backgroundFailedEvent, "git_operation_state"); got != (tc.stateErr != nil) || hasFailedEvent(logger, operationFailedEvent, "git_operation_state") {
+				t.Fatalf("state failure logged=%t for %v, events: %+v", got, tc.stateErr, loggedEvents(logger, backgroundFailedEvent))
+			}
+		})
+	}
 }
 
 func TestFetchOptionsCancelAndReopenClearsPlanError(t *testing.T) {
