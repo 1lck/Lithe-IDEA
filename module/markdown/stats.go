@@ -164,7 +164,12 @@ func (w *previewWindow) scheduleStats(immediate bool) {
 		delay = w.statsDebounce(snap.Len())
 	}
 
-	runScan := func(ctx context.Context) {
+	// The same document and revision can be scheduled again after a stop.
+	// Bind both the timer and the result to this particular scan.
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	runScan := func() {
+		defer cancel()
 		computed, ok := computeMarkdownStatsRope(ctx, snap)
 		if !ok {
 			return
@@ -176,7 +181,7 @@ func (w *previewWindow) scheduleStats(immediate bool) {
 		computed.hasRev = hasRev
 
 		s.mu.Lock()
-		accepted := !s.closed && s.schedSeq == seq && s.schedHas == hasRev && (!hasRev || s.schedRev == rev)
+		accepted := ctx.Err() == nil && !s.closed && s.scheduled && s.schedSeq == seq && s.schedHas == hasRev && (!hasRev || s.schedRev == rev)
 		var notify func()
 		if accepted {
 			s.result = computed
@@ -197,31 +202,27 @@ func (w *previewWindow) scheduleStats(immediate bool) {
 	}
 
 	if delay <= 0 {
-		ctx, cancel := context.WithCancel(context.Background())
-		s.cancel = cancel
 		s.mu.Unlock()
-		go runScan(ctx)
+		go runScan()
 		return
 	}
 
 	s.timer = time.AfterFunc(delay, func() {
 		s.mu.Lock()
-		if s.closed || !s.scheduled || s.schedSeq != seq || s.schedHas != hasRev || (hasRev && s.schedRev != rev) {
+		if ctx.Err() != nil || s.closed || !s.scheduled || s.schedSeq != seq || s.schedHas != hasRev || (hasRev && s.schedRev != rev) {
 			s.mu.Unlock()
 			return
 		}
 		s.timer = nil
-		ctx, cancel := context.WithCancel(context.Background())
-		s.cancel = cancel
 		s.mu.Unlock()
-		runScan(ctx)
+		runScan()
 	})
 	s.mu.Unlock()
 }
 
 func computeMarkdownStatsString(source string) docStats {
 	var sc mdStatsScanner
-	sc.feedBytes([]byte(source))
+	sc.feedString(source)
 	return sc.finish()
 }
 
@@ -253,10 +254,12 @@ func computeMarkdownStatsRope(ctx context.Context, src rope.Rope) (docStats, boo
 
 // mdStatsScanner mirrors Rust Core's project::markdown_stats::MarkdownStatsScanner.
 type mdStatsScanner struct {
-	stats      docStats
-	pending    []byte
-	sawAnyByte bool
-	started    bool
+	stats     docStats
+	pending   []byte
+	continued bool
+	skipTail  bool
+	prose     statsProse
+	started   bool
 
 	fmState int // 0=none, 1=collecting, 2=done
 	fmLines []string
@@ -274,56 +277,34 @@ type mdStatsScanner struct {
 	paraSetextable bool
 }
 
-func (s *mdStatsScanner) feedString(chunk string) {
-	if len(chunk) == 0 {
-		return
-	}
-	s.sawAnyByte = true
-	start := 0
-	for i := 0; i < len(chunk); i++ {
-		if chunk[i] == '\n' {
-			s.pending = append(s.pending, chunk[start:i]...)
-			s.flushLine()
-			start = i + 1
-		}
-	}
-	if start < len(chunk) {
-		s.pending = append(s.pending, chunk[start:]...)
-		if len(s.pending) >= statsMaxLineBytes {
-			s.flushOversized()
-		}
-	}
+type statsProse struct {
+	hasText, word, joiner bool
+	spaces                int
 }
 
-func (s *mdStatsScanner) feedBytes(b []byte) {
-	if len(b) == 0 {
-		return
-	}
-	s.sawAnyByte = true
-	start := 0
-	for i := 0; i < len(b); i++ {
-		if b[i] == '\n' {
-			s.pending = append(s.pending, b[start:i]...)
+// Match the Core scanner's physical line boundaries even when the rope
+// delivers a scalar or the last bytes of a long word in a later chunk.
+func (s *mdStatsScanner) feedString(chunk string) {
+	for len(chunk) > 0 {
+		line, rest, newline := strings.Cut(chunk, "\n")
+		for len(line) > 0 {
+			if len(s.pending) == statsMaxLineBytes {
+				s.flushOversized()
+			}
+			take := min(len(line), statsMaxLineBytes-len(s.pending))
+			s.pending = append(s.pending, line[:take]...)
+			line = line[take:]
+		}
+		if newline {
 			s.flushLine()
-			start = i + 1
 		}
-	}
-	if start < len(b) {
-		s.pending = append(s.pending, b[start:]...)
-		if len(s.pending) >= statsMaxLineBytes {
-			s.flushOversized()
-		}
+		chunk = rest
 	}
 }
 
 func (s *mdStatsScanner) finish() docStats {
-	if !s.sawAnyByte {
-		return docStats{}
-	}
 	if len(s.pending) > 0 {
 		s.flushLine()
-	} else if s.stats.lines == 0 {
-		s.stats.lines = 1
 	}
 	if s.fmState == 1 {
 		s.fmState = 2
@@ -348,30 +329,43 @@ func (s *mdStatsScanner) flushLine() {
 	line := string(s.pending)
 	s.pending = s.pending[:0]
 	s.stats.lines++
-	s.processRawLine(line)
+	s.processFragment(line)
+	s.continued, s.skipTail = false, false
 }
 
 func (s *mdStatsScanner) flushOversized() {
-	limit := len(s.pending) - 4
-	if limit <= 0 {
-		return
-	}
-	for limit > 0 && (s.pending[limit]&0b1100_0000) == 0b1000_0000 {
+	limit := statsMaxLineBytes - 1
+	for limit > 0 && !utf8.RuneStart(s.pending[limit]) {
 		limit--
 	}
+	// An invalid byte sequence must still make progress.
 	if limit == 0 {
+		limit = statsMaxLineBytes - 1
+	}
+	s.processFragment(string(s.pending[:limit]))
+	s.pending = append(s.pending[:0], s.pending[limit:]...)
+}
+
+func (s *mdStatsScanner) processFragment(fragment string) {
+	if !s.continued {
+		before := s.stats.codeLines
+		s.processRawLine(fragment)
+		s.skipTail = s.stats.codeLines != before
+		s.continued = true
 		return
 	}
-	seg := string(s.pending[:limit])
-	s.pending = append(s.pending[:0], s.pending[limit:]...)
-	if s.fmState == 1 {
-		s.fmState = 2
-		for _, line := range s.fmLines {
-			s.processBodyLine(line)
-		}
-		s.fmLines = nil
+	if s.skipTail {
+		return
 	}
-	s.processBodyLine(seg)
+	if s.inComment {
+		_, rest, ok := strings.Cut(fragment, "-->")
+		if !ok {
+			return
+		}
+		fragment = rest
+		s.inComment = false
+	}
+	s.accumulateProse(s.stripInlineMarkup(fragment))
 }
 
 func (s *mdStatsScanner) processRawLine(line string) {
@@ -409,6 +403,7 @@ func (s *mdStatsScanner) processRawLine(line string) {
 }
 
 func (s *mdStatsScanner) processBodyLine(raw string) {
+	s.prose = statsProse{}
 	if s.inFence {
 		s.stats.codeLines++
 		if s.isClosingFence(raw) {
@@ -509,11 +504,24 @@ func (s *mdStatsScanner) isClosingFence(raw string) bool {
 	return run >= s.fenceLen && strings.TrimSpace(rest[run:]) == ""
 }
 
-func (s *mdStatsScanner) stripInlineMarkup(input string) string {
+func (s *mdStatsScanner) stripInlineMarkup(source string) string {
 	var out strings.Builder
-	out.Grow(len(input))
+	out.Grow(len(source))
+	var pairs []int
+	type label struct{ end, next int }
+	var labels []label
 	i := 0
-	for i < len(input) {
+	for i < len(source) {
+		input := source
+		if n := len(labels); n > 0 {
+			current := labels[n-1]
+			if i == current.end {
+				i = current.next
+				labels = labels[:n-1]
+				continue
+			}
+			input = source[:current.end]
+		}
 		if strings.HasPrefix(input[i:], "<!--") {
 			if rel := strings.Index(input[i+4:], "-->"); rel >= 0 {
 				i += 4 + rel + 3
@@ -550,18 +558,21 @@ func (s *mdStatsScanner) stripInlineMarkup(input string) string {
 			i += run
 			continue
 		}
-		if input[i] == '!' && i+1 < len(input) && input[i+1] == '[' {
-			if label, next, ok := parseBracketedLink(input, i+1); ok {
-				out.WriteString(s.stripInlineMarkup(label))
-				i = next
-				continue
-			}
+		open := i
+		if input[i] == '!' {
+			open++
 		}
-		if input[i] == '[' {
-			if label, next, ok := parseBracketedLink(input, i); ok {
-				out.WriteString(s.stripInlineMarkup(label))
-				i = next
-				continue
+		if open < len(input) && input[open] == '[' {
+			if pairs == nil {
+				pairs = statsLinkDelimiters(source)
+			}
+			end := pairs[open]
+			if end > open && end+1 < len(input) && (input[end+1] == '(' || input[end+1] == '[') {
+				if close := pairs[end+1]; close > end+1 && close < len(input) {
+					labels = append(labels, label{end, close + 1})
+					i = open + 1
+					continue
+				}
 			}
 		}
 		if input[i] == '<' {
@@ -596,45 +607,31 @@ func (s *mdStatsScanner) stripInlineMarkup(input string) string {
 }
 
 func (s *mdStatsScanner) accumulateProse(plain string) {
-	trimmed := strings.TrimSpace(plain)
-	if trimmed == "" {
-		return
-	}
-	runes := []rune(trimmed)
-	inWord := false
-	for idx, r := range runes {
+	state := &s.prose
+	for _, r := range plain {
 		if unicode.IsSpace(r) {
-			s.stats.charsWithSpaces++
-			inWord = false
+			if state.hasText {
+				state.spaces++
+			}
+			state.word, state.joiner = false, false
 			continue
 		}
 		s.stats.chars++
-		s.stats.charsWithSpaces++
+		s.stats.charsWithSpaces += 1 + state.spaces
+		state.hasText, state.spaces = true, 0
 		if isCJKIdeograph(r) {
 			s.stats.cjkChars++
-			inWord = false
-			continue
-		}
-		if isKanaOrHangul(r) {
-			inWord = false
-			continue
-		}
-		if isAlphaNum(r) {
-			if !inWord {
+		} else if isAlphaNum(r) && !isKanaOrHangul(r) {
+			if !state.word {
 				s.stats.englishWords++
-				inWord = true
 			}
+			state.word, state.joiner = true, false
+			continue
+		} else if state.word && !state.joiner && (r == '\'' || r == '\u2019' || r == '-' || r == '_' || r == '.') {
+			state.joiner = true
 			continue
 		}
-		if inWord && (r == '\'' || r == '\u2019' || r == '-' || r == '_' || r == '.') {
-			if idx+1 < len(runes) {
-				next := runes[idx+1]
-				if isAlphaNum(next) && !isCJKIdeograph(next) && !isKanaOrHangul(next) {
-					continue
-				}
-			}
-		}
-		inWord = false
+		state.word, state.joiner = false, false
 	}
 }
 
@@ -815,66 +812,31 @@ func findMatchingBackticks(s string, i, expected int) int {
 	return -1
 }
 
-func parseBracketedLink(input string, open int) (string, int, bool) {
-	depth := 0
-	closeIdx := -1
-	for i := open + 1; i < len(input); {
-		switch input[i] {
+// Index the nested labels and destinations once per bounded fragment.
+func statsLinkDelimiters(source string) []int {
+	ends := make([]int, len(source))
+	var brackets, parentheses []int
+	for i := 0; i < len(source); i++ {
+		switch source[i] {
 		case '\\':
-			i += 2
+			i++
 		case '[':
-			depth++
-			i++
+			brackets = append(brackets, i)
+		case '(':
+			parentheses = append(parentheses, i)
 		case ']':
-			if depth == 0 {
-				closeIdx = i
-				i = len(input)
-			} else {
-				depth--
-				i++
+			if n := len(brackets); n > 0 {
+				ends[brackets[n-1]] = i
+				brackets = brackets[:n-1]
 			}
-		default:
-			i++
-		}
-	}
-	if closeIdx < 0 || closeIdx+1 >= len(input) {
-		return "", 0, false
-	}
-	label := input[open+1 : closeIdx]
-	after := closeIdx + 1
-	switch input[after] {
-	case '(':
-		paren := 0
-		for j := after + 1; j < len(input); {
-			switch input[j] {
-			case '\\':
-				j += 2
-			case '(':
-				paren++
-				j++
-			case ')':
-				if paren == 0 {
-					return label, j + 1, true
-				}
-				paren--
-				j++
-			default:
-				j++
-			}
-		}
-	case '[':
-		for j := after + 1; j < len(input); {
-			switch input[j] {
-			case '\\':
-				j += 2
-			case ']':
-				return label, j + 1, true
-			default:
-				j++
+		case ')':
+			if n := len(parentheses); n > 0 {
+				ends[parentheses[n-1]] = i
+				parentheses = parentheses[:n-1]
 			}
 		}
 	}
-	return "", 0, false
+	return ends
 }
 
 func skipAngleConstruct(input string, start int) (int, bool) {

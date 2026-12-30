@@ -408,7 +408,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	if changed {
 		w.setSource(snap.Text)
 		w.scheduleStats(true)
-	} else if !w.stats.ready && !w.statsJob.scheduled {
+	} else if stats := w.pollStats(); !stats.ready && !stats.computing {
 		w.scheduleStats(true)
 	}
 }

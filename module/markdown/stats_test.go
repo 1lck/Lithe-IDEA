@@ -80,7 +80,9 @@ func TestMarkdownStatsMatchesSharedContractCases(t *testing.T) {
 
 	if dir := os.Getenv("LITHE_CORE_RUST_DIR"); dir != "" {
 		fixturePath := filepath.Join(dir, "rust", "fixtures", "editor", "markdown-stats-v1.json")
-		if raw, err := os.ReadFile(fixturePath); err == nil {
+		if raw, err := os.ReadFile(fixturePath); err != nil {
+			t.Fatalf("read requested Core fixture: %v", err)
+		} else {
 			var decoded struct {
 				Cases []statsCase `json:"cases"`
 			}
@@ -116,9 +118,8 @@ func TestMarkdownStatsMatchesSharedContractCases(t *testing.T) {
 			checkStats("rope", ropeGot)
 
 			var byteScanner mdStatsScanner
-			raw := []byte(tc.Source)
-			for i := 0; i < len(raw); i++ {
-				byteScanner.feedBytes(raw[i : i+1])
+			for i := 0; i < len(tc.Source); i++ {
+				byteScanner.feedString(tc.Source[i : i+1])
 			}
 			checkStats("1-byte", byteScanner.finish())
 		})
@@ -208,5 +209,67 @@ func TestStatsSchedulerCoalescesAndCancelsOnClose(t *testing.T) {
 	got = w.pollStats()
 	if got.cjkChars != 2 {
 		t.Fatalf("closed window accepted stale stats: %+v", got)
+	}
+}
+
+func TestMarkdownStatsLongLinesKeepWordsAndCodeAcrossChunks(t *testing.T) {
+	word := strings.Repeat("a", statsMaxLineBytes+13)
+	prose := word + "  中文 " + word + "\r\n"
+	data := strings.Repeat("字", statsMaxLineBytes)
+	for _, tt := range []struct {
+		text string
+		want docStats
+	}{
+		{prose, docStats{cjkChars: 2, englishWords: 2, paragraphs: 1, lines: 1, chars: 2*len(word) + 2, charsWithSpaces: 2*len(word) + 5}},
+		{"~~~\n" + data + "\n~~~\n", docStats{lines: 3, codeLines: 3}},
+		{"    " + data + "\n", docStats{lines: 1, codeLines: 1}},
+	} {
+		for _, size := range []int{1, 7, 32768, 65536, len(tt.text)} {
+			var scanner mdStatsScanner
+			for i := 0; i < len(tt.text); i += size {
+				scanner.feedString(tt.text[i:min(i+size, len(tt.text))])
+			}
+			got, want := scanner.finish(), tt.want
+			if got.chars != want.chars || got.charsWithSpaces != want.charsWithSpaces ||
+				got.cjkChars != want.cjkChars || got.englishWords != want.englishWords ||
+				got.lines != want.lines || got.codeLines != want.codeLines || got.paragraphs != want.paragraphs {
+				t.Errorf("chunk size %d: got %+v, want %+v", size, got, want)
+			}
+		}
+	}
+}
+
+func TestMarkdownStatsOnlyCountsVisibleNestedLinkLabels(t *testing.T) {
+	for _, tc := range []struct{ markdown, visible string }{
+		{"[![中文](image.png) news](https://example.com)", "中文 news"},
+		{"[![中文][picture] news][page]", "中文 news"},
+		{strings.Repeat("![", 256) + "label" + strings.Repeat("](img)", 256), "label"},
+	} {
+		if got, want := computeMarkdownStatsString(tc.markdown), computeMarkdownStatsString(tc.visible); got != want {
+			t.Fatalf("nested label: got %+v, want %+v", got, want)
+		}
+	}
+}
+
+// A repeated host snapshot can race the next frame after the worker publishes.
+func TestStatsRepeatedSnapshotConsumesCompletedResult(t *testing.T) {
+	w := &previewWindow{loaded: true, docID: "same", rawSource: "hello", docSeq: 7}
+	defer w.closeStats()
+	done := make(chan struct{}, 1)
+	w.statsJob.onDone = func() {
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+	}
+	w.scheduleStats(true)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stats job did not publish")
+	}
+	w.applySnapshot(&documentSnapshot{DocumentID: w.docID, Text: w.rawSource})
+	if !w.stats.ready || w.stats.computing || w.stats.englishWords != 1 || w.stats.seq != w.docSeq {
+		t.Fatalf("repeated snapshot discarded completed statistics: %+v", w.stats)
 	}
 }

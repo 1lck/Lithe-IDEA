@@ -162,7 +162,7 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 func (w *previewWindow) declareStatusStrip(look windowLook, width float32) {
 	c := look.Colors
 	stats := w.pollStats()
-	if !stats.ready && !w.statsJob.scheduled && w.loaded {
+	if !stats.ready && !stats.computing && w.loaded {
 		w.scheduleStats(true)
 	}
 	ui.Row().FillWidth().Height(1).Background(c.Line)
