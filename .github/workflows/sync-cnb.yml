@@ -1,0 +1,51 @@
+name: Sync main to CNB
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-cnb-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync main to CNB
+    if: github.repository == '1lck/Lithe-IDEA'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check CNB token
+        id: check
+        env:
+          HAS_CNB_TOKEN: ${{ secrets.CNB_TOKEN != '' }}
+        run: |
+          if [[ "${HAS_CNB_TOKEN}" == "true" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' 'CNB_TOKEN is not set; skipping CNB main mirror.'
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out main
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Sync main to CNB
+        if: steps.check.outputs.enabled == 'true'
+        uses: docker://tencentcom/git-sync
+        env:
+          PLUGIN_TARGET_URL: "https://cnb.cool/lithe-idea/Lithe-IDEA.git"
+          PLUGIN_AUTH_TYPE: "https"
+          PLUGIN_USERNAME: "cnb"
+          PLUGIN_PASSWORD: ${{ secrets.CNB_TOKEN }}
+          PLUGIN_BRANCH: "main"
+          PLUGIN_FORCE: "true"

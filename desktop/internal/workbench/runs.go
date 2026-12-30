@@ -249,7 +249,11 @@ func (a *App) applyRunEvent(event pluginservice.RunEvent) {
 			processRunning: true, started: a.now(), output: newOutputBuffer(runOutputMaxLines, runOutputBytes),
 		}
 		entry.setRunGroup(event.PluginID, a.runGroupLabel(p, event.PluginID))
-		p.runConfigs.rememberLaunch(event.Label, event.Rerun)
+		// Test reruns belong to the Tests session, even when the plugin
+		// supplies both Run and Debug actions for the process.
+		if entry.testRunID == "" {
+			p.runConfigs.rememberLaunch(event.Label, event.Rerun)
+		}
 		a.addRunSession(p, entry)
 		if event.PID > 0 {
 			a.startRunSampling(entry, event.PID)

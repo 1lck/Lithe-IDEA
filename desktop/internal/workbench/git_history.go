@@ -600,6 +600,10 @@ func (a *App) loadGitOperation(p *project) {
 				return
 			}
 			if err != nil {
+				// log-exempt: 用户取消：项目关闭会同时取消 Git 状态查询和获取设置读取。
+				if p.ctx != nil && p.ctx.Err() != nil && errors.Is(err, context.Canceled) {
+					return
+				}
 				a.backgroundFailed("git_operation_state", err)
 				return
 			}

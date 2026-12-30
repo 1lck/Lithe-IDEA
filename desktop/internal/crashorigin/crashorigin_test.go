@@ -58,7 +58,7 @@ var crashCases = []crashCase{
 func init() {
 	crashCases = append(crashCases, systemCases...)
 	if os.Getenv(childCase) != "" {
-		runtime.LockOSThread() // a signal for the process goes to its main thread
+		runtime.LockOSThread() // keep the child's plugin call on the startup thread
 	}
 }
 
@@ -205,6 +205,11 @@ func litheRecovers() {
 			panic("nothing to recover")
 		}
 	}()
+	// The host needs the same room for Windows exception dispatch as the Go plugin.
+	if runtime.GOOS == "windows" {
+		var frame [32 << 10]byte
+		runtime.KeepAlive(&frame)
+	}
 	var missing *Crash
 	println(missing.Offset)
 }

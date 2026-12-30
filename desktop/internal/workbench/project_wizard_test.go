@@ -1,7 +1,9 @@
 package workbench
 
 import (
+	"context"
 	"encoding/json"
+	"sync/atomic"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -50,15 +52,43 @@ func wizardGeneratorPlugin(t *testing.T) pluginservice.GeneratorPlugin {
 	return plugin
 }
 
+func advanceProjectWizardToOptionPage(h *harness) {
+	h.t.Helper()
+	h.await("first page ready for Next", func() bool {
+		if !h.shows("Artifact") {
+			return false
+		}
+		hit, ok := h.findPageHit("Next")
+		return ok && !hit.Disabled
+	})
+	h.clickNamed("Next")
+}
+
+type wizardGatedFormKernel struct {
+	*testKernel
+	armGate atomic.Bool
+	gate    *blockingGate
+}
+
+func (k *wizardGatedFormKernel) ProjectGeneratorFormOf(ctx context.Context, manifest json.RawMessage, generatorID string, input core.ProjectGeneratorFormInput) (core.ProjectGeneratorForm, error) {
+	if k.armGate.Load() {
+		if err := k.gate.SignalAndWait(ctx); err != nil {
+			return core.ProjectGeneratorForm{}, err
+		}
+	}
+	return k.testKernel.ProjectGeneratorFormOf(ctx, manifest, generatorID, input)
+}
+
 func TestProjectWizardOptionsRetainSelectionAcrossFilteringAndBack(t *testing.T) {
 	plugin := wizardGeneratorPlugin(t)
 	h := newGeneratorHarness(t, &testKernel{Client: core.NewClient()}, plugin)
 	h.openNewProjectSheet()
+	h.app.newProject.parent = t.TempDir()
 	h.chooseGenerator("Web application", plugin.PluginID+"/features")
 	if h.shows("Version") || h.shows("Dependencies") {
 		t.Fatal("second-page controls on project page")
 	}
-	h.clickNamed("Next")
+	advanceProjectWizardToOptionPage(h)
 	h.await("dependency list", func() bool { return h.shows("Version") && h.shows("Database") })
 	h.clickNamed("Database")
 	h.await("removable selection", func() bool { _, ok := h.findPageHit("Remove Database"); return ok })
@@ -68,11 +98,51 @@ func TestProjectWizardOptionsRetainSelectionAcrossFilteringAndBack(t *testing.T)
 	h.await("only matching rows", func() bool { return !h.shows("Caching") && h.shows("Routing") })
 	h.clickNamed("Back")
 	h.await("first page", func() bool { return h.shows("Artifact") })
-	h.clickNamed("Next")
+	advanceProjectWizardToOptionPage(h)
 	h.await("retained selection", func() bool { _, ok := h.findPageHit("Remove Database"); return ok })
 	h.clickNamed("Remove Database")
 	h.await("removed", func() bool { _, ok := h.findPageHit("Remove Database"); return !ok })
 	if *g.fields[2].chosen["Database"] || h.app.newProject.busy {
+		t.Fatal("removal changed the wrong field or started creation")
+	}
+}
+
+func TestProjectWizardAdvanceWaitsForPendingValidationAfterBack(t *testing.T) {
+	plugin := wizardGeneratorPlugin(t)
+	kernel := &wizardGatedFormKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		gate:       newBlockingGate(t),
+	}
+	h := newGeneratorHarness(t, kernel, plugin)
+	h.openNewProjectSheet()
+	h.app.newProject.parent = t.TempDir()
+	h.chooseGenerator("Web application", plugin.PluginID+"/features")
+	advanceProjectWizardToOptionPage(h)
+	h.await("dependency list", func() bool { return h.shows("Version") && h.shows("Database") })
+
+	kernel.armGate.Store(true)
+	h.clickNamed("Database")
+	h.await("removable selection", func() bool { _, ok := h.findPageHit("Remove Database"); return ok })
+	kernel.gate.AwaitStarted(t, "selection revalidation")
+
+	h.clickNamed("Back")
+	h.await("first page", func() bool { return h.shows("Artifact") })
+	hit, ok := h.findPageHit("Next")
+	if !ok || !hit.Disabled {
+		t.Fatalf("Next while validation is pending = ok:%v disabled:%v, want ok:true disabled:true", ok, hit.Disabled)
+	}
+	h.clickNamed("Next")
+	h.settle()
+	if !h.shows("Artifact") || h.shows("Dependencies") {
+		t.Fatal("clicking disabled Next advanced before validation completed")
+	}
+
+	kernel.gate.Release()
+	advanceProjectWizardToOptionPage(h)
+	h.await("retained selection", func() bool { _, ok := h.findPageHit("Remove Database"); return ok })
+	h.clickNamed("Remove Database")
+	h.await("removed", func() bool { _, ok := h.findPageHit("Remove Database"); return !ok })
+	if g := h.app.newProject.form(); *g.fields[2].chosen["Database"] || h.app.newProject.busy {
 		t.Fatal("removal changed the wrong field or started creation")
 	}
 }

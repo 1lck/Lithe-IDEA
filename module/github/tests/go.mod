@@ -9,4 +9,4 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 )
 
-replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva v0.7.2-0.20261227015248-a8f0334d6f3b
+replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva v0.7.2-0.20261230011322-080557b78b50
