@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -438,7 +439,14 @@ func TestLocalizeBuildOptionsBuildOnlyPlugin(t *testing.T) {
 		refused.Localizations[0].Rejected[0].Error.Code != "plugin.build.invalidLocalization" {
 		t.Fatalf("refused = %+v, want plugin.build.invalidLocalization", refused.Localizations)
 	}
-	if string(refused.Manifests[0]) != string(manifest) {
-		t.Fatalf("manifest changed on rejection: %s", refused.Manifests[0])
+	var wantManifest, gotManifest any
+	if err := json.Unmarshal(manifest, &wantManifest); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(refused.Manifests[0], &gotManifest); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotManifest, wantManifest) {
+		t.Fatalf("manifest changed on rejection: got %s, want %s", refused.Manifests[0], manifest)
 	}
 }
