@@ -803,9 +803,10 @@ func TestBuildSystemRunAndTaskLabelsLocalizeAndRefreshOnLanguageSwitch(t *testin
 	if err := os.WriteFile(filepath.Join(l10nDir, "zh-Hans.json"), []byte(zh), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	log := &treeRecordingLog{}
 	h := newHarnessWithOptions(t, Options{
 		Kernel: &testKernel{Client: core.NewClient()}, PluginKernel: &testKernel{Client: core.NewClient()},
-		PluginRoot: pluginRoot, Store: preferences, Languages: []string{"zh-CN"},
+		PluginRoot: pluginRoot, Store: preferences, Languages: []string{"zh-CN"}, Logs: log,
 	})
 	p := showTreeOptionsProject(t, h, root)
 	inst := p.build.instances[0]
@@ -831,24 +832,28 @@ func TestBuildSystemRunAndTaskLabelsLocalizeAndRefreshOnLanguageSwitch(t *testin
 		t.Fatalf("en build labels after switch = (loaded=%v, %q, %+v)", inst.modelLoaded, inst.DisplayName, inst.System)
 	}
 
-	// Verify the Run configuration tree/menu still sees the localized name too.
+	// Verify the Build tool window tree reflects the English name after the language switch.
 	expectBuildTree(t, h, p, "English build group after language switch", []string{
 		"group Simple Build: shop",
 		"  folder Verify",
 		"  folder " + h.app.text.Build.Targets,
 	})
 	// Switching back to zh-CN with a rejected translation file logs invalid_localization and falls back.
-	log := &treeRecordingLog{}
-	h.app.logSink = log
-	t.Cleanup(func() { h.app.logSink = nil })
 	if err := os.WriteFile(filepath.Join(l10nDir, "zh-Hans.json"), []byte(`{"buildSystems":{"simple-build":{"tasks":{"missing":{"displayName":"无效"}}}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h.app.buildOptionTexts.mu.Lock()
-	h.app.buildOptionTexts.files = nil
-	h.app.buildOptionTexts.mu.Unlock()
-	h.app.post(func(a *App) { a.setLanguage("zh-CN") })
-	h.settleUntil("invalid_localization logged on rejected build l10n", func() bool {
+	var seqBefore uint64
+	runPosted(t, h, func(a *App) {
+		a.buildOptionTexts.mu.Lock()
+		a.buildOptionTexts.files = nil
+		a.buildOptionTexts.mu.Unlock()
+		seqBefore = p.build.markerRefreshSeq
+		a.setLanguage("zh-CN")
+	})
+	h.settleUntil("rejected build l10n refresh completed and logged", func() bool {
+		if p.build.markerRefreshSeq <= seqBefore || p.build.markerRefreshing || p.build.markerRefreshPending {
+			return false
+		}
 		log.mu.Lock()
 		defer log.mu.Unlock()
 		for _, event := range log.events {
@@ -858,6 +863,7 @@ func TestBuildSystemRunAndTaskLabelsLocalizeAndRefreshOnLanguageSwitch(t *testin
 		}
 		return false
 	})
+	h.settle()
 	inst = p.build.instances[0]
 	if inst.System.DisplayName != "Simple Build" || inst.System.Tasks[0].DisplayName != "Check" || inst.System.Runs[0].Name != "Serve App" {
 		t.Fatalf("fallback labels after rejected l10n = %+v", inst.System)
