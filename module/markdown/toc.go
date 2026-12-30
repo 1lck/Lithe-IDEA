@@ -379,7 +379,12 @@ func (w *previewWindow) declareTOCPanel(look windowLook, listState *ui.ListState
 		ui.Row().FillWidth().Shrink(0).PadSides(5, 8, 5, 10).Gap(6).Items(ui.Center).Children(func() {
 			ui.Text(rangeText).FontSize(11).Color(c.Subtle).Ellipsis().Grow(1).Shrink(1)
 			help := tr(w.lang, "outline.windowRangeHelp")
-			ui.Row().Size(16, 16).Shrink(0).Center().Tooltip(help).Children(func() {
+			ui.Part("outline-window-help")
+			ui.ButtonBase(help).Size(16, 16).Shrink(0).Center().
+				Radius(4).
+				Hover(ui.Look{}.Background(c.Hover)).
+				Focus(ui.Look{}.Ring(2, c.Accent)).
+				Tooltip(help).Children(func() {
 				ui.Icon(icons.Info).Size(12, 12).Color(c.Subtle)
 			})
 		})
@@ -428,6 +433,7 @@ func (w *previewWindow) declareTOCPanel(look windowLook, listState *ui.ListState
 	filtering = strings.TrimSpace(w.toc.filter) != ""
 	jump := -1
 	toggleKey := ""
+	unfoldBodyNode := -1
 
 	list := ui.List(listState, len(w.toc.rows), func(row ui.ListRow) {
 		r := w.toc.rows[row.Index]
@@ -477,9 +483,18 @@ func (w *previewWindow) declareTOCPanel(look windowLook, listState *ui.ListState
 			ui.Text(node.Text).FontSize(12).Color(ink).Ellipsis().Grow(1).Shrink(1)
 			if r.BodyFolded {
 				hint := tr(w.lang, "outline.sectionFoldedHint")
-				ui.Row().Size(16, 16).Shrink(0).Center().Tooltip(hint).Children(func() {
+				ui.Part("studio-toc-body-fold-" + strconv.Itoa(node.Index))
+				badge := ui.ButtonBase(hint).Size(16, 16).Shrink(0).Center().
+					Radius(4).
+					Hover(ui.Look{}.Background(c.Active)).
+					Tooltip(hint)
+				badge.Children(func() {
 					ui.Icon(icons.ChevronsDownUp).Size(11, 11).Color(c.Subtle)
 				})
+				if badge.Clicked() {
+					unfoldBodyNode = node.Index
+					toggledHere = true
+				}
 			}
 		})
 		if !toggledHere && row.Element.Clicked() {
@@ -498,6 +513,10 @@ func (w *previewWindow) declareTOCPanel(look windowLook, listState *ui.ListState
 	}
 	if toggleKey != "" {
 		w.toggleTOCBranch(toggleKey)
+		return
+	}
+	if unfoldBodyNode >= 0 {
+		w.toggleBodySectionFold(unfoldBodyNode)
 		return
 	}
 	if jump >= 0 {

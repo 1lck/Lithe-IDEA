@@ -529,6 +529,7 @@ func (a *App) declareNativeTOCPanel(d *document, s *markdownPreviewState, closeO
 	filtering := strings.TrimSpace(s.toc.filter) != ""
 	jumpNode := -1
 	toggleKey := ""
+	unfoldBodyNode := -1
 
 	list := ui.List(&s.toc.list, len(s.toc.rows), func(row ui.ListRow) {
 		r := s.toc.rows[row.Index]
@@ -585,9 +586,18 @@ func (a *App) declareNativeTOCPanel(d *document, s *markdownPreviewState, closeO
 			ui.Text(node.Text).FontSize(12.5).Color(ink).Ellipsis().Grow(1).Shrink(1)
 			if r.BodyFolded {
 				hint := i18n.Shared(lang, "desktop.markdown.sectionFoldedHint")
-				ui.Row().Size(16, 16).Shrink(0).Center().Tooltip(hint).Children(func() {
+				ui.Part("toc-body-fold-" + strconv.Itoa(node.Index))
+				badge := ui.ButtonBase(hint).Size(16, 16).Shrink(0).Center().
+					Radius(a.theme.Metrics.RadiusItem()).
+					Hover(ui.Look{}.Background(a.colors.Active)).
+					Tooltip(hint)
+				badge.Children(func() {
 					ui.Icon(icons.ChevronsDownUp).Size(11, 11).Color(a.colors.Subtle)
 				})
+				if badge.Clicked() {
+					unfoldBodyNode = node.Index
+					toggledHere = true
+				}
 			}
 		})
 		if !toggledHere && row.Element.Clicked() {
@@ -608,6 +618,11 @@ func (a *App) declareNativeTOCPanel(d *document, s *markdownPreviewState, closeO
 	if toggleKey != "" {
 		k := toggleKey
 		ui.After(func() { a.toggleTOCBranch(s, k) })
+		return
+	}
+	if unfoldBodyNode >= 0 {
+		idx := unfoldBodyNode
+		ui.After(func() { a.toggleBodySectionFold(s, idx) })
 		return
 	}
 	if jumpNode >= 0 && jumpNode < len(s.headings) {
