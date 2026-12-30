@@ -53,6 +53,9 @@ const (
 // reads or writes it.
 type runConfigDialog struct {
 	open bool
+	// launchAction records whether the dialog was opened by showSettingsBeforeLaunch
+	// for a Run or Debug launch; titleActionNone means a normal edit opening.
+	launchAction titleAction
 	// generation rejects the answer of a save chain whose dialog was closed or reopened since.
 	generation uint64
 	// selected is the draft key of the selected configuration, and node the group or folder
@@ -213,6 +216,15 @@ func (a *App) openRunConfigDialog(p *project, id string) {
 	}
 }
 
+// openRunConfigDialogForLaunch opens the dialog for configuration id before launching
+// with action (Run or Debug). Confirming saves and launches once without re-prompting.
+func (a *App) openRunConfigDialogForLaunch(p *project, id string, action titleAction) {
+	a.openRunConfigDialog(p, id)
+	if p != nil {
+		p.runConfigs.dialog.launchAction = action
+	}
+}
+
 // closeRunConfigDialog closes the dialog and drops every draft; answers still out are ignored.
 func (a *App) closeRunConfigDialog(p *project) {
 	if p == nil || p.runConfigs.dialog.saving {
@@ -224,7 +236,7 @@ func (a *App) closeRunConfigDialog(p *project) {
 	}
 	d.dropDrafts()
 	d.generation++
-	d.open, d.saving, d.newMenu = false, false, runConfigNewMenuClosed
+	d.open, d.saving, d.newMenu, d.launchAction = false, false, runConfigNewMenuClosed, titleActionNone
 }
 
 // dropDrafts closes every draft's editor.
@@ -1075,7 +1087,12 @@ func (a *App) applyRunConfigDialog(p *project, step runConfigDialogStep) {
 				s.temporary = nil
 				s.reveal, s.currentFile = id, false
 				if step == runConfigDialogRun {
-					s.start, s.startAction = id, titleActionRun
+					action := d.launchAction
+					if action == titleActionNone {
+						action = titleActionRun
+					}
+					s.start, s.startAction = id, action
+					s.skipSettingsPrompt = id
 				}
 			}
 			if step != runConfigDialogApply {

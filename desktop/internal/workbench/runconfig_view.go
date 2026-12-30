@@ -489,6 +489,7 @@ func (a *App) drawRunConfigEditorPane(p *project, e *runConfigEditor, ready bool
 			a.drawRunConfigBeforeLaunch(p, e.beforeLaunch, i18n.Shared(language, "desktop.runConfig.fieldBeforeLaunch"),
 				i18n.Shared(language, "desktop.runConfig.beforeLaunchHelp"), e.beforeLaunchCandidates, e.beforeLaunchTasks, ready, canEdit, nil)
 		}
+		a.drawRunConfigLaunchOptionsRow(language, &e.showSettingsBeforeLaunch, &e.activateToolWindow, &e.focusToolWindow, ready, nil)
 		if e.failure != "" {
 			ui.Paragraph(e.failure, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 		}

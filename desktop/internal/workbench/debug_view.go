@@ -82,16 +82,28 @@ func (a *App) debugToolbar(p *project) {
 			ui.After(func() { a.rerunDebug(p) })
 		}
 		if session == nil && pending == nil {
+			disabled := len(d.adapters) == 0 || p.waitingForDebug() || d.remote != nil
 			ui.Part("start")
-			if _, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, len(d.adapters) == 0 || p.waitingForDebug() || d.remote != nil); clicked {
+			btn, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, disabled)
+			if d.focus && d.section != debugSectionConsole && !disabled {
+				btn.RequestFocus()
+				d.focus = false
+			}
+			if clicked {
 				ui.After(func() {
 					a.performed("debug.start", surfaceButton)
 					a.startDebug(p)
 				})
 			}
 		} else {
+			disabled := pending != nil && pending.cancelled
 			ui.Part("stop")
-			if _, clicked := a.toolIconButtonWithShortcut(t.Stop, shortcuts.Stop, icons.Square, false, pending != nil && pending.cancelled); clicked {
+			btn, clicked := a.toolIconButtonWithShortcut(t.Stop, shortcuts.Stop, icons.Square, false, disabled)
+			if d.focus && d.section != debugSectionConsole && !disabled {
+				btn.RequestFocus()
+				d.focus = false
+			}
+			if clicked {
 				ui.After(func() {
 					if a.project == p && p.debug.activeSession() == session && p.pendingDebugOperation() == pending {
 						a.stopDebugByUser(p)
@@ -525,7 +537,11 @@ func (a *App) debugConsole(p *project) {
 				toggleWrap: a.toggleRunWrapFromMenu,
 			}
 			ui.Part("lines")
-			a.outputListWithScroll(p, &c.view, outputScopeRun, label, &c.output, 0, a.runWrap, &c.scrollToEnd, &c.find, menu).Grow(1)
+			consoleBox := a.outputListWithScroll(p, &c.view, outputScopeRun, label, &c.output, 0, a.runWrap, &c.scrollToEnd, &c.find, menu).Grow(1)
+			if p.debug.focus {
+				consoleBox.RequestFocus()
+				p.debug.focus = false
+			}
 		})
 		ui.Divider()
 		a.runConsoleActions(p, c.output.empty(), &c.find, &c.view, func() {

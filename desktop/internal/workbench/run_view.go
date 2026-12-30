@@ -719,10 +719,10 @@ func (a *App) runStatusText(run *runEntry) string {
 // clear drops the lines the console holds, as trimming does, so a reader of the IDE API that
 // asks past them is told of the gap.
 func (a *App) runConsole(p *project, run *runEntry) {
-	a.runConsoleView(p, run, &run.runConsoleState, "runconsole/")
+	a.runConsoleView(p, run, &run.runConsoleState, "runconsole/", &p.build.focusConsole)
 }
 
-func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, key string) {
+func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, key string, focus *bool) {
 	if view.find.refocus {
 		if !view.find.returnFocus.IsZero() {
 			ui.Canvas().RequestFocus(view.find.returnFocus)
@@ -743,6 +743,9 @@ func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, k
 			a.outputFindBar(p, &view.find, &run.output, &view.console)
 		}
 		if run.output.empty() {
+			if focus != nil && *focus && !run.running {
+				*focus = false
+			}
 			ui.Row().FillWidth().Grow(1).Items(ui.Center).PadX(shellContentPad).Children(func() {
 				ui.Text(a.text.Build.EmptyOutput).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 			})
@@ -779,7 +782,11 @@ func (a *App) runConsoleView(p *project, run *runEntry, view *runConsoleState, k
 				}
 			},
 		}
-		a.outputListWithScroll(p, &view.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &view.scrollToEnd, &view.find, menu).Grow(1)
+		consoleBox := a.outputListWithScroll(p, &view.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &view.scrollToEnd, &view.find, menu).Grow(1)
+		if focus != nil && *focus {
+			consoleBox.RequestFocus()
+			*focus = false
+		}
 	})
 	ui.Divider()
 	a.runConsoleActions(p, run.output.empty(), &view.find, &view.console, func() {

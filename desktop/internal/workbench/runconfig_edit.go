@@ -66,6 +66,14 @@ type runConfigEditor struct {
 	savedBeforeLaunch      []core.RunBeforeLaunchEntry
 	beforeLaunchCandidates []core.RunConfigurationName
 	beforeLaunchTasks      []core.RunTaskKind
+	// Before launch behavior flags; saved* record the values Core resolved or last saved
+	// so unmodified flags are omitted from updateOptions requests.
+	showSettingsBeforeLaunch      bool
+	activateToolWindow            bool
+	focusToolWindow               bool
+	savedShowSettingsBeforeLaunch bool
+	savedActivateToolWindow       bool
+	savedFocusToolWindow          bool
 }
 
 // runConfigInstall is one discovered installation a tool choice can be set to.
@@ -134,10 +142,17 @@ func (a *App) openRunConfigEditor(p *project, id string) *runConfigEditor {
 	if configuration == nil {
 		return nil
 	}
+	activateToolWindow := configuration.ActivatesToolWindow()
 	e := &runConfigEditor{
 		open: true, generation: 1, id: id, name: configuration.Name,
 		directory: configuration.Cwd, environment: environmentText(configuration.Env),
 		scope: "local", generated: configuration.Source == "generated", loading: true,
+		showSettingsBeforeLaunch:      configuration.ShowSettingsBeforeLaunch,
+		activateToolWindow:            activateToolWindow,
+		focusToolWindow:               configuration.FocusToolWindow,
+		savedShowSettingsBeforeLaunch: configuration.ShowSettingsBeforeLaunch,
+		savedActivateToolWindow:       activateToolWindow,
+		savedFocusToolWindow:          configuration.FocusToolWindow,
 	}
 	var buildInstance *buildInstance
 	var optionSnapshot map[string]json.RawMessage
@@ -238,7 +253,10 @@ func (e *runConfigEditor) fingerprint() string {
 			steps = append(steps, runConfigStepSaved(entry))
 		}
 	}
-	values := []any{e.arguments, e.directory, e.environment, e.scope, e.runtimeArguments, e.entrypoint, steps}
+	values := []any{
+		e.arguments, e.directory, e.environment, e.scope, e.runtimeArguments, e.entrypoint, steps,
+		e.showSettingsBeforeLaunch, e.activateToolWindow, e.focusToolWindow,
+	}
 	for _, field := range e.namedEnvironment {
 		values = append(values, field.value)
 	}
@@ -283,6 +301,18 @@ func (a *App) saveRunConfigEditor(p *project, draft *runConfigDraft, done func(o
 	if e.beforeLaunch != nil && !sameRunConfigSteps(e.beforeLaunch.items, e.savedBeforeLaunch) {
 		steps = slices.Clone(e.beforeLaunch.items)
 		edit.BeforeLaunch = &steps
+	}
+	if e.showSettingsBeforeLaunch != e.savedShowSettingsBeforeLaunch {
+		value := e.showSettingsBeforeLaunch
+		edit.ShowSettingsBeforeLaunch = &value
+	}
+	if e.activateToolWindow != e.savedActivateToolWindow {
+		value := e.activateToolWindow
+		edit.ActivateToolWindow = &value
+	}
+	if e.focusToolWindow != e.savedFocusToolWindow {
+		value := e.focusToolWindow
+		edit.FocusToolWindow = &value
 	}
 	kinds, language := p.runConfigs.kinds(), a.language().Code()
 	var multiSelectEdits map[string][]string
@@ -339,6 +369,9 @@ func (a *App) saveRunConfigEditor(p *project, draft *runConfigDraft, done func(o
 					field.initFlag, field.initText, field.initPick = field.flag, field.text, slices.Clone(field.picks)
 				}
 				e.generated, e.explicitSave = false, false
+				e.savedShowSettingsBeforeLaunch = e.showSettingsBeforeLaunch
+				e.savedActivateToolWindow = e.activateToolWindow
+				e.savedFocusToolWindow = e.focusToolWindow
 				e.baseline, e.savedBeforeLaunch = e.fingerprint(), slices.Clone(steps)
 			}
 			done(true)

@@ -154,11 +154,18 @@ func (a *App) titleRun(p *project) {
 
 // The command palette, keymap and title controls must launch the same target.
 func (a *App) launchSelection(p *project, action titleAction) {
+	cfg := p.titleConfiguration()
 	if action == titleActionDebug {
-		a.openToolWindow(itemDebug)
-	} else if !p.runConfigs.currentFile && (!p.runConfigsSettled() || p.titleConfiguration() != nil) {
-		if !a.showService(p, p.titleConfiguration()) {
+		if p.runConfigs.currentFile || (cfg == nil && !p.runConfigsSettled()) {
+			a.openToolWindow(itemDebug)
+		} else if cfg != nil && !cfg.ShowSettingsBeforeLaunch && cfg.ActivatesToolWindow() {
+			a.activateLaunchToolWindow(p, cfg, titleActionDebug)
+		}
+	} else if !p.runConfigs.currentFile && (!p.runConfigsSettled() || cfg != nil) {
+		if cfg == nil {
 			a.openToolWindow(itemRun)
+		} else if !cfg.ShowSettingsBeforeLaunch && cfg.ActivatesToolWindow() {
+			a.activateLaunchToolWindow(p, cfg, titleActionRun)
 		}
 	}
 	a.titleStart(p, action)
@@ -301,18 +308,23 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 	case "run":
 		a.runConfiguration(p, configuration.ID)
 	case "debug":
+		if configuration.ShowSettingsBeforeLaunch && !a.consumeSkipSettingsPrompt(p, configuration.ID) {
+			a.openRunConfigDialogForLaunch(p, configuration.ID, titleActionDebug)
+			return
+		}
 		if key, ok := configuration.RunTypeReference(); ok {
 			if launcher := p.applicationLauncher(key); launcher != nil && launcher.DebugConfigurationType != "" {
-				a.debugRunConfiguration(p, configuration.ID, launcher.DebugConfigurationType)
+				a.debugRunConfigurationConfirmed(p, configuration.ID, launcher.DebugConfigurationType)
 			}
 			return
 		}
 		// A run that names a public debug type starts suspended so the registered
 		// adapter can attach. A run that names a native adapter prepares a launch.
 		if run, ok := buildRunDeclaration(p.build.instances[index].System, reference.Run); ok && run.DebugAdapter == "" && run.DebugConfigurationType != "" {
-			a.debugRunConfiguration(p, configuration.ID, run.DebugConfigurationType)
+			a.debugRunConfigurationConfirmed(p, configuration.ID, run.DebugConfigurationType)
 			return
 		}
+		a.activateLaunchToolWindow(p, configuration, titleActionDebug)
 		a.debugProviderTarget(p, index, reference.ProjectID, reference.TargetID, reference.Run)
 	case "notDebuggable":
 		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.title.notDebuggable", map[string]string{"name": configuration.Name}))
