@@ -114,6 +114,7 @@ func (s *markdownPreviewState) cancelImages() {
 		}
 	}
 	s.images = nil
+	s.toc.reset()
 }
 
 // markdownImageBitmap answers the page's question for one destination of d: the bitmap when it is

@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/markdowntoc"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -76,85 +77,28 @@ func countDocumentWordsAndLines(text string) (words, lines int) {
 }
 
 func (w *previewWindow) activeHeadingIndex() int {
-	if len(w.headings) == 0 {
+	w.ensureTOC()
+	if len(w.toc.nodes) == 0 {
 		return -1
 	}
-	curLine := 1
 	if w.mode == modeSplit && len(w.lineStarts) > 0 {
 		if offset, ok := w.view.SourceAtY(w.source, w.scroll+24); ok {
-			curLine = w.fileLine(lineOfOffset(w.lineStarts, offset)) + 1
+			return markdowntoc.ActiveHeadingByOffset(w.toc.nodes, offset)
 		}
 	} else if v := w.sourceView; v != nil {
 		if first, _, ok := v.VisibleLineRange(); ok {
-			curLine = first + 2
+			return markdowntoc.ActiveHeadingByLine(w.toc.nodes, first+2)
 		}
 	}
-	active := 0
-	for i, h := range w.headings {
-		if h.line <= curLine {
-			active = i
-		} else {
-			break
-		}
-	}
-	return active
+	return 0
 }
 
 func (w *previewWindow) declareOutlineSidebar(look windowLook) {
-	w.syncPreview()
 	c := look.Colors
 	ui.Row().FillHeight().Width(1).Shrink(0).Background(c.Line)
 	ui.Part("outline-sidebar")
-	ui.Column().FillHeight().Width(220).Shrink(0).Background(c.Panel).Clip().Children(func() {
-		ui.Row().FillWidth().Height(34).Shrink(0).PadSides(0, 8, 0, 12).Items(ui.Center).Children(func() {
-			ui.Text(tr(w.lang, "outline.title")).FontSize(11.5).Weight(gfx.WeightMedium).Color(c.Subtle).Grow(1).Shrink(1)
-			unpinLabel := tr(w.lang, "outline.unpin")
-			if w.codeButton("outline-unpin", unpinLabel, icons.X, false, false, look).Clicked() {
-				w.outlinePinned = false
-				w.wakes.Invalidate()
-			}
-		})
-		ui.Row().FillWidth().Height(1).Background(c.Line)
-		if len(w.headings) == 0 {
-			ui.Column().Fill().Center().Pad(16).Children(func() {
-				ui.Text("—").FontSize(12).Color(c.Subtle)
-			})
-			return
-		}
-		topLevel := w.headings[0].level
-		for _, h := range w.headings {
-			topLevel = min(topLevel, h.level)
-		}
-		active := w.activeHeadingIndex()
-		jump := -1
-		ui.List(&w.outlineList, len(w.headings), func(row ui.ListRow) {
-			h := w.headings[row.Index]
-			indent := 12 + float32(h.level-topLevel)*12
-			isActive := row.Index == active
-			ink := c.Subtle
-			if isActive {
-				ink = c.Accent
-			} else if h.level == topLevel {
-				ink = c.Text
-			}
-			row.Element.FillWidth().Height(26).PadSides(0, 10, 0, indent).Items(ui.Center).
-				Radius(4).Hover(ui.Look{}.Background(c.Hover))
-			if isActive {
-				row.Element = row.Element.Background(c.Selection)
-			}
-			row.Element.Children(func() {
-				ui.Text(h.text).FontSize(12).Color(ink).Ellipsis().Shrink(1)
-			})
-			if row.Element.Clicked() {
-				jump = row.Index
-			}
-		}).Scrollbars().Label(tr(w.lang, "outline.title")).Fill()
-		if row, ok := w.outlineList.Submitted(); ok {
-			jump = row
-		}
-		if jump >= 0 {
-			w.jumpHeading(jump)
-		}
+	ui.Column().FillHeight().Width(studioTOCSidebarWidth).Shrink(0).Background(c.Panel).Clip().Children(func() {
+		w.declareTOCPanel(look, &w.outlineList, false, false, 0)
 	})
 }
 

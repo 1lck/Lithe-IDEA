@@ -22,6 +22,7 @@ const (
 	settingRememberMode    = "rememberFileMode"
 	settingSyncScroll      = "syncScroll"
 	settingSourceLineNums  = "sourceLineNumbers"
+	settingHeadingNumbers  = "headingNumbers"
 	settingToolbar         = "formattingToolbar"
 	settingFloatingBar     = "floatingBar"
 	settingSlashMenu       = "slashMenu"
@@ -68,6 +69,8 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableSyncScroll = !on })
 		case settingSourceLineNums:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.ShowSourceLineNumbers = on })
+		case settingHeadingNumbers:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.ShowHeadingNumbers = on })
 		case settingToolbar:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.ShowFormattingToolbar = on })
 		case settingFloatingBar:
@@ -160,8 +163,11 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 		field["width"] = 6
 		previewControls = append(previewControls, field)
 	}
+	headingNums := control("toggle", settingHeadingNumbers, "settings.headingNumbers", cur.ShowHeadingNumbers)
+	headingNums["info"] = tr(lang, "settings.headingNumbersHelp")
 	previewControls = append(previewControls,
 		control("toggle", settingSourceLineNums, "settings.sourceLineNumbers", cur.ShowSourceLineNumbers),
+		headingNums,
 		control("toggle", settingFrontMatterOpen, "settings.frontMatterExpanded", cur.FrontMatterExpanded),
 	)
 	preview := section("settings.preview", previewControls...)

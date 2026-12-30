@@ -594,6 +594,7 @@ type settings struct {
 	// MarkdownNativePreview draws Markdown files with the native renderer instead of the web
 	// page of Core's HTML (markdown_web.go); the web page is the default.
 	MarkdownNativePreview   bool `json:"markdownNativePreview,omitempty"`
+	MarkdownHeadingNumbers  bool `json:"markdownHeadingNumbers,omitempty"`
 	HideMarkdownFloatingBar bool `json:"hideMarkdownFloatingBar,omitempty"`
 	MarkdownToolbar         bool `json:"markdownToolbar,omitempty"`
 	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https

@@ -25,6 +25,7 @@ type moduleSettings struct {
 	FileModes                []fileModeEntry `json:"fileModes,omitempty"`
 	DisableSyncScroll        bool            `json:"disableSyncScroll,omitempty"`
 	ShowSourceLineNumbers    bool            `json:"showSourceLineNumbers,omitempty"`
+	ShowHeadingNumbers       bool            `json:"showHeadingNumbers,omitempty"`
 	ShowFormattingToolbar    bool            `json:"showFormattingToolbar,omitempty"`
 	HideFloatingBar          bool            `json:"hideFloatingBar,omitempty"`
 	DisableSlashMenu         bool            `json:"disableSlashMenu,omitempty"`

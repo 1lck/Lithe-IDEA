@@ -288,6 +288,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetMarkdownNativePreview: func(value bool) {
 			a.post(func(a *App) { a.setMarkdownNativePreview(value) })
 		},
+		SetMarkdownHeadingNumbers: func(value bool) {
+			a.post(func(a *App) { a.setMarkdownHeadingNumbers(value) })
+		},
 		SetDisableMarkdownRemoteImages: func(value bool) {
 			a.post(func(a *App) { a.setDisableMarkdownRemoteImages(value) })
 		},
@@ -755,6 +758,7 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 		VimMode:                     a.settings.VimMode,
 		DisableAutoSave:             a.settings.DisableAutoSave,
 		MarkdownNativePreview:       a.settings.MarkdownNativePreview,
+		MarkdownHeadingNumbers:      a.settings.MarkdownHeadingNumbers,
 		HideMarkdownFloatingBar:     a.settings.HideMarkdownFloatingBar,
 		MarkdownToolbar:             a.settings.MarkdownToolbar,
 		DisableMarkdownRemoteImages: a.settings.DisableMarkdownRemoteImages,

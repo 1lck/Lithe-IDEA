@@ -70,6 +70,40 @@ func TestMarkdownOutlineSharedFixture(t *testing.T) {
 	}
 }
 
+func TestMarkdownTocSharedFixture(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("editor/markdown-toc-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name     string
+			Request  MarkdownTocRequest
+			Expected MarkdownTocResponse
+		}
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("the TOC fixture has no cases")
+	}
+	client := NewClient()
+	for _, c := range fixture.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			resp, err := client.MarkdownToc(testContext(t), c.Request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := json.Marshal(resp)
+			want, _ := json.Marshal(c.Expected)
+			if string(got) != string(want) {
+				t.Errorf("toc\n got %s\nwant %s", got, want)
+			}
+		})
+	}
+}
+
 func TestRenderMarkdownSharedFixture(t *testing.T) {
 	data, err := os.ReadFile(contractfixture.CoreFixture("editor/markdown-render-v1.json"))
 	if err != nil {

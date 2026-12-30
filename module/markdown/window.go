@@ -54,10 +54,11 @@ func (o *opening) dial() (*net.UnixConn, error) {
 }
 
 type headingItem struct {
-	level int
-	text  string
-	start int
-	line  int
+	level      int
+	text       string
+	blockIndex int
+	start      int
+	line       int
 }
 
 type previewWindow struct {
@@ -142,6 +143,7 @@ type previewWindow struct {
 	formatLinkSpan formatRange
 	outlinePinned  bool
 	outlineList    ui.ListState
+	toc            studioTOCState
 	widthMenuOpen  bool
 	stats          docStats
 
@@ -345,6 +347,7 @@ func (w *previewWindow) clearDocument() {
 	w.height = 0
 	w.contentsOpen = false
 	w.outlinePinned = false
+	w.toc.reset()
 	w.widthMenuOpen = false
 	w.closeWritingPopovers()
 	w.stats = docStats{}
@@ -376,6 +379,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.scroll = 0
 		w.contentsOpen = false
 		w.fmUserToggled = false
+		w.toc.reset()
 		w.docID = snap.DocumentID
 		w.applyOpenViewMode()
 		w.focusSource = true
@@ -437,12 +441,14 @@ func (w *previewWindow) rebuildDocument() {
 		}
 		line := w.fileLine(lineOfOffset(procStarts, b.Start)) + 1
 		w.headings = append(w.headings, headingItem{
-			level: b.Level,
-			text:  title.String(),
-			start: b.Start,
-			line:  line,
+			level:      b.Level,
+			text:       title.String(),
+			blockIndex: i,
+			start:      b.Start,
+			line:       line,
 		})
 	}
+	w.toc.valid = false
 	w.laidWidth = -1
 }
 
@@ -454,9 +460,12 @@ func (w *previewWindow) jumpHeading(idx int) {
 	if idx < 0 || idx >= len(w.headings) {
 		return
 	}
+	unfolded := w.unfoldBodyForJump(idx)
 	h := w.headings[idx]
 	if w.mode == modeSplit {
-		if y, ok := w.view.YAtSource(w.source, h.start); ok {
+		if unfolded {
+			w.toc.pendingJump = idx
+		} else if y, ok := w.view.YAtSource(w.source, h.start); ok {
 			w.scroll = w.clampScroll(y)
 		}
 	}
@@ -598,11 +607,7 @@ func (w *previewWindow) declareToolbar(look windowLook, width float32) {
 			}
 			w.declareModeSwitch(look, width)
 		}
-		headings := len(w.headings)
-		if w.previewDirty && w.live != nil {
-			headings = w.live.headings
-		}
-		if headings > 0 && width >= 180 {
+		if w.loaded && width >= 180 {
 			w.declareContentsButton(look)
 		}
 		if width >= 210 && w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, w.editFailed, look).Clicked() {
@@ -632,53 +637,14 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 		w.contentsOpen = !w.contentsOpen
 		w.wakes.Invalidate()
 	}
-	if !w.contentsOpen || len(w.headings) == 0 {
-		w.contentsOpen = false
+	if !w.contentsOpen {
 		return
 	}
-	jump := -1
-	topLevel := w.headings[0].level
-	for _, h := range w.headings {
-		topLevel = min(topLevel, h.level)
-	}
-	ui.Popover(btn, &w.contentsOpen, ui.PopoverSpec{Align: ui.End, Width: 260, ConsumeOutsidePress: true, Title: label}, func() {
-		height := min(float32(len(w.headings))*26, 360)
-		ui.Column().FillWidth().Gap(2).Children(func() {
-			if w.mode != modeSource {
-				pinLabel := tr(w.lang, "outline.pin")
-				if w.outlinePinned {
-					pinLabel = tr(w.lang, "outline.unpin")
-				}
-				ui.Row().FillWidth().Height(28).PadSides(0, 6, 0, 10).Items(ui.Center).Children(func() {
-					ui.Text(tr(w.lang, "outline.title")).FontSize(11).Weight(gfx.WeightMedium).Color(look.Colors.Subtle).Grow(1).Shrink(1)
-					if w.codeButton("contents-pin", pinLabel, icons.Pin, w.outlinePinned, false, look).Clicked() {
-						w.outlinePinned = !w.outlinePinned
-						w.contentsOpen = false
-						w.wakes.Invalidate()
-					}
-				})
-				ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
-			}
-			ui.List(&w.contents, len(w.headings), func(row ui.ListRow) {
-				h := w.headings[row.Index]
-				indent := 8 + float32(h.level-topLevel)*12
-				row.Element.FillWidth().Height(26).PadSides(0, 8, 0, indent).Items(ui.Center).
-					Radius(4).Hover(ui.Look{}.Background(look.Colors.Hover)).Children(func() {
-					ui.Text(h.text).FontSize(12.5).Color(look.Colors.Text).Ellipsis().Shrink(1)
-				})
-				if row.Element.Clicked() {
-					jump = row.Index
-				}
-			}).Scrollbars().Label(label).FillWidth().Height(height)
+	ui.Popover(btn, &w.contentsOpen, ui.PopoverSpec{Align: ui.End, Width: 270, ConsumeOutsidePress: true, Title: label}, func() {
+		ui.Column().FillWidth().Children(func() {
+			w.declareTOCPanel(look, &w.contents, true, w.mode != modeSource, 360)
 		})
-		if row, ok := w.contents.Submitted(); ok {
-			jump = row
-		}
 	})
-	if jump >= 0 {
-		w.contentsOpen = false
-		w.jumpHeading(jump)
-	}
 }
 
 func (w *previewWindow) declarePreviewCanvas(look windowLook) {
@@ -690,6 +656,7 @@ func (w *previewWindow) declarePreviewCanvas(look windowLook) {
 			ui.Control(tr(w.lang, "preview.title"), &w.input).Fill().Draw(func(dc *ui.DrawContext) {
 				w.paintPreview(dc, look)
 			})
+			w.declareSectionFoldOverlays(look)
 			w.declarePreviewVideoPlayers(look)
 		})
 		w.declareCodeOverlays(look)
@@ -712,6 +679,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	w.contentX = dc.Rect.X + previewPadding + gutterSpace + float32(layout.OffsetX)
 	w.contentW = width
 	gutterX := w.contentX - gutterSpace
+	w.ensureTOC()
 	relaid := false
 	if w.laidSeq != w.docSeq || w.laidWidth != width {
 		keep := -1
@@ -721,10 +689,12 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			}
 		}
 		style := components.MarkdownStyle{
-			Size:       look.Theme.Metrics.FontSizeM,
-			LineHeight: 23,
-			CodeBlock:  w.codeStyleFor,
-			Image:      w.previewImage,
+			Size:         look.Theme.Metrics.FontSizeM,
+			LineHeight:   23,
+			CodeBlock:    w.codeStyleFor,
+			HeadingBlock: w.headingStyleFor,
+			BlockHidden:  w.blockHidden,
+			Image:        w.previewImage,
 		}
 		w.height = w.view.Layout(dc.Canvas, style, &w.doc, width) + 2*previewPadding
 		w.sourceMarkers = nil
@@ -736,8 +706,15 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			}
 		}
 	}
+	if w.toc.pendingJump >= 0 && w.toc.pendingJump < len(w.headings) {
+		idx := w.toc.pendingJump
+		w.toc.pendingJump = -1
+		if y, ok := w.view.YAtSource(w.source, w.headings[idx].start); ok {
+			w.scroll = y
+		}
+	}
 	w.scroll = w.clampScroll(w.scroll)
-	if (len(w.code.blocks) > 0 || len(w.videos) > 0) && (relaid || oldArea != w.area || oldScroll != w.scroll) {
+	if (len(w.code.blocks) > 0 || len(w.videos) > 0 || len(w.toc.nodes) > 0) && (relaid || oldArea != w.area || oldScroll != w.scroll) {
 		w.wakes.Invalidate()
 	}
 	originY := dc.Rect.Y + previewPadding - w.scroll
