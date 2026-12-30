@@ -367,7 +367,8 @@ func (conversation *Conversation) pruneSelections() {
 	serials := make(map[uint64]bool, len(entries))
 	turns := map[uint64]bool{}
 	oldestLive := uint64(0)
-	for _, entry := range entries {
+	for i := range entries {
+		entry := &entries[i]
 		serials[entry.Serial] = true
 		turns[entry.Turn] = true
 		if entry.Turn != 0 && !agents.RecordedTurn(entry.Turn) && (oldestLive == 0 || entry.Turn < oldestLive) {
@@ -889,8 +890,8 @@ func (v *agentsState) viewReads(now time.Time) (map[string]*agentViewRead, time.
 // update, replay events, or recovery acknowledgements.
 func readAgentViews(ctx context.Context, kernel *agents.Client, batch *agents.EventBatch, reads map[string]*agentViewRead) {
 	changed := map[string]bool{}
-	for _, e := range batch.Events {
-		changed[e.Session] = true
+	for i := range batch.Events {
+		changed[batch.Events[i].Session] = true
 	}
 	for id, read := range reads {
 		if read.delayed || !read.pending && !changed[id] && !batch.Missed && read.after != 0 {
@@ -1000,7 +1001,8 @@ func (a *Chat) applyAgentEvents(p *Project, batch agents.EventBatch, err error) 
 	if err != nil {
 		a.backgroundFailed("agents_events", err)
 	} else {
-		for _, event := range batch.Events {
+		for i := range batch.Events {
+			event := &batch.Events[i]
 			conversation := v.conversation(event.Session)
 			if conversation == nil || event.Sequence <= conversation.seen {
 				continue
@@ -1054,7 +1056,8 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 			t.More = true
 		}
 	}
-	for _, event := range batch.Events {
+	for i := range batch.Events {
+		event := &batch.Events[i]
 		conversation := v.conversation(event.Session)
 		if conversation == nil || event.Sequence <= conversation.seen {
 			continue
@@ -1094,9 +1097,10 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 	// Merge normal replay and the durable recovery side channel in sequence
 	// order. Recovery delivery is idempotent even after the replay cursor moved.
 	recoveries := slices.Clone(batch.Recoveries)
-	for _, event := range batch.Events {
+	for i := range batch.Events {
+		event := &batch.Events[i]
 		if event.Event.Kind == "inputResolved" && !event.Event.Accepted && event.Event.Content != nil {
-			recoveries = append(recoveries, event)
+			recoveries = append(recoveries, *event)
 		}
 	}
 	slices.SortFunc(recoveries, func(a, b agents.SessionEvent) int { return cmp.Compare(a.Sequence, b.Sequence) })

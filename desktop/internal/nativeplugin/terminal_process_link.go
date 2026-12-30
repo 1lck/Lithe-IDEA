@@ -4,6 +4,7 @@ package nativeplugin
 
 /*
 #include "terminal_process.h"
+#include "process_viva.h"
 */
 import "C"
 
@@ -19,6 +20,9 @@ import (
 
 // The messages are terminal_process.h's: cgo reads the numbers from there.
 const (
+	terminalLineBytes = C.sizeof_ProcLine
+	terminalRunBytes  = C.sizeof_VGridRun
+
 	procConfigure  = C.PROC_CONFIGURE
 	procViewport   = C.PROC_VIEWPORT
 	procPrefill    = C.PROC_PREFILL

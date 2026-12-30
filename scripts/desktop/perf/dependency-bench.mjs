@@ -90,7 +90,7 @@ export function commands(out, platform = process.platform, only = null) {
     packages('modules', [], './internal/editorview', './internal/logwindow', './internal/core', './internal/editor/textmate',
       './internal/editor/syntax', './internal/settingswindow', './internal/nativeplugin'),
     // Its workspace adds this checkout's desktop packages, which the module's windows are drawn with.
-    { ...packages('agentManager', ['-C', `../${agentManager}`], './internal/aiwindow'), work: `${agentManager}/go.work` },
+    { ...packages('agentManager', ['-C', `../${agentManager}`], './internal/aiwindow', './internal/live'), work: `${agentManager}/go.work` },
     packages('terminal', ['-C', `../${terminal}`], './internal/term'),
   ].filter(({ name }) => names(name).length > 0);
   // -exec times the test process, not the compiler, linker or Core build.
