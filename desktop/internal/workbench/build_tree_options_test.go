@@ -741,3 +741,125 @@ func TestBuildOptionsShowThePluginsTranslation(t *testing.T) {
 		t.Fatal("translating the options changed the installed manifest")
 	}
 }
+
+func TestBuildSystemRunAndTaskLabelsLocalizeAndRefreshOnLanguageSwitch(t *testing.T) {
+	const manifest = `{
+  "schemaVersion": 0,
+  "id": "dev.lithe.test.tree-options",
+  "displayName": "Build L10n Fixture",
+  "version": "1.0.0",
+  "pluginAPIVersion": 0,
+  "requires": {"buildProviders": 0, "buildSystems": 0},
+  "vendor": {"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
+  "permissions": ["languageServer.launch", "process.build"],
+  "activationEvents": ["onBuildSystem:simple-build"],
+  "languages": [],
+  "buildSystems": [{
+    "id": "simple-build",
+    "displayName": "Simple Build",
+    "detection": {"markers": ["fixture.toml"]},
+    "invocation": {"executables": [{"kind": "command", "command": "simple-build"}]},
+    "provider": {
+      "launch": {"kind": "packaged", "path": "provider"},
+      "arguments": [],
+      "executesProjectCode": false,
+      "mayUseNetwork": false
+    },
+    "model": {
+      "source": "static",
+      "file": "fixture.toml",
+      "decoder": "toml",
+      "map": {
+        "projects": [{
+          "each": "/package",
+          "name": "/name",
+          "targets": [{"each": "$/apps/*", "name": "/name", "tags": ["app"]}]
+        }]
+      }
+    },
+    "tasks": [{
+      "id": "check",
+      "displayName": "Check",
+      "group": "verification",
+      "category": ["Verify"],
+      "scopes": ["workspace", "project"],
+      "arguments": ["check"]
+    }],
+    "run": [{
+      "id": "serve",
+      "name": "Serve App",
+      "source": "provider",
+      "execution": "service",
+      "fromTargets": {"tags": ["app"]}
+    }]
+  }]
+}`
+	const zh = `{"buildSystems":{"simple-build":{"displayName":"简易构建","run":{"serve":{"name":"启动服务"}},"tasks":{"check":{"displayName":"检查"}}}}}`
+	preferences, pluginRoot, root := treeOptionsWorkspace(t, manifest, "dark")
+	l10nDir := filepath.Join(pluginRoot, "dev.lithe.test.tree-options", "1.0.0", "l10n")
+	if err := os.MkdirAll(l10nDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(l10nDir, "zh-Hans.json"), []byte(zh), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel: &testKernel{Client: core.NewClient()}, PluginKernel: &testKernel{Client: core.NewClient()},
+		PluginRoot: pluginRoot, Store: preferences, Languages: []string{"zh-CN"},
+	})
+	p := showTreeOptionsProject(t, h, root)
+	inst := p.build.instances[0]
+	if inst.DisplayName != "简易构建" || inst.System.DisplayName != "简易构建" ||
+		inst.System.Tasks[0].DisplayName != "检查" || inst.System.Runs[0].Name != "启动服务" {
+		t.Fatalf("zh-CN build labels = (%q, %+v)", inst.DisplayName, inst.System)
+	}
+	expectBuildTree(t, h, p, "localized build group", []string{
+		"group 简易构建: shop",
+		"  folder Verify",
+		"  folder " + h.app.text.Build.Targets,
+	})
+
+	// Switching UI language refreshes build labels without dropping the loaded model.
+	h.app.post(func(a *App) { a.setLanguage("en") })
+	h.settleUntil("build labels refreshed to English", func() bool {
+		return len(p.build.instances) == 1 && p.build.instances[0].System.DisplayName == "Simple Build"
+	})
+	h.settle()
+	inst = p.build.instances[0]
+	if !inst.modelLoaded || inst.DisplayName != "Simple Build" ||
+		inst.System.Tasks[0].DisplayName != "Check" || inst.System.Runs[0].Name != "Serve App" {
+		t.Fatalf("en build labels after switch = (loaded=%v, %q, %+v)", inst.modelLoaded, inst.DisplayName, inst.System)
+	}
+
+	// Verify the Run configuration tree/menu still sees the localized name too.
+	expectBuildTree(t, h, p, "English build group after language switch", []string{
+		"group Simple Build: shop",
+		"  folder Verify",
+		"  folder " + h.app.text.Build.Targets,
+	})
+	// Switching back to zh-CN with a rejected translation file logs invalid_localization and falls back.
+	log := &treeRecordingLog{}
+	h.app.logSink = log
+	t.Cleanup(func() { h.app.logSink = nil })
+	if err := os.WriteFile(filepath.Join(l10nDir, "zh-Hans.json"), []byte(`{"buildSystems":{"simple-build":{"tasks":{"missing":{"displayName":"无效"}}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.buildOptionTexts.mu.Lock()
+	h.app.buildOptionTexts.files = nil
+	h.app.buildOptionTexts.mu.Unlock()
+	h.app.post(func(a *App) { a.setLanguage("zh-CN") })
+	h.settleUntil("invalid_localization logged on rejected build l10n", func() bool {
+		log.mu.Lock()
+		defer log.mu.Unlock()
+		for _, event := range log.events {
+			if event.Fields["operation"] == "build_option_texts" && event.Fields["reason"] == "invalid_localization" {
+				return true
+			}
+		}
+		return false
+	})
+	inst = p.build.instances[0]
+	if inst.System.DisplayName != "Simple Build" || inst.System.Tasks[0].DisplayName != "Check" || inst.System.Runs[0].Name != "Serve App" {
+		t.Fatalf("fallback labels after rejected l10n = %+v", inst.System)
+	}
+}

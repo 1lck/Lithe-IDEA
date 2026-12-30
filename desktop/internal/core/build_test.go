@@ -344,3 +344,101 @@ func TestBuildDetectBackendActivationsFixture(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalizeBuildOptionsBuildOnlyPlugin(t *testing.T) {
+	manifest := json.RawMessage(`{
+  "schemaVersion": 0,
+  "id": "dev.lithe.test.minimal-build",
+  "displayName": "Minimal Build",
+  "version": "0.1.0",
+  "pluginAPIVersion": 0,
+  "requires": { "buildSystems": 0, "buildProviders": 0 },
+  "vendor": { "id": "dev.lithe", "displayName": "Lithe", "signatureRequirement": "publisherPackage" },
+  "permissions": ["process.build", "languageServer.launch"],
+  "activationEvents": ["onBuildSystem:simple"],
+  "languages": [],
+  "buildSystems": [{
+    "id": "simple",
+    "displayName": "Simple Tool",
+    "detection": { "markers": ["simple.cfg"] },
+    "invocation": { "executables": [{ "kind": "command", "command": "simple" }] },
+    "provider": {
+      "launch": { "kind": "systemCommand", "commands": ["simple-provider"] },
+      "executesProjectCode": false,
+      "mayUseNetwork": false
+    },
+    "model": { "source": "provider" },
+    "tasks": [{
+      "id": "check",
+      "displayName": "Check",
+      "group": "verification",
+      "scopes": ["workspace"],
+      "source": "provider",
+      "arguments": []
+    }],
+    "run": [{
+      "id": "serve",
+      "source": "provider",
+      "name": "Serve App",
+      "fromTargets": { "tags": ["application"] },
+      "arguments": [],
+      "execution": "service"
+    }]
+  }]
+}`)
+	client, ctx := NewClient(), testContext(t)
+	plan, err := client.LocalizeBuildOptions(ctx, "zh-Hans", []BuildOptionPlugin{{Manifest: manifest}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Localizations) != 1 || !plan.Localizations[0].ReadRequired || plan.Localizations[0].PluginID != "dev.lithe.test.minimal-build" {
+		t.Fatalf("plan localizations = %+v, want readRequired for build-only plugin", plan.Localizations)
+	}
+
+	zh := `{"buildSystems":{"simple":{"displayName":"简易工具","run":{"serve":{"name":"启动服务"}},"tasks":{"check":{"displayName":"检查"}}}}}`
+	translated, err := client.LocalizeBuildOptions(ctx, "zh-Hans", []BuildOptionPlugin{{
+		Manifest:      manifest,
+		Localizations: map[string]string{"l10n/zh-Hans.json": zh},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(translated.Localizations) != 1 || translated.Localizations[0].Applied == nil || *translated.Localizations[0].Applied != "l10n/zh-Hans.json" {
+		t.Fatalf("translated localizations = %+v", translated.Localizations)
+	}
+	var decoded struct {
+		BuildSystems []struct {
+			DisplayName string `json:"displayName"`
+			Tasks       []struct {
+				DisplayName string `json:"displayName"`
+			} `json:"tasks"`
+			Run []struct {
+				Name string `json:"name"`
+			} `json:"run"`
+		} `json:"buildSystems"`
+	}
+	if err := json.Unmarshal(translated.Manifests[0], &decoded); err != nil {
+		t.Fatal(err)
+	}
+	bs := decoded.BuildSystems[0]
+	if bs.DisplayName != "简易工具" || bs.Tasks[0].DisplayName != "检查" || bs.Run[0].Name != "启动服务" {
+		t.Fatalf("localized manifest buildSystems = %+v", bs)
+	}
+
+	// Rejected translation leaves manifest unchanged and reports plugin.build.invalidLocalization.
+	broken := `{"buildSystems":{"simple":{"tasks":{"unknown":{"displayName":"无效"}}}}}`
+	refused, err := client.LocalizeBuildOptions(ctx, "zh-Hans", []BuildOptionPlugin{{
+		Manifest:      manifest,
+		Localizations: map[string]string{"l10n/zh-Hans.json": broken},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refused.Localizations[0].Applied != nil || len(refused.Localizations[0].Rejected) != 1 ||
+		refused.Localizations[0].Rejected[0].Error.Code != "plugin.build.invalidLocalization" {
+		t.Fatalf("refused = %+v, want plugin.build.invalidLocalization", refused.Localizations)
+	}
+	if string(refused.Manifests[0]) != string(manifest) {
+		t.Fatalf("manifest changed on rejection: %s", refused.Manifests[0])
+	}
+}
