@@ -144,6 +144,9 @@ test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second wor
     assert.match(call, /-test\.paniconexit0/, `missing -test.paniconexit0 in ${call}`);
   }
   const macosJob = jobBlock("macos");
+  const macosMinutes = Number(macosJob.match(/^    timeout-minutes: (\d+)$/m)?.[1]);
+  assert.equal(macosMinutes, 160, "allow for the workbench compile and all test groups");
+  assert.ok(macosJob.includes(`top -l ${macosMinutes} -s 60 `), "sample memory through the macOS job deadline");
   assert.match(macosJob, /GOMEMLIMIT: 3600MiB/);
   assert.match(macosJob, /internal\/workbench=-dwarf=false -N -l -c=1/);
   for (const nativeJob of ["macos", "windows"]) {

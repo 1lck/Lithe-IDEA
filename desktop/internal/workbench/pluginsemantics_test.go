@@ -941,11 +941,19 @@ func TestFormatDocumentAppliesLocalEditsOnUndoStack(t *testing.T) {
 	if got := f.kernel.request(0); got.Operation != pluginSemanticFormatting || got.Position != nil {
 		t.Fatalf("format request = %+v", got)
 	}
-	f.deliver(t, "op-1", pluginMethodFormatting, formatEditsResult(t, core.PluginTextEdit{
+	checkFormattingUndo(t, f, pluginMethodFormatting)
+}
+
+func checkFormattingUndo(t *testing.T, f *semanticFixture, method string) {
+	t.Helper()
+	before := f.d.view.Revision()
+	f.deliver(t, "op-1", method, formatEditsResult(t, core.PluginTextEdit{
 		Range:   core.PluginDocumentRange{Start: core.PluginDocumentPosition{Line: 0, UTF16Column: 0}, End: core.PluginDocumentPosition{Line: 0, UTF16Column: 3}},
 		NewText: "ONE",
 	}))
-	f.h.settle()
+	// If the reply arrives before the operation ID, processing the ID
+	// starts a second background task. Wait for the edit itself.
+	f.h.await("formatting to update the document", func() bool { return f.d.view.Revision() != before })
 	data, _ := f.d.view.Text()
 	if string(data) != "ONE\n" {
 		t.Fatalf("text = %q", data)
@@ -980,20 +988,7 @@ func TestFormatSelectionSendsRangeAndAppliesOnUndoStack(t *testing.T) {
 	if got.Operation != pluginSemanticRangeFormatting || got.Range == nil || *got.Range != want || got.FormattingOptions == nil {
 		t.Fatalf("range format request = %+v", got)
 	}
-	f.deliver(t, "op-1", pluginMethodRangeFormatting, formatEditsResult(t, core.PluginTextEdit{
-		Range:   core.PluginDocumentRange{Start: core.PluginDocumentPosition{Line: 0, UTF16Column: 0}, End: core.PluginDocumentPosition{Line: 0, UTF16Column: 3}},
-		NewText: "ONE",
-	}))
-	f.h.settle()
-	if data, _ := f.d.view.Text(); string(data) != "ONE\n" {
-		t.Fatalf("text = %q", data)
-	}
-	if !f.d.view.Undo() {
-		t.Fatal("range formatting is not on the undo stack")
-	}
-	if data, _ := f.d.view.Text(); string(data) != "one\n" {
-		t.Fatalf("undo text = %q", data)
-	}
+	checkFormattingUndo(t, f, pluginMethodRangeFormatting)
 }
 
 func TestFormatSelectionDropsAnswerForChangedDocument(t *testing.T) {

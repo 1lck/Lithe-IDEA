@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,14 +113,16 @@ type typeLayer struct {
 // workbench's.
 func typeInWindow(b *testing.B, text []byte) typeLayer {
 	hit := gfx.Item(1)
+	invalidator := new(app.Invalidator)
 	view := editorview.New(editorview.Config{
 		HitID: hit, Label: "bench", Content: editorview.Prepare(text),
 		Syntax: syntax.NewRegistry().Syntax("go"), OnEdit: func(editorview.Edit) {},
+		Notify: invalidator.Invalidate,
 	})
 	b.Cleanup(view.Close)
 	probe := &frameProbe{}
 	driver, err := app.NewDriver(probe.wrap(app.Config{
-		Title: "bench", Width: 1200, Height: 800,
+		Title: "bench", Width: 1200, Height: 800, Invalidator: invalidator,
 		Paint: func(canvas *gfx.Canvas, size gfx.Size) {
 			view.Paint(canvas, gfx.Rect{Width: size.Width, Height: size.Height}, editorview.Look{Dark: true})
 		},
@@ -163,7 +166,8 @@ func typeInWorkbench(b *testing.B, text []byte) (*harness, typeLayer) {
 // BenchmarkWorkbenchTypeLayers is the keystroke of BenchmarkWorkbenchType in one more part of the
 // application at a time, to show where its time goes:
 //
-//   - window: the editor alone in a window of the same driver.
+//   - window: the editor alone in a window of the same driver, with the previous key's
+//     color wait and repaint counted in late-ns/op.
 //   - workbench: the whole workbench, as BenchmarkWorkbenchType/plain.
 //   - console: the workbench with the Run window open on a console at its line limit, and still.
 //   - output: the same, with a line of output arriving before every key.
@@ -216,6 +220,28 @@ func BenchmarkWorkbenchTypeLayers(b *testing.B) {
 						b.Fatal(err)
 					}
 				}
+				pump := l.driver.Pump
+				if layer == "window" {
+					// The editor alone can take the next key before the previous key's colors
+					// are ready. Count that work and its repaint in late-ns/op instead of
+					// cancelling a varying amount of it with the next edit.
+					// Bound each wait without allocating a new timer per key or limiting -benchtime.
+					const timeout = 30 * time.Second
+					ctx, cancel := context.WithCancel(b.Context())
+					defer cancel()
+					timer := time.AfterFunc(timeout, cancel)
+					defer timer.Stop()
+					pump = func() error {
+						timer.Reset(timeout)
+						if err := l.view.WaitColors(ctx); err != nil {
+							b.Fatalf("waiting for window syntax colors: %v", err)
+						}
+						return l.driver.Pump()
+					}
+					if err := pump(); err != nil {
+						b.Fatal(err)
+					}
+				}
 				l.probe.reset()
 				b.ReportAllocs()
 				i := 0
@@ -223,7 +249,7 @@ func BenchmarkWorkbenchTypeLayers(b *testing.B) {
 					if l.before != nil {
 						l.before()
 					}
-					l.probe.input(b, l.driver.Pump, func() error {
+					l.probe.input(b, pump, func() error {
 						if i%2 == 0 {
 							return l.driver.Type("x")
 						}
