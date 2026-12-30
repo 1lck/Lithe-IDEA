@@ -118,6 +118,10 @@ func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, top float32, src int
 		rawLang = fields[0]
 	}
 	lang := trimCodeDisplayLanguage(rawLang, tr(w.lang, "code.plain"))
+	switch strings.ToLower(rawLang) {
+	case "mermaid", "math", "tex", "latex":
+		return
+	}
 	bodyLast := min(b.last, src.LineCount()-1)
 	var body strings.Builder
 	for ln := b.first + 1; ln < bodyLast; ln++ {
