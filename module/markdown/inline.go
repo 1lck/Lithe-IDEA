@@ -1,22 +1,65 @@
 package main
 
 import (
+	"slices"
 	"strings"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/markdown"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	extast "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/text"
 )
 
-// Private to the module: the view passes span styles through to DecorateSpan.
-const highlightStyle markdown.Style = 1 << 7
+// Private to the module: Viva passes span styles through to DecorateSpan.
+const (
+	syntaxStyle    markdown.Style = 1 << 6
+	highlightStyle markdown.Style = 1 << 7
+)
 
 func (w *previewWindow) decorateInline(s markdown.Span) (components.MarkdownSpanDecoration, bool) {
-	if s.Style&highlightStyle == 0 {
-		return components.MarkdownSpanDecoration{}, false
+	if s.Style&highlightStyle != 0 {
+		c := lookFromSurroundings(&w.around).Colors
+		return components.MarkdownSpanDecoration{Fill: c.Editor.Mix(c.Accent, 0.26), Radius: 3}, true
 	}
-	c := lookFromSurroundings(&w.around).Colors
-	return components.MarkdownSpanDecoration{Fill: c.Editor.Mix(c.Accent, 0.26), Radius: 3}, true
+	if s.Style&syntaxStyle != 0 {
+		c := lookFromSurroundings(&w.around).Colors
+		return components.MarkdownSpanDecoration{Fill: c.Editor.Mix(c.Subtle, 0.14), Radius: 2}, true
+	}
+	return components.MarkdownSpanDecoration{}, false
+}
+
+type inlineRunKind uint8
+
+const (
+	runInline      inlineRunKind = iota // flat run with optional open/close markers (also used by tableProjection)
+	runText                             // visible body text with start == body
+	runPrefix                           // heading # / trailing ## / list / task prefix
+	runQuotePrefix                      // blockquote > prefix on any line of the block
+	runDelim                            // paired inline delimiter belonging to a revealGroup
+	runEscape                           // backslash escape pair (e.g. \*): start..body is `\`, body..end is escaped byte
+	runNewline                          // intra-block newline
+)
+
+type revealGroupKind uint8
+
+const (
+	groupInline revealGroupKind = iota
+	groupPrefix
+	groupQuote
+)
+
+type revealGroup struct {
+	kind               revealGroupKind
+	start, end         int
+	bodyStart, bodyEnd int
+	parent             int
+	isLink             bool
+	trailing           bool // true for trailing closing ATX heading hashes (` ##`)
 }
 
 // Each run consumes an exact slice of the original buffer. Never search for a
@@ -24,23 +67,74 @@ func (w *previewWindow) decorateInline(s markdown.Span) (components.MarkdownSpan
 type inlineRun struct {
 	start, body, end int
 	span             markdown.Span
+	kind             inlineRunKind
+	group            int // revealGroup index, or -1
 }
 
 type inlineProjection struct {
-	groups        []markerPair
+	groups        []revealGroup
+	quoteGroup    int // index of shared groupQuote, or -1
+	leadPrefixGrp int // index of leading heading/list/task groupPrefix, or -1
 	task, checked bool
 	source        string
 	block         markdown.Block
 	runs          []inlineRun
-	active        int
+	active        int    // active standalone run index (flat runs, escapes, inline math), -2 before first SetCaret
+	activeMask    uint64 // active revealGroup bitset for group indices < 64
+	activeExtra   []bool // overflow active flags when len(groups) >= 64
+	compCaret     int    // block-local source offset of active IME composition, or -1
+	compText      string // active IME preedit text
+	compVisStart  int    // visible byte start of reserved composition space
+	compVisEnd    int    // visible byte end of reserved composition space
 	parts         []locatorPart
+	outSpans      []markdown.Span
 }
 
-const maxInlineRuns = 512
+const (
+	maxInlineRuns  = 512
+	maxNestedDepth = 24
+	maxRefDefCount = 256
+	maxRefDefBytes = 16 << 10
+)
 
-// Only accept a lossless alignment with Viva's parser. Transformed media,
-// entities and compound syntax without an exact match retain source editing.
-func newInlineProjection(doc *markdown.Document, src string) *inlineProjection {
+var inlineASTParser = goldmark.New(goldmark.WithExtensions(extension.Strikethrough)).Parser()
+
+type strippedLine struct {
+	lineStart  int // source byte offset of line start
+	quoteEnd   int // source byte offset right after quote prefixes
+	prefixEnd  int // source byte offset right after heading/list/task/indent prefix
+	bodyEnd    int // source byte offset of body end (before trailing ATX ## / \r)
+	trailEnd   int // source byte offset before \r / \n (includes trailing ATX ##)
+	lineEnd    int // source byte offset of \n (or len(src))
+	plainStart int // byte offset in stripped plain string
+	plainEnd   int // byte offset in stripped plain string
+}
+
+// blockLines maps between block-local source bytes and the container-stripped
+// plain body passed to Goldmark, preserving exact multi-line quote and list
+// prefixes.
+type blockLines struct {
+	plain string
+	lines []strippedLine
+}
+
+func (bl *blockLines) toSource(plainOff int) int {
+	if len(bl.lines) == 0 {
+		return 0
+	}
+	for _, ln := range bl.lines {
+		if plainOff <= ln.plainEnd {
+			return ln.prefixEnd + max(0, plainOff-ln.plainStart)
+		}
+	}
+	last := bl.lines[len(bl.lines)-1]
+	return last.bodyEnd
+}
+
+// newInlineProjection builds a lossless editable projection for a Heading,
+// Paragraph, or Item block. Transformed media, raw HTML, and syntax without an
+// exact byte alignment return nil and retain source editing.
+func newInlineProjection(doc *markdown.Document, src string, refDefs string) *inlineProjection {
 	if len(doc.Blocks) != 1 || doc.Source() != src {
 		return nil
 	}
@@ -49,121 +143,921 @@ func newInlineProjection(doc *markdown.Document, src string) *inlineProjection {
 		return nil
 	}
 	spans := doc.Spans(&b)
-	if len(spans) == 0 || len(spans) > maxInlineRuns {
+	if len(spans) > maxInlineRuns {
 		return nil
 	}
-	p := &inlineProjection{source: src, block: b, active: -2, runs: make([]inlineRun, 0, len(spans))}
-	taskEnd := 0
-	if b.Kind == markdown.Item {
-		line, _, _ := strings.Cut(src, "\n")
-		if m := taskLineRe.FindStringSubmatchIndex(strings.TrimSuffix(line, "\r")); m != nil {
-			p.task = true
-			p.checked = src[m[4]] != ' '
-			taskEnd = m[1]
-		}
-	}
-	pos := 0
-	for i, s := range spans {
+	for _, s := range spans {
 		if s.Image != "" {
 			return nil
 		}
-		if i == 0 || spans[i-1].Text == markdown.Newline {
-			line, _, _ := strings.Cut(src[pos:], "\n")
-			body := strings.TrimLeft(line, " \t")
-			for range b.Quote {
-				body = strings.TrimLeft(strings.TrimPrefix(body, ">"), " \t")
-			}
-			if i == 0 {
-				switch b.Kind {
-				case markdown.Heading:
-					body = strings.TrimLeft(strings.TrimPrefix(body, strings.Repeat("#", b.Level)), " \t")
-				case markdown.Item:
-					k := strings.IndexAny(body, " \t")
-					if k < 0 {
-						return nil
-					}
-					body = strings.TrimLeft(body[k:], " \t")
-				}
-			}
-			if n := len(line) - len(body); n > 0 {
-				p.runs = append(p.runs, inlineRun{start: pos, body: pos + n, end: pos + n})
-				pos += n
-			}
-		}
-		if s.Text == markdown.Newline {
-			pos = p.trailingSpace(pos)
-			if pos >= len(src) || src[pos] != '\n' {
-				return nil
-			}
-		}
-		if i == 0 && p.task {
-			if len(p.runs) == 0 || taskEnd < pos+3 || len(s.Text) < 3 || !strings.HasPrefix(src[pos:], s.Text) {
-				return nil
-			}
-			// Viva may trim the spaces after an otherwise empty checkbox.
-			s.Text = s.Text[min(len(s.Text), taskEnd-pos):]
-			pos = taskEnd
-			p.runs[0].body = pos
-			p.runs[0].end = pos
-			if s.Text == "" {
-				continue
-			}
-		}
-		run, ok := matchInline(src, pos, s)
-		if !ok {
+	}
+
+	p := &inlineProjection{
+		source:        src,
+		block:         b,
+		quoteGroup:    -1,
+		leadPrefixGrp: -1,
+		active:        -2,
+		compCaret:     -1,
+		runs:          make([]inlineRun, 0, max(len(spans)+4, 8)),
+	}
+	bl, ok := p.stripBlockLines()
+	if !ok {
+		return nil
+	}
+
+	// Fast path: no inline markup characters or entities.
+	if !strings.ContainsAny(bl.plain, "*_~=`[\\&<") {
+		if !p.buildFlatLines(&bl) {
 			return nil
 		}
-		p.appendRun(run)
-		pos = run.end
+		return p
 	}
-	if p.trailingSpace(pos) != len(src) || len(p.runs) > maxInlineRuns {
+
+	if !p.buildASTLines(&bl, refDefs) {
+		return nil
+	}
+	if !p.applyInlineHighlights() {
+		return nil
+	}
+	if len(p.runs) > maxInlineRuns {
 		return nil
 	}
 	return p
 }
 
-func (p *inlineProjection) trailingSpace(pos int) int {
-	start := pos
-	for pos < len(p.source) && (p.source[pos] == ' ' || p.source[pos] == '\t') {
-		pos++
+// stripBlockLines extracts per-line quote, heading, list, task, and trailing
+// ATX heading prefixes without modifying p.source.
+func (p *inlineProjection) stripBlockLines() (blockLines, bool) {
+	src := p.source
+	b := p.block
+	var bl blockLines
+	var plain strings.Builder
+	plain.Grow(len(src))
+
+	lineIdx := 0
+	for pos := 0; pos <= len(src); lineIdx++ {
+		nl := strings.IndexByte(src[pos:], '\n')
+		lineEnd := len(src)
+		if nl >= 0 {
+			lineEnd = pos + nl
+		}
+		rawEnd := lineEnd
+		if rawEnd > pos && src[rawEnd-1] == '\r' {
+			rawEnd--
+		}
+		cur := pos
+		// Skip leading spaces/tabs before quote/block markers.
+		for cur < rawEnd && (src[cur] == ' ' || src[cur] == '\t') {
+			cur++
+		}
+		quoteStart := pos
+		quoteEnd := pos
+		if b.Quote > 0 {
+			q := cur
+			matched := 0
+			for matched < b.Quote && q < rawEnd && src[q] == '>' {
+				q++
+				matched++
+				if q < rawEnd && (src[q] == ' ' || src[q] == '\t') {
+					q++
+				}
+				for q < rawEnd && matched < b.Quote && (src[q] == ' ' || src[q] == '\t') {
+					q++
+				}
+			}
+			if matched > 0 {
+				quoteEnd = q
+				cur = q
+			}
+		}
+		prefixEnd := cur
+		if lineIdx == 0 {
+			switch b.Kind {
+			case markdown.Heading:
+				hashes := strings.Repeat("#", b.Level)
+				if !strings.HasPrefix(src[cur:rawEnd], hashes) {
+					return blockLines{}, false
+				}
+				cur += len(hashes)
+				for cur < rawEnd && (src[cur] == ' ' || src[cur] == '\t') {
+					cur++
+				}
+				prefixEnd = cur
+			case markdown.Item:
+				lineStr := src[cur:rawEnd]
+				k := strings.IndexAny(lineStr, " \t")
+				if k < 0 {
+					return blockLines{}, false
+				}
+				cur += k
+				for cur < rawEnd && (src[cur] == ' ' || src[cur] == '\t') {
+					cur++
+				}
+				if m := taskLineRe.FindStringSubmatchIndex(src[pos:rawEnd]); m != nil {
+					p.task = true
+					p.checked = src[pos+m[4]] != ' '
+					if pos+m[1] > cur {
+						cur = pos + m[1]
+					}
+				}
+				prefixEnd = cur
+			default:
+				if quoteEnd > quoteStart {
+					prefixEnd = quoteEnd
+				} else {
+					prefixEnd = pos
+				}
+			}
+		} else {
+			if quoteEnd > quoteStart {
+				prefixEnd = quoteEnd
+			} else if b.Kind == markdown.Item || b.Level > 0 {
+				prefixEnd = cur
+			} else {
+				prefixEnd = pos
+			}
+		}
+
+		bodyEnd := rawEnd
+		if lineIdx == 0 && b.Kind == markdown.Heading {
+			bodyEnd = trimATXClosingHashes(src, prefixEnd, rawEnd)
+		}
+
+		if lineIdx > 0 {
+			plain.WriteByte('\n')
+		}
+		pStart := plain.Len()
+		plain.WriteString(src[prefixEnd:bodyEnd])
+		pEnd := plain.Len()
+
+		bl.lines = append(bl.lines, strippedLine{
+			lineStart:  pos,
+			quoteEnd:   quoteEnd,
+			prefixEnd:  prefixEnd,
+			bodyEnd:    bodyEnd,
+			trailEnd:   rawEnd,
+			lineEnd:    lineEnd,
+			plainStart: pStart,
+			plainEnd:   pEnd,
+		})
+		if nl < 0 {
+			break
+		}
+		pos = lineEnd + 1
 	}
-	if start != pos {
-		p.runs = append(p.runs, inlineRun{start, start, pos, markdown.Span{Text: p.source[start:pos]}})
-	}
-	if pos < len(p.source) && p.source[pos] == '\r' {
-		pos++
-	}
-	return pos
+	bl.plain = plain.String()
+	return bl, len(bl.lines) > 0
 }
 
+// trimATXClosingHashes returns the end offset before an optional CommonMark
+// closing ATX hash sequence (` ##` followed only by spaces/tabs).
+func trimATXClosingHashes(src string, start, end int) int {
+	i := end
+	for i > start && (src[i-1] == ' ' || src[i-1] == '\t') {
+		i--
+	}
+	hashEnd := i
+	for i > start && src[i-1] == '#' {
+		i--
+	}
+	if i == hashEnd {
+		return end
+	}
+	// Closing hashes must be preceded by space/tab (or consume the entire heading).
+	if i == start {
+		return start
+	}
+	if src[i-1] == ' ' || src[i-1] == '\t' {
+		for i > start && (src[i-1] == ' ' || src[i-1] == '\t') {
+			i--
+		}
+		return i
+	}
+	return end
+}
+
+func (p *inlineProjection) ensureQuoteGroup() int {
+	if p.quoteGroup < 0 {
+		p.quoteGroup = len(p.groups)
+		p.groups = append(p.groups, revealGroup{kind: groupQuote, start: -1, end: -1, parent: -1})
+	}
+	return p.quoteGroup
+}
+
+func (p *inlineProjection) emitLinePrefix(ln strippedLine, lineIdx int) {
+	if ln.quoteEnd > ln.lineStart {
+		qg := p.ensureQuoteGroup()
+		p.runs = append(p.runs, inlineRun{
+			start: ln.lineStart, body: ln.quoteEnd, end: ln.quoteEnd,
+			kind: runQuotePrefix, group: qg,
+		})
+		if ln.prefixEnd > ln.quoteEnd {
+			g := len(p.groups)
+			p.groups = append(p.groups, revealGroup{
+				kind: groupPrefix, start: ln.quoteEnd, end: ln.prefixEnd, parent: -1,
+			})
+			if lineIdx == 0 && p.leadPrefixGrp < 0 {
+				p.leadPrefixGrp = g
+			}
+			p.runs = append(p.runs, inlineRun{
+				start: ln.quoteEnd, body: ln.prefixEnd, end: ln.prefixEnd,
+				kind: runPrefix, group: g,
+			})
+		}
+		return
+	}
+	if ln.prefixEnd > ln.lineStart {
+		g := len(p.groups)
+		p.groups = append(p.groups, revealGroup{
+			kind: groupPrefix, start: ln.lineStart, end: ln.prefixEnd, parent: -1,
+		})
+		if lineIdx == 0 && p.leadPrefixGrp < 0 {
+			p.leadPrefixGrp = g
+		}
+		p.runs = append(p.runs, inlineRun{
+			start: ln.lineStart, body: ln.prefixEnd, end: ln.prefixEnd,
+			kind: runPrefix, group: g,
+		})
+	}
+}
+
+func (p *inlineProjection) emitLineTrail(ln strippedLine) {
+	if ln.trailEnd > ln.bodyEnd {
+		g := len(p.groups)
+		p.groups = append(p.groups, revealGroup{
+			kind: groupPrefix, start: ln.bodyEnd, end: ln.trailEnd, parent: -1, trailing: true,
+		})
+		p.runs = append(p.runs, inlineRun{
+			start: ln.bodyEnd, body: ln.trailEnd, end: ln.trailEnd,
+			kind: runPrefix, group: g,
+		})
+	}
+}
+
+func (p *inlineProjection) buildFlatLines(bl *blockLines) bool {
+	for i, ln := range bl.lines {
+		p.emitLinePrefix(ln, i)
+		if ln.bodyEnd > ln.prefixEnd {
+			p.runs = append(p.runs, inlineRun{
+				start: ln.prefixEnd, body: ln.prefixEnd, end: ln.bodyEnd,
+				span: markdown.Span{Text: p.source[ln.prefixEnd:ln.bodyEnd]},
+				kind: runText, group: -1,
+			})
+		}
+		p.emitLineTrail(ln)
+		if i+1 < len(bl.lines) {
+			nlAt := ln.lineEnd
+			p.runs = append(p.runs, inlineRun{
+				start: nlAt, body: nlAt, end: nlAt + 1,
+				span: markdown.Span{Text: markdown.Newline},
+				kind: runNewline, group: -1,
+			})
+		}
+		if len(p.runs) > maxInlineRuns {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIPunct(b byte) bool {
+	return (b >= '!' && b <= '/') || (b >= ':' && b <= '@') || (b >= '[' && b <= '`') || (b >= '{' && b <= '~')
+}
+
+func isEscapedAt(src string, pos int) bool {
+	slashes := 0
+	for i := pos - 1; i >= 0 && src[i] == '\\'; i-- {
+		slashes++
+	}
+	return slashes%2 == 1
+}
+
+func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
+	plain := bl.plain
+	if plain == "" {
+		return p.buildFlatLines(bl)
+	}
+	input := plain
+	appendedRefs := false
+	if refDefs != "" && strings.ContainsRune(plain, '[') && strings.ContainsRune(plain, ']') {
+		input = plain + "\n\n" + refDefs
+		appendedRefs = true
+	}
+	docNode := inlineASTParser.Parse(text.NewReader([]byte(input)))
+	root := docNode.FirstChild()
+	if root == nil || root.Kind() != ast.KindParagraph {
+		return false
+	}
+	if !appendedRefs && root.NextSibling() != nil {
+		return false
+	}
+	if appendedRefs {
+		if lines := root.Lines(); lines.Len() > 0 && lines.At(lines.Len()-1).Stop > len(plain) {
+			return false
+		}
+		for sib := root.NextSibling(); sib != nil; sib = sib.NextSibling() {
+			if lines := sib.Lines(); lines.Len() > 0 && lines.At(0).Start < len(plain) {
+				return false
+			}
+		}
+	}
+
+	lineIdx := 0
+	p.emitLinePrefix(bl.lines[0], 0)
+	plainAt := 0
+
+	// Advance past a newline in plain and emit the trailing heading / newline / next line prefix.
+	advanceNewline := func() bool {
+		if lineIdx >= len(bl.lines) {
+			return false
+		}
+		ln := bl.lines[lineIdx]
+		// Emit any trailing spaces before the newline.
+		if plainAt < ln.plainEnd {
+			for plainAt < ln.plainEnd && (plain[plainAt] == ' ' || plain[plainAt] == '\t') {
+				sAt := bl.toSource(plainAt)
+				spaceStart := plainAt
+				for plainAt < ln.plainEnd && (plain[plainAt] == ' ' || plain[plainAt] == '\t') {
+					plainAt++
+				}
+				sEnd := bl.toSource(plainAt)
+				p.runs = append(p.runs, inlineRun{
+					start: sAt, body: sAt, end: sEnd,
+					span: markdown.Span{Text: p.source[sAt:sEnd]},
+					kind: runText, group: -1,
+				})
+				_ = spaceStart
+			}
+		}
+		if plainAt != ln.plainEnd {
+			return false
+		}
+		p.emitLineTrail(ln)
+		if lineIdx+1 >= len(bl.lines) || plainAt >= len(plain) || plain[plainAt] != '\n' {
+			return false
+		}
+		nlSrc := ln.lineEnd
+		p.runs = append(p.runs, inlineRun{
+			start: nlSrc, body: nlSrc, end: nlSrc + 1,
+			span: markdown.Span{Text: markdown.Newline},
+			kind: runNewline, group: -1,
+		})
+		plainAt++
+		lineIdx++
+		p.emitLinePrefix(bl.lines[lineIdx], lineIdx)
+		return true
+	}
+
+	emitDelim := func(plainStart, plainEnd int, grp int) {
+		s0, s1 := bl.toSource(plainStart), bl.toSource(plainEnd)
+		p.runs = append(p.runs, inlineRun{
+			start: s0, body: s1, end: s1,
+			kind: runDelim, group: grp,
+		})
+	}
+
+	var walk func(ast.Node, markdown.Style, string, int, int) bool
+	walk = func(parent ast.Node, style markdown.Style, link string, parentGrp int, depth int) bool {
+		if depth > maxNestedDepth {
+			return false
+		}
+		for node := parent.FirstChild(); node != nil; node = node.NextSibling() {
+			if len(p.runs) >= maxInlineRuns {
+				return false
+			}
+			switch v := node.(type) {
+			case *ast.Text:
+				segStart := v.Segment.Start
+				segStop := v.Segment.Stop
+				if segStop > len(plain) || segStart > segStop || v.Segment.Padding != 0 {
+					return false
+				}
+				if segStart != plainAt {
+					return false
+				}
+				if segStop > segStart {
+					s0, s1 := bl.toSource(segStart), bl.toSource(segStop)
+					if s1-s0 != segStop-segStart {
+						return false
+					}
+					if !p.emitTextWithEscapes(s0, s1, style, link, parentGrp) {
+						return false
+					}
+					plainAt = segStop
+				}
+				if v.SoftLineBreak() || v.HardLineBreak() {
+					// Hard break using trailing backslash `\<newline>`.
+					if v.HardLineBreak() && plainAt < len(plain) && plain[plainAt] == '\\' {
+						s0, s1 := bl.toSource(plainAt), bl.toSource(plainAt+1)
+						p.runs = append(p.runs, inlineRun{
+							start: s0, body: s1, end: s1,
+							kind: runDelim, group: parentGrp,
+						})
+						plainAt++
+					}
+					if !advanceNewline() {
+						return false
+					}
+				}
+			case *ast.CodeSpan:
+				bt := 0
+				for plainAt+bt < len(plain) && plain[plainAt+bt] == '`' {
+					bt++
+				}
+				if bt == 0 {
+					return false
+				}
+				closePos := findClosingBackticks(plain, plainAt+bt, bt)
+				if closePos < 0 {
+					return false
+				}
+				rawInner := plain[plainAt+bt : closePos]
+				if strings.ContainsRune(rawInner, '\n') {
+					return false
+				}
+				bodyLo, bodyHi := plainAt+bt, closePos
+				// CommonMark strips one leading and one trailing space if both
+				// exist and the content is not solely spaces.
+				if len(rawInner) >= 2 && rawInner[0] == ' ' && rawInner[len(rawInner)-1] == ' ' && strings.Trim(rawInner, " ") != "" {
+					bodyLo++
+					bodyHi--
+				}
+				gIdx := len(p.groups)
+				p.groups = append(p.groups, revealGroup{
+					kind:      groupInline,
+					start:     bl.toSource(plainAt),
+					end:       bl.toSource(closePos + bt),
+					bodyStart: bl.toSource(bodyLo),
+					bodyEnd:   bl.toSource(bodyHi),
+					parent:    parentGrp,
+				})
+				emitDelim(plainAt, bodyLo, gIdx)
+				if bodyHi > bodyLo {
+					s0, s1 := bl.toSource(bodyLo), bl.toSource(bodyHi)
+					p.runs = append(p.runs, inlineRun{
+						start: s0, body: s0, end: s1,
+						span: markdown.Span{Text: p.source[s0:s1], Style: style | markdown.Mono, Link: link},
+						kind: runText, group: gIdx,
+					})
+				}
+				emitDelim(bodyHi, closePos+bt, gIdx)
+				plainAt = closePos + bt
+			case *ast.Emphasis:
+				n := v.Level
+				if n <= 0 || plainAt+n > len(plain) {
+					return false
+				}
+				delim := plain[plainAt : plainAt+n]
+				if delim[0] != '*' && delim[0] != '_' {
+					return false
+				}
+				nextStyle := style
+				if n == 2 {
+					nextStyle |= markdown.Bold
+				} else {
+					nextStyle |= markdown.Italic
+				}
+				gIdx := len(p.groups)
+				p.groups = append(p.groups, revealGroup{
+					kind:      groupInline,
+					start:     bl.toSource(plainAt),
+					bodyStart: bl.toSource(plainAt + n),
+					parent:    parentGrp,
+				})
+				emitDelim(plainAt, plainAt+n, gIdx)
+				plainAt += n
+				runsBefore := len(p.runs)
+				if !walk(v, nextStyle, link, gIdx, depth+1) || len(p.runs) == runsBefore {
+					return false
+				}
+				if !strings.HasPrefix(plain[plainAt:], delim) {
+					return false
+				}
+				p.groups[gIdx].bodyEnd = bl.toSource(plainAt)
+				emitDelim(plainAt, plainAt+n, gIdx)
+				plainAt += n
+				p.groups[gIdx].end = bl.toSource(plainAt)
+			case *extast.Strikethrough:
+				if !strings.HasPrefix(plain[plainAt:], "~~") {
+					return false
+				}
+				gIdx := len(p.groups)
+				p.groups = append(p.groups, revealGroup{
+					kind:      groupInline,
+					start:     bl.toSource(plainAt),
+					bodyStart: bl.toSource(plainAt + 2),
+					parent:    parentGrp,
+				})
+				emitDelim(plainAt, plainAt+2, gIdx)
+				plainAt += 2
+				runsBefore := len(p.runs)
+				if !walk(v, style|markdown.Strike, link, gIdx, depth+1) || len(p.runs) == runsBefore {
+					return false
+				}
+				if !strings.HasPrefix(plain[plainAt:], "~~") {
+					return false
+				}
+				p.groups[gIdx].bodyEnd = bl.toSource(plainAt)
+				emitDelim(plainAt, plainAt+2, gIdx)
+				plainAt += 2
+				p.groups[gIdx].end = bl.toSource(plainAt)
+			case *ast.Link:
+				if plainAt >= len(plain) || plain[plainAt] != '[' || len(v.Destination) == 0 {
+					return false
+				}
+				dest := string(v.Destination)
+				if !isSafeRelativeHref(dest) && !isRemoteHTTPURL(dest) && !strings.HasPrefix(dest, "mailto:") && !strings.HasPrefix(dest, "#") {
+					return false
+				}
+				gIdx := len(p.groups)
+				p.groups = append(p.groups, revealGroup{
+					kind:      groupInline,
+					start:     bl.toSource(plainAt),
+					bodyStart: bl.toSource(plainAt + 1),
+					parent:    parentGrp,
+					isLink:    true,
+				})
+				emitDelim(plainAt, plainAt+1, gIdx)
+				plainAt++
+				runsBefore := len(p.runs)
+				if !walk(v, style, dest, gIdx, depth+1) || len(p.runs) == runsBefore {
+					return false
+				}
+				p.groups[gIdx].bodyEnd = bl.toSource(plainAt)
+				closeLen := 0
+				switch {
+				case strings.HasPrefix(plain[plainAt:], "]("):
+					end := linkEnd(plain[plainAt+2:])
+					if end < 0 {
+						return false
+					}
+					closeLen = end + 3
+				case strings.HasPrefix(plain[plainAt:], "]["):
+					// Reference link: [text][ref] or [text][]
+					tail := plain[plainAt+2:]
+					close := strings.IndexByte(tail, ']')
+					if close < 0 || strings.ContainsAny(tail[:close], "[\n\r") {
+						return false
+					}
+					closeLen = close + 3
+				case strings.HasPrefix(plain[plainAt:], "]"):
+					// Shortcut reference link: [text]
+					closeLen = 1
+				default:
+					return false
+				}
+				emitDelim(plainAt, plainAt+closeLen, gIdx)
+				plainAt += closeLen
+				p.groups[gIdx].end = bl.toSource(plainAt)
+			case *ast.AutoLink:
+				if plainAt >= len(plain) || plain[plainAt] != '<' {
+					return false
+				}
+				end := strings.IndexByte(plain[plainAt+1:], '>')
+				if end <= 0 || strings.ContainsAny(plain[plainAt+1:plainAt+1+end], " \t\r\n<") {
+					return false
+				}
+				label := plain[plainAt+1 : plainAt+1+end]
+				dest := string(v.URL([]byte(input)))
+				gIdx := len(p.groups)
+				p.groups = append(p.groups, revealGroup{
+					kind:      groupInline,
+					start:     bl.toSource(plainAt),
+					bodyStart: bl.toSource(plainAt + 1),
+					bodyEnd:   bl.toSource(plainAt + 1 + end),
+					end:       bl.toSource(plainAt + 2 + end),
+					parent:    parentGrp,
+					isLink:    true,
+				})
+				emitDelim(plainAt, plainAt+1, gIdx)
+				s0, s1 := bl.toSource(plainAt+1), bl.toSource(plainAt+1+end)
+				p.runs = append(p.runs, inlineRun{
+					start: s0, body: s0, end: s1,
+					span: markdown.Span{Text: label, Style: style, Link: dest},
+					kind: runText, group: gIdx,
+				})
+				emitDelim(plainAt+1+end, plainAt+2+end, gIdx)
+				plainAt += end + 2
+			default:
+				return false
+			}
+		}
+		return true
+	}
+
+	if !walk(root, 0, "", -1, 0) {
+		return false
+	}
+	// Consume any trailing whitespace on the last line and emit trailing ATX hashes.
+	lastLine := bl.lines[lineIdx]
+	if plainAt < lastLine.plainEnd {
+		for plainAt < lastLine.plainEnd && (plain[plainAt] == ' ' || plain[plainAt] == '\t') {
+			s0 := bl.toSource(plainAt)
+			for plainAt < lastLine.plainEnd && (plain[plainAt] == ' ' || plain[plainAt] == '\t') {
+				plainAt++
+			}
+			s1 := bl.toSource(plainAt)
+			p.runs = append(p.runs, inlineRun{
+				start: s0, body: s0, end: s1,
+				span: markdown.Span{Text: p.source[s0:s1]},
+				kind: runText, group: -1,
+			})
+		}
+	}
+	if plainAt != len(plain) || lineIdx != len(bl.lines)-1 {
+		return false
+	}
+	p.emitLineTrail(lastLine)
+	return len(p.runs) <= maxInlineRuns
+}
+
+// emitTextWithEscapes splits CommonMark backslash escapes (`\` + ASCII punctuation)
+// inside [s0, s1) into runEscape entries so backslashes stay hidden when inactive
+// and reveal cleanly when the caret enters them.
+func (p *inlineProjection) emitTextWithEscapes(s0, s1 int, style markdown.Style, link string, group int) bool {
+	cur := s0
+	for i := s0; i < s1; {
+		if p.source[i] == '\\' && i+1 < s1 && isASCIIPunct(p.source[i+1]) {
+			if i > cur {
+				p.runs = append(p.runs, inlineRun{
+					start: cur, body: cur, end: i,
+					span: markdown.Span{Text: p.source[cur:i], Style: style, Link: link},
+					kind: runText, group: group,
+				})
+			}
+			p.runs = append(p.runs, inlineRun{
+				start: i, body: i + 1, end: i + 2,
+				span: markdown.Span{Text: p.source[i+1 : i+2], Style: style, Link: link},
+				kind: runEscape, group: group,
+			})
+			i += 2
+			cur = i
+			if len(p.runs) > maxInlineRuns {
+				return false
+			}
+			continue
+		}
+		i++
+	}
+	if cur < s1 {
+		p.runs = append(p.runs, inlineRun{
+			start: cur, body: cur, end: s1,
+			span: markdown.Span{Text: p.source[cur:s1], Style: style, Link: link},
+			kind: runText, group: group,
+		})
+	}
+	return len(p.runs) <= maxInlineRuns
+}
+
+func findClosingBackticks(s string, from, width int) int {
+	for i := from; i < len(s); {
+		if s[i] != '`' {
+			i++
+			continue
+		}
+		start := i
+		for i < len(s) && s[i] == '`' {
+			i++
+		}
+		if i-start == width {
+			return start
+		}
+	}
+	return -1
+}
+
+// applyInlineHighlights scans non-code text runs for paired `==...==` spans,
+// supporting both flat highlights (`==text==`), highlights inside formatting
+// (`**==bold==**`), and highlights wrapping nested formatting (`==**bold**==`),
+// while rejecting `\==` escapes, `===` runs, and whitespace-padded markers.
+func (p *inlineProjection) applyInlineHighlights() bool {
+	if !strings.Contains(p.source, "==") {
+		return true
+	}
+	// Track candidate unescaped `==` positions in non-code runText slices.
+	type eqPos struct {
+		runIdx int
+		off    int // byte offset within runs[runIdx].span.Text
+		srcAt  int // byte offset in p.source
+		group  int // enclosing revealGroup
+	}
+	var open *eqPos
+	type hlPair struct {
+		open, close eqPos
+	}
+	var pairs []hlPair
+
+	for i, r := range p.runs {
+		if r.kind == runNewline {
+			open = nil
+			continue
+		}
+		if r.kind != runText || r.span.Style&markdown.Mono != 0 {
+			continue
+		}
+		// Never strip `==` inside an autolink URL whose visible text is the URL itself.
+		if r.span.Link != "" && strings.Contains(r.span.Link, r.span.Text) && strings.Contains(r.span.Text, "==") {
+			continue
+		}
+		txt := r.span.Text
+		for at := 0; at+2 <= len(txt); {
+			k := strings.Index(txt[at:], "==")
+			if k < 0 {
+				break
+			}
+			pos := at + k
+			at = pos + 2
+			srcAt := r.body + pos
+			// Reject `===` runs and backslash-escaped `\==`.
+			if srcAt > 0 && p.source[srcAt-1] == '=' {
+				continue
+			}
+			if srcAt+2 < len(p.source) && p.source[srcAt+2] == '=' {
+				continue
+			}
+			if isEscapedAt(p.source, srcAt) {
+				continue
+			}
+			cand := eqPos{runIdx: i, off: pos, srcAt: srcAt, group: r.group}
+			if open != nil && open.group == cand.group {
+				// Validate non-empty content without leading/trailing whitespace.
+				inner := p.source[open.srcAt+2 : cand.srcAt]
+				if len(inner) > 0 && strings.TrimSpace(inner) == inner {
+					pairs = append(pairs, hlPair{open: *open, close: cand})
+					open = nil
+					continue
+				}
+			}
+			c := cand
+			open = &c
+		}
+	}
+	if len(pairs) == 0 {
+		return true
+	}
+
+	// Rebuild runs splitting at each matched highlight delimiter.
+	type splitMark struct {
+		runIdx int
+		off    int
+		pairID int
+		isOpen bool
+	}
+	marks := make([]splitMark, 0, len(pairs)*2)
+	hlGroupIDs := make([]int, len(pairs))
+	for pid, pr := range pairs {
+		gIdx := len(p.groups)
+		p.groups = append(p.groups, revealGroup{
+			kind:      groupInline,
+			start:     pr.open.srcAt,
+			bodyStart: pr.open.srcAt + 2,
+			bodyEnd:   pr.close.srcAt,
+			end:       pr.close.srcAt + 2,
+			parent:    pr.open.group,
+		})
+		hlGroupIDs[pid] = gIdx
+		// Re-parent any nested inline groups strictly inside this highlight pair.
+		for gi := range gIdx {
+			g := &p.groups[gi]
+			if g.kind == groupInline && g.parent == pr.open.group && g.start >= pr.open.srcAt+2 && g.end <= pr.close.srcAt {
+				g.parent = gIdx
+			}
+		}
+		marks = append(marks,
+			splitMark{runIdx: pr.open.runIdx, off: pr.open.off, pairID: pid, isOpen: true},
+			splitMark{runIdx: pr.close.runIdx, off: pr.close.off, pairID: pid, isOpen: false},
+		)
+	}
+
+	out := make([]inlineRun, 0, len(p.runs)+len(marks)*2)
+	mi := 0
+	activeHL := -1 // currently active highlight group ID while scanning
+	for i, r := range p.runs {
+		if mi >= len(marks) || marks[mi].runIdx != i {
+			if activeHL >= 0 && r.kind == runText {
+				r.span.Style |= highlightStyle
+				if r.group == p.groups[activeHL].parent {
+					r.group = activeHL
+				}
+			}
+			out = append(out, r)
+			continue
+		}
+		txt := r.span.Text
+		cur := 0
+		for mi < len(marks) && marks[mi].runIdx == i {
+			m := marks[mi]
+			mi++
+			if m.off > cur {
+				seg := r
+				seg.start = r.body + cur
+				seg.body = r.body + cur
+				seg.end = r.body + m.off
+				seg.span.Text = txt[cur:m.off]
+				if activeHL >= 0 {
+					seg.span.Style |= highlightStyle
+					if seg.group == p.groups[activeHL].parent {
+						seg.group = activeHL
+					}
+				}
+				out = append(out, seg)
+			}
+			gID := hlGroupIDs[m.pairID]
+			s0 := r.body + m.off
+			out = append(out, inlineRun{
+				start: s0, body: s0 + 2, end: s0 + 2,
+				kind: runDelim, group: gID,
+			})
+			if m.isOpen {
+				activeHL = gID
+			} else {
+				activeHL = -1
+			}
+			cur = m.off + 2
+		}
+		if cur < len(txt) {
+			seg := r
+			seg.start = r.body + cur
+			seg.body = r.body + cur
+			seg.end = r.end
+			seg.span.Text = txt[cur:]
+			if activeHL >= 0 {
+				seg.span.Style |= highlightStyle
+				if seg.group == p.groups[activeHL].parent {
+					seg.group = activeHL
+				}
+			}
+			out = append(out, seg)
+		}
+	}
+	if len(out) > maxInlineRuns {
+		return false
+	}
+	p.runs = out
+	return true
+}
+
+// appendRun is kept for tableProjection's flat inline cells, with escape and
+// `===` boundary protection.
 func (p *inlineProjection) appendRun(r inlineRun) {
 	if r.start == r.body && r.span.Style == 0 && r.span.Link == "" {
 		for len(p.runs) < maxInlineRuns {
-			before, tail, found := strings.Cut(r.span.Text, "==")
-			if !found {
+			idx := findUnescapedHighlightOpen(p.source, r.start, r.span.Text)
+			if idx < 0 {
 				break
 			}
-			text, after, closed := strings.Cut(tail, "==")
-			if !closed || text == "" || strings.TrimSpace(text) != text {
+			closeRel := findUnescapedHighlightOpen(p.source, r.start+idx+2, r.span.Text[idx+2:])
+			if closeRel < 0 {
+				break
+			}
+			before := r.span.Text[:idx]
+			text := r.span.Text[idx+2 : idx+2+closeRel]
+			after := r.span.Text[idx+2+closeRel+2:]
+			if text == "" || strings.TrimSpace(text) != text {
 				break
 			}
 			at := r.start + len(before)
 			if before != "" {
-				p.runs = append(p.runs, inlineRun{r.start, r.start, at, markdown.Span{Text: before}})
+				p.runs = append(p.runs, inlineRun{start: r.start, body: r.start, end: at, span: markdown.Span{Text: before}, group: -1})
 			}
 			end := at + len(text) + 4
-			p.runs = append(p.runs, inlineRun{at, at + 2, end, markdown.Span{Text: text, Style: highlightStyle}})
+			p.runs = append(p.runs, inlineRun{start: at, body: at + 2, end: end, span: markdown.Span{Text: text, Style: highlightStyle}, group: -1})
 			if after == "" {
 				return
 			}
 			r.start, r.body, r.span.Text = end, end, after
 		}
 	}
+	r.group = -1
 	p.runs = append(p.runs, r)
 }
 
+func findUnescapedHighlightOpen(src string, base int, sub string) int {
+	for at := 0; at+2 <= len(sub); {
+		k := strings.Index(sub[at:], "==")
+		if k < 0 {
+			return -1
+		}
+		pos := at + k
+		at = pos + 2
+		srcAt := base + pos
+		if srcAt > 0 && src[srcAt-1] == '=' {
+			continue
+		}
+		if srcAt+2 < len(src) && src[srcAt+2] == '=' {
+			continue
+		}
+		if isEscapedAt(src, srcAt) {
+			continue
+		}
+		return pos
+	}
+	return -1
+}
+
 func matchInline(src string, at int, s markdown.Span) (inlineRun, bool) {
-	r := inlineRun{start: at, body: at, span: s}
+	r := inlineRun{start: at, body: at, span: s, group: -1}
 	rest := src[at:]
 	var marker string
 	switch s.Style {
@@ -213,38 +1107,129 @@ func matchInline(src string, at int, s markdown.Span) (inlineRun, bool) {
 }
 
 func (p *inlineProjection) bytes() int {
-	return int(unsafe.Sizeof(*p)) + cap(p.groups)*int(unsafe.Sizeof(markerPair{})) + cap(p.runs)*int(unsafe.Sizeof(inlineRun{})) + (len(p.runs)+2)*int(unsafe.Sizeof(locatorPart{})) + len(p.source)
+	return int(unsafe.Sizeof(*p)) +
+		cap(p.groups)*int(unsafe.Sizeof(revealGroup{})) +
+		cap(p.runs)*int(unsafe.Sizeof(inlineRun{})) +
+		cap(p.parts)*int(unsafe.Sizeof(locatorPart{})) +
+		cap(p.outSpans)*int(unsafe.Sizeof(markdown.Span{})) +
+		cap(p.activeExtra) +
+		len(p.source)
+}
+
+func (p *inlineProjection) isGroupActive(idx int) bool {
+	if idx < 0 || idx >= len(p.groups) {
+		return false
+	}
+	if idx < 64 {
+		return p.activeMask&(1<<uint(idx)) != 0
+	}
+	extra := idx - 64
+	return extra < len(p.activeExtra) && p.activeExtra[extra]
+}
+
+func (p *inlineProjection) prefixRevealed() bool {
+	return p.isGroupActive(p.leadPrefixGrp) || p.isGroupActive(p.quoteGroup) || (p.active == 0 && len(p.runs) > 0 && p.runs[0].span.Text == "")
+}
+
+func (p *inlineProjection) isRunActive(i int) bool {
+	if i < 0 || i >= len(p.runs) {
+		return false
+	}
+	r := p.runs[i]
+	if r.kind == runDelim || r.kind == runPrefix || r.kind == runQuotePrefix {
+		return p.isGroupActive(r.group)
+	}
+	return i == p.active
 }
 
 func (p *inlineProjection) updateActive(caret int) bool {
-	active := -1
-	// Inner groups are appended first, so entering a nested style reveals
-	// just its own two delimiters, even across multiple text runs.
-	for _, g := range p.groups {
-		if caret > p.runs[g.open].start && caret < p.runs[g.close].end {
-			active = g.open
-			break
+	var nextMask uint64
+	var nextExtra []bool
+	if len(p.groups) > 64 {
+		nextExtra = make([]bool, len(p.groups)-64)
+	}
+	markGroup := func(idx int) {
+		for idx >= 0 && idx < len(p.groups) {
+			if idx < 64 {
+				nextMask |= 1 << uint(idx)
+			} else {
+				nextExtra[idx-64] = true
+			}
+			idx = p.groups[idx].parent
 		}
 	}
-	if caret >= 0 && active < 0 {
+
+	nextRun := -1
+	if caret >= 0 {
+		// 1. Check quote prefixes on any line of a multi-line blockquote.
+		if p.quoteGroup >= 0 {
+			for _, r := range p.runs {
+				if r.kind == runQuotePrefix && caret >= r.start && caret < r.end {
+					markGroup(p.quoteGroup)
+					break
+				}
+			}
+		}
+		// 2. Check block prefixes (heading `# `, trailing ` ##`, list `- `, task `- [ ] `).
+		for gi, g := range p.groups {
+			if g.kind != groupPrefix {
+				continue
+			}
+			if g.trailing {
+				if caret > g.start && caret <= g.end {
+					markGroup(gi)
+				}
+			} else if caret >= g.start && caret < g.end {
+				markGroup(gi)
+			}
+		}
+		// 3. Check inline groups (innermost match activates its full ancestor chain
+		// so `[**link**](url)` reveals both `**` and `[` + `](url)`, and `***x***`
+		// reveals both `*` and `**`).
+		innermost := -1
+		innerSpan := int(^uint(0) >> 1)
+		for gi, g := range p.groups {
+			if g.kind != groupInline {
+				continue
+			}
+			if caret > g.start && caret < g.end {
+				if span := g.end - g.start; span < innerSpan {
+					innerSpan = span
+					innermost = gi
+				}
+			}
+		}
+		if innermost >= 0 {
+			markGroup(innermost)
+		}
+		// 4. Check standalone runs: escape pairs (`\*`), inline math (`$...$`),
+		// and flat inline runs (used by tableProjection).
 		for i, r := range p.runs {
 			if caret < r.start {
 				break
 			}
-			if caret >= r.start && caret <= r.end && r.span.Image != "" {
-				active = i
+			if r.span.Image != "" && caret >= r.start && caret <= r.end {
+				nextRun = i
 				break
 			}
-			if caret < r.end && r.start != r.body && (caret > r.start || r.span.Text == "") {
-				active = i
+			if r.kind == runEscape && caret > r.start && caret <= r.body {
+				nextRun = i
+				break
+			}
+			if r.kind == runInline && r.group < 0 && caret < r.end && r.start != r.body && (caret > r.start || r.span.Text == "") {
+				nextRun = i
 				break
 			}
 		}
 	}
-	if p.active == active {
+
+	changed := p.active != nextRun || p.activeMask != nextMask || !slices.Equal(p.activeExtra, nextExtra)
+	if !changed {
 		return false
 	}
-	p.active = active
+	p.active = nextRun
+	p.activeMask = nextMask
+	p.activeExtra = nextExtra
 	return true
 }
 
@@ -252,41 +1237,159 @@ func (p *inlineProjection) SetCaret(doc *markdown.Document, caret int) bool {
 	if !p.updateActive(caret) {
 		return false
 	}
-	active := p.active
-	if p.parts == nil {
-		p.parts = make([]locatorPart, 0, len(p.runs)+2)
+	p.rebuildDoc(doc)
+	return true
+}
+
+// SetComposition reserves inline layout space inside the rendered block while
+// an IME is composing so trailing prose flows smoothly at the actual heading
+// or inline font size.
+func (p *inlineProjection) SetComposition(doc *markdown.Document, caret int, text string) bool {
+	if text == "" {
+		caret = -1
+	}
+	if caret == p.compCaret && text == p.compText {
+		return false
+	}
+	p.compCaret = caret
+	p.compText = text
+	if caret >= 0 {
+		p.updateActive(caret)
+	}
+	p.rebuildDoc(doc)
+	return true
+}
+
+// CompositionRange returns the visible byte range reserved for active IME
+// composition inside the rendered markdown.Document.
+func (p *inlineProjection) CompositionRange() (int, int, bool) {
+	if p.compText == "" || p.compVisEnd <= p.compVisStart {
+		return 0, 0, false
+	}
+	return p.compVisStart, p.compVisEnd, true
+}
+
+func compositionSpacer(text string) string {
+	var b strings.Builder
+	b.Grow(len(text) * 3)
+	for _, r := range text {
+		if r >= 0x1100 {
+			b.WriteString("\u2003") // em-space for CJK / wide glyphs
+		} else {
+			b.WriteString("\u2002") // en-space for ASCII / narrow glyphs
+		}
+	}
+	return b.String()
+}
+
+func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
+	if cap(p.parts) < len(p.runs)+4 {
+		p.parts = make([]locatorPart, 0, len(p.runs)+4)
 	}
 	l := liveLocator{parts: p.parts[:0]}
-	out := make([]markdown.Span, 0, len(p.runs)+2)
-	closing := -1
-	for _, g := range p.groups {
-		if g.open == active {
-			closing = g.close
-			break
-		}
+	if cap(p.outSpans) < len(p.runs)+4 {
+		p.outSpans = make([]markdown.Span, 0, len(p.runs)+4)
 	}
+	out := p.outSpans[:0]
+
+	p.compVisStart, p.compVisEnd = 0, 0
+	compInserted := p.compText == "" || p.compCaret < 0
+	emitCompIfDue := func(srcOffset int) {
+		if compInserted || p.compCaret > srcOffset {
+			return
+		}
+		spacer := compositionSpacer(p.compText)
+		p.compVisStart = l.visible
+		out = l.appendSpan(out, p.compCaret, p.compCaret, markdown.Span{Text: spacer})
+		p.compVisEnd = l.visible
+		compInserted = true
+	}
+
+	prefixShown := p.prefixRevealed()
+	taskPlaceholderDone := false
 	for i, r := range p.runs {
+		if !taskPlaceholderDone && p.task && !prefixShown && r.kind != runPrefix && r.kind != runQuotePrefix {
+			out = l.appendSpan(out, r.start, r.start, markdown.Span{Text: "\u2003\u2002"})
+			taskPlaceholderDone = true
+		}
+		emitCompIfDue(r.start)
+
 		if r.span.Image != "" {
-			if i == active {
-				r.span.Image = ""
-				r.span.Style = markdown.Mono
+			sp := r.span
+			if i == p.active {
+				sp.Image = ""
+				sp.Style = markdown.Mono
 			}
-			out = l.appendSpan(out, r.start, r.end, r.span)
+			out = l.appendSpan(out, r.start, r.end, sp)
 			continue
 		}
-		if i == 0 && p.task && active != 0 {
-			out = l.appendSpan(out, r.body, r.body, markdown.Span{Text: "\u2003\u2002"})
+
+		switch r.kind {
+		case runDelim, runPrefix, runQuotePrefix:
+			if p.isGroupActive(r.group) {
+				if !compInserted && p.compCaret > r.start && p.compCaret < r.body {
+					out = l.appendSpan(out, r.start, p.compCaret, markdown.Span{Text: p.source[r.start:p.compCaret], Style: syntaxStyle})
+					emitCompIfDue(p.compCaret)
+					out = l.appendSpan(out, p.compCaret, r.body, markdown.Span{Text: p.source[p.compCaret:r.body], Style: syntaxStyle})
+				} else {
+					out = l.appendSpan(out, r.start, r.body, markdown.Span{Text: p.source[r.start:r.body], Style: syntaxStyle})
+				}
+			}
+		case runEscape:
+			sp := r.span
+			if p.checked && !prefixShown {
+				sp.Style |= markdown.Strike
+			}
+			if i == p.active {
+				out = l.appendSpan(out, r.start, r.body, markdown.Span{Text: p.source[r.start:r.body], Style: syntaxStyle})
+				emitCompIfDue(r.body)
+				out = l.appendSpan(out, r.body, r.end, sp)
+			} else {
+				out = l.appendSpan(out, r.body, r.end, sp)
+			}
+		case runText, runNewline:
+			sp := r.span
+			if p.checked && !prefixShown && r.kind == runText {
+				sp.Style |= markdown.Strike
+			}
+			if !compInserted && r.kind == runText && p.compCaret > r.body && p.compCaret < r.end {
+				left := sp
+				left.Text = p.source[r.body:p.compCaret]
+				out = l.appendSpan(out, r.body, p.compCaret, left)
+				emitCompIfDue(p.compCaret)
+				right := sp
+				right.Text = p.source[p.compCaret:r.end]
+				out = l.appendSpan(out, p.compCaret, r.end, right)
+			} else {
+				out = l.appendSpan(out, r.body, r.end, sp)
+			}
+		default: // runInline (legacy flat runs)
+			sp := r.span
+			if p.checked && !prefixShown {
+				sp.Style |= markdown.Strike
+			}
+			r.span = sp
+			out = l.appendInline(out, p.source, r, i == p.active)
 		}
-		if p.checked && active != 0 {
-			r.span.Style |= markdown.Strike
-		}
-		out = l.appendInline(out, p.source, r, i == active || i == closing)
+	}
+	if p.task && !prefixShown && !taskPlaceholderDone {
+		end := len(p.source)
+		out = l.appendSpan(out, end, end, markdown.Span{Text: "\u2003\u2002"})
+	}
+	emitCompIfDue(len(p.source))
+	// Ensure empty blocks still carry at least one anchor part so VisibleOffset/SourceOffset stay valid.
+	if len(l.parts) == 0 {
+		l.add(len(p.source), len(p.source), 0)
 	}
 	p.parts = l.parts
+	p.outSpans = out
+
 	doc.Reset()
 	b := p.block
-	if active == 0 && closing < 0 && p.runs[0].span.Text == "" {
+	if p.isGroupActive(p.quoteGroup) {
 		b.Quote = 0
+	}
+	if p.isGroupActive(p.leadPrefixGrp) {
 		if b.Kind == markdown.Item {
 			b.Kind = markdown.Paragraph
 		}
@@ -299,7 +1402,6 @@ func (p *inlineProjection) SetCaret(doc *markdown.Document, caret int) bool {
 	default:
 		doc.AppendParagraph(b.Quote, b.Level, out)
 	}
-	return true
 }
 
 func (l *liveLocator) appendSpan(out []markdown.Span, start, end int, s markdown.Span) []markdown.Span {
@@ -308,33 +1410,224 @@ func (l *liveLocator) appendSpan(out []markdown.Span, start, end int, s markdown
 }
 
 func (l *liveLocator) appendInline(out []markdown.Span, src string, r inlineRun, active bool) []markdown.Span {
-	if active {
-		out = l.appendSpan(out, r.start, r.body, markdown.Span{Text: src[r.start:r.body]})
+	if active && r.body > r.start {
+		out = l.appendSpan(out, r.start, r.body, markdown.Span{Text: src[r.start:r.body], Style: syntaxStyle})
 	}
 	if r.span.Text == "" {
 		return out
 	}
 	end := r.body + len(r.span.Text)
 	out = l.appendSpan(out, r.body, end, r.span)
-	if active {
-		out = l.appendSpan(out, end, r.end, markdown.Span{Text: src[end:r.end]})
+	if active && r.end > end {
+		out = l.appendSpan(out, end, r.end, markdown.Span{Text: src[end:r.end], Style: syntaxStyle})
 	}
 	return out
 }
 
 func (p *inlineProjection) VisibleOffset(source int) int {
+	if len(p.parts) == 0 {
+		return 0
+	}
 	for _, part := range p.parts {
 		if part.source.start == part.source.end && source >= part.source.end {
 			continue
 		}
 		if source <= part.source.end {
-			return part.visible.start + max(0, source-part.source.start)
+			if part.source.end-part.source.start == part.visible.end-part.visible.start {
+				return part.visible.start + max(0, source-part.source.start)
+			}
+			if source <= part.source.start {
+				return part.visible.start
+			}
+			return part.visible.end
 		}
 	}
 	return p.parts[len(p.parts)-1].visible.end
 }
 
 func (p *inlineProjection) SourceOffset(visible int, upstream bool) int {
+	if len(p.parts) == 0 {
+		return 0
+	}
 	l := liveLocator{parts: p.parts, visible: p.parts[len(p.parts)-1].visible.end}
 	return l.visibleToSource(visible, upstream)
+}
+
+// StepSource implements editorview.DocVisualStepper so keyboard Shift+Left/Right
+// selection advances by visible characters across hidden delimiters and URLs
+// without stalling on invisible bytes.
+func (p *inlineProjection) StepSource(source int, dir int, extend bool) (int, bool) {
+	if !extend || len(p.parts) == 0 {
+		return 0, false
+	}
+	totalVis := p.parts[len(p.parts)-1].visible.end
+	curVis := p.VisibleOffset(source)
+	if dir < 0 {
+		if curVis <= 0 {
+			if source > 0 {
+				// Step cleanly out of the block rather than getting stuck in a hidden prefix.
+				return -1, true
+			}
+			return -1, true
+		}
+		// Find the part containing curVis-1 and step back one UTF-8 rune.
+		for i := len(p.parts) - 1; i >= 0; i-- {
+			pt := p.parts[i]
+			if pt.visible.start >= curVis || pt.visible.end == pt.visible.start {
+				continue
+			}
+			if pt.source.start == pt.source.end {
+				// Zero-width synthetic part (task spacer or IME spacer): skip past it.
+				curVis = pt.visible.start
+				continue
+			}
+			if pt.source.end-pt.source.start == pt.visible.end-pt.visible.start {
+				endOff := pt.source.start + min(curVis, pt.visible.end) - pt.visible.start
+				if endOff > pt.source.start {
+					_, sz := utf8.DecodeLastRuneInString(p.source[pt.source.start:endOff])
+					return endOff - max(sz, 1), true
+				}
+			}
+			return pt.source.start, true
+		}
+		return -1, true
+	}
+	// dir > 0
+	if curVis >= totalVis {
+		return len(p.source) + 1, true
+	}
+	for _, pt := range p.parts {
+		if pt.visible.end <= curVis || pt.visible.end == pt.visible.start {
+			continue
+		}
+		if pt.source.start == pt.source.end {
+			curVis = pt.visible.end
+			continue
+		}
+		if pt.source.end-pt.source.start == pt.visible.end-pt.visible.start {
+			startOff := pt.source.start + max(curVis-pt.visible.start, 0)
+			if startOff < pt.source.end {
+				_, sz := utf8.DecodeRuneInString(p.source[startOff:pt.source.end])
+				return startOff + max(sz, 1), true
+			}
+		}
+		return pt.source.end, true
+	}
+	return len(p.source) + 1, true
+}
+
+// BalanceSelection implements editorview.DocSelectionBalancer so intra-block
+// forward and reverse mouse drags across hidden delimiters never select half
+// of a paired marker (such as `bb**` without the opening `**`).
+func (p *inlineProjection) BalanceSelection(anchor, focus int) (int, int) {
+	reverse := focus < anchor
+	lo, hi := anchor, focus
+	if reverse {
+		lo, hi = focus, anchor
+	}
+	changed := true
+	for changed {
+		changed = false
+		for gi, g := range p.groups {
+			if g.kind != groupInline || p.isGroupActive(gi) {
+				continue
+			}
+			// Reverse drag from past closing delimiter stopping right after opening delimiter.
+			if lo == g.bodyStart && hi >= g.end && g.start < lo {
+				lo = g.start
+				changed = true
+			}
+			// Forward drag from before opening delimiter stopping right before closing delimiter.
+			if lo <= g.start && hi == g.bodyEnd && g.end > hi {
+				hi = g.end
+				changed = true
+			}
+		}
+	}
+	if reverse {
+		return hi, lo
+	}
+	return lo, hi
+}
+
+// expandDeletedLink returns an expanded deletion range when [start, end) covers
+// the entire visible label of one or more hidden links, preventing empty shells
+// like `[](https://example.org)` after Backspace/Delete.
+func (p *inlineProjection) expandDeletedLink(start, end int) (int, int, bool) {
+	if start >= end {
+		return start, end, false
+	}
+	lo, hi := start, end
+	for gi, g := range p.groups {
+		if !g.isLink || p.isGroupActive(gi) {
+			continue
+		}
+		if lo <= g.bodyStart && hi >= g.bodyEnd {
+			lo = min(lo, g.start)
+			hi = max(hi, g.end)
+		}
+	}
+	return lo, hi, lo != start || hi != end
+}
+
+func isLinkRefDefCandidate(s string) bool {
+	for line := range strings.SplitSeq(s, "\n") {
+		trimmed := strings.TrimLeft(strings.TrimSuffix(line, "\r"), " \t")
+		if len(trimmed) > 3 && trimmed[0] == '[' && strings.Contains(trimmed, "]:") {
+			return true
+		}
+	}
+	return false
+}
+
+// collectLinkRefDefs extracts bounded top-level Markdown link reference
+// definitions (`[label]: destination`) outside fenced code blocks so single-block
+// live projections preserve link styling for `[text][label]` references.
+func collectLinkRefDefs(src string) string {
+	if !strings.Contains(src, "]:") {
+		return ""
+	}
+	var b strings.Builder
+	count := 0
+	var fence byte
+	fenceLen := 0
+	for line := range strings.SplitSeq(src, "\n") {
+		raw := strings.TrimSuffix(line, "\r")
+		if ch, n, rest, quoted, ok := parseFenceLine(raw); ok && !quoted {
+			if fence == 0 {
+				if ch != '`' || strings.IndexByte(rest, '`') < 0 {
+					fence, fenceLen = ch, n
+				}
+				continue
+			}
+			if ch == fence && n >= fenceLen && strings.TrimSpace(rest) == "" {
+				fence, fenceLen = 0, 0
+			}
+			continue
+		}
+		if fence != 0 {
+			continue
+		}
+		trimmed := strings.TrimLeft(raw, " ")
+		if len(raw)-len(trimmed) > 3 || len(trimmed) < 4 || trimmed[0] != '[' {
+			continue
+		}
+		closeIdx := strings.Index(trimmed, "]:")
+		if closeIdx <= 1 || strings.ContainsRune(trimmed[1:closeIdx], '[') {
+			continue
+		}
+		dest := strings.TrimSpace(trimmed[closeIdx+2:])
+		if dest == "" {
+			continue
+		}
+		if count >= maxRefDefCount || b.Len()+len(raw)+1 > maxRefDefBytes {
+			break
+		}
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(raw)
+		count++
+	}
+	return b.String()
 }

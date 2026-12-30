@@ -86,7 +86,7 @@ func TestTechnicalLiveEditing(t *testing.T) {
 		for _, tc := range []struct {
 			line       int
 			word, want string
-		}{{2, "inside", "outer *inside* end and link"}, {2, "link", "outer inside end and **link**"}, {4, "println", "var x = 1\n\tprintln(x)"}} {
+		}{{2, "inside", "**outer *inside* end** and link"}, {2, "link", "outer inside end and [**link**](url)"}, {4, "println", "var x = 1\n\tprintln(x)"}} {
 			at := strings.Index(src, tc.word) + 1
 			v.SetSelection(at, at)
 			if err := s.Frame(); err != nil {

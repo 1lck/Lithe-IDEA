@@ -34,6 +34,7 @@ type liveEditor struct {
 	seed        maphash.Seed
 	blocks      []liveBlock
 	headings    int
+	refDefs     string
 	fragment    markdown.Document
 	candidates  []editorview.DocBlockCandidate
 	first, last int
@@ -152,6 +153,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		l := &liveEditor{seed: maphash.MakeSeed()}
 		l.blocks = l.index(&w.parsed, w.lineStarts, w.fmLines)
 		l.headings = countLiveHeadings(l.blocks)
+		l.refDefs = collectLinkRefDefs(w.parsed.Source())
 		w.live = l
 		v.SetWrap(true)
 		v.SetDocRenderDefault(true)
@@ -223,15 +225,16 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	prepared := editorview.PreparedDocBlock{
 		DocGeneration: gen, Revision: rev, BlockID: id, ContentHash: hash, Doc: doc,
 	}
-	projection := newInlineProjection(&doc, text)
+	refDefs := ""
+	if w.live != nil {
+		refDefs = w.live.refDefs
+	}
+	projection := newInlineProjection(&doc, text, refDefs)
 	if projection != nil && strings.Contains(text, "$") && !strings.Contains(text, "$$") && !strings.Contains(text, `\$`) {
 		projection.addInlineMath()
 	} else if technicalBlocks(&prepared.Doc, text) {
 		v.InstallPreparedDocBlock(prepared)
 		return
-	}
-	if projection == nil {
-		projection = nestedProjection(&doc, text)
 	}
 	if projection != nil {
 		projection.SetCaret(&prepared.Doc, -1)
@@ -325,6 +328,9 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 		return false
 	}
 	if strings.Contains(changed, "```") || strings.Contains(changed, "~~~") {
+		return false
+	}
+	if isLinkRefDefCandidate(changed) {
 		return false
 	}
 	if lo > 0 && l.blocks[lo-1].last == first-1 {

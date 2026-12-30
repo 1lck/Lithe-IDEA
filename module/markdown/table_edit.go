@@ -79,8 +79,15 @@ func newTableProjection(doc *markdown.Document, src string) *tableProjection {
 		return nil
 	}
 	t := &tableProjection{
-		inlineProjection: inlineProjection{source: src, active: -2, runs: make([]inlineRun, 0, len(parsed))},
-		columns:          b.Columns, cells: ranges, align: make([]markdown.Align, b.Columns),
+		inlineProjection: inlineProjection{
+			source:        src,
+			quoteGroup:    -1,
+			leadPrefixGrp: -1,
+			active:        -2,
+			compCaret:     -1,
+			runs:          make([]inlineRun, 0, len(parsed)),
+		},
+		columns: b.Columns, cells: ranges, align: make([]markdown.Align, b.Columns),
 	}
 	for i, cell := range parsed {
 		if i < b.Columns {
@@ -136,7 +143,7 @@ func (t *tableProjection) SetCaret(doc *markdown.Document, caret int) bool {
 		}
 		first := len(out)
 		for j < len(t.runs) && t.runs[j].start < c.end {
-			out = l.appendInline(out, t.source, t.runs[j], j == t.active)
+			out = l.appendInline(out, t.source, t.runs[j], t.isRunActive(j))
 			j++
 		}
 		if first == len(out) {

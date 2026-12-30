@@ -467,3 +467,40 @@ func (w *previewWindow) continueList() bool {
 	}
 	return w.replaceSource(start, end, text, start+len(text), start+len(text))
 }
+
+// deleteExpandedLink removes hidden `[` and `](url)` delimiters together with
+// the visible label when Backspace/Delete deletes the full visible text of a
+// hidden link in live mode, preventing empty `[](url)` shells.
+func (w *previewWindow) deleteExpandedLink() bool {
+	if w.mode != modePreview || w.live == nil || w.sourceView == nil {
+		return false
+	}
+	v := w.sourceView
+	if v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	if start >= end {
+		return false
+	}
+	src := v.TextSnapshot()
+	firstLine := src.LineOf(start)
+	lastLine := src.LineOf(end)
+	proj, ok := v.DocProjectionAt(firstLine).(*inlineProjection)
+	if !ok {
+		return false
+	}
+	blockStart, _, ok := v.DocBlockAtLine(firstLine)
+	if !ok {
+		return false
+	}
+	if lastBlockStart, _, ok := v.DocBlockAtLine(lastLine); !ok || lastBlockStart != blockStart {
+		return false
+	}
+	base := src.LineStart(blockStart)
+	newStart, newEnd, expanded := proj.expandDeletedLink(start-base, end-base)
+	if !expanded {
+		return false
+	}
+	return w.replaceSource(base+newStart, base+newEnd, "", base+newStart, base+newStart)
+}

@@ -86,3 +86,219 @@ func TestLiveRebuildsAfterChangingFence(t *testing.T) {
 		t.Fatalf("unclosed fence exposed a heading: %+v", w.headings)
 	}
 }
+
+func renderPlainSpans(doc *markdown.Document) string {
+	var b strings.Builder
+	for i := range doc.Blocks {
+		for _, sp := range doc.Spans(&doc.Blocks[i]) {
+			b.WriteString(sp.Text)
+		}
+	}
+	return b.String()
+}
+
+func TestInlineProjectionHeadingsQuotesEscapesNestedAndLinks(t *testing.T) {
+	t.Run("headings H1-H6 and ATX closing hashes", func(t *testing.T) {
+		for level := 1; level <= 6; level++ {
+			src := strings.Repeat("#", level) + " Heading Title ##"
+			var doc markdown.Document
+			doc.Parse(src)
+			p := newInlineProjection(&doc, src, "")
+			if p == nil {
+				t.Fatalf("level %d: expected non-nil projection for %q", level, src)
+			}
+			p.SetCaret(&doc, -1)
+			if got := renderPlainSpans(&doc); got != "Heading Title" {
+				t.Fatalf("level %d hidden: got %q, want %q", level, got, "Heading Title")
+			}
+			if doc.Blocks[0].Kind != markdown.Heading || doc.Blocks[0].Level != level {
+				t.Fatalf("level %d block kind/level mismatch: %+v", level, doc.Blocks[0])
+			}
+			// Moving into leading `# ` reveals `# ` while preserving heading level.
+			p.SetCaret(&doc, 0)
+			if got := renderPlainSpans(&doc); got != strings.Repeat("#", level)+" Heading Title" {
+				t.Fatalf("level %d leading reveal: got %q", level, got)
+			}
+			if doc.Blocks[0].Kind != markdown.Heading || doc.Blocks[0].Level != level {
+				t.Fatalf("level %d lost heading style on reveal: %+v", level, doc.Blocks[0])
+			}
+			// Moving into trailing ` ##` reveals closing hashes.
+			p.SetCaret(&doc, len(src))
+			if got := renderPlainSpans(&doc); got != "Heading Title ##" {
+				t.Fatalf("level %d trailing reveal: got %q", level, got)
+			}
+		}
+	})
+
+	t.Run("multiline and nested blockquote prefix reveal syncs Quote=0", func(t *testing.T) {
+		src := "> First **bold**\n> Second *italic*"
+		var doc markdown.Document
+		doc.Parse(src)
+		p := newInlineProjection(&doc, src, "")
+		if p == nil {
+			t.Fatal("expected non-nil projection for multiline blockquote")
+		}
+		p.SetCaret(&doc, -1)
+		if got := renderPlainSpans(&doc); got != "First bold\nSecond italic" || doc.Blocks[0].Quote != 1 {
+			t.Fatalf("hidden multiline quote: text=%q quote=%d", got, doc.Blocks[0].Quote)
+		}
+		// Entering line 2's `> ` prefix reveals ALL quote prefixes and drops Quote bar.
+		line2Prefix := strings.Index(src, "\n> ") + 1
+		p.SetCaret(&doc, line2Prefix)
+		if got := renderPlainSpans(&doc); got != "> First bold\n> Second italic" || doc.Blocks[0].Quote != 0 {
+			t.Fatalf("line2 quote prefix reveal: text=%q quote=%d", got, doc.Blocks[0].Quote)
+		}
+		// Leaving back to body text restores Quote=1 and hides `> `.
+		p.SetCaret(&doc, -1)
+		if doc.Blocks[0].Quote != 1 || strings.Contains(renderPlainSpans(&doc), "> ") {
+			t.Fatalf("quote did not restore: text=%q quote=%d", renderPlainSpans(&doc), doc.Blocks[0].Quote)
+		}
+
+		// Nested blockquote `> > nested`.
+		nested := "> > Nested quote"
+		doc.Parse(nested)
+		pn := newInlineProjection(&doc, nested, "")
+		if pn == nil {
+			t.Fatal("expected non-nil projection for nested blockquote")
+		}
+		pn.SetCaret(&doc, -1)
+		if got := renderPlainSpans(&doc); got != "Nested quote" || doc.Blocks[0].Quote != 2 {
+			t.Fatalf("hidden nested quote: text=%q quote=%d", got, doc.Blocks[0].Quote)
+		}
+		pn.SetCaret(&doc, 1)
+		if got := renderPlainSpans(&doc); got != "> > Nested quote" || doc.Blocks[0].Quote != 0 {
+			t.Fatalf("revealed nested quote: text=%q quote=%d", got, doc.Blocks[0].Quote)
+		}
+	})
+
+	t.Run("backslash escapes stay projected and do not falsely highlight", func(t *testing.T) {
+		src := `a \*not italic\* and \==not highlight== and ===nope=== and \\`
+		var doc markdown.Document
+		doc.Parse(src)
+		p := newInlineProjection(&doc, src, "")
+		if p == nil {
+			t.Fatalf("escaped paragraph lost inline projection: %q", src)
+		}
+		p.SetCaret(&doc, -1)
+		got := renderPlainSpans(&doc)
+		want := `a *not italic* and ==not highlight== and ===nope=== and \`
+		if got != want {
+			t.Fatalf("escaped hidden text = %q, want %q", got, want)
+		}
+		for _, sp := range doc.Spans(&doc.Blocks[0]) {
+			if sp.Style&(markdown.Italic|highlightStyle) != 0 {
+				t.Fatalf("escaped span falsely styled: %+v", sp)
+			}
+		}
+		// Entering right after `\` in `\*` reveals the backslash.
+		slashPos := strings.Index(src, `\*`) + 1
+		p.SetCaret(&doc, slashPos)
+		if got := renderPlainSpans(&doc); !strings.Contains(got, `\*not italic*`) {
+			t.Fatalf("escape caret reveal = %q", got)
+		}
+	})
+
+	t.Run("nested formatting, highlights, reference links, and inline code isolation", func(t *testing.T) {
+		refDefs := "[id]: https://ref.example.org"
+		for _, piece := range []string{
+			"***boldit***",
+			"==**hlbold**==",
+			"[**boldlink**](https://example.org)",
+			"[ref][id]",
+			"`` `**no** ==no== [x](y)` ``",
+		} {
+			var d markdown.Document
+			d.Parse(piece)
+			if newInlineProjection(&d, piece, refDefs) == nil {
+				t.Errorf("piece %q returned nil projection", piece)
+			}
+		}
+		src := "***boldit*** and ==**hlbold**== and [**boldlink**](https://example.org) and [ref][id] and `` `**no** ==no== [x](y)` ``"
+		var doc markdown.Document
+		doc.Parse(src)
+		p := newInlineProjection(&doc, src, refDefs)
+		if p == nil {
+			t.Fatal("expected non-nil projection for complex nested paragraph")
+		}
+		p.SetCaret(&doc, -1)
+		got := renderPlainSpans(&doc)
+		want := "boldit and hlbold and boldlink and ref and `**no** ==no== [x](y)`"
+		if got != want {
+			t.Fatalf("complex hidden text = %q, want %q", got, want)
+		}
+		// Verify reference link has Link destination and inline code has no highlight/bold/link.
+		var sawRefLink, sawHLBold, sawCode bool
+		for _, sp := range doc.Spans(&doc.Blocks[0]) {
+			if sp.Text == "ref" && sp.Link == "https://ref.example.org" {
+				sawRefLink = true
+			}
+			if sp.Text == "hlbold" && sp.Style&(highlightStyle|markdown.Bold) == (highlightStyle|markdown.Bold) {
+				sawHLBold = true
+			}
+			if strings.Contains(sp.Text, "**no**") {
+				sawCode = true
+				if sp.Style != markdown.Mono || sp.Link != "" {
+					t.Fatalf("code span leaked styling: %+v", sp)
+				}
+			}
+		}
+		if !sawRefLink || !sawHLBold || !sawCode {
+			t.Fatalf("missing expected styles: ref=%v hlbold=%v code=%v", sawRefLink, sawHLBold, sawCode)
+		}
+		// Caret inside `boldit` reveals all 3 asterisks (`***boldit***`).
+		p.SetCaret(&doc, strings.Index(src, "boldit")+2)
+		if got := renderPlainSpans(&doc); !strings.HasPrefix(got, "***boldit*** and ") {
+			t.Fatalf("triple emphasis reveal = %q", got)
+		}
+		// Caret inside `hlbold` reveals both `==` and `**`.
+		p.SetCaret(&doc, strings.Index(src, "hlbold")+2)
+		if got := renderPlainSpans(&doc); !strings.Contains(got, "==**hlbold**==") {
+			t.Fatalf("highlight+bold reveal = %q", got)
+		}
+		// Caret inside `boldlink` reveals both `**` and `[` + `](https://example.org)`.
+		p.SetCaret(&doc, strings.Index(src, "boldlink")+2)
+		if got := renderPlainSpans(&doc); !strings.Contains(got, "[**boldlink**](https://example.org)") {
+			t.Fatalf("nested link reveal = %q", got)
+		}
+		// Caret inside `ref` reveals `[ref][id]`.
+		p.SetCaret(&doc, strings.Index(src, "[ref]")+2)
+		if got := renderPlainSpans(&doc); !strings.Contains(got, "[ref][id]") {
+			t.Fatalf("ref link reveal = %q", got)
+		}
+	})
+
+	t.Run("unclosed markers stay literal and stepper skips hidden URL", func(t *testing.T) {
+		for _, src := range []string{"**unclosed", "*open", "~~half", "==open", "[lbl](https://unclosed", "`unclosed"} {
+			var doc markdown.Document
+			doc.Parse(src)
+			p := newInlineProjection(&doc, src, "")
+			if p == nil {
+				t.Fatalf("unclosed %q returned nil projection", src)
+			}
+			p.SetCaret(&doc, -1)
+			if got := renderPlainSpans(&doc); got != src {
+				t.Fatalf("unclosed %q rendered as %q", src, got)
+			}
+		}
+
+		src := "a [link](https://example.org/very/long/path/segment) z"
+		var doc markdown.Document
+		doc.Parse(src)
+		p := newInlineProjection(&doc, src, "")
+		if p == nil {
+			t.Fatal("missing projection for long link")
+		}
+		p.SetCaret(&doc, -1)
+		// Stepping left with extend=true from right after the link must land inside "link" in ONE step.
+		afterLink := strings.Index(src, ") z") + 1
+		next, ok := p.StepSource(afterLink, -1, true)
+		if !ok || src[next:strings.Index(src, "](")] != "k" {
+			t.Fatalf("StepSource left across hidden URL landed at %d (%q)", next, src[next:])
+		}
+		// Deleting full visible label expands to include `[` and `](url)`.
+		lo, hi, exp := p.expandDeletedLink(strings.Index(src, "link"), strings.Index(src, "]("))
+		if !exp || src[lo:hi] != "[link](https://example.org/very/long/path/segment)" {
+			t.Fatalf("expandDeletedLink = (%d,%d,%v) -> %q", lo, hi, exp, src[lo:hi])
+		}
+	})
+}

@@ -1456,3 +1456,281 @@ func BenchmarkDocBlockScroll(b *testing.B) {
 		frame(v, canvas)
 	}
 }
+
+// syntheticEditableProjection exercises DocProjection, DocVisualStepper,
+// DocSelectionBalancer, and DocCompositionProjection without any concrete
+// plugin or Markdown parser dependency.
+// Source format is fixed as: "aa **bb** cc" (bold span at bytes [3..9), body [5..7)).
+type syntheticEditableProjection struct {
+	source       string
+	revealed     bool
+	compCaret    int
+	compText     string
+	compVisStart int
+	compVisEnd   int
+}
+
+func newSyntheticEditableProjection(src string) *syntheticEditableProjection {
+	return &syntheticEditableProjection{source: src, compCaret: -1}
+}
+
+func (p *syntheticEditableProjection) SetCaret(doc *markdown.Document, caret int) bool {
+	want := caret > 3 && caret < 9
+	if want == p.revealed && len(doc.Blocks) > 0 {
+		return false
+	}
+	p.revealed = want
+	p.rebuild(doc)
+	return true
+}
+
+func (p *syntheticEditableProjection) SetComposition(doc *markdown.Document, caret int, text string) bool {
+	if text == "" {
+		caret = -1
+	}
+	if caret == p.compCaret && text == p.compText {
+		return false
+	}
+	p.compCaret = caret
+	p.compText = text
+	p.rebuild(doc)
+	return true
+}
+
+func (p *syntheticEditableProjection) CompositionRange() (int, int, bool) {
+	if p.compText == "" || p.compVisEnd <= p.compVisStart {
+		return 0, 0, false
+	}
+	return p.compVisStart, p.compVisEnd, true
+}
+
+func (p *syntheticEditableProjection) rebuild(doc *markdown.Document) {
+	doc.Reset()
+	var spans []markdown.Span
+	vis := 0
+	p.compVisStart, p.compVisEnd = 0, 0
+	emit := func(s string, st markdown.Style) {
+		if s == "" {
+			return
+		}
+		spans = append(spans, markdown.Span{Text: s, Style: st})
+		vis += len(s)
+	}
+	if p.revealed {
+		if p.compText != "" && p.compCaret >= 0 && p.compCaret <= len(p.source) {
+			emit(p.source[:p.compCaret], 0)
+			p.compVisStart = vis
+			emit(strings.Repeat("\u2003", len([]rune(p.compText))), 0)
+			p.compVisEnd = vis
+			emit(p.source[p.compCaret:], 0)
+		} else {
+			emit(p.source, 0)
+		}
+	} else {
+		// Hidden delimiters: "aa " [0..3), "bb" [5..7), " cc" [9..12).
+		if p.compText != "" && p.compCaret >= 0 && p.compCaret <= 3 {
+			emit(p.source[:p.compCaret], 0)
+			p.compVisStart = vis
+			emit(strings.Repeat("\u2003", len([]rune(p.compText))), 0)
+			p.compVisEnd = vis
+			emit(p.source[p.compCaret:3], 0)
+		} else {
+			emit(p.source[:3], 0)
+		}
+		emit(p.source[5:7], markdown.Bold)
+		emit(p.source[9:], 0)
+	}
+	doc.AppendParagraph(0, 0, spans)
+}
+
+func (p *syntheticEditableProjection) VisibleOffset(src int) int {
+	if p.revealed {
+		return min(max(src, 0), len(p.source))
+	}
+	switch {
+	case src <= 3:
+		return max(src, 0)
+	case src < 5:
+		return 3
+	case src <= 7:
+		return 3 + (src - 5)
+	case src < 9:
+		return 5
+	default:
+		return 5 + min(src-9, len(p.source)-9)
+	}
+}
+
+func (p *syntheticEditableProjection) SourceOffset(vis int, upstream bool) int {
+	if p.revealed {
+		return min(max(vis, 0), len(p.source))
+	}
+	switch {
+	case vis < 3:
+		return max(vis, 0)
+	case vis == 3:
+		if upstream {
+			return 3
+		}
+		return 5
+	case vis < 5:
+		return 5 + (vis - 3)
+	case vis == 5:
+		if upstream {
+			return 7
+		}
+		return 9
+	default:
+		return 9 + min(vis-5, len(p.source)-9)
+	}
+}
+
+func (p *syntheticEditableProjection) StepSource(source int, dir int, extend bool) (int, bool) {
+	if !extend || p.revealed {
+		return 0, false
+	}
+	vis := p.VisibleOffset(source)
+	if dir < 0 {
+		if vis <= 0 {
+			return -1, true
+		}
+		return p.SourceOffset(vis-1, false), true
+	}
+	if vis >= 8 {
+		return len(p.source) + 1, true
+	}
+	return p.SourceOffset(vis+1, true), true
+}
+
+func (p *syntheticEditableProjection) BalanceSelection(anchor, focus int) (int, int) {
+	if p.revealed {
+		return anchor, focus
+	}
+	rev := focus < anchor
+	lo, hi := anchor, focus
+	if rev {
+		lo, hi = focus, anchor
+	}
+	if lo == 5 && hi >= 9 {
+		lo = 3
+	}
+	if lo <= 3 && hi == 7 {
+		hi = 9
+	}
+	if rev {
+		return hi, lo
+	}
+	return lo, hi
+}
+
+func TestDocBlockProjectionSelectionNoJumpStepperAndComposition(t *testing.T) {
+	const lineText = "aa **bb** cc"
+	const source = lineText + "\ntail"
+	proj := newSyntheticEditableProjection(lineText)
+	v := newTestView(t, source)
+	v.SetWrap(true)
+	v.SetDocRenderDefault(true)
+	v.SetDocBlockCallbacks(DocBlockCallbacks{
+		Inline: true,
+		SourceOffset: func(doc *markdown.Document, visible int, upstream bool) int {
+			return proj.SourceOffset(visible, upstream)
+		},
+		RequestParse: func(docGen uint64, rev int, blockID uint64, startLine, endLine int, contentHash uint64, _, _ string) {
+			var doc markdown.Document
+			proj.SetCaret(&doc, -1)
+			v.InstallPreparedDocBlock(PreparedDocBlock{
+				DocGeneration: docGen, Revision: rev, BlockID: blockID, ContentHash: contentHash,
+				Doc: doc, Projection: proj,
+			})
+		},
+	})
+	v.SetDocBlockCandidates(1, v.Revision(), []DocBlockCandidate{{StartLine: 0, EndLine: 0, ContentHash: 42}})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{X: 0, Y: 0, Width: 500, Height: 200}
+	paint := func() {
+		canvas.Reset()
+		v.Paint(canvas, area, Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111), Caret: gfx.RGB24(0xFFFFFF)})
+	}
+	v.focused = true
+	paint()
+
+	// 1. Entering formatted range reveals delimiters; starting intra-block Shift+Left must NOT collapse them.
+	v.SetSelection(6, 6)
+	paint()
+	if !proj.revealed {
+		t.Fatal("expected caret inside formatted span to reveal delimiters")
+	}
+	v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyLeft, Modifiers: gfx.ModifierShift})
+	paint()
+	if !proj.revealed {
+		t.Fatal("intra-block Shift+Left collapsed already-revealed delimiters")
+	}
+	if a, b := v.Selection(); source[a:b] != "b" {
+		t.Fatalf("intra-block Shift+Left selected %q, want %q", source[a:b], "b")
+	}
+
+	// 2. Multi-block selection collapses delimiters cleanly.
+	v.SetSelection(6, len(source))
+	paint()
+	if proj.revealed {
+		t.Fatal("multi-block selection did not collapse delimiters")
+	}
+
+	// 3. Keyboard Shift+Left across hidden delimiters steps by visible chars (no dead keypresses).
+	v.SetSelection(10, 10) // after "aa **bb** "
+	paint()
+	if proj.revealed {
+		t.Fatal("expected delimiters hidden outside formatted span")
+	}
+	// Step left once across space, then once across closing `**` directly into `b`.
+	v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyLeft, Modifiers: gfx.ModifierShift})
+	v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyLeft, Modifiers: gfx.ModifierShift})
+	paint()
+	if v.caret != 6 {
+		t.Fatalf("Shift+Left stalled on hidden delimiter: caret=%d want 6", v.caret)
+	}
+
+	// 4. Reverse mouse drag from past closing `**` to left edge of `bb` produces balanced "**bb** ".
+	v.SetSelection(0, 0)
+	paint()
+	view := v.docs.blocks[0].view
+	rStart, ok1 := view.CaretAt(6) // inside " cc" (after space)
+	rEnd, ok2 := view.CaretAt(3)   // left edge of "bb"
+	if !ok1 || !ok2 {
+		t.Fatal("missing caret geometry for reverse drag")
+	}
+	v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: rStart.X, Y: rStart.Y + rStart.Height/2})
+	v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerMove, Button: gfx.PointerButtonPrimary, X: rEnd.X, Y: rEnd.Y + rEnd.Height/2})
+	v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerUp, Button: gfx.PointerButtonPrimary, X: rEnd.X, Y: rEnd.Y + rEnd.Height/2})
+	paint()
+	if a, b := v.Selection(); source[a:b] != "**bb** " {
+		t.Fatalf("reverse drag produced unbalanced selection %q, want %q", source[a:b], "**bb** ")
+	}
+
+	// 5. In-flow IME composition reserves layout space and clears cleanly on unmark.
+	v.SetSelection(2, 2)
+	paint()
+	ti := v.TextInput(app.TextInputContext{ID: v.cfg.HitID})
+	if ti == nil {
+		t.Fatal("missing TextInput")
+	}
+	if _, err := ti.OnEvent(app.TextEvent{Kind: app.TextSetMarked, Text: "中文"}); err != nil {
+		t.Fatal(err)
+	}
+	paint()
+	cs, ce, hasComp := proj.CompositionRange()
+	if !hasComp || ce <= cs {
+		t.Fatalf("expected active in-flow composition range, got (%d, %d, %v)", cs, ce, hasComp)
+	}
+	ti = v.TextInput(app.TextInputContext{ID: v.cfg.HitID})
+	if ti.Bounds.Width <= 0 || ti.Bounds.Height <= 0 {
+		t.Fatalf("invalid IME bounds during composition: %+v", ti.Bounds)
+	}
+	if _, err := ti.OnEvent(app.TextEvent{Kind: app.TextUnmark}); err != nil {
+		t.Fatal(err)
+	}
+	paint()
+	if _, _, hasComp := proj.CompositionRange(); hasComp {
+		t.Fatal("composition range persisted after TextUnmark")
+	}
+}
