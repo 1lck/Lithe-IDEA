@@ -81,6 +81,7 @@ func newTableProjection(doc *markdown.Document, src string) *tableProjection {
 	t := &tableProjection{
 		inlineProjection: inlineProjection{
 			source:        src,
+			block:         b,
 			quoteGroup:    -1,
 			leadPrefixGrp: -1,
 			active:        -2,

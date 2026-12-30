@@ -87,7 +87,11 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 	c := &w.technical
 	if slot := c.items[key]; slot != nil {
 		if labels := c.labels[slot]; len(labels) > 0 {
-			paintDiagramLabels(ui.Canvas(), slot, labels)
+			full := pixelBitmap(*slot)
+			paintDiagramLabels(ui.Canvas(), &full, labels)
+			if full.Width == 0 {
+				*slot = gfx.Bitmap{}
+			}
 			delete(c.labels, slot)
 		}
 		return *slot, slot.Width > 0
@@ -166,11 +170,18 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 		if b.Width > maxTechnicalSide || b.Height > maxTechnicalSide {
 			return gfx.Bitmap{}
 		}
+		if max(b.Width, b.Height)+2*options.Padding <= maxTechnicalSide/imageDensity {
+			options.Scale = imageDensity
+			options.Padding *= imageDensity
+		}
 		img, err := mathdraw.Encode(result.Box, &options)
 		if err != nil {
 			return gfx.Bitmap{}
 		}
-		return bgra.Bitmap(img, nextImageID.Add(1))
+		bitmap := bgra.Bitmap(img, nextImageID.Add(1))
+		bitmap.Width = int(math.Ceil(float64(bitmap.Width) / float64(options.Scale)))
+		bitmap.Height = int(math.Ceil(float64(bitmap.Height) / float64(options.Scale)))
+		return bitmap
 	case "mermaid":
 		theme := mermaid.Default
 		if k.dark {
@@ -200,13 +211,18 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 		if !(width > 0 && height > 0 && width < 1e6 && height < 1e6) {
 			return gfx.Bitmap{}
 		}
-		scale := min(1, maxTechnicalSide/math.Max(width, height))
+		scale := min(imageDensity, maxTechnicalSide/math.Max(width, height))
 		svg = extractDiagramLabels(svg, float32(scale), labels)
 		png, err := raster.RasterizeSVG(svg, scale)
 		if err != nil || ctx.Err() != nil {
 			return gfx.Bitmap{}
 		}
-		return decodeImageBytes(png, "image/png", "", 0)
+		bitmap := decodeImageBytes(png, "image/png", "", 0)
+		if bitmap.Width > 0 && scale > 1 {
+			bitmap.Width = max(1, int(width))
+			bitmap.Height = max(1, int(height))
+		}
+		return bitmap
 	}
 	return gfx.Bitmap{}
 }
@@ -217,7 +233,7 @@ func technicalSpan(kind, body, raw string) markdown.Span {
 
 // Preserve block count and source ranges: scroll sync and code actions use
 // indices from the original document. Append only the replacement span data.
-func technicalBlocks(doc *markdown.Document, src string) bool {
+func technicalBlocks(doc *markdown.Document, src string, splitPreview bool) bool {
 	changed := false
 	for i, b := range doc.Blocks {
 		if b.End > len(src) || b.Start < 0 || b.End <= b.Start || b.End-b.Start > maxLiveBlockBytes {
@@ -235,7 +251,8 @@ func technicalBlocks(doc *markdown.Document, src string) bool {
 				spans = []markdown.Span{technicalSpan(kind, b.Text, raw)}
 			}
 		case markdown.Paragraph, markdown.Heading, markdown.Item:
-			if !strings.Contains(raw, "$") {
+			highlight := splitPreview && strings.Contains(raw, "==")
+			if !highlight && !strings.Contains(raw, "$") {
 				continue
 			}
 			trimmed := strings.TrimSpace(raw)
@@ -244,8 +261,14 @@ func technicalBlocks(doc *markdown.Document, src string) bool {
 				if len(body) > 0 && len(body) <= maxTechnicalSource {
 					spans = []markdown.Span{technicalSpan("math", body, raw)}
 				}
-			} else if !strings.Contains(raw, `\$`) {
+			} else if strings.Contains(raw, "$") && !strings.Contains(raw, `\$`) {
 				spans = inlineMath(doc.Spans(&b))
+			}
+			if highlight {
+				if spans == nil {
+					spans = doc.Spans(&b)
+				}
+				spans = highlightPreview(spans)
 			}
 		}
 		if len(spans) == 0 {
