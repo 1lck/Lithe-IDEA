@@ -549,7 +549,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #423: bind branch updates to the reviewed Git commits.
 # Core main #428: retain the full upstream ref even before the first fetch.
 # Core main #433: diff.compareSelection filters selection diffs and plans minimal local-EOL restore edits.
-PINNED_CORE_REVISION="5695563d05ad7ea8a05eafb689144ca11db5193c"
+# Core PR #446 (feat/3337-markdown-stats at 488d18d): markdown.stats streaming CJK/English/char/paragraph counter and rust/fixtures/editor/markdown-stats-v1.json (#3337). Switch to main's commit once #446 merges.
+PINNED_CORE_REVISION="488d18d8a6f90db1519c2698a02184865e6b9411"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

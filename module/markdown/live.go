@@ -101,7 +101,12 @@ func (w *previewWindow) stopLiveEditing() {
 	v.SetWrap(false)
 	v.UnfoldAll()
 	v.SetFoldRanges(nil)
-	v.SetPresentation(editorview.Presentation{})
+	v.SetFocusRangeFunc(nil)
+	prefs := w.m.settings.get()
+	v.SetPresentation(editorview.Presentation{
+		FocusMode:      prefs.FocusMode,
+		TypewriterMode: prefs.TypewriterMode,
+	})
 	w.live = nil
 }
 
@@ -145,9 +150,15 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 			SourceOffset: liveSourceOffset,
 			Image:        w.previewImage,
 		})
+		v.SetFocusRangeFunc(w.liveFocusRange)
 		w.collapseFrontMatterInLive(v)
 	}
-	v.SetPresentation(editorview.Presentation{HideLineNumbers: !w.showSourceLineNumbers()})
+	prefs := w.m.settings.get()
+	v.SetPresentation(editorview.Presentation{
+		HideLineNumbers: !w.showSourceLineNumbers(),
+		FocusMode:       prefs.FocusMode,
+		TypewriterMode:  prefs.TypewriterMode,
+	})
 	l := w.live
 	first, last, ok := v.VisibleLineRange()
 	if !ok {
@@ -238,6 +249,24 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 
 func (l *liveEditor) lowerBound(line int) int {
 	return sort.Search(len(l.blocks), func(i int) bool { return l.blocks[i].last >= line })
+}
+
+func (w *previewWindow) liveFocusRange(selStartLine, selEndLine int) (int, int, bool) {
+	l := w.live
+	if l == nil || len(l.blocks) == 0 {
+		return 0, 0, false
+	}
+	startIdx := l.lowerBound(selStartLine)
+	endIdx := l.lowerBound(selEndLine)
+	if startIdx >= len(l.blocks) || l.blocks[startIdx].first > selStartLine {
+		return 0, 0, false
+	}
+	first := l.blocks[startIdx].first
+	last := l.blocks[startIdx].last
+	if endIdx < len(l.blocks) && l.blocks[endIdx].first <= selEndLine {
+		last = max(last, l.blocks[endIdx].last)
+	}
+	return first, max(last, selEndLine), true
 }
 
 func countLiveHeadings(blocks []liveBlock) int {

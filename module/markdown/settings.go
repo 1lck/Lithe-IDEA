@@ -28,6 +28,8 @@ type moduleSettings struct {
 	ShowFormattingToolbar    bool            `json:"showFormattingToolbar,omitempty"`
 	HideFloatingBar          bool            `json:"hideFloatingBar,omitempty"`
 	DisableSlashMenu         bool            `json:"disableSlashMenu,omitempty"`
+	FocusMode                bool            `json:"focusMode,omitempty"`
+	TypewriterMode           bool            `json:"typewriterMode,omitempty"`
 	DisableImagePaste        bool            `json:"disableImagePaste,omitempty"`
 	ImagePasteMode           string          `json:"imagePasteMode,omitempty"`
 	ImagePasteDir            string          `json:"imagePasteDir,omitempty"`

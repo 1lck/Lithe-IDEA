@@ -61,6 +61,34 @@ func (c *Client) FindEditorTextChunks(ctx context.Context, source EditorTextSour
 	return result, err
 }
 
+// MarkdownStatsChunks streams an immutable native document snapshot into Core's
+// markdown.stats scanner without flattening the rope into one contiguous string.
+func (c *Client) MarkdownStatsChunks(ctx context.Context, source EditorTextSource) (MarkdownStats, error) {
+	var result MarkdownStats
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	id := fmt.Sprintf("desktop-%d", nextCoreOperation.Add(1))
+	request, err := json.Marshal(requestEnvelope{OperationID: id, Command: "markdown.stats", Payload: struct{}{}, Origin: requestOriginOf(ctx)})
+	if err != nil {
+		return result, err
+	}
+	stop := watchCancellation(ctx, id)
+	defer stop()
+	handle := cgo.NewHandle(source)
+	defer handle.Delete()
+	cRequest := C.CString(string(request))
+	defer C.free(unsafe.Pointer(cRequest))
+	response := C.lithe_go_execute_chunked(cRequest, C.size_t(source.Len()), C.uintptr_t(handle))
+	var data []byte
+	if response != nil {
+		defer C.lithe_core_free_string(response)
+		data = C.GoBytes(unsafe.Pointer(response), C.int(C.strlen(response)))
+	}
+	err = decodeResponse(ctx, "markdown.stats", data, &result)
+	return result, err
+}
+
 //export goLitheDocumentRead
 func goLitheDocumentRead(identity C.uintptr_t, offset C.size_t, buffer *C.uint8_t, capacity C.size_t) (read C.size_t) {
 	// A native adapter panic must never unwind through Rust. Core reports a failed

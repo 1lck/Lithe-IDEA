@@ -71,6 +71,7 @@ type previewWindow struct {
 	page     *ui.Page
 	wakes    *app.Invalidator
 	around   surroundings
+	uiTheme  gfx.Theme
 
 	// Current document snapshot state.
 	docID       string
@@ -144,6 +145,9 @@ type previewWindow struct {
 	outlineList    ui.ListState
 	widthMenuOpen  bool
 	stats          docStats
+	statsJob       statsWorker
+	statsOpen      bool
+	statsInfoOpen  bool
 
 	contents       ui.ListState
 	contentsOpen   bool
@@ -160,6 +164,7 @@ type previewWindow struct {
 	fetchRemoteImage func(string) ([]byte, string, error)
 	openVideo        func(videoBlock) (*video.Player, error)
 	nowFunc          func() time.Time
+	statsDebounce    func(bytes int) time.Duration
 }
 
 func (w *previewWindow) fileByte(local int) int { return w.fmOffset + local }
@@ -195,6 +200,7 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 		shown.OnMessage(func(data []byte) {
 			wasHidden := w.around.hidden
 			m.hearMessage(data, &w.around)
+			w.uiTheme = lookFromSurroundings(&w.around).Theme
 			if wasHidden && !w.around.hidden {
 				w.refreshAsync()
 			}
@@ -223,7 +229,8 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 
 func (w *previewWindow) config() app.Config {
 	var tree gfx.Tree
-	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Invalidator: w.wakes})
+	w.uiTheme = lookFromSurroundings(&w.around).Theme
+	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Theme: &w.uiTheme, Invalidator: w.wakes})
 	return desktop.Configure(w.page, app.Config{Title: tr(w.lang, "settings.heading"), OnShortcut: w.sourceShortcut, Tree: &tree, Invalidator: w.wakes})
 }
 
@@ -346,7 +353,10 @@ func (w *previewWindow) clearDocument() {
 	w.contentsOpen = false
 	w.outlinePinned = false
 	w.widthMenuOpen = false
+	w.statsOpen = false
+	w.statsInfoOpen = false
 	w.closeWritingPopovers()
+	w.stopStats()
 	w.stats = docStats{}
 	w.loadError = ""
 }
@@ -397,6 +407,9 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	}
 	if changed {
 		w.setSource(snap.Text)
+		w.scheduleStats(true)
+	} else if !w.stats.ready && !w.statsJob.scheduled {
+		w.scheduleStats(true)
 	}
 }
 
@@ -495,6 +508,7 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 		w.refreshAsync()
 	}
 	look := lookFromSurroundings(&w.around)
+	w.uiTheme = look.Theme
 	if w.code.fullscreen.open {
 		w.declareCodeFullscreen(look)
 		return

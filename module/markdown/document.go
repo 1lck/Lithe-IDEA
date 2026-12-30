@@ -13,12 +13,16 @@ func (w *previewWindow) post(fn func()) {
 		w.postUI(fn)
 		return
 	}
+	if w.m == nil || w.m.guest == nil {
+		return
+	}
 	w.m.guest.Post(fn)
 }
 
 func (w *previewWindow) close() {
 	w.closed = true
 	w.refreshPending = false
+	w.closeStats()
 	w.closeSource()
 	w.closeVideoPlayers()
 	w.code.closeFullscreen()
@@ -108,6 +112,7 @@ func (w *previewWindow) sourceEdited(edit editorview.Edit) {
 	} else {
 		w.setSource(w.sourceView.TextSnapshot().String())
 	}
+	w.scheduleStats(false)
 	w.wakes.Invalidate()
 }
 

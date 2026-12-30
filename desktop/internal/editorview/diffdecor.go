@@ -210,6 +210,7 @@ func (v *View) SetScrollOffset(x, y float32) {
 	v.scrollX, v.scroll = x, y
 	v.reveal = false
 	v.decor.center = 0
+	v.pauseTypewriter()
 	if v.painted {
 		v.clampScroll()
 	}
@@ -256,7 +257,10 @@ func (v *View) LineAt(y float32) (int, bool) {
 // CenterLine asks the next paint to scroll line to the middle of the view, as far as the scroll
 // reaches. It replaces a CenterLine not painted yet, and the paint does it after it brought the
 // caret into view, so it wins over that.
-func (v *View) CenterLine(line int) { v.decor.center = max(line, 0) + 1 }
+func (v *View) CenterLine(line int) {
+	v.pauseTypewriter()
+	v.decor.center = max(line, 0) + 1
+}
 
 // applyCenter does what CenterLine asked, in a paint that measured the rows.
 func (v *View) applyCenter() {

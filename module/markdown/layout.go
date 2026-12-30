@@ -397,13 +397,24 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 				w.sourceArea = dc.Rect
 				v.BindWithoutMinimap(hit, w.sourceInput.Parts())
 				v.SetFont(editorview.Font{Face: w.around.mono})
+				prefs := w.m.settings.get()
 				if w.mode == modePreview {
 					w.prepareLiveEditing(v)
+					v.SetPresentation(editorview.Presentation{
+						HideLineNumbers: !w.showSourceLineNumbers(),
+						FocusMode:       prefs.FocusMode,
+						TypewriterMode:  prefs.TypewriterMode,
+					})
 					v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
 					if len(w.videos) > 0 && oldArea != w.sourceArea {
 						dc.Canvas.RequestFrame()
 					}
 				} else {
+					v.SetFocusRangeFunc(nil)
+					v.SetPresentation(editorview.Presentation{
+						FocusMode:      prefs.FocusMode,
+						TypewriterMode: prefs.TypewriterMode,
+					})
 					v.Paint(dc.Canvas, dc.Rect, look.editorLook())
 				}
 				if l := w.live; l != nil {

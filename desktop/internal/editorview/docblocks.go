@@ -1983,7 +1983,7 @@ func (v *View) docBlockSelected(ab activeDocBlock, selStart, selEnd int) bool {
 
 // paintDocBlock draws one active rendered doc block once for the frame using
 // its displayStartRow top Y and textArea clip.
-func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, ab activeDocBlock, top, blockH float32, selected bool, linkBase *int) {
+func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, ab activeDocBlock, top, blockH float32, selected, dimmed bool, linkBase *int) {
 	entry := &v.docs.blocks[ab.blockIdx]
 
 	if selected && look.Selection.Alpha > 0 {
@@ -2003,6 +2003,9 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 			accent = look.Foreground
 		}
 		accent.Alpha *= 0.45
+		if dimmed {
+			accent.Alpha *= focusDimAlpha
+		}
 		barX := v.textLeft - v.scrollX
 		canvas.Rounded(gfx.Rect{X: barX, Y: barTop, Width: docAccentBarWidth, Height: barBottom - barTop}, 1, accent)
 	}
@@ -2010,13 +2013,23 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 	if entry.view == nil {
 		// Evicted off-screen block re-entering view while async parse is in-flight:
 		// draw subtle source fallback inside the reserved height so no blank gap appears.
+		prevDim := v.writing.rowDimAlpha
+		if dimmed {
+			v.writing.rowDimAlpha = focusDimAlpha
+		} else {
+			v.writing.rowDimAlpha = 1
+		}
 		v.paintDocBlockFallback(canvas, textArea, ab, top, blockH)
+		v.writing.rowDimAlpha = prevDim
 		return
 	}
 
 	mdLook := v.docMarkdownLook(look)
 	if v.docs.cb.SourceOffset != nil {
 		mdLook.CodeFill = mdLook.CodeFill.Over(look.Background)
+	}
+	if dimmed {
+		mdLook = dimMarkdownLook(mdLook, focusDimAlpha)
 	}
 	paintX := v.textLeft + v.docInsetX() - v.scrollX
 	paintY := top + v.docPaddingY()

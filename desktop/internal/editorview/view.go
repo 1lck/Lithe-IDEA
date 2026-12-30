@@ -249,6 +249,7 @@ type View struct {
 	hlLines             changedLines
 	words               Messages
 	presentation        Presentation
+	writing             writingState
 	whitespaceColor     gfx.Color
 	searchRanges        []Range
 	searchRevision      int
@@ -725,6 +726,7 @@ func (v *View) GoToLine(line int) bool {
 	v.caret = v.anchor
 	v.clickedBracket = bracketClick{}
 	v.goal, v.lastKind, v.reveal = -1, editOther, true
+	v.pauseTypewriter()
 	return true
 }
 
@@ -763,6 +765,7 @@ func (v *View) GoToNavigation(line, column int, wholeLine bool) bool {
 	}
 	v.clickedBracket = bracketClick{}
 	v.goal, v.lastKind, v.reveal = -1, editOther, true
+	v.pauseTypewriter()
 	return true
 }
 

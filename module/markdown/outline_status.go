@@ -5,75 +5,12 @@ package main
 
 import (
 	"strconv"
-	"unicode"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
-
-type docStats struct {
-	seq      uint64
-	rev      int
-	hasRev   bool
-	words    int
-	lines    int
-	readMins int
-}
-
-func (w *previewWindow) ensureDocStats() docStats {
-	hasRev := w.sourceView != nil
-	rev := 0
-	if hasRev {
-		rev = w.sourceView.Revision()
-	}
-	if w.stats.seq == w.docSeq && w.stats.hasRev == hasRev && (!hasRev || w.stats.rev == rev) && w.stats.lines > 0 {
-		return w.stats
-	}
-	text := w.draftText()
-	body := text
-	if fm := parseLeadingFrontMatter(text); fm != nil && fm.End > 0 && fm.End <= len(text) {
-		body = text[fm.End:]
-	}
-	words, _ := countDocumentWordsAndLines(body)
-	_, lines := countDocumentWordsAndLines(text)
-	mins := max(1, (words+279)/280)
-	w.stats = docStats{
-		seq:      w.docSeq,
-		rev:      rev,
-		hasRev:   hasRev,
-		words:    words,
-		lines:    lines,
-		readMins: mins,
-	}
-	return w.stats
-}
-
-func countDocumentWordsAndLines(text string) (words, lines int) {
-	lines = 1
-	inWord := false
-	for _, r := range text {
-		if r == '\n' {
-			lines++
-			inWord = false
-			continue
-		}
-		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r) {
-			words++
-			inWord = false
-			continue
-		}
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			if !inWord {
-				words++
-				inWord = true
-			}
-			continue
-		}
-		inWord = false
-	}
-	return words, lines
-}
 
 func (w *previewWindow) activeHeadingIndex() int {
 	if len(w.headings) == 0 {
@@ -224,19 +161,103 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 
 func (w *previewWindow) declareStatusStrip(look windowLook, width float32) {
 	c := look.Colors
-	stats := w.ensureDocStats()
+	stats := w.pollStats()
+	if !stats.ready && !w.statsJob.scheduled && w.loaded {
+		w.scheduleStats(true)
+	}
 	ui.Row().FillWidth().Height(1).Background(c.Line)
 	ui.Part("markdown-status-strip")
-	ui.Row().FillWidth().Height(24).Shrink(0).Background(c.Panel).PadX(10).Gap(12).Items(ui.Center).Children(func() {
-		ui.Text(trFormat(w.lang, "status.words", map[string]string{"count": strconv.Itoa(stats.words)})).FontSize(11).Color(c.Subtle).Shrink(0)
-		ui.Text(trFormat(w.lang, "status.lines", map[string]string{"count": strconv.Itoa(stats.lines)})).FontSize(11).Color(c.Subtle).Shrink(0)
-		if width >= 460 {
-			ui.Text(trFormat(w.lang, "status.readTime", map[string]string{"min": strconv.Itoa(stats.readMins)})).FontSize(11).Color(c.Subtle).Shrink(0)
+	ui.Row().FillWidth().Height(24).Shrink(0).Background(c.Panel).PadX(10).Gap(10).Items(ui.Center).Children(func() {
+		var summary string
+		if !stats.ready {
+			summary = tr(w.lang, "status.statsCalculating")
+		} else if width >= 540 {
+			summary = trFormat(w.lang, "status.statsSummary", map[string]string{
+				"cjk":   strconv.Itoa(stats.cjkChars),
+				"en":    strconv.Itoa(stats.englishWords),
+				"chars": strconv.Itoa(stats.chars),
+				"paras": strconv.Itoa(stats.paragraphs),
+			})
+		} else {
+			summary = trFormat(w.lang, "status.statsCompact", map[string]string{
+				"cjk": strconv.Itoa(stats.cjkChars),
+				"en":  strconv.Itoa(stats.englishWords),
+			})
+		}
+		ui.Part("status-stats")
+		statsBtn := ui.ButtonBase(tr(w.lang, "status.statsTitle")).Height(20).PadX(6).Shrink(0).Center().Radius(4).
+			Hover(ui.Look{}.Background(c.Hover)).
+			Pressed(ui.Look{}.Background(c.Active)).
+			Focus(ui.Look{}.Ring(2, c.Accent)).
+			Tooltip(tr(w.lang, "status.statsMethod"))
+		statsBtn.Children(func() {
+			ui.Text(summary).FontSize(11).Color(c.Subtle)
+		})
+		if statsBtn.Clicked() {
+			w.statsOpen = !w.statsOpen
+			if !w.statsOpen {
+				w.statsInfoOpen = false
+			}
+			w.wakes.Invalidate()
+		}
+		if w.statsOpen {
+			w.declareStatsPopover(look, statsBtn, stats)
+		}
+		if stats.ready && width >= 700 {
+			ui.Text(trFormat(w.lang, "status.lines", map[string]string{"count": strconv.Itoa(stats.lines)})).FontSize(11).Color(c.Subtle).Shrink(0)
+			if stats.readMins > 0 {
+				ui.Text(trFormat(w.lang, "status.readTime", map[string]string{"min": strconv.Itoa(stats.readMins)})).FontSize(11).Color(c.Subtle).Shrink(0)
+			}
 		}
 		ui.Spacer()
 		if w.mode != modeSource {
 			w.declareQuickWidthPicker(look)
 		}
+	})
+}
+
+func (w *previewWindow) declareStatsPopover(look windowLook, anchor ui.Box, stats docStats) {
+	c := look.Colors
+	ui.Popover(anchor, &w.statsOpen, ui.PopoverSpec{Side: components.PopoverTop, Align: ui.Start, Offset: 4, Width: 296, ConsumeOutsidePress: true}, func() {
+		ui.Column().FillWidth().Pad(10).Gap(6).Children(func() {
+			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+				ui.Text(tr(w.lang, "status.statsTitle")).FontSize(12).Weight(gfx.WeightMedium).Color(c.Text).Grow(1).Shrink(1)
+				ui.Part("stats-method-info")
+				infoBtn := ui.ButtonBase(tr(w.lang, "status.statsMethodTitle")).Size(20, 20).Center().Radius(4).
+					Hover(ui.Look{}.Background(c.Hover)).
+					Pressed(ui.Look{}.Background(c.Active)).
+					Focus(ui.Look{}.Ring(2, c.Accent)).
+					Tooltip(tr(w.lang, "status.statsMethod"))
+				infoBtn.Children(func() {
+					ui.Icon(icons.Info).Size(13, 13).Color(c.Subtle)
+				})
+				if infoBtn.Clicked() {
+					w.statsInfoOpen = !w.statsInfoOpen
+					w.wakes.Invalidate()
+				}
+			})
+			ui.Row().FillWidth().Height(1).Background(c.Line)
+			row := func(labelKey, value string) {
+				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+					ui.Text(tr(w.lang, labelKey)).FontSize(11.5).Color(c.Subtle).Grow(1).Shrink(1)
+					ui.Text(value).FontSize(11.5).Weight(gfx.WeightMedium).Color(c.Text).Shrink(0)
+				})
+			}
+			row("status.statsCjk", strconv.Itoa(stats.cjkChars))
+			row("status.statsEnglish", strconv.Itoa(stats.englishWords))
+			row("status.statsChars", strconv.Itoa(stats.chars))
+			row("status.statsCharsWithSpaces", strconv.Itoa(stats.charsWithSpaces))
+			row("status.statsParagraphs", strconv.Itoa(stats.paragraphs))
+			row("status.statsLines", strconv.Itoa(stats.lines))
+			row("status.statsCodeLines", strconv.Itoa(stats.codeLines))
+			if stats.readMins > 0 {
+				row("status.statsReadTime", trFormat(w.lang, "status.readTime", map[string]string{"min": strconv.Itoa(stats.readMins)}))
+			}
+			if w.statsInfoOpen {
+				ui.Row().FillWidth().Height(1).Background(c.Line)
+				ui.Wrap(tr(w.lang, "status.statsMethod")).FontSize(11).LineHeight(15).Color(c.Subtle).FillWidth()
+			}
+		})
 	})
 }
 

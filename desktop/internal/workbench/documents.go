@@ -1380,6 +1380,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if s := a.markdownEditing; s != nil && s.doc == d {
 		a.markdownEditing = nil
 	}
+	a.clearMarkdownStatsFor(d)
 	if a.semantics.symbolHighlights.key.document == d {
 		a.clearSymbolHighlights()
 	}
