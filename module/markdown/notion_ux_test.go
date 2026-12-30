@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
@@ -47,6 +48,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "block.moveDown")))
+	h.dispatch()
 	h.acceptEdit()
 	check(s.Frame())
 	if got := w.draftText(); got != "Beta\n\n## Alpha\n\nGamma" {
@@ -57,6 +59,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "block.moveUp")))
+	h.dispatch()
 	h.acceptEdit()
 	check(s.Frame())
 	if got := w.draftText(); got != "## Alpha\n\nBeta\n\nGamma" {
@@ -264,6 +267,171 @@ func TestNotionInputRulesAndListIndent(t *testing.T) {
 	}
 }
 
+func captureStructureDrag(t *testing.T, s *headless.Session, name string) {
+	t.Helper()
+	if dir := os.Getenv("LITHE_MD_VISUAL_OUT"); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Screenshot(filepath.Join(dir, name+".png")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStructureDragInBothOutlines(t *testing.T) {
+	for _, pinned := range []bool{true, false} {
+		const first = "## Same\n甲🙂\n### Child\nbody"
+		const last = "## Same\n乙"
+		const original = first + "\n\n" + last
+		h, s := openLiveEditor(t, original)
+		w := h.w
+		check := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		name := "sidebar-light-zh"
+		w.lang = i18n.Chinese
+		s.SetSystemAppearance(app.AppearanceLight)
+		if !pinned {
+			w.lang = i18n.English
+			name = "contents-dark-en"
+			s.SetSystemAppearance(app.AppearanceDark)
+		}
+		check(s.Frame())
+		at := strings.Index(original, "甲")
+		w.sourceView.SetSelection(at+len("甲🙂"), at)
+		w.outlinePinned = pinned
+		g := &w.outlineGeometry
+		if !pinned {
+			check(s.ClickLabel(tr(w.lang, "preview.contents")))
+			check(s.Advance(250 * time.Millisecond)) // settle the popover on the virtual clock
+			g = &w.contentsGeometry
+		}
+		check(s.Frame())
+		x, y := g.bounds.X+24, g.top+g.height/2
+		if g.height <= 0 {
+			t.Fatal("no outline rows")
+		}
+		check(s.Press(x, y))
+		check(s.Move(x, y+g.height))
+		check(s.Frame())
+		captureStructureDrag(t, s, name+"-child")
+		check(s.Release(x, y+g.height))
+		if w.move != nil || w.draftText() != original {
+			t.Fatal("dropped onto child")
+		}
+		check(s.Press(x, y))
+		end := y + 2.25*g.height
+		check(s.Move(x, end))
+		check(s.Frame())
+		hint := "After Same"
+		if pinned {
+			hint = "移至「Same」"
+		}
+		if !s.HasText(hint) {
+			t.Fatalf("missing drop hint in %s: %v", name, s.Texts())
+		}
+		captureStructureDrag(t, s, name+"-drop")
+		check(s.Release(x, end))
+		h.dispatch()
+		id, params := h.request("editor/applyEdits")
+		if params["selectionBefore"] == nil || params["selectionAfter"] == nil || len(params["edits"].([]any)) != 2 || w.draftText() != original {
+			t.Fatalf("expected one pending batch with selections: %v", params)
+		}
+		h.reply(id, object{"documentID": "doc", "version": 2, "applied": true})
+		h.dispatch()
+		a, c := w.sourceView.SelectionOffsets()
+		if got := w.draftText(); got != last+"\n\n"+first || a <= c || got[c:a] != "甲🙂" {
+			t.Fatalf("pinned=%v selection=%d..%d text=%q", pinned, a, c, got)
+		}
+	}
+}
+
+func TestStructureMoveDiscardsStalePlanAndPreservesRacingInput(t *testing.T) {
+	h, s := openLiveEditor(t, "one\n\ntwo")
+	w := h.w
+	w.moveBlock(0, 0, 1)
+	// Selection-only changes do not advance the text revision.
+	w.sourceView.SetSelection(1, 1)
+	h.dispatch()
+	if w.move != nil || w.draftText() != "one\n\ntwo" {
+		t.Fatal("stale plan was submitted")
+	}
+	w.moveBlock(0, 0, 1)
+	h.dispatch()
+	id, _ := h.request("editor/applyEdits")
+	if err := s.Type("!"); err != nil {
+		t.Fatal(err)
+	}
+	h.reply(id, object{"documentID": "doc", "version": 2, "applied": true})
+	h.dispatch()
+	if w.draftText() != "o!ne\n\ntwo" || !w.editFailed || !w.sourceView.ReadOnly() {
+		t.Fatal("input made during the request must remain available for recovery")
+	}
+}
+
+func TestBlockHandlePreferenceLeavesInsertAvailable(t *testing.T) {
+	h, s := openLiveEditor(t, "one\n\ntwo")
+	w := h.w
+	if err := w.m.settings.update(func(settings *moduleSettings) { settings.HideBlockHandle = true }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Locate(tr(w.lang, "block.actions")); err == nil {
+		t.Fatal("hidden handle is interactive")
+	}
+	if _, err := s.Locate(tr(w.lang, "block.add")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBlockDragCancellation(t *testing.T) {
+	const original = "one\n\ntwo"
+	h, s := openLiveEditor(t, original)
+	w := h.w
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, action := range []string{"escape", "outside", "reload"} {
+		check(s.Frame())
+		hit, err := s.Locate(tr(w.lang, "block.actions"))
+		check(err)
+		x, y := hit.Bounds.X+6, hit.Bounds.Y+8
+		end := w.sourceView.LineTop(3) - 2
+		check(s.Press(x, y))
+		check(s.Move(x, end))
+		if !w.drag.moved {
+			t.Fatal("drag did not start")
+		}
+		want := original
+		switch action {
+		case "escape":
+			check(s.Keys("escape"))
+		case "outside":
+			x = w.sourceArea.Right() + 1
+		case "reload":
+			want = "new text"
+			w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: w.path, Version: 2, Text: want, ReadOnly: true})
+		}
+		check(s.Release(x, end))
+		if w.drag.active || w.move != nil || w.draftText() != want || len(w.edits) != 0 {
+			t.Fatalf("unexpected change after %s", action)
+		}
+	}
+	check(s.Frame())
+	if _, err := s.Locate(tr(w.lang, "block.actions")); err == nil {
+		t.Fatal("handle in read-only document")
+	}
+}
+
 func TestBlockDragReorderLiveOverlaysAndFrontMatterEdit(t *testing.T) {
 	const original = "---\ntitle: Draft\nstatus: WIP\n---\n\n# First\n\n> [!TIP]\n> Helpful note\n\n- [ ] Live task\n\n```go\nfmt.Println(1)\n```\n\nLast paragraph"
 	h, s := openLiveEditor(t, original)
@@ -306,7 +474,10 @@ func TestBlockDragReorderLiveOverlaysAndFrontMatterEdit(t *testing.T) {
 	targetY := v.LineTop(v.TextSnapshot().LineCount()-1) + 12
 	check(s.Press(hx, hy))
 	check(s.Move(hx, targetY))
+	check(s.Frame())
+	captureStructureDrag(t, s, "block-drag-zh")
 	check(s.Release(hx, targetY))
+	h.dispatch()
 	h.acceptEdit()
 	check(s.Frame())
 	if !strings.HasSuffix(strings.TrimSpace(w.draftText()), "# First") {

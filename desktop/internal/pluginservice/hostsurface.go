@@ -74,10 +74,11 @@ type DocumentSummary struct {
 
 // SelectionsResult is the answer of editor/getSelections.
 type SelectionsResult struct {
-	DocumentID   string      `json:"documentID"`
-	Version      int         `json:"version"`
-	Selections   []Selection `json:"selections"`
-	PrimaryIndex int         `json:"primaryIndex"`
+	SupportsEditSelections bool        `json:"supportsEditSelections,omitempty"`
+	DocumentID             string      `json:"documentID"`
+	Version                int         `json:"version"`
+	Selections             []Selection `json:"selections"`
+	PrimaryIndex           int         `json:"primaryIndex"`
 }
 
 // RangeEdit replaces a range.
@@ -88,9 +89,10 @@ type RangeEdit struct {
 
 // EditRequest is one atomic batch against one document version.
 type EditRequest struct {
-	DocumentID      string
-	ExpectedVersion int
-	Edits           []RangeEdit
+	SelectionBefore, SelectionAfter *Selection
+	DocumentID                      string
+	ExpectedVersion                 int
+	Edits                           []RangeEdit
 }
 
 // EditResult is the document after an edit.

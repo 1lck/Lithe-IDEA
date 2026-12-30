@@ -27,6 +27,7 @@ type moduleSettings struct {
 	ShowSourceLineNumbers    bool            `json:"showSourceLineNumbers,omitempty"`
 	ShowFormattingToolbar    bool            `json:"showFormattingToolbar,omitempty"`
 	HideFloatingBar          bool            `json:"hideFloatingBar,omitempty"`
+	HideBlockHandle          bool            `json:"hideBlockHandle,omitempty"`
 	DisableSlashMenu         bool            `json:"disableSlashMenu,omitempty"`
 	DisableImagePaste        bool            `json:"disableImagePaste,omitempty"`
 	ImagePasteMode           string          `json:"imagePasteMode,omitempty"`

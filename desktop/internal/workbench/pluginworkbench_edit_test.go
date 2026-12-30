@@ -407,6 +407,45 @@ func TestPluginWorkbenchEditViaPluginServiceRPC(t *testing.T) {
 		return out.raw, out.failure
 	}
 
+	pos := func(line, column int) pluginservice.Position {
+		return pluginservice.Position{Line: line, Column: column}
+	}
+	before := pluginservice.Selection{Anchor: pos(2, 2), Active: pos(1, 1)}
+	after := pluginservice.Selection{Anchor: pos(3, 3), Active: pos(3, 1)}
+	change := map[string]any{
+		"documentID": docID, "expectedVersion": d.view.Revision(),
+		"selectionBefore": before, "selectionAfter": after,
+		"edits": []map[string]any{{"range": pluginservice.Range{Start: pos(2, 1), End: pos(2, 2)}, "text": "B1\nB2"}},
+	}
+	checkSelection := func(want pluginservice.Selection) {
+		t.Helper()
+		raw, refusal := callRPC("editor/getSelections", map[string]any{"documentID": docID})
+		var got pluginservice.SelectionsResult
+		if refusal != nil || json.Unmarshal(raw, &got) != nil || !got.SupportsEditSelections ||
+			len(got.Selections) != 1 || got.Selections[0] != want {
+			t.Fatalf("selection = %s (%v), want %+v", raw, refusal, want)
+		}
+	}
+	change["selectionAfter"] = pluginservice.Selection{Anchor: pos(3, 4), Active: pos(1, 1)}
+	revision := d.view.Revision()
+	if _, refusal := callRPC("editor/applyEdits", change); refusal == nil || d.view.Revision() != revision {
+		t.Fatal("accepted an invalid result selection")
+	}
+	change["selectionAfter"] = after
+	if _, refusal := callRPC("editor/applyEdits", change); refusal != nil {
+		t.Fatal(refusal)
+	}
+	checkSelection(after)
+	if !d.view.Undo() || d.view.TextSnapshot().String() != "a\r\nb\r\nc" {
+		t.Fatal("one undo did not restore the document")
+	}
+	checkSelection(before)
+	if !d.view.Redo() {
+		t.Fatal("missing redo")
+	}
+	checkSelection(after)
+	d.view.Undo()
+
 	_, failure := callRPC("editor/applyEdits", map[string]any{
 		"documentID":      docID,
 		"expectedVersion": d.view.Revision(),

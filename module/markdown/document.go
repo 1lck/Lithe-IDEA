@@ -17,6 +17,8 @@ func (w *previewWindow) post(fn func()) {
 }
 
 func (w *previewWindow) close() {
+	w.cancelStructureDrag(false)
+	w.move = nil
 	w.closed = true
 	w.refreshPending = false
 	w.closeSource()
@@ -83,8 +85,10 @@ func (w *previewWindow) receiveDocument(sub *lithe.Subscription) {
 				w.clearDocument()
 				w.wakes.Invalidate()
 			case err != nil || event.Gap():
+				w.cancelStructureDrag(true)
 				w.refreshAsync()
 			case doc.DocumentID == w.docID && (!w.loaded || doc.Version > w.version || doc.Path != w.path || doc.ReadOnly != w.readOnly):
+				w.cancelStructureDrag(true)
 				w.refreshAsync()
 			}
 		})
@@ -98,8 +102,10 @@ func (w *previewWindow) receiveDocument(sub *lithe.Subscription) {
 // OnEdit runs after the local edit. Each following range refers to the result
 // of its predecessor, so send them in order using the host's returned versions.
 func (w *previewWindow) sourceEdited(edit editorview.Edit) {
+	w.moveError = ""
+	w.cancelStructureDrag(true)
 	w.edits = append(w.edits, edit)
-	if len(w.edits) == 1 {
+	if len(w.edits) == 1 && w.move == nil {
 		w.sendEdit()
 	}
 	if w.mode == modePreview {

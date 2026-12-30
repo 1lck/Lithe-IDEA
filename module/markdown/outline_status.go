@@ -4,6 +4,7 @@
 package main
 
 import (
+	"sort"
 	"strconv"
 	"unicode"
 
@@ -89,15 +90,7 @@ func (w *previewWindow) activeHeadingIndex() int {
 			curLine = first + 2
 		}
 	}
-	active := 0
-	for i, h := range w.headings {
-		if h.line <= curLine {
-			active = i
-		} else {
-			break
-		}
-	}
-	return active
+	return max(0, sort.Search(len(w.headings), func(i int) bool { return w.headings[i].line > curLine })-1)
 }
 
 func (w *previewWindow) declareOutlineSidebar(look windowLook) {
@@ -121,13 +114,11 @@ func (w *previewWindow) declareOutlineSidebar(look windowLook) {
 			})
 			return
 		}
-		topLevel := w.headings[0].level
-		for _, h := range w.headings {
-			topLevel = min(topLevel, h.level)
-		}
+		topLevel := w.topHeadingLevel
 		active := w.activeHeadingIndex()
 		jump := -1
 		ui.List(&w.outlineList, len(w.headings), func(row ui.ListRow) {
+			w.trackHeading(&w.outlineGeometry, row)
 			h := w.headings[row.Index]
 			indent := 12 + float32(h.level-topLevel)*12
 			isActive := row.Index == active
@@ -148,7 +139,7 @@ func (w *previewWindow) declareOutlineSidebar(look windowLook) {
 			if row.Element.Clicked() {
 				jump = row.Index
 			}
-		}).Scrollbars().Label(tr(w.lang, "outline.title")).Fill()
+		}).Scrollbars().Label(tr(w.lang, "outline.title")).Fill().DrawOver(w.outlineGeometry.measure)
 		if row, ok := w.outlineList.Submitted(); ok {
 			jump = row
 		}

@@ -24,15 +24,17 @@ const (
 
 // Only line ranges and fingerprints survive outside the editor layout cache.
 type liveBlock struct {
-	first, last int
-	kind        markdown.Kind
-	level       int
-	hash        uint64
+	first, last                 int
+	kind                        markdown.Kind
+	level                       int
+	hash                        uint64
+	quoted, indented, underline bool
 }
 
 type liveEditor struct {
 	seed        maphash.Seed
 	blocks      []liveBlock
+	units       []sourceUnit
 	headings    int
 	fragment    markdown.Document
 	candidates  []editorview.DocBlockCandidate
@@ -243,7 +245,7 @@ func (l *liveEditor) lowerBound(line int) int {
 func countLiveHeadings(blocks []liveBlock) int {
 	count := 0
 	for _, b := range blocks {
-		if b.kind == markdown.Heading {
+		if b.kind == markdown.Heading && !b.quoted {
 			count++
 		}
 	}
@@ -258,6 +260,10 @@ func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liv
 			last:  base + lineOfOffset(starts, b.End),
 			kind:  b.Kind, level: b.Level,
 		}
+		raw := doc.Source()[b.Start:b.End]
+		block.quoted = b.Quote > 0
+		block.indented = strings.HasPrefix(raw, " ") || strings.HasPrefix(raw, "\t")
+		block.underline = b.Kind == markdown.Rule && setextLevel(raw) == 2
 		if b.End-b.Start <= maxLiveBlockBytes {
 			block.hash = maphash.String(l.seed, doc.Source()[b.Start:b.End]) ^ uint64(b.Level)
 		}
@@ -332,6 +338,7 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 		}
 	}
 	l.headings += countLiveHeadings(next) - countLiveHeadings(l.blocks[lo:hi])
+	l.units = nil
 	l.blocks = slices.Replace(l.blocks, lo, hi, next...)
 	l.installed = false
 	return true

@@ -17,11 +17,13 @@ const (
 )
 
 type documentSnapshot struct {
-	DocumentID string
-	Path       string
-	Version    uint64
-	Text       string
-	ReadOnly   bool `json:"isReadOnly"`
+	selection      *editSelection
+	editSelections bool
+	DocumentID     string
+	Path           string
+	Version        uint64
+	Text           string
+	ReadOnly       bool `json:"isReadOnly"`
 }
 
 type module struct {
@@ -140,6 +142,27 @@ func (m *module) readMarkdownSnapshot(ref lithe.WorkspaceContext, id string) (*d
 				return nil, errors.New("incomplete Markdown snapshot")
 			}
 			doc.Text = text.String()
+			// The watch stream can coalesce updates. Never combine a selection
+			// from a later revision with the text just read.
+			raw, err := m.host().Editor().GetSelections(ref, map[string]any{"documentID": id})
+			var result struct {
+				DocumentID             string
+				Version                uint64
+				SupportsEditSelections bool
+				Selections             []editSelection
+				PrimaryIndex           int
+			}
+			if err == nil {
+				err = json.Unmarshal(raw, &result)
+			}
+			if err != nil {
+				m.moveDiagnostic("selectionRead")
+			} else if result.DocumentID == id && result.SupportsEditSelections {
+				doc.editSelections = true
+				if result.Version == version && result.PrimaryIndex >= 0 && result.PrimaryIndex < len(result.Selections) {
+					doc.selection = &result.Selections[result.PrimaryIndex]
+				}
+			}
 			return &doc, nil
 		}
 		if part.Text == "" || *part.NextOffset != text.Len() || text.Len() >= size {
@@ -153,10 +176,14 @@ func (m *module) applyEdit(ref lithe.WorkspaceContext, id string, version uint64
 	// editorview reports zero-based UTF-16 coordinates. The host uses one-based positions.
 	start := map[string]int{"line": edit.StartLine + 1, "column": edit.StartColumn + 1}
 	end := map[string]int{"line": edit.EndLine + 1, "column": edit.EndColumn + 1}
-	raw, err := m.host().Editor().ApplyEdits(ref, map[string]any{
+	return m.applyBatch(ref, id, map[string]any{
 		"documentID": id, "expectedVersion": version,
 		"edits": []map[string]any{{"range": map[string]any{"start": start, "end": end}, "text": edit.Text}},
 	})
+}
+
+func (m *module) applyBatch(ref lithe.WorkspaceContext, id string, params map[string]any) (uint64, error) {
+	raw, err := m.host().Editor().ApplyEdits(ref, params)
 	if err != nil {
 		return 0, err
 	}

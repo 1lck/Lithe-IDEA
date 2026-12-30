@@ -321,11 +321,21 @@ func validRange(r Range) bool {
 
 // applyEdits runs one validated batch and shapes the answer.
 func (s *Service) applyEdits(ctx context.Context, ref ContextRef, documentID string, expected int, edits []RangeEdit) (json.RawMessage, *pluginhost.Failure) {
+	return s.applyDocumentEdits(ctx, ref, EditRequest{DocumentID: documentID, ExpectedVersion: expected, Edits: edits})
+}
+
+func (s *Service) applyDocumentEdits(ctx context.Context, ref ContextRef, req EditRequest) (json.RawMessage, *pluginhost.Failure) {
 	_, workspace, refusal := s.workspaceRequest(ctx, ref)
 	if refusal != nil {
 		return nil, refusal
 	}
-	if documentID == "" || expected < 0 {
+	if (req.SelectionBefore == nil) != (req.SelectionAfter == nil) || req.SelectionBefore != nil &&
+		(len(req.Edits) == 0 || !validPosition(req.SelectionBefore.Anchor) || !validPosition(req.SelectionBefore.Active) ||
+			!validPosition(req.SelectionAfter.Anchor) || !validPosition(req.SelectionAfter.Active)) {
+		return nil, failure(CodeInvalidParams, "Supply both selections with valid positions and a non-empty edit batch.")
+	}
+	edits := req.Edits
+	if req.DocumentID == "" || req.ExpectedVersion < 0 {
 		return nil, failure(CodeInvalidParams, "documentID and expectedVersion are required.")
 	}
 	if len(edits) > maxEditsPerBatch {
@@ -336,7 +346,7 @@ func (s *Service) applyEdits(ctx context.Context, ref ContextRef, documentID str
 			return nil, failure(CodeInvalidParams, "An edit has an invalid range or text.")
 		}
 	}
-	result, err := s.workbench.Edit(ctx, workspace.Path, EditRequest{DocumentID: documentID, ExpectedVersion: expected, Edits: edits})
+	result, err := s.workbench.Edit(ctx, workspace.Path, req)
 	if err != nil {
 		return nil, hostFailureOf(err)
 	}
@@ -352,19 +362,24 @@ type editParams struct {
 func (s *Service) handleEditorApplyEdits(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 	var request struct {
 		editParams
-		Edits []struct {
+		SelectionBefore *Selection `json:"selectionBefore"`
+		SelectionAfter  *Selection `json:"selectionAfter"`
+		Edits           []struct {
 			Range Range  `json:"range"`
 			Text  string `json:"text"`
 		} `json:"edits"`
 	}
-	if err := decodeStrictEmbedded(params, &request, "context", "documentID", "expectedVersion", "edits"); err != nil {
+	if err := decodeStrictEmbedded(params, &request, "context", "documentID", "expectedVersion", "edits", "selectionBefore", "selectionAfter"); err != nil {
 		return nil, invalidParams(err)
 	}
 	edits := make([]RangeEdit, len(request.Edits))
 	for i, e := range request.Edits {
 		edits[i] = RangeEdit{Range: e.Range, Text: e.Text}
 	}
-	return s.applyEdits(ctx, request.Context, request.DocumentID, request.ExpectedVersion, edits)
+	return s.applyDocumentEdits(ctx, request.Context, EditRequest{
+		DocumentID: request.DocumentID, ExpectedVersion: request.ExpectedVersion, Edits: edits,
+		SelectionBefore: request.SelectionBefore, SelectionAfter: request.SelectionAfter,
+	})
 }
 
 func (s *Service) handleEditorInsertText(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {

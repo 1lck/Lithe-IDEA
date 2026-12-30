@@ -25,6 +25,39 @@ func TestApplyEditsIsOneUndoStepAndReportsOneChange(t *testing.T) {
 	}
 }
 
+func TestApplyEditsRestoresCustomEditorSelection(t *testing.T) {
+	const original = "甲🙂\r\nb"
+	v := newTestView(t, original)
+	end := len("甲🙂")
+	edits := []TextEdit{{Range{0, end + 2}, ""}, {Range{len(original), len(original)}, "\r\n甲🙂"}}
+	before := EditSelection{AnchorColumn: 3}
+	after := EditSelection{AnchorLine: 1, AnchorColumn: 3, ActiveLine: 1}
+	bad := after
+	bad.AnchorColumn = 2 // splits the emoji
+	if err := v.ApplyEditsWithSelection(edits, before, bad); !errors.Is(err, ErrPosition) || v.contents() != original || len(v.undo) != 0 {
+		t.Fatalf("invalid result selection: %v, %q", err, v.contents())
+	}
+	if err := v.ApplyEditsWithSelection(edits, before, after); err != nil {
+		t.Fatal(err)
+	}
+	check := func(text string, start int) {
+		t.Helper()
+		a, c := v.SelectionOffsets()
+		if v.contents() != text || a != start+end || c != start {
+			t.Fatalf("got %q with selection %d..%d", v.contents(), a, c)
+		}
+	}
+	check("b\r\n甲🙂", 3)
+	if !v.Undo() {
+		t.Fatal("missing undo")
+	}
+	check(original, 0)
+	if !v.Redo() {
+		t.Fatal("missing redo")
+	}
+	check("b\r\n甲🙂", 3)
+}
+
 func TestApplyEditsRefusesBadRanges(t *testing.T) {
 	v := newTestView(t, "a😀b")
 	if err := v.ApplyEdits([]TextEdit{{Range{1, 5}, "x"}, {Range{0, 1}, "y"}}); !errors.Is(err, ErrOverlap) {
