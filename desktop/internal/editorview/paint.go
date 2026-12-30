@@ -318,11 +318,23 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		top += float32(len(wraps)) * v.lineH
 		line++
 	}
+	if v.focused && v.preedit.Composing && v.docs.cb.Inline {
+		// The platform draws marked text at TextInput.Bounds.
+		if r, ok := v.projectedCaret(v.caret); ok {
+			r.Width = v.cellW
+			for _, ch := range v.preedit.Value {
+				r.Width += float32(runeCells(ch, 0)) * v.cellW
+			}
+			canvas.Fill(r, look.Background)
+		}
+	}
 	if v.focused && !v.preedit.Composing && (v.vimBlock() || v.presentation.DisableCursorBlink || v.blinkOn(canvas)) {
 		if len(v.extra) > 0 {
 			v.paintExtraCarets(canvas, look)
 		}
-		if v.activeDocBlockAtLine(caretLine) < 0 {
+		if r, ok := v.projectedCaret(v.caret); ok {
+			v.paintConfiguredCaret(canvas, r.X, r.Y+(r.Height-v.lineH)/2, look.Caret)
+		} else if v.activeDocBlockAtLine(caretLine) < 0 {
 			if x, y, ok := v.caretPoint(); ok {
 				if v.vimBlock() {
 					// The Vim modes draw the caret as a block over its character, solid, and let the
@@ -922,6 +934,9 @@ func (v *View) compositionRoom() (row, at, cells int) {
 // caretPoint is the top left corner of the caret. The third result is false
 // when the caret's line is hidden by a fold and has no laid-out rows.
 func (v *View) caretPoint() (float32, float32, bool) {
+	if r, ok := v.projectedCaret(v.caret); ok {
+		return r.X, r.Y, true
+	}
 	l, rows, k := v.caretPlace()
 	if len(rows) == 0 {
 		return 0, 0, false
@@ -949,6 +964,9 @@ func (v *View) revealCaret() {
 		return
 	}
 	top := float32(v.lineRow(l.line)+k) * v.lineH
+	if r, ok := v.projectedCaret(v.caret); ok {
+		top = r.Y - v.area.Y + v.scroll
+	}
 	if top < v.scroll {
 		v.scroll = top
 	} else if bottom := top + v.lineH; bottom > v.scroll+v.rowsHeight() {
