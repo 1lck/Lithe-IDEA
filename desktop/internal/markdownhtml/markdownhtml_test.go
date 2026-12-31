@@ -47,7 +47,7 @@ func TestCoreHTMLRendersTasksTablesAndLiteralSyntax(t *testing.T) {
 // convert parses source with Viva and converts it.
 func convert(source string) *markdown.Document {
 	var parsed, out markdown.Document
-	parsed.Parse(source)
+	Parse(&parsed, source)
 	Apply(&out, &parsed, source)
 	return &out
 }
