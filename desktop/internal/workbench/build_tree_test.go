@@ -96,7 +96,7 @@ func buildRowName(row buildRow) string {
 // group standing for a project by both names, so a test compares the whole tree at once.
 func buildTreeShape(rows []buildRow) []string {
 	kinds := map[buildRowKind]string{
-		buildRowGroup: "group", buildRowFolder: "folder", buildRowEmpty: "note", buildRowProject: "project",
+		buildRowSystem: "system", buildRowGroup: "group", buildRowFolder: "folder", buildRowEmpty: "note", buildRowProject: "project",
 		buildRowTarget: "target", buildRowTask: "task", buildRowDependency: "dependency", buildRowTest: "test",
 		buildRowOptionChoice: "choice",
 	}
