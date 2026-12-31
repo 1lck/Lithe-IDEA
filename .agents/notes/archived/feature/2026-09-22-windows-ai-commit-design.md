@@ -84,7 +84,7 @@ Codex/Claude 的 OAuth 登录不等同于可用的 API 密钥，本次不实现 
 - Core 仓库的 [AI 提交契约](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/contracts/ai-commit.md) 与 [共享夹具](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/fixtures/ai/commit-generation-v1.json)。
 - `./scripts/agent-notes/verify-agent-notes.sh`
 
-具体执行结果与使用步骤记录在 [实现文档](../../../../docs/development/windows-ai-commit.md)。
+具体执行结果与使用步骤记录在 [实现文档](https://github.com/1lck/Lithe-IDEA/blob/a79e406e2e58ffde17a5f66cff3162ca39e1cde6/docs/development/windows-ai-commit.md)。
 
 ## 适用范围
 

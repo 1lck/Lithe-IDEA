@@ -53,7 +53,7 @@ IDE -- DAP（调试适配器协议，stdio 或 TCP）--> 调试适配器
 - 谁创建通路、谁持有它、是否共享，以及取消或失败后如何回滚已创建的监听端口、转发连接与辅助进程。
 - 远端执行与路径映射如何协作。优先使用适配器已有的映射能力；同一对路径空间只转换一次，不因为适配器在远端就强制 Core 再翻译一遍。
 
-已有[远程开发的传输链、隧道与端口转发](2026-10-24-remote-development-workspace-host.md)是后续复用候选，不代表调试产品已经接入或具备完整的托管生命周期。[SSH + stdio 草案](2026-10-27-remote-debug-adapter-over-ssh.md)只是其中一个暂缓的子方案，不再是本轮的下一项交付。
+已有[远程开发的传输链、隧道与端口转发](2026-10-24-remote-development-workspace-host.md)是后续复用候选，不代表调试产品已经接入或具备完整的托管生命周期。[SSH + stdio 草案](../../proposed/architecture/2026-10-27-remote-debug-adapter-over-ssh.md)只是其中一个暂缓的子方案，不再是本轮的下一项交付。
 
 ### 正确做法与反例
 
@@ -98,4 +98,4 @@ IDE -- DAP（调试适配器协议，stdio 或 TCP）--> 调试适配器
 ## 依据
 
 - [debugpy 1.8.22 的 listen 会启动适配器](https://github.com/microsoft/debugpy/blob/v1.8.22/src/debugpy/server/api.py#L189-L225)。
-- [统一调试内核与远程 attach 兼容性审计](2026-10-25-unified-debug-engine-and-adapter-registry.md)。
+- [统一调试内核与远程 attach 兼容性审计](../../implemented/architecture/2026-10-25-unified-debug-engine-and-adapter-registry.md)。

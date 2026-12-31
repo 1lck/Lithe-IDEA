@@ -73,7 +73,7 @@ Java、Maven、Gradle、JDT、Spring、MyBatis 的业务已经全部迁到插件
 | 错误码 | 每个新的拒绝原因占用一个新码，不复用 `wrongPlugin`、`recursiveCall`，并与其他已分配的错误码区间错开。具体数值以 Core 契约为准，不在本笔记里另行分配 |
 | 不开放 | `lithe/build/*` 仍然对后端关闭，后端请求它一律返回 `recursiveCall` |
 
-这一步**不是安装依赖**：它不参与安装闭包，不求解版本，装 Maven 不会强制装 Java，禁用 Java 只是让调用找不到提供方。因此 [插件依赖与导出](2026-10-25-plugin-dependencies-and-exports.md)里“第一版先不加入弱依赖、可选依赖和并存多版本”的规则不受影响。该 Note 的其余规则这一步照做：
+这一步**不是安装依赖**：它不参与安装闭包，不求解版本，装 Maven 不会强制装 Java，禁用 Java 只是让调用找不到提供方。因此 [插件依赖与导出](../../proposed/architecture/2026-10-25-plugin-dependencies-and-exports.md)里“第一版先不加入弱依赖、可选依赖和并存多版本”的规则不受影响。该 Note 的其余规则这一步照做：
 
 - “导出是明确选择的契约”：只有清单列出的函数能被调用。
 - “信任不沿依赖关系传递”：调用方不继承被调方的权限，反之亦然。
@@ -234,5 +234,5 @@ Windows 的 Java 调用不再需要过渡层：Windows 与 macOS 共用桌面端
 - `desktop/internal/fileicons/`
 - `desktop/internal/pluginhost/`
 - 外部仓库：[lithe-plugin-java](https://github.com/Lithe-IDEA/lithe-plugin-java)、[lithe-plugin-maven](https://github.com/Lithe-IDEA/lithe-plugin-maven)、[lithe-plugin-gradle](https://github.com/Lithe-IDEA/lithe-plugin-gradle)
-- 关联决策：[插件依赖与导出](2026-10-25-plugin-dependencies-and-exports.md)、[公共扩展契约](2026-10-13-public-extension-contract-and-provider-api.md)、[编辑器扩展 API](../../implemented/architecture/2026-10-31-plugin-editor-extension-apis.md)、[契约发布](../../implemented/architecture/2026-11-11-plugin-contract-single-source-in-core.md)、[真实配置读写](../../implemented/architecture/2026-10-25-settings-native-configuration-editing.md)、[插件注入工具链](2026-10-31-plugin-injected-toolchains.md)
+- 关联决策：[插件依赖与导出](../../proposed/architecture/2026-10-25-plugin-dependencies-and-exports.md)、[公共扩展契约](2026-10-13-public-extension-contract-and-provider-api.md)、[编辑器扩展 API](../../implemented/architecture/2026-10-31-plugin-editor-extension-apis.md)、[契约发布](../../implemented/architecture/2026-11-11-plugin-contract-single-source-in-core.md)、[真实配置读写](../../implemented/architecture/2026-10-25-settings-native-configuration-editing.md)、[插件注入工具链](2026-10-31-plugin-injected-toolchains.md)
 - 已归档的历史材料（不作为本篇依据）：Maven/Java 静态迁移清单、Java 独立分发决策
