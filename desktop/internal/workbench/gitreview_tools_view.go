@@ -48,6 +48,9 @@ func (a *App) drawGitReviewMenu(p *project) {
 		if a.canOpenGitReflog(p) && menu.Item(i18n.Shared(a.language(), "desktop.git.reflog")).Clicked() {
 			ui.After(func() { a.openGitReflog(p, surfaceMenu) })
 		}
+		if a.canOpenGitHooks(p) && menu.Item(i18n.Shared(a.language(), "desktop.git.hooks")).Clicked() {
+			ui.After(func() { a.openGitHooks(p, surfaceMenu) })
+		}
 	})
 }
 
@@ -171,6 +174,15 @@ func (a *App) drawPushDialog(p *project) {
 					})
 				}
 				ui.Spacer()
+				ui.Row().Items(ui.Center).Gap(4).Shrink(0).Children(func() {
+					beforeNoVerify := s.noVerify
+					ui.Checkbox(&s.noVerify, i18n.Shared(lang, "desktop.push.noVerify")).Disabled(locked)
+					if locked {
+						s.noVerify = beforeNoVerify
+					}
+					ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).
+						Tooltip(i18n.Shared(lang, "desktop.push.noVerifyHelp"))
+				})
 				beforeForce := s.force
 				ui.Checkbox(&s.force, i18n.Shared(lang, "git.pushDialog.forcePush")).Disabled(locked || forceBlocked)
 				if locked || forceBlocked {

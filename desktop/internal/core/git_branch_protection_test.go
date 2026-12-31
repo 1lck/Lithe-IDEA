@@ -348,7 +348,7 @@ func TestGitBranchProtectionPushAndPushUpdateGates(t *testing.T) {
 		t.Fatalf("preview.BranchProtection = %+v, want force+delete blocked and direct allowed", preview.BranchProtection)
 	}
 
-	err = client.GitPush(defaultCtx, mine, preview, GitPushTagsNone, "", true)
+	err = client.GitPush(defaultCtx, mine, preview, GitPushTagsNone, "", true, false)
 	requireCode(t, err, CodeGitBranchProtected)
 	v, ok := BranchProtectionOf(err)
 	if !ok || v.Branch != "main" || v.Action != BranchProtectionActionForcePush || len(v.MatchedRules) != 1 || v.MatchedRules[0].Pattern != "main" {
@@ -368,7 +368,7 @@ func TestGitBranchProtectionPushAndPushUpdateGates(t *testing.T) {
 	// Direct push blocked rule blocks both GitPush and GitPushUpdate.
 	directBlocked := []BranchProtectionRule{{Pattern: "main", BlockDirectPush: true, Source: BranchProtectionSourceLocal}}
 	directCtx := WithBranchProtectionRules(baseCtx, directBlocked)
-	err = client.GitPush(directCtx, mine, preview, GitPushTagsNone, "", false)
+	err = client.GitPush(directCtx, mine, preview, GitPushTagsNone, "", false, false)
 	requireCode(t, err, CodeGitBranchProtected)
 	v, ok = BranchProtectionOf(err)
 	if !ok || v.Action != BranchProtectionActionDirectPush {
@@ -396,7 +396,7 @@ func TestGitBranchProtectionPushAndPushUpdateGates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GitPushPreviewOf() after pull error = %v", err)
 	}
-	if err := client.GitPush(defaultCtx, mine, preview, GitPushTagsNone, "", false); err != nil {
+	if err := client.GitPush(defaultCtx, mine, preview, GitPushTagsNone, "", false, false); err != nil {
 		t.Fatalf("direct GitPush() under default rules failed: %v", err)
 	}
 

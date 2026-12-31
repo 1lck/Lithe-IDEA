@@ -92,8 +92,8 @@ type expectedPush struct {
 //
 // GitPush starts git and blocks; call it from a background goroutine and observe its progress
 // with WithGitProgress.
-func (c *Client) GitPush(ctx context.Context, root string, preview GitPushPreview, tags GitPushTags, target PushTargetChoice, force bool) error {
-	request, err := pushRequest(root, preview, tags, target, force)
+func (c *Client) GitPush(ctx context.Context, root string, preview GitPushPreview, tags GitPushTags, target PushTargetChoice, force, noVerify bool) error {
+	request, err := pushRequest(root, preview, tags, target, force, noVerify)
 	if err != nil {
 		return err
 	}
