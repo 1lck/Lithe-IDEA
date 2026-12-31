@@ -330,7 +330,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	}
 	if v.focused && !v.preedit.Composing && (v.vimBlock() || v.presentation.DisableCursorBlink || v.blinkOn(canvas)) {
 		if len(v.extra) > 0 {
-			v.paintExtraCarets(canvas, look)
+			v.paintExtraCarets(canvas, look, firstLine, lastLine)
 		}
 		if r, ok := v.projectedCaret(v.caret); ok {
 			v.paintConfiguredCaret(canvas, r.X, r.Y+(r.Height-v.lineH)/2, look.Caret)

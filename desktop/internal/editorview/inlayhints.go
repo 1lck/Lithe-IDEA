@@ -485,7 +485,7 @@ func (v *View) InlayHintRequestEnd(lastLine int) (line, utf16Column int) {
 	if end-start > longLine {
 		return lastLine, 0
 	}
-	return lastLine, v.utf16Units(start, end)
+	return lastLine, v.text.UTF16Units(start, end)
 }
 
 // InlayHintAt reports the ID and window rectangle of an interactive hint.

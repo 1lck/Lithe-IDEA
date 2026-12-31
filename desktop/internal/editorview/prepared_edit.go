@@ -142,8 +142,7 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 	} else {
 		v.widest = prepared.widest
 	}
-	v.revision++
-	v.clearCursorHistory()
+	v.textChanged()
 	if prepared.incremental {
 		v.keepStops(prepared.first, prepared.oldLast, prepared.newLast, prepared.start-v.text.LineStart(prepared.first))
 		v.hl.Edit(v.text, prepared.start, prepared.end, prepared.newEnd)
@@ -173,16 +172,5 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 // SnapshotUTF16 computes the native line and UTF-16 column of a byte offset. Call on a
 // worker for unbounded source lines; capturing the offset and immutable rope is O(1).
 func SnapshotUTF16(snapshot rope.Rope, at int) (line, column int) {
-	at = min(max(at, 0), snapshot.Len())
-	line = snapshot.LineOf(at)
-	snapshot.Chunks(snapshot.LineStart(line), at, func(chunk string) bool {
-		for _, r := range chunk {
-			column++
-			if r > 0xffff {
-				column++
-			}
-		}
-		return true
-	})
-	return
+	return snapshot.UTF16Position(at)
 }

@@ -4,7 +4,7 @@
   "group": "文本编辑",
   "capability": "以大文档模式打开本地大型文本，支持编辑、撤销、逐项查找替换和安全保存",
   "owner": "Editor",
-  "verification": "打开超过整篇读取预算的本地文本，检查通知、高亮、远距离跳转、编辑撤销及逐项查找替换；保存后核对内容，外部改动应阻止覆盖；另验证多种编码与无法编码字符。用带 BOM 的 UTF-8、UTF-16 LE/BE 将正文 U+FEFF 放在分段起点，核对保存后逐字节一致；用 GBK 核对超过并行窗口的长行、混合换行和末行无换行。关闭大文件后核对进程内存回落，正文不再占用。",
+  "verification": "打开超过整篇读取预算的本地文本，检查通知、高亮、远距离跳转、编辑撤销及逐项查找替换；保存后核对内容，外部改动应阻止覆盖；另验证多种编码与无法编码字符。用带 BOM 的 UTF-8、UTF-16 LE/BE 将正文 U+FEFF 放在分段起点，核对保存后逐字节一致；用 GBK 核对超过并行窗口的长行、混合换行和末行无换行。关闭大文件后核对进程内存回落，正文不再占用。分段读入包含中文、表情和 CRLF 的长行，在多字节字符中间切分读取块，核对追加和编辑前的快照不变。检查长行的字节位置与 UTF-16 列号往返，拒绝落在代理对中间的列号，并检查跨块匹配。",
   "notes": "本地文件上限为 2 GiB，远程工作区不支持。关闭语言服务、整篇插件编辑、自动保存、恢复草稿、本地历史和行变更注释等整篇功能，全部替换不可用；Markdown 预览按窗口渲染。",
   "macos": {
     "implementationStatus": "partial",
@@ -37,7 +37,11 @@
       "desktop/internal/core/editor_find_stream.go",
       "desktop/internal/core/editor_find_stream_test.go",
       "desktop/internal/editorview/prepared_edit_test.go",
-      "desktop/internal/workbench/editor_essentials_visual_test.go"
+      "desktop/internal/workbench/editor_essentials_visual_test.go",
+      "desktop/internal/editor/rope/utf16.go",
+      "desktop/internal/editor/rope/matches.go",
+      "desktop/internal/editor/rope/snapshot_test.go",
+      "desktop/internal/editorview/snapshot_access_test.go"
     ]
   },
   "windows": {
@@ -71,7 +75,11 @@
       "desktop/internal/core/editor_find_stream.go",
       "desktop/internal/core/editor_find_stream_test.go",
       "desktop/internal/editorview/prepared_edit_test.go",
-      "desktop/internal/workbench/editor_essentials_visual_test.go"
+      "desktop/internal/workbench/editor_essentials_visual_test.go",
+      "desktop/internal/editor/rope/utf16.go",
+      "desktop/internal/editor/rope/matches.go",
+      "desktop/internal/editor/rope/snapshot_test.go",
+      "desktop/internal/editorview/snapshot_access_test.go"
     ]
   },
   "linux": {
@@ -105,7 +113,11 @@
       "desktop/internal/core/editor_find_stream.go",
       "desktop/internal/core/editor_find_stream_test.go",
       "desktop/internal/editorview/prepared_edit_test.go",
-      "desktop/internal/workbench/editor_essentials_visual_test.go"
+      "desktop/internal/workbench/editor_essentials_visual_test.go",
+      "desktop/internal/editor/rope/utf16.go",
+      "desktop/internal/editor/rope/matches.go",
+      "desktop/internal/editor/rope/snapshot_test.go",
+      "desktop/internal/editorview/snapshot_access_test.go"
     ]
   }
 }
