@@ -43,7 +43,7 @@
 规则：
 
 - 每个能力的版本 `1` 含义等于该段在级别 2 下的含义。所以把级别 2 的清单改成级别 3，只需要加上 `requires`，其它字段不动。
-- 第一个新增版本是 `ui` 2，它增加了 `ui.toolWindows[].web`（插件自带的网页，见[插件自带网页界面](2026-10-18-plugin-web-content-in-host-windows.md)）。只有文本窗口却声明 `ui` 2 会被拒绝：版本只增不改，多声明一个用不到的版本，只会让插件在只支持 `ui` 1 的宿主上无端消失。macOS 自网页宿主实现起发送 `ui: [1, 2]`；Windows 在实现之前继续只发送 `ui: [1]`。
+- 第一个新增版本是 `ui` 2，它增加了 `ui.toolWindows[].web`（插件自带的网页，见[插件自带网页界面](../../implemented/architecture/2026-10-18-plugin-web-content-in-host-windows.md)）。只有文本窗口却声明 `ui` 2 会被拒绝：版本只增不改，多声明一个用不到的版本，只会让插件在只支持 `ui` 1 的宿主上无端消失。macOS 自网页宿主实现起发送 `ui: [1, 2]`；Windows 在实现之前继续只发送 `ui: [1]`。
 - `requires` 在级别 3 必填，在级别 1、2 禁止出现。
 - Core 在解码任何一段之前先检查 `requires`。不认识的能力或版本报 `plugin.api.unsupported`，`field` 是 `requires.<能力>`。即使清单里同时有一段 Core 不认识，也先报缺哪个能力，而不是报未知字段。
 - `requires` 必须恰好列出清单用到的能力。少列，宿主可能装上运行不了的插件；多列，插件会在本来能运行的宿主上被隐藏。两种情况都是 `plugin.manifest.invalid`，报错信息会点名缺了哪个、多了哪个。
@@ -53,7 +53,7 @@
 
 为什么 `serverProcess` 单独作为一个能力：启动字段由语言服务器和构建系统的自有 Provider 共用。以后新增一种启动方式时，只升级 `serverProcess`，`languageServers` 和 `buildSystems` 的其它字段不受牵连。共享写法的 Provider 复用插件里的语言服务器，所以不单独计入 `serverProcess`。两种 Provider 都必须声明 `buildProviders: 1`：能启动语言服务器或执行构建命令，并不代表能完成构建协议协商、请求和生命周期管理。纯模板构建插件不声明 `buildProviders`，否则会因多列能力被拒绝。
 
-`vcsProviders` 同样依赖 `serverProcess`：每个 VCS Provider 都是插件自己的进程，启动字段按 `serverProcess` 校验，所以清单要同时写 `vcsProviders: 1` 和 `serverProcess: 1`。只写前者，Core 会报少列了 `serverProcess`。工作副本标记和元数据路径留在 `vcsProviders` 里，因为宿主在进程启动前就要靠它们找到工作副本根，见[统一 VCS 模型提案](../../proposed/architecture/2026-10-22-unified-vcs-provider-model.md)。
+`vcsProviders` 同样依赖 `serverProcess`：每个 VCS Provider 都是插件自己的进程，启动字段按 `serverProcess` 校验，所以清单要同时写 `vcsProviders: 1` 和 `serverProcess: 1`。只写前者，Core 会报少列了 `serverProcess`。工作副本标记和元数据路径留在 `vcsProviders` 里，因为宿主在进程启动前就要靠它们找到工作副本根，见[统一 VCS 模型提案](../../implemented/architecture/2026-10-22-unified-vcs-provider-model.md)。
 
 ### 2. 宿主自己声明能运行什么
 
@@ -65,7 +65,7 @@ Core 能校验一个能力，不代表宿主能运行它。宿主在 `plugins.de
 
 能力表放在宿主代码里，写在能力实现的旁边，Core 不再按平台去猜。原来按 `darwin-` 前缀和级别写死的判断，就是 Core 替宿主猜、又容易和宿主实现漂移的例子。
 
-macOS 宿主接受级别 1 到 3（`supportedDeclarativeAPIVersions = [1, 2, 3]`），能力表是 `PluginManifest.hostCapabilities`，在校验、索引和安装审查时都发给 Core；其中的 `buildSystems: [1]` 随 macOS 的 Build 工具窗口一起加入，`buildProviders: [1]` 在 macOS 接入构建 Provider 会话后才加入。`vcsProviders: [1]` 同样等 macOS 接入 VCS Provider 会话（版本控制工具窗口、项目树状态和文件移动）后才加入，见[统一 VCS 模型提案](../../proposed/architecture/2026-10-22-unified-vcs-provider-model.md)的 P3。Core 自己支持 `buildProviders: 1` 和 `vcsProviders: 1`，不传宿主表时仍可校验清单、生成 Provider 计划、识别工作副本根并转发请求。Windows 还没有声明式插件宿主，不发送能力表，所以 Windows 不列出级别 3 的插件。宿主接入某个能力时，要做两件事：让宿主接受级别 3，并在宿主自己的能力表里加上这个能力的版本，而且只在宿主真正能运行它时才加。
+macOS 宿主接受级别 1 到 3（`supportedDeclarativeAPIVersions = [1, 2, 3]`），能力表是 `PluginManifest.hostCapabilities`，在校验、索引和安装审查时都发给 Core；其中的 `buildSystems: [1]` 随 macOS 的 Build 工具窗口一起加入，`buildProviders: [1]` 在 macOS 接入构建 Provider 会话后才加入。`vcsProviders: [1]` 同样等 macOS 接入 VCS Provider 会话（版本控制工具窗口、项目树状态和文件移动）后才加入，见[统一 VCS 模型提案](../../implemented/architecture/2026-10-22-unified-vcs-provider-model.md)的 P3。Core 自己支持 `buildProviders: 1` 和 `vcsProviders: 1`，不传宿主表时仍可校验清单、生成 Provider 计划、识别工作副本根并转发请求。Windows 还没有声明式插件宿主，不发送能力表，所以 Windows 不列出级别 3 的插件。宿主接入某个能力时，要做两件事：让宿主接受级别 3，并在宿主自己的能力表里加上这个能力的版本，而且只在宿主真正能运行它时才加。
 
 ### 2.1 工具链只读查询的 macOS 准入
 
@@ -108,7 +108,7 @@ backend 模块，不增加第二个开关。正确做法是让纯定义插件通
 
 不要这样做：在 `buildSystems[].provider` 里加 `supportsIncrementalModel: true` 这类字段。它描述的是运行中进程的能力，放进清单只会逼所有插件升级 `buildSystems` 的版本，而且宿主在进程启动前用不上它。
 
-宿主向 Provider 发请求的部分还没有实现，见[构建系统 Provider 提案](../../proposed/architecture/2026-10-17-build-system-provider-api.md)；协商规则已经写进契约 README 的 Build providers 一节，宿主接入时按它实现。
+宿主向 Provider 发请求的部分还没有实现，见[构建系统 Provider 提案](2026-10-17-build-system-provider-api.md)；协商规则已经写进契约 README 的 Build providers 一节，宿主接入时按它实现。
 
 ## 考虑过的备选方案
 
@@ -180,4 +180,4 @@ backend 模块，不增加第二个开关。正确做法是让纯定义插件通
 Windows 暂不声明；Language Server、Execution Provider 的新候选语法需各自后续接入后
 才可开放。底层源类型、排序与终止失败规则共用，启动安全约束仍属于各适配器。
 已发布 Cargo 0.1.1 的 buildSystems 2 输入通过兼容适配转换为同一个候选列表，
-不维持独立 configuredExecutable 输出；细节见[插件设置面](2026-10-21-plugin-settings-surfaces.md)。
+不维持独立 configuredExecutable 输出；细节见[插件设置面](../../implemented/architecture/2026-10-21-plugin-settings-surfaces.md)。

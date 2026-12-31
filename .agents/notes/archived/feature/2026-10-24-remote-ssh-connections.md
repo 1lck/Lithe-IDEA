@@ -63,7 +63,7 @@
 
 ### 在 Lithe 里自己实现 SSH 并保存密码
 
-见 `.agents/notes/proposed/architecture/2026-10-24-remote-development-workspace-host.md` 中“内置 SSH 库”一节：会丢掉用户的 SSH 配置、ProxyJump 和各种 Agent。现在由 OpenSSH 负责认证，Lithe 只负责回答它提出的问题。
+见 `.agents/notes/archived/architecture/2026-10-24-remote-development-workspace-host.md` 中“内置 SSH 库”一节：会丢掉用户的 SSH 配置、ProxyJump 和各种 Agent。现在由 OpenSSH 负责认证，Lithe 只负责回答它提出的问题。
 
 ### 自动查询 IP 地区
 
