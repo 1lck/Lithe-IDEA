@@ -23,6 +23,7 @@ import (
 func (a *App) runConfigList(p *project) {
 	s := &p.runConfigs
 	b := &s.browser
+	b.hiddenSystems = p.panels.buildHiddenSystems
 	language, small := a.language(), a.theme.Metrics.FontSizeS
 	title := i18n.Shared(language, "native.runConfigurations")
 	// The list shares the Build window with the build tree, so its rows are keyed under a part
@@ -211,6 +212,9 @@ func (a *App) drawRunConfigRow(p *project, b *runConfigBrowser, target *string, 
 		group := b.groups[r.group]
 		box.Children(func() {
 			a.drawRunConfigGroupArrow(p, b, target, group)
+			if icon, ok := a.buildGroupPluginIconByKey(p, group.key); ok {
+				ui.Icon(icon).Size(14, 14).Shrink(0).Color(treelist.Text(a.colors.Dark))
+			}
 			ui.Text(group.title).FontSize(small).Weight(gfx.WeightSemibold).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 			ui.Text(strconv.Itoa(len(group.configurations))).FontSize(small).Color(a.colors.Subtle).Shrink(0)
 		})
@@ -281,7 +285,7 @@ func runStopLabel(language i18n.Language, op *buildOperation) string {
 
 // drawRunConfigGroupArrow declares the arrow that opens or closes a group of the list.
 func (a *App) drawRunConfigGroupArrow(p *project, b *runConfigBrowser, target *string, group runConfigGroup) {
-	open := !b.closed[group.key]
+	open := !b.groupClosed(group)
 	name, chevron := i18n.Shared(a.language(), "native.collapseSection"), icons.ChevronDown
 	if !open {
 		name, chevron = i18n.Shared(a.language(), "native.expandSection"), icons.ChevronRight

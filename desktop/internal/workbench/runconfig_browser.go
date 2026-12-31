@@ -56,6 +56,11 @@ const (
 	runConfigRestMin    = buildRowHeight + 96
 )
 
+// runConfigAutoCollapseThreshold collapses oversized auto-discovered run configuration groups
+// (such as a monorepo with dozens of Makefile targets) by default until the user opens them,
+// keeping the Build tree below reachable without hiding normal-sized groups.
+const runConfigAutoCollapseThreshold = 12
+
 // runConfigBrowser is the state of the list of run configurations. Only the window thread
 // reads or writes it.
 type runConfigBrowser struct {
@@ -67,10 +72,15 @@ type runConfigBrowser struct {
 	// configuration that comes back with its build model keeps its pin.
 	pins       map[string]bool
 	pinsLoaded bool
-	// closed are the groups the user closed, by key, and group the key of the selected group
-	// while a group's row rather than a configuration is selected.
+	// closed and opened are the groups the user explicitly closed or opened, by key, and
+	// group is the key of the selected group while a group's row rather than a configuration
+	// is selected.
 	closed map[string]bool
-	group  string
+	opened map[string]bool
+	// hiddenSystems mirrors the Build header's plugin filter for the Build window's list so
+	// hiding a plugin hides its configurations alongside its build tree. Nil for Services.
+	hiddenSystems map[string]bool
+	group         string
 	// Sorting depends on the resolved model and scope. Expanding a group
 	// only changes the visible row indices, not the sorted groups.
 	sorted                bool
@@ -118,8 +128,11 @@ func runConfigGroupKey(configuration *core.RunConfiguration) string {
 	return reference.PluginID + "\x00" + reference.BuildSystemID
 }
 
-// inScope reports whether configuration shows in scope.
+// inScope reports whether configuration shows in scope (and is not hidden by the plugin filter).
 func (b *runConfigBrowser) inScope(configuration *core.RunConfiguration, scope string) bool {
+	if len(b.hiddenSystems) > 0 && b.hiddenSystems[runConfigGroupKey(configuration)] {
+		return false
+	}
 	switch scope {
 	case "":
 		return true
@@ -127,6 +140,18 @@ func (b *runConfigBrowser) inScope(configuration *core.RunConfiguration, scope s
 		return b.pins[configuration.ID]
 	}
 	return configuration.Execution == scope
+}
+
+// groupClosed reports whether group starts or stays collapsed. Oversized groups collapse by
+// default outside Pinned until the user opens them.
+func (b *runConfigBrowser) groupClosed(group runConfigGroup) bool {
+	if b.closed[group.key] {
+		return true
+	}
+	if b.opened[group.key] {
+		return false
+	}
+	return b.scope != runScopePinned && len(group.configurations) > runConfigAutoCollapseThreshold
 }
 
 // scopes are the scopes the picker offers: every configuration, the pinned ones, and each
@@ -189,7 +214,7 @@ func (b *runConfigBrowser) collectRunConfigRows(p *project, language i18n.Langua
 	for g, group := range b.groups {
 		b.groupRows[group.key] = len(b.rows)
 		b.rows = append(b.rows, runConfigRow{group: g, configuration: -1})
-		if b.closed[group.key] {
+		if b.groupClosed(group) {
 			continue
 		}
 		for _, index := range group.configurations {
@@ -274,10 +299,24 @@ func (b *runConfigBrowser) selectedRunConfigRow(id string) int {
 // Closing the group of the selected configuration leaves the selection on the group's row.
 func (b *runConfigBrowser) toggleRunConfigGroup(selectedGroup, key string) {
 	b.rowsDirty = true
-	if b.closed[key] {
+	closed := b.closed[key]
+	if !closed && !b.opened[key] {
+		for _, group := range b.groups {
+			if group.key == key {
+				closed = b.groupClosed(group)
+				break
+			}
+		}
+	}
+	if closed {
 		delete(b.closed, key)
+		if b.opened == nil {
+			b.opened = map[string]bool{}
+		}
+		b.opened[key] = true
 		return
 	}
+	delete(b.opened, key)
 	if b.closed == nil {
 		b.closed = map[string]bool{}
 	}

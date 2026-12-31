@@ -12,7 +12,10 @@ const buildRowHeight = 24
 type buildRowKind uint8
 
 const (
-	buildRowGroup buildRowKind = iota
+	// buildRowSystem heads all detected roots of one build plugin when a workspace has
+	// multiple build systems, mirroring IntelliJ IDEA's per-plugin build tool grouping.
+	buildRowSystem buildRowKind = iota
+	buildRowGroup
 	// buildRowFolder heads nodes it holds: a task folder, a tree-presented option, a project's
 	// targets, dependencies or discovered tests.
 	buildRowFolder
@@ -25,15 +28,19 @@ const (
 	buildRowOptionChoice
 )
 
-// buildRow is one row of the build tree (build_tree.go): a build system's group, a node of
-// the tree Core laid out for it, a dependency or discovered test the host loads under one, or
-// a note that something is empty, still loading or failed.
+// buildRow is one row of the build tree (build_tree.go): a build plugin's section, a build
+// instance's group, a node of the tree Core laid out for it, a dependency or discovered test
+// the host loads under one, or a note that something is empty, still loading or failed.
 type buildRow struct {
 	kind        buildRowKind
 	label       string
 	detail      string
 	optionTitle string
-	selected    bool
+	// systemKey identifies the plugin section of a buildRowSystem row, and count is how many
+	// detected roots that plugin has.
+	systemKey string
+	count     int
+	selected  bool
 	// tooltip is what the row shows while the pointer rests on it: the full name of a target
 	// whose label is its path alone, or a task's description; empty for none.
 	tooltip string
