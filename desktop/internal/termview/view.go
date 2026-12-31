@@ -93,9 +93,11 @@ type Config struct {
 	Prefill    string
 	// RetainBytes reads the current close override. Nil or zero disables
 	// capture on Close. Live RetainedText calls have their own byte budget.
-	RetainBytes            func() int
-	Started                func(pid int, err error)
-	Exited                 func(status *int)
+	RetainBytes func() int
+	Started     func(pid int, err error)
+	Exited      func(status *int)
+	// NoRestart keeps the output of a one-shot command visible without offering a new shell.
+	NoRestart              bool
 	Failed                 func(Failure)
 	Messages               Messages
 	HitID, BarID, HBarID   gfx.ID

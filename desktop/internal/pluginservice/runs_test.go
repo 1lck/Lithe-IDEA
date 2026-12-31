@@ -127,6 +127,11 @@ type runHarness struct {
 
 func newRunHarness(t *testing.T) *runHarness {
 	t.Helper()
+	return newRunHarnessWithKernel(t, &runKernel{client: core.NewClient()})
+}
+
+func newRunHarnessWithKernel(t *testing.T, kernel Kernel) *runHarness {
+	t.Helper()
 	preferences := store.At(t.TempDir())
 	pluginRoot := t.TempDir()
 	installed := filepath.Join(pluginRoot, runFixturePlugin, "0.1.0")
@@ -143,7 +148,7 @@ func newRunHarness(t *testing.T) *runHarness {
 	if err := pluginstate.New(preferences).SetEnabled(runFixturePlugin, true); err != nil {
 		t.Fatal(err)
 	}
-	service, err := Open(&runKernel{client: core.NewClient()}, preferences, pluginRoot)
+	service, err := Open(kernel, preferences, pluginRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +158,7 @@ func newRunHarness(t *testing.T) *runHarness {
 		h.events = append(h.events, event)
 		h.mu.Unlock()
 	})
-	service.Runs.Tools = func(_ context.Context, _, tool string) (RunExecutable, error) {
+	service.Runs.Tools = func(_ context.Context, _, _, tool string) (RunExecutable, error) {
 		if tool != "interpreter" {
 			return RunExecutable{}, fmt.Errorf("no tool %s", tool)
 		}
@@ -414,7 +419,7 @@ func TestRunStartRefusals(t *testing.T) {
 		t.Fatalf("details = %s (%v), want Core's code and field", refusal.Details, err)
 	}
 
-	h.service.Runs.Tools = func(context.Context, string, string) (RunExecutable, error) {
+	h.service.Runs.Tools = func(context.Context, string, string, string) (RunExecutable, error) {
 		return RunExecutable{}, fmt.Errorf("no interpreter installed")
 	}
 	_, refusal = respond(t, h.service, runFixturePlugin, "run/start", h.params(t, "print", nil))
@@ -778,7 +783,7 @@ func TestRunStartLogsStartFailedExecutionSpan(t *testing.T) {
 	logs := newRecordedSpanLog()
 	h.service.Runs.Logs = logs
 	missing := filepath.Join(t.TempDir(), "missing-binary")
-	h.service.Runs.Tools = func(_ context.Context, _, _ string) (RunExecutable, error) {
+	h.service.Runs.Tools = func(_ context.Context, _, _, _ string) (RunExecutable, error) {
 		return RunExecutable{Path: missing}, nil
 	}
 
@@ -917,9 +922,20 @@ func TestRunStartDuringShutdownStopsProcessAndClearsLedgerRecord(t *testing.T) {
 				readyPath = filepath.Join(t.TempDir(), "ready")
 				env["LITHE_RUN_READY_FILE"] = readyPath
 			}
-			h.service.Runs.Tools = func(_ context.Context, _, tool string) (RunExecutable, error) {
+			// Hold admission only after the initial shutdown check. Taking
+			// the mutex before dispatch would block that check forever.
+			resolving, proceed := make(chan struct{}), make(chan struct{})
+			deadline := time.NewTimer(9 * time.Second)
+			defer deadline.Stop()
+			h.service.Runs.Tools = func(_ context.Context, _, _, tool string) (RunExecutable, error) {
 				if tool != "interpreter" {
 					return RunExecutable{}, fmt.Errorf("no tool %s", tool)
+				}
+				close(resolving)
+				select {
+				case <-proceed:
+				case <-time.After(9 * time.Second):
+					return RunExecutable{}, context.DeadlineExceeded
 				}
 				return RunExecutable{Path: os.Args[0], Environment: env}, nil
 			}
@@ -931,6 +947,18 @@ func TestRunStartDuringShutdownStopsProcessAndClearsLedgerRecord(t *testing.T) {
 			replyCh := make(chan startReply, 1)
 			params := h.params(t, tc.mode, nil)
 
+			go func() {
+				result, refusal := h.service.HostServices.Respond(callerContext(runFixturePlugin), pluginhost.MethodPrefix+"run/start", json.RawMessage(params))
+				replyCh <- startReply{result: result, refusal: refusal}
+			}()
+
+			select {
+			case <-resolving:
+			case early := <-replyCh:
+				t.Fatalf("start refused before tool lookup: %+v", early.refusal)
+			case <-deadline.C:
+				t.Fatal("run/start did not reach tool lookup")
+			}
 			h.service.Runs.mu.Lock()
 			locked := true
 			defer func() {
@@ -939,12 +967,7 @@ func TestRunStartDuringShutdownStopsProcessAndClearsLedgerRecord(t *testing.T) {
 				}
 			}()
 
-			go func() {
-				result, refusal := h.service.HostServices.Respond(callerContext(runFixturePlugin), pluginhost.MethodPrefix+"run/start", json.RawMessage(params))
-				replyCh <- startReply{result: result, refusal: refusal}
-			}()
-
-			deadline := time.Now().Add(20 * time.Second)
+			close(proceed)
 			ticker := time.NewTicker(10 * time.Millisecond)
 			defer ticker.Stop()
 			for {
@@ -961,9 +984,8 @@ func TestRunStartDuringShutdownStopsProcessAndClearsLedgerRecord(t *testing.T) {
 				case reply := <-replyCh:
 					t.Fatalf("run/start returned unexpectedly before reaching lock: (%s, %+v)", reply.result, reply.refusal)
 				case <-ticker.C:
-					if !time.Now().Before(deadline) {
-						t.Fatalf("timed out waiting for run/start readiness in %s", ledgerPath)
-					}
+				case <-deadline.C:
+					t.Fatalf("timed out waiting for run/start readiness in %s", ledgerPath)
 				}
 			}
 
@@ -974,7 +996,7 @@ func TestRunStartDuringShutdownStopsProcessAndClearsLedgerRecord(t *testing.T) {
 			var reply startReply
 			select {
 			case reply = <-replyCh:
-			case <-time.After(20 * time.Second):
+			case <-deadline.C:
 				t.Fatal("timed out waiting for run/start during shutdown")
 			}
 			if reply.refusal == nil || reply.refusal.Code != "plugin.host.unavailable" {

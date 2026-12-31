@@ -2,8 +2,10 @@ package workbench
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -425,5 +427,52 @@ func TestRemoteWatchLeavesOutTheHiddenFolders(t *testing.T) {
 	h.awaitWatching(p)
 	if w := k.lastWatch(t); k.watchRuns() != 3 || !slices.Equal(w.excludes, []string{"Target"}) {
 		t.Fatalf("%d runs leaving out %q, want one more watch for the names in another case", k.watchRuns(), w.excludes)
+	}
+}
+
+func TestPluginWorkspaceWatchLogKeepsContextWithoutHostDetails(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	log := &networkRecordingLog{}
+	h := newHarnessWithOptions(t, Options{
+		Kernel: kernel, PluginKernel: kernel, PluginRoot: t.TempDir(),
+		Store: themedTestStore(t, "dark"), Logs: log,
+	})
+	if h.app.plugins == nil || h.app.plugins.WorkspaceWatchIssue == nil {
+		t.Fatal("workspace watch failures have no log sink")
+	}
+
+	// Use the callback left on the service after the whole plugin stack is wired.
+	// Remote projection errors may include both the host and a private file name.
+	const command = "workspace.pluginWatchChanges"
+	ctx := core.WithOrigin(t.Context(), core.Origin{Operation: "watch-op", Trigger: "test.watch"})
+	h.app.plugins.WorkspaceWatchIssue(ctx, &core.Error{
+		Command: command, Code: core.CodeConnectionClosed,
+		Message: "lost build-box.invalid while watching /srv/private-project/token.txt",
+	})
+	h.app.plugins.WorkspaceWatchIssue(ctx, &os.PathError{
+		Op: "stat", Path: "/local/private-project/token.txt", Err: os.ErrPermission,
+	})
+
+	log.assertNoSecret(t, "build-box.invalid")
+	log.assertNoSecret(t, "private-project")
+	var failures []core.LogEvent
+	for _, ev := range log.snapshot() {
+		if ev.Event == backgroundFailedEvent && ev.Fields["operation"] == "plugin_workspace_watch" {
+			if ev.Level != core.LevelWarn || ev.Op != "watch-op" {
+				t.Fatalf("watch failure lost its level or operation: %+v", ev)
+			}
+			failures = append(failures, ev)
+		}
+	}
+	if len(failures) != 2 {
+		t.Fatalf("got %d watch failures, want one per callback", len(failures))
+	}
+	remote := failures[0].Fields
+	message, _ := remote["error"].(string)
+	if remote["error_domain"] != "lithe.core" || remote["error_code"] != string(core.CodeConnectionClosed) || !strings.Contains(message, command) {
+		t.Fatalf("remote watch failure lost its command or code: %+v", remote)
+	}
+	if got := failures[1].Fields["error"]; got != os.ErrPermission.Error() {
+		t.Fatalf("local watch failure = %v, want the underlying permission error", got)
 	}
 }

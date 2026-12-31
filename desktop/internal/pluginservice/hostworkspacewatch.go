@@ -44,9 +44,9 @@ func (w *workspaceWatch) stop() {
 }
 
 func (s *Service) registerWorkspaceWatch(host WorkspaceWatchHost) error {
-	return s.HostServices.Register(methodWorkspaceWatch, func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+	return s.HostServices.AttachLocalWorkspace(methodWorkspaceWatch, func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 		return s.handleWorkspaceWatch(ctx, host, params)
-	})
+	}, s.routeWorkspaceFile)
 }
 
 func (s *Service) handleWorkspaceWatch(ctx context.Context, host WorkspaceWatchHost, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
@@ -65,7 +65,7 @@ func (s *Service) handleWorkspaceWatch(ctx context.Context, host WorkspaceWatchH
 	if refusal := s.checkRoot(caller.PluginID, workspace, request.Resource); refusal != nil {
 		return nil, refusal
 	}
-	_, session, refusal := s.buildCaller(ctx)
+	_, session, refusal := s.backendCaller(ctx)
 	if refusal != nil {
 		return nil, refusal
 	}
@@ -78,7 +78,7 @@ func (s *Service) handleWorkspaceWatch(ctx context.Context, host WorkspaceWatchH
 	}
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	watch := &workspaceWatch{cancel: cancel}
-	id := s.resources.addLimited(caller, workspace.ContextID, watch.stop, maxBuildConfigurationWatches)
+	id := s.resources.addLimited(caller, workspace.ContextRef, watch.stop, maxBuildConfigurationWatches)
 	if id == "" {
 		watch.stop()
 		return nil, failure("plugin.host.limitExceeded", "The backend has reached its native subscription limit.")
@@ -224,11 +224,14 @@ func (s *Service) sendWorkspaceWatch(parent context.Context, watch *workspaceWat
 		"subscriptionID": id, "sequence": sequence,
 		"event": map[string]any{"rootID": rootID, "changedPaths": events.ChangedPaths, "requiresRescan": events.RequiresRescan},
 	})
-	// Core records lsp.hostNotify's terminal outcome at the request boundary.
 	sent, err := s.kernel.SendPluginHostNotification(ctx, caller.SessionID, notifySubscription, params)
-	if err != nil || !sent {
-		// log-exempt: 同一次失败已经记录过：Core records delivery failure; session closure is cancellation.
+	if err != nil {
+		// A disposed watch cancels its pending send. A delivery timeout on
+		// a live watch, however, ends the stream and must be reported.
+		if parent.Err() == nil && !session.isEnded() && s.WorkspaceWatchIssue != nil {
+			s.WorkspaceWatchIssue(parent, err)
+		}
 		return false
 	}
-	return true
+	return sent
 }

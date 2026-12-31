@@ -46,7 +46,7 @@ func (s *NativeTestSource) Live() bool {
 // Retain binds the run to the backend and workspace until the returned release is called.
 func (s *NativeTestSource) Retain(cancel context.CancelFunc) (string, func()) {
 	service := s.session.host.service
-	id := service.resources.add(s.caller, s.Context.ContextID, cancel)
+	id := service.resources.add(s.caller, s.Context, cancel)
 	if !s.Live() {
 		cancel()
 	}

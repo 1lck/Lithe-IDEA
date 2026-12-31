@@ -158,7 +158,7 @@ func (s *Service) handleRegisterSearchProvider(ctx context.Context, params json.
 	s.searchProviders.list = append(s.searchProviders.list, binding)
 	s.searchProviders.mu.Unlock()
 
-	id := s.resources.add(caller, workspace.ContextID, func() {
+	id := s.resources.add(caller, workspace.ContextRef, func() {
 		s.searchProviders.mu.Lock()
 		s.searchProviders.list = slices.DeleteFunc(s.searchProviders.list, func(candidate *searchProviderBinding) bool {
 			return candidate == binding

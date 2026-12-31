@@ -89,7 +89,7 @@ func TestColorProviderDetachedRegistrationCannotReplaceNewSession(t *testing.T) 
 		t.Fatalf("replacement session could not register: %+v", failure)
 	}
 	newResourceDisposed := false
-	s.resources.add(pluginhost.Caller{PluginID: plugin, SessionID: "new"}, workspace.ContextID, func() { newResourceDisposed = true })
+	s.resources.add(pluginhost.Caller{PluginID: plugin, SessionID: "new"}, workspace.ContextRef, func() { newResourceDisposed = true })
 	finishDelayedColorRegistration(t, done, release)
 	if *refusal == nil {
 		t.Error("detached session's delayed registration succeeded")

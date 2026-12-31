@@ -69,13 +69,13 @@ func (s *Service) handleDocumentWatch(ctx context.Context, host DocumentWatchHos
 	if refusal != nil {
 		return nil, refusal
 	}
-	_, session, refusal := s.buildCaller(ctx)
+	_, session, refusal := s.backendCaller(ctx)
 	if refusal != nil {
 		return nil, refusal
 	}
 	feed := &documentFeed{wake: make(chan struct{}, 1)}
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	id := s.resources.register(caller, workspace.ContextID, cancel, maxDocumentWatches, documentPool, false)
+	id := s.resources.register(caller, workspace.ContextRef, cancel, maxDocumentWatches, documentPool, false)
 	if id == "" {
 		cancel()
 		return nil, failure(CodeLimitExceeded, "The backend already watches 64 documents.")

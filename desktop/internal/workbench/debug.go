@@ -313,6 +313,13 @@ type debugSession struct {
 	// Published before the first DAP read. Descendants share only the immutable
 	// descriptor and the endpoint Core accepted, never the socket.
 	announced *announcedAdapter
+	// connection and any owned native resources stay with the attachment that
+	// launched the session. Cleanup reads these after startup and stream release.
+	connection        *core.RemoteWorkspaceConnection
+	waitRemoteAdapter func()
+	releaseForward    func(context.Context) error
+	// The window owns the tabs of any terminals that this adapter started.
+	remoteTerminals []int
 	// drainOnStop marks a user stop: a live hosted session sends its disconnect
 	// and lets Core's drain flush it instead of closing the stream at once.
 	drainOnStop atomic.Bool
@@ -1034,7 +1041,15 @@ func (a *App) releaseDebugSession(p *project, session *debugSession) {
 		session.adapterStart.Abandon()
 		session.cancel()
 		session.transportMu.Lock()
-		drain := session.drainOnStop.Load() && session.hosted != nil
+		for _, id := range session.remoteTerminals {
+			focus := a.focus
+			a.closeTerminal(p, id)
+			if focus.term != id {
+				a.focus = focus
+			}
+		}
+		session.remoteTerminals = nil
+		drain := session.drainOnStop.Load()
 		session.transportMu.Unlock()
 		if !drain {
 			session.closeTransport()
@@ -1054,6 +1069,7 @@ func (a *App) releaseDebugSession(p *project, session *debugSession) {
 			<-session.startupDone
 			ctx, cancel := context.WithTimeout(context.Background(), debugStopTimeout)
 			defer cancel()
+			drain := drain && session.hosted != nil
 			var cleanupErr error
 			var destroyed []string
 			if session.hosted != nil {
@@ -1093,6 +1109,14 @@ func (a *App) releaseDebugSession(p *project, session *debugSession) {
 			}
 			if session.hosted != nil {
 				session.hosted.Release()
+			}
+			if session.waitRemoteAdapter != nil {
+				session.waitRemoteAdapter()
+			}
+			if session.releaseForward != nil {
+				forwardCtx, cancelForward := context.WithTimeout(context.Background(), debugStopTimeout)
+				cleanupErr = errors.Join(cleanupErr, session.releaseForward(forwardCtx))
+				cancelForward()
 			}
 			if session.stateDirectory != "" {
 				cleanupErr = errors.Join(cleanupErr, os.RemoveAll(session.stateDirectory))
@@ -1172,6 +1196,9 @@ func (a *App) finishDebugError(p *project, session *debugSession, err error) {
 		return
 	}
 	message := a.debugFailureText(err)
+	if remoteConnectionClosed(err) {
+		message = a.text.Debug.ConnectionClosed
+	}
 	a.operationFailed("debug", err)
 	a.endDebugSession(p, session)
 	p.debug.failure = message

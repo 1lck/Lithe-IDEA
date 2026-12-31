@@ -117,15 +117,24 @@ func TestWorkspaceReadsUseCoreAndPreservePublicResourceEnvelopes(t *testing.T) {
 	}
 }
 
-func TestWorkspaceReadsAreAdvertisedOnlyWithAnAttachedReadHost(t *testing.T) {
+func TestWorkspaceReadsAdvertiseLocalAccessOnlyWithAnAttachedReadHost(t *testing.T) {
 	service := openHostService(t)
 	methods := []string{methodWorkspaceReadDirectory, methodWorkspaceStat, methodWorkspaceReadFile, methodWorkspaceFindFiles, methodWorkspaceFindText, methodWorkspaceWatch}
 	catalog := hostAPICatalog(t)
-	if grants := pluginhost.GrantServices(methods, catalog, service.HostServices); len(grants) != 0 {
-		t.Fatalf("windowless grants = %v", grants)
+	// The remote service is available without a window. Local access
+	// must stay unavailable until the window supplies its disk adapters.
+	for _, method := range methods {
+		if got := service.HostServices.MethodAuthorities()[method]; got != core.PluginAuthorityRemote {
+			t.Fatalf("windowless %s authority = %s", method, got)
+		}
 	}
 	if err := service.AttachWorkbench(diskReadWorkbench{&fakeWorkbench{}, core.NewClient()}); err != nil {
 		t.Fatal(err)
+	}
+	for _, method := range methods {
+		if got := service.HostServices.MethodAuthorities()[method]; got != core.PluginAuthorityBoth {
+			t.Fatalf("attached %s authority = %s", method, got)
+		}
 	}
 	if grants := pluginhost.GrantServices(methods, catalog, service.HostServices); len(grants) != len(methods) {
 		t.Fatalf("attached grants = %v", grants)

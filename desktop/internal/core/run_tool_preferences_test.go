@@ -163,7 +163,7 @@ func TestUpdateRunToolPreferencesCarriesRemoteWorkspaceBinding(t *testing.T) {
 
 	binding.Attach("session-run-update-tool-preferences")
 	wire, owner, session, err := remoteWorkspaceRequest(ctx, "runConfig.updateToolPreferences")
-	if err != nil || owner != binding || session == nil || *session != "session-run-update-tool-preferences" || wire == nil {
+	if err != nil || owner != binding || session == nil || session.id != "session-run-update-tool-preferences" || wire == nil {
 		t.Fatalf("remoteWorkspaceRequest = (%+v, %v, %v, %v), want attached binding", wire, owner, session, err)
 	}
 

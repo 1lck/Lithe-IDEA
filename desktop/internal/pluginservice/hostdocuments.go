@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 )
 
@@ -100,7 +101,7 @@ func (s *Service) AttachWorkbench(workbench Workbench) error {
 	// Browser addresses are checked by Core too; never grant an unchecked path
 	// to a native opener when a host has no workflow validator.
 	if _, ok := s.kernel.(workflowKernel); ok {
-		if err := s.HostServices.Register(methodBrowserOpenExternal, s.handleBrowserOpenExternal); err != nil {
+		if err := s.HostServices.Register(methodBrowserOpenExternal, s.handleBrowserOpenExternal, core.PluginAuthorityBoth); err != nil {
 			return err
 		}
 	}
@@ -132,20 +133,21 @@ func (s *Service) AttachWorkbench(workbench Workbench) error {
 		}
 	}
 	for _, entry := range []struct {
-		method  string
-		handler pluginhost.Handler
+		method    string
+		handler   pluginhost.Handler
+		authority core.PluginAuthoritySupport
 	}{
-		{methodDocumentsList, s.handleDocumentsList},
-		{methodDocumentsGetSnapshot, s.handleDocumentsSnapshot},
-		{methodEditorGetActive, s.handleEditorActive},
-		{methodEditorGetSelections, s.handleEditorSelections},
-		{methodEditorApplyEdits, s.handleEditorApplyEdits},
-		{methodEditorReplaceSel, s.handleEditorReplaceSelections},
-		{methodEditorInsertText, s.handleEditorInsertText},
-		{methodEditorOpen, s.handleEditorOpen},
-		{methodEditorReveal, s.handleEditorOpen},
+		{methodDocumentsList, s.handleDocumentsList, core.PluginAuthorityBoth},
+		{methodDocumentsGetSnapshot, s.handleDocumentsSnapshot, core.PluginAuthorityBoth},
+		{methodEditorGetActive, s.handleEditorActive, core.PluginAuthorityBoth},
+		{methodEditorGetSelections, s.handleEditorSelections, core.PluginAuthorityBoth},
+		{methodEditorApplyEdits, s.handleEditorApplyEdits, core.PluginAuthorityBoth},
+		{methodEditorReplaceSel, s.handleEditorReplaceSelections, core.PluginAuthorityBoth},
+		{methodEditorInsertText, s.handleEditorInsertText, core.PluginAuthorityBoth},
+		{methodEditorOpen, s.handleEditorOpen, core.PluginAuthorityLocal},
+		{methodEditorReveal, s.handleEditorOpen, core.PluginAuthorityLocal},
 	} {
-		if err := s.HostServices.Register(entry.method, entry.handler); err != nil {
+		if err := s.HostServices.Register(entry.method, entry.handler, entry.authority); err != nil {
 			return err
 		}
 	}
@@ -189,7 +191,7 @@ func (s *Service) AttachWorkbench(workbench Workbench) error {
 		// A message waits for the user, so the machine deadline must not cut it.
 		if err := s.HostServices.RegisterUserChoice(level.method, func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 			return s.handleWindowMessage(ctx, params, name)
-		}); err != nil {
+		}, core.PluginAuthorityBoth); err != nil {
 			return err
 		}
 	}
@@ -425,6 +427,9 @@ func (s *Service) handleEditorOpen(ctx context.Context, params json.RawMessage) 
 	if refusal != nil {
 		return nil, refusal
 	}
+	if workspace.authorityKind() == "remote" {
+		return nil, unsupportedRemoteWorkspace()
+	}
 	switch request.Activation {
 	case "", "select", "background":
 	default:
@@ -511,7 +516,7 @@ func (s *Service) handleBrowserOpenExternal(ctx context.Context, params json.Raw
 		return nil, refusal
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	lease := s.resources.add(caller, workspace.ContextID, cancel)
+	lease := s.resources.add(caller, workspace.ContextRef, cancel)
 	defer s.resources.dispose(caller, lease)
 	defer cancel()
 	if _, _, refusal := s.workspaceRequest(ctx, request.Context); refusal != nil {

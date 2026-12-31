@@ -35,6 +35,10 @@ func (a *App) handleRunInTerminal(p *project, session *debugSession, event core.
 		})
 	}
 	if p.remote != nil {
+		if session.connection != nil && event.RunInTerminal.RemoteDirectory != nil && event.RunInTerminal.Kind == core.DebugRunInTerminalIntegrated && !event.RunInTerminal.ArgsCanBeInterpretedByShell {
+			a.openRemoteDebugTerminal(p, session, event)
+			return
+		}
 		fail(errors.New("remote workspace"), i18n.Shared(lang, "desktop.debug.runInTerminalUnavailable"))
 		return
 	}

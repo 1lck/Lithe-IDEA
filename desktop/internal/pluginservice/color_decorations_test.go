@@ -87,7 +87,7 @@ func TestColorDecorationProvidersMergeAndWithdrawIndependently(t *testing.T) {
 	if err != nil || len(decorations) != 1 || decorations[0].SourceID != "dev.lithe.test.z-color/colors" {
 		t.Fatalf("withdrawing one provider removed another: %+v, %v", decorations, err)
 	}
-	s.resources.releaseContext(workspace.ContextID)
+	s.resources.releaseContext(workspace.ContextRef)
 	if s.HasColorDecorationsProvider(workspace.Path, "sample.txt", "") || len(window.roots) != 4 {
 		t.Fatalf("registration/withdrawal did not refresh open documents: %v", window.roots)
 	}
@@ -121,7 +121,7 @@ func TestColorProviderFunctionWithdrawalReleasesOnlyItsRegistration(t *testing.T
 		t.Fatal(failure)
 	}
 	otherDisposed := false
-	s.resources.add(pluginhost.Caller{PluginID: plugin, SessionID: "running"}, workspace.ContextID, func() { otherDisposed = true })
+	s.resources.add(pluginhost.Caller{PluginID: plugin, SessionID: "running"}, workspace.ContextRef, func() { otherDisposed = true })
 	b.observe(core.BackendEvent{Type: "functionsChanged", Result: json.RawMessage(`{"removed":["unrelated.function"]}`)})
 	if !s.HasColorDecorationsProvider(workspace.Path, "sample.txt", "") {
 		t.Fatal("an unrelated function withdrawal removed the provider")

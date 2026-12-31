@@ -197,7 +197,7 @@ func (w *window) addSourceEntries(p *sourceSettingsForm, source core.SettingsSou
 	}
 	kind := field.EntryKinds[kindIndex]
 	control := p.controls[source.ID][field.ID]
-	if kind.Input == "choice" {
+	if kind.Input == "choice" || p.editor.IsRemote() {
 		p.chooser = sourceEntryChooser{open: true, source: source.ID, field: field.ID, kind: kindIndex, picked: make([]bool, len(kind.Choices))}
 		return
 	}
@@ -270,6 +270,10 @@ func (w *window) sourceEntryChooser(p *sourceSettingsForm) {
 	control := p.controls[source.ID][field.ID]
 	disabled := sourceEntriesDisabled(p, source)
 	kind := field.EntryKinds[chooser.kind]
+	if kind.Input != "choice" {
+		w.remoteSourceEntry(p, source, field, kind)
+		return
+	}
 	available := choiceEntries(field, chooser.kind, control.input.Entries)
 	title := i18n.SharedFormat(language, "desktop.sourceSettings.chooseTitle", map[string]string{"title": kind.Title})
 	ui.Modal(&chooser.open, title, ui.ModalSpec{Width: 480, Height: 440}, func() {
@@ -303,6 +307,26 @@ func (w *window) sourceEntryChooser(p *sourceSettingsForm) {
 		}
 		if ui.Button(i18n.Shared(language, "desktop.sourceSettings.entryAdd")).Primary().Disabled(disabled || len(entries) == 0).Clicked() && !disabled && len(entries) > 0 {
 			p.addEntries(source.ID, field, entries)
+			chooser.open = false
+		}
+	})
+}
+
+// Remote paths retain their Linux spelling and are interpreted by the remote helper.
+func (w *window) remoteSourceEntry(p *sourceSettingsForm, source core.SettingsSource, field core.SourceSettingField, kind core.SourceEntryKind) {
+	chooser := &p.chooser
+	language := w.marketLanguage()
+	label := i18n.Shared(language, "desktop.sourceSettings.remotePath")
+	ui.Modal(&chooser.open, kind.Title, ui.ModalSpec{Width: 480}, func() {
+		ui.Wrap(p.remoteLabel(language)).FontSize(12).Color(w.pal.muted)
+		ui.TextField(&chooser.path, label, label).FillWidth()
+	}, func() {
+		if ui.Button(i18n.Shared(language, "desktop.sourceSettings.cancel")).Outline().Clicked() {
+			chooser.open = false
+		}
+		if ui.Button(i18n.Shared(language, "desktop.sourceSettings.entryAdd")).Disabled(!strings.HasPrefix(chooser.path, "/")).Clicked() {
+			control := p.controls[source.ID][field.ID]
+			p.addEntries(source.ID, field, pathEntries(control.input.Entries, kind.ID, []string{chooser.path}))
 			chooser.open = false
 		}
 	})

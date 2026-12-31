@@ -263,7 +263,7 @@ func (v *View) exited(code *int) {
 
 func (v *View) live() bool { return !v.closed && !v.ended && v.stream != nil && !v.stream.finished }
 func (v *View) Ended() bool {
-	return v.ended && !v.closed && v.cfg.Exited == nil && v.pendingClose == nil
+	return v.ended && !v.closed && v.cfg.Exited == nil && !v.cfg.NoRestart && v.pendingClose == nil
 }
 
 func (v *View) Restart() bool { return v.restart() }
@@ -286,7 +286,7 @@ func (v *View) restart() bool {
 }
 
 func (v *View) status(line string) {
-	if v.cfg.Exited == nil && v.cfg.Messages.RestartHint != "" {
+	if v.cfg.Exited == nil && !v.cfg.NoRestart && v.cfg.Messages.RestartHint != "" {
 		line += "\n" + v.cfg.Messages.RestartHint
 	}
 	v.message = strings.TrimSpace(line)

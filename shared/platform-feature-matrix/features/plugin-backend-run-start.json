@@ -2,9 +2,9 @@
   "id": "plugin-backend-run-start",
   "area": "扩展",
   "group": "插件与主题",
-  "capability": "插件后端在运行窗口启动、停止和再次运行程序，并接收所属运行的退出通知。",
+  "capability": "插件后端在运行窗口启动、停止和再次运行程序，并接收所属运行的退出通知。可信远程项目可在主机运行工具，运行标签显示远端标记。",
   "owner": "Extensions / Run",
-  "verification": "用合成后端按工具声明或包内程序发起运行，核对输出、临时文件、退出通知、停止和再次运行；尝试停止另一插件的运行应被拒绝，并验证声明适配器的启动与连接式调试。",
+  "verification": "用合成后端按工具声明或包内程序发起运行，核对输出、临时文件、退出通知、停止和再次运行；尝试停止另一插件的运行应被拒绝，并验证声明适配器的启动与连接式调试。核对工作目录、环境和二进制临时文件，覆盖退出、停止、项目关闭和断连清理。",
   "notes": "工具由工作区工具链解析，工作目录限本地工作区；停止与退出通知限定于发起运行的插件会话。调试需本插件声明可用适配器。每次插件运行通过 Runs.Logs（工作台接入 a.logSink）记录 run.process.execution span 事件（涵盖启动失败、正常退出、非零退出及 run/stop 取消）。",
   "macos": {
     "implementationStatus": "implemented",
@@ -15,7 +15,9 @@
       "desktop/internal/core/run_start.go",
       "desktop/internal/coreapi/log_span.go",
       "desktop/internal/workbench/runs.go",
-      "desktop/internal/workbench/debug_start.go"
+      "desktop/internal/workbench/debug_start.go",
+      "desktop/internal/pluginservice/remote_runs.go",
+      "desktop/internal/pluginservice/remote_runs_test.go"
     ]
   },
   "windows": {
@@ -27,7 +29,9 @@
       "desktop/internal/core/run_start.go",
       "desktop/internal/coreapi/log_span.go",
       "desktop/internal/workbench/runs.go",
-      "desktop/internal/workbench/debug_start.go"
+      "desktop/internal/workbench/debug_start.go",
+      "desktop/internal/pluginservice/remote_runs.go",
+      "desktop/internal/pluginservice/remote_runs_test.go"
     ]
   },
   "linux": {
@@ -40,7 +44,9 @@
       "desktop/internal/coreapi/log_span.go",
       "desktop/internal/workbench/runs.go",
       "desktop/internal/workbench/debug_start.go",
-      "desktop/internal/buildprocess/process_unix.go"
+      "desktop/internal/buildprocess/process_unix.go",
+      "desktop/internal/pluginservice/remote_runs.go",
+      "desktop/internal/pluginservice/remote_runs_test.go"
     ]
   },
   "legacy": {

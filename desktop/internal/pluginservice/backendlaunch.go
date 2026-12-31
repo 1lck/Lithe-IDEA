@@ -35,6 +35,8 @@ type launchConfiguration struct {
 	request       core.PluginBackendDirectories
 	runtimes      RuntimeEnvironment
 	requiresTools []string
+	remote        *core.RemoteWorkspaceConnection
+	uiProcess     bool
 }
 
 // resolveBackendLaunch runs the two steps of a backend-resolved language-server
@@ -47,36 +49,39 @@ type launchConfiguration struct {
 // system temporary directory. Nothing is derived from the installed
 // package or the application bundle, which stay read-only so the next
 // differential update still matches what the user installed.
-func (s *Service) resolveBackendLaunch(ctx context.Context, pluginID, version string, manifest json.RawMessage, languageID string, workspace WorkspaceContext, start pluginbackend.StartRequest, runtimes RuntimeEnvironment, requiresTools []string) (backendLaunch, error) {
+func (s *Service) resolveBackendLaunch(ctx context.Context, pluginID, version string, manifest json.RawMessage, languageID string, workspace WorkspaceContext, start pluginbackend.StartRequest, runtimes RuntimeEnvironment, requiresTools []string, uiProcess bool) (backendLaunch, error) {
 	if workspace.ContextID == "" {
 		return backendLaunch{}, fmt.Errorf("%w: a backend-resolved server needs an open workspace", pluginbackend.ErrRequest)
 	}
-	workspaceState, err := languageServerWorkspaceStateDir(s.Root, pluginID, languageID, workspace.Path)
-	if err != nil {
-		return backendLaunch{}, err
-	}
-	temporary, err := os.MkdirTemp("", "lithe-server-")
-	if err != nil {
-		return backendLaunch{}, err
-	}
-	directories := pluginDirectories{
-		state:          start.StateDirectory,
-		workspaceState: workspaceState,
-		log:            start.LogDirectory,
-		temporary:      temporary,
-	}
+	var directories pluginDirectories
 	fail := func(err error) (backendLaunch, error) {
-		s.removeTemporary(ctx, temporary)
+		s.removeTemporary(ctx, directories.temporary)
 		return backendLaunch{}, err
 	}
-	if err := directories.create(); err != nil {
-		return fail(err)
+	if uiProcess {
+		workspaceState, err := languageServerWorkspaceStateDir(s.Root, pluginID, languageID, workspace.Path)
+		if err != nil {
+			return backendLaunch{}, err
+		}
+		temporary, err := os.MkdirTemp("", "lithe-server-")
+		if err != nil {
+			return backendLaunch{}, err
+		}
+		directories = pluginDirectories{
+			state:          start.StateDirectory,
+			workspaceState: workspaceState,
+			log:            start.LogDirectory,
+			temporary:      temporary,
+		}
+		if err := directories.create(); err != nil {
+			return fail(err)
+		}
+		// The host refreshes the directory's time on each start so retention can tell
+		// open workspaces from abandoned ones.
+		s.touchLanguageServerWorkspaceState(ctx, directories.workspaceState)
 	}
-	// The host refreshes the directory's time on each start so retention can tell
-	// open workspaces from abandoned ones.
-	s.touchLanguageServerWorkspaceState(ctx, directories.workspaceState)
 	request := core.PluginBackendDirectories{
-		PluginDirectory:         start.PackageDirectory,
+		RemoteWorkspace:         start.RemoteConnection != nil,
 		StateDirectory:          directories.state,
 		WorkspaceStateDirectory: directories.workspaceState,
 		LogDirectory:            directories.log,
@@ -86,7 +91,10 @@ func (s *Service) resolveBackendLaunch(ctx context.Context, pluginID, version st
 		ProjectSettings:         start.ProjectSettings,
 		ProjectCodeAllowed:      start.ProjectCodeAllowed,
 	}
-	launch := launchConfiguration{pluginID: pluginID, manifest: manifest, languageID: languageID, workspace: workspace, request: request, runtimes: runtimes, requiresTools: requiresTools}
+	if uiProcess {
+		request.PluginDirectory = start.PackageDirectory
+	}
+	launch := launchConfiguration{remote: start.RemoteConnection, uiProcess: uiProcess, pluginID: pluginID, manifest: manifest, languageID: languageID, workspace: workspace, request: request, runtimes: runtimes, requiresTools: requiresTools}
 	decoded, carried, err := s.answerBackendLaunch(ctx, launch)
 	if err != nil {
 		return fail(err)
@@ -94,9 +102,11 @@ func (s *Service) resolveBackendLaunch(ctx context.Context, pluginID, version st
 	// The host creates the parents of the paths the server writes before the
 	// start, as the contract requires; Core already refused any outside the four
 	// directories.
-	for _, path := range decoded.WritablePaths {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return fail(err)
+	if uiProcess {
+		for _, path := range decoded.WritablePaths {
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				return fail(err)
+			}
 		}
 	}
 	resolved := backendLaunch{plan: &decoded, directories: directories}
@@ -120,7 +130,15 @@ func (s *Service) answerBackendLaunch(ctx context.Context, launch launchConfigur
 	}
 	// The function's params are the plan's resolveParams themselves, as the
 	// contract says: serverID, platform, the four directories and the settings.
-	params, err := s.languageLaunchParamsWithRuntimes(ctx, launch.workspace.Path, launch.requiresTools, plan.ResolveParams, launch.runtimes)
+	toolCtx, toolRoot := ctx, launch.workspace.Path
+	if launch.remote != nil {
+		if launch.uiProcess {
+			toolRoot = launch.request.StateDirectory
+		} else {
+			toolCtx = launch.remote.Context(ctx)
+		}
+	}
+	params, err := s.languageLaunchParamsWithRuntimes(toolCtx, toolRoot, launch.requiresTools, plan.ResolveParams, launch.runtimes)
 	if err != nil {
 		return core.PluginBackendPlan{}, false, err
 	}

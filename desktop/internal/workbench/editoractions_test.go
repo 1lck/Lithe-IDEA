@@ -580,7 +580,7 @@ func TestEditorActionsUsePublicDocumentIdentity(t *testing.T) {
 	h.app.runEditorAction(p, d, d.actions[0], 0)
 	checkInvocation("gutter", "debug")
 	h.app.clearEditorActions(d)
-	h.app.runCurrentFileEditorAction(p, d, titleActionRun, nil)
+	h.app.runCurrentFileEditorAction(p, d, titleActionRun, nil, nil)
 	checkInvocation("toolbar", "")
 }
 

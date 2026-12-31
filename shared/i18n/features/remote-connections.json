@@ -1054,7 +1054,7 @@
     },
     {
       "id": "desktop.remote.workspace.banner",
-      "description": "Notice above the editor of a trusted remote workspace: what works in it so far",
+      "description": "Notice above a trusted remote workspace explaining where files and tools run and what determines feature availability",
       "platforms": [
         "desktop"
       ]
@@ -1346,13 +1346,6 @@
       ]
     },
     {
-      "id": "desktop.run.remote.toolchain",
-      "description": "Run failure when a remote run configuration asks for a toolchain, which a remote workspace does not resolve yet",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.run.remote.outputDropped",
       "description": "Run window line when output arrived faster than the window could show it and the oldest part was dropped",
       "platforms": [
@@ -1368,27 +1361,6 @@
       "parameters": {
         "signal": "string"
       }
-    },
-    {
-      "id": "desktop.run.remote.beforeLaunch",
-      "description": "Run failure when a remote run configuration's Before launch list has a plugin task, which a remote workspace does not run yet",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.run.remote.buildTools",
-      "description": "Run configuration menu note in a remote workspace: build tools and plugin runs do not work there yet",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.run.remote.unsupported",
-      "description": "Run failure when a remote workspace is asked to debug or to run a kind of configuration it cannot run",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.run.remote.badge",
@@ -3590,18 +3562,14 @@
       "desktop.remote.import.sshHelp": "Reads {files}. The effective value is what `ssh -G` resolves each alias to; the import saves the alias, so OpenSSH keeps resolving it.",
       "desktop.remote.import.reload": "Read Again",
       "desktop.remote.import.mottyFound": "Hosts found: {hosts} · Groups: {groups} · data format {format}",
-      "desktop.remote.workspace.banner": "This is a remote workspace. Its files open, edit, save and are searched on the host, and terminals and Git run on the host; running, debugging and language servers do not work here yet.",
+      "desktop.remote.workspace.banner": "Files are stored on the remote host, where terminals and Git also run. Build, run, debug and language support depend on the project configuration and host environment.",
       "desktop.remote.workspace.safeBanner": "This remote workspace is in safe mode: you can browse, edit, save and search its files on the host. Trust the folder to use Git.",
       "desktop.remote.workspace.gitAbove": "This folder is inside a Git repository that starts in a folder above it on the host. Open the repository's top folder to use Git in a remote workspace.",
       "desktop.remote.workspace.localOnly": "This feature does not work in a remote workspace yet. You can browse, edit, save and search the host's files, run terminals, use Git and run program and script configurations on the host.",
       "desktop.run.remote.notConnected": "the remote workspace is not connected; run it again once it reconnects",
       "desktop.run.remote.connectionLost": "the connection to the host broke while the program ran; whether it still runs on the host is unknown",
-      "desktop.run.remote.toolchain": "a remote workspace cannot run a program chosen through a toolchain yet; name the program or its path on the host",
       "desktop.run.remote.outputDropped": "Some output arrived faster than it could be shown and was left out.",
       "desktop.run.remote.signal": "the program was ended by signal {signal}",
-      "desktop.run.remote.beforeLaunch": "a remote workspace does not run plugin tasks before launch yet; remove them from the Before launch list to run the configuration on the host",
-      "desktop.run.remote.buildTools": "Build tools and plugin runs do not work in a remote workspace yet; program and script configurations run on the host.",
-      "desktop.run.remote.unsupported": "a remote workspace runs only program and script configurations, on the host, and does not debug yet",
       "desktop.run.remote.badge": "Host",
       "desktop.run.remote.badgeHelp": "This program runs on the remote workspace's host.",
       "desktop.run.remote.attachedKept": "Showing again a program a closed window kept running on the host.",
@@ -4021,18 +3989,14 @@
       "desktop.remote.import.sshHelp": "读取 {files}。生效值是 `ssh -G` 对每个别名解析出的结果；导入保存的是别名，之后仍由 OpenSSH 解析。",
       "desktop.remote.import.reload": "重新读取",
       "desktop.remote.import.mottyFound": "找到 {hosts} 台主机、{groups} 个分组 · 数据格式 {format}",
-      "desktop.remote.workspace.banner": "这是远程工作区。主机上的文件可以打开、编辑、保存和搜索，终端和 Git 在主机上运行；运行、调试和语言服务器暂不可用。",
+      "desktop.remote.workspace.banner": "文件保存在远程主机上，终端和 Git 也在主机上运行。可用的构建、运行、调试和语言服务取决于项目配置和主机环境。",
       "desktop.remote.workspace.safeBanner": "此远程工作区处于安全模式：可以浏览、编辑、保存和搜索主机上的文件。信任此文件夹后即可使用 Git。",
       "desktop.remote.workspace.gitAbove": "此文件夹位于主机上更上层文件夹开始的 Git 仓库中。请打开仓库的顶层文件夹，以便在远程工作区中使用 Git。",
       "desktop.remote.workspace.localOnly": "远程工作区暂不支持此功能，可以浏览、编辑、保存和搜索主机上的文件，也可以在主机上运行终端、使用 Git，以及运行程序和脚本运行配置。",
       "desktop.run.remote.notConnected": "远程工作区未连接，请在重新连接后再运行",
       "desktop.run.remote.connectionLost": "程序运行时与主机的连接断开了，无法确定它是否仍在主机上运行",
-      "desktop.run.remote.toolchain": "远程工作区暂不支持运行通过工具链选择的程序，请填写主机上的程序名或路径",
       "desktop.run.remote.outputDropped": "部分输出到达太快，来不及显示，已略去。",
       "desktop.run.remote.signal": "程序被信号 {signal} 结束",
-      "desktop.run.remote.beforeLaunch": "远程工作区暂不支持插件提供的执行前任务，请从“执行前”列表中删除这些任务后再在主机上运行",
-      "desktop.run.remote.buildTools": "远程工作区暂不支持构建工具和插件提供的运行；程序和脚本运行配置会在主机上运行。",
-      "desktop.run.remote.unsupported": "远程工作区只在主机上运行程序和脚本运行配置，暂不支持调试",
       "desktop.run.remote.badge": "主机",
       "desktop.run.remote.badgeHelp": "此程序运行在远程工作区的主机上。",
       "desktop.run.remote.attachedKept": "已接回上次关闭时保留在主机上运行的进程。",

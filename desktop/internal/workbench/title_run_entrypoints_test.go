@@ -988,7 +988,7 @@ func TestRunCurrentFileLocalizesToolchainUnavailableError(t *testing.T) {
 	err := fmt.Errorf("start provider: %w", &toolchain.UnavailableError{Tool: "fixture-tool", Code: "definitionUnavailable"})
 	want := i18n.SharedFormat(h.app.language(), "desktop.toolchains.launchDefinitionUnavailable", map[string]string{"tool": "fixture-tool"})
 	h.app.post(func(a *App) {
-		a.runCurrentFileEditorAction(p, d, titleActionDebug, err)
+		a.runCurrentFileEditorAction(p, d, titleActionDebug, err, nil)
 	})
 	h.settle()
 	notices := noticeTexts(h.app)

@@ -240,11 +240,10 @@ func (a *App) panelHideButton(m chromeMetrics, s slot, hidden *slot) {
 
 // remoteToolWindow reports whether the tool window id works in a remote workspace: the project
 // listing, search and terminals run on the host, and so do Git's log and commit once the
-// workspace is trusted (in safe mode they say so, as in a local project), and so does Run, for the
-// built-in process runs; Ports exists only there.
+// workspace is trusted. Build, Run, Tests and Debug show remote operations.
 func remoteToolWindow(id string) bool {
 	switch id {
-	case itemProject, itemNotifications, itemTerminal, itemFind, itemGit, itemCommit, itemRun, itemPorts:
+	case itemProject, itemNotifications, itemTerminal, itemFind, itemGit, itemCommit, itemPorts, itemBuild, itemRun, itemTests, itemDebug:
 		return true
 	}
 	return false

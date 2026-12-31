@@ -25,9 +25,9 @@ type WorkspaceReadHost interface {
 
 func (s *Service) registerWorkspaceReads(host WorkspaceReadHost) error {
 	for _, method := range []string{methodWorkspaceReadDirectory, methodWorkspaceStat, methodWorkspaceReadFile} {
-		if err := s.HostServices.Register(method, func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+		if err := s.HostServices.AttachLocalWorkspace(method, func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 			return s.handleWorkspaceRead(ctx, host, method, params)
-		}); err != nil {
+		}, s.routeWorkspaceFile); err != nil {
 			return err
 		}
 	}

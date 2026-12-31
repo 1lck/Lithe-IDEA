@@ -99,7 +99,7 @@ type editorProviderBindings struct {
 // registerEditorProviders attaches the provider registration method to a window.
 func (s *Service) registerEditorProviders() error {
 	s.providers2 = &editorProviderBindings{}
-	return s.HostServices.Register(methodRegisterEditorProviders, s.handleRegisterEditorProviders)
+	return s.HostServices.Register(methodRegisterEditorProviders, s.handleRegisterEditorProviders, core.PluginAuthorityBoth)
 }
 
 func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
@@ -279,7 +279,7 @@ func (s *Service) publishEditorProvider(ctx context.Context, caller pluginhost.C
 		}
 		return false
 	})
-	binding.subscriptionID = s.resources.add(caller, workspace.ContextID, func() {
+	binding.subscriptionID = s.resources.add(caller, workspace.ContextRef, func() {
 		s.providers2.mu.Lock()
 		s.providers2.list = removeProviderBinding(s.providers2.list, binding)
 		s.providers2.mu.Unlock()

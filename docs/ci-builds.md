@@ -136,3 +136,5 @@ Desktop Release 与 AutoBuild 共用 [desktop-packages.mjs](../scripts/ci/common
 ### 独立工作树的本地编译
 
 编译目录只有留在同一个检出里才能增量复用。选检出和复制缓存的方法见[检出与缓存](../.agents/skills/develop-lithe/references/checkout-and-cache.md)，每种构建产物、缓存和用户数据归谁、能不能复制见[本地编译与运行资源](development/local-build-resources.md)。新增这类资源时在后者登记。
+
+远端插件的部署、临时执行目录、归档和清理规则见[远端插件资源](development/local-build-resources.md#远端插件资源)。这些运行时数据不随编译产物复制。

@@ -80,8 +80,9 @@ const (
 // remoteWatch is one run of a remote workspace's host watch (remoteProject.watch).
 type remoteWatch struct {
 	// session is the session the watch runs over; cancel stops it.
-	session string
-	cancel  context.CancelFunc
+	session    string
+	attachment *core.RemoteWorkspaceConnection
+	cancel     context.CancelFunc
 	// excludes are the folder names passed to the host watch; when non-empty, the host omits
 	// matching directories from change events by design.
 	excludes []string
@@ -126,7 +127,7 @@ func (a *App) startRemoteWatch(p *project) {
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	excludes := slices.Clone(remoteWatchExcludeNames())
-	w := &remoteWatch{session: r.session, cancel: cancel, excludes: excludes}
+	w := &remoteWatch{session: r.session, attachment: r.binding.CaptureConnection(), cancel: cancel, excludes: excludes}
 	r.watch = w
 	kernel, root := a.kernel, r.binding.RemoteRoot()
 	events := core.RemoteWatchEvents{
@@ -163,6 +164,9 @@ func (a *App) stopRemoteWatch(p *project) {
 	if r == nil || r.watch == nil {
 		return
 	}
+	if a.plugins != nil && !r.closed {
+		a.plugins.PublishRemoteWorkspaceChanges(r.binding, r.watch.attachment, nil, true)
+	}
 	r.watch.cancel()
 	r.watch = nil
 	p.tree.eventEpoch++
@@ -189,6 +193,9 @@ func (a *App) drainRemoteWatch(p *project, w *remoteWatch) {
 	if a.project != p || r == nil || r.watch != w {
 		// log-exempt: 用户取消：工作区已关闭，或这次监听已停止（会话丢失、隐藏目录变化），它的变化不再适用。
 		return
+	}
+	if a.plugins != nil {
+		a.plugins.PublishRemoteWorkspaceChanges(r.binding, w.attachment, paths, started || overflow || limited || excess)
 	}
 	if limited {
 		w.partial = true

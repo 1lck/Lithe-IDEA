@@ -187,6 +187,10 @@ func (w *window) pluginSettingsPanel(id string, ruled bool) {
 		if source == "" {
 			ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.openProject")).FontSize(12).Color(w.pal.muted)
 		} else {
+			if remote := p.editor.Snapshot.ProjectConnectionName(); p.scope == 1 && remote != "" {
+				label := i18n.SharedFormat(language, "desktop.pluginSettings.remoteConnection", map[string]string{"name": remote})
+				ui.Wrap(label).FontSize(11).Color(w.pal.muted)
+			}
 			ui.Wrap(source).FontSize(11).Color(w.pal.muted)
 		}
 		w.pluginSettingActions()

@@ -428,17 +428,23 @@ type terminalOptions struct {
 	localOnly bool
 	// runImmediate starts the command right away without falling back to the
 	// configured Terminal shell when shell is empty.
-	runImmediate bool
-	started      func(pid int, err error)
-	exited       func(status *int)
-	plugin       *pluginTerminal
+	runImmediate     bool
+	started          func(pid int, err error)
+	exited           func(status *int)
+	plugin           *pluginTerminal
+	remoteDirectory  *core.RemoteScopedDirectory
+	remoteConnection *core.RemoteWorkspaceConnection
+	// A debug terminal is one shot. Its session context owns the launch, and
+	// remoteStarted receives the result on the window thread.
+	remoteStartContext context.Context
+	remoteStarted      func(pid int64, err error)
 }
 
-// newTerminalWith is newTerminal with the options of a plugin or managed terminal. A terminal
-// of a remote workspace runs the host's login shell on the host (remote_terminal.go); a
-// plugin's or localOnly terminal would run on this computer, so a remote workspace refuses it.
+// newTerminalWith is newTerminal with the options of a plugin terminal. A terminal of a remote
+// workspace runs the host's login shell or the plugin's approved program on the host.
 func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
-	if options.plugin != nil && a.refuseRemote(p, "open_terminal") {
+	if options.plugin != nil && (options.remoteDirectory == nil || !options.remoteConnection.IsCurrent()) &&
+		a.refuseRemote(p, "open_terminal") {
 		return nil
 	}
 	if options.localOnly && p.remote != nil {
@@ -484,6 +490,7 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 		Failed:     a.terminalFailed,
 		Zoom:       a.zoomTerminalWheel,
 		Started:    options.started,
+		NoRestart:  options.remoteStarted != nil,
 	}
 	t := &terminal{id: id, number: set.freeNumber(), shell: shell, dir: dir, title: options.title, plugin: options.plugin, explicit: options.provider}
 	a.configureTerminal(p, t, &config)
@@ -497,14 +504,14 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 	}
 	if p.remote != nil {
 		t.host = p.remote.name
-		t.closeHost = a.remoteTerminalConfig(p, t, &config, dir)
+		t.closeHost = a.remoteTerminalConfig(p, t, &config, dir, options)
 	}
 	t.view = termview.New(config)
 	// A terminal can start before its first paint (Start below). The switches decide how its
 	// shell starts, and a program may ask for the colors before the tab is on show.
 	a.styleTerminal(t.view)
 	set.list = append(set.list, t)
-	if options.plugin != nil || options.runImmediate {
+	if options.plugin != nil || options.runImmediate || options.remoteStarted != nil {
 		// A plugin or debug adapter asked for this program; it runs even while the tab is not on show.
 		t.view.Start()
 	}

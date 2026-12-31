@@ -14,7 +14,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/vivaui/viva/ui"
 )
@@ -66,13 +65,19 @@ func droppedBuildOptionIDs(instance *buildInstance, fields []runOptionField) []s
 func (a *App) readBuildInstanceDetails(p *project, instance buildInstance, dropped []string) {
 	session, runtimeGeneration, kernel, prefs, root, messages := p.build.options.session, p.build.options.runtimesGeneration, a.kernel, a.buildPrefsStore(), p.root, a.text.Build
 	tool := buildSystemName(&instance)
+	connection, connected := captureWorkspaceConnection(p)
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		ctx = attachedWorkspaceContext(ctx, connection)
 		var values []buildDroppedOption
 		var readErr error
-		if len(dropped) > 0 {
+		if connected && len(dropped) > 0 {
 			values, readErr = readDroppedBuildOptions(ctx, kernel, prefs, root, instance, dropped)
 		}
-		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, kernel, instance, tool, messages)
+		var runtimes []buildRuntimeView
+		var planErr error
+		if connected && (connection == nil || p.trust.allowed()) {
+			runtimes, planErr = a.resolveBuildRuntimes(ctx, p, kernel, instance, tool, messages)
+		}
 		if readErr != nil {
 			if safeErr := buildLogError(readErr); safeErr != nil {
 				a.backgroundFailedIn(ctx, "build_options_dropped", safeErr)
@@ -87,7 +92,7 @@ func (a *App) readBuildInstanceDetails(p *project, instance buildInstance, dropp
 		}
 		return func(a *App) {
 			e := &p.build.options
-			if !e.open || e.session != session {
+			if !e.open || e.session != session || (connection != nil && !connection.IsCurrent()) {
 				return
 			}
 			if readErr == nil {
@@ -171,11 +176,11 @@ func (a *App) resolveBuildRuntimes(ctx context.Context, p *project, kernel Kerne
 	if kernel == nil {
 		return nil, errors.New("build options kernel is unavailable")
 	}
-	settings, err := pluginsettings.New(kernel, a.globalToolchainRoot()).Load(ctx, instance.Manifest, p.root)
+	settings, err := a.loadPluginPreferenceSources(ctx, kernel, instance.Manifest, p.root)
 	if err != nil {
 		return nil, err
 	}
-	invocation, err := kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: buildPlatform(), Settings: settings.State.Settings})
+	invocation, err := kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: p.buildPlatform(), Settings: settings.Settings})
 	if err != nil {
 		return nil, err
 	}

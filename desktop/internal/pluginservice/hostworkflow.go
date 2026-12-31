@@ -275,7 +275,7 @@ type workflowParams struct {
 }
 
 func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel workflowKernel, method string, raw json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
-	caller, session, refusal := s.buildCaller(ctx)
+	caller, session, refusal := s.backendCaller(ctx)
 	if refusal != nil {
 		return nil, refusal
 	}
@@ -311,7 +311,7 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 	}
 	// Tie native I/O and queued input to context closure as well as request cancellation.
 	ctx, cancel := context.WithCancel(ctx)
-	lease := s.resources.add(caller, workspace.ContextID, cancel)
+	lease := s.resources.add(caller, workspace.ContextRef, cancel)
 	defer s.resources.dispose(caller, lease)
 	defer cancel()
 	if _, _, refusal := s.workspaceRequest(ctx, p.Context); refusal != nil {
@@ -593,7 +593,7 @@ func (s *Service) workflowResourceRequest(ctx context.Context, host WorkflowHost
 		// context/session close may already have taken its lease for disposal.
 		r.mu.Lock()
 		resource := r
-		r.lease = s.resources.addLimited(caller, workspace.ContextID, func() { s.cleanupWorkflow(host, resource) }, limit)
+		r.lease = s.resources.addLimited(caller, workspace.ContextRef, func() { s.cleanupWorkflow(host, resource) }, limit)
 		if r.lease == "" {
 			stop()
 			r.mu.Unlock()
@@ -630,7 +630,7 @@ func (s *Service) workflowResourceRequest(ctx context.Context, host WorkflowHost
 			s.resources.forget(caller, r.lease)
 		}
 	}()
-	if _, session, refusal := s.buildCaller(ctx); refusal != nil || session.isEnded() {
+	if _, session, refusal := s.backendCaller(ctx); refusal != nil || session.isEnded() {
 		if fresh {
 			r.closed = true
 			s.forgetWorkflow(r)

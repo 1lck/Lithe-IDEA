@@ -222,6 +222,8 @@ type buildOperation struct {
 	// debugging, nil for a plain run; debugSession is the session attached to it, once it is.
 	debug        *connectionDebug
 	debugSession *debugSession
+	// Configured runs keep the same attachment through saves, steps and launch.
+	connection *core.RemoteWorkspaceConnection
 	// modelInputSlots tracks shared producer slots bound to this operation;
 	// launchState guards the transition from preparing (0) to launching/launched (1) or revoked (2).
 	modelInputSlots []core.BuildModelInputSlot
@@ -319,13 +321,8 @@ func (b *buildState) active() bool { return b.operation != nil || len(b.running)
 // runs; otherwise it stops the one that runs and starts the new one once it ended, so the two
 // never share a port or files. A start that is asked again while one waits replaces it.
 //
-// In safe mode the user is first asked to trust the project, since a run runs its code. A
-// remote workspace runs only its run configurations, on its host (startRunConfigurationWith
-// checks which); its build systems' tasks and entry points are not run there yet.
+// In safe mode the user is first asked to trust the project, since a run runs its code.
 func (a *App) startRun(p *project, key string, start func(*App, *project)) {
-	if !strings.HasPrefix(key, configurationRunKey("")) && a.refuseRemote(p, "run_start") {
-		return
-	}
 	if p.safeMode() {
 		a.askToTrustProject(p, func() { a.startRun(p, key, start) })
 		return
@@ -475,6 +472,7 @@ type buildRuntime struct {
 
 type buildProviderLaunchKey struct {
 	settings      string
+	connection    *core.RemoteWorkspaceConnection
 	commands      []core.RequiredCommand
 	commandPath   string
 	usesToolchain bool
@@ -482,27 +480,33 @@ type buildProviderLaunchKey struct {
 }
 
 func (key buildProviderLaunchKey) equal(other buildProviderLaunchKey) bool {
-	return key.settings == other.settings && key.commandPath == other.commandPath && key.usesToolchain == other.usesToolchain && key.toolchain.Equal(other.toolchain)
+	return key.sameWorkspace(other) && key.commandPath == other.commandPath && key.usesToolchain == other.usesToolchain && key.toolchain.Equal(other.toolchain)
+}
+
+func (key buildProviderLaunchKey) sameWorkspace(other buildProviderLaunchKey) bool {
+	return key.settings == other.settings &&
+		((key.connection == nil && other.connection == nil) || key.connection.SameAttachment(other.connection))
 }
 
 var errBuildProviderSourceChanged = errors.New("build provider source changed during launch")
 
 // standaloneBuildProvider starts a process outside the session lock. Only a
 // start from the current project and saved toolchain sources can be published.
-func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance buildInstance, rootURI string, settings core.PluginSettingsState, settingsKey string, detached uint64) (*buildprovider.Client, error) {
+func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance buildInstance, rootURI string, settings core.PluginSettingsState, launchKey buildProviderLaunchKey, target core.RemotePlatform, detached uint64) (*buildprovider.Client, error) {
 	r := &p.buildSessions
+	connection := launchKey.connection
 	key := instance.PluginID + "\x00" + instance.BuildSystemID
 	r.mu.Lock()
 	if err := ctx.Err(); err != nil {
 		r.mu.Unlock()
 		return nil, err
 	}
-	if r.closed || r.detached != detached {
+	if r.closed || r.detached != detached || (connection != nil && !connection.IsCurrent()) {
 		r.mu.Unlock()
 		return nil, buildprovider.ErrClosed
 	}
 	client := r.providers[key]
-	if cached := r.launchKeys[key]; client != nil && !client.Closed() && cached.settings == settingsKey {
+	if cached := r.launchKeys[key]; client != nil && !client.Closed() && cached.sameWorkspace(launchKey) {
 		if !cached.usesToolchain && len(cached.commands) == 0 {
 			r.mu.Unlock()
 			return client, nil
@@ -547,31 +551,41 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 		a.retireBuildProvider(ctx, client)
 	}
 
-	state := buildStateDirectory(a.plugins.Root, p.root, instance)
-	workspaceState := filepath.Join(state, "workspace")
-	temporaryDirectory := filepath.Join(state, "tmp")
-	for _, directory := range []string{workspaceState, temporaryDirectory} {
-		if err := os.MkdirAll(directory, 0o700); err != nil {
-			return nil, err
+	prepareLocal := func(ctx context.Context, request *pluginbackend.StartRequest) error {
+		request.StateDirectory = buildStateDirectory(a.plugins.Root, p.root, instance)
+		request.WorkspaceStateDirectory = filepath.Join(request.StateDirectory, "workspace")
+		request.TemporaryDirectory = filepath.Join(request.StateDirectory, "tmp")
+		for _, directory := range []string{request.WorkspaceStateDirectory, request.TemporaryDirectory} {
+			if err := os.MkdirAll(directory, 0o700); err != nil {
+				return err
+			}
 		}
+		request.LogDirectory = a.pluginLogDirectory(ctx, instance.PluginID)
+		if connection == nil {
+			request.BeforeResolveTool = func(ctx context.Context) error {
+				revision, err := a.buildToolchainSource(ctx, p)
+				if err != nil {
+					return err
+				}
+				launchKey.toolchain, launchKey.usesToolchain = revision, true
+				return nil
+			}
+		}
+		return nil
 	}
-	launchKey := buildProviderLaunchKey{settings: settingsKey}
-	started, startErr := buildprovider.Launch(ctx, a.plugins.Backend, pluginbackend.StartRequest{
-		Manifest:                instance.Manifest,
-		PackageDirectory:        instance.PackageDirectory,
-		PluginID:                instance.PluginID,
-		ProviderID:              instance.PluginID + "/" + instance.BuildSystemID,
-		BuildSystemID:           instance.BuildSystemID,
-		Role:                    "build",
-		StateDirectory:          state,
-		WorkspaceStateDirectory: workspaceState,
-		LogDirectory:            a.pluginLogDirectory(ctx, instance.PluginID),
-		TemporaryDirectory:      temporaryDirectory,
-		Architecture:            core.PluginArchitecture(),
-		Settings:                settings.Settings,
-		ProjectSettings:         settings.ProjectSettings,
-		RootURI:                 rootURI,
-		WorkingDirectory:        p.root,
+	start := pluginbackend.StartRequest{
+		Manifest:         instance.Manifest,
+		PackageDirectory: instance.PackageDirectory,
+		PluginID:         instance.PluginID,
+		ProviderID:       instance.PluginID + "/" + instance.BuildSystemID,
+		BuildSystemID:    instance.BuildSystemID,
+		Role:             "build",
+		Architecture:     core.PluginArchitecture(),
+		RemoteConnection: connection,
+		Settings:         settings.Settings,
+		ProjectSettings:  settings.ProjectSettings,
+		RootURI:          rootURI,
+		WorkingDirectory: p.root,
 		// Core plans no provider process that runs project code in safe mode; the requests
 		// that would reach it already ask to trust the project first.
 		ProjectCodeAllowed: p.trust.allowed(),
@@ -584,15 +598,21 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 			launchKey.commandPath = a.buildCommandPath(instance.PluginID, launchKey.commands)
 			return launchKey.commandPath, nil
 		},
-		BeforeResolveTool: func(ctx context.Context) error {
-			revision, err := a.buildToolchainSource(ctx, p)
-			if err != nil {
-				return err
-			}
-			launchKey.toolchain, launchKey.usesToolchain = revision, true
-			return nil
-		},
-	})
+	}
+	if connection == nil {
+		if err := prepareLocal(ctx, &start); err != nil {
+			return nil, err
+		}
+	} else {
+		start.Architecture = target.Arch
+		start.PrepareUI = prepareLocal
+		installed := pluginpkg.Installed{ID: instance.PluginID, Version: instance.Version, Path: instance.PackageDirectory}
+		start.PrepareRemote = a.plugins.RemoteDeployment(installed, instance.Manifest, target, nil)
+		start.PrepareRemoteTools = func(ctx context.Context) (map[string]pluginbackend.ToolExecutable, error) {
+			return a.plugins.RemoteTools(ctx, installed, instance.Manifest, connection, target)
+		}
+	}
+	started, startErr := buildprovider.Launch(ctx, a.plugins.Backend, start)
 	var shared *pluginbackend.SharedProviderError
 	if errors.As(startErr, &shared) {
 		return nil, startErr
@@ -607,7 +627,7 @@ func (a *App) standaloneBuildProvider(ctx context.Context, p *project, instance 
 	}
 	latestPath := a.buildCommandPath(instance.PluginID, launchKey.commands)
 	r.mu.Lock()
-	open := !r.closed && r.detached == detached && ctx.Err() == nil
+	open := !r.closed && r.detached == detached && ctx.Err() == nil && (connection == nil || connection.IsCurrent())
 	current := open && launchKey.commandPath == latestPath && revisionErr == nil && launchKey.toolchain.Equal(latest)
 	client = r.providers[key]
 	if current && startErr == nil && client == nil {
@@ -708,6 +728,13 @@ func buildStateDirectory(pluginRoot, workspace string, instance buildInstance) s
 // that shares it. The caller runs this away from the window thread with a
 // kernel captured on the window thread.
 func (a *App) buildProvider(ctx context.Context, kernel Kernel, p *project, instance buildInstance) (client *buildprovider.Client, err error) {
+	var connection *core.RemoteWorkspaceConnection
+	if p.remote != nil {
+		connection = p.remote.binding.CapturedConnection(ctx)
+		if !connection.IsCurrent() {
+			return nil, &core.Error{Code: core.CodeConnectionClosed, Message: "The workspace connection changed."}
+		}
+	}
 	ctx, finish, err := a.buildProviderLaunches.begin(ctx, instance.PluginID)
 	if err != nil {
 		return nil, err
@@ -726,7 +753,7 @@ func (a *App) buildProvider(ctx context.Context, kernel Kernel, p *project, inst
 	p.buildSessions.mu.Unlock()
 	const maxSourceAttempts = 3
 	for range maxSourceAttempts {
-		client, err = a.buildProviderWithSources(ctx, kernel, p, instance, detached)
+		client, err = a.buildProviderWithSources(ctx, kernel, p, instance, connection, detached)
 		// log-exempt: 预期的缺失：读取或启动期间工具链来源已更新，在原请求期限内重试。
 		if err == errBuildProviderSourceChanged {
 			continue
@@ -744,12 +771,20 @@ func (a *App) buildToolchainSource(ctx context.Context, p *project) (toolchain.S
 	return revision, err
 }
 
-func (a *App) buildProviderWithSources(ctx context.Context, kernel Kernel, p *project, instance buildInstance, detached uint64) (*buildprovider.Client, error) {
-	settings, err := a.loadPluginPreferenceSources(ctx, kernel, instance.Manifest, p.root)
+func (a *App) buildProviderWithSources(ctx context.Context, kernel Kernel, p *project, instance buildInstance, connection *core.RemoteWorkspaceConnection, detached uint64) (*buildprovider.Client, error) {
+	var target core.RemotePlatform
+	if connection != nil {
+		workspace, ok := a.plugins.Contexts.ByPath(p.root)
+		if !ok || !connection.IsCurrent() {
+			return nil, pluginservice.ErrContextExpired
+		}
+		target = workspace.HostPlatform()
+	}
+	state, err := a.loadPluginPreferenceSources(ctx, kernel, instance.Manifest, p.root)
 	if err != nil {
 		return nil, err
 	}
-	settingsKey, err := buildSettingsKey(settings.State)
+	settingsKey, err := buildSettingsKey(state)
 	if err != nil {
 		return nil, err
 	}
@@ -757,21 +792,28 @@ func (a *App) buildProviderWithSources(ctx context.Context, kernel Kernel, p *pr
 	if err != nil {
 		return nil, err
 	}
-	client, err := a.standaloneBuildProvider(ctx, p, instance, rootURI, settings.State, settingsKey, detached)
+	launchKey := buildProviderLaunchKey{settings: settingsKey, connection: connection}
+	client, err := a.standaloneBuildProvider(ctx, p, instance, rootURI, state, launchKey, target, detached)
 	var shared *pluginbackend.SharedProviderError
 	if !errors.As(err, &shared) {
 		return client, err
 	}
-	return a.sharedBuildProvider(ctx, p, instance, shared.LanguageID)
+	return a.sharedBuildProvider(ctx, p, instance, shared.LanguageID, connection, detached)
 }
 
 // sharedBuildProvider attaches a build client to the language server of the
 // same plugin. If no server runs yet, it starts one and publishes it as the
 // window's language server so both build and editor requests reuse it.
-func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buildInstance, languageID string) (*buildprovider.Client, error) {
+func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buildInstance, languageID string, connection *core.RemoteWorkspaceConnection, detached uint64) (*buildprovider.Client, error) {
 	key := instance.PluginID + "\x00" + languageID
+	if connection != nil {
+		key += "\x00" + strconv.FormatUint(connection.Revision(), 10)
+	}
 	p.buildSessions.mu.Lock()
-	detached := p.buildSessions.detached
+	if p.buildSessions.closed || p.buildSessions.detached != detached || (connection != nil && !connection.IsCurrent()) {
+		p.buildSessions.mu.Unlock()
+		return nil, buildprovider.ErrClosed
+	}
 	if client := p.buildSessions.shared[key]; client != nil && !client.Closed() {
 		p.buildSessions.mu.Unlock()
 		return client, nil
@@ -779,9 +821,9 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 	p.buildSessions.mu.Unlock()
 
 	a.pluginServerMu.Lock()
-	if server := a.pluginServers[instance.PluginID]; server != nil && server.project == p {
+	if server := a.pluginServers[instance.PluginID]; server != nil && server.project == p && server.session.ServesAttachment(connection) {
 		a.pluginServerMu.Unlock()
-		return a.attachSharedBuildClient(ctx, p, instance, key, server, detached)
+		return a.attachSharedBuildClient(ctx, p, key, server, connection, detached)
 	}
 	a.pluginServerMu.Unlock()
 
@@ -793,11 +835,13 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 	if err != nil {
 		return nil, err
 	}
+	workspace, _ := a.plugins.Contexts.ByPath(p.root)
 	session, err := a.plugins.StartLanguageServer(ctx, entries, languageID, pluginservice.BackendRequest{
 		RootURI:            rootURI,
 		WorkingDirectory:   p.root,
-		Context:            p.pluginContext,
+		Context:            workspace.ContextRef,
 		Architecture:       core.PluginArchitecture(),
+		RemoteConnection:   connection,
 		ProjectCodeAllowed: p.trust.allowed(),
 	})
 	if err != nil {
@@ -814,7 +858,8 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 	server.cancel = serveCancel
 
 	a.pluginServerMu.Lock()
-	if ctx.Err() != nil || p.ctx.Err() != nil || a.pluginServerSuppressed[instance.PluginID] {
+	if ctx.Err() != nil || p.ctx.Err() != nil || a.pluginServerSuppressed[instance.PluginID] ||
+		(connection != nil && !connection.IsCurrent()) {
 		a.pluginServerMu.Unlock()
 		serveCancel()
 		a.stopPluginSession(session)
@@ -830,7 +875,10 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 		// Another start won; attach to it and dispose the extra session.
 		serveCancel()
 		a.stopPluginSession(session)
-		return a.attachSharedBuildClient(ctx, p, instance, key, existing, detached)
+		if existing.project != p || !existing.session.ServesAttachment(connection) {
+			return nil, buildprovider.ErrClosed
+		}
+		return a.attachSharedBuildClient(ctx, p, key, existing, connection, detached)
 	}
 	a.pluginServers[instance.PluginID] = server
 	if a.pluginServerLanguages == nil {
@@ -849,7 +897,7 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 		a.openDocumentsForPlugin(p, server, languageID)
 		a.syncLSPWorkspaceWatch(p)
 	})
-	return a.attachSharedBuildClient(ctx, p, instance, key, server, detached)
+	return a.attachSharedBuildClient(ctx, p, key, server, connection, detached)
 }
 
 // attachSharedBuildClient waits for the session's real ready event before it
@@ -857,7 +905,10 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 // so Attach can mark this client ready without inventing a ready state. detached
 // is the runtime's detach count when the caller began: a client attached after
 // another detach belongs to the sessions it took and is dropped.
-func (a *App) attachSharedBuildClient(ctx context.Context, p *project, instance buildInstance, key string, server *pluginServer, detached uint64) (*buildprovider.Client, error) {
+func (a *App) attachSharedBuildClient(ctx context.Context, p *project, key string, server *pluginServer, connection *core.RemoteWorkspaceConnection, detached uint64) (*buildprovider.Client, error) {
+	if !server.session.ServesAttachment(connection) {
+		return nil, buildprovider.ErrClosed
+	}
 	client := server.attachBuild(a.plugins.Backend, server.session.Session)
 	if err := client.WaitReady(ctx); err != nil {
 		server.detachBuild(client)
@@ -865,11 +916,18 @@ func (a *App) attachSharedBuildClient(ctx context.Context, p *project, instance 
 		return nil, err
 	}
 	p.buildSessions.mu.Lock()
-	if p.buildSessions.closed || p.buildSessions.detached != detached || ctx.Err() != nil || p.ctx.Err() != nil {
+	if p.buildSessions.closed || p.buildSessions.detached != detached || ctx.Err() != nil || p.ctx.Err() != nil ||
+		(connection != nil && !connection.IsCurrent()) {
 		p.buildSessions.mu.Unlock()
 		server.detachBuild(client)
 		_ = client.Close(context.Background())
 		return nil, buildprovider.ErrClosed
+	}
+	if existing := p.buildSessions.shared[key]; existing != nil && !existing.Closed() {
+		p.buildSessions.mu.Unlock()
+		server.detachBuild(client)
+		_ = client.Close(context.Background())
+		return existing, nil
 	}
 	if p.buildSessions.shared == nil {
 		p.buildSessions.shared = make(map[string]*buildprovider.Client)
@@ -884,13 +942,12 @@ func (a *App) loadBuildSystems(p *project) {
 	if p == nil || p.build.loading {
 		return
 	}
+	var connection *core.RemoteWorkspaceConnection
 	if p.remote != nil {
-		// log-exempt: 远程工作区的构建工具要在主机上运行，现在还不支持：本机的占位文件夹里没有项目，不探测构建系统；
-		// 运行配置菜单用 failed 说明这一点，内置的程序和脚本运行照常从 Core 读出、在主机上启动（remote_run.go）。
-		p.build.loaded = true
-		p.build.failed = i18n.Shared(a.language(), "desktop.run.remote.buildTools")
-		a.refreshRunConfigurations(p)
-		return
+		connection = p.remote.binding.CaptureConnection()
+		if connection == nil {
+			return
+		}
 	}
 	if a.plugins == nil || a.plugins.Backend == nil {
 		p.build.loaded = true
@@ -911,9 +968,14 @@ func (a *App) loadBuildSystems(p *project) {
 	language := a.language().Code()
 	workspaceRoot, canonicalRoot := p.root, p.build.canonicalRoot
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-		// The team and local option documents are read off the window thread and resolved and detected
-		// with the instances below; a document that cannot be read fails detection instead of emptying it.
-		docs, docsErr := buildprefs.Read(ctx, prefs, workspaceRoot)
+		ctx = attachedWorkspaceContext(ctx, connection)
+		var docs buildprefs.Documents
+		var docsErr error
+		if connection != nil {
+			docs, docsErr = buildprefs.ReadRemote(ctx, prefs, workspaceRoot, kernel.ReadWorkspaceConfiguration)
+		} else {
+			docs, docsErr = buildprefs.Read(ctx, prefs, workspaceRoot)
+		}
 		if docsErr != nil {
 			return func(a *App) {
 				if a.project == p && p.build.generation == generation {
@@ -928,6 +990,9 @@ func (a *App) loadBuildSystems(p *project) {
 		}
 		snapshot, err := a.detectProjectBuildSystems(ctx, kernel, language, workspaceRoot, canonicalRoot, docs)
 		return func(a *App) {
+			if connection != nil && !connection.IsCurrent() {
+				return
+			}
 			if a.project == p && p.build.generation == generation {
 				p.build.executionProviders = snapshot.executionProviders
 				// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
@@ -1086,6 +1151,10 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 		}
 		return
 	}
+	connection, ok := captureWorkspaceConnection(p)
+	if !ok {
+		return
+	}
 	p.build.modelLoadSeq++
 	loadSeq := p.build.modelLoadSeq
 	instance.modelLoadSeq = loadSeq
@@ -1116,7 +1185,7 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		defer modelCancel()
 		defer modelTicket.release()
-		ctx, cancel := feed.bind(ctx)
+		ctx, cancel := feed.bind(attachedWorkspaceContext(ctx, connection))
 		defer cancel()
 		ctx, cancelLoad := bindStopped(ctx, loadCtx.Done())
 		defer cancelLoad()
@@ -1160,7 +1229,7 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 		}
 		return func(a *App) {
 			a.endBuildSync(feed.session, err)
-			if a.project != p || p.build.generation != generation {
+			if a.project != p || p.build.generation != generation || (connection != nil && !connection.IsCurrent()) {
 				// log-exempt: 用户取消：构建检测已换代或项目已关闭，放弃过期构建模型加载结果。
 				return
 			}
@@ -1263,36 +1332,45 @@ func (a *App) commandModelWithInputs(ctx context.Context, p *project, instance b
 	if err != nil {
 		return fail(core.StagePlan, err)
 	}
-	state := buildStateDirectory(a.plugins.Root, p.root, instance)
-	if err := os.MkdirAll(state, 0o700); err != nil {
-		return fail(core.StagePlan, err)
+	if p.remote != nil && p.remote.binding.CapturedConnection(ctx) == nil {
+		return fail(core.StagePlan, errRemoteSessionClosed)
 	}
-	file, createErr := os.CreateTemp(state, "model-*.json")
-	if createErr != nil {
-		return fail(core.StagePlan, createErr)
-	}
-	outputFile := file.Name()
-	_ = file.Close()
-	_ = os.Remove(outputFile)
-	defer os.Remove(outputFile)
-	// The package directory expands ${pluginDir}, which a model command uses to load a
-	// plugin-shipped script or extension into the build tool.
-	// ${workspaceStateDir} is the same writable directory, outside the read-only package.
-	plan, err := kernel.PlanBuildModel(ctx, instance.Manifest, instance.BuildSystemID, core.BuildPlanRequest{
-		Root:                    instance.Root,
-		Options:                 instance.Options,
-		PluginDirectory:         instance.PackageDirectory,
-		WorkspaceStateDirectory: state,
-		WorkspaceRoot:           p.root,
-		OutputFile:              outputFile,
-		ModelInputs:             modelInputs,
-		ProjectCodeAllowed:      p.trust.allowed(),
-	})
+	scratch, err := a.prepareBuildScratch(ctx, p, instance, "model")
 	if err != nil {
 		if !inputCapture.isCurrent() {
 			return fail(core.StagePlan, errBuildModelInputsRevoked)
 		}
 		return fail(core.StagePlan, err)
+	}
+	defer scratch.release()
+	planRequest := core.BuildPlanRequest{
+		Root:                    instance.Root,
+		Options:                 instance.Options,
+		PluginDirectory:         scratch.packageDirectory,
+		WorkspaceStateDirectory: scratch.state,
+		WorkspaceRoot:           p.root,
+		OutputFile:              scratch.output,
+		ModelInputs:             modelInputs,
+		ProjectCodeAllowed:      p.trust.allowed(),
+	}
+	plan, err := kernel.PlanBuildModel(ctx, instance.Manifest, instance.BuildSystemID, planRequest)
+	if err != nil {
+		return fail(core.StagePlan, err)
+	}
+	if p.remote != nil && len(plan.RequiredPackagePaths) != 0 {
+		installed := pluginpkg.Installed{ID: instance.PluginID, Version: instance.Version, Path: instance.PackageDirectory}
+		deploy := a.plugins.RemoteDeployment(installed, instance.Manifest, p.remote.platform, nil)
+		planRequest.PluginDirectory, err = deploy(ctx, plan.RequiredPackagePaths)
+		if err != nil {
+			return fail(core.StagePlan, err)
+		}
+		plan, err = kernel.PlanBuildModel(ctx, instance.Manifest, instance.BuildSystemID, planRequest)
+		if err != nil {
+			return fail(core.StagePlan, err)
+		}
+		if len(plan.RequiredPackagePaths) != 0 {
+			return fail(core.StagePlan, errors.New("the model command still requires a deployed package"))
+		}
 	}
 	if plan.Provider != nil {
 		return fail(core.StagePlan, errors.New("the build system answered with a provider model"))
@@ -1311,14 +1389,14 @@ func (a *App) commandModelWithInputs(ctx context.Context, p *project, instance b
 	}
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
 	toFile := plan.Output == "outputFile"
-	output, runErr := captureBuildProcess(ctx, execution.Executable, plan.Arguments, workingDirectory, applyToolchainSelection(plan.Environment, execution.selection()), !toFile, feed.logger())
+	output, runErr := a.captureWorkspaceBuildProcess(ctx, p, execution, plan.Arguments, workingDirectory, plan.Environment, !toFile, feed.logger())
 	if !inputCapture.isCurrent() {
 		return fail(buildCommandStage(runErr), errBuildModelInputsRevoked)
 	}
 	runErr = withBuildOutput(runErr, output.combined)
 	request := core.BuildDecodeModelRequest{WorkspaceRoot: p.root, Root: instance.Root, Options: instance.Options}
 	if toFile {
-		request.OutputFile = outputFile
+		request.OutputFile = scratch.output
 	} else {
 		request.Output = output.stdout
 	}
@@ -1777,10 +1855,10 @@ func buildTaskSelection(instance *buildInstance, task *pluginservice.BuildTaskDe
 // so a tool call can report them, and the Build window keeps its notification and ignores them.
 func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userArguments []string) (*buildOperation, error) {
 	// A task runs the build tool on the project: in safe mode the user is asked to trust it
-	// first, and the task starts once trusted. The caller, such as the IDE API, is refused. A
-	// remote workspace's build tool runs on its host, which a task does not reach yet.
-	if a.refuseRemote(p, "build_task") {
-		return nil, refuseBuild(refusalNotReady, "the workspace is remote")
+	// first, and the task starts once trusted. The caller, such as the IDE API, is refused.
+	connection, ok := captureWorkspaceConnection(p)
+	if !ok {
+		return nil, refuseBuild(refusalNotReady, "the workspace is disconnected")
 	}
 	if p.safeMode() {
 		a.askToTrustProject(p, func() { _, _ = a.runBuildTask(p, projectID, targetID, taskID, userArguments) })
@@ -1848,6 +1926,7 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 	op.setModelInputs(inputCapture.slots)
 	setRunGroupFromInstance(p, op.session, instance)
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		ctx = attachedWorkspaceContext(ctx, connection)
 		prepare, release := op.bind(ctx)
 		defer release()
 		inputCtx, releaseInputs, _, bindErr := bindBuildModelInputs(prepare, inputCapture)
@@ -1897,13 +1976,7 @@ func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *build
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
 	span := startRunProcessSpan(ctx, logs, execution.Executable)
 	var diagOut buildDiagnosticOutput
-	process, err := buildprocess.Start(ctx, buildprocess.Spec{
-		Kind:             processledger.KindBuild,
-		Executable:       execution.Executable,
-		Arguments:        plan.Arguments,
-		WorkingDirectory: workingDirectory,
-		Environment:      applyToolchainSelection(plan.Environment, execution.selection()),
-	}, func(stream buildprocess.Stream, text string) {
+	process, err := a.startBuildExecution(ctx, p, execution, plan.Arguments, workingDirectory, plan.Environment, func(stream buildprocess.Stream, text string) {
 		if decodeDiagnostics {
 			diagOut.append(stream, text)
 		}
@@ -1967,7 +2040,7 @@ func (a *App) resolveBuildExecutableWithPolicy(ctx context.Context, kernel Kerne
 	if err != nil {
 		return buildExecution{}, err
 	}
-	invocation, err := kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: buildPlatform(), Settings: settings.State.Settings})
+	invocation, err := kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: p.buildPlatform(), Settings: settings.Settings})
 	if err != nil {
 		return buildExecution{}, err
 	}
@@ -1978,7 +2051,7 @@ func (a *App) resolveBuildExecutableWithPolicy(ctx context.Context, kernel Kerne
 			return nil
 		}
 		return func(candidate buildExecution) error {
-			output, probeErr := probeBuildTool(ctx, candidate.Executable, versionSpec.Arguments, p.root, applyToolchainSelection(nil, candidate.selection()))
+			output, probeErr := a.probeWorkspaceBuildTool(ctx, p, candidate, versionSpec.Arguments)
 			if probeErr != nil {
 				return probeErr
 			}
@@ -1992,7 +2065,7 @@ func (a *App) resolveBuildExecutableWithPolicy(ctx context.Context, kernel Kerne
 			return nil
 		}
 	}
-	var runtimeEnvironment map[string]string
+	var runtimeEnvironment core.ToolchainSelection
 	for _, requirement := range invocation.RuntimeDependencies {
 		resolved, err := a.resolveAndCheckBuildCandidates(
 			ctx, kernel, p, consumer, instance.Root, requirement.Executables, requirement.MinimumVersion,
@@ -2009,7 +2082,12 @@ func (a *App) resolveBuildExecutableWithPolicy(ctx context.Context, kernel Kerne
 			}
 			resolved.Environment[requirement.PathVariable] = resolved.Executable
 		}
-		runtimeEnvironment = applyToolchainSelection(runtimeEnvironment, resolved.selection())
+		selection := resolved.selection()
+		if p.remote != nil {
+			runtimeEnvironment.PathPrepend = append(append([]string(nil), resolved.PathPrepend...), runtimeEnvironment.PathPrepend...)
+			selection.PathPrepend = nil
+		}
+		runtimeEnvironment.Environment = applyToolchainSelection(runtimeEnvironment.Environment, selection)
 		runtimes[requirement.ID] = resolved
 	}
 	execution, err := a.resolveAndCheckBuildCandidates(
@@ -2027,7 +2105,7 @@ func (a *App) resolveBuildExecutableWithPolicy(ctx context.Context, kernel Kerne
 // Native candidate lookup consumes Core's order and runtime bindings. Runtime
 // exports and version probes are applied before the build tool itself starts.
 func (a *App) resolveBuildCandidates(ctx context.Context, kernel Kernel, p *project, consumer, directory string, candidates []core.BuildExecutableCandidate, minimum string, messages i18n.BuildMessages, runtimes map[string]buildExecution, runTools map[string]core.ToolchainFixed) (buildExecution, error) {
-	return a.resolveAndCheckBuildCandidates(ctx, kernel, p, consumer, directory, candidates, minimum, messages, runtimes, runTools, nil, nil, true, nil)
+	return a.resolveAndCheckBuildCandidates(ctx, kernel, p, consumer, directory, candidates, minimum, messages, runtimes, runTools, core.ToolchainSelection{}, nil, true, nil)
 }
 
 func (a *App) resolveAndCheckBuildCandidates(
@@ -2035,7 +2113,7 @@ func (a *App) resolveAndCheckBuildCandidates(
 	candidates []core.BuildExecutableCandidate, minimum string,
 	messages i18n.BuildMessages, runtimes map[string]buildExecution,
 	runTools map[string]core.ToolchainFixed,
-	inheritedEnv map[string]string, validate func(buildExecution) error,
+	inherited core.ToolchainSelection, validate func(buildExecution) error,
 	allowProjectFile bool, projectFileErr error,
 ) (buildExecution, error) {
 	var lastErr error
@@ -2054,7 +2132,10 @@ func (a *App) resolveAndCheckBuildCandidates(
 		if !allowProjectFile && execution.Source.Kind == "projectFile" {
 			return buildExecution{}, projectFileErr
 		}
-		execution.Environment = applyToolchainSelection(execution.Environment, core.ToolchainSelection{Environment: inheritedEnv})
+		execution.Environment = applyToolchainSelection(execution.Environment, core.ToolchainSelection{Environment: inherited.Environment})
+		if len(inherited.PathPrepend) != 0 {
+			execution.PathPrepend = append(append([]string(nil), execution.PathPrepend...), inherited.PathPrepend...)
+		}
 		if validate != nil {
 			if checkErr := validate(execution); checkErr != nil {
 				if terminal || ctx.Err() != nil {
@@ -2073,6 +2154,9 @@ func (a *App) resolveAndCheckBuildCandidates(
 }
 
 func (a *App) resolveOneBuildCandidate(ctx context.Context, kernel Kernel, p *project, consumer, directory string, candidate core.BuildExecutableCandidate, minimum string, runtimes map[string]buildExecution, runTools map[string]core.ToolchainFixed) (buildExecution, bool, bool, error) {
+	if p.remote != nil && candidate.Kind != "toolchain" && candidate.Kind != "runtime" {
+		return a.remoteBuildCandidate(ctx, p, candidate)
+	}
 	var execution buildExecution
 	terminal := false
 	resolved := false
@@ -2122,6 +2206,9 @@ func (a *App) resolveOneBuildCandidate(ctx context.Context, kernel Kernel, p *pr
 			resolved = true
 		}
 	case "toolchain":
+		if p.remote != nil && core.RemoteWorkspaceOf(ctx) == nil {
+			return buildExecution{}, true, false, errors.New("remote toolchain resolution has no workspace attachment")
+		}
 		var fixed *core.ToolchainFixed
 		if choice, ok := runTools[candidate.ToolchainID]; ok {
 			copied := choice
@@ -2156,8 +2243,27 @@ func buildRequiresPresent(path string, required []string, root string) bool {
 	return err == nil
 }
 
+func (a *App) probeWorkspaceBuildTool(ctx context.Context, p *project, execution buildExecution, arguments []string) (string, error) {
+	return probeBuildOutput(ctx, func(probeCtx context.Context) (buildCommandOutput, error) {
+		return a.captureWorkspaceBuildProcess(probeCtx, p, execution, arguments, p.root, nil, false, nil)
+	})
+}
+
 func probeBuildTool(ctx context.Context, executable string, arguments []string, workingDirectory string, environment map[string]string) (string, error) {
 	return defaultBuildToolProbePool.run(ctx, executable, arguments, workingDirectory, environment)
+}
+
+func probeBuildOutput(ctx context.Context, capture func(context.Context) (buildCommandOutput, error)) (string, error) {
+	probeCtx, cancel := context.WithTimeout(ctx, buildToolProbeTimeout)
+	defer cancel()
+	output, waitErr := capture(probeCtx)
+	if waitErr != nil {
+		if errors.Is(probeCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			return "", fmt.Errorf("version check timed out after %s: %w", buildToolProbeTimeout, waitErr)
+		}
+		return "", waitErr
+	}
+	return output.combined, nil
 }
 
 type buildModelLoadTicket struct {
@@ -2271,15 +2377,21 @@ type buildCommandOutput struct {
 // one's log. What a tool reports on stderr while it works, as go does while it downloads
 // modules, then never lands in the document.
 func captureBuildProcess(ctx context.Context, executable string, arguments []string, workingDirectory string, environment map[string]string, documentOnStdout bool, log func(string)) (buildCommandOutput, error) {
+	return collectBuildOutput(documentOnStdout, log, func(output func(buildprocess.Stream, string)) (buildProcess, error) {
+		return buildprocess.Start(ctx, buildprocess.Spec{
+			Kind:             processledger.KindBuild,
+			Executable:       executable,
+			Arguments:        arguments,
+			WorkingDirectory: workingDirectory,
+			Environment:      environment,
+		}, output)
+	})
+}
+
+func collectBuildOutput(documentOnStdout bool, log func(string), start func(func(buildprocess.Stream, string)) (buildProcess, error)) (buildCommandOutput, error) {
 	var stdout, combined strings.Builder
 	var outputMu sync.Mutex
-	process, err := buildprocess.Start(ctx, buildprocess.Spec{
-		Kind:             processledger.KindBuild,
-		Executable:       executable,
-		Arguments:        arguments,
-		WorkingDirectory: workingDirectory,
-		Environment:      environment,
-	}, func(stream buildprocess.Stream, text string) {
+	process, err := start(func(stream buildprocess.Stream, text string) {
 		outputMu.Lock()
 		if stream == buildprocess.Stdout && stdout.Len() < buildCaptureBytes {
 			stdout.WriteString(text)
@@ -2310,6 +2422,13 @@ func buildPlatform() string {
 	default:
 		return "linux"
 	}
+}
+
+func (p *project) buildPlatform() string {
+	if p.remote != nil {
+		return "linux"
+	}
+	return buildPlatform()
 }
 
 // buildTargetRunEntries returns the command Run entries Core derived for targetID, in Core's
@@ -2356,6 +2475,10 @@ func (a *App) runBuildEntry(p *project, entryID string) {
 // startBuildEntry runs the command Run entry entryID of the instance instanceID, which is
 // selected, once no run of it runs (runBuildEntry).
 func (a *App) startBuildEntry(p *project, instanceID, entryID string) {
+	connection, ok := captureWorkspaceConnection(p)
+	if !ok {
+		return
+	}
 	instance := p.selectedBuildInstance()
 	if instance == nil || instance.ID != instanceID {
 		return
@@ -2386,6 +2509,7 @@ func (a *App) startBuildEntry(p *project, instanceID, entryID string) {
 	}))
 	setRunGroupFromInstance(p, op.session, instance)
 	a.background(p, 0, func(ctx context.Context) func(*App) {
+		ctx = attachedWorkspaceContext(ctx, connection)
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		defer cancel()
 		prepare, release := op.bind(bounded)
@@ -2424,6 +2548,9 @@ func (a *App) startBuildTarget(p *project, targetID string, run pluginservice.Bu
 	}
 	key, instanceID := targetRunKey(instance.ID, targetID, run.ID), instance.ID
 	a.startRun(p, key, func(a *App, p *project) {
+		if debug != nil && debug.connection != nil && !debug.connection.IsCurrent() {
+			return
+		}
 		if selected := p.selectedBuildInstance(); selected != nil && selected.ID == instanceID {
 			a.beginBuildTarget(p, key, targetID, run, debug)
 		}
@@ -2459,6 +2586,7 @@ func (a *App) beginBuildTarget(p *project, key, targetID string, run pluginservi
 	}
 	if debug != nil {
 		op.debug = debug
+		op.connection = debug.connection
 		options.Debug = &debug.launch
 	}
 	a.runBuildTargetWith(p, op, instance, target.ProjectID, targetID, runID, options, nil, nil)
@@ -2487,6 +2615,10 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 	if p == nil || index < 0 || index >= len(p.build.instances) || p.debug.preparing {
 		return
 	}
+	connection, connected := captureWorkspaceConnection(p)
+	if !connected {
+		return
+	}
 	instance := &p.build.instances[index]
 	run, ok := buildRunDeclaration(instance.System, runID)
 	if !ok || run.DebugAdapter == "" {
@@ -2507,6 +2639,15 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 		return
 	}
 	captured := *instance
+	if p.safeMode() {
+		reference := core.RunProviderReference{PluginID: captured.PluginID, BuildSystemID: captured.BuildSystemID, Root: captured.Root}
+		a.askToTrustProject(p, func() {
+			if connection == nil || connection.IsCurrent() {
+				a.redebugProviderTarget(p, reference, projectID, targetID, runID)
+			}
+		})
+		return
+	}
 	kernel := a.kernel
 	messages := a.text.Build
 	// Rerun prepares the same target again, through the instance detection names the same way,
@@ -2527,6 +2668,10 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 	fail := func(err error) func(*App) {
 		return func(a *App) {
 			p.debug.preparing = false
+			// log-exempt: 用户取消：原工作区连接已经关闭。
+			if connection != nil && !connection.IsCurrent() {
+				return
+			}
 			if errors.Is(err, errBuildModelInputsRevoked) || !inputCapture.isCurrent() {
 				// log-exempt: 用户取消：共享构建模型输入已变化，中止过期的调试准备。
 				return
@@ -2536,12 +2681,13 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 		}
 	}
 	a.saveProjectDocuments(p, func(saved bool) {
-		if !saved {
+		if !saved || (connection != nil && !connection.IsCurrent()) {
 			p.debug.preparing = false
 			return
 		}
 		inputCapture = p.captureBuildModelInputs(captured)
 		a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+			ctx = attachedWorkspaceContext(ctx, connection)
 			inputCtx, releaseInputs, releaseLeaseOnly, bindErr := bindBuildModelInputs(ctx, inputCapture)
 			if bindErr != nil {
 				return fail(bindErr)
@@ -2598,7 +2744,7 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 					// log-exempt: 用户取消：共享构建模型输入已变化，放弃过期的调试准备结果。
 					return
 				}
-				a.startProviderDebug(p, captured.PluginID, preparation, rerun)
+				a.startProviderDebug(p, captured.PluginID, preparation, rerun, connection)
 			}
 		})
 	})
@@ -2633,8 +2779,11 @@ func buildRunDeclaration(system pluginservice.BuildSystemDeclaration, id string)
 // Core checked belongs to the same plugin. The installed adapters are read first when the Debug
 // window has not read them yet. Core answers workspace-relative paths; the adapter gets them
 // absolute. rerun prepares the program again for the Debug window's Rerun.
-func (a *App) startProviderDebug(p *project, pluginID string, preparation core.BuildDebugPreparation, rerun func()) {
+func (a *App) startProviderDebug(p *project, pluginID string, preparation core.BuildDebugPreparation, rerun func(), connection *core.RemoteWorkspaceConnection) {
 	a.whenDebugAdaptersLoaded(p, func() {
+		if connection != nil && !connection.IsCurrent() {
+			return
+		}
 		for _, adapter := range p.debug.adapters {
 			if adapter.PluginID != pluginID || adapter.Declaration.ID != preparation.Adapter || !adapter.Declaration.Serves("launch") {
 				continue
@@ -2649,7 +2798,7 @@ func (a *App) startProviderDebug(p *project, pluginID string, preparation core.B
 				environment = map[string]string{}
 			}
 			a.beginDebug(p, debugStart{
-				adapter: adapter, request: "launch", ended: make(chan *int, 1), rerun: rerun,
+				adapter: adapter, request: "launch", ended: make(chan *int, 1), rerun: rerun, connection: connection,
 				launchTarget: &core.DebugTargetFacts{
 					Kind: "executable", Path: program, Executable: program,
 					WorkingDirectory: filepath.Join(p.root, filepath.FromSlash(preparation.WorkingDirectory)),
@@ -2669,6 +2818,14 @@ func (a *App) startProviderDebug(p *project, pluginID string, preparation core.B
 // run declarations do not come here: Core expands them into the model's Run entries, which
 // runBuildEntry runs.
 func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *buildInstance, projectID, targetID, runID string, options *core.RunLaunchOptions, overrides map[string]json.RawMessage, runTools map[string]core.ToolchainFixed) {
+	connection, connected := captureWorkspaceConnection(p)
+	if op.connection != nil {
+		connection, connected = op.connection, op.connection.IsCurrent()
+	}
+	if !connected {
+		a.finishBuildError(p, op, &core.Error{Code: core.CodeConnectionClosed, Message: "The workspace connection changed."})
+		return
+	}
 	project, ok := buildProjectByID(instance.Model, projectID)
 	if !ok {
 		a.notifyError(a.text.Build.ProjectMissing)
@@ -2693,6 +2850,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 	messages := a.text.Build
 	logs := a.logSink
 	a.background(p, 0, func(ctx context.Context) func(*App) {
+		ctx = attachedWorkspaceContext(ctx, connection)
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		defer cancel()
 		prepare, release := op.bind(bounded)
@@ -2778,10 +2936,46 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		if !inputCapture.isCurrent() {
 			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
 		}
-		execution := buildExecution{}
+		execution := buildExecution{Placement: launch.Placement}
+		executionRoot, executionInstance := p.root, captured.Root
+		resolveContext := inputCtx
+		remoteProcess := connection != nil && launch.Placement != core.ProcessPlacementUI
+		if op.debug != nil && connection != nil && !remoteProcess {
+			return func(a *App) { a.finishBuildError(p, op, errors.New(messages.CommandUnsupported)) }
+		}
+		if connection != nil && !remoteProcess {
+			if !connection.IsCurrent() {
+				return func(a *App) {
+					a.finishBuildError(p, op, &core.Error{Code: core.CodeConnectionClosed, Message: "The workspace connection changed."})
+				}
+			}
+			runContext, cancelRun := context.WithCancel(ctx)
+			defer cancelRun()
+			stopDetach := connection.AfterDetach(cancelRun)
+			defer stopDetach()
+			stopPrepare := context.AfterFunc(runContext, release)
+			defer stopPrepare()
+			ctx = runContext
+			resolveContext = core.WithoutRemoteWorkspace(inputCtx)
+			executionRoot = buildStateDirectory(a.plugins.Root, p.root, captured)
+			executionInstance = "."
+			if err := os.MkdirAll(executionRoot, 0o700); err != nil {
+				return func(a *App) { a.finishBuildError(p, op, err) }
+			}
+		}
 		switch launch.Executable.Kind {
 		case "command":
-			executable, environment, lookupErr := a.resolveBuildRunCommand(inputCtx, captured, launch.Executable.Value, launch.Environment, p.trust.allowed())
+			var executable string
+			environment := launch.Environment
+			var lookupErr error
+			if !remoteProcess {
+				executable, environment, lookupErr = a.resolveBuildRunCommand(resolveContext, captured, launch.Executable.Value, launch.Environment, p.trust.allowed())
+			} else {
+				executable, lookupErr = a.kernel.ResolveRemoteExecutable(prepare, core.RemoteExecutableRequest{Kind: "program", Value: launch.Executable.Value})
+				if lookupErr == nil && executable == "" {
+					lookupErr = errors.New(messages.ExecutableMissing)
+				}
+			}
 			if lookupErr != nil {
 				if !inputCapture.isCurrent() {
 					lookupErr = errBuildModelInputsRevoked
@@ -2796,7 +2990,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 				copied := choice
 				fixed = &copied
 			}
-			selection, selectErr := a.resolveConsumerToolchainSelection(inputCtx, kernel, p.root, captured.Root, buildConsumerID(captured), launch.Executable.Value, "", fixed)
+			selection, selectErr := a.resolveConsumerToolchainSelection(resolveContext, kernel, executionRoot, executionInstance, buildConsumerID(captured), launch.Executable.Value, "", fixed)
 			if selectErr != nil {
 				if !inputCapture.isCurrent() {
 					selectErr = errBuildModelInputsRevoked
@@ -2821,16 +3015,15 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
 		}
 		releaseLeaseOnly()
-		workingDirectory := filepath.Join(p.root, filepath.FromSlash(launch.WorkingDirectory))
+		if connection != nil && !connection.IsCurrent() {
+			return func(a *App) {
+				a.finishBuildError(p, op, &core.Error{Code: core.CodeConnectionClosed, Message: "The workspace connection changed."})
+			}
+		}
+		workingDirectory := filepath.Join(executionRoot, filepath.FromSlash(launch.WorkingDirectory))
 		op.decoder.declare(launch.OutputEncoding)
 		span := startRunProcessSpan(ctx, logs, execution.Executable)
-		process, err := buildprocess.Start(ctx, buildprocess.Spec{
-			Kind:             processledger.KindBuild,
-			Executable:       execution.Executable,
-			Arguments:        launch.Arguments,
-			WorkingDirectory: workingDirectory,
-			Environment:      applyToolchainSelection(launch.Environment, execution.selection()),
-		}, func(_ buildprocess.Stream, text string) {
+		process, err := a.startBuildExecution(ctx, p, execution, launch.Arguments, workingDirectory, launch.Environment, func(_ buildprocess.Stream, text string) {
 			a.streamBuildOutput(p, op, text)
 		})
 		if err != nil {
@@ -2840,7 +3033,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		a.post(func(a *App) { a.attachProcess(p, op, process) })
 		ended := make(chan struct{})
 		if op.debug != nil {
-			go a.attachServiceDebugger(ctx, p, op, *op.debug, ended)
+			go a.attachServiceDebugger(ctx, p, op, *op.debug, process, ended)
 		}
 		err = process.Wait()
 		close(ended)

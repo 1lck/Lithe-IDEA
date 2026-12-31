@@ -155,6 +155,7 @@ type buildExecution struct {
 	Executable  string
 	Environment map[string]string
 	PathPrepend []string
+	Placement   core.ProcessPlacement
 	// Source is the candidate the executable was found by, which the options dialog shows
 	// beside a build's runtime.
 	Source buildExecutionSource
@@ -262,12 +263,25 @@ func (a *App) resolveConsumerToolchainSelection(ctx context.Context, kernel Kern
 	if kernel == nil {
 		kernel = a.kernel
 	}
-	manifests, _, err := a.usableToolchainManifests(ctx, "toolchain_selection_discovery")
+	manifests, _, err := a.usableToolchainManifests(core.WithoutRemoteWorkspace(ctx), "toolchain_selection_discovery")
 	if err != nil {
 		return core.ToolchainSelection{}, err
 	}
 	if directory == "" {
 		directory = "."
+	}
+	if core.RemoteWorkspaceOf(ctx) != nil {
+		registry, err := toolchain.RegistryInput(manifests)
+		if err != nil {
+			return core.ToolchainSelection{}, err
+		}
+		resolution, err := a.kernel.ResolveRemoteToolchain(ctx, core.RemoteToolchainResolveRequest{
+			Registry: registry, Tool: tool, Directory: directory, MinimumVersion: minimumVersion,
+		})
+		if err != nil {
+			return core.ToolchainSelection{}, err
+		}
+		return toolchain.SelectionFromResolution(tool, resolution)
 	}
 	state, verify, err := loadProjectToolchain(ctx, kernel, root, directory)
 	if err != nil {

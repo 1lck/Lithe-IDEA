@@ -85,7 +85,7 @@ func (s *Service) configureFunctionRelay(ctx context.Context, snapshot Installed
 	_, workspaces := s.Contexts.List()
 	contexts := make([]core.RelayContext, 0, len(workspaces))
 	for _, workspace := range workspaces {
-		contexts = append(contexts, core.RelayContext{ContextID: workspace.ContextID, Generation: workspace.Generation, Authority: "local"})
+		contexts = append(contexts, core.RelayContext{ContextID: workspace.ContextID, Generation: workspace.Generation, Authority: workspace.authorityKind()})
 	}
 	if err := s.kernel.ConfigureFunctionRelay(ctx, plugins, contexts); err != nil {
 		return fmt.Errorf("configure function relay: %w", err)

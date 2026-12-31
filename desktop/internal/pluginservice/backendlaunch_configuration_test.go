@@ -160,7 +160,7 @@ func TestImmediateSettingAsksTheBackendForTheConfigurationItsLaunchAnswered(t *t
 			if err != nil {
 				t.Fatal(err)
 			}
-			resolved, err := service.resolveBackendLaunch(ctx, pluginID, "0.1.0", manifest, "scala", workspaceContext, start, RuntimeEnvironment{}, declared.RequiresTools)
+			resolved, err := service.resolveBackendLaunch(ctx, pluginID, "0.1.0", manifest, "scala", workspaceContext, start, RuntimeEnvironment{}, declared.RequiresTools, true)
 			if err != nil {
 				t.Fatal(err)
 			}

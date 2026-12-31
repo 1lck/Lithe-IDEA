@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,7 +54,8 @@ func (a *App) launchRemoteProcessRun(p *project, op *buildOperation, id string) 
 	host := a.remoteRunHostOf(p, op)
 	host.label = core.NewRemoteResourceLabel("run", op.session.label)
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		host.failed = func(operation string, err error) { a.backgroundFailedIn(ctx, operation, remoteLogError(err)) }
+		ctx = attachedWorkspaceContext(ctx, host.connection)
+		host.logFailures(a, ctx)
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		prepare, release := op.bind(bounded)
 		start, err := host.prepare(prepare, id)
@@ -104,7 +106,7 @@ func (a *App) launchRemoteAttachRun(p *project, op *buildOperation, key string, 
 func (a *App) remoteRunHostOf(p *project, op *buildOperation) remoteRunHost {
 	r := p.remote
 	return remoteRunHost{
-		kernel: a.kernel, binding: r.binding, root: p.root, language: a.language(),
+		kernel: a.kernel, connection: op.connection, hostRoot: r.binding.RemoteRoot(), resolveTool: a.resolveToolchainSelection, root: p.root, language: a.language(),
 		current: r.current,
 		output:  func(text string) { a.streamBuildOutput(p, op, text) },
 		lost:    a.remoteSessionLost(p),
@@ -112,6 +114,30 @@ func (a *App) remoteRunHostOf(p *project, op *buildOperation) remoteRunHost {
 		abandon: a.remoteRunAbandon(p),
 		logs:    a.logSink,
 	}
+}
+
+func (h *remoteRunHost) logFailures(a *App, ctx context.Context) {
+	h.failed = func(operation string, err error) { a.backgroundFailedIn(ctx, operation, remoteLogError(err)) }
+}
+
+// command opens a build-tool plan under the same host scope as a built-in run.
+func (h remoteRunHost) command(planned declaredProcess) (remoteRunStart, error) {
+	directory, err := remoteRunDirectory(h.hostRoot, planned.plan.WorkingDirectory)
+	if err != nil {
+		return remoteRunStart{}, err
+	}
+	session := h.current()
+	if session.id == "" || !h.connection.IsCurrent() || h.connection.SessionID() != session.id {
+		return remoteRunStart{}, errors.New(i18n.Shared(h.language, "desktop.run.remote.notConnected"))
+	}
+	selection := planned.execution.selection()
+	selection.PathPrepend = nil
+	return remoteRunStart{session: session, open: core.RemoteProcessOpen{
+		Argv:      append([]string{planned.execution.Executable}, planned.plan.Arguments...),
+		ScopedCwd: directory, Environment: core.RemoteProcessEnvironmentLogin,
+		Env:         applyToolchainSelection(planned.plan.Environment, selection),
+		PathPrepend: planned.execution.PathPrepend, Label: h.label,
+	}}, nil
 }
 
 // runStep runs a before-launch step that starts built-in run configuration step.ConfigurationID
@@ -124,6 +150,14 @@ func (h remoteRunHost) runStep(ctx, prepare context.Context, op *buildOperation,
 	start, err := h.prepare(prepare, step.ConfigurationID)
 	defer h.cleanup(ctx, start)
 	if err != nil {
+		return err
+	}
+	return h.waitStep(prepare, op, start)
+}
+
+// waitStep gives a running host step the same grace period as a stopped local step.
+func (h remoteRunHost) waitStep(prepare context.Context, op *buildOperation, start remoteRunStart) error {
+	if err := prepare.Err(); err != nil {
 		return err
 	}
 	executable := ""
@@ -141,7 +175,7 @@ func (h remoteRunHost) runStep(ctx, prepare context.Context, op *buildOperation,
 		}
 		cancel()
 	})()
-	err = h.run(request, start, func(process *remoteProcess) { attached.Store(process) })
+	err := h.run(request, start, func(process *remoteProcess) { attached.Store(process) })
 	if err != nil && attached.Load() == nil {
 		span.finishStartError(prepare, op, err, remoteSpanError(err))
 		return err
@@ -158,11 +192,12 @@ func (h remoteRunHost) runStep(ctx, prepare context.Context, op *buildOperation,
 
 // remoteRunHost is what one run of a remote workspace takes from the window thread.
 type remoteRunHost struct {
-	kernel   Kernel
-	binding  *core.RemoteWorkspace
-	root     string
-	language i18n.Language
-	label    *core.RemoteResourceLabel
+	kernel         Kernel
+	connection     *core.RemoteWorkspaceConnection
+	hostRoot, root string
+	resolveTool    func(context.Context, string, string, string, string) (core.ToolchainSelection, error)
+	language       i18n.Language
+	label          *core.RemoteResourceLabel
 	// current is the workspace's session now (remoteProject.current).
 	current func() remoteSessionRef
 	// output adds text to the run's console. Decoding it may wait for Core, so only the run's
@@ -195,9 +230,10 @@ type remoteRunStart struct {
 // the caller removes it even when preparing failed.
 func (h remoteRunHost) prepare(ctx context.Context, id string) (remoteRunStart, error) {
 	start := remoteRunStart{session: h.current()}
-	if start.session.id == "" {
+	if start.session.id == "" || h.connection.SessionID() != start.session.id {
 		return start, errors.New(i18n.Shared(h.language, "desktop.run.remote.notConnected"))
 	}
+	ctx = h.connection.Context(ctx)
 	scratch, err := h.kernel.RemoteTempDirectory(ctx, start.session.id, remoteRunScratchPrefix)
 	if err != nil {
 		return start, h.failure(start.session.id, err)
@@ -207,8 +243,14 @@ func (h remoteRunHost) prepare(ctx context.Context, id string) (remoteRunStart, 
 	if err != nil {
 		return start, h.failure(start.session.id, err)
 	}
-	if start.open, err = h.processOpen(plan); err != nil {
-		return start, err
+	if start.open, err = h.processOpen(ctx, plan); err != nil {
+		if errors.Is(err, errRunProgramNotFound) {
+			err = errors.New(i18n.SharedFormat(h.language, "desktop.runConfig.programNotFound", map[string]string{"program": plan.Executable.Command}))
+		}
+		return start, h.failure(start.session.id, err)
+	}
+	if !h.connection.IsCurrent() {
+		return start, errors.New(i18n.Shared(h.language, "desktop.run.remote.notConnected"))
 	}
 	if plan.InlineScript != nil {
 		if err := h.writeScript(ctx, start, *plan.InlineScript); err != nil {
@@ -221,12 +263,17 @@ func (h remoteRunHost) prepare(ctx context.Context, id string) (remoteRunStart, 
 // processOpen turns a launch plan Core made for the host into the host process to start: the
 // program and its arguments as planned, the working directory under the workspace's host folder,
 // and the plan's variables over the user's login environment. A bare command is looked up on the
-// host's PATH. A toolchain executable is resolved from this computer's toolchains, which do not
-// run on the host, so such a run is refused.
-func (h remoteRunHost) processOpen(plan core.RunLaunchPlan) (core.RemoteProcessOpen, error) {
-	directory, err := remoteRunDirectory(h.binding.RemoteRoot(), plan.WorkingDirectory)
+// host's PATH, and a toolchain executable is resolved for the same workspace connection.
+func (h remoteRunHost) processOpen(ctx context.Context, plan core.RunLaunchPlan) (core.RemoteProcessOpen, error) {
+	directory, err := remoteRunDirectory(h.hostRoot, plan.WorkingDirectory)
 	if err != nil {
 		return core.RemoteProcessOpen{}, err
+	}
+	environment := make(map[string]string, len(plan.Environment)+len(plan.Env))
+	maps.Copy(environment, plan.Environment)
+	maps.Copy(environment, plan.Env)
+	open := core.RemoteProcessOpen{
+		ScopedCwd: directory, Environment: core.RemoteProcessEnvironmentLogin, Label: h.label,
 	}
 	var program string
 	switch executable := plan.Executable; {
@@ -236,33 +283,45 @@ func (h remoteRunHost) processOpen(plan core.RunLaunchPlan) (core.RemoteProcessO
 		}
 		program = executable.Path
 	case executable.Command != "":
-		program = executable.Command
+		request := core.RemoteExecutableRequest{Kind: "program", Value: executable.Command}
+		if searchPath, overridden := environment["PATH"]; overridden {
+			request.SearchPath = &searchPath
+		}
+		program, err = h.kernel.ResolveRemoteExecutable(ctx, request)
+		if err != nil {
+			return core.RemoteProcessOpen{}, err
+		}
+		if program == "" {
+			return core.RemoteProcessOpen{}, errRunProgramNotFound
+		}
 	case executable.Toolchain != "":
-		return core.RemoteProcessOpen{}, errors.New(i18n.Shared(h.language, "desktop.run.remote.toolchain"))
+		selection, err := h.resolveTool(ctx, h.root, plan.WorkingDirectory, executable.Toolchain, "")
+		if err != nil {
+			return core.RemoteProcessOpen{}, err
+		}
+		program = selection.Executable
+		open.PathPrepend = selection.PathPrepend
+		selection.PathPrepend = nil
+		environment = applyToolchainSelection(environment, selection)
 	default:
 		return core.RemoteProcessOpen{}, errors.New("run launch plan has no executable")
 	}
-	environment := make(map[string]string, len(plan.Environment)+len(plan.Env))
-	maps.Copy(environment, plan.Environment)
-	maps.Copy(environment, plan.Env)
-	return core.RemoteProcessOpen{
-		Argv:        append([]string{program}, plan.Arguments...),
-		Cwd:         directory,
-		Environment: core.RemoteProcessEnvironmentLogin,
-		Env:         environment,
-		Label:       h.label,
-	}, nil
+	open.Argv = append([]string{program}, plan.Arguments...)
+	open.Env = environment
+	return open, nil
 }
 
-// remoteRunDirectory is the host path of a project-relative '/' working directory below the
-// workspace's host folder remoteRoot. Core keeps it inside the project; one that leaves it is
-// refused here too.
-func remoteRunDirectory(remoteRoot, directory string) (string, error) {
+// remoteRunDirectory names a project-relative directory. The remote server
+// resolves it under the workspace root when it starts the process.
+func remoteRunDirectory(remoteRoot, directory string) (*core.RemoteScopedDirectory, error) {
 	clean := path.Clean(directory)
 	if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
-		return "", errors.New("run working directory is outside the project")
+		return nil, errors.New("run working directory is outside the project")
 	}
-	return path.Join(remoteRoot, clean), nil
+	if clean == "." {
+		clean = ""
+	}
+	return &core.RemoteScopedDirectory{Root: remoteRoot, Path: clean}, nil
 }
 
 // writeScript writes a script saved as text where Core planned it, which must be a new file
@@ -288,17 +347,20 @@ func (h remoteRunHost) writeScript(ctx context.Context, start remoteRunStart, sc
 // (follow). The output reaches the console before run returns. It returns nil for a clean exit,
 // a remoteRunExit for a nonzero exit code, and why the run ended otherwise.
 func (h remoteRunHost) run(ctx context.Context, start remoteRunStart, attach func(*remoteProcess)) error {
+	if !h.connection.IsCurrent() {
+		return errors.New(i18n.Shared(h.language, "desktop.run.remote.notConnected"))
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	process := h.newProcess(start.session.id, cancel)
 	defer close(process.done)
-	return h.follow(ctx, start.session.key, process, func(session string, events core.RemoteProcessEvents) (core.RemoteProcessExit, error) {
+	return h.follow(ctx, start.session.key, process, func(_ string, events core.RemoteProcessEvents) (core.RemoteProcessExit, error) {
 		events.Started = func(processID uint64, _ int) {
 			if process.id.CompareAndSwap(0, processID) {
 				attach(process)
 			}
 		}
-		return h.kernel.RemoteRunProcess(ctx, session, start.open, events)
+		return h.kernel.RunRemoteProcess(h.connection.Context(ctx), start.open, events)
 	})
 }
 
@@ -436,17 +498,19 @@ func (h remoteRunHost) failure(session string, err error) error {
 	return err
 }
 
-// cleanup removes the run's host temporary folder, after ctx ended too, so a stopped run leaves
-// none. It goes over the workspace's session now, which the run may have followed to a later
-// one; a folder the workspace is disconnected from is left to the host.
+// cleanup may follow a running process to a resumed host session. An unrelated
+// replacement session does not own the old host's temporary directory.
 func (h remoteRunHost) cleanup(ctx context.Context, start remoteRunStart) {
-	session := h.current().id
-	if start.scratch == "" || session == "" {
+	session := h.current()
+	if start.scratch == "" || session.id == "" {
+		return
+	}
+	if !h.connection.IsCurrent() && (start.session.key == "" || session.key != start.session.key) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), remoteRunRequestTimeout)
 	defer cancel()
-	if err := h.kernel.RemoteRemove(ctx, session, start.scratch, true); err != nil && !remoteConnectionClosed(err) {
+	if err := h.kernel.RemoteRemove(ctx, session.id, start.scratch, true); err != nil && !remoteConnectionClosed(err) {
 		h.failed("run_inline_script_cleanup", err)
 	}
 }
@@ -498,8 +562,8 @@ func (r *remoteProcess) Stop() {
 			timer := time.NewTimer(grace)
 			defer timer.Stop()
 			ctx, cancel := context.WithTimeout(context.Background(), grace)
+			defer cancel()
 			err := r.kernel.RemoteProcessKill(ctx, r.over(), r.id.Load(), false)
-			cancel()
 			if err != nil {
 				if ctx.Err() == nil && !remoteConnectionClosed(err) {
 					r.failed("run_stop", err)
@@ -614,6 +678,29 @@ type remoteSessionRef struct {
 type remoteAbandoned struct {
 	key string
 	id  uint64
+}
+
+// invalidateDisconnectedBuild drops the lost attachment's models, providers
+// and pending launches. An already attached host process owns its reconnect
+// loop (follow), so its Run tab and Stop action live until that loop ends.
+func (a *App) invalidateDisconnectedBuild(p *project) {
+	var attached []*buildOperation
+	newest := p.build.newest
+	p.build.running = slices.DeleteFunc(p.build.running, func(op *buildOperation) bool {
+		if _, ok := op.process.(*remoteProcess); !ok {
+			return false
+		}
+		// A queued replacement still belongs to the lost attachment.
+		op.then = nil
+		attached = append(attached, op)
+		return true
+	})
+	a.invalidateBuild(p)
+	p.build.running = attached
+	if p.build.owns(newest) {
+		p.build.newest = newest
+		p.build.status = newest.status
+	}
 }
 
 // remoteRunRejoin is how a run of p waits, off the window thread, for the session that replaces

@@ -555,7 +555,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #448: Before Launch behavior booleans on run configurations (Refs #2173).
 # Core main #449: localize agent display names and build-system labels (#2493, #2139).
 # Core main #451: local branch protection defaults, override precedence, draft validation, and write gates (includes #452).
-PINNED_CORE_REVISION="c345ff1a949e1971b18353c7bd86e54bd51bb895"
+# Core #168 adds remote plugin execution and file watches on top of #451.
+PINNED_CORE_REVISION="92270accc1a8e182343afab89c54cb1fd23e354c"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
@@ -853,7 +854,12 @@ if [[ ! -s "$NATIVE_LIBS_FILE" ]]; then
 fi
 
 printf '%s\n' "$FEATURE_MODE" > "$FEATURE_FILE"
-install -m 0644 "$LIBRARY_DIR/liblithe_core.a" "$STAGE_DIR/lib/liblithe_core.a"
+# Compare before install: BSD install -C can still stage a temporary copy
+# before comparing, so an unchanged archive can otherwise exhaust disk space.
+STAGED_LIBRARY="$STAGE_DIR/lib/liblithe_core.a"
+if [[ -L "$STAGED_LIBRARY" ]] || ! cmp -s "$LIBRARY_DIR/liblithe_core.a" "$STAGED_LIBRARY"; then
+    install -m 0644 "$LIBRARY_DIR/liblithe_core.a" "$STAGED_LIBRARY"
+fi
 install -m 0644 "$CORE_DIR/rust/crates/core/include/lithe_core.h" "$STAGE_DIR/include/lithe_core.h"
 
 # On Windows GNU targets, copy any Cargo-supplied native import archives referenced by

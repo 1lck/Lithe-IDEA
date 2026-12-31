@@ -479,7 +479,7 @@ func TestSharedBuildProviderClearsStaleFailureState(t *testing.T) {
 	h.app.tasks.running.Add(1)
 	go func() {
 		defer h.app.tasks.running.Done()
-		client, err := h.app.sharedBuildProvider(ctx, p, instance, langID)
+		client, err := h.app.sharedBuildProvider(ctx, p, instance, langID, nil, 0)
 		done <- startResult{client: client, err: err}
 	}()
 	t.Cleanup(func() {

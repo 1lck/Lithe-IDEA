@@ -65,7 +65,7 @@ func (r *settingsWatchRegistry) watch(caller pluginhost.Caller, version string, 
 	if resources != nil {
 		// Passive lease: watching settings must not keep an idle backend alive,
 		// and ending either the session or the workspace context drops the watch.
-		resources.register(caller, workspace.ContextID, func() {
+		resources.register(caller, workspace.ContextRef, func() {
 			r.remove(key, entry)
 		}, 0, "", true)
 	}
@@ -121,7 +121,7 @@ func (s *Service) handleSettingsWatch(ctx context.Context, params json.RawMessag
 	if err := decodeStrict(params, &request); err != nil {
 		return nil, invalidParams(err)
 	}
-	caller, session, refusal := s.buildCaller(ctx)
+	caller, session, refusal := s.backendCaller(ctx)
 	if refusal != nil {
 		return nil, refusal
 	}

@@ -51,7 +51,7 @@ func (s *Service) setViewBadge(ctx context.Context, root, pluginID, viewID, targ
 		if !ok {
 			return nil, &HostError{Code: CodeContextExpired, Message: "The workspace is no longer open."}
 		}
-		lease := s.resources.register(caller, workspace.ContextID, func() {
+		lease := s.resources.register(caller, workspace.ContextRef, func() {
 			badge.expired.Store(true)
 			host.ReleaseViewBadge(root, badge)
 		}, 0, "", true)

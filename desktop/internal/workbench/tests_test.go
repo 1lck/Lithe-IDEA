@@ -74,13 +74,18 @@ func TestFixtureTestRunner(t *testing.T) {
 // marks it enabled without the user installation or trust flow.
 func testsHarness(t *testing.T) *harness {
 	t.Helper()
+	return testsHarnessWithManifest(t, testsPanelManifest)
+}
+
+func testsHarnessWithManifest(t *testing.T, manifest string) *harness {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	preferences := store.At(dir)
 	pluginRoot := t.TempDir()
-	installTestsPanelPlugin(t, pluginRoot)
+	installTestsPanelManifest(t, pluginRoot, manifest)
 	if err := pluginstate.New(preferences).SetEnabled("dev.lithe.test.tests-panel", true); err != nil {
 		t.Fatal(err)
 	}
@@ -95,11 +100,15 @@ func testsHarness(t *testing.T) *harness {
 
 func installTestsPanelPlugin(t *testing.T, pluginRoot string) {
 	t.Helper()
+	installTestsPanelManifest(t, pluginRoot, testsPanelManifest)
+}
+func installTestsPanelManifest(t *testing.T, pluginRoot, manifest string) {
+	t.Helper()
 	installed := filepath.Join(pluginRoot, "dev.lithe.test.tests-panel", "1.0.0")
 	if err := os.MkdirAll(installed, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(testsPanelManifest), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -240,6 +249,30 @@ func (h *harness) doubleClickNamed(name string) {
 		h.t.Fatal(err)
 	}
 	h.settleChain()
+}
+
+func TestTestsPanelUsesExitCodeWhenNoReportIsDeclared(t *testing.T) {
+	manifest := strings.Replace(testsPanelManifest,
+		",\n      \"results\": {\"decoder\": \"junitXml\", \"reports\": [\"reports/*.xml\"]}", "", 1)
+	h := testsHarnessWithManifest(t, manifest)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "fixture.test"), []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	installTestRunner(t, root)
+	p := openTestsPanel(t, h, root)
+
+	clickRun(t, h)
+	awaitStateWithin(t, h, 30*time.Second, "the test command to finish", func() bool {
+		return p.tests.last != nil && !p.tests.running
+	})
+	if p.tests.failed != "" || !p.tests.verdict.Success || p.tests.hasResults {
+		t.Fatalf("expected a successful test command without a report: verdict=%+v failure=%q hasResults=%v",
+			p.tests.verdict, p.tests.failed, p.tests.hasResults)
+	}
+	if !strings.Contains(p.tests.output.all(), "PASS") {
+		t.Fatalf("test console lost the command output: %q", p.tests.output.all())
+	}
 }
 
 func TestTestsPanelStopCancelsAndPublishesNoOutcome(t *testing.T) {

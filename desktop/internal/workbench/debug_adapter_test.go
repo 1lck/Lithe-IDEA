@@ -36,6 +36,13 @@ func TestDebugAdapterRunner(t *testing.T) {
 // the exit code the stdio runner reports, and 0 when the peer disconnects.
 // In silent mode it observes initialize but sends no replies.
 func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, silentInitialize func()) int {
+	return serveFixtureAdapterWithHooks(input, output, workspace, silentInitialize, nil)
+}
+
+func serveFixtureAdapterWithAttach(input io.Reader, output io.Writer, workspace string, attach func(json.RawMessage) error) int {
+	return serveFixtureAdapterWithHooks(input, output, workspace, nil, attach)
+}
+func serveFixtureAdapterWithHooks(input io.Reader, output io.Writer, workspace string, silentInitialize func(), attach func(json.RawMessage) error) int {
 	source := filepath.Join(workspace, "tests", "debug_source.go")
 	callee := filepath.Join(workspace, "tests", "debug_callee.go")
 	_, calleeErr := os.Stat(callee)
@@ -111,6 +118,17 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 			write(map[string]any{"type": "response", "request_seq": request.Seq, "success": true, "command": request.Command, "body": result})
 		}
 		switch request.Command {
+		case "attach":
+			if attach != nil {
+				if err := attach(request.Body); err != nil {
+					write(map[string]any{"type": "response", "request_seq": request.Seq, "success": false, "command": request.Command, "message": err.Error()})
+					continue
+				}
+			}
+			respond(map[string]any{})
+			if attach != nil {
+				event("stopped", map[string]any{"reason": "breakpoint", "threadId": 7})
+			}
 		case "initialize":
 			respond(map[string]any{
 				"supportsConfigurationDoneRequest":      true,

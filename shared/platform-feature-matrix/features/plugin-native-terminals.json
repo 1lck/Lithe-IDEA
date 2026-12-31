@@ -2,9 +2,9 @@
   "id": "plugin-native-terminals",
   "area": "扩展",
   "group": "插件与主题",
-  "capability": "确认插件请求后在终端面板启动程序，显示、关闭或重开，并订阅每次运行的退出状态。",
+  "capability": "确认插件请求后在终端面板启动程序，显示、关闭或重开，并订阅每次运行的退出状态。可信远程项目可启动插件终端。",
   "owner": "Extensions / Terminal",
-  "verification": "用合成后端创建终端，核对程序、参数与目录确认，再显示、关闭、重开和释放；检查保留文本不进入新进程输入，退出事件每代仅一次，关闭项目清理句柄与进程。",
+  "verification": "用合成后端创建终端，核对程序、参数与目录确认，再显示、关闭、重开和释放；检查保留文本不进入新进程输入，退出事件每代仅一次，关闭项目清理句柄与进程。确认框应展示连接及远端工作目录，拒绝越界路径，断线重连后必须重新确认。",
   "notes": "每个插件的终端句柄和保留文本有上限；Linux、macOS 使用伪终端，Windows 使用本机控制台适配，仍分别需要运行验收。",
   "macos": {
     "implementationStatus": "implemented",
@@ -13,7 +13,8 @@
       "desktop/internal/pluginservice/hostterminal.go",
       "desktop/internal/workbench/pluginterminals.go",
       "desktop/internal/pluginservice/hostworkbench_test.go",
-      "desktop/internal/termview/pluginterm_test.go"
+      "desktop/internal/termview/pluginterm_test.go",
+      "desktop/internal/workbench/remote_terminal_test.go"
     ]
   },
   "windows": {
@@ -23,7 +24,8 @@
       "desktop/internal/pluginservice/hostterminal.go",
       "desktop/internal/workbench/pluginterminals.go",
       "desktop/internal/pluginservice/hostworkbench_test.go",
-      "desktop/internal/termview/pluginterm_test.go"
+      "desktop/internal/termview/pluginterm_test.go",
+      "desktop/internal/workbench/remote_terminal_test.go"
     ]
   },
   "linux": {
@@ -35,7 +37,8 @@
       "desktop/internal/pluginservice/hostworkbench_test.go",
       "desktop/internal/termview/pluginterm_test.go",
       "desktop/internal/localshell/backend_unix.go",
-      "desktop/internal/localshell/input_mode_linux.go"
+      "desktop/internal/localshell/input_mode_linux.go",
+      "desktop/internal/workbench/remote_terminal_test.go"
     ]
   },
   "legacy": {

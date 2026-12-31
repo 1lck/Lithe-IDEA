@@ -43,6 +43,9 @@ var ErrAssembly = errors.New("plugin service cannot be assembled")
 // satisfies it.
 type Kernel interface {
 	PlanPluginSettingsAction(context.Context, core.PluginSettingsActionRequest) (core.PluginSettingsActionPlan, error)
+	ReadPluginFile(context.Context, core.PluginFileRequest) (json.RawMessage, error)
+	PluginWatchChanges(context.Context, core.PluginWatchChangesRequest) (json.RawMessage, error)
+	ReadWorkspaceConfiguration(context.Context, string, int64) (*string, error)
 	pluginhost.ManifestValidator
 	pluginbackend.Kernel
 	ResolveNativeExecution(context.Context, core.NativeExecutionRequest) (core.NativeExecution, error)
@@ -154,8 +157,10 @@ type Service struct {
 	workflow        *workflowResources
 	viewRefresh     viewRefreshRegistry
 	// Test result pages live only while the originating backend handles completion.
-	testPages    sync.Map
-	testSequence atomic.Uint64
+	testPages          sync.Map
+	testSequence       atomic.Uint64
+	workspaceWatchesMu sync.Mutex
+	workspaceWatches   map[*remoteWorkspaceWatch]struct{}
 	// Runs owns the processes backends start through run/start.
 	Runs *Runs
 	// Tools resolves a tool a plugin requires for tools/resolve; every request is
@@ -290,6 +295,7 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 		preferences:         preferences,
 		resources:           newHostResources(),
 		settingsWatches:     newSettingsWatchRegistry(),
+		workspaceWatches:    make(map[*remoteWorkspaceWatch]struct{}),
 		ledger:              ledger,
 		messages:            newMessageLimiter(),
 		keymapSnapshots:     newKeymapSnapshotStore(),

@@ -210,12 +210,13 @@ func (d *document) dirty() bool { return d.view.Dirty() || d.recreateMissing || 
 // opened. line is one-based, as the editor and search results use; column is
 // zero-based UTF-16, as Core and LSP report a position.
 type documentLocation struct {
-	line      int
-	column    int
-	columnSet bool
-	scrollX   float32
-	scrollY   float32
-	scrollSet bool
+	connection *core.RemoteWorkspaceConnection
+	line       int
+	column     int
+	columnSet  bool
+	scrollX    float32
+	scrollY    float32
+	scrollSet  bool
 	// group is the editor group the file opens in when it is still there; "" opens it
 	// where files open (placeEditorMember). A restored session sets it (editor_session.go).
 	group string
@@ -236,6 +237,8 @@ type documentSet struct {
 	clock uint64
 	// opening are the paths being read, so a second click while one is read opens nothing.
 	opening map[string]bool
+	// Only scoped reads are tied to the authorizing workspace attachment.
+	openingConnection map[string]*core.RemoteWorkspaceConnection
 	// openingWantsTab tracks tabless reads. The first request for a tab changes false to true;
 	// a later explicit open always takes precedence over a pending automatic reveal.
 	openingWantsTab map[string]bool
@@ -324,9 +327,23 @@ func (a *App) openFile(p *project, path string) {
 	a.openFileWithTreeFocus(p, path, gfx.ID{})
 }
 
+// openFileWith reads the bytes authorized by one plugin page on one attachment.
+func (a *App) openFileWith(p *project, path string, bytesOf documentBytes, connection *core.RemoteWorkspaceConnection) {
+	if path != "" {
+		p.debug.revealSeq++
+	}
+	a.openFileWithOptions(p, path, gfx.ID{}, documentOpenOptions{bytesOf: bytesOf, connection: connection})
+}
+
+func (a *App) openFileAtPositionWith(p *project, path string, line, column int, bytesOf documentBytes, connection *core.RemoteWorkspaceConnection) {
+	a.openFileAtPositionWithOptions(p, path, line, column, false, false, documentOpenOptions{bytesOf: bytesOf, connection: connection})
+}
+
 // documentOpenOptions customizes an internal background file open. The zero value is a normal
 // user-initiated open.
 type documentOpenOptions struct {
+	bytesOf      documentBytes
+	connection   *core.RemoteWorkspaceConnection
 	quietMissing bool
 	stale        func() bool
 }
@@ -399,6 +416,10 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 	}
 	hasOpts := opts.quietMissing || opts.stale != nil
 	loading := p.docs.opening[path]
+	if previous := p.docs.openingConnection[path]; previous != nil && !previous.IsCurrent() {
+		loading = false
+		delete(p.docs.openingConnection, path)
+	}
 	if loading {
 		wantsTab, tabless := p.docs.openingWantsTab[path]
 		if tabless {
@@ -429,7 +450,16 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 	name := filepath.Base(path)
 	kernel, _ := a.kernel.(editorKernel)
 	budget := int64(a.searchPreferences.MaxFileBytes)
-	bytesOf := a.documentBytesOf(p)
+	bytesOf, connection := opts.bytesOf, opts.connection
+	if bytesOf == nil {
+		bytesOf = a.documentBytesOf(p)
+	}
+	if connection != nil {
+		if p.docs.openingConnection == nil {
+			p.docs.openingConnection = make(map[string]*core.RemoteWorkspaceConnection)
+		}
+		p.docs.openingConnection[path] = connection
+	}
 	remote := p.remote != nil
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		// A host file is read over the session (remote_documents.go); decoding, recovery and the
@@ -473,6 +503,10 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 			languageID, grammar = a.resolveDocumentLanguage(ctx, registry, path, snapshot)
 		}
 		return func(a *App) {
+			if p.docs.openingConnection[path] != connection {
+				return
+			}
+			delete(p.docs.openingConnection, path)
 			delete(p.docs.opening, path)
 			delete(p.docs.openingWantsTab, path)
 			preview := !p.docs.openingTreeFocus[path].IsZero()
@@ -481,6 +515,13 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 			delete(p.docs.openingOptions, path)
 			location := p.docs.locations[path]
 			delete(p.docs.locations, path)
+			if connection != nil && !connection.IsCurrent() {
+				a.openFinished(p, path, errRemoteDisconnected)
+				return
+			}
+			if location.connection != nil && !location.connection.IsCurrent() {
+				location = documentLocation{}
+			}
 			if opts.stale != nil && opts.stale() {
 				a.openFinished(p, path, context.Canceled)
 				return
@@ -525,10 +566,8 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 				}
 			}
 			// A plugin that serves this language starts its server the first time a
-			// file of it is opened, not when the project opens: a workspace of Go
-			// files must not pay for a Java server. A remote workspace runs none on this
-			// computer, which would read the placeholder.
-			if languageID != "" && !remote {
+			// file of it is opened. Its process uses the workspace host.
+			if languageID != "" {
 				a.startPluginServer(languageID)
 			}
 			if d := p.docs.byPath(path); d != nil {
@@ -665,7 +704,7 @@ func (a *App) openFileAtPositionWithOptions(p *project, path string, line, colum
 		columnSet:  true,
 		group:      anchor,
 		rightSplit: rightSplit,
-		readOnly:   readOnly,
+		readOnly:   readOnly, connection: opts.connection,
 	})
 	p.debug.revealSeq++
 	a.openFileWithOptions(p, path, gfx.ID{}, opts)

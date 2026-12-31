@@ -213,7 +213,7 @@ func TestWorkspaceWatchDisposeCancelsAnInFlightNotification(t *testing.T) {
 	// Check the shared per-session native limit before allocating an OS stream.
 	var placeholders []string
 	for range maxBuildConfigurationWatches {
-		placeholders = append(placeholders, service.resources.addLimited(caller, workspace.ContextID, nil, maxBuildConfigurationWatches))
+		placeholders = append(placeholders, service.resources.addLimited(caller, workspace.ContextRef, nil, maxBuildConfigurationWatches))
 	}
 	if _, refusal := service.HostServices.Respond(ctx, methodWorkspaceWatch, body); refusal == nil || refusal.Code != "plugin.host.limitExceeded" {
 		t.Fatalf("limit = %+v", refusal)

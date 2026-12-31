@@ -101,7 +101,7 @@ func TestSettingsWatchDeliversEffectiveValuesAndDropsOnDisposal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := service.PlanSettingsDelivery(ctx, editor, "global", []string{"restart"}, workspaceDir)
+	before, err := service.PlanSettingsDelivery(ctx, editor, "global", []string{"restart"}, workspaceDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestSettingsWatchDeliversEffectiveValuesAndDropsOnDisposal(t *testing.T) {
 	if err != nil || !saveRes.Committed {
 		t.Fatalf("save global setting: committed=%v err=%v", saveRes.Committed, err)
 	}
-	delivery, err := service.PlanSettingsDelivery(ctx, editor, "global", saveRes.Effects, workspaceDir)
+	delivery, err := service.PlanSettingsDelivery(ctx, editor, "global", saveRes.Effects, workspaceDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

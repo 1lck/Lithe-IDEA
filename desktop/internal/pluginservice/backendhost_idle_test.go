@@ -49,7 +49,7 @@ func TestBackendHostIdlePolicyStopsIdleSessionAndRespectsHolds(t *testing.T) {
 	})
 
 	// Register a host resource and keep allowStop=false: idle checks must not stop the session.
-	subID := service.resources.add(pluginhost.Caller{PluginID: pluginID, SessionID: session.Session.ID}, "ctx", func() {})
+	subID := service.resources.add(pluginhost.Caller{PluginID: pluginID, SessionID: session.Session.ID}, ContextRef{ContextID: "ctx", Generation: 1}, func() {})
 	service.Host.SetIdlePolicy(25*time.Millisecond, func(id string) bool {
 		return id == pluginID && allowStop.Load()
 	})

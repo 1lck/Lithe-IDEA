@@ -30,6 +30,8 @@ type BackendRequest struct {
 	Context ContextRef
 	// Architecture is the platform architecture Core plans for.
 	Architecture string
+	// RemoteConnection is the attachment captured by the window for this start.
+	RemoteConnection *core.RemoteWorkspaceConnection
 	// ProjectCodeAllowed is whether the user trusts the workspace. Without it Core plans no
 	// language server that would run project code, and the start fails with
 	// core.LaunchUntrustedWorkspace.
@@ -52,6 +54,7 @@ type LanguageSession struct {
 	Warnings  error
 	manifest  json.RawMessage
 	workspace string
+	remote    *core.RemoteWorkspaceConnection
 	// Session is Core's session.
 	Session pluginbackend.Session
 	// Documents keeps the session's open documents in step with the editor.
@@ -73,6 +76,11 @@ type LanguageSession struct {
 	// workspace configuration; an immediate setting change asks it again.
 	launch *launchConfiguration
 	languageSessionState
+}
+
+// ServesAttachment reports whether the server belongs to this exact workspace connection.
+func (s *LanguageSession) ServesAttachment(connection *core.RemoteWorkspaceConnection) bool {
+	return (s.remote == nil && connection == nil) || s.remote.SameAttachment(connection)
 }
 
 // LanguageServerProviderID returns the provider identifier passed to Core when starting the
@@ -98,6 +106,7 @@ func LanguageServerProviderIDForWorkspace(pluginID, workspaceID string) string {
 // It returns a nil session and no error when nothing serves the language: that is
 // the ordinary case for most files, not a failure.
 func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanager.Entry, languageID string, request BackendRequest) (*LanguageSession, error) {
+	ctx = core.WithoutRemoteWorkspace(ctx)
 	provider, ok, err := s.languageServerProvider(ctx, entries, languageID)
 	entry := provider.entry
 	if !ok {
@@ -128,14 +137,41 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 	if contextErr != nil {
 		return fail(contextErr)
 	}
-	settings, settingsErr := s.Settings.Load(ctx, manifest, request.WorkingDirectory)
+	settings, settingsErr := s.ReadWorkspacePluginSettings(ctx, manifest, request.WorkingDirectory, request.RemoteConnection)
 	if settingsErr != nil {
 		return fail(settingsErr)
 	}
 	var runtimes RuntimeEnvironment
+	var workspacePlan *core.PluginBackendPlan
+	uiProcess := request.RemoteConnection == nil
+	if request.RemoteConnection != nil {
+		request.Architecture = workspaceContext.remote.platform.Arch
+		plan, planErr := s.kernel.PlanPluginLanguageServer(ctx, manifest, languageID, core.PluginBackendDirectories{
+			Architecture:        request.Architecture,
+			RemoteWorkspace:     true,
+			ProbeLocalPlacement: true,
+			Settings:            settings.Settings,
+			ProjectSettings:     settings.ProjectSettings,
+			ProjectCodeAllowed:  request.ProjectCodeAllowed,
+		})
+		if planErr != nil {
+			if core.IsLaunchRemoteUnsupported(planErr) {
+				return nil, err
+			}
+			return fail(planErr)
+		}
+		uiProcess = plan.Placement == "ui"
+		if !uiProcess && plan.Launch.Kind != "backend" {
+			workspacePlan = &plan
+		}
+	}
 	if provider.declared.HasManagedRuntimes {
 		var runtimeErr error
-		runtimes, runtimeErr = s.ensureRuntimes(ctx, manifest, entry.Installed.Path, entry.Installed.ID, entry.Installed.Version, false, &settings.State, request.RuntimeProgress)
+		if uiProcess {
+			runtimes, runtimeErr = s.ensureRuntimes(ctx, manifest, entry.Installed.Path, entry.Installed.ID, entry.Installed.Version, false, &settings, request.RuntimeProgress)
+		} else {
+			runtimes, runtimeErr = s.prepareRemoteRuntimes(ctx, entry.Installed, manifest, request.RemoteConnection, workspaceContext.HostPlatform(), request.RuntimeProgress)
+		}
 		if runtimeErr != nil {
 			return fail(runtimeErr)
 		}
@@ -153,9 +189,6 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 	// would no longer match the digest the user approved. Plugin-wide state
 	// survives version updates and is removed on uninstall.
 	stateDirectory := pluginpkg.DataRoot(s.Root, entry.Installed.ID)
-	if stateErr := os.MkdirAll(stateDirectory, 0o700); stateErr != nil {
-		return fail(stateErr)
-	}
 	workspaceID := ""
 	if workspaceContext.Path != "" && s.Contexts != nil {
 		workspaceID = s.Contexts.RootID(entry.Installed.ID, workspaceContext.Path)
@@ -168,21 +201,34 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		LanguageID:         languageID,
 		Attempt:            attempt,
 		StateDirectory:     stateDirectory,
-		LogDirectory:       s.logDirectory(ctx, entry.Installed.ID),
 		Architecture:       request.Architecture,
-		Settings:           settings.State.Settings,
-		ProjectSettings:    settings.State.ProjectSettings,
+		RemoteConnection:   request.RemoteConnection,
+		Settings:           settings.Settings,
+		ProjectSettings:    settings.ProjectSettings,
 		RootURI:            request.RootURI,
 		WorkingDirectory:   request.WorkingDirectory,
 		ManagedTools:       runtimes.Tools,
 		ProjectCodeAllowed: request.ProjectCodeAllowed,
+		Plan:               workspacePlan,
+	}
+	if uiProcess {
+		if stateErr := os.MkdirAll(stateDirectory, 0o700); stateErr != nil {
+			return fail(stateErr)
+		}
+		start.LogDirectory = s.logDirectory(ctx, entry.Installed.ID)
+	} else {
+		start.ManagedToolConnection = request.RemoteConnection
+		start.PrepareRemote = s.RemoteDeployment(entry.Installed, manifest, workspaceContext.HostPlatform(), request.RuntimeProgress)
 	}
 	temporary := ""
 	var launch *launchConfiguration
 	retention, hasRetention := declaredLanguageServerStateRetention(manifest, languageID)
 	if provider.server.BackendLaunch {
-		resolved, resolveErr := s.resolveBackendLaunch(ctx, entry.Installed.ID, entry.Installed.Version, manifest, languageID, workspaceContext, start, runtimes, provider.declared.RequiresTools)
+		resolved, resolveErr := s.resolveBackendLaunch(ctx, entry.Installed.ID, entry.Installed.Version, manifest, languageID, workspaceContext, start, runtimes, provider.declared.RequiresTools, uiProcess)
 		if resolveErr != nil {
+			if core.IsLaunchRemoteUnsupported(resolveErr) {
+				return nil, err
+			}
 			return fail(resolveErr)
 		}
 		start.Plan = resolved.plan
@@ -190,7 +236,7 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		temporary = resolved.directories.temporary
 		start.ServerTemporaryDirectory = temporary
 		launch = resolved.configuration
-	} else if hasRetention && workspaceContext.Path != "" {
+	} else if uiProcess && hasRetention && workspaceContext.Path != "" {
 		workspaceState, dirErr := languageServerWorkspaceStateDir(s.Root, entry.Installed.ID, languageID, workspaceContext.Path)
 		if dirErr != nil {
 			return fail(dirErr)
@@ -208,6 +254,9 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 	started, startErr := s.Backend.Start(ctx, start)
 	if startErr != nil {
 		s.removeTemporary(ctx, temporary)
+		if core.IsLaunchRemoteUnsupported(startErr) {
+			return nil, err
+		}
 		return fail(startErr)
 	}
 	session := &LanguageSession{
@@ -218,6 +267,7 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		Warnings:          err,
 		manifest:          append(json.RawMessage(nil), manifest...),
 		workspace:         request.WorkingDirectory,
+		remote:            request.RemoteConnection,
 		Session:           started,
 		Documents:         pluginlsp.New(s.kernel, started.ID),
 		ContextID:         workspaceContext.ContextID,
@@ -263,6 +313,14 @@ func (s *Service) workspaceForBackend(ctx context.Context, request BackendReques
 		return WorkspaceContext{}, err
 	}
 	if filepath.Clean(workspace.Path) != filepath.Clean(request.WorkingDirectory) {
+		return WorkspaceContext{}, ErrContextExpired
+	}
+	if workspace.remote.binding != nil {
+		remote := request.RemoteConnection
+		if !remote.IsCurrent() || core.RemoteWorkspaceOf(remote.Context(ctx)) != workspace.remote.binding {
+			return WorkspaceContext{}, &core.Error{Code: core.CodeConnectionClosed, Message: "The workspace connection changed."}
+		}
+	} else if request.RemoteConnection != nil {
 		return WorkspaceContext{}, ErrContextExpired
 	}
 	return workspace, nil

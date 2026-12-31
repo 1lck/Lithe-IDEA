@@ -396,7 +396,7 @@ func (m *Manager) archive(ctx context.Context, artifact Artifact, base string, p
 	if progress != nil && errors.Is(checkErr, ErrCorrupt) {
 		progress(Progress{ID: artifact.ID, Phase: "repairing", Total: -1, Cause: checkErr})
 	}
-	download, cleanup, err := m.downloadArchive(ctx, artifact, progress)
+	download, cleanup, err := m.DownloadArchive(ctx, artifact, progress)
 	if err != nil {
 		return nil, err
 	}

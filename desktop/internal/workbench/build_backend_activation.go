@@ -140,7 +140,9 @@ func (a *App) detectProjectBuildSystems(ctx context.Context, kernel Kernel, lang
 		return snapshot, err
 	}
 	var diagErrs []error
-	if snapshot.canonicalRoot == "" {
+	// A remote root is a local placeholder. Only the host may inspect project files.
+	remote := core.RemoteWorkspaceOf(ctx) != nil
+	if !remote && snapshot.canonicalRoot == "" {
 		resolved, rerr := filepath.EvalSymlinks(workspaceRoot)
 		if rerr == nil {
 			snapshot.canonicalRoot = resolved
@@ -149,13 +151,14 @@ func (a *App) detectProjectBuildSystems(ctx context.Context, kernel Kernel, lang
 		}
 		// log-exempt: 预期的缺失：工作区路径不存在时无法规范化，由后续构建检测错误上报。
 	}
-	installedSnapshot, readErr := a.plugins.ReadInstalled(ctx, entries)
+	clientCtx := core.WithoutRemoteWorkspace(ctx)
+	installedSnapshot, readErr := a.plugins.ReadInstalled(clientCtx, entries)
 	plugins, buildErr := installedSnapshot.BuildPlugins()
 	executionProviders, execErr := installedSnapshot.ExecutionProviders()
 	pluginErr := errors.Join(readErr, buildErr, execErr)
 	snapshot.executionProviders = executionProviders
 	// The manifests carry their option text in the interface language from here on.
-	manifests := a.localizeBuildManifests(ctx, kernel, language, plugins)
+	manifests := a.localizeBuildManifests(clientCtx, kernel, language, plugins)
 	byPlugin := make(map[string]pluginservice.BuildPlugin, len(plugins))
 	for index, plugin := range plugins {
 		plugin.Manifest = manifests[index]
@@ -185,22 +188,26 @@ func (a *App) detectProjectBuildSystems(ctx context.Context, kernel Kernel, lang
 		if len(detected.Model) != 0 && string(detected.Model) != "null" {
 			if err := json.Unmarshal(detected.Model, &instance.Model); err == nil {
 				instance.modelLoaded = true
-				roots, rootsErr := existingModuleRoots(workspaceRoot, instance.Model.Projects)
-				instance.presentModuleRoots = roots
-				if rootsErr != nil {
-					diagErrs = append(diagErrs, rootsErr)
+				if !remote {
+					roots, rootsErr := existingModuleRoots(workspaceRoot, instance.Model.Projects)
+					instance.presentModuleRoots = roots
+					if rootsErr != nil {
+						diagErrs = append(diagErrs, rootsErr)
+					}
 				}
 			} else {
 				instance.modelError = err.Error()
 				diagErrs = append(diagErrs, err)
 			}
 		}
-		if sync, computed, syncErr := computeBuildSyncFingerprint(ctx, kernel, workspaceRoot, instance, buildProjectPaths(instance.Model.Projects)); syncErr != nil {
-			snapshot.syncErr = errors.Join(snapshot.syncErr, syncErr)
-		} else if computed {
-			instance.syncWatch = sync.Watch
-			if instance.modelLoaded {
-				instance.syncFingerprint = sync.Fingerprint
+		if !remote {
+			if sync, computed, syncErr := computeBuildSyncFingerprint(ctx, kernel, workspaceRoot, instance, buildProjectPaths(instance.Model.Projects)); syncErr != nil {
+				snapshot.syncErr = errors.Join(snapshot.syncErr, syncErr)
+			} else if computed {
+				instance.syncWatch = sync.Watch
+				if instance.modelLoaded {
+					instance.syncFingerprint = sync.Fingerprint
+				}
 			}
 		}
 		instances = append(instances, instance)

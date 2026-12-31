@@ -336,12 +336,12 @@ type remoteStepTimeoutKernel struct {
 	failKill          bool
 }
 
-func (k *remoteStepTimeoutKernel) RemoteRunProcess(ctx context.Context, session string, open core.RemoteProcessOpen, events core.RemoteProcessEvents) (core.RemoteProcessExit, error) {
+func (k *remoteStepTimeoutKernel) RunRemoteProcess(ctx context.Context, open core.RemoteProcessOpen, events core.RemoteProcessEvents) (core.RemoteProcessExit, error) {
 	if k.blockBeforeAttach {
 		<-ctx.Done()
 		return core.RemoteProcessExit{}, ctx.Err()
 	}
-	return k.remoteHostKernel.RemoteRunProcess(ctx, session, open, events)
+	return k.remoteHostKernel.RunRemoteProcess(ctx, open, events)
 }
 
 func (k *remoteStepTimeoutKernel) RemoteProcessKill(ctx context.Context, session string, processID uint64, force bool) error {
@@ -365,8 +365,8 @@ func TestRunProcessSpanRemoteStepTimeouts(t *testing.T) {
 			stepLogs := newWorkbenchSpanLog()
 			k.setRuns(func(r *remoteHostRuns) { r.hold, r.signalled = true, make(chan struct{}) })
 			host := remoteRunHost{
-				kernel:   &remoteStepTimeoutKernel{remoteHostKernel: k, blockBeforeAttach: tc.blockBeforeAttach, failKill: tc.failKill},
-				binding:  p.remote.binding,
+				kernel:     &remoteStepTimeoutKernel{remoteHostKernel: k, blockBeforeAttach: tc.blockBeforeAttach, failKill: tc.failKill},
+				connection: p.remote.binding.CaptureConnection(), hostRoot: p.remote.binding.RemoteRoot(), resolveTool: h.app.resolveToolchainSelection,
 				root:     p.root,
 				language: h.app.language(),
 				current:  p.remote.current,

@@ -255,7 +255,7 @@ func TestInspectRunConfigurationsCarriesRemoteWorkspaceBinding(t *testing.T) {
 
 	binding.Attach("session-run-inspect")
 	wire, owner, session, err := remoteWorkspaceRequest(ctx, "runConfig.inspect")
-	if err != nil || owner != binding || session == nil || *session != "session-run-inspect" || wire == nil {
+	if err != nil || owner != binding || session == nil || session.id != "session-run-inspect" || wire == nil {
 		t.Fatalf("remoteWorkspaceRequest = (%+v, %v, %v, %v), want attached binding", wire, owner, session, err)
 	}
 

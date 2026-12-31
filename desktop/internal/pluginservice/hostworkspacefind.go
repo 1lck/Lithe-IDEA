@@ -21,9 +21,9 @@ type WorkspaceFindHost interface {
 
 func (s *Service) registerWorkspaceFind(host WorkspaceFindHost) error {
 	for _, method := range []string{methodWorkspaceFindFiles, methodWorkspaceFindText} {
-		if err := s.HostServices.Register(method, func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+		if err := s.HostServices.AttachLocalWorkspace(method, func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 			return s.handleWorkspaceFind(ctx, host, method, params)
-		}); err != nil {
+		}, s.routeWorkspaceFile); err != nil {
 			return err
 		}
 	}

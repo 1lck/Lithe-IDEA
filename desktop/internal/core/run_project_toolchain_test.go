@@ -315,7 +315,7 @@ func TestProjectToolchainCarriesRemoteWorkspaceBinding(t *testing.T) {
 
 	binding.Attach("session-run-project-toolchain")
 	wire, owner, session, err := remoteWorkspaceRequest(ctx, "runConfig.projectToolchain")
-	if err != nil || owner != binding || session == nil || *session != "session-run-project-toolchain" || wire == nil {
+	if err != nil || owner != binding || session == nil || session.id != "session-run-project-toolchain" || wire == nil {
 		t.Fatalf("remoteWorkspaceRequest = (%+v, %v, %v, %v), want attached binding", wire, owner, session, err)
 	}
 

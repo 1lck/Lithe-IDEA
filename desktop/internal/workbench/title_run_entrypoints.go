@@ -54,7 +54,8 @@ func (t currentFileTarget) matches(p *project) bool {
 // loaded first, since the configuration names the model's project; a press waits for it as a
 // press on a configuration does.
 func (a *App) performCurrentFileAction(p *project, action titleAction) {
-	if a.refuseRemote(p, "run_current_file") {
+	connection, connected := captureWorkspaceConnection(p)
+	if !connected {
 		return
 	}
 	doc := p.selectedDocument(p.docs.group)
@@ -75,12 +76,12 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 		return
 	}
 	if doc == nil || doc.path == "" {
-		a.runCurrentFileEditorAction(p, doc, action, nil)
+		a.runCurrentFileEditorAction(p, doc, action, nil, connection)
 		return
 	}
 	relative, err := filepath.Rel(p.root, doc.path)
 	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
-		a.runCurrentFileEditorAction(p, doc, action, nil)
+		a.runCurrentFileEditorAction(p, doc, action, nil, connection)
 		return
 	}
 	file := filepath.ToSlash(relative)
@@ -107,7 +108,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 	}
 	candidates = slices.DeleteFunc(candidates, func(c entrypointCandidate) bool { return !c.instance.modelLoaded })
 	if len(candidates) == 0 {
-		a.runCurrentFileEditorAction(p, doc, action, nil)
+		a.runCurrentFileEditorAction(p, doc, action, nil, connection)
 		return
 	}
 	for i := range candidates {
@@ -121,7 +122,8 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 		s.findingEntrypoint = true
 		a.saveBeforeClose(p, doc, func(ok bool) {
 			s.findingEntrypoint = false
-			if ok && a.project == p && target.matches(p) {
+			if ok && a.project == p && target.matches(p) &&
+				(connection == nil || connection.IsCurrent()) {
 				a.performCurrentFileAction(p, action)
 			}
 		})
@@ -133,12 +135,13 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 	s.findingEntrypoint = true
 	kernel := a.kernel
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		ctx = attachedWorkspaceContext(ctx, connection)
 		found, err := a.findEntrypoint(ctx, p, kernel, candidates, file, action)
 		cancelled := errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, errBuildModelInputsRevoked)
 		return func(a *App) {
 			s.findingEntrypoint = false
 			// log-exempt: 用户取消：项目关闭或请求取消后没有入口需要启动。
-			if cancelled {
+			if cancelled || (connection != nil && !connection.IsCurrent()) {
 				return
 			}
 			if !target.matches(p) {
@@ -164,12 +167,12 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 				}
 				s.findingEntrypoint = true
 				a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-					id, reused, err := a.selectOrSaveEntrypointConfiguration(ctx, p, kernel, *found, selectionReq)
+					id, reused, err := a.selectOrSaveEntrypointConfiguration(attachedWorkspaceContext(ctx, connection), p, kernel, *found, selectionReq)
 					cancelled := errors.Is(ctx.Err(), context.Canceled) || !found.inputCapture.isCurrent()
 					return func(a *App) {
 						s.findingEntrypoint = false
 						// log-exempt: 用户取消：项目关闭、请求取消或共享输入变化后没有入口需要启动。
-						if cancelled {
+						if cancelled || (connection != nil && !connection.IsCurrent()) {
 							return
 						}
 						if !found.inputCapture.isCurrent() {
@@ -226,7 +229,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 			if err != nil {
 				a.backgroundFailed("title_run_current_file", err)
 			}
-			a.runCurrentFileEditorAction(p, doc, action, err)
+			a.runCurrentFileEditorAction(p, doc, action, err, connection)
 		}
 	})
 }
@@ -437,7 +440,7 @@ func (a *App) saveEntrypointConfiguration(ctx context.Context, p *project, kerne
 	if err != nil {
 		return "", err
 	}
-	if err := applyRunConfigChanges(ctx, p.root, changes); err != nil {
+	if err := a.applyRunConfigChanges(ctx, p.root, changes); err != nil {
 		return "", err
 	}
 	return id, nil

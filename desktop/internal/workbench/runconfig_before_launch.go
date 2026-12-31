@@ -17,9 +17,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"slices"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
@@ -52,7 +52,7 @@ func (a *App) runBeforeLaunch(p *project, op *buildOperation, id string, start f
 	root, kernel := p.root, a.kernel
 	kinds, language := p.runConfigs.kinds(), a.language().Code()
 	a.background(p, runPreparationTimeout, func(ctx context.Context) func(*App) {
-		prepare, release := op.bind(ctx)
+		prepare, release := op.bind(attachedWorkspaceContext(ctx, op.connection))
 		defer release()
 		steps, err := kernel.RunBeforeLaunch(prepare, root, id, a.runTypePlugins(prepare, kernel, kinds, language))
 		return func(a *App) {
@@ -70,16 +70,6 @@ func (a *App) runBeforeLaunch(p *project, op *buildOperation, id string, start f
 			}
 			if len(steps.Steps) == 0 {
 				start()
-				return
-			}
-			// A remote workspace runs a step that starts another built-in run on its host. A
-			// plugin's task is planned by the plugin's backend on this computer, which reads no
-			// host files (#2231 §2, R3), so a list naming one does not start.
-			if p.remote != nil && slices.ContainsFunc(steps.Steps, func(step core.RunBeforeLaunchItem) bool { return step.Task != nil }) {
-				message := i18n.Shared(a.language(), "desktop.run.remote.beforeLaunch")
-				a.operationRejected("run_before_launch", "remote_workspace")
-				a.notifyError(message)
-				a.finishBuildError(p, op, errors.New(message))
 				return
 			}
 			run := func() { a.runBeforeLaunchSteps(p, op, steps.Steps, start) }
@@ -183,8 +173,9 @@ func (a *App) runBeforeLaunchSteps(p *project, op *buildOperation, steps []core.
 		run.remote = &host
 	}
 	a.background(p, 0, func(ctx context.Context) func(*App) {
+		ctx = attachedWorkspaceContext(ctx, op.connection)
 		if run.remote != nil {
-			run.remote.failed = func(operation string, err error) { a.backgroundFailedIn(ctx, operation, remoteLogError(err)) }
+			run.remote.logFailures(a, ctx)
 		}
 		for index, step := range steps {
 			header := i18n.SharedFormat(run.language, "desktop.runConfig.beforeLaunch.stepHeader", map[string]string{
@@ -240,7 +231,7 @@ func (a *App) runBeforeLaunchTask(ctx context.Context, op *buildOperation, p *pr
 		return errors.New(run.messages.TargetMissing)
 	}
 	task := *step.Task
-	spec, releaseLeases, err := a.declaredProcessSpec(ctx, run.kernel, p, run.root, run.pluginRoot, instances, captures, run.messages, func(planCtx context.Context, manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
+	planned, releaseLeases, err := a.declaredProcessSpec(ctx, run.kernel, p, run.root, run.pluginRoot, instances, captures, run.messages, func(planCtx context.Context, manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
 		return run.kernel.PlanBeforeLaunchTask(planCtx, manifest, task.BuildSystemID, run.root, core.BeforeLaunchTaskPlanRequest{
 			Task: task, WorkingDirectory: step.WorkingDirectory, Instances: sources.instances,
 			PluginDirectory: sources.pluginDirectory, WorkspaceStateDirectory: sources.stateDirectory,
@@ -260,6 +251,16 @@ func (a *App) runBeforeLaunchTask(ctx context.Context, op *buildOperation, p *pr
 		return err
 	}
 	releaseLeases()
+	if run.remote != nil {
+		host := *run.remote
+		host.label = core.NewRemoteResourceLabel("run", step.Name)
+		start, err := host.command(planned)
+		if err != nil {
+			return err
+		}
+		return host.waitStep(ctx, op, start)
+	}
+	spec := planned.local
 	span := startRunProcessSpan(ctx, run.logs, spec.Executable)
 	process, err := buildprocess.Start(ctx, spec, func(_ buildprocess.Stream, text string) { output(text) })
 	if err != nil {

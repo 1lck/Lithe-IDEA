@@ -25,6 +25,7 @@ type DebugRunInTerminalRequest struct {
 	Kind                        DebugRunInTerminalKind     `json:"kind"`
 	Title                       string                     `json:"title,omitempty"`
 	Cwd                         string                     `json:"cwd"`
+	RemoteDirectory             *string                    `json:"remoteDirectory,omitempty"`
 	Args                        []string                   `json:"args"`
 	Environment                 []DebugRunInTerminalEnvVar `json:"environment"`
 	ArgsCanBeInterpretedByShell bool                       `json:"argsCanBeInterpretedByShell"`

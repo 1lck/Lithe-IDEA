@@ -176,8 +176,26 @@ func lockLocal(ctx context.Context, preferences LocalStore) (func() error, error
 // Read reads the team document from the project and the local document from the data
 // store. A document that exists but is not valid JSON is an error, not an empty document.
 func Read(ctx context.Context, preferences LocalStore, root string) (Documents, error) {
-	docs := Documents{Team: emptyTeam, Local: EmptyLocal}
 	team, err := readTeam(ctx, root)
+	return withLocal(ctx, preferences, root, team, err)
+}
+
+// ReadRemote uses the captured connection for the team document. The client
+// root only identifies the entry in the user's local preference store.
+func ReadRemote(ctx context.Context, preferences LocalStore, root string, readConfiguration func(context.Context, string, int64) (*string, error)) (Documents, error) {
+	raw, err := readConfiguration(ctx, TeamFile, buildOptionsMaximumBytes)
+	team := emptyTeam
+	if err == nil && raw != nil {
+		team = json.RawMessage(*raw)
+		if !json.Valid(team) {
+			err = errors.New(TeamFile + ": invalid JSON")
+		}
+	}
+	return withLocal(ctx, preferences, root, team, err)
+}
+
+func withLocal(ctx context.Context, preferences LocalStore, root string, team json.RawMessage, err error) (Documents, error) {
+	docs := Documents{Team: emptyTeam, Local: EmptyLocal}
 	if err != nil {
 		return docs, err
 	}

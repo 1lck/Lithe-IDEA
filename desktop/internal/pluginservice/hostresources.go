@@ -16,7 +16,7 @@ type hostResource struct {
 	id        string
 	pluginID  string
 	sessionID string
-	contextID string
+	workspace ContextRef
 	// pool is the limit the resource counts against, empty for none.
 	pool string
 	// Passive UI decorations are cleared on teardown but must not keep a backend alive.
@@ -47,18 +47,18 @@ func newHostResources() *hostResources {
 }
 
 // add records a resource and returns its subscription ID.
-func (r *hostResources) add(caller pluginhost.Caller, contextID string, dispose func()) string {
-	return r.register(caller, contextID, dispose, 0, "", false)
+func (r *hostResources) add(caller pluginhost.Caller, workspace ContextRef, dispose func()) string {
+	return r.register(caller, workspace, dispose, 0, "", false)
 }
 
 // addLimited caps limited resources held by one backend session for callers that
 // allocate a native registration, which all count together. A zero limit
 // preserves uncapped callers.
-func (r *hostResources) addLimited(caller pluginhost.Caller, contextID string, dispose func(), limit int) string {
-	return r.register(caller, contextID, dispose, limit, nativePool, false)
+func (r *hostResources) addLimited(caller pluginhost.Caller, workspace ContextRef, dispose func(), limit int) string {
+	return r.register(caller, workspace, dispose, limit, nativePool, false)
 }
 
-func (r *hostResources) register(caller pluginhost.Caller, contextID string, dispose func(), limit int, pool string, passive bool) string {
+func (r *hostResources) register(caller pluginhost.Caller, workspace ContextRef, dispose func(), limit int, pool string, passive bool) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if limit <= 0 {
@@ -76,7 +76,7 @@ func (r *hostResources) register(caller pluginhost.Caller, contextID string, dis
 	}
 	r.next++
 	id := "s-" + strconv.FormatUint(r.next, 10)
-	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: contextID, pool: pool, passive: passive, dispose: dispose}
+	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, workspace: workspace, pool: pool, passive: passive, dispose: dispose}
 	return id
 }
 
@@ -142,9 +142,9 @@ func (r *hostResources) releaseSession(sessionID string) {
 	r.releaseWhere(func(resource *hostResource) bool { return resource.sessionID == sessionID })
 }
 
-// releaseContext releases everything made for a closed workspace context.
-func (r *hostResources) releaseContext(contextID string) {
-	r.releaseWhere(func(resource *hostResource) bool { return resource.contextID != "" && resource.contextID == contextID })
+// releaseContext releases resources owned by the generation that expired.
+func (r *hostResources) releaseContext(workspace ContextRef) {
+	r.releaseWhere(func(resource *hostResource) bool { return resource.workspace == workspace })
 }
 
 type disposeParams struct {

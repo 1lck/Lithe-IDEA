@@ -33,7 +33,7 @@ func (a *App) downloadMarketplacePlugin(ctx context.Context, downloader *marketp
 	return marketplace.New(a.kernel, downloader.HTTPClient()).
 		WithMirror(a.marketplaceMirrorOptions()).
 		DownloadUpdate(ctx, kernel, a.pluginArchiveCache, downloader, plugin,
-			marketplaceHostPlatform(), base, full, progress, func(err error) {
+			marketplace.CurrentPlatform(), base, full, progress, func(err error) {
 				a.backgroundFailedIn(ctx, "plugin_delta", err)
 			})
 }

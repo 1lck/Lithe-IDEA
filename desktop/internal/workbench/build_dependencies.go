@@ -87,6 +87,10 @@ func (a *App) loadBuildDependencies(p *project, instance *buildInstance, project
 	if !ok {
 		return
 	}
+	connection, connected := captureWorkspaceConnection(p)
+	if !connected {
+		return
+	}
 	messages := a.text.Build
 	var selection *core.BuildSelection
 	if projectID != "" {
@@ -128,9 +132,9 @@ func (a *App) loadBuildDependencies(p *project, instance *buildInstance, project
 			}
 		}
 		defer releaseInputs()
-		tree, err := a.buildDependencyTreeWithInputs(boundCtx, p, captured, coreKernel, kernel, selection, messages, refresh, inputCapture)
+		tree, err := a.buildDependencyTreeWithInputs(attachedWorkspaceContext(boundCtx, connection), p, captured, coreKernel, kernel, selection, messages, refresh, inputCapture)
 		return func(a *App) {
-			if deps.generation != generation {
+			if deps.generation != generation || (connection != nil && !connection.IsCurrent()) {
 				return
 			}
 			deps.loading = false
@@ -182,8 +186,7 @@ func (a *App) buildDependencyTreeWithInputs(ctx context.Context, p *project, ins
 		}
 		return fail(core.StageResolve, err)
 	}
-	// The package directory expands ${pluginDir} in a dependency command.
-	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, WorkspaceRoot: p.root, Project: selection, ModelInputs: modelInputs, ProjectCodeAllowed: p.trust.allowed()}
+	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, WorkspaceRoot: p.root, Project: selection, ModelInputs: modelInputs, ProjectCodeAllowed: p.trust.allowed()}
 	decode := core.BuildDecodeDependenciesRequest{WorkspaceRoot: p.root, Root: instance.Root}
 	if selection != nil {
 		decode.Project = selection.Path
@@ -228,19 +231,13 @@ func (a *App) buildDependencyTreeWithInputs(ctx context.Context, p *project, ins
 		return tree, nil
 	}
 	// A command may write its tree to a file the host allocates in the plugin's state.
-	state := buildStateDirectory(a.plugins.Root, p.root, instance)
-	if err := os.MkdirAll(state, 0o700); err != nil {
-		return fail(core.StagePlan, err)
-	}
-	file, err := os.CreateTemp(state, "dependencies-*.json")
+	scratch, err := a.prepareBuildScratch(ctx, p, instance, "dependencies")
 	if err != nil {
 		return fail(core.StagePlan, err)
 	}
-	outputFile := file.Name()
-	_ = file.Close()
-	_ = os.Remove(outputFile)
-	defer os.Remove(outputFile)
-	request.OutputFile = outputFile
+	defer scratch.release()
+	request.PluginDirectory = scratch.packageDirectory
+	request.OutputFile = scratch.output
 	plan, err := kernel.PlanBuildDependencies(ctx, instance.Manifest, instance.BuildSystemID, request)
 	if err != nil {
 		return fail(core.StagePlan, err)
@@ -248,7 +245,7 @@ func (a *App) buildDependencyTreeWithInputs(ctx context.Context, p *project, ins
 	if plan.Provider != nil {
 		return fail(core.StagePlan, errors.New("the build system answered with a provider request"))
 	}
-	return a.commandDependencies(ctx, p, instance, kernel, attempt, plan, execution, decode, outputFile)
+	return a.commandDependencies(ctx, p, instance, kernel, attempt, plan, execution, decode, scratch.output)
 }
 
 // commandDependencies runs a command plan and decodes what it printed or wrote, and ends the
@@ -256,7 +253,7 @@ func (a *App) buildDependencyTreeWithInputs(ctx context.Context, p *project, ins
 func (a *App) commandDependencies(ctx context.Context, p *project, instance buildInstance, kernel buildDependencyKernel, attempt *core.PluginAttempt, plan core.BuildPlan, execution buildExecution, decode core.BuildDecodeDependenciesRequest, outputFile string) (core.BuildDependencyTree, error) {
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
 	toFile := plan.Output == "outputFile" && outputFile != ""
-	output, runErr := captureBuildProcess(ctx, execution.Executable, plan.Arguments, workingDirectory, applyToolchainSelection(plan.Environment, execution.selection()), !toFile, nil)
+	output, runErr := a.captureWorkspaceBuildProcess(ctx, p, execution, plan.Arguments, workingDirectory, plan.Environment, !toFile, nil)
 	runErr = withBuildOutput(runErr, output.combined)
 	if toFile {
 		decode.OutputFile = outputFile

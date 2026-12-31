@@ -1,6 +1,8 @@
 package workbench
 
 import (
+	"context"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,7 +77,7 @@ func (a *App) testToolbar(p *project, s *testState, instance *buildInstance, ava
 	t := a.text.Tests
 	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
 		label, icon := t.Run, icons.Play
-		if s.hasResults || s.failed != "" {
+		if s.hasResults || s.verdict.ExitCode != nil || s.failed != "" {
 			label, icon = t.Rerun, icons.RotateCcw
 		}
 		ui.Part("rerun")
@@ -149,6 +151,9 @@ func (a *App) testBody(p *project, s *testState, available bool) {
 		ui.Progress(0).Indeterminate().FillWidth().Height(testBarHeight).Shrink(0)
 		if !s.output.empty() {
 			a.testLiveOutput(p)
+		} else if s.verdict.ExitCode != nil {
+			a.testOutput(p)
+			return
 		} else {
 			a.panelMessage(t.ResultsAfterRun, a.colors.Subtle)
 		}
@@ -626,13 +631,19 @@ func (a *App) openTestCase(p *project, test core.BuildTestCase, surface actionSu
 		}
 		path := resolveTestCasePath(p.root, test.Project, test.Path)
 		if last := p.tests.last; last != nil && last.source != nil {
-			ui.After(func() {
-				// The shared opener resolves links before opening a plugin-supplied location.
-				opener := pluginPageHost{a: a, project: p}
-				if err := opener.OpenFile(path, line+1, 1); err != nil {
-					a.operationRejected("tests.openSource", "location_unavailable")
-					a.openTestSource(p, test.Suite, test.Case)
+			// The scoped opener waits for the UI to accept the navigation.
+			// Resolve the plugin's path on a worker, never on that UI thread.
+			opener := pluginPageHost{a: a, project: p, plugins: a.plugins, workspace: p.pluginContext, tool: pluginservice.ToolWindow{PluginID: last.source.PluginID()}, maximumFileBytes: int64(a.searchPreferences.MaxFileBytes)}
+			a.background(p, remoteReadTimeout, func(ctx context.Context) func(*App) {
+				if err := opener.OpenFile(ctx, path, line+1, 1); err != nil {
+					return func(a *App) {
+						if a.project == p && p.pluginContext == opener.workspace {
+							a.operationRejected("tests.openSource", "location_unavailable")
+							a.openTestSource(p, test.Suite, test.Case)
+						}
+					}
 				}
+				return nil
 			})
 		} else {
 			ui.After(func() { a.openFileAtPosition(p, path, line, 0) })
@@ -794,7 +805,7 @@ func (a *App) testStatusMark(status string) (gfx.Icon, gfx.Color) {
 	}
 }
 
-// testOutput shows the tail of a run that failed before reporting results,
+// testOutput shows the tail of a run without structured results,
 // bounded to the same console budget the run kept.
 func (a *App) testOutput(p *project) {
 	output := &p.tests.output

@@ -40,7 +40,7 @@ func (a *App) newPluginListings() *pluginListings {
 	service := a.useMarketplaceIconCache(a.pinnedMarketplace())
 	l := &pluginListings{service: service, reading: make(chan struct{}, 1), compiled: make(map[string]gfx.Icon)}
 	l.fetch = func(ctx context.Context) (marketplace.Snapshot, error) {
-		return service.Fetch(ctx, marketplace.CommunityRepositoryURL, core.MarketplaceThirdParty, marketplaceHostPlatform(), pluginhost.Declared().Clone())
+		return service.Fetch(ctx, marketplace.CommunityRepositoryURL, core.MarketplaceThirdParty, marketplace.CurrentPlatform(), pluginhost.Declared().Clone())
 	}
 	// The cache keeps only SVGs the renderer compiled, so a file that cannot be drawn is never
 	// stored and a stored one that no longer compiles is dropped and read again.
