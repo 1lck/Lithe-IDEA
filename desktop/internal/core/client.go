@@ -259,6 +259,11 @@ func decodeResponse(ctx context.Context, command string, response []byte, result
 			return nil
 		}
 		result = (*DecodedFile)(out)
+	case *backendEventsResponse:
+		if decodeSuccess(response, out) {
+			return nil
+		}
+		result = (*backendEventsPayload)(out)
 	case *encodedFileResponse:
 		if decodeSuccess(response, out) {
 			return nil
