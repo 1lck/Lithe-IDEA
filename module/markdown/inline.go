@@ -13,7 +13,9 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	extast "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 // Private to the module: Viva passes span styles through to DecorateSpan.
@@ -101,7 +103,47 @@ const (
 	maxRefDefBytes = 16 << 10
 )
 
-var inlineASTParser = goldmark.New(goldmark.WithExtensions(extension.Strikethrough)).Parser()
+var inlineASTParser = goldmark.New(
+	goldmark.WithExtensions(extension.Strikethrough),
+	goldmark.WithParserOptions(parser.WithInlineParsers(util.Prioritized(inlineMathParser{}, 150))),
+).Parser()
+
+// Parse math only where Goldmark expects inline content. Link destinations,
+// autolinks and code are consumed by their own parsers, with no byte rewriting.
+type inlineMathParser struct{}
+
+type inlineMathNode struct {
+	ast.BaseInline
+	segment text.Segment
+}
+
+var kindInlineMath = ast.NewNodeKind("InlineMath")
+
+func (*inlineMathNode) Kind() ast.NodeKind { return kindInlineMath }
+func (n *inlineMathNode) Dump(source []byte, level int) {
+	ast.DumpHelper(n, source, level, nil, nil)
+}
+
+func (inlineMathParser) Trigger() []byte { return []byte{'$'} }
+
+func (inlineMathParser) Parse(_ ast.Node, r text.Reader, _ parser.Context) ast.Node {
+	line, seg := r.PeekLine()
+	if len(line) > 1 && line[1] == '$' {
+		// Consume the entire display delimiter, not just its first dollar.
+		n := 2
+		for n < len(line) && line[n] == '$' {
+			n++
+		}
+		r.Advance(n)
+		return ast.NewTextSegment(seg.WithStop(seg.Start + n))
+	}
+	end := inlineMathEnd(line)
+	if end == 0 {
+		return nil
+	}
+	r.Advance(end)
+	return &inlineMathNode{segment: seg.WithStop(seg.Start + end)}
+}
 
 type strippedLine struct {
 	lineStart  int // source byte offset of line start
@@ -151,7 +193,7 @@ func newInlineProjection(doc *markdown.Document, src string, refDefs string) *in
 		return nil
 	}
 	for _, s := range spans {
-		if s.Image != "" {
+		if strings.HasPrefix(s.Image, videoSlotScheme) {
 			return nil
 		}
 	}
@@ -170,8 +212,13 @@ func newInlineProjection(doc *markdown.Document, src string, refDefs string) *in
 		return nil
 	}
 
-	// Fast path: no inline markup characters or entities.
-	if !strings.ContainsAny(bl.plain, "*_~=`[\\&<") {
+	// Display math blocks (`$$...$$`) are handled by mathBlockProjection instead.
+	if isDisplayMathText(bl.plain) {
+		return nil
+	}
+
+	// Fast path: no inline markup characters, math delimiters, or entities.
+	if !strings.ContainsAny(bl.plain, "*_~=`[\\&<$") {
 		if !p.buildFlatLines(&bl) {
 			return nil
 		}
@@ -188,6 +235,39 @@ func newInlineProjection(doc *markdown.Document, src string, refDefs string) *in
 		return nil
 	}
 	return p
+}
+
+// appendInlineCell parses one table cell byte slice [cellStart, cellEnd) of
+// p.source using the unified AST/escape/highlight/math/image engine so cells
+// with escaped pipes (`\|`), nested styles, images, and inline math stay
+// editable in place.
+func (p *inlineProjection) appendInlineCell(cellStart, cellEnd int, refDefs string) bool {
+	if cellStart >= cellEnd {
+		return true
+	}
+	cellText := p.source[cellStart:cellEnd]
+	bl := blockLines{
+		plain: cellText,
+		lines: []strippedLine{{
+			lineStart:  cellStart,
+			quoteEnd:   cellStart,
+			prefixEnd:  cellStart,
+			bodyEnd:    cellEnd,
+			trailEnd:   cellEnd,
+			lineEnd:    cellEnd,
+			plainStart: 0,
+			plainEnd:   len(cellText),
+		}},
+	}
+	if !strings.ContainsAny(cellText, "*_~=`[\\&<$") {
+		p.runs = append(p.runs, inlineRun{
+			start: cellStart, body: cellStart, end: cellEnd,
+			span: markdown.Span{Text: cellText},
+			kind: runText, group: -1,
+		})
+		return len(p.runs) <= maxInlineRuns
+	}
+	return p.buildASTLines(&bl, refDefs)
 }
 
 // stripBlockLines extracts per-line quote, heading, list, task, and trailing
@@ -538,10 +618,7 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 				}
 				if segStop > segStart {
 					s0, s1 := bl.toSource(segStart), bl.toSource(segStop)
-					if s1-s0 != segStop-segStart {
-						return false
-					}
-					if !p.emitTextWithEscapes(s0, s1, style, link, parentGrp) {
+					if s1-s0 != segStop-segStart || !p.emitTextWithEscapes(s0, s1, style, link, parentGrp) {
 						return false
 					}
 					plainAt = segStop
@@ -568,6 +645,20 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 						return false
 					}
 				}
+			case *inlineMathNode:
+				seg := v.segment
+				if seg.Start != plainAt || seg.Stop > len(plain) || seg.Padding != 0 {
+					return false
+				}
+				s0, s1 := bl.toSource(seg.Start), bl.toSource(seg.Stop)
+				if s1-s0 != seg.Stop-seg.Start {
+					return false
+				}
+				raw := p.source[s0:s1]
+				sp := technicalSpan("inline", raw[1:len(raw)-1], raw)
+				sp.Style, sp.Link = style, link
+				p.runs = append(p.runs, inlineRun{start: s0, body: s0, end: s1, span: sp, kind: runText, group: parentGrp})
+				plainAt = seg.Stop
 			case *ast.CodeSpan:
 				bt := 0
 				for plainAt+bt < len(plain) && plain[plainAt+bt] == '`' {
@@ -603,11 +694,9 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 				emitDelim(plainAt, bodyLo, gIdx)
 				if bodyHi > bodyLo {
 					s0, s1 := bl.toSource(bodyLo), bl.toSource(bodyHi)
-					p.runs = append(p.runs, inlineRun{
-						start: s0, body: s0, end: s1,
-						span: markdown.Span{Text: p.source[s0:s1], Style: style | markdown.Mono, Link: link},
-						kind: runText, group: gIdx,
-					})
+					if !p.emitTextWithEscapes(s0, s1, style|markdown.Mono, link, gIdx) {
+						return false
+					}
 				}
 				emitDelim(bodyHi, closePos+bt, gIdx)
 				plainAt = closePos + bt
@@ -718,6 +807,56 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 				emitDelim(plainAt, plainAt+closeLen, gIdx)
 				plainAt += closeLen
 				p.groups[gIdx].end = bl.toSource(plainAt)
+			case *ast.Image:
+				if plainAt+1 >= len(plain) || plain[plainAt] != '!' || plain[plainAt+1] != '[' {
+					return false
+				}
+				closeBracket := findClosingBracket(plain, plainAt+2)
+				if closeBracket < 0 {
+					return false
+				}
+				imgEnd := -1
+				switch {
+				case strings.HasPrefix(plain[closeBracket:], "]("):
+					end := linkEnd(plain[closeBracket+2:])
+					if end < 0 {
+						return false
+					}
+					imgEnd = closeBracket + 3 + end
+				case strings.HasPrefix(plain[closeBracket:], "]["):
+					tail := plain[closeBracket+2:]
+					end := strings.IndexByte(tail, ']')
+					if end < 0 || strings.ContainsAny(tail[:end], "[\n\r") {
+						return false
+					}
+					imgEnd = closeBracket + 3 + end
+				case strings.HasPrefix(plain[closeBracket:], "]") && len(v.Destination) > 0:
+					imgEnd = closeBracket + 1
+				default:
+					return false
+				}
+				s0, s1 := bl.toSource(plainAt), bl.toSource(imgEnd)
+				if s1-s0 != imgEnd-plainAt {
+					return false
+				}
+				rawImg := p.source[s0:s1]
+				dest := strings.TrimSpace(string(v.Destination))
+				imageDest := ""
+				if isRemoteHTTPURL(dest) || (isSafeRelativeHref(dest) && !strings.HasPrefix(dest, "#")) {
+					imageDest = dest
+				}
+				// Keep raw Markdown as alternate text so broken, missing, or
+				// blocked remote images always preserve editable source visibly.
+				sp := markdown.Span{Text: rawImg, Image: imageDest, Style: style, Link: link}
+				if imageDest == "" {
+					sp.Style = style | markdown.Mono
+				}
+				p.runs = append(p.runs, inlineRun{
+					start: s0, body: s0, end: s1,
+					span: sp,
+					kind: runText, group: parentGrp,
+				})
+				plainAt = imgEnd
 			case *ast.AutoLink:
 				if plainAt >= len(plain) || plain[plainAt] != '<' {
 					return false
@@ -792,7 +931,9 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 func (p *inlineProjection) emitTextWithEscapes(s0, s1 int, style markdown.Style, link string, group int) bool {
 	cur := s0
 	for i := s0; i < s1; {
-		if p.source[i] == '\\' && i+1 < s1 && isASCIIPunct(p.source[i+1]) {
+		// Code preserves literal backslashes except for a table's structural pipe escape.
+		if p.source[i] == '\\' && i+1 < s1 && isASCIIPunct(p.source[i+1]) &&
+			(style&markdown.Mono == 0 || p.block.Kind == markdown.Table && p.source[i+1] == '|') {
 			if i > cur {
 				p.runs = append(p.runs, inlineRun{
 					start: cur, body: cur, end: i,
@@ -824,7 +965,7 @@ func (p *inlineProjection) emitTextWithEscapes(s0, s1 int, style markdown.Style,
 	return len(p.runs) <= maxInlineRuns
 }
 
-func findClosingBackticks(s string, from, width int) int {
+func findClosingBackticks[S ~string | ~[]byte](s S, from, width int) int {
 	for i := from; i < len(s); {
 		if s[i] != '`' {
 			i++
@@ -839,6 +980,142 @@ func findClosingBackticks(s string, from, width int) int {
 		}
 	}
 	return -1
+}
+
+// findClosingBracket finds the closing `]` of an image alt text starting at
+// from (just after `![`), respecting backslash escapes, nested brackets, and
+// inline code backticks.
+func findClosingBracket(s string, from int) int {
+	depth := 0
+	for i := from; i < len(s); {
+		switch s[i] {
+		case '\\':
+			i += 2
+		case '`':
+			w := 0
+			for i+w < len(s) && s[i+w] == '`' {
+				w++
+			}
+			close := findClosingBackticks(s, i+w, w)
+			if close < 0 {
+				i += w
+			} else {
+				i = close + w
+			}
+		case '[':
+			depth++
+			i++
+		case ']':
+			if depth == 0 {
+				return i
+			}
+			depth--
+			i++
+		case '\n', '\r':
+			return -1
+		default:
+			i++
+		}
+	}
+	return -1
+}
+
+// isDisplayMathText reports whether trimmed plain text is a standalone display
+// math block (`$$...$$`).
+func isDisplayMathText(plain string) bool {
+	trimmed := strings.TrimSpace(plain)
+	if len(trimmed) <= 4 || !strings.HasPrefix(trimmed, "$$") || !strings.HasSuffix(trimmed, "$$") {
+		return false
+	}
+	inner := trimmed[2 : len(trimmed)-2]
+	if strings.Contains(inner, "$$") {
+		return false
+	}
+	body := strings.TrimSpace(inner)
+	return len(body) > 0 && len(body) <= maxTechnicalSource
+}
+
+// inlineMathEnd returns the byte length of a formula starting at a single
+// dollar, or zero. Share the delimiter rules with split preview without
+// copying Goldmark's byte slices to strings on the input path.
+func inlineMathEnd[S ~string | ~[]byte](s S) int {
+	if len(s) < 3 || s[1] == ' ' || s[1] == '\t' || s[1] == '\n' || s[1] == '\r' {
+		return 0
+	}
+	for j := 1; j < len(s) && j <= maxTechnicalSource+1; {
+		switch s[j] {
+		case '\n', '\r':
+			return 0
+		case '\\':
+			j += 2
+		case '`':
+			start := j
+			for j < len(s) && s[j] == '`' {
+				j++
+			}
+			if findClosingBackticks(s, j, j-start) >= 0 {
+				return 0
+			}
+		case '$':
+			if j == 1 || s[j-1] == ' ' || s[j-1] == '\t' ||
+				(j+1 < len(s) && (s[j+1] == '$' || s[j+1] >= '0' && s[j+1] <= '9')) {
+				return 0
+			}
+			return j + 1
+		default:
+			j++
+		}
+	}
+	return 0
+}
+
+// findInlineMathRanges locates valid inline LaTeX `$...$` byte spans in plain
+// outside backtick code spans. It skips `\$` escapes, `$$` runs, currency-like
+// `$5` tokens, and malformed/unclosed `$` without aborting later formulas on
+// the same line.
+func findInlineMathRanges(plain string) []locatorSpan {
+	if !strings.ContainsRune(plain, '$') {
+		return nil
+	}
+	var ranges []locatorSpan
+	for i := 0; i < len(plain); {
+		switch plain[i] {
+		case '\\':
+			i += 2
+			continue
+		case '`':
+			w := 0
+			for i+w < len(plain) && plain[i+w] == '`' {
+				w++
+			}
+			if close := findClosingBackticks(plain, i+w, w); close >= 0 {
+				i = close + w
+			} else {
+				i += w
+			}
+			continue
+		case '$':
+			// Skip `$$` runs so inline scanning never splits display delimiters.
+			if i+1 < len(plain) && plain[i+1] == '$' {
+				for i < len(plain) && plain[i] == '$' {
+					i++
+				}
+				continue
+			}
+			if n := inlineMathEnd(plain[i:]); n > 0 {
+				ranges = append(ranges, locatorSpan{start: i, end: i + n})
+				if len(ranges) >= maxInlineRuns/2 {
+					return ranges
+				}
+				i += n
+				continue
+			}
+			i++
+		default:
+			i++
+		}
+	}
+	return ranges
 }
 
 // applyInlineHighlights scans non-code text runs for paired `==...==` spans,
@@ -1253,7 +1530,12 @@ func (p *inlineProjection) updateActive(caret int) bool {
 			}
 		}
 		if innermost >= 0 {
-			markGroup(innermost)
+			// Keep table columns stable while editing inside a link label;
+			// moving to `[` or past the label into `](url)` still reveals it.
+			g := p.groups[innermost]
+			if !(p.block.Kind == markdown.Table && g.isLink && g.bodyEnd > g.bodyStart && caret >= g.bodyStart && caret <= g.bodyEnd) {
+				markGroup(innermost)
+			}
 		}
 		// 4. Check standalone runs: escape pairs (`\*`), inline math (`$...$`),
 		// and flat inline runs (used by tableProjection).
@@ -1376,7 +1658,18 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 			sp := r.span
 			if i == p.active {
 				sp.Image = ""
-				sp.Style = markdown.Mono
+				sp.Style = markdown.Mono | syntaxStyle
+				if !compInserted && p.compCaret > r.start && p.compCaret < r.end {
+					left := sp
+					left.Text = p.source[r.start:p.compCaret]
+					out = l.appendSpan(out, r.start, p.compCaret, left)
+					emitCompIfDue(p.compCaret)
+					right := sp
+					right.Text = p.source[p.compCaret:r.end]
+					out = l.appendSpan(out, p.compCaret, r.end, right)
+					continue
+				}
+				sp.Text = p.source[r.start:r.end]
 			}
 			out = l.appendSpan(out, r.start, r.end, sp)
 			continue

@@ -55,7 +55,7 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 			w.declareLiveCodeOverlay(b, top, src, look)
 		default:
 			rawFirst := strings.TrimSuffix(src.Line(b.first), "\r")
-			if kind, isAlert := parseAlertTag(rawFirst); isAlert && !v.ReadOnly() {
+			if kind, isAlert := parseAlertTag(rawFirst); isAlert && !w.isReadOnly() {
 				w.declareLiveAlertBadge(b.first, kind, top, c)
 			}
 		}
@@ -71,9 +71,11 @@ func (w *previewWindow) declareLiveTaskCheckbox(b liveBlock, top, textLeft float
 		return
 	}
 	checked := raw[m[4]:m[5]] == "x" || raw[m[4]:m[5]] == "X"
+	ro := w.isReadOnly()
+	quoteDepth := countLeadingQuotes(raw)
 	c := look.Colors
 	// Cover the rendered bullet dot cleanly without colliding with item text.
-	x := textLeft + 8 + float32(b.level)*14
+	x := textLeft + 8 + float32(b.level)*14 + float32(quoteDepth)*14
 	y := top + 1
 	if x+20 > w.sourceArea.Right() {
 		return
@@ -82,11 +84,21 @@ func (w *previewWindow) declareLiveTaskCheckbox(b liveBlock, top, textLeft float
 	ui.Key("live-task-" + strconv.Itoa(b.first))
 	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: boxRect}).Background(c.Editor).Children(func() {
 		label := tr(w.lang, "block.toggleTask")
+		tip := tr(w.lang, "block.taskUnchecked")
+		if checked {
+			tip = tr(w.lang, "block.taskChecked")
+		}
+		if ro {
+			label = tr(w.lang, "block.toggleTaskReadOnly")
+			tip = label
+		}
 		ui.Row().Fill().Center().Children(func() {
-			btn := ui.ButtonBase(label).Size(15, 15).Center().Radius(4).Disabled(w.readOnly).
-				Hover(ui.Look{}.Background(c.Hover)).
+			btn := ui.ButtonBase(label).Size(15, 15).Center().Radius(4).Disabled(ro).
 				Focus(ui.Look{}.Ring(2, c.Accent)).
-				Tooltip(label)
+				Tooltip(tip)
+			if !ro {
+				btn = btn.Hover(ui.Look{}.Background(c.Hover))
+			}
 			if checked {
 				btn = btn.Background(c.Accent)
 			} else {
@@ -97,11 +109,21 @@ func (w *previewWindow) declareLiveTaskCheckbox(b liveBlock, top, textLeft float
 					ui.Icon(icons.Check).Size(11, 11).Color(c.Editor)
 				}
 			})
-			if btn.Clicked() {
+			if !ro && btn.Clicked() {
 				w.toggleTaskOnLine(b.first)
 			}
 		})
 	})
+}
+
+func countLeadingQuotes(raw string) int {
+	depth := 0
+	s := strings.TrimLeft(raw, " \t")
+	for strings.HasPrefix(s, ">") {
+		depth++
+		s = strings.TrimLeft(s[1:], " \t")
+	}
+	return depth
 }
 
 func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, top float32, src interface {
@@ -189,7 +211,7 @@ func (w *previewWindow) declareLiveAlertBadge(line int, kind string, top float32
 
 func (w *previewWindow) cycleAlertKindOnLine(line int, currentKind string) bool {
 	v := w.sourceView
-	if v == nil || v.ReadOnly() {
+	if v == nil || w.isReadOnly() {
 		return false
 	}
 	src := v.TextSnapshot()

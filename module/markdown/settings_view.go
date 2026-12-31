@@ -95,6 +95,9 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			saveErr = m.settings.update(func(s *moduleSettings) { s.ImagePasteSyntax = normalizeImagePasteSyntax(choice) })
 		case settingRemoteImages:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableRemoteImages = !on })
+			if saveErr == nil {
+				m.applyRemoteImagePolicy(!on)
+			}
 		default:
 			return lithe.Unchanged(), nil
 		}

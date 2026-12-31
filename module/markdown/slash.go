@@ -236,7 +236,7 @@ func (w *previewWindow) slashTemplate(item *slashItem, m *slashMenu, nl string) 
 
 func (w *previewWindow) replaceSource(start, end int, text string, anchor, caret int) bool {
 	v := w.sourceView
-	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+	if v == nil || w.isReadOnly() || v.IsComposing() || v.HasExtraCarets() {
 		return false
 	}
 	change := editorview.TextEdit{Range: editorview.Range{Start: start, End: end}, Text: text}

@@ -436,16 +436,20 @@ func TestInlineProjectionHeadingsQuotesEscapesNestedAndLinks(t *testing.T) {
 			t.Fatalf("highlight wrapping inner unclosed == rendered %q, want %q", got, "outer ==unclosed outer")
 		}
 
-		// 5. tableProjection must not inherit paragraph-only optional interfaces.
+		// 5. tableProjection must not inherit paragraph-only stepping/selection interfaces,
+		// and its own DocCompositionProjection implementation must preserve the table block.
 		tblSrc := "| A | B |\n| --- | --- |\n| 1 | 2 |"
 		doc.Parse(tblSrc)
-		tp := newTableProjection(&doc, tblSrc)
+		tp := newTableProjection(&doc, tblSrc, "")
 		if tp == nil {
 			t.Fatal("missing tableProjection")
 		}
 		var proj editorview.DocProjection = tp
-		if _, ok := proj.(editorview.DocCompositionProjection); ok {
-			t.Fatal("tableProjection unexpectedly implements DocCompositionProjection")
+		if comp, ok := proj.(editorview.DocCompositionProjection); ok {
+			comp.SetComposition(&doc, strings.Index(tblSrc, "1"), "ceshi")
+			if len(doc.Blocks) != 1 || doc.Blocks[0].Kind != markdown.Table {
+				t.Fatalf("tableProjection.SetComposition corrupted table block: %+v", doc.Blocks)
+			}
 		}
 		if _, ok := proj.(editorview.DocVisualStepper); ok {
 			t.Fatal("tableProjection unexpectedly implements DocVisualStepper")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"strings"
@@ -93,40 +94,44 @@ type previewWindow struct {
 	headings    []headingItem
 
 	// Native Viva Markdown layout state.
-	parsed        markdown.Document
-	doc           markdown.Document
-	view          components.MarkdownView
-	code          codeBlocksState
-	frontMatter   *frontMatterBlock
-	fmOffset      int
-	fmLines       int
-	fmExpanded    bool
-	fmUserToggled bool
-	fmEditKey     string
-	fmEditVal     ui.Field
-	fmAdding      bool
-	fmNewKey      ui.Field
-	fmNewVal      ui.Field
-	alerts        []alertBlock
-	alertGroups   []alertGroup
-	sourceMarkers []sourceLineMarker
-	laidWidth     float32
-	laidSeq       uint64
-	scroll        float32
-	height        float32
-	area          gfx.Rect
-	contentX      float32
-	contentW      float32
-	input         ui.Handlers
-	images        map[string]*gfx.Bitmap
-	technical     technicalCache
-	paintDark     bool
-	imageWidths   map[string]int
-	imageBytes    int
-	loadingImages int
-	videos        []videoBlock
-	videoPlayers  map[string]*videoPlayerSlot
-	videoRev      int
+	parsed          markdown.Document
+	doc             markdown.Document
+	view            components.MarkdownView
+	code            codeBlocksState
+	frontMatter     *frontMatterBlock
+	fmOffset        int
+	fmLines         int
+	fmExpanded      bool
+	fmUserToggled   bool
+	fmEditKey       string
+	fmEditVal       ui.Field
+	fmAdding        bool
+	fmNewKey        ui.Field
+	fmNewVal        ui.Field
+	alerts          []alertBlock
+	alertGroups     []alertGroup
+	sourceMarkers   []sourceLineMarker
+	laidWidth       float32
+	laidSeq         uint64
+	scroll          float32
+	height          float32
+	area            gfx.Rect
+	contentX        float32
+	contentW        float32
+	input           ui.Handlers
+	images          map[string]*gfx.Bitmap
+	imageStates     map[string]imageLoadState
+	remoteImgCtx    context.Context
+	remoteImgCancel context.CancelFunc
+	technical       technicalCache
+	codeHL          codeHighlightState
+	paintDark       bool
+	imageWidths     map[string]int
+	imageBytes      int
+	loadingImages   int
+	videos          []videoBlock
+	videoPlayers    map[string]*videoPlayerSlot
+	videoRev        int
 
 	mode             viewMode
 	splitH, splitV   splitPaneTrack
@@ -161,13 +166,18 @@ type previewWindow struct {
 	saveError      string
 
 	// Optional hooks for deterministic unit and headless tests.
-	fetchSnapshot    func(lithe.WorkspaceContext, string) (*documentSnapshot, error)
-	postUI           func(func())
-	clipboardImage   func() ([]byte, error)
-	fetchRemoteImage func(string) ([]byte, string, error)
-	openVideo        func(videoBlock) (*video.Player, error)
-	nowFunc          func() time.Time
-	statsDebounce    func(bytes int) time.Duration
+	fetchSnapshot       func(lithe.WorkspaceContext, string) (*documentSnapshot, error)
+	postUI              func(func())
+	clipboardImage      func() ([]byte, error)
+	fetchRemoteImage    func(string) ([]byte, string, error)
+	fetchRemoteImageCtx func(context.Context, string) ([]byte, string, error)
+	openVideo           func(videoBlock) (*video.Player, error)
+	nowFunc             func() time.Time
+	statsDebounce       func(bytes int) time.Duration
+}
+
+func (w *previewWindow) isReadOnly() bool {
+	return w.readOnly || (w.sourceView != nil && w.sourceView.ReadOnly())
 }
 
 func (w *previewWindow) fileByte(local int) int { return w.fmOffset + local }
@@ -358,6 +368,7 @@ func (w *previewWindow) clearDocument() {
 	w.fmAdding = false
 	w.alerts = nil
 	w.alertGroups = nil
+	w.codeHL.clear()
 	w.closeSource()
 	w.lastSourceScroll = 0
 	w.laidSeq = 0
@@ -432,6 +443,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 
 func (w *previewWindow) setSource(text string) {
 	w.technical.trimOnEdit()
+	w.codeHL.trimOnEdit()
 	w.previewDirty = false
 	w.docSeq++
 	w.rawSource = text
@@ -455,6 +467,7 @@ func (w *previewWindow) rebuildDocument() {
 	bindVideoDocBlocks(&w.doc, w.videos)
 	w.applyAlertBlocks()
 	w.indexCodeBlocks()
+	w.scheduleDocCodeHighlights(&w.doc)
 	procStarts := computeLineStarts(processed)
 	w.headings = w.headings[:0]
 	for i := range w.doc.Blocks {
@@ -794,6 +807,8 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	w.contentX = dc.Rect.X + previewPadding + gutterSpace + float32(layout.OffsetX)
 	w.contentW = width
 	gutterX := w.contentX - gutterSpace
+	w.syncCodeHighlights()
+	w.codeHL.palette.Use(look.Colors.Dark, nil)
 	relaid := false
 	if w.laidSeq != w.docSeq || w.laidWidth != width {
 		keep := -1
@@ -806,6 +821,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			Size:         look.Theme.Metrics.FontSizeM,
 			LineHeight:   23,
 			CodeBlock:    w.codeStyleFor,
+			Highlight:    w.highlightPreviewCodeLine,
 			Image:        w.previewImage,
 			DecorateSpan: w.decorateInline,
 		}
@@ -827,9 +843,11 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	w.paintSourceLineGutter(dc, look, gutterX, gutterW, originY)
 	w.paintAlertFrames(dc, look, w.contentX, w.contentW, originY)
 	images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
+	mdLook := components.MarkdownLookFor(look.Theme)
+	mdLook.Code = w.codeHL.palette.Colors
 	w.view.Paint(dc.Canvas, components.MarkdownPaint{
 		CodeOffset: w.codeOffsetFor,
-		Look:       components.MarkdownLookFor(look.Theme),
+		Look:       mdLook,
 		X:          w.contentX,
 		Y:          originY,
 		Clip:       dc.Rect,
