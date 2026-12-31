@@ -209,6 +209,7 @@ jobs:
         run: |
           node --test --test-timeout=60000 \
             scripts/desktop/perf/dependency-bench.test.mjs \
+            scripts/desktop/perf/ide-compare-java.test.mjs \
             scripts/ci/desktop-ci/verify-guides.test.mjs \
             scripts/desktop/check.test.mjs \
             scripts/desktop/core-features.test.mjs \

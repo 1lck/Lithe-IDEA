@@ -22,6 +22,7 @@
 | `.artifacts/agent-notes-board/cache/github.json` | 工程看板的公开 PR 和 Issue 缓存 | 可复制，删除后会全量重读。同目录的 `site/` 不可复制 |
 | `.artifacts/editor-perf/`、`workbench-perf/`、`dependency-perf/`、`test-stability/`、`platform-feature-matrix/`、各种 `*-visual/` | 报告、矩阵视图和截图 | 不可复制，由开发者自行清理 |
 | `dist/desktop/`、`dist/autobuild/`、`dist/feed/` | 安装包、更新清单和补丁 | 不可复制 |
+| `.artifacts/ide-compare/`（或指定的输出目录） | IDE 对比的本机采样、探针、试跑截图和报告。每次启动的项目与配置副本在用户目录下的 `.idebench-*`，脚本退出该轮时清理 | 原始文件仅供本地核对，由运行者清理。跨机器重测，归档只保留脱敏结果 |
 
 Core 构建的几个要点：
 
