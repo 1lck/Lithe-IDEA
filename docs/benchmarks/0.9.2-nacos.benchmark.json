@@ -1,0 +1,11 @@
+{
+  "version": "0.9.2",
+  "date": "2027-01-01",
+  "project": "Nacos 3.3.2 · Java",
+  "files": { "zh": ["0.9.2.md"], "en": ["0.9.2.en.md"] },
+  "chart": {
+    "columns": ["Window median (ms)", "JDT init (s)", "Memory (MiB)", "CPU (s)", "Git (ms)", "Reload (ms)"],
+    "zh": "统一 JDT LS 1.61.0，IDEA 同时运行内置分析。窗口与握手从启动计时，内存取第 15–45 秒，CPU 取前 45 秒。Git 和重载计至目标文字上屏。各项取中位数。",
+    "en": "All five use JDT LS 1.61.0. IDEA also runs built-in analysis. Medians cover launch to window or handshake, memory at 15–45 s, CPU over 45 s and time to visible branch or file changes."
+  }
+}

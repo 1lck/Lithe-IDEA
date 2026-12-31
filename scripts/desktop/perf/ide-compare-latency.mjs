@@ -706,8 +706,8 @@ function buildDriver(outDir) {
 
 // Driver talks to ide-compare-input-macos.swift: one JSON line per command and per answer.
 class Driver {
-  constructor(binary) {
-    this.process = spawn(binary, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  constructor(binary, args = []) {
+    this.process = spawn(binary, args, { stdio: ['pipe', 'pipe', 'inherit'] });
     this.waiting = [];
     readline.createInterface({ input: this.process.stdout }).on('line', (line) => {
       const next = this.waiting.shift();
@@ -841,4 +841,6 @@ function renderReport(results) {
   return `${lines.join('\n')}\n`;
 }
 
-await main();
+export { buildDriver, Driver };
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

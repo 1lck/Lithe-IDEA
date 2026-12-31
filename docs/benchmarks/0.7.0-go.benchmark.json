@@ -1,0 +1,13 @@
+{
+  "version": "0.7.0",
+  "project": "Lithe-IDEA · Go",
+  "files": {
+    "zh": ["0.7.0.zh-CN.md", "0.7.0-method.zh-CN.md"],
+    "en": ["0.7.0.en.md", "0.7.0-method.en.md"]
+  },
+  "chart": {
+    "columns": ["Project window shown", "Startup to idle", "Steady memory", "Peak memory"],
+    "zh": "原始归档中的冷启动与空闲资源占用。Go 交互测试另用 Lithe-IDEA 仓库的 app.go。",
+    "en": "Archived cold starts and idle resource use. A separate Go interaction test used app.go in the Lithe-IDEA repository."
+  }
+}
