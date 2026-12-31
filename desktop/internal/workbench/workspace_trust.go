@@ -332,6 +332,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 	a.startGitObservation(p)
 	a.armAutoFetch(p)
 	a.publishAutoFetchRepos()
+	a.publishBranchProtectionRepos()
 	a.loadNestedRepos(p)
 	a.scheduleVcsRedetect(p)
 	for index := range p.build.instances {

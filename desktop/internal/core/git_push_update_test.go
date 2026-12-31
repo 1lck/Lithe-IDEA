@@ -20,7 +20,7 @@ func rejectedPush(t *testing.T, client *Client, mine, other, name, contents stri
 		t.Fatalf("GitPushPreviewOf() error: %v", err)
 	}
 	publish(t, other, "theirs.txt")
-	return client.GitPush(ctx, mine, preview, GitPushTagsNone, "", false)
+	return client.GitPush(ctx, mine, preview, GitPushTagsNone, "", false, false)
 }
 
 func TestGitPushRejectionIsClassifiedAndMergedBeforePushingAgain(t *testing.T) {

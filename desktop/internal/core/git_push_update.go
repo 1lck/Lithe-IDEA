@@ -68,6 +68,8 @@ type GitPushUpdateRequest struct {
 	KeepLocalCommits bool
 	// CheckSubmodules has Git refuse the push while a recorded submodule commit is on no remote.
 	CheckSubmodules bool
+	// NoVerify skips Git hooks (--no-verify) when pushing after the update.
+	NoVerify bool
 }
 
 // GitPushUpdateResult is how an update before a push ended without failing. Neither flag set
@@ -102,7 +104,7 @@ func (c *Client) GitPushUpdate(ctx context.Context, root string, request GitPush
 	response, err := c.gitWriteAnswer(ctx, gitWriteRequest{
 		Root: root, Operation: "pushUpdate", Mode: string(request.Strategy), AutoStash: request.AutoStash,
 		PushTags: string(request.Tags), PushTarget: string(request.Target),
-		KeepLocalCommits: request.KeepLocalCommits, CheckSubmodules: request.CheckSubmodules,
+		KeepLocalCommits: request.KeepLocalCommits, CheckSubmodules: request.CheckSubmodules, NoVerify: request.NoVerify,
 		GitReference: &gitReferenceRequest{FullName: "refs/heads/" + request.Branch, ShortName: request.Branch, Kind: "local"},
 	})
 	if err != nil {
