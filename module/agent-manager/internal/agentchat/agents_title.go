@@ -3,7 +3,7 @@ package agentchat
 import (
 	"context"
 	"slices"
-	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -21,12 +21,31 @@ const agentTitleLength = 80
 
 // agentFirstLine is the first line of a prompt with text, trimmed and cut to agentTitleLength.
 func agentFirstLine(text string) string {
-	for line := range strings.SplitSeq(text, "\n") {
-		if line = strings.Join(strings.Fields(line), " "); line != "" {
-			return clipRunes(line, agentTitleLength)
+	// A navigator label can come from a pasted log. Stop at the first
+	// non-space rune that would overflow the label, even on a single long line.
+	var label [agentTitleLength]rune
+	n, space := 0, false
+	for _, r := range text {
+		if r == '\n' && n > 0 {
+			break
 		}
+		if unicode.IsSpace(r) {
+			space = n > 0
+			continue
+		}
+		if space && n < len(label) {
+			label[n] = ' '
+			n++
+		}
+		if n == len(label) {
+			label[n-1] = '…'
+			break
+		}
+		label[n] = r
+		n++
+		space = false
 	}
-	return ""
+	return string(label[:n])
 }
 
 // clipRunes cuts text to at most n runes, ending a cut one with an ellipsis.

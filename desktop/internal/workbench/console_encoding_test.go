@@ -94,7 +94,7 @@ func TestConsoleEncodingThroughNativeProcessPipes(t *testing.T) {
 			if decodeError != nil || buffer.all() != "编译\n构建成功\n" {
 				t.Fatalf("pipe output = %q, decode error = %v", buffer.all(), decodeError)
 			}
-			if spans := buffer.lines[1].spans; len(spans) != 1 || spans[0].Length != 4 {
+			if spans := buffer.row(1).spans; len(spans) != 1 || spans[0].Length != 4 {
 				t.Fatalf("GBK style ranges = %+v", spans)
 			}
 		})
@@ -117,7 +117,7 @@ func TestConsoleDecoderPreservesRawBytesAndStyles(t *testing.T) {
 	if b.all() != "编译\n构建成功\n" {
 		t.Fatalf("decoded text = %q", b.all())
 	}
-	if spans := b.lines[1].spans; len(spans) != 1 || spans[0].Start != 0 || spans[0].Length != 4 || spans[0].Style.Foreground == nil || spans[0].Style.Foreground.Index == nil || *spans[0].Style.Foreground.Index != 2 {
+	if spans := b.row(1).spans; len(spans) != 1 || spans[0].Start != 0 || spans[0].Length != 4 || spans[0].Style.Foreground == nil || spans[0].Style.Foreground.Index == nil || *spans[0].Style.Foreground.Index != 2 {
 		t.Fatalf("GBK colour ranges = %+v", spans)
 	}
 }

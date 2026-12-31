@@ -399,7 +399,9 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 						FocusMode:       prefs.FocusMode,
 						TypewriterMode:  prefs.TypewriterMode,
 					})
+					images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
 					v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
+					finishMarkdownPaint(dc.Canvas, images, texts)
 					if len(w.videos) > 0 && oldArea != w.sourceArea {
 						dc.Canvas.RequestFrame()
 					}

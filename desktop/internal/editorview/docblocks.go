@@ -2140,7 +2140,7 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 
 	var linksScope gfx.Scope
 	baseIdx := *linkBase
-	if v.docs.cb.SourceOffset == nil && !v.docs.linkScope.IsZero() && entry.view.LinkCount() > 0 {
+	if (v.docs.cb.SourceOffset == nil || v.docs.cb.OnLinkClick != nil) && !v.docs.linkScope.IsZero() && entry.view.LinkCount() > 0 {
 		linksScope = v.docs.linkScope
 	}
 	entry.view.Paint(canvas, components.MarkdownPaint{

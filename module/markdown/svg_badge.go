@@ -35,7 +35,7 @@ func decodeSVGBadge(raw []byte, srcURL string, targetW int) gfx.Bitmap {
 		return gfx.Bitmap{}
 	}
 	const (
-		scale = 1
+		scale = imageDensity
 		padX  = 7
 		charW = 6
 		h     = 20
@@ -50,10 +50,6 @@ func decodeSVGBadge(raw []byte, srcURL string, targetW int) gfx.Bitmap {
 		w := padX*2 + n*charW
 		widths[i] = w
 		totalW += w
-	}
-	if targetW > 0 && targetW < totalW {
-		// Keep compact pill readability without overflowing explicit width.
-		totalW = max(totalW, targetW)
 	}
 	imgW := totalW * scale
 	imgH := h * scale
@@ -71,7 +67,10 @@ func decodeSVGBadge(raw []byte, srcURL string, targetW int) gfx.Bitmap {
 		x += sw
 	}
 	maskRoundedCorners(rgba, 4*scale)
-	return bgra.Bitmap(rgba, nextImageID.Add(1))
+	if targetW > 0 {
+		totalW = min(totalW, targetW)
+	}
+	return layoutBitmap(bgra.Bitmap(rgba, nextImageID.Add(1)), totalW)
 }
 
 func parseSVGBadgeSegments(raw []byte) []svgBadgeSeg {

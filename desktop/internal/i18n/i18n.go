@@ -106,9 +106,31 @@ func formatSharedTemplate(value string, arguments map[string]string) string {
 			return strings.ReplaceAll(value, "{"+name+"}", argument)
 		}
 	}
-	pairs := make([]string, 0, len(arguments)*2)
-	for name, argument := range arguments {
-		pairs = append(pairs, "{"+name+"}", argument)
+	// Desktop labels have only a few arguments. Look them up directly in
+	// the original template, without building a replacement trie per paint.
+	var out strings.Builder
+	start := 0
+	for i := 0; i < len(value); i++ {
+		if value[i] != '{' {
+			continue
+		}
+		for name, argument := range arguments {
+			end := i + 1 + len(name)
+			if end >= len(value) || value[end] != '}' || value[i+1:end] != name {
+				continue
+			}
+			if start == 0 {
+				out.Grow(len(value) + len(argument))
+			}
+			out.WriteString(value[start:i])
+			out.WriteString(argument)
+			start, i = end+1, end
+			break
+		}
 	}
-	return strings.NewReplacer(pairs...).Replace(value)
+	if start == 0 {
+		return value
+	}
+	out.WriteString(value[start:])
+	return out.String()
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
 
 func (h *testHost) acceptEdit() {
@@ -22,6 +23,95 @@ func (h *testHost) acceptEdit() {
 	}
 	h.reply(id, object{"documentID": "doc", "version": h.w.version + 1, "applied": true})
 	h.dispatch()
+}
+
+func TestSlashScrolledTab(t *testing.T) {
+	h, s := openLiveEditor(t, strings.Repeat("## 标题\n\n一段正文。\n\n", 30))
+	w := h.w
+	v := w.sourceView
+	w.region = func() gfx.Rect { return gfx.Rect{X: 310, Y: 60, Width: 1250, Height: 825} }
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(s.Driver().Resize(1600, 907))
+	check(s.Frame())
+	end := v.TextSnapshot().Len()
+	v.SetSelection(end, end)
+	check(s.Frame())
+	check(s.Frame())
+	check(s.Keys("enter"))
+	h.acceptEdit()
+	check(s.Frame())
+	// A hosted shortcut may get no subsequent TextInsert if the host times out.
+	handled, err := s.Driver().ShortcutChord(0, '/')
+	check(err)
+	if !handled || !strings.HasSuffix(w.draftText(), "\n/") {
+		t.Fatal("slash lost before text delivery")
+	}
+	h.acceptEdit()
+	check(s.Frame())
+	check(s.Frame())
+	if w.slash == nil || !w.slash.visible {
+		r, ok := v.CaretRect()
+		t.Fatalf("no slash: caret %v %v area %v line %q", r, ok, w.sourceArea, v.TextSnapshot().Line(v.TextSnapshot().LineOf(v.TextSnapshot().Len())))
+	}
+	check(s.Keys("escape"))
+	check(s.Keys("enter"))
+	h.acceptEdit()
+	check(s.Driver().Chord(0, "/"))
+	h.acceptEdit()
+	check(s.Frame())
+	if !strings.HasSuffix(w.draftText(), "\n/\n/") || w.slash == nil || !w.slash.visible {
+		t.Fatal("normal keyboard delivery dropped or duplicated slash")
+	}
+	check(s.Type("table"))
+	h.acceptEdit()
+	check(s.Keys("tab"))
+	h.acceptEdit()
+	if !strings.Contains(w.draftText(), "| --- |") {
+		t.Fatal("keyboard command did not insert table")
+	}
+}
+
+func TestLiveWorkspaceLinks(t *testing.T) {
+	const src = "[正文](guide.md)\n\n| 任务 | 入口 |\n| --- | --- |\n| 编写 | [building-with-viva](.agents/skills/building-with-viva/SKILL.md) 和 [贡献](CONTRIBUTING.md) |\n\n# 标题"
+	h, s := openLiveEditor(t, src)
+	w := h.w
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mode := range []viewMode{modePreview, modeSplit} {
+		w.switchViewMode(mode)
+		at := strings.Index(src, "building-with-viva") + 2
+		w.sourceView.SetSelection(at, at)
+		check(s.Frame())
+		check(s.Frame())
+		if mode == modePreview {
+			if got, ok := w.sourceView.RenderedDocBlockText(2); !ok || strings.Contains(got, "SKILL.md") || !strings.Contains(got, "building-with-viva") {
+				t.Fatalf("table label exposed its path: %q", got)
+			}
+		}
+		if dir := os.Getenv("LITHE_MD_VISUAL_OUT"); dir != "" {
+			check(s.Screenshot(filepath.Join(dir, "links-"+string(mode)+".png")))
+		}
+		for _, tc := range []struct{ label, path string }{{"building-with-viva", ".agents/skills/building-with-viva/SKILL.md"}, {"贡献", "CONTRIBUTING.md"}, {"正文", "guide.md"}} {
+			check(s.ClickLabel(tc.label))
+			id, p := h.request("editor/open")
+			if p["resource"].(object)["path"] != tc.path {
+				t.Fatal(p)
+			}
+			h.reply(id, object{"opened": true})
+			if w.draftText() != src {
+				t.Fatal("link navigation edited the document")
+			}
+		}
+	}
 }
 
 func TestSlashAtWritingCaret(t *testing.T) {

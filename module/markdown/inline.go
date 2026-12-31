@@ -5,6 +5,7 @@ import (
 	"unsafe"
 
 	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 )
 
@@ -15,8 +16,11 @@ func (w *previewWindow) decorateInline(s markdown.Span) (components.MarkdownSpan
 	if s.Style&highlightStyle == 0 {
 		return components.MarkdownSpanDecoration{}, false
 	}
-	c := lookFromSurroundings(&w.around).Colors
-	return components.MarkdownSpanDecoration{Fill: c.Editor.Mix(c.Accent, 0.26), Radius: 3}, true
+	fill := gfx.RGB24(0xffdf65)
+	if w.around.dark() {
+		fill = gfx.RGB24(0x765817)
+	}
+	return components.MarkdownSpanDecoration{Fill: fill, Radius: 3, PadX: 2}, true
 }
 
 // Each run consumes an exact slice of the original buffer. Never search for a
@@ -136,8 +140,25 @@ func (p *inlineProjection) trailingSpace(pos int) int {
 	return pos
 }
 
+// The split preview has no caret projection. Reuse the same delimiter rules
+// while keeping the original block offsets for synchronized scrolling.
+func highlightPreview(spans []markdown.Span) []markdown.Span {
+	var p inlineProjection
+	for _, s := range spans {
+		p.appendRun(inlineRun{span: s, end: len(s.Text)})
+		if len(p.runs) > maxInlineRuns {
+			return spans
+		}
+	}
+	out := make([]markdown.Span, len(p.runs))
+	for j, r := range p.runs {
+		out[j] = r.span
+	}
+	return out
+}
+
 func (p *inlineProjection) appendRun(r inlineRun) {
-	if r.start == r.body && r.span.Style == 0 && r.span.Link == "" {
+	if r.start == r.body && r.span.Style == 0 && r.span.Link == "" && r.span.Image == "" {
 		for len(p.runs) < maxInlineRuns {
 			before, tail, found := strings.Cut(r.span.Text, "==")
 			if !found {
@@ -236,6 +257,11 @@ func (p *inlineProjection) updateActive(caret int) bool {
 				break
 			}
 			if caret < r.end && r.start != r.body && (caret > r.start || r.span.Text == "") {
+				// Keep table columns stable while editing a label. Moving past
+				// the label into its destination still exposes the source.
+				if p.block.Kind == markdown.Table && r.span.Link != "" && r.span.Text != "" && caret <= r.body+len(r.span.Text) {
+					break
+				}
 				active = i
 				break
 			}

@@ -8,7 +8,64 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
+
+func TestMarkdownClarity(t *testing.T) {
+	const src = "# 写作预览\n\n普通正文 **加粗重点 Bold** 和 ==高亮标记 Highlight==。\n\n能量 $E=mc^2$\n\n```mermaid\nstateDiagram-v2\n [*] --> Draft\n Draft --> Ready\n Ready --> [*]\n```"
+	h, s := openLiveEditor(t, src)
+	w := h.w
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, theme := range []struct {
+		name       string
+		appearance app.Appearance
+	}{{"light", app.AppearanceLight}, {"dark", app.AppearanceDark}} {
+		s.SetSystemAppearance(theme.appearance)
+		check(s.Frame())
+		check(s.Frame())
+		for i := 0; i < 8 && w.technical.running > 0; i++ {
+			h.dispatch()
+			check(s.Frame())
+		}
+		if dir := os.Getenv("LITHE_MD_VISUAL_OUT"); dir != "" {
+			check(s.Screenshot(filepath.Join(dir, "clarity-"+theme.name+".png")))
+		}
+		if len(w.technical.items) < 2 {
+			t.Fatal("missing diagram or formula")
+		}
+		for k, b := range w.technical.items {
+			if k.dark != (theme.appearance == app.AppearanceDark) {
+				t.Fatalf("stale %s palette after switching to %s", k.kind, theme.name)
+			}
+			if b.Width == 0 || b.Stride < 4*(2*b.Width-1) {
+				t.Fatalf("%s has no high-resolution backing: width %d stride %d", k.kind, b.Width, b.Stride)
+			}
+			var canvas gfx.Canvas
+			bounds := gfx.Rect{Width: float32(b.Width), Height: float32(b.Height)}
+			canvas.DrawBitmap(*b, bounds)
+			finishMarkdownPaint(&canvas, 0, 0)
+			im := canvas.Images()[0]
+			if im.Bounds != bounds || im.Source.Width < bounds.Width*2-1 || im.Source.Height < bounds.Height*2-1 {
+				t.Fatalf("%s: unexpected sampling %v into %v", k.kind, im.Source, im.Bounds)
+			}
+		}
+	}
+	w.switchViewMode(modeSplit)
+	check(s.Frame())
+	for _, sp := range w.doc.Spans(&w.doc.Blocks[1]) {
+		if sp.Text == "高亮标记 Highlight" && sp.Style&highlightStyle != 0 {
+			return
+		}
+	}
+	t.Fatal("split preview lost highlight")
+}
 
 func TestTechnicalRender(t *testing.T) {
 	for _, item := range slashCatalog {
