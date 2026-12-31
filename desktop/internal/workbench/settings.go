@@ -39,6 +39,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 
 func (a *App) settingsWindowOptions() settingswindow.Options {
 	service := a.pluginListings.service
+	checkBranchProtection := a.branchProtectionChecker()
 	var navigation func(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
 	if kernel, ok := a.kernel.(interface {
 		SettingsNavigation(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
@@ -255,6 +256,7 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			a.post(func(a *App) { a.resetGitAutoFetchRepos() })
 		},
 		BranchProtectionRepos: a.branchProtectionReposSnapshot,
+		CheckBranchProtection: checkBranchProtection,
 		SetGitBranchProtectionRules: func(rules []core.BranchProtectionRule) {
 			a.post(func(a *App) { a.setGitBranchProtectionRules(rules) })
 		},
@@ -763,8 +765,8 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 		GitAutoFetchDefault:           a.autoFetchChoices.DefaultIntervalSeconds,
 		GitAutoFetchChoices:           slices.Clone(a.autoFetchChoices.Choices),
 		GitAutoFetchDisabledRepos:     slices.Clone(a.settings.GitAutoFetchDisabledRepos),
-		BranchProtectionConfigured:    a.settings.BranchProtectionConfigured,
-		BranchProtectionRules:         cloneBranchProtectionRuleSlice(a.settings.BranchProtectionRules),
+		BranchProtectionDefaults:      slices.Clone(a.branchProtectionDefaults),
+		BranchProtectionRules:         cloneBranchProtectionRuleSlicePtr(a.settings.BranchProtectionRules),
 		BranchProtectionRepoOverrides: cloneBranchProtectionRepoOverridesMap(a.settings.BranchProtectionRepoOverrides),
 		AutoUpdateRejectedPush:        a.settings.AutoUpdateRejectedPush,
 		GitConsole:                    a.settings.GitConsole,
@@ -816,6 +818,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			return
 		}
 		a.loadAutoFetchChoices()
+		a.loadBranchProtectionDefaults()
 		current := a.settingsWindowValues()
 		var err error
 		switch page {

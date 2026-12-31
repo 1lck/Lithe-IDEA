@@ -74,6 +74,9 @@ func (w *window) takePublishedValues() {
 	next.InstalledPlugin = prev.InstalledPlugin
 	next.MarketplacePlugin = prev.MarketplacePlugin
 	next.Window = prev.Window
+	if len(next.BranchProtectionDefaults) == 0 {
+		next.BranchProtectionDefaults = prev.BranchProtectionDefaults
+	}
 	if next.MarketplaceSources == nil {
 		next.MarketplaceSources = prev.MarketplaceSources
 	} else if !slices.Equal(w.market.custom, next.MarketplaceSources) {
@@ -134,7 +137,8 @@ func clonePublishedValues(values Values) Values {
 	values.MarketplaceSources = slices.Clone(values.MarketplaceSources)
 	values.GitAutoFetchChoices = slices.Clone(values.GitAutoFetchChoices)
 	values.GitAutoFetchDisabledRepos = slices.Clone(values.GitAutoFetchDisabledRepos)
-	values.BranchProtectionRules = cloneBranchProtectionRules(values.BranchProtectionRules)
+	values.BranchProtectionDefaults = cloneBranchProtectionRules(values.BranchProtectionDefaults)
+	values.BranchProtectionRules = cloneBranchProtectionRuleSlicePtr(values.BranchProtectionRules)
 	values.BranchProtectionRepoOverrides = cloneBranchProtectionRepoOverrides(values.BranchProtectionRepoOverrides)
 	values.TreeNameDurationMS = cloneValuePtr(values.TreeNameDurationMS)
 	values.Fonts = slices.Clone(values.Fonts)

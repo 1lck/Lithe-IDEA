@@ -6,13 +6,6 @@ import (
 	"slices"
 )
 
-const (
-	// MaxBranchProtectionRules is the maximum number of rules Core accepts in one request.
-	MaxBranchProtectionRules = 256
-	// MaxBranchProtectionPatternChars is the maximum number of Unicode scalar values in one pattern.
-	MaxBranchProtectionPatternChars = 256
-)
-
 // BranchProtectionSource identifies where a branch protection rule originated.
 type BranchProtectionSource string
 
@@ -67,6 +60,35 @@ type BranchProtectionViolation struct {
 	MatchedRules []BranchProtectionMatch `json:"matchedRules"`
 }
 
+// BranchProtectionPatternIssue is Core's stable validation key for a candidate pattern.
+type BranchProtectionPatternIssue string
+
+const (
+	BranchProtectionIssueEmpty      BranchProtectionPatternIssue = "empty"
+	BranchProtectionIssueTooLong    BranchProtectionPatternIssue = "tooLong"
+	BranchProtectionIssueWhitespace BranchProtectionPatternIssue = "whitespace"
+	BranchProtectionIssueSlashes    BranchProtectionPatternIssue = "slashes"
+	BranchProtectionIssueTooMany    BranchProtectionPatternIssue = "tooMany"
+)
+
+// BranchProtectionCheckRequest is the payload for git.branchProtectionCheck.
+// Nil Rules requests Core's built-in defaults; a non-nil pointer to an empty slice disables
+// global protection. Nil RepositoryRules inherits Rules/defaults; a non-nil pointer to an
+// empty slice clears protection for that repository.
+type BranchProtectionCheckRequest struct {
+	Rules            *[]BranchProtectionRule `json:"rules,omitempty"`
+	RepositoryRules  *[]BranchProtectionRule `json:"repositoryRules,omitempty"`
+	CandidatePattern *string                 `json:"candidatePattern,omitempty"`
+	Branches         []string                `json:"branches,omitempty"`
+}
+
+// BranchProtectionCheckResponse is Core's answer for git.branchProtectionCheck.
+type BranchProtectionCheckResponse struct {
+	EffectiveRules []BranchProtectionRule       `json:"effectiveRules"`
+	InputIssue     BranchProtectionPatternIssue `json:"inputIssue,omitempty"`
+	Evaluations    []BranchProtectionEvaluation `json:"evaluations"`
+}
+
 // GitBranchProtectedError is returned when a branch protection rule blocks a git.write
 // operation. It wraps the kernel's git_branch_protected *Error.
 type GitBranchProtectedError struct {
@@ -89,26 +111,6 @@ func BranchProtectionOf(err error) (BranchProtectionViolation, bool) {
 	return BranchProtectionViolation{}, false
 }
 
-// DefaultBranchProtectionRules returns the built-in default protection rules for main and master.
-func DefaultBranchProtectionRules() []BranchProtectionRule {
-	return []BranchProtectionRule{
-		{
-			Pattern:         "main",
-			BlockForcePush:  true,
-			BlockDelete:     true,
-			BlockDirectPush: false,
-			Source:          BranchProtectionSourceLocal,
-		},
-		{
-			Pattern:         "master",
-			BlockForcePush:  true,
-			BlockDelete:     true,
-			BlockDirectPush: false,
-			Source:          BranchProtectionSourceLocal,
-		},
-	}
-}
-
 func cloneBranchProtectionRules(rules []BranchProtectionRule) []BranchProtectionRule {
 	if rules == nil {
 		return []BranchProtectionRule{}
@@ -120,6 +122,16 @@ func cloneBranchProtectionRules(rules []BranchProtectionRule) []BranchProtection
 		}
 	}
 	return cloned
+}
+
+// cloneBranchProtectionRulePtr returns nil when rules is nil, or a pointer to a freshly cloned
+// non-nil normalized slice so non-nil pointers never serialize as JSON null.
+func cloneBranchProtectionRulePtr(rules *[]BranchProtectionRule) *[]BranchProtectionRule {
+	if rules == nil {
+		return nil
+	}
+	cloned := cloneBranchProtectionRules(*rules)
+	return &cloned
 }
 
 func cloneWorkspaceBranchProtectionOverrides(perRepo map[string][]BranchProtectionRule) map[string][]BranchProtectionRule {
@@ -146,9 +158,9 @@ type workspaceBranchProtectionContextValue struct {
 	perRepo map[string][]BranchProtectionRule
 }
 
-// WithBranchProtectionRules attaches rules to ctx for Git push, push preview, push update,
-// publish branch, and branch deletion commands. Callers that omit it (such as workspace rollback)
-// do not trigger branch protection enforcement.
+// WithBranchProtectionRules attaches resolved rules to ctx for Git push, push preview, push
+// update, publish branch, and branch deletion commands. Callers that omit it (such as workspace
+// rollback) do not trigger branch protection enforcement.
 func WithBranchProtectionRules(ctx context.Context, rules []BranchProtectionRule) context.Context {
 	return context.WithValue(ctx, branchProtectionContextKey{}, branchProtectionContextValue{
 		rules: cloneBranchProtectionRules(rules),
@@ -163,12 +175,12 @@ func branchProtectionRulesOf(ctx context.Context) ([]BranchProtectionRule, bool)
 	if !ok {
 		return nil, false
 	}
-	return v.rules, true
+	return cloneBranchProtectionRules(v.rules), true
 }
 
-// WithWorkspaceBranchProtectionRules attaches global rules and optional per-repository rule
-// overrides (keyed by repository binding ID) to ctx for WorkspacePushPreview. An explicit empty
-// slice in perRepo overrides and clears global rules for that repository.
+// WithWorkspaceBranchProtectionRules attaches resolved global rules and optional per-repository
+// rule overrides (keyed by repository binding ID) to ctx for WorkspacePushPreview. An explicit
+// empty slice in perRepo overrides and clears global rules for that repository.
 func WithWorkspaceBranchProtectionRules(ctx context.Context, global []BranchProtectionRule, perRepo map[string][]BranchProtectionRule) context.Context {
 	return context.WithValue(ctx, workspaceBranchProtectionContextKey{}, workspaceBranchProtectionContextValue{
 		global:  cloneBranchProtectionRules(global),
@@ -184,26 +196,26 @@ func workspaceBranchProtectionRulesOf(ctx context.Context) (global []BranchProte
 	if !ok {
 		return nil, nil, false
 	}
-	return v.global, cloneWorkspaceBranchProtectionOverrides(v.perRepo), true
+	return cloneBranchProtectionRules(v.global), cloneWorkspaceBranchProtectionOverrides(v.perRepo), true
 }
 
-// GitBranchProtectionCheck validates rules and evaluates them against branches in order.
-func (c *Client) GitBranchProtectionCheck(ctx context.Context, rules []BranchProtectionRule, branches []string) ([]BranchProtectionEvaluation, error) {
-	payload := struct {
-		Rules    []BranchProtectionRule `json:"rules"`
-		Branches []string               `json:"branches"`
-	}{
-		Rules:    cloneBranchProtectionRules(rules),
-		Branches: nonNil(branches),
+// GitBranchProtectionCheck resolves effective branch protection rules, optionally validates a
+// candidate pattern, and evaluates candidate branch names in order.
+func (c *Client) GitBranchProtectionCheck(ctx context.Context, req BranchProtectionCheckRequest) (BranchProtectionCheckResponse, error) {
+	payload := BranchProtectionCheckRequest{
+		Rules:            cloneBranchProtectionRulePtr(req.Rules),
+		RepositoryRules:  cloneBranchProtectionRulePtr(req.RepositoryRules),
+		CandidatePattern: cloneStringPtr(req.CandidatePattern),
+		Branches:         slices.Clone(req.Branches),
 	}
-	var response struct {
-		Evaluations []BranchProtectionEvaluation `json:"evaluations"`
-	}
+	var response BranchProtectionCheckResponse
 	if err := c.Execute(ctx, "git.branchProtectionCheck", payload, &response); err != nil {
-		return nil, err
+		return BranchProtectionCheckResponse{}, err
 	}
+	response.EffectiveRules = nonNil(response.EffectiveRules)
+	response.Evaluations = nonNil(response.Evaluations)
 	for i := range response.Evaluations {
 		response.Evaluations[i].MatchedRules = nonNil(response.Evaluations[i].MatchedRules)
 	}
-	return nonNil(response.Evaluations), nil
+	return response, nil
 }

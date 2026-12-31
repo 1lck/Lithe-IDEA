@@ -89,7 +89,7 @@ type workspacePushStep struct {
 	preview  core.GitPushPreview
 	target   core.PushTargetChoice
 	records  []string
-	rules    []core.BranchProtectionRule
+	policy   branchProtectionPolicy
 }
 
 func workspaceRepoDirectPushBlocked(repo core.WorkspacePushRepository) bool {
@@ -163,13 +163,18 @@ func (a *App) loadWorkspacePush(p *project) {
 	}
 	s.loading, s.err, s.gen = true, "", s.gen+1
 	gen, bindings, tags := s.gen, s.bindings, s.pushTags()
-	globalRules, perRepoRules := a.workspaceBranchProtectionRules(p, bindings)
+	policy := a.workspaceBranchProtectionPolicy(p, bindings)
+	check := a.branchProtectionChecker()
 	targets := make(map[string]core.PushTargetChoice, len(s.targets))
 	for id, target := range s.targets {
 		targets[id] = target
 	}
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
-		repos, err := kernel.WorkspacePushPreview(core.WithWorkspaceBranchProtectionRules(ctx, globalRules, perRepoRules), bindings, tags, targets)
+		global, perRepo, err := resolveWorkspaceBranchProtectionRules(ctx, check, policy)
+		var repos []core.WorkspacePushRepository
+		if err == nil {
+			repos, err = kernel.WorkspacePushPreview(core.WithWorkspaceBranchProtectionRules(ctx, global, perRepo), bindings, tags, targets)
+		}
 		return func(a *App) {
 			s := &p.review.workspacePush
 			if !s.open || s.gen != gen {
@@ -373,8 +378,9 @@ func (a *App) submitWorkspacePush(p *project) {
 	}
 	steps, tags, lang := s.workspacePushSteps(), s.pushTags(), a.language()
 	for i := range steps {
-		steps[i].rules = a.effectiveBranchProtectionRules(p, steps[i].root)
+		steps[i].policy = a.branchProtectionPolicy(p, steps[i].root)
 	}
+	check := a.branchProtectionChecker()
 	reopen := s.reopener(p)
 	a.performed("git.workspacePush", surfaceButton)
 	s.busy, s.open, s.outcomes = true, false, map[string]workspacePushOutcome{}
@@ -390,7 +396,11 @@ func (a *App) submitWorkspacePush(p *project) {
 				outcomes[step.id] = workspacePushOutcome{skippedFor: blocked}
 				continue
 			}
-			if err := pusher.GitPushInWorkspace(core.WithBranchProtectionRules(ctx, step.rules), step.root, step.preview, tags, step.target); err != nil {
+			rules, err := resolveBranchProtectionRules(ctx, check, step.policy)
+			if err == nil {
+				err = pusher.GitPushInWorkspace(core.WithBranchProtectionRules(ctx, rules), step.root, step.preview, tags, step.target)
+			}
+			if err != nil {
 				outcomes[step.id] = workspacePushOutcome{err: pushFailureReason(lang, err), updatable: updatableRejection(err)}
 				if first == nil {
 					first = fmt.Errorf("%s: %w", step.id, err)

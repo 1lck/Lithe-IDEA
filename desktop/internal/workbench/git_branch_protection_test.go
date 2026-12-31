@@ -1,7 +1,10 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,39 +19,98 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+func queryCoreBranchProtectionDefaults(t *testing.T, client *core.Client) []core.BranchProtectionRule {
+	t.Helper()
+	res, err := client.GitBranchProtectionCheck(context.Background(), core.BranchProtectionCheckRequest{})
+	if err != nil {
+		t.Fatalf("GitBranchProtectionCheck({}) error = %v", err)
+	}
+	return res.EffectiveRules
+}
+
 func TestGitBranchProtectionDefaultsAndEmptyPersistenceAcrossReload(t *testing.T) {
 	requireTestGit(t)
 	dir := newTestRepository(t)
 	prefs := store.At(t.TempDir())
+	client := core.NewClient()
+	coreDefaults := queryCoreBranchProtectionDefaults(t, client)
 
-	h := newHarnessWithOptions(t, Options{Kernel: &gitKernel{Client: core.NewClient()}, Store: prefs})
+	h := newHarnessWithOptions(t, Options{Kernel: &gitKernel{Client: client}, Store: prefs})
 	p := h.openCommit(dir)
 
-	defaults := h.app.effectiveBranchProtectionRules(p, dir)
-	if !reflect.DeepEqual(defaults, core.DefaultBranchProtectionRules()) {
-		t.Fatalf("effectiveBranchProtectionRules() = %+v, want defaults %+v", defaults, core.DefaultBranchProtectionRules())
+	defaultPolicy := h.app.branchProtectionPolicy(p, dir)
+	if defaultPolicy.rules != nil || defaultPolicy.repositoryRules != nil {
+		t.Fatalf("branchProtectionPolicy() = %+v, want nil pointers (defer to Core defaults)", defaultPolicy)
+	}
+	resolvedDefaults, err := resolveBranchProtectionRules(context.Background(), h.app.branchProtectionChecker(), defaultPolicy)
+	if err != nil {
+		t.Fatalf("resolveBranchProtectionRules() error = %v", err)
+	}
+	if !reflect.DeepEqual(resolvedDefaults, coreDefaults) {
+		t.Fatalf("effective rules = %+v, want Core defaults %+v", resolvedDefaults, coreDefaults)
 	}
 
-	// Clearing all global rules persists as explicitly empty and never resurrects defaults on reload.
+	// Verify nil marshals with branchProtectionRules omitted.
+	defaultJSON, err := json.Marshal(settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(defaultJSON), "branchProtectionRules") {
+		t.Fatalf("default settings JSON unexpectedly contains branchProtectionRules: %s", defaultJSON)
+	}
+
+	// Verify deep-clone isolation on settings.clone().
+	srcRules := []core.BranchProtectionRule{{Pattern: "main", BlockForcePush: true, Source: core.BranchProtectionSourceLocal}}
+	orig := settings{BranchProtectionRules: &srcRules}
+	cloned := orig.clone()
+	srcRules[0].Pattern = "mutated"
+	if cloned.BranchProtectionRules == nil || (*cloned.BranchProtectionRules)[0].Pattern != "main" {
+		t.Fatalf("settings.clone() did not deep-clone BranchProtectionRules: %+v", cloned.BranchProtectionRules)
+	}
+
+	// Clearing all global rules persists as "branchProtectionRules":[] and never resurrects defaults on reload.
 	h.app.setGitBranchProtectionRules(nil)
 	h.app.flushSettings(settingsFlushTimeout, func() {})
 	h.awaitWithin(settingsFlushTimeout, "settings save flush", func() bool {
 		return h.app.settingsPublication.settingsSaveIdle() == nil
 	})
 
+	rawBytes, err := os.ReadFile(filepath.Join(prefs.Dir(), settingsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compacted bytes.Buffer
+	if err := json.Compact(&compacted, rawBytes); err != nil {
+		t.Fatalf("json.Compact(settings JSON) error = %v", err)
+	}
+	if !strings.Contains(compacted.String(), `"branchProtectionRules":[]`) {
+		t.Fatalf("settings JSON = %s, want explicit \"branchProtectionRules\":[]", compacted.String())
+	}
+	if strings.Contains(compacted.String(), `"branchProtectionRules":null`) {
+		t.Fatalf("settings JSON must never contain null: %s", compacted.String())
+	}
+
 	var saved settings
 	ok, err := prefs.Load(settingsFile, &saved)
 	if err != nil || !ok {
 		t.Fatalf("prefs.Load(settingsFile) = ok:%v err:%v", ok, err)
 	}
-	if !saved.BranchProtectionConfigured || len(saved.BranchProtectionRules) != 0 {
-		t.Fatalf("saved settings = configured:%v rules:%+v, want configured:true and 0 rules", saved.BranchProtectionConfigured, saved.BranchProtectionRules)
+	if saved.BranchProtectionRules == nil || *saved.BranchProtectionRules == nil || len(*saved.BranchProtectionRules) != 0 {
+		t.Fatalf("saved BranchProtectionRules = %#v, want non-nil pointer to empty slice", saved.BranchProtectionRules)
 	}
 
-	h2 := newHarnessWithOptions(t, Options{Kernel: &gitKernel{Client: core.NewClient()}, Store: prefs})
+	h2 := newHarnessWithOptions(t, Options{Kernel: &gitKernel{Client: client}, Store: prefs})
 	p2 := h2.openCommit(dir)
-	if got := h2.app.effectiveBranchProtectionRules(p2, dir); len(got) != 0 {
-		t.Fatalf("reloaded effectiveBranchProtectionRules() = %+v, want explicitly empty (no resurrected defaults)", got)
+	reloadedPolicy := h2.app.branchProtectionPolicy(p2, dir)
+	if reloadedPolicy.rules == nil || len(*reloadedPolicy.rules) != 0 {
+		t.Fatalf("reloaded branchProtectionPolicy() = %#v, want explicit empty rules", reloadedPolicy)
+	}
+	reloadedRules, err := resolveBranchProtectionRules(context.Background(), h2.app.branchProtectionChecker(), reloadedPolicy)
+	if err != nil {
+		t.Fatalf("resolveBranchProtectionRules(reloaded) error = %v", err)
+	}
+	if len(reloadedRules) != 0 {
+		t.Fatalf("reloaded EffectiveRules = %+v, want empty (no resurrected defaults)", reloadedRules)
 	}
 }
 
@@ -57,20 +119,28 @@ func TestGitBranchProtectionGlobalAndPerRepoOverrides(t *testing.T) {
 	parent := newWorkspaceFolder(t, "alpha", "beta")
 	alpha := filepath.Join(parent, "alpha")
 	beta := filepath.Join(parent, "beta")
+	client := core.NewClient()
+	coreDefaults := queryCoreBranchProtectionDefaults(t, client)
 
-	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	h := newHarness(t, &gitKernel{Client: client})
 	p := h.openWorkspaceFolder(parent)
 
 	alphaRule := []core.BranchProtectionRule{{Pattern: "release/*", BlockDirectPush: true, Source: core.BranchProtectionSourceLocal}}
 	h.app.setGitBranchProtectionRepoOverride(branchOrgRepoKey(p, alpha), alphaRule)
-	// Explicit empty override on beta clears global rules for beta.
+	// Explicit empty override on beta clears global rules and Core defaults for beta.
 	h.app.setGitBranchProtectionRepoOverride(branchOrgRepoKey(p, beta), []core.BranchProtectionRule{})
 
-	if got := h.app.effectiveBranchProtectionRules(p, alpha); !reflect.DeepEqual(got, alphaRule) {
-		t.Fatalf("alpha rules = %+v, want %+v", got, alphaRule)
+	alphaPolicy := h.app.branchProtectionPolicy(p, alpha)
+	if alphaPolicy.repositoryRules == nil || !reflect.DeepEqual(*alphaPolicy.repositoryRules, alphaRule) {
+		t.Fatalf("alpha policy = %#v, want repository override %+v", alphaPolicy, alphaRule)
 	}
-	if got := h.app.effectiveBranchProtectionRules(p, beta); len(got) != 0 {
-		t.Fatalf("beta rules = %+v, want explicit empty override", got)
+	betaPolicy := h.app.branchProtectionPolicy(p, beta)
+	if betaPolicy.repositoryRules == nil || len(*betaPolicy.repositoryRules) != 0 {
+		t.Fatalf("beta policy = %#v, want explicit empty repository override", betaPolicy)
+	}
+	betaRules, err := resolveBranchProtectionRules(context.Background(), h.app.branchProtectionChecker(), betaPolicy)
+	if err != nil || len(betaRules) != 0 {
+		t.Fatalf("beta EffectiveRules = %+v (err=%v), want empty", betaRules, err)
 	}
 
 	snap := h.app.branchProtectionReposSnapshot()
@@ -78,10 +148,15 @@ func TestGitBranchProtectionGlobalAndPerRepoOverrides(t *testing.T) {
 		t.Fatalf("branchProtectionReposSnapshot() len = %d, want 2 (%+v)", len(snap), snap)
 	}
 
-	// Clearing beta override falls back to global defaults.
+	// Clearing beta override falls back to Core defaults.
 	h.app.clearGitBranchProtectionRepoOverride(branchOrgRepoKey(p, beta))
-	if got := h.app.effectiveBranchProtectionRules(p, beta); !reflect.DeepEqual(got, core.DefaultBranchProtectionRules()) {
-		t.Fatalf("beta rules after clear = %+v, want defaults", got)
+	clearedPolicy := h.app.branchProtectionPolicy(p, beta)
+	if clearedPolicy.repositoryRules != nil {
+		t.Fatalf("beta policy after clear = %#v, want repositoryRules nil", clearedPolicy)
+	}
+	clearedRules, err := resolveBranchProtectionRules(context.Background(), h.app.branchProtectionChecker(), clearedPolicy)
+	if err != nil || !reflect.DeepEqual(clearedRules, coreDefaults) {
+		t.Fatalf("beta EffectiveRules after clear = %+v (err=%v), want defaults %+v", clearedRules, err, coreDefaults)
 	}
 }
 
@@ -97,7 +172,7 @@ func TestGitBranchProtectionSingleRepoPushDialog(t *testing.T) {
 	h := newHarness(t, &gitKernel{Client: core.NewClient()})
 	p := h.openCommit(dir)
 
-	// Default rules on main: force push disabled with inline hint, direct push allowed.
+	// Default rules on main (from Core): force push disabled with inline hint, direct push allowed.
 	h.app.openPush(p, surfaceButton)
 	h.awaitWithin(reviewTimeout, "push preview", func() bool { return p.review.push.hasPrev && !p.review.push.loading })
 	h.settleChain()
@@ -340,16 +415,26 @@ func TestGitBranchProtectionDeleteDialogAllProtectedAndMixedBatch(t *testing.T) 
 	gitRun(t, dir, "branch", "scratch")
 	h.publishBranch(t, dir, other, "release-1.0")
 
+	lang := h.app.language()
+
+	// 0) Default Core policy (rules == nil) still triggers pre-check and blocks deleting origin/main.
+	h.logRefMenu("origin/main")
+	h.sendClick(center(h.popupHit(h.app.text.Branch.Delete)))
+	b := &h.app.branch
+	if b.dialog != branchDialogDelete || !b.deleteReport.isProtected(b.deleting[0]) {
+		t.Fatalf("default policy did not mark origin/main protected: dialog=%v report=%+v", b.dialog, b.deleteReport)
+	}
+	h.app.cancelBranchDialog()
+	h.settleChain()
+
 	// Protect release-* against deletion.
 	h.app.setGitBranchProtectionRules([]core.BranchProtectionRule{
 		{Pattern: "release-*", BlockDelete: true, Source: core.BranchProtectionSourceLocal},
 	})
-	lang := h.app.language()
 
 	// 1) All selected branches are protected (single remote branch origin/release-1.0) -> Delete disabled.
 	h.logRefMenu("origin/release-1.0")
 	h.sendClick(center(h.popupHit(h.app.text.Branch.Delete)))
-	b := &h.app.branch
 	if b.dialog != branchDialogDelete {
 		t.Fatalf("dialog = %v, want branchDialogDelete", b.dialog)
 	}
@@ -458,7 +543,6 @@ func TestGitBranchProtectionWorkspaceRollbackExemptsProtectedBranch(t *testing.T
 	if got := gitRun(t, alpha, "branch", "--list", "rollback-feature"); got != "" {
 		t.Fatalf("rollback-feature was not deleted by rollback: %q", got)
 	}
-	_ = os.ErrNotExist
 }
 
 func TestGitBranchProtectionConcurrentGlobalSettingsPublication(t *testing.T) {
@@ -507,10 +591,10 @@ func TestGitBranchProtectionConcurrentGlobalSettingsPublication(t *testing.T) {
 		Source:          core.BranchProtectionSourceLocal,
 	}
 
-	t.Run("reset_vs_concurrent_rule_edit_keeps_configured_true", func(t *testing.T) {
+	t.Run("reset_vs_concurrent_rule_edit_preserves_rules", func(t *testing.T) {
+		initialRules := []core.BranchProtectionRule{releaseRule}
 		dir, first, second := openPair(t, settings{
-			BranchProtectionConfigured: true,
-			BranchProtectionRules:      []core.BranchProtectionRule{releaseRule},
+			BranchProtectionRules: &initialRules,
 		})
 		// Window A resets to defaults while Window B concurrently adds hotfix/* before draining.
 		first.app.resetGitGlobalBranchProtection()
@@ -519,13 +603,13 @@ func TestGitBranchProtectionConcurrentGlobalSettingsPublication(t *testing.T) {
 
 		disk := flushAndLoad(t, dir, second, first)
 		for owner, got := range map[string]settings{"first": first.app.settings, "second": second.app.settings, "disk": disk} {
-			if !got.BranchProtectionConfigured || !slices.Equal(got.BranchProtectionRules, wantRules) {
-				t.Fatalf("%s = configured:%v rules:%+v, want configured:true rules:%+v", owner, got.BranchProtectionConfigured, got.BranchProtectionRules, wantRules)
+			if got.BranchProtectionRules == nil || !slices.Equal(*got.BranchProtectionRules, wantRules) {
+				t.Fatalf("%s = rules:%#v, want rules:%+v", owner, got.BranchProtectionRules, wantRules)
 			}
 		}
 	})
 
-	t.Run("clear_all_from_unconfigured_baseline_clears_concurrent_rules", func(t *testing.T) {
+	t.Run("clear_all_from_default_baseline_clears_concurrent_rules", func(t *testing.T) {
 		dir, first, second := openPair(t, settings{})
 		// Window A configures custom rules while Window B concurrently clears all rules to explicit empty.
 		first.app.setGitBranchProtectionRules([]core.BranchProtectionRule{customRule})
@@ -533,16 +617,16 @@ func TestGitBranchProtectionConcurrentGlobalSettingsPublication(t *testing.T) {
 
 		disk := flushAndLoad(t, dir, second, first)
 		for owner, got := range map[string]settings{"first": first.app.settings, "second": second.app.settings, "disk": disk} {
-			if !got.BranchProtectionConfigured || len(got.BranchProtectionRules) != 0 {
-				t.Fatalf("%s = configured:%v rules:%+v, want configured:true and 0 rules", owner, got.BranchProtectionConfigured, got.BranchProtectionRules)
+			if got.BranchProtectionRules == nil || len(*got.BranchProtectionRules) != 0 {
+				t.Fatalf("%s = rules:%#v, want non-nil pointer to empty slice", owner, got.BranchProtectionRules)
 			}
 		}
 	})
 
-	t.Run("concurrent_rule_edit_vs_reset_clears_orphaned_rules", func(t *testing.T) {
+	t.Run("concurrent_rule_edit_vs_reset_returns_to_nil", func(t *testing.T) {
+		initialRules := []core.BranchProtectionRule{releaseRule}
 		dir, first, second := openPair(t, settings{
-			BranchProtectionConfigured: true,
-			BranchProtectionRules:      []core.BranchProtectionRule{releaseRule},
+			BranchProtectionRules: &initialRules,
 		})
 		// Window A edits rules while Window B concurrently resets to defaults before draining.
 		first.app.setGitBranchProtectionRules([]core.BranchProtectionRule{releaseRule, hotfixRule})
@@ -550,51 +634,92 @@ func TestGitBranchProtectionConcurrentGlobalSettingsPublication(t *testing.T) {
 
 		disk := flushAndLoad(t, dir, second, first)
 		for owner, got := range map[string]settings{"first": first.app.settings, "second": second.app.settings, "disk": disk} {
-			if got.BranchProtectionConfigured || got.BranchProtectionRules != nil {
-				t.Fatalf("%s = configured:%v rules:%+v, want configured:false rules:nil", owner, got.BranchProtectionConfigured, got.BranchProtectionRules)
+			if got.BranchProtectionRules != nil {
+				t.Fatalf("%s = rules:%#v, want nil (Core defaults)", owner, got.BranchProtectionRules)
 			}
 		}
 	})
 
-	t.Run("atomic_pair_overlay_and_external_reload_protection", func(t *testing.T) {
-		// overlayAppSettings treats either field key as covering the pair and normalizes Configured=false.
-		dst := settings{
-			BranchProtectionConfigured: true,
-			BranchProtectionRules:      []core.BranchProtectionRule{customRule},
-		}
-		overlayAppSettings(&dst, settings{
-			BranchProtectionConfigured: false,
-			BranchProtectionRules:      []core.BranchProtectionRule{releaseRule},
-		}, map[string]uint64{"BranchProtectionConfigured": 1})
-		if dst.BranchProtectionConfigured || dst.BranchProtectionRules != nil {
-			t.Fatalf("overlayAppSettings() = configured:%v rules:%+v, want configured:false rules:nil", dst.BranchProtectionConfigured, dst.BranchProtectionRules)
+	t.Run("single_pointer_overlay_and_external_reload_protection", func(t *testing.T) {
+		customSlice := []core.BranchProtectionRule{customRule}
+		releaseSlice := []core.BranchProtectionRule{releaseRule}
+
+		dst := settings{BranchProtectionRules: &customSlice}
+		overlayAppSettings(&dst, settings{BranchProtectionRules: nil}, map[string]uint64{"BranchProtectionRules": 1})
+		if dst.BranchProtectionRules != nil {
+			t.Fatalf("overlayAppSettings() = %#v, want nil", dst.BranchProtectionRules)
 		}
 
-		// overlayExternalAppSettings protects both fields when either is dirty.
-		live := settings{
-			BranchProtectionConfigured: false,
-			BranchProtectionRules:      nil,
-		}
-		if overlayExternalAppSettings(&live, settings{
-			BranchProtectionConfigured: true,
-			BranchProtectionRules:      []core.BranchProtectionRule{customRule},
-		}, map[string]uint64{"BranchProtectionConfigured": 2}, true) {
-			t.Fatalf("overlayExternalAppSettings() overwrote dirty BranchProtection pair: %+v", live)
+		live := settings{BranchProtectionRules: nil}
+		if overlayExternalAppSettings(&live, settings{BranchProtectionRules: &customSlice}, map[string]uint64{"BranchProtectionRules": 2}, true) {
+			t.Fatalf("overlayExternalAppSettings() overwrote dirty BranchProtectionRules: %#v", live.BranchProtectionRules)
 		}
 
-		// Clean external reload normalizes contradictory {Configured: false, Rules: non-empty}.
-		live = settings{
-			BranchProtectionConfigured: true,
-			BranchProtectionRules:      []core.BranchProtectionRule{customRule},
+		live = settings{BranchProtectionRules: &customSlice}
+		if !overlayExternalAppSettings(&live, settings{BranchProtectionRules: &releaseSlice}, nil, true) {
+			t.Fatal("overlayExternalAppSettings() expected change when reloading from disk")
 		}
-		if !overlayExternalAppSettings(&live, settings{
-			BranchProtectionConfigured: false,
-			BranchProtectionRules:      []core.BranchProtectionRule{releaseRule},
-		}, nil, true) {
-			t.Fatal("overlayExternalAppSettings() expected change when resetting from disk")
-		}
-		if live.BranchProtectionConfigured || live.BranchProtectionRules != nil {
-			t.Fatalf("overlayExternalAppSettings() = configured:%v rules:%+v, want configured:false rules:nil", live.BranchProtectionConfigured, live.BranchProtectionRules)
+		if live.BranchProtectionRules == nil || !slices.Equal(*live.BranchProtectionRules, releaseSlice) {
+			t.Fatalf("overlayExternalAppSettings() = %#v, want %+v", live.BranchProtectionRules, releaseSlice)
 		}
 	})
+}
+
+type failingBranchProtectionKernel struct {
+	*gitKernel
+	err error
+}
+
+func (k *failingBranchProtectionKernel) GitBranchProtectionCheck(context.Context, core.BranchProtectionCheckRequest) (core.BranchProtectionCheckResponse, error) {
+	return core.BranchProtectionCheckResponse{}, k.err
+}
+
+func TestGitBranchProtectionFailClosedOnResolverError(t *testing.T) {
+	requireTestGit(t)
+	dir := newTestRepository(t)
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	gitRun(t, dir, "clone", "--bare", dir, bare)
+	gitRun(t, dir, "remote", "add", "origin", bare)
+	gitRun(t, dir, "push", "-u", "origin", "main")
+	gitRun(t, dir, "commit", "-am", "ahead")
+	gitRun(t, dir, "branch", "scratch")
+
+	kernel := &failingBranchProtectionKernel{
+		gitKernel: &gitKernel{Client: core.NewClient()},
+		err:       errors.New("invalid stored branch protection rule"),
+	}
+	h := newHarness(t, kernel)
+	p := h.openCommit(dir)
+
+	// 1) Single-repo push preview fails closed.
+	h.app.openPush(p, surfaceButton)
+	h.awaitWithin(reviewTimeout, "failed push preview", func() bool { return !p.review.push.loading })
+	if p.review.push.hasPrev || p.review.push.err == "" {
+		t.Fatalf("loadPush must fail closed: hasPrev=%v err=%q", p.review.push.hasPrev, p.review.push.err)
+	}
+	h.app.closePush(p)
+	h.settleChain()
+
+	// 2) Workspace push preview fails closed.
+	bindings := []core.WorkspaceCommitRepository{{ID: ".", Root: dir}}
+	h.app.openWorkspacePush(p, bindings, map[string]string{".": "repo"}, nil, surfaceButton)
+	h.awaitWithin(reviewTimeout, "failed workspace push preview", func() bool { return !p.review.workspacePush.loading })
+	if len(p.review.workspacePush.repos) != 0 || p.review.workspacePush.err == "" {
+		t.Fatalf("loadWorkspacePush must fail closed: repos=%d err=%q", len(p.review.workspacePush.repos), p.review.workspacePush.err)
+	}
+	h.app.closeWorkspacePush(p)
+	h.settleChain()
+
+	// 3) Branch delete confirmation fails closed without deleting scratch.
+	ref := core.GitReference{FullName: "refs/heads/scratch", ShortName: "scratch", Kind: "local"}
+	h.app.beginDelete(ref)
+	h.settleChain()
+	h.app.confirmDelete(p)
+	h.awaitWithin(branchOperationTimeout, "failed branch delete", func() bool { return !h.app.branch.busy })
+	if got := gitRun(t, dir, "branch", "--list", "scratch"); !strings.Contains(got, "scratch") {
+		t.Fatalf("confirmDelete must fail closed and keep scratch, got %q", got)
+	}
+	if h.app.branch.deleteError == "" && len(h.app.notifications.list) == 0 {
+		t.Fatalf("expected error reported when confirmDelete fails closed")
+	}
 }

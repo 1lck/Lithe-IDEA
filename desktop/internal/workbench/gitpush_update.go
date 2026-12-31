@@ -66,7 +66,8 @@ func (a *App) updateRejectedPush(p *project, push rejectedPush) {
 		return
 	}
 	auto := a.settings.AutoUpdateRejectedPush
-	rules := a.effectiveBranchProtectionRules(p, push.root)
+	policy := a.branchProtectionPolicy(p, push.root)
+	check := a.branchProtectionChecker()
 	lang := a.language()
 	run := a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(lang, push.branch), nil,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
@@ -94,7 +95,7 @@ func (a *App) updateRejectedPush(p *project, push rejectedPush) {
 					})
 				}, nil
 			}
-			return pushUpdateWork(ctx, p, updater, push, plan.DefaultStrategy, false, rules)
+			return pushUpdateWork(ctx, p, updater, push, plan.DefaultStrategy, false, check, policy)
 		})
 	a.followPushUpdate(run, push)
 }
@@ -117,7 +118,8 @@ func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 		return
 	}
 	push, autoStash := s.pushUpdate.push, s.pushUpdate.plan.AutoStash
-	rules := a.effectiveBranchProtectionRules(p, push.root)
+	policy := a.branchProtectionPolicy(p, push.root)
+	check := a.branchProtectionChecker()
 	s.closeDialog()
 	a.performed("git.pushUpdate", surfaceButton)
 	var snapshot historySnapshot
@@ -133,7 +135,7 @@ func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 			if autoStash {
 				snapshot.take(ctx, "beforeVcsUpdate", nil, &core.HistorySnapshotVcs{RepositoryRoot: root, WorkingChanges: true})
 			}
-			return pushUpdateWork(ctx, p, updater, push, strategy, autoStash, rules)
+			return pushUpdateWork(ctx, p, updater, push, strategy, autoStash, check, policy)
 		})
 	a.followPushUpdate(run, push)
 }
@@ -141,7 +143,11 @@ func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 // pushUpdateWork updates and pushes the branch of push and says what the window does next: report
 // the push, wait for the conflicts the update stopped on, or report conflicts it left outside any
 // operation.
-func pushUpdateWork(ctx context.Context, p *project, updater pushUpdateKernel, push rejectedPush, strategy core.GitPullStrategy, autoStash bool, rules []core.BranchProtectionRule) (func(*App), error) {
+func pushUpdateWork(ctx context.Context, p *project, updater pushUpdateKernel, push rejectedPush, strategy core.GitPullStrategy, autoStash bool, check branchProtectionCheckFunc, policy branchProtectionPolicy) (func(*App), error) {
+	rules, err := resolveBranchProtectionRules(ctx, check, policy)
+	if err != nil {
+		return nil, err
+	}
 	result, err := updater.GitPushUpdate(core.WithBranchProtectionRules(ctx, rules), push.root, core.GitPushUpdateRequest{
 		Branch: push.branch, Strategy: strategy, AutoStash: autoStash, Tags: push.tags, Target: push.target,
 		KeepLocalCommits: push.keepLocalCommits, CheckSubmodules: push.checkSubmodules,
@@ -235,10 +241,11 @@ func (a *App) resumeWaitingPush(p *project, waiting *waitingPush) {
 		return
 	}
 	push := waiting.push
-	rules := a.effectiveBranchProtectionRules(p, push.root)
+	policy := a.branchProtectionPolicy(p, push.root)
+	check := a.branchProtectionChecker()
 	run := a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(a.language(), push.branch), nil,
 		func(ctx context.Context, _ Kernel, _ string) (func(*App), error) {
-			return pushUpdateWork(ctx, p, updater, push, waiting.strategy, false, rules)
+			return pushUpdateWork(ctx, p, updater, push, waiting.strategy, false, check, policy)
 		})
 	a.followPushUpdate(run, push)
 }

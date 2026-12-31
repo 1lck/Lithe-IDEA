@@ -39,17 +39,17 @@ func TestVisualGitBranchProtection(t *testing.T) {
 	for _, look := range looks {
 		t.Run(look.theme+"-"+string(look.language.Code()), func(t *testing.T) {
 			language := look.language
+			globalRules := []core.BranchProtectionRule{
+				{Pattern: "main", BlockForcePush: true, BlockDelete: true, Source: core.BranchProtectionSourceLocal},
+				{Pattern: "release/*", BlockForcePush: true, BlockDirectPush: true, Source: core.BranchProtectionSourceLocal},
+			}
 			w := newWindow(NewController(Options{
 				Language:              func() i18n.Language { return language },
 				BranchProtectionRepos: func() []GitBranchProtectionRepo { return repos },
 			}), Values{
-				Language:                   language.Code(),
-				Theme:                      look.theme,
-				BranchProtectionConfigured: true,
-				BranchProtectionRules: []core.BranchProtectionRule{
-					{Pattern: "main", BlockForcePush: true, BlockDelete: true, Source: core.BranchProtectionSourceLocal},
-					{Pattern: "release/*", BlockForcePush: true, BlockDirectPush: true, Source: core.BranchProtectionSourceLocal},
-				},
+				Language:              language.Code(),
+				Theme:                 look.theme,
+				BranchProtectionRules: &globalRules,
 				BranchProtectionRepoOverrides: map[string][]core.BranchProtectionRule{
 					"/work/services/beta": {
 						{Pattern: "prod/**", BlockForcePush: true, BlockDelete: true, BlockDirectPush: true, Source: core.BranchProtectionSourceLocal},

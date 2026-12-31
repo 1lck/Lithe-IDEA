@@ -280,7 +280,7 @@
     },
     {
       "id": "desktop.git.settings.branchProtectionErrorTooLong",
-      "description": "Git settings page: validation error when branch protection pattern exceeds 256 characters",
+      "description": "Git settings page: validation error when branch protection pattern exceeds the character limit",
       "platforms": [
         "desktop"
       ]
@@ -301,7 +301,14 @@
     },
     {
       "id": "desktop.git.settings.branchProtectionErrorTooMany",
-      "description": "Git settings page: validation error when rule limit of 256 is reached",
+      "description": "Git settings page: validation error when the branch protection rule limit is reached",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.git.settings.branchProtectionErrorFailed",
+      "description": "Git settings page: error when Core cannot load or validate branch protection rules",
       "platforms": [
         "desktop"
       ]
@@ -427,7 +434,7 @@
   "locales": {
     "en-US": {
       "desktop.git.settings.branchProtectionSection": "Branch Protection",
-      "desktop.git.settings.branchProtectionSectionHelp": "Prevent accidental force pushes, deletions, or direct pushes on branches matching configured patterns.",
+      "desktop.git.settings.branchProtectionSectionHelp": "Prevent accidental force pushes, deletions, or direct pushes from Lithe on branches matching configured patterns. Applies only to Git operations inside Lithe; terminal commands and remote repository settings are unaffected.",
       "desktop.git.settings.branchProtectionPattern": "Branch pattern",
       "desktop.git.settings.branchProtectionPatternHelp": "Glob pattern matched against short branch names (* matches within a segment, ** matches across slashes, ? matches one character).",
       "desktop.git.settings.branchProtectionPatternPlaceholder": "e.g. main, release/*, hotfix/**",
@@ -459,10 +466,11 @@
       "desktop.git.settings.branchProtectionRepoRuleDirectPush": "Block direct push for {pattern} in {repo}",
       "desktop.git.settings.branchProtectionRepoRemoveRule": "Remove rule {pattern} from {repo}",
       "desktop.git.settings.branchProtectionErrorEmpty": "Branch pattern must not be empty.",
-      "desktop.git.settings.branchProtectionErrorTooLong": "Branch pattern must be at most 256 characters.",
+      "desktop.git.settings.branchProtectionErrorTooLong": "Branch pattern exceeds the maximum length.",
       "desktop.git.settings.branchProtectionErrorWhitespace": "Branch pattern must not contain whitespace or control characters.",
       "desktop.git.settings.branchProtectionErrorSlashes": "Branch pattern must not start or end with '/' or contain '//' or '..'.",
-      "desktop.git.settings.branchProtectionErrorTooMany": "At most 256 branch protection rules are allowed.",
+      "desktop.git.settings.branchProtectionErrorTooMany": "Maximum number of branch protection rules reached.",
+      "desktop.git.settings.branchProtectionErrorFailed": "Could not validate branch protection rules.",
       "desktop.git.branchProtection.forcePushBlockedInline": "Force push blocked ({patterns})",
       "desktop.git.branchProtection.directPushBlocked": "Direct push to '{branch}' is blocked by branch protection ({patterns}).",
       "desktop.git.branchProtection.workspaceDirectPushBlocked": "Push blocked by branch protection ({patterns})",
@@ -477,7 +485,7 @@
     },
     "zh-CN": {
       "desktop.git.settings.branchProtectionSection": "分支保护",
-      "desktop.git.settings.branchProtectionSectionHelp": "防止对匹配已配置模式的分支误执行强制推送、删除或直接推送。",
+      "desktop.git.settings.branchProtectionSectionHelp": "防止在 Lithe 中对匹配已配置模式的分支误执行强制推送、删除或直接推送。仅作用于 Lithe 内的 Git 操作，不影响终端命令及远程仓库的分支保护设置。",
       "desktop.git.settings.branchProtectionPattern": "分支模式",
       "desktop.git.settings.branchProtectionPatternHelp": "匹配短分支名的通配符模式（* 匹配单段内字符，** 跨斜杠匹配，? 匹配单个字符）。",
       "desktop.git.settings.branchProtectionPatternPlaceholder": "例如 main、release/*、hotfix/**",
@@ -509,10 +517,11 @@
       "desktop.git.settings.branchProtectionRepoRuleDirectPush": "在 {repo} 中为 {pattern} 禁止直接推送",
       "desktop.git.settings.branchProtectionRepoRemoveRule": "从 {repo} 删除规则 {pattern}",
       "desktop.git.settings.branchProtectionErrorEmpty": "分支模式不能为空。",
-      "desktop.git.settings.branchProtectionErrorTooLong": "分支模式最多 256 个字符。",
+      "desktop.git.settings.branchProtectionErrorTooLong": "分支模式超出最大长度限制。",
       "desktop.git.settings.branchProtectionErrorWhitespace": "分支模式不能包含空白字符或控制字符。",
       "desktop.git.settings.branchProtectionErrorSlashes": "分支模式不能以 '/' 开头或结尾，也不能包含 '//' 或 '..'。",
-      "desktop.git.settings.branchProtectionErrorTooMany": "最多只能配置 256 条分支保护规则。",
+      "desktop.git.settings.branchProtectionErrorTooMany": "分支保护规则数量已达上限。",
+      "desktop.git.settings.branchProtectionErrorFailed": "无法校验分支保护规则。",
       "desktop.git.branchProtection.forcePushBlockedInline": "已禁止强推（{patterns}）",
       "desktop.git.branchProtection.directPushBlocked": "分支 '{branch}' 受分支保护规则限制，禁止直接推送（{patterns}）。",
       "desktop.git.branchProtection.workspaceDirectPushBlocked": "受分支保护规则限制，已禁止推送（{patterns}）",

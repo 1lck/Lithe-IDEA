@@ -134,10 +134,11 @@ type Values struct {
 	GitAutoFetchDefault       int
 	GitAutoFetchChoices       []int
 	GitAutoFetchDisabledRepos []string
-	// BranchProtectionConfigured distinguishes an explicit empty rule list from an unconfigured
-	// install that uses core.DefaultBranchProtectionRules.
-	BranchProtectionConfigured    bool
-	BranchProtectionRules         []core.BranchProtectionRule
+	// BranchProtectionDefaults carries Core's default global rules when known.
+	// BranchProtectionRules is nil to use Core defaults, or a non-nil pointer (including to an
+	// empty slice) to store the user's configured global rules.
+	BranchProtectionDefaults      []core.BranchProtectionRule
+	BranchProtectionRules         *[]core.BranchProtectionRule
 	BranchProtectionRepoOverrides map[string][]core.BranchProtectionRule
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console.
@@ -664,8 +665,10 @@ type Options struct {
 	SetGitAutoFetchRepo    func(key string, enabled bool)
 	ResetGitAutoFetchRepos func()
 	// BranchProtectionRepos reads the active project's Git repositories safely from the
-	// settings window thread.
+	// settings window thread. CheckBranchProtection validates candidate patterns and queries
+	// Core's effective rules (nil falls back to core.NewClient().GitBranchProtectionCheck).
 	BranchProtectionRepos          func() []GitBranchProtectionRepo
+	CheckBranchProtection          func(context.Context, core.BranchProtectionCheckRequest) (core.BranchProtectionCheckResponse, error)
 	SetGitBranchProtectionRules    func([]core.BranchProtectionRule)
 	SetGitBranchProtectionRepo     func(key string, rules []core.BranchProtectionRule)
 	ClearGitBranchProtectionRepo   func(key string)

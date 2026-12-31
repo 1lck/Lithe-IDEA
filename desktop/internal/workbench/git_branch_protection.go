@@ -10,21 +10,34 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
-// branchProtectionKernel is the optional Core capability used to pre-evaluate branch protection
-// rules against candidate branches before a destructive dialog confirms.
+// branchProtectionKernel is the optional Core capability used to resolve effective branch
+// protection rules, validate candidate patterns, and pre-evaluate branch names.
 type branchProtectionKernel interface {
-	GitBranchProtectionCheck(ctx context.Context, rules []core.BranchProtectionRule, branches []string) ([]core.BranchProtectionEvaluation, error)
+	GitBranchProtectionCheck(ctx context.Context, req core.BranchProtectionCheckRequest) (core.BranchProtectionCheckResponse, error)
+}
+
+type branchProtectionCheckFunc func(context.Context, core.BranchProtectionCheckRequest) (core.BranchProtectionCheckResponse, error)
+
+type branchProtectionPolicy struct {
+	rules           *[]core.BranchProtectionRule
+	repositoryRules *[]core.BranchProtectionRule
+}
+
+type workspaceBranchProtectionPolicy struct {
+	rules           *[]core.BranchProtectionRule
+	repositoryRules map[string][]core.BranchProtectionRule
 }
 
 type branchProtectionRepoSnapshot struct {
 	repos []settingswindow.GitBranchProtectionRepo
 }
 
-func cloneBranchProtectionRuleSlice(rules []core.BranchProtectionRule) []core.BranchProtectionRule {
+func cloneBranchProtectionRuleSlicePtr(rules *[]core.BranchProtectionRule) *[]core.BranchProtectionRule {
 	if rules == nil {
 		return nil
 	}
-	return normalizeBranchProtectionRules(rules)
+	cloned := normalizeBranchProtectionRules(*rules)
+	return &cloned
 }
 
 func normalizeBranchProtectionRules(rules []core.BranchProtectionRule) []core.BranchProtectionRule {
@@ -49,34 +62,61 @@ func cloneBranchProtectionRepoOverridesMap(overrides map[string][]core.BranchPro
 	return out
 }
 
-func effectiveGlobalBranchProtectionRules(s settings) []core.BranchProtectionRule {
-	if !s.BranchProtectionConfigured {
-		return core.DefaultBranchProtectionRules()
+func (a *App) branchProtectionChecker() branchProtectionCheckFunc {
+	if kernel, ok := a.kernel.(branchProtectionKernel); ok {
+		return kernel.GitBranchProtectionCheck
 	}
-	return normalizeBranchProtectionRules(s.BranchProtectionRules)
+	return core.NewClient().GitBranchProtectionCheck
 }
 
-func effectiveBranchProtectionRulesForKey(s settings, key string) []core.BranchProtectionRule {
+func resolveBranchProtectionRules(ctx context.Context, check branchProtectionCheckFunc, policy branchProtectionPolicy) ([]core.BranchProtectionRule, error) {
+	res, err := check(ctx, core.BranchProtectionCheckRequest{
+		Rules:           policy.rules,
+		RepositoryRules: policy.repositoryRules,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res.EffectiveRules, nil
+}
+
+func resolveWorkspaceBranchProtectionRules(ctx context.Context, check branchProtectionCheckFunc, policy workspaceBranchProtectionPolicy) ([]core.BranchProtectionRule, map[string][]core.BranchProtectionRule, error) {
+	res, err := check(ctx, core.BranchProtectionCheckRequest{
+		Rules: policy.rules,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return res.EffectiveRules, policy.repositoryRules, nil
+}
+
+func branchProtectionPolicyForKey(s settings, key string) branchProtectionPolicy {
+	policy := branchProtectionPolicy{
+		rules: cloneBranchProtectionRuleSlicePtr(s.BranchProtectionRules),
+	}
 	if key != "" && s.BranchProtectionRepoOverrides != nil {
 		if rules, ok := s.BranchProtectionRepoOverrides[key]; ok {
-			return normalizeBranchProtectionRules(rules)
+			cloned := normalizeBranchProtectionRules(rules)
+			policy.repositoryRules = &cloned
 		}
 	}
-	return effectiveGlobalBranchProtectionRules(s)
+	return policy
 }
 
-func (a *App) effectiveBranchProtectionRules(p *project, root string) []core.BranchProtectionRule {
+func (a *App) branchProtectionPolicy(p *project, root string) branchProtectionPolicy {
 	if root == "" && p != nil {
 		root = p.git.repositoryRoot(p.root)
 	}
 	key := branchOrgRepoKey(p, root)
-	return effectiveBranchProtectionRulesForKey(a.settings, key)
+	return branchProtectionPolicyForKey(a.settings, key)
 }
 
-func (a *App) workspaceBranchProtectionRules(p *project, bindings []core.WorkspaceCommitRepository) (global []core.BranchProtectionRule, perRepo map[string][]core.BranchProtectionRule) {
-	global = effectiveGlobalBranchProtectionRules(a.settings)
+func (a *App) workspaceBranchProtectionPolicy(p *project, bindings []core.WorkspaceCommitRepository) workspaceBranchProtectionPolicy {
+	policy := workspaceBranchProtectionPolicy{
+		rules: cloneBranchProtectionRuleSlicePtr(a.settings.BranchProtectionRules),
+	}
 	if len(a.settings.BranchProtectionRepoOverrides) == 0 {
-		return global, nil
+		return policy
 	}
 	for _, binding := range bindings {
 		key := branchOrgRepoKey(p, binding.Root)
@@ -84,22 +124,42 @@ func (a *App) workspaceBranchProtectionRules(p *project, bindings []core.Workspa
 			continue
 		}
 		if override, ok := a.settings.BranchProtectionRepoOverrides[key]; ok {
-			if perRepo == nil {
-				perRepo = make(map[string][]core.BranchProtectionRule)
+			if policy.repositoryRules == nil {
+				policy.repositoryRules = make(map[string][]core.BranchProtectionRule)
 			}
-			perRepo[binding.ID] = normalizeBranchProtectionRules(override)
+			policy.repositoryRules[binding.ID] = normalizeBranchProtectionRules(override)
 		}
 	}
-	return global, perRepo
+	return policy
+}
+
+// loadBranchProtectionDefaults reads Core's default branch protection rules once per window.
+func (a *App) loadBranchProtectionDefaults() {
+	kernel, ok := a.kernel.(branchProtectionKernel)
+	if !ok || len(a.branchProtectionDefaults) > 0 {
+		return
+	}
+	a.background(nil, gitTimeout, func(ctx context.Context) func(*App) {
+		res, err := kernel.GitBranchProtectionCheck(ctx, core.BranchProtectionCheckRequest{})
+		return func(a *App) {
+			if err != nil {
+				a.backgroundFailed("git_branch_protection_defaults", err)
+				return
+			}
+			for _, tab := range a.everyTab() {
+				tab.branchProtectionDefaults = slices.Clone(res.EffectiveRules)
+				tab.notifySettingsWindow()
+			}
+		}
+	})
 }
 
 func (a *App) setGitBranchProtectionRules(rules []core.BranchProtectionRule) {
 	next := normalizeBranchProtectionRules(rules)
-	if a.settings.BranchProtectionConfigured && slices.Equal(a.settings.BranchProtectionRules, next) {
+	if a.settings.BranchProtectionRules != nil && slices.Equal(*a.settings.BranchProtectionRules, next) {
 		return
 	}
-	a.settings.BranchProtectionConfigured = true
-	a.settings.BranchProtectionRules = next
+	a.settings.BranchProtectionRules = &next
 	a.saveSettings()
 }
 
@@ -141,19 +201,17 @@ func (a *App) clearGitBranchProtectionRepoOverride(repoKey string) {
 }
 
 func (a *App) resetGitGlobalBranchProtection() {
-	if !a.settings.BranchProtectionConfigured && len(a.settings.BranchProtectionRules) == 0 {
+	if a.settings.BranchProtectionRules == nil {
 		return
 	}
-	a.settings.BranchProtectionConfigured = false
 	a.settings.BranchProtectionRules = nil
 	a.saveSettings()
 }
 
 func (a *App) resetGitBranchProtection() {
-	if !a.settings.BranchProtectionConfigured && len(a.settings.BranchProtectionRules) == 0 && len(a.settings.BranchProtectionRepoOverrides) == 0 {
+	if a.settings.BranchProtectionRules == nil && len(a.settings.BranchProtectionRepoOverrides) == 0 {
 		return
 	}
-	a.settings.BranchProtectionConfigured = false
 	a.settings.BranchProtectionRules = nil
 	a.settings.BranchProtectionRepoOverrides = nil
 	a.saveSettings()

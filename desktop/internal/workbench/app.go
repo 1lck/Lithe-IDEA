@@ -575,10 +575,9 @@ type settings struct {
 	// auto-fetch while GitAutoFetch is enabled (git_auto_fetch.go). Bounded to
 	// gitAutoFetchMaxDisabledRepos entries (oldest evicted).
 	GitAutoFetchDisabledRepos []string `json:"gitAutoFetchDisabledRepos,omitempty"`
-	// BranchProtectionConfigured distinguishes an explicit empty rule list from an unconfigured
-	// install that should use DefaultBranchProtectionRules (git_branch_protection.go).
-	BranchProtectionConfigured    bool                                   `json:"branchProtectionConfigured,omitempty"`
-	BranchProtectionRules         []core.BranchProtectionRule            `json:"branchProtectionRules,omitempty"`
+	// BranchProtectionRules configures global branch protection rules (git_branch_protection.go).
+	// Nil uses Core defaults; a non-nil pointer to an empty slice keeps all rules cleared.
+	BranchProtectionRules         *[]core.BranchProtectionRule           `json:"branchProtectionRules,omitempty"`
 	BranchProtectionRepoOverrides map[string][]core.BranchProtectionRule `json:"branchProtectionRepoOverrides,omitempty"`
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console (gitconsole_settings.go).
@@ -900,6 +899,9 @@ type App struct {
 	// autoFetchChoices is Core's last plan of a background fetch, for the intervals and the
 	// default the Git settings page offers (git_auto_fetch.go).
 	autoFetchChoices core.GitAutoFetchPlan
+	// branchProtectionDefaults holds Core's default branch protection rules for the Git settings
+	// page (git_branch_protection.go).
+	branchProtectionDefaults []core.BranchProtectionRule
 	// autoFetchDisabled holds an immutable snapshot of settings.GitAutoFetchDisabledRepos
 	// for lock-free reads by background auto-fetch goroutines.
 	autoFetchDisabled atomic.Pointer[map[string]bool]
@@ -1606,6 +1608,7 @@ func (a *App) Run() error {
 		a.startUpdateInbox()
 		a.startUpdates()
 		a.loadAutoFetchChoices()
+		a.loadBranchProtectionDefaults()
 		a.startPluginInventory()
 		// Core's stop time applies to every process stopped from now on, and Core decides what an
 		// earlier run left behind; both need the window, which delivers their answers.

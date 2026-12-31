@@ -39,14 +39,14 @@ func TestVisualGitBranchProtection(t *testing.T) {
 			gitRun(t, dir, "commit", "-am", "feat: protected commit")
 
 			prefs := store.At(t.TempDir())
+			pushRules := []core.BranchProtectionRule{
+				{Pattern: "main", BlockForcePush: true, BlockDelete: true, BlockDirectPush: true, Source: core.BranchProtectionSourceLocal},
+			}
 			if err := prefs.Save(settingsFile, settings{
-				Theme:                      themeChoice(look.theme),
-				Language:                   look.language,
-				DisableAutoSave:            true,
-				BranchProtectionConfigured: true,
-				BranchProtectionRules: []core.BranchProtectionRule{
-					{Pattern: "main", BlockForcePush: true, BlockDelete: true, BlockDirectPush: true, Source: core.BranchProtectionSourceLocal},
-				},
+				Theme:                 themeChoice(look.theme),
+				Language:              look.language,
+				DisableAutoSave:       true,
+				BranchProtectionRules: &pushRules,
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -77,14 +77,14 @@ func TestVisualGitBranchProtection(t *testing.T) {
 			gitRun(t, dir, "branch", "scratch")
 
 			prefs := store.At(t.TempDir())
+			deleteRules := []core.BranchProtectionRule{
+				{Pattern: "release-*", BlockForcePush: true, BlockDelete: true, Source: core.BranchProtectionSourceLocal},
+			}
 			if err := prefs.Save(settingsFile, settings{
-				Theme:                      themeChoice(look.theme),
-				Language:                   look.language,
-				DisableAutoSave:            true,
-				BranchProtectionConfigured: true,
-				BranchProtectionRules: []core.BranchProtectionRule{
-					{Pattern: "release-*", BlockForcePush: true, BlockDelete: true, Source: core.BranchProtectionSourceLocal},
-				},
+				Theme:                 themeChoice(look.theme),
+				Language:              look.language,
+				DisableAutoSave:       true,
+				BranchProtectionRules: &deleteRules,
 			}); err != nil {
 				t.Fatal(err)
 			}

@@ -67,29 +67,31 @@ func (a *App) beginDeleteBranches(branches []core.GitReference, skipped int) {
 	root := a.branchRoot(a.project)
 	report := &branchDeleteReport{root: root, fromPopup: b.fromPopup}
 	if checker, ok := a.kernel.(branchProtectionKernel); ok {
-		rules := a.effectiveBranchProtectionRules(a.project, root)
-		if len(rules) > 0 {
-			names := make([]string, len(branches))
-			for i, r := range branches {
-				names[i] = branchNameForProtection(r)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
-			evals, err := checker.GitBranchProtectionCheck(ctx, rules, names)
-			cancel()
-			if err != nil {
-				a.backgroundFailed("git_branch_protection_check", err)
-			} else {
-				for i := 0; i < len(branches) && i < len(evals); i++ {
-					if !evals[i].BlockDelete {
-						continue
-					}
-					if report.protected == nil {
-						report.protected = make(map[string]string)
-					}
-					report.protected[deleteBranchKey(branches[i])] = matchedProtectionPatterns(evals[i].MatchedRules, func(m core.BranchProtectionMatch) bool {
-						return m.BlockDelete
-					})
+		policy := a.branchProtectionPolicy(a.project, root)
+		names := make([]string, len(branches))
+		for i, r := range branches {
+			names[i] = branchNameForProtection(r)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
+		res, err := checker.GitBranchProtectionCheck(ctx, core.BranchProtectionCheckRequest{
+			Rules:           policy.rules,
+			RepositoryRules: policy.repositoryRules,
+			Branches:        names,
+		})
+		cancel()
+		if err != nil {
+			a.backgroundFailed("git_branch_protection_check", err)
+		} else {
+			for i := 0; i < len(branches) && i < len(res.Evaluations); i++ {
+				if !res.Evaluations[i].BlockDelete {
+					continue
 				}
+				if report.protected == nil {
+					report.protected = make(map[string]string)
+				}
+				report.protected[deleteBranchKey(branches[i])] = matchedProtectionPatterns(res.Evaluations[i].MatchedRules, func(m core.BranchProtectionMatch) bool {
+					return m.BlockDelete
+				})
 			}
 		}
 	}
@@ -207,7 +209,8 @@ func (a *App) confirmDelete(p *project) {
 		}
 	}
 	root := report.root
-	rules := a.effectiveBranchProtectionRules(p, root)
+	policy := a.branchProtectionPolicy(p, root)
+	check := a.branchProtectionChecker()
 	remote := slices.ContainsFunc(branches, func(r core.GitReference) bool { return r.Kind == "remote" })
 	timeout := branchOperationTimeout
 	if remote {
@@ -236,6 +239,21 @@ func (a *App) confirmDelete(p *project) {
 	orgSeq := nextBranchOrgSeq()
 	results := make([]branchDeletion, len(branches))
 	a.background(p, timeout, func(ctx context.Context) func(*App) {
+		rules, resolveErr := resolveBranchProtectionRules(ctx, check, policy)
+		if resolveErr != nil {
+			for i, r := range branches {
+				results[i] = branchDeletion{branch: r, err: resolveErr}
+			}
+			return func(a *App) {
+				a.operationFailed("git_branch_delete", resolveErr)
+				b := &a.branch
+				if b.deleteReport != report {
+					return
+				}
+				b.busy = false
+				a.reportDeletions(p, report, results)
+			}
+		}
 		ctx = core.WithBranchProtectionRules(ctx, rules)
 		if remote {
 			// The push that deletes a remote branch may ask for credentials.

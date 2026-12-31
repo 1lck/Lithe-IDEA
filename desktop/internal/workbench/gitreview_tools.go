@@ -77,9 +77,14 @@ func (a *App) loadPush(p *project) {
 	}
 	s.loading, s.err, s.gen = true, "", s.gen+1
 	gen, tags, target, root, branch := s.gen, pushTagChoices[s.tags], s.target, s.root, s.branch
-	rules := a.effectiveBranchProtectionRules(p, root)
+	policy := a.branchProtectionPolicy(p, root)
+	check := a.branchProtectionChecker()
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
-		preview, err := kernel.GitPushPreviewOf(core.WithBranchProtectionRules(ctx, rules), root, branch, tags, target)
+		rules, err := resolveBranchProtectionRules(ctx, check, policy)
+		var preview core.GitPushPreview
+		if err == nil {
+			preview, err = kernel.GitPushPreviewOf(core.WithBranchProtectionRules(ctx, rules), root, branch, tags, target)
+		}
 		return func(a *App) {
 			s := &p.review.push
 			if !s.open || s.gen != gen {
@@ -123,7 +128,8 @@ func (a *App) submitPush(p *project) {
 		return
 	}
 	preview, tagsIndex, tags, target, force, root, branch := s.preview, s.tags, pushTagChoices[s.tags], s.target, s.force, s.root, s.branch
-	rules := a.effectiveBranchProtectionRules(p, root)
+	policy := a.branchProtectionPolicy(p, root)
+	check := a.branchProtectionChecker()
 	a.performed("git.push", surfaceButton)
 	s.busy = true
 	s.open = false
@@ -131,6 +137,10 @@ func (a *App) submitPush(p *project) {
 		pusher, ok := kernel.(gitReviewKernel)
 		if !ok {
 			return nil, errors.New("push is not available")
+		}
+		rules, err := resolveBranchProtectionRules(ctx, check, policy)
+		if err != nil {
+			return nil, err
 		}
 		if err := pusher.GitPush(core.WithBranchProtectionRules(ctx, rules), root, preview, tags, target, force); err != nil {
 			return nil, err
