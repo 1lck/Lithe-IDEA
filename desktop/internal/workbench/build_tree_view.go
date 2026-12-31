@@ -114,6 +114,9 @@ func (a *App) buildToolActions(p *project, tool *buildToolWindow) {
 				}
 			})
 		}
+		if tool == nil {
+			a.buildPluginFilterButton(p)
+		}
 		optionsTitle := i18n.Shared(language, "desktop.build.ignoredPaths")
 		if at := tool.instanceIndex(p); at >= 0 {
 			instance := &b.instances[at]
@@ -220,6 +223,9 @@ func (a *App) buildSystemsPane(p *project, tool *buildToolWindow) {
 		return
 	}
 	a.buildFilter(p, tool.filterText(p))
+	if tool == nil {
+		a.buildActivePluginFilterBar(p)
+	}
 	// The rows are listed after the filter field took this frame's typing, so the tree
 	// already shows what was typed.
 	var rows []buildRow
@@ -234,6 +240,22 @@ func (a *App) buildSystemsPane(p *project, tool *buildToolWindow) {
 	if len(rows) == 0 {
 		// A filter whose trees are still being laid out shows nothing rather than no match.
 		if !pending {
+			if tool == nil && p.buildPluginFilterActive() {
+				if shown, _ := p.buildPluginFilterCounts(); shown == 0 {
+					a.buildNotice(i18n.Shared(language, "desktop.build.filterPluginsNoneVisible"), "", func() {
+						if ui.Button(i18n.Shared(language, "desktop.build.filterPluginsShowAll")).Outline().Small().Clicked() {
+							ui.After(func() {
+								if a.project != p {
+									return
+								}
+								a.performed("build.pluginFilter.reset", surfaceButton)
+								p.resetBuildSystemFilter()
+							})
+						}
+					})
+					return
+				}
+			}
 			a.buildNotice(i18n.Shared(language, "desktop.build.noMatches"), "", nil)
 		}
 		return
@@ -292,6 +314,8 @@ func (a *App) buildNotice(message, hint string, action func()) {
 func (a *App) buildTreeRow(row ui.ListRow, p *project, spec buildRow) {
 	instance := &p.build.instances[spec.instance]
 	switch spec.kind {
+	case buildRowSystem:
+		a.buildSystemRow(row, p, instance, spec)
 	case buildRowGroup:
 		a.buildGroupRow(row, p, instance, spec)
 	case buildRowFolder:
@@ -392,10 +416,16 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 	look := spec
 	look.selected = spec.selected && (b.projectID == "" || b.projectID == root) && b.targetID == "" && b.taskID == ""
 	element := a.buildTreeRowElement(row, look)
-	label := spec.label
+	rawLabel := spec.label
 	if spec.node != nil {
-		label = spec.node.Label
-		tip := spec.label
+		rawLabel = spec.node.Label
+	}
+	label := shortBuildGroupLabel(rawLabel, spec.detail)
+	if spec.node != nil || label != rawLabel {
+		tip := rawLabel
+		if spec.node != nil && spec.label != "" && spec.label != rawLabel {
+			tip = rawLabel + "\n" + spec.label
+		}
 		if spec.detail != "" {
 			tip += "\n" + spec.detail
 		}
@@ -403,7 +433,7 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 	}
 	toggled := a.buildArrow(label, !spec.fixed, spec.open)
 	ui.Part("badge")
-	a.buildSystemBadge(instance)
+	a.buildSystemBadgeOrIcon(p, instance)
 	name := a.sidebarName(row.ID, look.selected)
 	name.Style.Weight, name.Style.Color = gfx.WeightSemibold, treelist.Text(a.colors.Dark)
 	sidebarNameSlot().Children(func() { name.Label(label) })

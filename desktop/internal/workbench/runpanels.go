@@ -12,12 +12,19 @@ type runPanels struct {
 	// buildOpen holds the groups and nodes of the build tree the user opened or closed, by
 	// buildOpenKey; one not in it shows as buildFold says for its instance, else as it does by
 	// default (build_tree.go). buildFold is what opening or closing every node left each
-	// instance as, by instance ID. buildFilter is the text the tree's filter field edits in
-	// place, and buildRows the rows the tree showed last, a buffer each frame reuses.
-	buildOpen   map[string]buildOpenState
-	buildFold   map[string]bool
-	buildFilter string
-	buildRows   []buildRow
+	// instance as, by instance ID. buildSystemOpen holds the user's open/closed state for
+	// top-level build-plugin sections when multiple build systems are detected, keyed by
+	// buildSystemFilterKey. buildHiddenSystems holds build-plugin keys hidden via the Build
+	// header's plugin filter menu (empty by default so every plugin is shown). buildFilter is
+	// the text the tree's filter field edits in place, and buildRows the rows the tree showed
+	// last, a buffer each frame reuses.
+	buildOpen           map[string]buildOpenState
+	buildFold           map[string]bool
+	buildSystemOpen     map[string]bool
+	buildHiddenSystems  map[string]bool
+	buildFilterMenuOpen bool
+	buildFilter         string
+	buildRows           []buildRow
 	// choices is the Build window's tree of every build system. runSplit is the Run window's
 	// divider between its execution tree and the selected execution's console; each
 	// execution keeps its own console (runEntry.console).

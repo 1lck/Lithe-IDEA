@@ -15,7 +15,11 @@ func (a *App) configurationIcon(p *project, config *core.RunConfiguration) gfx.I
 	if kind, ok := runConfigKindOf(*config); ok {
 		return p.runConfigs.kindIcon(kind, &a.pluginIcons, a.colors.Dark)
 	}
-	return a.providerIcon(p, config, runExecutionIcon(config.Execution))
+	fallback := runExecutionIcon(config.Execution)
+	if icon, ok := a.buildConfigPluginIcon(p, config); ok {
+		fallback = icon
+	}
+	return a.providerIcon(p, config, fallback)
 }
 
 // The rotate arrow describes the replace-on-run action only. Configurations

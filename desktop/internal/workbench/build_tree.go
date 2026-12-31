@@ -177,6 +177,11 @@ func (p *project) foldBuildTools(tool *buildToolWindow, open bool) {
 		p.panels.buildFold[p.build.instances[index].ID] = open
 		p.setBuildGroupOpen(index, open)
 	}
+	if tool == nil {
+		for _, group := range buildPluginGroups(p) {
+			p.setBuildSystemSectionOpen(group.key, open)
+		}
+	}
 }
 
 // chooseBuildInstance makes the instance at index the one the window acts on, before an
@@ -189,7 +194,15 @@ func (a *App) chooseBuildInstance(p *project, index int) {
 	}
 	if previous := b.selected; previous >= 0 && previous < len(b.instances) {
 		p.setBuildGroupOpen(previous, p.buildGroupOpen(previous))
+		prevKey := buildSystemInstanceKey(&b.instances[previous])
+		for _, group := range buildPluginGroups(p) {
+			if group.key == prevKey {
+				p.setBuildSystemSectionOpen(prevKey, p.buildSystemSectionOpen(group))
+				break
+			}
+		}
 	}
+	p.setBuildSystemSectionOpen(buildSystemInstanceKey(&b.instances[index]), true)
 	p.setBuildGroupOpen(index, true)
 	a.selectBuildInstance(p, index)
 }
@@ -208,6 +221,17 @@ func (a *App) loadBuildWindowModels(p *project, tool *buildToolWindow) {
 			loading++
 		}
 	}
+	var closedSystems map[string]bool
+	if tool == nil {
+		if groups := buildPluginGroups(p); len(groups) > 1 {
+			closedSystems = make(map[string]bool, len(groups))
+			for _, group := range groups {
+				if p.buildSystemHidden(group.key) || !p.buildSystemSectionOpen(group) {
+					closedSystems[group.key] = true
+				}
+			}
+		}
+	}
 	for index := range b.instances {
 		if loading >= buildModelLoadsAtOnce {
 			return
@@ -215,6 +239,12 @@ func (a *App) loadBuildWindowModels(p *project, tool *buildToolWindow) {
 		instance := &b.instances[index]
 		if !tool.matches(instance) || instance.modelLoaded || instance.modelLoading || instance.modelError != "" || !p.buildGroupOpen(index) {
 			continue
+		}
+		if tool == nil {
+			key := buildSystemInstanceKey(instance)
+			if p.buildSystemHidden(key) || closedSystems[key] {
+				continue
+			}
 		}
 		a.loadBuildModel(p, index)
 		if instance.modelLoading {
@@ -371,42 +401,67 @@ func (a *App) buildWindowRows(p *project, tool *buildToolWindow) (rows []buildRo
 	if tool != nil {
 		rows = tool.rows[:0]
 	}
+	if tool == nil {
+		if groups := buildPluginGroups(p); len(groups) > 1 {
+			for _, pluginGroup := range groups {
+				if p.buildSystemHidden(pluginGroup.key) {
+					continue
+				}
+				section := buildRow{
+					kind:      buildRowSystem,
+					instance:  pluginGroup.instances[0],
+					level:     0,
+					label:     pluginGroup.displayName,
+					systemKey: pluginGroup.key,
+					count:     len(pluginGroup.instances),
+					branch:    true,
+					loading:   pluginGroup.hasLoading,
+					warning:   pluginGroup.hasWarning,
+				}
+				if query == "" {
+					section.open = p.buildSystemSectionOpen(pluginGroup)
+					rows = append(rows, section)
+					if section.open {
+						for _, index := range pluginGroup.instances {
+							var instPending bool
+							rows, instPending = a.appendBuildInstanceRows(rows, p, index, 1, "", nil)
+							pending = pending || instPending
+						}
+					}
+					continue
+				}
+				systemMatched := buildMatches(query, pluginGroup.displayName, "")
+				section.open, section.fixed = true, true
+				rows = append(rows, section)
+				start := len(rows)
+				instQuery := query
+				if systemMatched {
+					instQuery = ""
+				}
+				for _, index := range pluginGroup.instances {
+					var instPending bool
+					rows, instPending = a.appendBuildInstanceRows(rows, p, index, 1, instQuery, nil)
+					pending = pending || instPending
+				}
+				if len(rows) == start {
+					rows = rows[:start-1]
+				}
+			}
+			p.panels.buildRows = rows
+			return rows, pending
+		}
+	}
 	for index := range b.instances {
 		instance := &b.instances[index]
 		if !tool.matches(instance) {
 			continue
 		}
-		group := buildRow{
-			kind: buildRowGroup, instance: index, label: buildSystemName(instance), detail: buildRootDetail(instance),
-			selected: index == b.selected, loading: instance.modelLoading, warning: instance.modelError != "" && !instance.modelStopped,
-		}
-		if query == "" || buildMatches(query, group.label, group.detail) {
-			group.open = p.buildGroupOpen(index)
-			// A closed group is laid out too once its model is loaded, so its row names the
-			// project it stands for whether it is open or not. The layout only reads the model.
-			tree := a.buildTreeOf(p, index, "", false)
-			group.node = rootProjectOf(tree)
-			rows = append(rows, group)
-			if group.open {
-				rows = a.appendBuildTree(rows, p, index, tree, false)
-			}
+		if tool == nil && p.buildSystemHidden(buildSystemInstanceKey(instance)) {
 			continue
 		}
-		tree := a.buildTreeOf(p, index, query, tool != nil)
-		if tree == nil || tree.failed != "" {
-			pending = pending || tree == nil && instance.trees.search(tool != nil).pending
-			continue
-		}
-		group.node = rootProjectOf(tree)
-		// A match on the project the group stands for keeps the whole tree, as the user left it.
-		filtering := group.node == nil || !group.node.Matched
-		group.open, group.fixed = true, true
-		rows = append(rows, group)
-		start := len(rows)
-		rows = a.appendBuildTree(rows, p, index, tree, filtering)
-		if len(rows) == start && filtering {
-			rows = rows[:start-1]
-		}
+		var instPending bool
+		rows, instPending = a.appendBuildInstanceRows(rows, p, index, 0, query, tool)
+		pending = pending || instPending
 	}
 	if tool != nil {
 		tool.rows = rows
@@ -414,6 +469,46 @@ func (a *App) buildWindowRows(p *project, tool *buildToolWindow) (rows []buildRo
 		p.panels.buildRows = rows
 	}
 	return rows, pending
+}
+
+// appendBuildInstanceRows appends the group row and visible child tree rows of instance index
+// at baseLevel (0 for single-plugin or dedicated tool windows, 1 when nested under a
+// buildRowSystem plugin section).
+func (a *App) appendBuildInstanceRows(rows []buildRow, p *project, index, baseLevel int, query string, tool *buildToolWindow) ([]buildRow, bool) {
+	b := &p.build
+	instance := &b.instances[index]
+	group := buildRow{
+		kind: buildRowGroup, instance: index, level: baseLevel,
+		label: buildSystemName(instance), detail: buildRootDetail(instance),
+		selected: index == b.selected, loading: instance.modelLoading, warning: instance.modelError != "" && !instance.modelStopped,
+	}
+	if query == "" || buildMatches(query, group.label, group.detail) {
+		group.open = p.buildGroupOpen(index)
+		// A closed group is laid out too once its model is loaded, so its row names the
+		// project it stands for whether it is open or not. The layout only reads the model.
+		tree := a.buildTreeOf(p, index, "", false)
+		group.node = rootProjectOf(tree)
+		rows = append(rows, group)
+		if group.open {
+			rows = a.appendBuildTree(rows, p, index, tree, baseLevel, false)
+		}
+		return rows, false
+	}
+	tree := a.buildTreeOf(p, index, query, tool != nil)
+	if tree == nil || tree.failed != "" {
+		return rows, tree == nil && instance.trees.search(tool != nil).pending
+	}
+	group.node = rootProjectOf(tree)
+	// A match on the project the group stands for keeps the whole tree, as the user left it.
+	filtering := group.node == nil || !group.node.Matched
+	group.open, group.fixed = true, true
+	rows = append(rows, group)
+	start := len(rows)
+	rows = a.appendBuildTree(rows, p, index, tree, baseLevel, filtering)
+	if len(rows) == start && filtering {
+		rows = rows[:start-1]
+	}
+	return rows, false
 }
 
 // rootProjectOf is the project a group stands for, the only root project of its model.
@@ -427,11 +522,11 @@ func rootProjectOf(tree *buildTree) *core.BuildTreeNode {
 // appendBuildTree appends the rows of the tree of the instance at index under its group:
 // what the model or the tree's layout are doing when they are not ready, else the open nodes.
 // filtering says the tree is what a filter kept; it then shows no line for what is missing.
-func (a *App) appendBuildTree(rows []buildRow, p *project, index int, tree *buildTree, filtering bool) []buildRow {
+func (a *App) appendBuildTree(rows []buildRow, p *project, index int, tree *buildTree, baseLevel int, filtering bool) []buildRow {
 	t := a.text.Build
 	instance := &p.build.instances[index]
 	note := func(label string) buildRow {
-		return buildRow{kind: buildRowEmpty, instance: index, level: 1, label: label}
+		return buildRow{kind: buildRowEmpty, instance: index, level: baseLevel + 1, label: label}
 	}
 	// A click on a line about the model shows its load's log in the Run window.
 	var session *runEntry
@@ -479,7 +574,7 @@ func (a *App) appendBuildTree(rows []buildRow, p *project, index int, tree *buil
 	if tree == nil {
 		return rows
 	}
-	rows = a.appendBuildNodes(rows, p, index, tree, tree.tree.Nodes, 1, filtering, "")
+	rows = a.appendBuildNodes(rows, p, index, tree, tree.tree.Nodes, baseLevel+1, filtering, "")
 	if tree.tree.Truncated && !filtering {
 		row := note(i18n.Shared(a.language(), "desktop.build.treeTruncated"))
 		row.warning = true
