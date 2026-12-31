@@ -497,9 +497,9 @@ func TestGitBranchProtectionConcurrentGlobalSettingsPublication(t *testing.T) {
 		Source:         core.BranchProtectionSourceLocal,
 	}
 	hotfixRule := core.BranchProtectionRule{
-		Pattern:        "hotfix/*",
-		BlockDelete:    true,
-		Source:         core.BranchProtectionSourceLocal,
+		Pattern:     "hotfix/*",
+		BlockDelete: true,
+		Source:      core.BranchProtectionSourceLocal,
 	}
 	customRule := core.BranchProtectionRule{
 		Pattern:         "custom",

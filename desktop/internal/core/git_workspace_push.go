@@ -41,12 +41,12 @@ type WorkspacePushRepository struct {
 }
 
 type workspacePushPreviewRequest struct {
-	Repositories                    []WorkspaceCommitRepository        `json:"repositories"`
-	Limit                           int                                `json:"limit,omitempty"`
-	PushTags                        GitPushTags                        `json:"pushTags,omitempty"`
-	PushTargets                     map[string]PushTargetChoice        `json:"pushTargets,omitempty"`
-	BranchProtectionRules           []BranchProtectionRule             `json:"branchProtectionRules,omitempty"`
-	RepositoryBranchProtectionRules map[string][]BranchProtectionRule  `json:"repositoryBranchProtectionRules,omitempty"`
+	Repositories                    []WorkspaceCommitRepository       `json:"repositories"`
+	Limit                           int                               `json:"limit,omitempty"`
+	PushTags                        GitPushTags                       `json:"pushTags,omitempty"`
+	PushTargets                     map[string]PushTargetChoice       `json:"pushTargets,omitempty"`
+	BranchProtectionRules           []BranchProtectionRule            `json:"branchProtectionRules,omitempty"`
+	RepositoryBranchProtectionRules map[string][]BranchProtectionRule `json:"repositoryBranchProtectionRules,omitempty"`
 }
 
 // WorkspacePushPreview reviews pushing the checked-out branch of every repository, as IDEA's

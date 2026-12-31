@@ -831,7 +831,7 @@ var payloadOnlyCommands = map[string]bool{
 	"editor.planTextEdits":                    true,
 	"editor.recent.reduce":                    true,
 	"editor.recovery.decide":                  true,
-	"git.branchProtectionCheck":             true,
+	"git.branchProtectionCheck":               true,
 	"git.classifyMetadataEffects":             true,
 	"git.classifyWorkspacePaths":              true,
 	"git.historyWindow":                       true,

@@ -29,11 +29,11 @@ type GitPushPreview struct {
 	RemoteBranch string `json:"remoteBranch"`
 	// TargetKind is tracking, publish or divergent. A divergent destination is only pushed
 	// once the user chose a PushTargetChoice.
-	TargetKind          string       `json:"targetKind"`
-	CreatesRemoteBranch bool         `json:"createsRemoteBranch"`
-	RemoteTrackingOID   *string      `json:"remoteTrackingOid"`
-	Upstream            *string      `json:"upstream"`
-	Tags                []GitPushTag `json:"tags"`
+	TargetKind          string                      `json:"targetKind"`
+	CreatesRemoteBranch bool                        `json:"createsRemoteBranch"`
+	RemoteTrackingOID   *string                     `json:"remoteTrackingOid"`
+	Upstream            *string                     `json:"upstream"`
+	Tags                []GitPushTag                `json:"tags"`
 	Commits             []GitCommit                 `json:"commits"`
 	HasMore             bool                        `json:"hasMore"`
 	BranchProtection    *BranchProtectionEvaluation `json:"branchProtection,omitempty"`
