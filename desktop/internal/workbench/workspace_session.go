@@ -252,6 +252,7 @@ func (s *windowSessions) restoreProjects(projects []string, active string) {
 		tab := New(s.options)
 		s.list = append(s.list, tab)
 		s.initAutoFetchChoices(tab)
+		s.initBranchProtectionDefaults(tab)
 		tab.reloadPluginLanguages()
 		tabs[i] = tab
 	}

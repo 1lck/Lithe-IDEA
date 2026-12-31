@@ -39,6 +39,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 
 func (a *App) settingsWindowOptions() settingswindow.Options {
 	service := a.pluginListings.service
+	checkBranchProtection := a.branchProtectionChecker()
 	var navigation func(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
 	if kernel, ok := a.kernel.(interface {
 		SettingsNavigation(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
@@ -253,6 +254,23 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		},
 		ResetGitAutoFetchRepos: func() {
 			a.post(func(a *App) { a.resetGitAutoFetchRepos() })
+		},
+		BranchProtectionRepos: a.branchProtectionReposSnapshot,
+		CheckBranchProtection: checkBranchProtection,
+		SetGitBranchProtectionRules: func(rules []core.BranchProtectionRule) {
+			a.post(func(a *App) { a.setGitBranchProtectionRules(rules) })
+		},
+		SetGitBranchProtectionRepo: func(key string, rules []core.BranchProtectionRule) {
+			a.post(func(a *App) { a.setGitBranchProtectionRepoOverride(key, rules) })
+		},
+		ClearGitBranchProtectionRepo: func(key string) {
+			a.post(func(a *App) { a.clearGitBranchProtectionRepoOverride(key) })
+		},
+		ResetGitGlobalBranchProtection: func() {
+			a.post(func(a *App) { a.resetGitGlobalBranchProtection() })
+		},
+		ResetGitBranchProtection: func() {
+			a.post(func(a *App) { a.resetGitBranchProtection() })
 		},
 		SetGitConsole: func(value core.GitConsolePreferences) {
 			a.post(func(a *App) { a.setGitConsolePreferences(value) })
@@ -744,27 +762,30 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 		HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
 		GitLogLimit: gitLogLimit, GitLogMergedLimit: gitLogMergedLimit,
 		GitAutoFetch: a.settings.GitAutoFetch, GitAutoFetchInterval: a.settings.GitAutoFetchInterval,
-		GitAutoFetchDefault:         a.autoFetchChoices.DefaultIntervalSeconds,
-		GitAutoFetchChoices:         slices.Clone(a.autoFetchChoices.Choices),
-		GitAutoFetchDisabledRepos:   slices.Clone(a.settings.GitAutoFetchDisabledRepos),
-		AutoUpdateRejectedPush:      a.settings.AutoUpdateRejectedPush,
-		GitConsole:                  a.settings.GitConsole,
-		GitExecutable:               a.settings.GitExecutable,
-		DisableSemanticHighlight:    a.settings.DisableSemanticHighlight,
-		DisableAutoCompletion:       a.settings.DisableAutoCompletion,
-		VimMode:                     a.settings.VimMode,
-		DisableAutoSave:             a.settings.DisableAutoSave,
-		MarkdownNativePreview:       a.settings.MarkdownNativePreview,
-		HideMarkdownFloatingBar:     a.settings.HideMarkdownFloatingBar,
-		MarkdownToolbar:             a.settings.MarkdownToolbar,
-		DisableMarkdownRemoteImages: a.settings.DisableMarkdownRemoteImages,
-		ProcessTermination:          a.settings.ProcessTermination,
-		ConsoleEncoding:             a.settings.ConsoleEncoding,
-		SteppingFilters:             maps.Clone(a.settings.DebugSteppingFilters),
-		Fonts:                       fontprefs.Normalize(a.settings.Fonts),
-		InterfaceWeight:             fontprefs.ClampWeight(a.settings.InterfaceWeight),
-		Keymap:                      maps.Clone(a.settings.Keymap),
-		EditorPreferences:           a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
+		GitAutoFetchDefault:           a.autoFetchChoices.DefaultIntervalSeconds,
+		GitAutoFetchChoices:           slices.Clone(a.autoFetchChoices.Choices),
+		GitAutoFetchDisabledRepos:     slices.Clone(a.settings.GitAutoFetchDisabledRepos),
+		BranchProtectionDefaults:      slices.Clone(a.branchProtectionDefaults),
+		BranchProtectionRules:         cloneBranchProtectionRuleSlicePtr(a.settings.BranchProtectionRules),
+		BranchProtectionRepoOverrides: cloneBranchProtectionRepoOverridesMap(a.settings.BranchProtectionRepoOverrides),
+		AutoUpdateRejectedPush:        a.settings.AutoUpdateRejectedPush,
+		GitConsole:                    a.settings.GitConsole,
+		GitExecutable:                 a.settings.GitExecutable,
+		DisableSemanticHighlight:      a.settings.DisableSemanticHighlight,
+		DisableAutoCompletion:         a.settings.DisableAutoCompletion,
+		VimMode:                       a.settings.VimMode,
+		DisableAutoSave:               a.settings.DisableAutoSave,
+		MarkdownNativePreview:         a.settings.MarkdownNativePreview,
+		HideMarkdownFloatingBar:       a.settings.HideMarkdownFloatingBar,
+		MarkdownToolbar:               a.settings.MarkdownToolbar,
+		DisableMarkdownRemoteImages:   a.settings.DisableMarkdownRemoteImages,
+		ProcessTermination:            a.settings.ProcessTermination,
+		ConsoleEncoding:               a.settings.ConsoleEncoding,
+		SteppingFilters:               maps.Clone(a.settings.DebugSteppingFilters),
+		Fonts:                         fontprefs.Normalize(a.settings.Fonts),
+		InterfaceWeight:               fontprefs.ClampWeight(a.settings.InterfaceWeight),
+		Keymap:                        maps.Clone(a.settings.Keymap),
+		EditorPreferences:             a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
 		Network:           a.settings.Network,
 		LocalHistory:      a.settings.LocalHistory,
 		AutoCheckUpdates:  a.autoCheckUpdates(),
@@ -797,6 +818,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			return
 		}
 		a.loadAutoFetchChoices()
+		a.loadBranchProtectionDefaults()
 		current := a.settingsWindowValues()
 		var err error
 		switch page {

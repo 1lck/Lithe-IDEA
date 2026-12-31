@@ -1035,6 +1035,7 @@ func (w *window) footer() {
 			w.setAutoUpdateRejectedPush(false)
 			w.setGitAutoFetch(false, 0)
 			w.resetGitAutoFetchRepos()
+			w.resetGitBranchProtection()
 		}
 		ui.Part("message")
 		w.footerMessage(language, applying, count, targets)

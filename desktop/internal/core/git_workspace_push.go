@@ -41,10 +41,12 @@ type WorkspacePushRepository struct {
 }
 
 type workspacePushPreviewRequest struct {
-	Repositories []WorkspaceCommitRepository `json:"repositories"`
-	Limit        int                         `json:"limit,omitempty"`
-	PushTags     GitPushTags                 `json:"pushTags,omitempty"`
-	PushTargets  map[string]PushTargetChoice `json:"pushTargets,omitempty"`
+	Repositories                    []WorkspaceCommitRepository       `json:"repositories"`
+	Limit                           int                               `json:"limit,omitempty"`
+	PushTags                        GitPushTags                       `json:"pushTags,omitempty"`
+	PushTargets                     map[string]PushTargetChoice       `json:"pushTargets,omitempty"`
+	BranchProtectionRules           []BranchProtectionRule            `json:"branchProtectionRules,omitempty"`
+	RepositoryBranchProtectionRules map[string][]BranchProtectionRule `json:"repositoryBranchProtectionRules,omitempty"`
 }
 
 // WorkspacePushPreview reviews pushing the checked-out branch of every repository, as IDEA's
@@ -54,6 +56,16 @@ type workspacePushPreviewRequest struct {
 // WorkspacePushPreview starts git and blocks; call it from a background goroutine.
 func (c *Client) WorkspacePushPreview(ctx context.Context, repositories []WorkspaceCommitRepository, tags GitPushTags, targets map[string]PushTargetChoice) ([]WorkspacePushRepository, error) {
 	request := workspacePushPreviewRequest{Repositories: nonNil(repositories), Limit: 100, PushTags: tags, PushTargets: targets}
+	if global, perRepo, ok := workspaceBranchProtectionRulesOf(ctx); ok {
+		if len(global) > 0 {
+			request.BranchProtectionRules = global
+		}
+		if len(perRepo) > 0 {
+			request.RepositoryBranchProtectionRules = perRepo
+		}
+	} else if rules, ok := branchProtectionRulesOf(ctx); ok && len(rules) > 0 {
+		request.BranchProtectionRules = rules
+	}
 	var response struct {
 		Repositories []WorkspacePushRepository `json:"repositories"`
 	}
@@ -66,6 +78,9 @@ func (c *Client) WorkspacePushPreview(ctx context.Context, repositories []Worksp
 		if r.Preview != nil {
 			r.Preview.Tags = nonNil(r.Preview.Tags)
 			r.Preview.Commits = nonNil(r.Preview.Commits)
+			if r.Preview.BranchProtection != nil {
+				r.Preview.BranchProtection.MatchedRules = nonNil(r.Preview.BranchProtection.MatchedRules)
+			}
 		}
 	}
 	return nonNil(response.Repositories), nil
