@@ -127,14 +127,9 @@ func snapshotOutputBuffer(output *outputBuffer) outputFindSnapshot {
 	if output == nil {
 		return outputFindSnapshot{}
 	}
-	n := len(output.lines)
-	hasOpen := output.open.text != ""
-	lines := make([]string, 0, n+1)
-	for _, line := range output.lines {
-		lines = append(lines, line.text)
-	}
-	if hasOpen {
-		lines = append(lines, output.open.text)
+	lines := make([]string, output.count())
+	for i := range lines {
+		lines[i] = output.row(i).text
 	}
 	return outputFindSnapshot{
 		start:    output.start,
