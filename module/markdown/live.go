@@ -165,12 +165,13 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		v.SetWrap(true)
 		v.SetDocRenderDefault(true)
 		v.SetDocBlockCallbacks(editorview.DocBlockCallbacks{
-			DecorateSpan: w.decorateInline,
-			Inline:       true,
-			RequestParse: w.parseLiveBlock,
-			SourceOffset: liveSourceOffset,
-			OnLinkClick:  func(dest string, _ uint64) { w.followLink(dest) },
-			Image:        w.previewImage,
+			DecorateSpan:  w.decorateInline,
+			Inline:        true,
+			RequestParse:  w.parseLiveBlock,
+			SourceOffset:  liveSourceOffset,
+			OnLinkClick:   func(dest string, _ uint64) { w.followLink(dest) },
+			HighlightCode: w.highlightLiveCodeLine,
+			Image:         w.previewImage,
 		})
 		v.SetFocusRangeFunc(w.liveFocusRange)
 		w.collapseFrontMatterInLive(v)
@@ -181,6 +182,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		FocusMode:       prefs.FocusMode,
 		TypewriterMode:  prefs.TypewriterMode,
 	})
+	w.syncCodeHighlights()
 	l := w.live
 	first, last, ok := v.VisibleLineRange()
 	if !ok {
@@ -246,20 +248,21 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 		refDefs = w.live.refDefs
 	}
 	projection := newInlineProjection(&doc, text, refDefs)
-	if projection != nil && strings.Contains(text, "$") && !strings.Contains(text, "$$") && !strings.Contains(text, `\$`) {
-		projection.addInlineMath()
-	} else if technicalBlocks(&prepared.Doc, text, false) {
-		v.InstallPreparedDocBlock(prepared)
-		return
-	}
 	if projection != nil {
 		projection.SetCaret(&prepared.Doc, -1)
 		prepared.Projection = projection
 		prepared.EstimatedIRBytes = projection.bytes() + prepared.Doc.AllocatedBytes()
+	} else if mathBlock := newMathBlockProjection(&prepared.Doc, text); mathBlock != nil {
+		prepared.Projection = mathBlock
+		prepared.EstimatedIRBytes = mathBlock.bytes() + prepared.Doc.AllocatedBytes()
+	} else if technicalBlocks(&prepared.Doc, text, false) {
+		v.InstallPreparedDocBlock(prepared)
+		return
 	} else if code := newFenceProjection(&doc, text); code != nil {
+		w.scheduleCodeHighlight(code.info, code.body)
 		prepared.Projection = code
 		prepared.EstimatedIRBytes = code.bytes() + prepared.Doc.AllocatedBytes()
-	} else if table := newTableProjection(&prepared.Doc, text); table != nil {
+	} else if table := newTableProjection(&prepared.Doc, text, refDefs); table != nil {
 		prepared.Projection = table
 		prepared.EstimatedIRBytes = table.bytes() + prepared.Doc.AllocatedBytes()
 	} else if len(doc.Blocks) == 1 && doc.Blocks[0].Kind == markdown.Item {
@@ -327,6 +330,7 @@ func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liv
 
 func (w *previewWindow) liveEdited(edit editorview.Edit) {
 	w.technical.trimOnEdit()
+	w.codeHL.trimOnEdit()
 	if w.live == nil {
 		return
 	}

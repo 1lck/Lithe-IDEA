@@ -36,7 +36,7 @@ type blockGutterState struct {
 }
 
 var (
-	taskLineRe   = regexp.MustCompile(`^([ \t]*[-+*][ \t]+)\[([ xX])\]([ \t]+|$)`)
+	taskLineRe   = regexp.MustCompile(`^([ \t]*(?:>[ \t]*)*[-+*][ \t]+)\[([ xX])\]([ \t]+|$)`)
 	stripBlockRe = regexp.MustCompile(`^([ \t]*)(?:#{1,6}[ \t]+|[-+*][ \t]+\[[ xX]\][ \t]+|[-+*][ \t]+|[0-9]{1,9}[.)][ \t]+|>[ \t]*)`)
 	alertTagRe   = regexp.MustCompile(`^[ \t]*>[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*$`)
 )
@@ -314,7 +314,7 @@ func (w *previewWindow) tryToggleTaskAtPoint(pt gfx.Point) bool {
 
 func (w *previewWindow) toggleTaskOnLine(line int) bool {
 	v := w.sourceView
-	if v == nil || v.ReadOnly() || v.IsComposing() {
+	if v == nil || w.isReadOnly() || v.IsComposing() {
 		return false
 	}
 	src := v.TextSnapshot()

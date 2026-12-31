@@ -21,7 +21,9 @@ func (w *previewWindow) post(fn func()) {
 
 func (w *previewWindow) close() {
 	w.closed = true
+	w.cancelRemoteImages()
 	w.technical.clear()
+	w.codeHL.clear()
 	w.refreshPending = false
 	w.closeStats()
 	w.closeSource()

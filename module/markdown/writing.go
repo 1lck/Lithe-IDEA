@@ -19,8 +19,11 @@ func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputConte
 	var native func(app.TextEvent) (app.TextState, error)
 	onEvent := func(event app.TextEvent) (app.TextState, error) {
 		start, end := v.SelectionOffsets()
-		direct := !v.IsComposing() && !v.ReadOnly() && !v.HasExtraCarets()
+		direct := !v.IsComposing() && !w.isReadOnly() && !v.HasExtraCarets()
 		if direct && start != end && w.wrapInput(event) {
+			return app.TextState{Redraw: true}, nil
+		}
+		if direct && event.Kind == app.TextInsert && event.Text == "|" && w.escapeTablePipeInput(start, end) {
 			return app.TextState{Redraw: true}, nil
 		}
 		if direct && event.Kind == app.TextPaste && event.Text == "" && w.tryPasteClipboardImage() {

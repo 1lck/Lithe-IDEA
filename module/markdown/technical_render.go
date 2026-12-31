@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"image/color"
+	"log"
 	"math"
 	"strings"
 	"sync"
@@ -159,15 +160,18 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 		}
 		result, err := renderer.Render(ctx, k.body, req)
 		if err != nil || result.Box == nil {
+			log.Printf("markdown: math render failed kind=%s reason=render_error", k.kind)
 			return gfx.Bitmap{}
 		}
 		for _, d := range result.Diagnostics {
 			if d.Severity == source.SeverityError {
+				log.Printf("markdown: math render failed kind=%s reason=syntax_error", k.kind)
 				return gfx.Bitmap{}
 			}
 		}
 		b := result.Box.Bounds()
 		if b.Width > maxTechnicalSide || b.Height > maxTechnicalSide {
+			log.Printf("markdown: math render failed kind=%s reason=oversized", k.kind)
 			return gfx.Bitmap{}
 		}
 		if max(b.Width, b.Height)+2*options.Padding <= maxTechnicalSide/imageDensity {
@@ -255,13 +259,11 @@ func technicalBlocks(doc *markdown.Document, src string, splitPreview bool) bool
 			if !highlight && !strings.Contains(raw, "$") {
 				continue
 			}
-			trimmed := strings.TrimSpace(raw)
-			if len(trimmed) > 4 && strings.HasPrefix(trimmed, "$$") && strings.HasSuffix(trimmed, "$$") && !strings.Contains(trimmed[2:len(trimmed)-2], "$$") {
+			if isDisplayMathText(raw) {
+				trimmed := strings.TrimSpace(raw)
 				body := strings.TrimSpace(trimmed[2 : len(trimmed)-2])
-				if len(body) > 0 && len(body) <= maxTechnicalSource {
-					spans = []markdown.Span{technicalSpan("math", body, raw)}
-				}
-			} else if strings.Contains(raw, "$") && !strings.Contains(raw, `\$`) {
+				spans = []markdown.Span{technicalSpan("math", body, raw)}
+			} else if strings.Contains(raw, "$") {
 				spans = inlineMath(doc.Spans(&b))
 			}
 			if highlight {
@@ -291,60 +293,38 @@ func technicalBlocks(doc *markdown.Document, src string, splitPreview bool) bool
 	return changed
 }
 
-func (p *inlineProjection) addInlineMath() {
-	var runs []inlineRun
-	for i, r := range p.runs {
-		if (r.kind == runText || r.kind == runInline) && r.start == r.body && r.span.Style&markdown.Mono == 0 && strings.Contains(r.span.Text, "$") {
-			if parts := inlineMath([]markdown.Span{r.span}); len(parts) > 0 {
-				if runs == nil {
-					runs = append(make([]inlineRun, 0, len(p.runs)+2), p.runs[:i]...)
+func inlineMath(input []markdown.Span) []markdown.Span {
+	var out []markdown.Span
+	for i, s := range input {
+		if s.Image == "" && s.Link == "" && s.Style&markdown.Mono == 0 && strings.ContainsRune(s.Text, '$') {
+			ranges := findInlineMathRanges(s.Text)
+			if len(ranges) > 0 {
+				if out == nil {
+					out = append(make([]markdown.Span, 0, len(input)+len(ranges)*2), input[:i]...)
 				}
-				at := r.start
-				for _, s := range parts {
-					runs = append(runs, inlineRun{start: at, body: at, end: at + len(s.Text), span: s, kind: r.kind, group: r.group})
-					at += len(s.Text)
+				cur := 0
+				for _, r := range ranges {
+					if len(out) >= maxInlineRuns {
+						break
+					}
+					if r.start > cur {
+						part := s
+						part.Text = s.Text[cur:r.start]
+						out = append(out, part)
+					}
+					raw := s.Text[r.start:r.end]
+					out = append(out, technicalSpan("inline", raw[1:len(raw)-1], raw))
+					cur = r.end
 				}
-				if at != r.end || len(runs) > maxInlineRuns {
-					return
+				if cur < len(s.Text) {
+					part := s
+					part.Text = s.Text[cur:]
+					out = append(out, part)
 				}
 				continue
 			}
 		}
-		if runs != nil {
-			runs = append(runs, r)
-		}
-	}
-	if runs != nil && len(runs) <= maxInlineRuns {
-		p.runs = runs
-	}
-}
-
-func inlineMath(input []markdown.Span) []markdown.Span {
-	var out []markdown.Span
-	for i, s := range input {
-		if s.Image == "" && s.Link == "" && s.Style&markdown.Mono == 0 {
-			for len(out) < maxInlineRuns {
-				before, tail, found := strings.Cut(s.Text, "$")
-				if !found {
-					break
-				}
-				body, after, closed := strings.Cut(tail, "$")
-				if !closed || body == "" || len(body) > maxTechnicalSource || strings.TrimSpace(body) != body || strings.ContainsAny(body, "\n\r") || len(after) > 0 && after[0] >= '0' && after[0] <= '9' {
-					break
-				}
-				if out == nil {
-					out = append(make([]markdown.Span, 0, len(input)+2), input[:i]...)
-				}
-				if before != "" {
-					part := s
-					part.Text = before
-					out = append(out, part)
-				}
-				out = append(out, technicalSpan("inline", body, "$"+body+"$"))
-				s.Text = after
-			}
-		}
-		if out != nil && s.Text != "" {
+		if out != nil {
 			out = append(out, s)
 		}
 	}
