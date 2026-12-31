@@ -249,6 +249,7 @@ func (a *App) resumeRemoteGit(p *project) {
 	a.startGitObservationWithFallback(p, p.remote.logNeedsReload)
 	a.armAutoFetch(p)
 	a.publishAutoFetchRepos()
+	a.publishBranchProtectionRepos()
 }
 
 // remoteInfoExcludeLimit is the largest ignore file a remote workspace adds a line to; the file

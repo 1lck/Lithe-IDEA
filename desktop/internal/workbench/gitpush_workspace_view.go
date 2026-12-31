@@ -104,6 +104,18 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 						ui.Canvas().RequestFrame()
 					}
 				}
+				ui.Row().Items(ui.Center).Gap(4).Shrink(0).Children(func() {
+					if locked {
+						shown := s.noVerify
+						ui.Part("no-verify-disabled")
+						ui.Checkbox(&shown, i18n.Shared(lang, "desktop.push.noVerify")).Disabled(true)
+					} else {
+						ui.Part("no-verify")
+						ui.Checkbox(&s.noVerify, i18n.Shared(lang, "desktop.push.noVerify"))
+					}
+					ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).
+						Tooltip(i18n.Shared(lang, "desktop.push.noVerifyHelp"))
+				})
 				ui.Spacer()
 				if s.busy {
 					if run := p.log.sync.last(p.root, "git_push"); run != nil {
@@ -165,7 +177,8 @@ func (a *App) drawWorkspacePushRepository(p *project, repo core.WorkspacePushRep
 	name := s.nameOf(repo.ID)
 	ui.Row().FillWidth().Height(logItemHeight).Shrink(0).Items(ui.Center).Gap(treelist.Gap).PadX(4).Children(func() {
 		a.drawWorkspacePushFold(p, s, repo.ID, name, len(commits) > 0)
-		ready := repo.State == core.WorkspacePushReady
+		blocked := workspaceRepoDirectPushBlocked(repo)
+		ready := repo.State == core.WorkspacePushReady && !blocked
 		checked := ready && s.checked[repo.ID]
 		if locked || !ready {
 			shown := checked
@@ -185,6 +198,16 @@ func (a *App) drawWorkspacePushRepository(p *project, repo core.WorkspacePushRep
 		a.drawWorkspacePushDestination(repo)
 	})
 	indent := float32(treelist.Gutter + treelist.Disclosure + treelist.Gap)
+	if workspaceRepoDirectPushBlocked(repo) {
+		patterns := matchedProtectionPatterns(repo.Preview.BranchProtection.MatchedRules, func(m core.BranchProtectionMatch) bool {
+			return m.BlockDirectPush
+		})
+		ui.Row().FillWidth().PadLeft(indent).Children(func() {
+			ui.Paragraph(i18n.SharedFormat(lang, "desktop.git.branchProtection.workspaceDirectPushBlocked", map[string]string{
+				"patterns": patterns,
+			}), 2).FontSize(size).Color(a.theme.Danger).Grow(1).MinWidth(0)
+		})
+	}
 	if repo.NeedsTarget && repo.Preview != nil {
 		locked = a.drawWorkspacePushTargetChoice(p, repo, indent)
 	}

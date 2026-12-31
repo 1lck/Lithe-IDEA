@@ -24,9 +24,11 @@ type pushState struct {
 	err     string
 	preview core.GitPushPreview
 	hasPrev bool
-	// tags indexes pushTagChoices; force asks for a force push bound to the reviewed commit.
-	tags  int
-	force bool
+	// tags indexes pushTagChoices; force asks for a force push bound to the reviewed commit;
+	// noVerify skips Git hooks (--no-verify) for this push only.
+	tags     int
+	force    bool
+	noVerify bool
 	// target answers a divergent destination; empty until the user picks one.
 	target core.PushTargetChoice
 	// root is the repository the dialog pushes from, and branch the local branch it pushes,
@@ -77,8 +79,14 @@ func (a *App) loadPush(p *project) {
 	}
 	s.loading, s.err, s.gen = true, "", s.gen+1
 	gen, tags, target, root, branch := s.gen, pushTagChoices[s.tags], s.target, s.root, s.branch
+	policy := a.branchProtectionPolicy(p, root)
+	check := a.branchProtectionChecker()
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
-		preview, err := kernel.GitPushPreviewOf(ctx, root, branch, tags, target)
+		rules, err := resolveBranchProtectionRules(ctx, check, policy)
+		var preview core.GitPushPreview
+		if err == nil {
+			preview, err = kernel.GitPushPreviewOf(core.WithBranchProtectionRules(ctx, rules), root, branch, tags, target)
+		}
 		return func(a *App) {
 			s := &p.review.push
 			if !s.open || s.gen != gen {
@@ -91,6 +99,9 @@ func (a *App) loadPush(p *project) {
 				return
 			}
 			s.preview, s.hasPrev = preview, true
+			if preview.BranchProtection != nil && (preview.BranchProtection.BlockForcePush || preview.BranchProtection.BlockDirectPush) {
+				s.force = false
+			}
 		}
 	})
 }
@@ -99,6 +110,9 @@ func (a *App) loadPush(p *project) {
 // publish, and a divergent destination has been answered.
 func (s *pushState) canPush() bool {
 	if !s.hasPrev || s.loading || s.busy {
+		return false
+	}
+	if s.preview.BranchProtection != nil && s.preview.BranchProtection.BlockDirectPush {
 		return false
 	}
 	if s.preview.TargetKind == "divergent" && s.target == "" {
@@ -115,7 +129,9 @@ func (a *App) submitPush(p *project) {
 	if !s.canPush() || p.log.sync.running(s.root, "git_push") {
 		return
 	}
-	preview, tagsIndex, tags, target, force, root, branch := s.preview, s.tags, pushTagChoices[s.tags], s.target, s.force, s.root, s.branch
+	preview, tagsIndex, tags, target, force, noVerify, root, branch := s.preview, s.tags, pushTagChoices[s.tags], s.target, s.force, s.noVerify, s.root, s.branch
+	policy := a.branchProtectionPolicy(p, root)
+	check := a.branchProtectionChecker()
 	a.performed("git.push", surfaceButton)
 	s.busy = true
 	s.open = false
@@ -124,7 +140,11 @@ func (a *App) submitPush(p *project) {
 		if !ok {
 			return nil, errors.New("push is not available")
 		}
-		if err := pusher.GitPush(ctx, root, preview, tags, target, force); err != nil {
+		rules, err := resolveBranchProtectionRules(ctx, check, policy)
+		if err != nil {
+			return nil, err
+		}
+		if err := pusher.GitPush(core.WithBranchProtectionRules(ctx, rules), root, preview, tags, target, force, noVerify); err != nil {
 			return nil, err
 		}
 		return func(a *App) { a.notifySuccess(i18n.Shared(a.language(), "git.changesPushed")) }, nil
@@ -159,7 +179,7 @@ func (a *App) submitPush(p *project) {
 		if updatableRejection(err) {
 			a.updateRejectedPush(p, rejectedPush{
 				root: root, branch: preview.LocalBranch, upstream: preview.Remote + "/" + preview.RemoteBranch,
-				tags: tags, target: target, checkedOut: branch.FullName == "" || branch.IsCurrent, review: review,
+				tags: tags, target: target, checkedOut: branch.FullName == "" || branch.IsCurrent, noVerify: noVerify, review: review,
 			})
 			return
 		}

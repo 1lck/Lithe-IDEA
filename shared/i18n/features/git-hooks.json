@@ -1,0 +1,236 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.git.hooks",
+      "description": "Git action: open the Git Hooks management dialog",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.title",
+      "description": "Git Hooks dialog: title",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.description",
+      "description": "Git Hooks dialog: accessibility description",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.directory",
+      "description": "Git Hooks dialog: resolved hooks directory path",
+      "platforms": ["desktop"],
+      "parameters": { "path": "string" }
+    },
+    {
+      "id": "desktop.gitHooks.sourceDefault",
+      "description": "Git Hooks dialog: default .git/hooks provenance label",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.sourceRepositoryConfig",
+      "description": "Git Hooks dialog: repository core.hooksPath provenance label",
+      "platforms": ["desktop"],
+      "parameters": { "path": "string" }
+    },
+    {
+      "id": "desktop.gitHooks.sourceGlobalConfig",
+      "description": "Git Hooks dialog: global core.hooksPath provenance label",
+      "platforms": ["desktop"],
+      "parameters": { "path": "string" }
+    },
+    {
+      "id": "desktop.gitHooks.sourceSystemConfig",
+      "description": "Git Hooks dialog: system core.hooksPath provenance label",
+      "platforms": ["desktop"],
+      "parameters": { "path": "string" }
+    },
+    {
+      "id": "desktop.gitHooks.sourceWorktreeConfig",
+      "description": "Git Hooks dialog: worktree core.hooksPath provenance label",
+      "platforms": ["desktop"],
+      "parameters": { "path": "string" }
+    },
+    {
+      "id": "desktop.gitHooks.sourceUnknown",
+      "description": "Git Hooks dialog: custom core.hooksPath provenance label",
+      "platforms": ["desktop"],
+      "parameters": { "path": "string" }
+    },
+    {
+      "id": "desktop.gitHooks.readOnlyCustomPath",
+      "description": "Git Hooks dialog: read-only notice for core.hooksPath directories",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.readOnlyRemote",
+      "description": "Git Hooks dialog: read-only notice for remote workspaces",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.loading",
+      "description": "Git Hooks dialog: loading state",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.empty",
+      "description": "Git Hooks dialog: empty directory state",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.directoryMissing",
+      "description": "Git Hooks dialog: missing hooks directory state",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.refresh",
+      "description": "Git Hooks dialog: refresh hooks list button",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.openFile",
+      "description": "Git Hooks dialog: open selected hook script in editor",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.close",
+      "description": "Git Hooks dialog: close button",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.statusActive",
+      "description": "Git Hooks dialog: active hook status label",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.statusDisabledPermission",
+      "description": "Git Hooks dialog: disabled by missing execute permission on Unix",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.statusDisabledSuffix",
+      "description": "Git Hooks dialog: disabled by .lithe-disabled suffix",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.statusSample",
+      "description": "Git Hooks dialog: sample template hook status label",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.gitHooks.loadFailed",
+      "description": "Git Hooks dialog: error banner when listing hooks fails",
+      "platforms": ["desktop"],
+      "parameters": { "reason": "string" }
+    },
+    {
+      "id": "desktop.gitHooks.toggleFailed",
+      "description": "Git Hooks dialog: error banner when toggling one hook fails",
+      "platforms": ["desktop"],
+      "parameters": { "name": "string", "reason": "string" }
+    },
+    {
+      "id": "desktop.gitHooks.toggleHelp",
+      "description": "Git Hooks dialog: tooltip explaining platform hook toggling semantics and read-only directories",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.commit.noVerify",
+      "description": "Commit options: one-shot checkbox to skip Git hooks (--no-verify)",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.commit.noVerifyHelp",
+      "description": "Commit options: tooltip explaining one-shot --no-verify behavior",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.commit.noVerifyNote",
+      "description": "Commit review dialog: warning note when Git hooks will be skipped",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.commit.viewOutput",
+      "description": "Commit results: button to open Git Console and inspect full hook output",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.push.noVerify",
+      "description": "Push dialog: one-shot checkbox to skip Git hooks (--no-verify)",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.push.noVerifyHelp",
+      "description": "Push dialog: tooltip explaining one-shot --no-verify behavior",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.git.hooks": "Manage Hooks…",
+      "desktop.gitHooks.title": "Git Hooks",
+      "desktop.gitHooks.description": "Inspect and toggle Git hooks for the selected repository.",
+      "desktop.gitHooks.directory": "Directory: {path}",
+      "desktop.gitHooks.sourceDefault": "Source: Default (.git/hooks)",
+      "desktop.gitHooks.sourceRepositoryConfig": "Source: Repository core.hooksPath ({path})",
+      "desktop.gitHooks.sourceGlobalConfig": "Source: Global core.hooksPath ({path})",
+      "desktop.gitHooks.sourceSystemConfig": "Source: System core.hooksPath ({path})",
+      "desktop.gitHooks.sourceWorktreeConfig": "Source: Worktree core.hooksPath ({path})",
+      "desktop.gitHooks.sourceUnknown": "Source: Custom core.hooksPath ({path})",
+      "desktop.gitHooks.readOnlyCustomPath": "Read-only: hooks managed by core.hooksPath are not modified by Lithe to avoid dirtying tracked or shared directories.",
+      "desktop.gitHooks.readOnlyRemote": "Read-only: toggling Git hooks in remote workspaces is not supported.",
+      "desktop.gitHooks.loading": "Loading Git hooks…",
+      "desktop.gitHooks.empty": "No Git hooks found in this directory.",
+      "desktop.gitHooks.directoryMissing": "Hooks directory does not exist yet.",
+      "desktop.gitHooks.refresh": "Refresh",
+      "desktop.gitHooks.openFile": "Open Script",
+      "desktop.gitHooks.close": "Close",
+      "desktop.gitHooks.statusActive": "Active",
+      "desktop.gitHooks.statusDisabledPermission": "Disabled (not executable)",
+      "desktop.gitHooks.statusDisabledSuffix": "Disabled (.lithe-disabled)",
+      "desktop.gitHooks.statusSample": "Sample",
+      "desktop.gitHooks.loadFailed": "Could not load Git hooks: {reason}",
+      "desktop.gitHooks.toggleFailed": "Could not update hook {name}: {reason}",
+      "desktop.gitHooks.toggleHelp": "On Unix, toggling changes execute permissions; on Windows, disabling renames the file to .lithe-disabled without overwriting existing files. Custom core.hooksPath directories and remote workspaces are read-only.",
+      "desktop.commit.noVerify": "Skip Git hooks (--no-verify)",
+      "desktop.commit.noVerifyHelp": "Bypass pre-commit and commit-msg hooks for this commit only. Resets automatically after a successful commit.",
+      "desktop.commit.noVerifyNote": "Git hooks will be skipped (--no-verify) for this run.",
+      "desktop.commit.viewOutput": "View Output",
+      "desktop.push.noVerify": "Skip Git hooks (--no-verify)",
+      "desktop.push.noVerifyHelp": "Bypass pre-push hooks for this push only. Resets automatically when reopening the dialog."
+    },
+    "zh-CN": {
+      "desktop.git.hooks": "管理 Hooks…",
+      "desktop.gitHooks.title": "Git Hooks",
+      "desktop.gitHooks.description": "查看并启停所选仓库的 Git Hooks。",
+      "desktop.gitHooks.directory": "目录：{path}",
+      "desktop.gitHooks.sourceDefault": "来源：默认目录（.git/hooks）",
+      "desktop.gitHooks.sourceRepositoryConfig": "来源：仓库 core.hooksPath（{path}）",
+      "desktop.gitHooks.sourceGlobalConfig": "来源：全局 core.hooksPath（{path}）",
+      "desktop.gitHooks.sourceSystemConfig": "来源：系统 core.hooksPath（{path}）",
+      "desktop.gitHooks.sourceWorktreeConfig": "来源：工作树 core.hooksPath（{path}）",
+      "desktop.gitHooks.sourceUnknown": "来源：自定义 core.hooksPath（{path}）",
+      "desktop.gitHooks.readOnlyCustomPath": "只读：由 core.hooksPath 管理的 Hooks 不会被 Lithe 修改，以免污染受跟踪或共享目录。",
+      "desktop.gitHooks.readOnlyRemote": "只读：暂不支持在远程工作区直接启停 Git Hooks。",
+      "desktop.gitHooks.loading": "正在加载 Git Hooks…",
+      "desktop.gitHooks.empty": "该目录中未发现 Git Hooks。",
+      "desktop.gitHooks.directoryMissing": "Hooks 目录尚未创建。",
+      "desktop.gitHooks.refresh": "刷新",
+      "desktop.gitHooks.openFile": "打开脚本",
+      "desktop.gitHooks.close": "关闭",
+      "desktop.gitHooks.statusActive": "已启用",
+      "desktop.gitHooks.statusDisabledPermission": "已停用（无执行权限）",
+      "desktop.gitHooks.statusDisabledSuffix": "已停用（.lithe-disabled）",
+      "desktop.gitHooks.statusSample": "示例模板",
+      "desktop.gitHooks.loadFailed": "无法加载 Git Hooks：{reason}",
+      "desktop.gitHooks.toggleFailed": "无法更新 Hook {name}：{reason}",
+      "desktop.gitHooks.toggleHelp": "在 Unix 上切换文件执行权限；在 Windows 上停用时会重命名为 .lithe-disabled 且不覆盖已有文件。自定义 core.hooksPath 目录与远程工作区保持只读。",
+      "desktop.commit.noVerify": "跳过 Git Hooks（--no-verify）",
+      "desktop.commit.noVerifyHelp": "仅本次提交跳过 pre-commit 与 commit-msg 钩子。提交成功后自动复位。",
+      "desktop.commit.noVerifyNote": "本次将跳过 Git Hooks（--no-verify）。",
+      "desktop.commit.viewOutput": "查看输出",
+      "desktop.push.noVerify": "跳过 Git Hooks（--no-verify）",
+      "desktop.push.noVerifyHelp": "仅本次推送跳过 pre-push 钩子。重新打开弹窗时自动复位。"
+    }
+  }
+}

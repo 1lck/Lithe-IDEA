@@ -144,15 +144,18 @@ func overlayAppSettings(dst *settings, src settings, fields map[string]uint64) {
 func overlayAppSettingsFields(dst *settings, src settings, fields []appSettingsFieldSpec) bool {
 	vdst, vsrc := reflect.ValueOf(dst).Elem(), reflect.ValueOf(src)
 	var detached reflect.Value
+	detach := func() reflect.Value {
+		if !detached.IsValid() {
+			detached = reflect.ValueOf(src.clone())
+		}
+		return detached
+	}
 	for _, spec := range fields {
 		field := vdst.Field(spec.index)
 		if settingsValueEqual(field, vsrc.Field(spec.index)) {
 			continue
 		}
-		if !detached.IsValid() {
-			detached = reflect.ValueOf(src.clone())
-		}
-		field.Set(detached.Field(spec.index))
+		field.Set(detach().Field(spec.index))
 	}
 	return detached.IsValid()
 }
@@ -229,6 +232,8 @@ func mergeConcurrentAppEdits(merged *settings, latest, base settings, fields []a
 		case "GitAutoFetchDisabledRepos":
 			repos := mergeSettingSelection(latest.GitAutoFetchDisabledRepos, base.GitAutoFetchDisabledRepos, merged.GitAutoFetchDisabledRepos)
 			merged.GitAutoFetchDisabledRepos = normalizeAutoFetchDisabledRepos(repos)
+		case "BranchProtectionRepoOverrides":
+			merged.BranchProtectionRepoOverrides = mergeBranchProtectionRepoOverrides(latest.BranchProtectionRepoOverrides, base.BranchProtectionRepoOverrides, merged.BranchProtectionRepoOverrides)
 		case "DismissedPluginRecommendations":
 			ids := mergeSettingSelection(latest.DismissedPluginRecommendations, base.DismissedPluginRecommendations, merged.DismissedPluginRecommendations)
 			slices.Sort(ids)
