@@ -142,8 +142,7 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 	} else {
 		v.widest = prepared.widest
 	}
-	v.revision++
-	v.clearCursorHistory()
+	v.textChanged()
 	if prepared.incremental {
 		v.keepStops(prepared.first, prepared.oldLast, prepared.newLast, prepared.start-v.text.LineStart(prepared.first))
 		v.hl.Edit(v.text, prepared.start, prepared.end, prepared.newEnd)

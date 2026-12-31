@@ -168,7 +168,9 @@ func TestPositionIndexAcrossEdits(t *testing.T) {
 // Include truncated UTF-8 and surrogate halves on both sides of each
 // checkpoint, comparing the cached conversions with flat string decoding.
 func TestUTF16LeafBoundaries(t *testing.T) {
-	for _, token := range []string{"abc中😀", "中\xff😀x", "\x80\x80\x80\x80\x80"} {
+	// In the first token a four-byte lead lands in the last byte of
+	// an eight-byte block, after seven one-unit characters.
+	for _, token := range []string{"abcdefg😀xy中", "abc中😀", "中\xff😀x", "\x80\x80\x80\x80\x80"} {
 		s := strings.Repeat(token, maxLeaf/len(token)+1)[:maxLeaf]
 		r := FromString(s)
 		r.UTF16Units(0, r.Len())

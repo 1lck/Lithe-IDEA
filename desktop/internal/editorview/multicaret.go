@@ -29,6 +29,12 @@ type span struct{ anchor, caret int }
 func (s span) lo() int { return min(s.anchor, s.caret) }
 func (s span) hi() int { return max(s.anchor, s.caret) }
 
+// precedes reports whether s can appear before next without a merge.
+// Adjacent nonempty selections stay distinct. An empty caret merges.
+func (s span) precedes(next span) bool {
+	return s.hi() < next.lo() || s.hi() == next.lo() && s.anchor != s.caret && next.anchor != next.caret
+}
+
 // HasExtraCarets reports whether more than one caret is in the view.
 func (v *View) HasExtraCarets() bool { return len(v.extra) > 0 }
 
@@ -54,25 +60,31 @@ func (v *View) ClearExtraCarets() {
 
 // spans lists every selection in text order and says which one is the primary.
 func (v *View) spans() ([]span, int) {
-	all := make([]span, 0, len(v.extra)+1)
-	all = append(all, v.extra...)
-	all = append(all, span{v.anchor, v.caret})
-	slices.SortStableFunc(all, func(a, b span) int { return a.lo() - b.lo() })
-	primary := slices.Index(all, span{v.anchor, v.caret})
+	p := span{v.anchor, v.caret}
+	primary := sort.Search(len(v.extra), func(i int) bool { return v.extra[i].lo() >= p.lo() })
+	// Keep the previous stable ordering for a host-set selection that
+	// starts at the same byte as an existing selection.
+	if primary < len(v.extra) && v.extra[primary].lo() == p.lo() && v.extra[primary] != p {
+		primary++
+	}
+	all := make([]span, len(v.extra)+1)
+	copy(all, v.extra[:primary])
+	all[primary] = p
+	copy(all[primary+1:], v.extra[primary:])
 	return all, primary
 }
 
-// setSpans makes all the view's selections, primary the index of the primary one. Selections
+// setSpans takes ownership of the ordered selections in all. Selections
 // that overlap or touch merge; the merged one is primary when either was.
 func (v *View) setSpans(all []span, primary int) {
 	size := v.text.Len()
-	merged := make([]span, 0, len(all))
+	merged := all[:0]
 	mergedPrimary := 0
 	for i, s := range all {
 		s.anchor, s.caret = min(max(s.anchor, 0), size), min(max(s.caret, 0), size)
 		if n := len(merged); n > 0 {
 			last := merged[n-1]
-			if s.lo() < last.hi() || s.lo() == last.hi() && (s.lo() == s.hi() || last.lo() == last.hi()) {
+			if !last.precedes(s) {
 				lo, hi := last.lo(), max(last.hi(), s.hi())
 				if last.caret < last.anchor {
 					merged[n-1] = span{hi, lo}
@@ -92,8 +104,7 @@ func (v *View) setSpans(all []span, primary int) {
 	}
 	p := merged[mergedPrimary]
 	v.anchor, v.caret = p.anchor, p.caret
-	v.extra = append(v.extra[:0], merged[:mergedPrimary]...)
-	v.extra = append(v.extra, merged[mergedPrimary+1:]...)
+	v.extra = slices.Delete(merged, mergedPrimary, mergedPrimary+1)
 	if len(v.extra) == 0 {
 		v.extra = nil
 	}
@@ -289,22 +300,78 @@ func (v *View) AddNextOccurrence() bool {
 		return true
 	}
 	needle, _ := v.text.Substring(start, end)
-	all, _ := v.spans()
-	at := v.nextOccurrence(needle, all)
-	if at < 0 {
-		return false
+	// When the primary follows all other selections, appending it is
+	// enough. A touching empty caret still needs the general merge.
+	var all []span
+	primary := span{v.anchor, v.caret}
+	from := primary.hi()
+	if n := len(v.extra); n > 0 {
+		last := v.extra[n-1]
+		if !last.precedes(primary) {
+			all, _ = v.spans()
+			from = all[len(all)-1].hi()
+		}
 	}
-	// A new match cannot overlap the original selection. With extra
-	// carets we must still merge any empty caret touching the new range.
-	if len(all) == 1 {
-		v.extra = all
+	at := v.firstMatch(from, v.text.Len(), needle)
+	if all == nil && at >= 0 {
+		// The saved search can share extra's backing array, especially
+		// after an UnselectOccurrence shortened the active slice.
+		v.occurrences = occurrenceSet{}
+		v.extra = append(v.extra, primary)
 		v.anchor, v.caret = at, at+len(needle)
-	} else {
-		i := sort.Search(len(all), func(i int) bool { return all[i].lo() >= at })
-		v.setSpans(slices.Insert(all, i, span{at, at + len(needle)}), i)
+		v.moved()
+		return true
 	}
+	if all == nil {
+		all, _ = v.spans()
+	}
+	if at < 0 {
+		at = v.wrappedMatch(needle, all)
+		if at < 0 {
+			return false
+		}
+	}
+	i := sort.Search(len(all), func(i int) bool { return all[i].lo() >= at })
+	v.setSpans(slices.Insert(all, i, span{at, at + len(needle)}), i)
 	v.moved()
 	return true
+}
+
+// On wrap, only search the gaps between the ordered selections.
+func (v *View) wrappedMatch(needle string, taken []span) int {
+	from := 0
+	for _, s := range taken {
+		if at := v.firstMatch(from, s.lo(), needle); at >= 0 {
+			return at
+		}
+		from = max(from, s.hi())
+	}
+	return -1
+}
+
+func (v *View) firstMatch(start, end int, needle string) int {
+	at := -1
+	v.text.Matches(start, end, needle, func(offset int) bool {
+		at = offset
+		return false
+	})
+	return at
+}
+
+const (
+	minOccurrenceDocument = 64 << 10
+	maxOccurrenceNeedle   = 256
+	maxOccurrenceSpans    = 16 << 10 // 256 KiB of ranges on 64-bit hosts
+)
+
+// Keep the last search on a large document until its text changes. The
+// selections already hold every match except the primary. Save its slot
+// so a later search can restore the ordered list in the same storage.
+type occurrenceSet struct {
+	needle  string
+	extra   []span
+	primary span
+	index   int
 }
 
 // SelectAllOccurrences selects every occurrence of the primary selection's text (of the word at
@@ -318,27 +385,67 @@ func (v *View) SelectAllOccurrences() bool {
 		}
 	}
 	needle, _ := v.text.Substring(start, end)
-	// Matches are already ordered and disjoint. Reuse the selection storage
-	// and remove the primary match once, without sorting or merging it.
+	if needle == "" {
+		return false
+	}
+	last := v.occurrences
+	if last.needle != needle {
+		all := v.matchSpans(needle)
+		if len(all) == 0 {
+			return false
+		}
+		last = occurrenceSet{}
+		if v.text.Len() >= minOccurrenceDocument && cap(all) <= maxOccurrenceSpans && len(needle) <= maxOccurrenceNeedle {
+			// A substring may refer to the entire source buffer.
+			last.needle = strings.Clone(needle)
+		}
+		last.selectPrimary(all, start)
+	} else if start != last.primary.anchor {
+		all := slices.Insert(last.extra, last.index, last.primary)
+		last.selectPrimary(all, start)
+	}
+	if last.needle != "" {
+		v.occurrences = last
+	} else {
+		v.occurrences = occurrenceSet{}
+	}
+	v.anchor, v.caret = last.primary.anchor, last.primary.caret
+	v.extra = last.extra
+	v.moved()
+	return true
+}
+
+func (set *occurrenceSet) selectPrimary(all []span, start int) {
+	i := sort.Search(len(all), func(i int) bool { return all[i].anchor >= start })
+	if i == len(all) || all[i].anchor != start {
+		// An overlapping selection can fall between disjoint matches.
+		i = 0
+	}
+	set.index, set.primary = i, all[i]
+	set.extra = slices.Delete(all, i, i+1)
+	if len(set.extra) == 0 {
+		set.extra = nil
+	}
+}
+
+func (v *View) matchSpans(needle string) []span {
 	all := v.extra[:0]
-	primary := 0
+	if cap(v.occurrences.extra) > cap(all) {
+		all = v.occurrences.extra[:0]
+	}
 	v.text.Matches(0, v.text.Len(), needle, func(at int) bool {
-		if at == start {
-			primary = len(all)
+		// Estimate density once, after enough matches to justify reserving
+		// space. Bound the estimate for files with a dense header.
+		const sample = 64
+		if len(all) == sample && cap(all) == sample {
+			spacing := at / sample
+			estimate := min(v.text.Len()/spacing, maxOccurrenceSpans)
+			all = slices.Grow(all, estimate-sample)
 		}
 		all = append(all, span{at, at + len(needle)})
 		return true
 	})
-	if len(all) == 0 {
-		return false
-	}
-	v.anchor, v.caret = all[primary].anchor, all[primary].caret
-	v.extra = slices.Delete(all, primary, primary+1)
-	if len(v.extra) == 0 {
-		v.extra = nil
-	}
-	v.moved()
-	return true
+	return all
 }
 
 // UnselectOccurrence takes back the selection Add Selection for Next Occurrence added last
@@ -347,34 +454,20 @@ func (v *View) UnselectOccurrence() bool {
 	if len(v.extra) == 0 {
 		return false
 	}
-	all, primary := v.spans()
-	all = slices.Delete(all, primary, primary+1)
-	v.setSpans(all, max(primary-1, 0))
+	n := len(v.extra) - 1
+	if last := v.extra[n]; last.lo() < min(v.anchor, v.caret) {
+		v.anchor, v.caret = last.anchor, last.caret
+		v.extra = v.extra[:n]
+		if n == 0 {
+			v.extra = nil
+		}
+	} else {
+		all, primary := v.spans()
+		all = slices.Delete(all, primary, primary+1)
+		v.setSpans(all, max(primary-1, 0))
+	}
 	v.moved()
 	return true
-}
-
-// nextOccurrence starts after the last selection. On wrap, only search
-// the gaps between the ordered selections, so matches cannot overlap them.
-func (v *View) nextOccurrence(needle string, taken []span) int {
-	at := -1
-	first := func(offset int) bool {
-		at = offset
-		return false
-	}
-	v.text.Matches(taken[len(taken)-1].hi(), v.text.Len(), needle, first)
-	if at >= 0 {
-		return at
-	}
-	from := 0
-	for _, s := range taken {
-		v.text.Matches(from, s.lo(), needle, first)
-		if at >= 0 {
-			return at
-		}
-		from = max(from, s.hi())
-	}
-	return -1
 }
 
 // CloneCaretAbove adds a caret on the line above the primary one, in its column, and makes it the primary.

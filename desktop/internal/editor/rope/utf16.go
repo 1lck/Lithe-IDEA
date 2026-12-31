@@ -2,6 +2,7 @@ package rope
 
 import (
 	"encoding/binary"
+	"math/bits"
 	"strings"
 	"unicode/utf8"
 )
@@ -66,22 +67,63 @@ func UTF16ByteOffset(s string, units int) (int, bool) {
 // word fits its total and three prefix counts in 16-bit fields. Each prefix
 // ends at the rune boundary just before or at a quarter of the leaf capacity.
 // No extra index allocation is retained by undo or background snapshots.
-const unitStride = maxLeaf / 4
+const (
+	unitStride = maxLeaf / 4
+	decodeLeaf = 1 << 15 // high bit of the total forces rune-by-rune decoding
+)
 
 func (n *node) measureLeaf() uint64 {
+	// The final partial block can still contain a multibyte rune.
+	prefix := asciiPrefix(n.text)
+	if n.length-prefix < 32 && prefix+UTF16Length(n.text[prefix:]) == n.length {
+		return uint64(n.length)
+	}
 	var index uint64
+	if !utf8.ValidString(n.text[prefix:]) {
+		index = decodeLeaf
+	}
 	units, start := 0, 0
-	for k := 1; k*unitStride < n.length; k++ {
-		end := runeBoundary(n.text, k*unitStride, 0, k*unitStride)
-		units += UTF16Length(n.text[start:end])
+	for k := 1; ; k++ {
+		end := n.length
+		if k*unitStride < end {
+			end = runeBoundary(n.text, k*unitStride, 0, k*unitStride)
+		}
+		next, count := n.skipUnits(index, start, end, end-start)
+		units += count + UTF16Length(n.text[next:end])
+		if end == n.length {
+			break
+		}
 		index |= uint64(units) << (16 * k)
 		start = end
 	}
-	units += UTF16Length(n.text[start:])
 	if units == n.length {
 		return uint64(units)
 	}
 	return index | uint64(units)
+}
+
+// In well-formed UTF-8, count one unit per leading byte and an extra
+// unit per four-byte lead, using separate bits in each byte. An eight-byte
+// block may end with a four-byte lead, so allow nine units. Its remaining
+// continuation bytes belong to that lead even when outside the block.
+func (n *node) skipUnits(index uint64, start, end, units int) (int, int) {
+	if index&decodeLeaf != 0 || end < n.length && !utf8.RuneStart(n.text[end]) {
+		return start, 0
+	}
+	count := 0
+	for units-count >= 9 && end-start >= 8 {
+		word := binary.LittleEndian.Uint64([]byte(n.text[start : start+8]))
+		high := word & 0x8080808080808080
+		continuations := high &^ (word << 1)                    // 10xxxxxx
+		pairs := high & (word << 1) & (word << 2) & (word << 3) // 11110xxx
+		leads := 0x8080808080808080 ^ continuations
+		count += bits.OnesCount64(leads | pairs>>1)
+		start += 8
+	}
+	for start < end && !utf8.RuneStart(n.text[start]) {
+		start++
+	}
+	return start, count
 }
 
 // leafPrefix finds the last indexed checkpoint within both bounds.
@@ -105,7 +147,7 @@ func (n *node) unitCount() int {
 			index = n.measureLeaf()
 			n.units.Store(index)
 		}
-		return int(uint16(index))
+		return int(index & (decodeLeaf - 1))
 	}
 	if index != 0 {
 		return int(index)
@@ -156,14 +198,17 @@ func (n *node) rangeUnits(start, end int) int {
 	}
 	if n.children == nil && start == 0 && index != 0 {
 		at, units := n.leafPrefix(index, end, n.length)
-		return units + UTF16Length(n.text[at:end])
+		next, count := n.skipUnits(index, at, end, end-at)
+		return units + count + UTF16Length(n.text[next:end])
 	}
 	if n.text != "" && (n.children == nil || end-start <= directUTF16Bytes) {
 		return UTF16Length(n.text[start:end])
 	}
 	units := 0
 	for _, child := range n.children {
-		if start < child.length {
+		if start <= 0 && end >= child.length {
+			units += child.unitCount()
+		} else if start < child.length {
 			units += child.rangeUnits(max(start, 0), min(end, child.length))
 		}
 		if end <= child.length {
@@ -195,7 +240,9 @@ func (n *node) offsetUnits(start, end, units int) (int, bool) {
 	if n.text != "" && (n.children == nil || end-start <= directUTF16Bytes || units <= directUTF16Bytes/3) {
 		if n.children == nil && start == 0 && index != 0 {
 			at, prefix := n.leafPrefix(index, end, units)
-			start, units = at, units-prefix
+			var skipped int
+			start, skipped = n.skipUnits(index, at, end, units-prefix)
+			units -= prefix + skipped
 		}
 		offset, ok := UTF16ByteOffset(n.text[start:end], units)
 		return start + offset, ok

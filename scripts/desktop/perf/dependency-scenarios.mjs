@@ -71,6 +71,7 @@ export const scenarios = {
   modules: [
     ...cases('SnapshotText', ['original2MiB', 'edited2MiB']), ...cases('PositionRoundTrip', ['ascii2MiB', 'mixed2MiB']),
     ...cases('MatchSelection', ['next4096', 'all4096']), ...cases('SelectionPaint', ['4096', '65536']), 'BenchmarkStreamSelection',
+    'BenchmarkOccurrenceSequence', ...cases('Reselect', ['first', 'repeat', 'alternate']), 'BenchmarkMirrorLongLine',
     ...cases('ProcessGrid', ['opaque', 'fading']), 'BenchmarkProcessWidgets', 'BenchmarkProcessOutput', 'BenchmarkProcessLogPack',
     'BenchmarkDocBlockPaint', 'BenchmarkDocBlockScroll', 'BenchmarkDocBlockNavigate20',
     'BenchmarkTableScroll', 'BenchmarkTableKeyDown',

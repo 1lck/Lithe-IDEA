@@ -151,10 +151,12 @@ type View struct {
 	nextStateID uint64
 	// readOnly makes every change a no-op; see SetReadOnly.
 	readOnly bool
-	// extra are the selections of the carets beyond the primary one (multicaret.go), in no
-	// order; multiEdit says eachCaret is running, multiBefore is the state its undo step goes
-	// back to and multiUndo whether that step was recorded. extraCells is paint scratch.
+	// extra holds ordered, disjoint selections beyond the primary one. It
+	// may borrow the last occurrence search's ranges (multicaret.go).
 	extra       []span
+	occurrences occurrenceSet
+	// multiEdit says eachCaret is running, multiBefore is the state its undo step goes
+	// back to and multiUndo whether that step was recorded. extraCells is paint scratch.
 	multiEdit   bool
 	multiUndo   bool
 	multiBefore snapshot
@@ -435,6 +437,8 @@ func (v *View) SetMarkers(markers []Marker) {
 
 // Close stops the view's background highlighter.
 func (v *View) Close() {
+	v.extra = nil
+	v.occurrences = occurrenceSet{}
 	v.clearHistory()
 	v.wheelCanvas = nil
 	v.dropRowsJob()
@@ -482,6 +486,13 @@ func (v *View) compare() {
 // Revision counts the changes made to the text since the file was read, undo and redo
 // included, so a failed save can be told apart from a later one.
 func (v *View) Revision() int { return v.revision }
+
+// textChanged invalidates positions tied to the previous text, including on undo.
+func (v *View) textChanged() {
+	v.revision++
+	v.clearCursorHistory()
+	v.occurrences = occurrenceSet{}
+}
 
 // StateID returns the monotonic identity of the view's current undo state.
 func (v *View) StateID() uint64 { return v.stateID }
@@ -666,8 +677,7 @@ func (v *View) replaceContent(content Content, fromDisk bool) bool {
 	v.text = content.text
 	v.saved = v.text
 	v.trimHistory()
-	v.revision++
-	v.clearCursorHistory()
+	v.textChanged()
 	v.hl.SetText(v.text)
 	v.clearColors()
 	v.forgetRows()
@@ -1013,8 +1023,7 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 	if len(v.vim.marks) > 0 {
 		v.vimShiftMarks(start, end, len(text))
 	}
-	v.revision++
-	v.clearCursorHistory()
+	v.textChanged()
 	newLast := v.text.LineOf(start + len(text))
 	v.measureEdited(firstLine, newLast, adjusted, adjustedCells)
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
@@ -1117,8 +1126,7 @@ func (v *View) restore(s snapshot) {
 	before := v.text
 	v.text = s.text
 	v.stateID = s.stateID
-	v.revision++
-	v.clearCursorHistory()
+	v.textChanged()
 	newLast := v.text.LineOf(newEnd)
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
 	v.hl.Edit(v.text, start, oldEnd, newEnd)
