@@ -129,16 +129,30 @@ type RemoteProcessExit struct {
 	Signal   *int `json:"signal"`
 }
 
+// Only an output event should report a bad encoding. Keep the error until
+// the event kind is known, even when params precedes event on the wire.
+type remoteOutputChunk struct {
+	data []byte
+	err  error
+}
+
+// encoding/json unquotes the text. Decode directly into the callback's own
+// buffer without an intermediate copy of the base64 string.
+func (out *remoteOutputChunk) UnmarshalText(text []byte) error {
+	out.data, out.err = base64.StdEncoding.AppendDecode(nil, text)
+	return nil
+}
+
 // remoteProcessEvent is one remote event of remote.runProcess or remote.attachProcess.
 type remoteProcessEvent struct {
 	Type   string `json:"type"`
 	Event  string `json:"event"`
 	Params struct {
-		ProcessID uint64 `json:"processId"`
-		PID       *int   `json:"pid"`
-		Stream    string `json:"stream"`
-		Data      string `json:"data"`
-		Truncated bool   `json:"truncated"`
+		ProcessID uint64            `json:"processId"`
+		PID       *int              `json:"pid"`
+		Stream    string            `json:"stream"`
+		Data      remoteOutputChunk `json:"data"`
+		Truncated bool              `json:"truncated"`
 	} `json:"params"`
 }
 
@@ -248,12 +262,12 @@ func deliverRemoteProcessEvent(raw json.RawMessage, events RemoteProcessEvents) 
 		if event.Params.Stream != "stdout" && event.Params.Stream != "stderr" {
 			return errRemoteProcessEvent
 		}
-		data, err := base64.StdEncoding.DecodeString(event.Params.Data)
-		if err != nil {
+		output := event.Params.Data
+		if output.err != nil {
 			return errRemoteProcessEvent
 		}
-		if events.Output != nil && len(data) > 0 {
-			events.Output(event.Params.Stream, data)
+		if events.Output != nil && len(output.data) > 0 {
+			events.Output(event.Params.Stream, output.data)
 		}
 	}
 	return nil

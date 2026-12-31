@@ -79,46 +79,53 @@ func (v *View) vimSearchRepeat(forward bool) {
 // on either side. The second result is false when pat does not occur.
 func (v *View) vimSearchFrom(pat string, back bool) bool {
 	text := v.text.String()
-	c := v.caret
-	var hits []int
-	for i := 0; ; {
-		j := strings.Index(text[i:], pat)
-		if j < 0 {
-			break
-		}
-		at := i + j
-		if !v.vim.wholeWord || vimWholeAt(text, at, len(pat)) {
-			hits = append(hits, at)
-		}
-		i = at + 1
-	}
-	if len(hits) == 0 {
+	if pat == "" || len(pat) > len(text) {
 		return false
 	}
-	at := -1
-	if !back {
-		for _, h := range hits {
-			if h >= v.nextRune(c) {
-				at = h
-				break
-			}
-		}
+	// Stop at the nearest match. Keep overlaps across the caret and wrap
+	// once, including the match at the caret if it is the only one.
+	var at int
+	if back {
+		at = v.vimLastMatch(text, pat, v.caret+len(pat)-1)
 		if at < 0 {
-			at = hits[0]
+			at = v.vimLastMatch(text, pat, len(text))
 		}
 	} else {
-		for k := len(hits) - 1; k >= 0; k-- {
-			if hits[k] < c {
-				at = hits[k]
-				break
-			}
-		}
+		at = v.vimFirstMatch(text, pat, v.nextRune(v.caret))
 		if at < 0 {
-			at = hits[len(hits)-1]
+			at = v.vimFirstMatch(text, pat, 0)
 		}
+	}
+	if at < 0 {
+		return false
 	}
 	v.vimMoveCaret(vimMove{to: at})
 	return true
+}
+
+func (v *View) vimFirstMatch(text, pat string, from int) int {
+	for {
+		i := strings.Index(text[from:], pat)
+		if i < 0 {
+			return -1
+		}
+		at := from + i
+		if !v.vim.wholeWord || vimWholeAt(text, at, len(pat)) {
+			return at
+		}
+		from = at + 1
+	}
+}
+
+func (v *View) vimLastMatch(text, pat string, end int) int {
+	end = min(end, len(text))
+	for {
+		at := strings.LastIndex(text[:end], pat)
+		if at < 0 || !v.vim.wholeWord || vimWholeAt(text, at, len(pat)) {
+			return at
+		}
+		end = at + len(pat) - 1
+	}
 }
 
 // vimWholeAt says the occurrence of length n at at is a whole word: no word character touches it.

@@ -15,10 +15,18 @@ import (
 // short.
 type Builder struct {
 	leaves []*node
+	runs   []streamRun
 	// tail is the end of the text so far, at most 2*maxLeaf bytes, which is cut when the text
 	// after it is known.
 	tail, source string
 	length       int
+}
+
+// A run describes whole leaves borrowed from one large append. Its tail
+// can be joined with the next part, so it is excluded from the run.
+type streamRun struct {
+	start int
+	text  string
 }
 
 // Len returns the number of bytes appended.
@@ -51,6 +59,11 @@ func (b *Builder) Append(part string) {
 		b.leaves = lastLeaves(b.leaves, rest, joined)
 	}
 	b.leaves, b.tail = cutLeaves(b.leaves, part, b.source)
+	// Track runs large enough for a full branch. The index borrows the
+	// same storage as the leaves and is needed only while building levels.
+	if size := len(part) - len(b.tail); size >= maxChildren*maxLeaf {
+		b.runs = append(b.runs, streamRun{b.length - len(part), part[:size]})
+	}
 }
 
 // Rope returns the text appended so far. The builder may be appended to afterwards; the rope
@@ -59,7 +72,27 @@ func (b *Builder) Rope() Rope {
 	// The tail is cut into a copy of the leaves: the builder keeps its own for what follows.
 	leaves := make([]*node, len(b.leaves), len(b.leaves)+2)
 	copy(leaves, b.leaves)
-	return Rope{root: buildLevels(lastLeaves(leaves, b.tail, b.source))}
+	return Rope{root: buildLevels(lastLeaves(leaves, b.tail, b.source), b.runs)}
+}
+
+// indexRuns walks the fresh branches of one level in document order.
+// Never modify the leaves, which an earlier snapshot may already share.
+func indexRuns(level []*node, runs []streamRun) {
+	start := 0
+	for _, n := range level {
+		for len(runs) > 0 && start >= runs[0].start+len(runs[0].text) {
+			runs = runs[1:]
+		}
+		if len(runs) == 0 {
+			return
+		}
+		run := runs[0]
+		at := start - run.start
+		if at >= 0 && at+n.length <= len(run.text) {
+			n.text = run.text[at : at+n.length]
+		}
+		start += n.length
+	}
 }
 
 // WriteTo writes all of r to w a leaf at a time, without copying it into one buffer. A writer

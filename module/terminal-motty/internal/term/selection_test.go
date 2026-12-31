@@ -65,6 +65,47 @@ func TestSelectedTextKeepsASpaceAtASoftWrap(t *testing.T) {
 	}
 }
 
+func TestCopySelectionFiltersControlsAndHonorsSliceLength(t *testing.T) {
+	screen := New(8, 2, 0)
+	screen.Write([]byte("aX界z"))
+	// Inject a control at the grid boundary since the VT parser consumes it.
+	screen.main.lines[0].cells[1].R = '\x07'
+	from, to := screen.PointAt(Position{}), screen.PointAt(Position{Column: 4})
+	for _, block := range []bool{false, true} {
+		buf := []byte("........")
+		if n := screen.CopySelection(buf[:3], from, to, block); n != 1 || string(buf) != "a......." {
+			t.Fatalf("block=%v: wrote %d bytes to %q", block, n, buf)
+		}
+		if n := screen.CopySelection(buf, from, to, block); string(buf[:n]) != "a界z" {
+			t.Fatalf("block=%v: got %q", block, buf[:n])
+		}
+	}
+}
+
+func TestCopyPackedSelectionClipsColumnsBeforeTrimming(t *testing.T) {
+	screen := New(10, 2, 10)
+	screen.Write([]byte("abc   def\r\naXbc\r\na\x1b[4Gb"))
+	screen.main.lines[0].cells[1].R = '\x7f'
+	screen.Write([]byte("\r\n\r\n"))
+	first, _ := screen.RetainedFrom()
+	from, to := Point{Line: first, Column: 1}, Point{Line: first + 2, Column: 5}
+	for _, test := range []struct {
+		block bool
+		want  string
+	}{
+		{false, "bc   def\nabc\na  b"},
+		{true, "bc\nbc\n  b"},
+	} {
+		buf := make([]byte, len(test.want)+1)
+		for limit := 0; limit <= len(buf); limit++ {
+			n := screen.CopySelection(buf[:limit], to, from, test.block)
+			if want := test.want[:min(limit, len(test.want))]; string(buf[:n]) != want {
+				t.Fatalf("block=%t limit=%d: got %q, want %q", test.block, limit, buf[:n], want)
+			}
+		}
+	}
+}
+
 func TestWordBoundsRespectWideCharactersAndWordClasses(t *testing.T) {
 	screen := New(24, 2, 0)
 	screen.Write([]byte("go_name 世界 !!"))

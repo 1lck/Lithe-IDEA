@@ -4,13 +4,14 @@
   "group": "插件与主题",
   "capability": "插件解析语言服务启动计划，转发所属会话的请求与通知，并显示准备状态。远程会话按插件声明选择服务器运行位置。",
   "owner": "Extensions",
-  "verification": "用合成后端与语言服务替身解析启动计划，核对选择的工具、请求通知、状态和虚拟文档；取消、重开项目和停用插件后拒绝旧会话访问并释放进程与临时目录。在 Windows 上用可通过系统校验的原生程序验证启动时清理过期工作区状态，并确认安装目录保持只读。检查跨架构部署、远程文档同步、切换连接和旧会话释放。",
+  "verification": "用合成后端与语言服务替身解析启动计划，核对选择的工具、请求通知、状态和虚拟文档；取消、重开项目和停用插件后拒绝旧会话访问并释放进程与临时目录。在 Windows 上用可通过系统校验的原生程序验证启动时清理过期工作区状态，并确认安装目录保持只读。检查跨架构部署、远程文档同步、切换连接和旧会话释放。对成批的后端消息核对顺序和结果内容，分别检查空批、取消及损坏的响应。",
   "notes": "本地工作区已接入会话、独立可写状态目录、按工作区状态保留清理（plugins.languageServers.stateRetention，含启动刷新时间戳、多窗口活动保护、符号链接/非常规文件防护与失败脱敏日志）与语言服务器临时目录清理失败脱敏上报（TempCleanupFailed），已在 macOS 无头测试验证；跨平台远程会话验收仍待补齐。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/plugin_session.go",
+      "desktop/internal/core/desktop_events_test.go",
       "desktop/internal/pluginservice/backendlaunch.go",
       "desktop/internal/pluginservice/languagesession.go",
       "desktop/internal/pluginservice/hostmethods.go",
@@ -28,6 +29,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/plugin_session.go",
+      "desktop/internal/core/desktop_events_test.go",
       "desktop/internal/pluginservice/backendlaunch.go",
       "desktop/internal/pluginservice/languagesession.go",
       "desktop/internal/pluginservice/hostmethods.go",
@@ -45,6 +47,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/plugin_session.go",
+      "desktop/internal/core/desktop_events_test.go",
       "desktop/internal/pluginservice/backendlaunch.go",
       "desktop/internal/pluginservice/languagesession.go",
       "desktop/internal/pluginservice/hostmethods.go",

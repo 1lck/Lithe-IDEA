@@ -1,6 +1,11 @@
 # Agent 笔记：构建系统 Provider 的通用 API 与声明式插件化
 
-状态：提议中
+状态：已实现
+归档日期：2026-12-31
+
+## 归档原因
+
+归档前的状态是“提议中”。构建系统已由插件声明接入，迁移探测器等计划作废。现行规则见[构建系统插件契约](../../implemented/architecture/2026-10-17-build-system-plugin-contract.md)、[Provider 任务执行](../../implemented/architecture/2026-10-26-build-provider-task-execution.md)和[运行配置检测](../../implemented/architecture/2026-10-29-run-configuration-detection-in-memory.md)。
 
 > Viva 迁移状态：桌面端目前只有通用 Core 后端通信基础，尚未接入构建 Provider、构建工具窗口与运行配置。Maven 与 Java 专属逻辑已移入插件仓库（[lithe-plugin-maven](https://github.com/Lithe-IDEA/lithe-plugin-maven)、[lithe-plugin-java](https://github.com/Lithe-IDEA/lithe-plugin-java)，#1495），宿主不再保留对应实现。原有信任、生命周期、取消和诊断验收要求仍适用。
 

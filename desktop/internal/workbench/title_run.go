@@ -160,8 +160,6 @@ func (a *App) launchSelection(p *project, action titleAction) {
 		} else {
 			a.openToolWindow(itemRun)
 		}
-	} else if action == titleActionDebug && p.runConfigs.currentFile {
-		a.openToolWindow(itemDebug)
 	}
 	a.titleStart(p, action)
 }
@@ -279,6 +277,10 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 		a.loadBuildModel(p, index)
 	case "currentFile":
 		p.runConfigs.skipSettingsPrompt = ""
+		// Core also selects Current File when the project has no saved configuration.
+		if action == titleActionDebug {
+			a.openToolWindow(itemDebug)
+		}
 		a.performCurrentFileAction(p, action)
 	case "unavailable":
 		p.runConfigs.skipSettingsPrompt = ""

@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"unicode/utf8"
@@ -92,9 +91,9 @@ type remoteTerminalEvent struct {
 	Type   string `json:"type"`
 	Event  string `json:"event"`
 	Params struct {
-		TerminalID uint64 `json:"terminalId"`
-		PID        int64  `json:"pid"`
-		Data       string `json:"data"`
+		TerminalID uint64            `json:"terminalId"`
+		PID        int64             `json:"pid"`
+		Data       remoteOutputChunk `json:"data"`
 	} `json:"params"`
 }
 
@@ -154,15 +153,20 @@ func deliverRemoteTerminalEvent(raw json.RawMessage, events RemoteTerminalEvents
 			events.Started(event.Params.TerminalID, event.Params.PID)
 		}
 	case "terminal.output":
-		data, err := base64.StdEncoding.DecodeString(event.Params.Data)
-		if err != nil {
+		output := event.Params.Data
+		if output.err != nil {
 			return errRemoteTerminalEvent
 		}
-		if events.Output != nil && len(data) > 0 {
-			events.Output(data)
+		if events.Output != nil && len(output.data) > 0 {
+			events.Output(output.data)
 		}
 	}
 	return nil
+}
+
+type terminalWriteParams struct {
+	TerminalID uint64 `json:"terminalId"`
+	Data       []byte `json:"data"`
 }
 
 // RemoteTerminalWrite types data into the host terminal terminalID of sessionID. busy is true
@@ -170,10 +174,8 @@ func deliverRemoteTerminalEvent(raw json.RawMessage, events RemoteTerminalEvents
 // taking any of it: sending the same bytes again later is safe. A terminal that already ended
 // fails with CodeProcessFailed, a broken or unknown session with CodeConnectionClosed.
 func (c *Client) RemoteTerminalWrite(ctx context.Context, sessionID string, terminalID uint64, data []byte) (busy bool, err error) {
-	err = c.RemoteHostRequest(ctx, sessionID, "terminal.write", struct {
-		TerminalID uint64 `json:"terminalId"`
-		Data       string `json:"data"`
-	}{terminalID, base64.StdEncoding.EncodeToString(data)}, nil)
+	// Let encoding/json encode directly into the request. Nil also means the empty string on the wire.
+	err = c.RemoteHostRequest(ctx, sessionID, "terminal.write", terminalWriteParams{terminalID, nonNil(data)}, nil)
 	if remoteHostCode(err) == "BUSY" {
 		return true, nil
 	}

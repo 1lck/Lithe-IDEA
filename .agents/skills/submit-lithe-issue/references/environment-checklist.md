@@ -129,8 +129,8 @@
   容器运行时版本，CPU/内存/磁盘分配，相关的共享目录和挂载方式。
 - SSH/WSL/容器/虚拟机连接方式，UI、文件、语言服务器、构建和目标进程分别
   在哪一侧运行；远端 Shell、相关工具链及路径映射单独记录。
-- 只传递必要的脱敏诊断；若实际采集涉及 Parallels Windows 产品，另加载
-  `.agents/skills/debug-windows-on-parallels/SKILL.md`。
+- 只传递必要的脱敏诊断；需要在 Windows 实机上采集时，另加载
+  `.agents/skills/debug-windows/SKILL.md`。
 
 ### 9. 具体模块的服务与数据结构
 

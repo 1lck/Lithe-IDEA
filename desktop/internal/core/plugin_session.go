@@ -524,11 +524,16 @@ func (c *Client) startPluginServer(ctx context.Context, request PluginBackendSta
 	return response, err
 }
 
+// Keep the anonymous shape for the original JSON field paths on errors.
+type backendEventsPayload = struct {
+	Events []BackendEvent `json:"events"`
+}
+
+type backendEventsResponse backendEventsPayload
+
 // WaitBackendEvents blocks until events are available or Core's timeout elapses.
 func (c *Client) WaitBackendEvents(ctx context.Context, session string, timeoutMilliseconds int) ([]BackendEvent, error) {
-	var response struct {
-		Events []BackendEvent `json:"events"`
-	}
+	var response backendEventsResponse
 	err := c.Execute(ctx, "lsp.waitEvents", struct {
 		SessionID string `json:"sessionId"`
 		Timeout   int    `json:"timeoutMilliseconds"`
