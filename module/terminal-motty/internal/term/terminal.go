@@ -1128,7 +1128,7 @@ func (t *Terminal) Resize(cols, rows int) {
 	if cols == t.cols && rows == t.rows {
 		return
 	}
-	t.release(0)
+	t.release()
 	oldCols := t.cols
 	t.cols = cols
 	if cols != oldCols {
@@ -1445,48 +1445,63 @@ func (t *Terminal) Text() string {
 	return out
 }
 
-// AppendRetainedText appends the visible text retained by the active terminal
-// buffer to dst and returns the extended slice. Main-screen scrollback is
-// included in chronological order. Soft-wrapped rows are joined; hard line
-// breaks are preserved; trailing empty rows are omitted. Concealed cells are
-// exported as spaces rather than leaking their contents.
-func (t *Terminal) AppendRetainedText(dst []byte) []byte {
-	start, thawed := len(dst), len(t.thawed)
-	for index := 0; index < t.bufferLineCount(); index++ {
-		t.release(thawed)
-		line := t.bufferLine(index)
-		lineStart := len(dst)
-		mark := 0
-		for column, cell := range line.cells {
-			if column >= t.cols {
+// CopyRetainedText writes the longest complete UTF-8 suffix that fits in dst.
+// Walk backwards so a small snapshot only decodes the rows it needs. Soft wraps
+// join rows and hard breaks count only once there is text following them.
+func (t *Terminal) CopyRetainedText(dst []byte) int {
+	var scratch line
+	var encoded [utf8.UTFMax * (maxCols + maxMarks)]byte
+	start := len(dst)
+	for index := t.bufferLineCount() - 1; index >= 0 && start > 0; index-- {
+		row := t.bufferMeta(index)
+		if !row.wrapped && start < len(dst) {
+			start--
+			dst[start] = '\n'
+			if start == 0 {
 				break
 			}
-			if cell.Attr&WideTail != 0 {
-				continue
-			}
-			value := cell.R
-			if value == 0 || cell.Attr&Hidden != 0 {
-				value = ' '
-			}
-			dst = utf8.AppendRune(dst, value)
-			for mark < len(line.marks) && int(line.marks[mark].Col) < column {
+		}
+		text := row.packedText(t.cols)
+		if text == nil {
+			text = t.appendRetainedRow(encoded[:0], t.scanCells(row, &scratch))
+		}
+		n := min(start, len(text))
+		start -= n
+		copy(dst[start:], text[len(text)-n:])
+	}
+	for start < len(dst) && !utf8.RuneStart(dst[start]) {
+		start++
+	}
+	return copy(dst, dst[start:])
+}
+
+// A concealed cell contributes a space and none of its combining marks.
+func (t *Terminal) appendRetainedRow(dst []byte, line *line) []byte {
+	lineStart := len(dst)
+	mark := 0
+	for column, cell := range line.cells {
+		if column >= t.cols {
+			break
+		}
+		if cell.Attr&WideTail != 0 {
+			continue
+		}
+		value := cell.R
+		if value == 0 || cell.Attr&Hidden != 0 {
+			value = ' '
+		}
+		dst = utf8.AppendRune(dst, value)
+		for mark < len(line.marks) && int(line.marks[mark].Col) < column {
+			mark++
+		}
+		if cell.Attr&Hidden == 0 {
+			for mark < len(line.marks) && int(line.marks[mark].Col) == column {
+				dst = utf8.AppendRune(dst, line.marks[mark].R)
 				mark++
 			}
-			if cell.Attr&Hidden == 0 {
-				for mark < len(line.marks) && int(line.marks[mark].Col) == column {
-					dst = utf8.AppendRune(dst, line.marks[mark].R)
-					mark++
-				}
-			}
-		}
-		for len(dst) > lineStart && dst[len(dst)-1] == ' ' {
-			dst = dst[:len(dst)-1]
-		}
-		if !line.wrapped {
-			dst = append(dst, '\n')
 		}
 	}
-	for len(dst) > start && dst[len(dst)-1] == '\n' {
+	for len(dst) > lineStart && dst[len(dst)-1] == ' ' {
 		dst = dst[:len(dst)-1]
 	}
 	return dst
