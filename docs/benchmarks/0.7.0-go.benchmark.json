@@ -1,13 +1,13 @@
 {
   "version": "0.7.0",
-  "project": "Lithe-IDEA · Go",
+  "project": "Lithe-IDEA / Kubernetes · Go",
   "files": {
     "zh": ["0.7.0.zh-CN.md", "0.7.0-method.zh-CN.md"],
     "en": ["0.7.0.en.md", "0.7.0-method.en.md"]
   },
   "chart": {
     "columns": ["Project window shown", "Startup to idle", "Steady memory", "Peak memory"],
-    "zh": "原始归档中的冷启动与空闲资源占用。Go 交互测试另用 Lithe-IDEA 仓库的 app.go。",
-    "en": "Archived cold starts and idle resource use. A separate Go interaction test used app.go in the Lithe-IDEA repository."
+    "zh": "图表来自旧版 README 的四款编辑器启动测试。下文另列 Lithe-IDEA 和 Kubernetes 的 Go 实验，使用本地打包的 Lithe 0.7.0。",
+    "en": "The chart shows the four-editor startup test in the original README. The separate Go experiments below used a local Lithe 0.7.0 build on Lithe-IDEA and Kubernetes."
   }
 }

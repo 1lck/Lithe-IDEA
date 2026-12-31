@@ -5,7 +5,7 @@
 | Lithe | 工程 | 中文 | English |
 | --- | --- | --- | --- |
 | 0.9.2 | Nacos 3.3.2 · Java | [结果、样本与复现](0.9.2.md) | [Results, samples and reproduction](0.9.2.en.md) |
-| 0.7.0 | Lithe-IDEA · Go | [原表](0.7.0.zh-CN.md) · [复现限制](0.7.0-method.zh-CN.md) | [Original tables](0.7.0.en.md) · [Limitations](0.7.0-method.en.md) |
+| 0.7.0 | Lithe-IDEA / Kubernetes · Go | [原表](0.7.0.zh-CN.md) · [实验结果与复现](0.7.0-method.zh-CN.md) | [Original tables](0.7.0.en.md) · [Results and reproduction](0.7.0-method.en.md) |
 
 ## 增加一次实验
 
