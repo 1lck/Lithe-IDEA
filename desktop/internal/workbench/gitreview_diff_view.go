@@ -49,6 +49,9 @@ func (a *App) reviewOverlays(p *project) {
 	if p.reflog.open {
 		a.drawGitReflogDialog(p)
 	}
+	if p.hooks.open {
+		a.drawGitHooksDialog(p)
+	}
 	a.drawHistoryDialogs(p)
 }
 

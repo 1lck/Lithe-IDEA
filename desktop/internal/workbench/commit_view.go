@@ -487,7 +487,7 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 // drawCommitOptions shows Git options and the checks available in this area.
 func (a *App) drawCommitOptions(p *project, cs *commitState, lists bool) {
 	t, lang := a.text.Commit, a.language()
-	button, clicked := a.gitToolButton(t.Options, icons.Settings, cs.signOff || cs.authorText() != "", false)
+	button, clicked := a.gitToolButton(t.Options, icons.Settings, cs.signOff || cs.noVerify || cs.authorText() != "", false)
 	if clicked {
 		cs.optionsOpen = !cs.optionsOpen
 		if cs.optionsOpen && lists && p != nil && len(p.runConfigs.list) == 0 && !p.runConfigs.loading {
@@ -513,6 +513,12 @@ func (a *App) drawCommitOptions(p *project, cs *commitState, lists bool) {
 						a.performed("git.commit.signOff", surfaceButton)
 					}
 					a.commitOptionHelp(t.SignOffHelp)
+				})
+				ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
+					if ui.Checkbox(&cs.noVerify, i18n.Shared(lang, "desktop.commit.noVerify")).Disabled(cs.busy).Changed() {
+						a.performed("git.commit.noVerify", surfaceButton)
+					}
+					a.commitOptionHelp(i18n.Shared(lang, "desktop.commit.noVerifyHelp"))
 				})
 				// The Version Control setting can hide the option; the commit then updates the parent
 				// references all the same (commitRequest in commit.go).
@@ -567,6 +573,9 @@ func (a *App) drawCommitResults(p *project, target commitTarget) {
 		ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
 			if ui.Button(t.Dismiss).Ghost().Disabled(cs.busy).Clicked() && !cs.busy {
 				ui.After(func() { a.dismissResults(cs) })
+			}
+			if !session.Succeeded && ui.Button(i18n.Shared(a.language(), "desktop.commit.viewOutput")).Ghost().Clicked() {
+				ui.After(func() { a.showGitConsole("") })
 			}
 			if cs.retryable() && ui.Button(t.Retry).Outline().Disabled(cs.busy).Clicked() {
 				ui.After(func() { a.retryCommit(p, target) })
@@ -662,6 +671,9 @@ func (a *App) drawCommitReview(p *project, target commitTarget) {
 			}
 			if session.SignOff {
 				ui.Text(t.SignOffNote)
+			}
+			if session.NoVerify {
+				ui.Text(i18n.Shared(a.language(), "desktop.commit.noVerifyNote")).Color(a.colors.Warning)
 			}
 			ui.Scroll().Scrollbars().FillWidth().MaxHeight(commitReviewHeight).Children(func() {
 				ui.Column().FillWidth().Gap(10).Children(func() {

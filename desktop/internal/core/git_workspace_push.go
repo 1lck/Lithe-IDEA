@@ -41,10 +41,12 @@ type WorkspacePushRepository struct {
 }
 
 type workspacePushPreviewRequest struct {
-	Repositories []WorkspaceCommitRepository `json:"repositories"`
-	Limit        int                         `json:"limit,omitempty"`
-	PushTags     GitPushTags                 `json:"pushTags,omitempty"`
-	PushTargets  map[string]PushTargetChoice `json:"pushTargets,omitempty"`
+	Repositories                    []WorkspaceCommitRepository       `json:"repositories"`
+	Limit                           int                               `json:"limit,omitempty"`
+	PushTags                        GitPushTags                       `json:"pushTags,omitempty"`
+	PushTargets                     map[string]PushTargetChoice       `json:"pushTargets,omitempty"`
+	BranchProtectionRules           []BranchProtectionRule            `json:"branchProtectionRules,omitempty"`
+	RepositoryBranchProtectionRules map[string][]BranchProtectionRule `json:"repositoryBranchProtectionRules,omitempty"`
 }
 
 // WorkspacePushPreview reviews pushing the checked-out branch of every repository, as IDEA's
@@ -54,6 +56,16 @@ type workspacePushPreviewRequest struct {
 // WorkspacePushPreview starts git and blocks; call it from a background goroutine.
 func (c *Client) WorkspacePushPreview(ctx context.Context, repositories []WorkspaceCommitRepository, tags GitPushTags, targets map[string]PushTargetChoice) ([]WorkspacePushRepository, error) {
 	request := workspacePushPreviewRequest{Repositories: nonNil(repositories), Limit: 100, PushTags: tags, PushTargets: targets}
+	if global, perRepo, ok := workspaceBranchProtectionRulesOf(ctx); ok {
+		if len(global) > 0 {
+			request.BranchProtectionRules = global
+		}
+		if len(perRepo) > 0 {
+			request.RepositoryBranchProtectionRules = perRepo
+		}
+	} else if rules, ok := branchProtectionRulesOf(ctx); ok && len(rules) > 0 {
+		request.BranchProtectionRules = rules
+	}
 	var response struct {
 		Repositories []WorkspacePushRepository `json:"repositories"`
 	}
@@ -66,6 +78,9 @@ func (c *Client) WorkspacePushPreview(ctx context.Context, repositories []Worksp
 		if r.Preview != nil {
 			r.Preview.Tags = nonNil(r.Preview.Tags)
 			r.Preview.Commits = nonNil(r.Preview.Commits)
+			if r.Preview.BranchProtection != nil {
+				r.Preview.BranchProtection.MatchedRules = nonNil(r.Preview.BranchProtection.MatchedRules)
+			}
 		}
 	}
 	return nonNil(response.Repositories), nil
@@ -75,8 +90,8 @@ func (c *Client) WorkspacePushPreview(ctx context.Context, repositories []Worksp
 // push while a submodule commit it records is on no remote (--recurse-submodules=check).
 //
 // GitPushInWorkspace starts git and blocks; call it from a background goroutine.
-func (c *Client) GitPushInWorkspace(ctx context.Context, root string, preview GitPushPreview, tags GitPushTags, target PushTargetChoice) error {
-	request, err := pushRequest(root, preview, tags, target, false)
+func (c *Client) GitPushInWorkspace(ctx context.Context, root string, preview GitPushPreview, tags GitPushTags, target PushTargetChoice, noVerify bool) error {
+	request, err := pushRequest(root, preview, tags, target, false, noVerify)
 	if err != nil {
 		return err
 	}
@@ -85,7 +100,7 @@ func (c *Client) GitPushInWorkspace(ctx context.Context, root string, preview Gi
 }
 
 // pushRequest is the git.write request of a push validated against preview.
-func pushRequest(root string, preview GitPushPreview, tags GitPushTags, target PushTargetChoice, force bool) (gitWriteRequest, error) {
+func pushRequest(root string, preview GitPushPreview, tags GitPushTags, target PushTargetChoice, force, noVerify bool) (gitWriteRequest, error) {
 	reviewed := expectedPush{
 		LocalBranch: preview.LocalBranch, LocalHead: preview.LocalHead, Remote: preview.Remote,
 		RemoteBranch: preview.RemoteBranch, TargetKind: preview.TargetKind,
@@ -96,7 +111,7 @@ func pushRequest(root string, preview GitPushPreview, tags GitPushTags, target P
 		return gitWriteRequest{}, err
 	}
 	return gitWriteRequest{
-		Root: root, Operation: "push", Force: force, PushTags: string(tags), PushTarget: string(target),
+		Root: root, Operation: "push", Force: force, NoVerify: noVerify, PushTags: string(tags), PushTarget: string(target),
 		ExpectedPush: raw,
 		GitReference: &gitReferenceRequest{FullName: "refs/heads/" + preview.LocalBranch, ShortName: preview.LocalBranch, Kind: "local"},
 	}, nil
