@@ -8,9 +8,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-REV = '080557b78b5061798f1e718a2f48fc39d2d94d32'
+REV = '50790f9835836c88eb1620c147e6de4672482e96'
 FORK = 'github.com/Lithe-IDEA/viva'
-VERSION = 'v0.7.2-0.20261230011322-' + REV[:12]
+VERSION = 'v0.7.2-0.20261231010616-' + REV[:12]
 VIVA_SHA = '2d2aecb2bae0d71a8657feda4a51298832290fc41cacc7e893e793ed0fddfd13'
 TERMINAL_SHA = '64fd1cf080817bc9a18100156213ef55e61980c9b967f6c4f93581b2f66305c3'
 

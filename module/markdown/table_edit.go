@@ -79,7 +79,7 @@ func newTableProjection(doc *markdown.Document, src string) *tableProjection {
 		return nil
 	}
 	t := &tableProjection{
-		inlineProjection: inlineProjection{source: src, active: -2, runs: make([]inlineRun, 0, len(parsed))},
+		inlineProjection: inlineProjection{source: src, block: b, active: -2, runs: make([]inlineRun, 0, len(parsed))},
 		columns:          b.Columns, cells: ranges, align: make([]markdown.Align, b.Columns),
 	}
 	for i, cell := range parsed {

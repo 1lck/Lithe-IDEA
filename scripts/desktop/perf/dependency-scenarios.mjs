@@ -55,6 +55,7 @@ export const scenarios = {
     ...cases('WorkbenchTypeLayers', ['window', 'workbench', 'console', 'output'], sizes),
   ],
   special: [
+    'BenchmarkConsoleBurst', 'BenchmarkAgentReplyFrame',
     ...cases('MarkdownEditing', ['selection/5actions', 'slashInput/6headings', 'slashPaint/13items']),
     ...cases('GitLogSteady', ['Rows10k/query=', 'Rows10k/query=topic09', 'Selection10k', 'Paint10kRefs50kCommits']),
     ...cases('GitLogAppend100', ['Projection', 'Page'], ['1000', '5000', '10000']),
@@ -68,6 +69,7 @@ export const scenarios = {
   ],
   encoding: cases('LargeDocumentEncoding', ['read', 'firstFrame', 'write'], ['gbk', 'utf-16le', 'utf-8-bom'], ['64MiB']),
   modules: [
+    ...cases('ProcessGrid', ['opaque', 'fading']), 'BenchmarkProcessWidgets', 'BenchmarkProcessOutput', 'BenchmarkProcessLogPack',
     'BenchmarkDocBlockPaint', 'BenchmarkDocBlockScroll', 'BenchmarkDocBlockNavigate20',
     'BenchmarkTableScroll', 'BenchmarkTableKeyDown',
     ...cases('CoreToggleLineComment', ['100KiB', '1MiB', '8MiB']),
@@ -86,7 +88,10 @@ export const scenarios = {
     'BenchmarkTokenizeJava',
     'BenchmarkHighlighterLine', 'BenchmarkHighlighterTypeLetter', 'BenchmarkHighlighterKeystroke',
   ],
-  agentManager: cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
+  agentManager: [
+    ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
+    'BenchmarkAgentReplayBurst',
+  ],
   terminal: [
     ...['PlainText', 'ColoredText', 'CJKText', 'Scrollback', 'ScrollbackWide', 'FullScreenRedraw', 'FullScreenRedrawStamped']
       .map(op => `BenchmarkWrite${op}`),

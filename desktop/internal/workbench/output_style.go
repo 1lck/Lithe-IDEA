@@ -3,12 +3,14 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ring"
 )
 
 const (
@@ -86,6 +88,7 @@ func (d *outputDecoder) decode(text string) (outputChunk, error) {
 			cancel()
 			if err == nil {
 				d.state = decoded.State
+				chunk.lines = slices.Grow(chunk.lines, len(decoded.Lines))
 				for _, line := range decoded.Lines {
 					chunk.lines = append(chunk.lines, styledLine{text: line.Text, spans: line.Spans})
 				}
@@ -116,12 +119,12 @@ func splitPlainOutput(lines []styledLine, open styledLine, text string) ([]style
 
 // outputBuffer is one console's bounded output: finished lines, oldest first, and the line still
 // being written. The oldest lines go first when it holds more than maxLines lines or maxBytes
-// bytes. start is the sequence number of lines[0] and sequence counts the lines ever finished, so
+// bytes. start is the sequence number of the first line and sequence counts all finished lines, so
 // a reader that remembers a sequence notices lines that were dropped. revision counts the changes
 // to what it shows, so a view that wraps the lines breaks them again only when they changed; it
 // is zero only before the first. Window thread only.
 type outputBuffer struct {
-	lines              []styledLine
+	lines              ring.Buffer[styledLine]
 	open               styledLine
 	bytes              int
 	start, sequence    int
@@ -133,7 +136,7 @@ type outputBuffer struct {
 	// than every line after it, so its first entry is the widest line and, once that line is
 	// dropped, the next entry is the widest of what remains. openCells is the width of the
 	// line still being written.
-	widest    []outputLineWidth
+	widest    ring.Buffer[outputLineWidth]
 	openCells int
 }
 
@@ -147,30 +150,41 @@ func newOutputBuffer(maxLines, maxBytes int) outputBuffer {
 // apply adds a decoded chunk.
 func (b *outputBuffer) apply(chunk outputChunk) {
 	b.revision++
-	for _, line := range chunk.lines {
-		b.lines = append(b.lines, line)
-		b.bytes += len(line.text) + 1
+	// Keep only the suffix that fits. A large burst can replace the entire
+	// history, in which case there is no need to measure the discarded lines.
+	first, added := len(chunk.lines), 0
+	for first > 0 && len(chunk.lines)-first < b.maxLines {
+		size := len(chunk.lines[first-1].text) + 1
+		if added+size > b.maxBytes {
+			break
+		}
+		added += size
+		first--
+	}
+	for b.lines.Len() > 0 && (first > 0 || b.lines.Len()+len(chunk.lines) > b.maxLines || b.bytes+added > b.maxBytes) {
+		if b.widest.At(0).sequence == b.start {
+			b.widest.PopFront()
+		}
+		b.bytes -= len(b.lines.PopFront().text) + 1
+		b.start++
+	}
+	b.start += first
+	b.sequence += first
+	b.bytes += added
+	for _, line := range chunk.lines[first:] {
+		b.lines.Push(line)
 		// A line no wider than the new one is never the widest again: the new one outlasts it.
 		cells := outputLineCells(line.text)
-		for len(b.widest) > 0 && b.widest[len(b.widest)-1].cells <= cells {
-			b.widest = b.widest[:len(b.widest)-1]
+		for b.widest.Len() > 0 && b.widest.At(b.widest.Len()-1).cells <= cells {
+			b.widest.PopBack()
 		}
-		b.widest = append(b.widest, outputLineWidth{sequence: b.sequence, cells: cells})
+		b.widest.Push(outputLineWidth{sequence: b.sequence, cells: cells})
 		b.sequence++
 	}
 	if chunk.open.text != b.open.text {
 		b.openCells = outputLineCells(chunk.open.text)
 	}
 	b.open = chunk.open
-	for len(b.lines) > 0 && (len(b.lines) > b.maxLines || b.bytes > b.maxBytes) {
-		if b.widest[0].sequence == b.start {
-			b.widest = b.widest[1:]
-		}
-		b.bytes -= len(b.lines[0].text) + 1
-		b.lines[0] = styledLine{}
-		b.lines = b.lines[1:]
-		b.start++
-	}
 }
 
 // seal finishes the open line of a console whose writer ended.
@@ -184,17 +198,17 @@ func (b *outputBuffer) seal() {
 // clear drops the finished lines. The line still being written stays, since its writer continues
 // it; the sequence keeps counting.
 func (b *outputBuffer) clear() {
-	b.lines, b.bytes, b.start = nil, 0, b.sequence
-	b.widest = nil
+	b.lines, b.bytes, b.start = ring.Buffer[styledLine]{}, 0, b.sequence
+	b.widest = ring.Buffer[outputLineWidth]{}
 	b.revision++
 }
 
 // widestCells returns the display cell width of the widest line currently in the buffer.
 func (b *outputBuffer) widestCells() int {
-	if len(b.widest) == 0 {
+	if b.widest.Len() == 0 {
 		return b.openCells
 	}
-	return max(b.widest[0].cells, b.openCells)
+	return max(b.widest.At(0).cells, b.openCells)
 }
 
 // outputLineCells approximates the fixed-pitch cell width of one output line, accounting for
@@ -225,15 +239,15 @@ func outputLineCells(s string) int {
 // count is the number of rows the console shows: the finished lines and an open line with text.
 func (b *outputBuffer) count() int {
 	if b.open.text != "" {
-		return len(b.lines) + 1
+		return b.lines.Len() + 1
 	}
-	return len(b.lines)
+	return b.lines.Len()
 }
 
 // row is the row index of the console.
 func (b *outputBuffer) row(index int) styledLine {
-	if index < len(b.lines) {
-		return b.lines[index]
+	if index < b.lines.Len() {
+		return b.lines.At(index)
 	}
 	return b.open
 }
@@ -246,21 +260,28 @@ func (b *outputBuffer) empty() bool {
 // text joins the finished lines from sequence from up to sequence to that the buffer still holds,
 // each with its line ending.
 func (b *outputBuffer) text(from, to int) string {
-	from, to = max(from, b.start), min(to, b.sequence)
+	return b.join(max(from, b.start), min(to, b.sequence), "")
+}
+
+func (b *outputBuffer) join(from, to int, tail string) string {
 	if from >= to {
-		return ""
+		return tail
 	}
 	var out strings.Builder
-	for _, line := range b.lines[from-b.start : to-b.start] {
-		out.WriteString(line.text)
+	if from == b.start && to == b.sequence {
+		out.Grow(b.bytes + len(tail))
+	}
+	for i := from; i < to; i++ {
+		out.WriteString(b.lines.At(i - b.start).text)
 		out.WriteByte('\n')
 	}
+	out.WriteString(tail)
 	return out.String()
 }
 
 // all is everything the console shows, for copying and snapshots.
 func (b *outputBuffer) all() string {
-	return b.text(b.start, b.sequence) + b.open.text
+	return b.join(b.start, b.sequence, b.open.text)
 }
 
 // reportOutputStyleFailure logs that Core could not decode a console's escapes; that console
