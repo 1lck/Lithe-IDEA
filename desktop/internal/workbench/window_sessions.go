@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -387,6 +388,18 @@ func (s *windowSessions) initAutoFetchChoices(a *App) {
 	a.loadAutoFetchChoices()
 }
 
+// initBranchProtectionDefaults seeds a newly created tab's default branch protection rules from
+// another tab in the window, or loads them from Core if none have been loaded yet.
+func (s *windowSessions) initBranchProtectionDefaults(a *App) {
+	for _, tab := range s.list {
+		if len(tab.branchProtectionDefaults) > 0 {
+			a.branchProtectionDefaults = slices.Clone(tab.branchProtectionDefaults)
+			return
+		}
+	}
+	a.loadBranchProtectionDefaults()
+}
+
 // openTabWith opens path in a new tab as openTab does; prepare, when not nil, runs on the new
 // workbench before its project opens, so what it sets is there when the project is.
 func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
@@ -396,6 +409,7 @@ func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 	s.mu.Unlock()
 	s.activate(a)
 	s.initAutoFetchChoices(a)
+	s.initBranchProtectionDefaults(a)
 	a.reloadPluginLanguages()
 	if prepare != nil {
 		prepare(a)
@@ -416,6 +430,7 @@ func (s *windowSessions) openRemoteTab(from *App, target remoteTarget) {
 	s.mu.Unlock()
 	s.activate(a)
 	s.initAutoFetchChoices(a)
+	s.initBranchProtectionDefaults(a)
 	a.reloadPluginLanguages()
 	a.openRemoteProject(target)
 }

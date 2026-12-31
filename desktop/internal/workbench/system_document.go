@@ -53,5 +53,6 @@ func (s *windowSessions) openDocumentTab(path string) {
 	s.list = append(s.list, a)
 	s.activate(a)
 	s.initAutoFetchChoices(a)
+	s.initBranchProtectionDefaults(a)
 	a.openStandaloneFile(path)
 }

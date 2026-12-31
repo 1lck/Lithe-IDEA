@@ -134,6 +134,12 @@ type Values struct {
 	GitAutoFetchDefault       int
 	GitAutoFetchChoices       []int
 	GitAutoFetchDisabledRepos []string
+	// BranchProtectionDefaults carries Core's default global rules when known.
+	// BranchProtectionRules is nil to use Core defaults, or a non-nil pointer (including to an
+	// empty slice) to store the user's configured global rules.
+	BranchProtectionDefaults      []core.BranchProtectionRule
+	BranchProtectionRules         *[]core.BranchProtectionRule
+	BranchProtectionRepoOverrides map[string][]core.BranchProtectionRule
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console.
 	GitConsole core.GitConsolePreferences
@@ -658,6 +664,16 @@ type Options struct {
 	GitAutoFetchRepos      func() []GitAutoFetchRepo
 	SetGitAutoFetchRepo    func(key string, enabled bool)
 	ResetGitAutoFetchRepos func()
+	// BranchProtectionRepos reads the active project's Git repositories safely from the
+	// settings window thread. CheckBranchProtection validates candidate patterns and queries
+	// Core's effective rules (nil falls back to core.NewClient().GitBranchProtectionCheck).
+	BranchProtectionRepos          func() []GitBranchProtectionRepo
+	CheckBranchProtection          func(context.Context, core.BranchProtectionCheckRequest) (core.BranchProtectionCheckResponse, error)
+	SetGitBranchProtectionRules    func([]core.BranchProtectionRule)
+	SetGitBranchProtectionRepo     func(key string, rules []core.BranchProtectionRule)
+	ClearGitBranchProtectionRepo   func(key string)
+	ResetGitGlobalBranchProtection func()
+	ResetGitBranchProtection       func()
 	// SetGitConsole hands a change of Values.GitConsole to the settings owner, like
 	// SetHideGitGutter.
 	SetGitConsole func(core.GitConsolePreferences)
@@ -801,6 +817,13 @@ type GitAutoFetchRepo struct {
 	Name       string
 	Path       string
 	AuthPaused bool
+}
+
+// GitBranchProtectionRepo describes one repository of the open project in the Branch Protection card.
+type GitBranchProtectionRepo struct {
+	Key  string
+	Name string
+	Path string
 }
 
 // WorkspaceBuildOptions identifies the editor for one detected instance of a build system.

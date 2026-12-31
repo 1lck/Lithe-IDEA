@@ -38,6 +38,7 @@ const (
 	CodeGitCheckoutChanged          = coreapi.CodeGitCheckoutChanged
 	CodeGitAuthenticationFailed     = coreapi.CodeGitAuthenticationFailed
 	CodeGitPushRejected             = coreapi.CodeGitPushRejected
+	CodeGitBranchProtected          = coreapi.CodeGitBranchProtected
 	CodeGitWorktreeNotRegistered    = coreapi.CodeGitWorktreeNotRegistered
 	CodeGitWorktreePrimary          = coreapi.CodeGitWorktreePrimary
 	CodeGitWorktreeCurrent          = coreapi.CodeGitWorktreeCurrent
