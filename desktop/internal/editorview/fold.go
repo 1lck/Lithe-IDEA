@@ -1,6 +1,7 @@
 package editorview
 
 import (
+	"iter"
 	"slices"
 	"sort"
 
@@ -30,6 +31,8 @@ const (
 type FoldRange struct {
 	StartLine, EndLine int
 }
+
+func (r FoldRange) hides(line int) bool { return r.StartLine < line && line <= r.EndLine }
 
 // foldState is the view's folding.
 type foldState struct {
@@ -198,12 +201,16 @@ func (v *View) FoldAll() {
 // is, and the layout is worked out once for all of them.
 func (v *View) CollapseFolds(folds []FoldRange) bool {
 	f := &v.fold
+	caretLine, anchorLine := v.text.LineOf(v.caret), v.text.LineOf(v.anchor)
 	collapse := make([]FoldRange, 0, len(folds))
 	for _, r := range folds {
-		if held, ok := f.rangeAt(r.StartLine); !ok || held != r || v.foldHidesCaret(r) {
+		if held, ok := f.rangeAt(r.StartLine); !ok || held != r {
 			continue
 		}
 		if end, ok := f.collapsed[r.StartLine]; ok && end == r.EndLine {
+			continue
+		}
+		if r.hides(caretLine) || r.hides(anchorLine) || v.foldHidesExtra(r) {
 			continue
 		}
 		collapse = append(collapse, r)
@@ -213,7 +220,7 @@ func (v *View) CollapseFolds(folds []FoldRange) bool {
 	}
 	anchor := v.captureDocScrollAnchor(v.lineH, v.area.Y, v.textLeft, v.scrollX)
 	if f.collapsed == nil {
-		f.collapsed = map[int]int{}
+		f.collapsed = make(map[int]int, len(collapse))
 	}
 	for _, r := range collapse {
 		v.exitDocBlockAtLine(r.StartLine)
@@ -230,21 +237,21 @@ func (v *View) CollapseFolds(folds []FoldRange) bool {
 	return true
 }
 
-// foldHidesCaret reports whether collapsing r would hide a caret or a selection anchor.
-func (v *View) foldHidesCaret(r FoldRange) bool {
-	hidden := func(offset int) bool {
-		line := v.text.LineOf(offset)
-		return r.StartLine < line && line <= r.EndLine
+// foldHidesExtra checks the first extra selection that reaches the hidden
+// bytes. If it crosses the entire fold, both ends are visible and all later
+// selections start beyond the fold. LineEnd includes the final EOF position.
+func (v *View) foldHidesExtra(r FoldRange) bool {
+	if len(v.extra) == 0 {
+		return false
 	}
-	if hidden(v.caret) || hidden(v.anchor) {
-		return true
+	start := v.text.LineStart(r.StartLine + 1)
+	rest := v.extraFrom(start)
+	if len(rest) == 0 {
+		return false
 	}
-	for _, s := range v.extra {
-		if hidden(s.caret) || hidden(s.anchor) {
-			return true
-		}
-	}
-	return false
+	end := v.text.LineEnd(r.EndLine)
+	s := rest[0]
+	return s.hi() <= end || start <= s.lo() && s.lo() <= end
 }
 
 // outermostHiding is the first line of the outermost collapsed range that hides line.
@@ -300,15 +307,45 @@ func (f *foldState) rangeAt(line int) (FoldRange, bool) {
 	return FoldRange{}, false
 }
 
-// hides reports whether a collapsed range hides line.
-func (f *foldState) hides(line int) bool {
-	hidden := f.hidden
-	if len(hidden) == 0 {
-		return false
+// hiddenFrom starts at the first run that can hide line or a later line.
+func (f *foldState) hiddenFrom(line int) []foldSpan {
+	if len(f.hidden) == 0 {
+		return nil
 	}
-	// The first run that ends at line or after it.
-	i := sort.Search(len(hidden), func(i int) bool { return hidden[i].last >= line })
-	return i < len(hidden) && hidden[i].first <= line
+	i := sort.Search(len(f.hidden), func(i int) bool { return f.hidden[i].last >= line })
+	return f.hidden[i:]
+}
+
+// nextVisible returns the first visible line at or after line. Hidden runs
+// are already merged, so one lookup skips even overlapping folds.
+func (f *foldState) nextVisible(line int) int {
+	runs := f.hiddenFrom(line)
+	if len(runs) > 0 && runs[0].first <= line {
+		return runs[0].last + 1
+	}
+	return line
+}
+
+func (f *foldState) hides(line int) bool { return f.nextVisible(line) != line }
+
+// visibleSpans subtracts folded lines from an inclusive interval. The row
+// index may still contain estimates while a large document is settling.
+func (f *foldState) visibleSpans(first, last int) iter.Seq[LineSpan] {
+	return func(yield func(LineSpan) bool) {
+		start := first
+		for _, run := range f.hiddenFrom(first) {
+			if run.first > last {
+				break
+			}
+			if start < run.first && !yield(LineSpan{start, run.first - 1}) {
+				return
+			}
+			start = run.last + 1
+		}
+		if start <= last {
+			yield(LineSpan{start, last})
+		}
+	}
 }
 
 // hide works out the runs of hidden lines of a text of lines lines from the collapsed ranges.
@@ -468,7 +505,7 @@ func (v *View) paintFoldArrows(canvas *gfx.Canvas, area gfx.Rect, look Look, fir
 	i := sort.Search(len(f.ranges), func(k int) bool { return f.ranges[k].StartLine >= firstLine })
 	for ; i < len(f.ranges) && f.ranges[i].StartLine <= lastLine; i++ {
 		line := f.ranges[i].StartLine
-		if f.hides(line) || v.docBlockHidesLine(line) {
+		if v.docBlockHidesLine(line) {
 			continue
 		}
 		icon, color := f.expanded, look.Subtle

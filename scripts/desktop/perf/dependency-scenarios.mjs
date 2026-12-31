@@ -69,6 +69,9 @@ export const scenarios = {
   ],
   encoding: cases('LargeDocumentEncoding', ['read', 'firstFrame', 'write'], ['gbk', 'utf-16le', 'utf-8-bom'], ['64MiB']),
   modules: [
+    ...cases('FoldedViewport', ['Hidden4096', 'Hidden1000000']),
+    ...cases('GutterViewport', ['Paint100000', 'Hit100000', 'Replace100000']),
+    'BenchmarkCollapseWithCarets512', 'BenchmarkFirstFold1000000',
     ...cases('SnapshotText', ['original2MiB', 'edited2MiB']), ...cases('PositionRoundTrip', ['ascii2MiB', 'mixed2MiB']),
     ...cases('MatchSelection', ['next4096', 'all4096']), ...cases('SelectionPaint', ['4096', '65536']), 'BenchmarkStreamSelection',
     'BenchmarkOccurrenceSequence', ...cases('Reselect', ['first', 'repeat', 'alternate']), 'BenchmarkMirrorLongLine',

@@ -2194,9 +2194,6 @@ func (v *View) paintDocGutterIcons(canvas *gfx.Canvas, area gfx.Rect, look Look,
 	i := sort.Search(len(d.blocks), func(k int) bool { return d.blocks[k].startLine >= firstLine })
 	for ; i < len(d.blocks) && d.blocks[i].startLine <= lastLine; i++ {
 		entry := &d.blocks[i]
-		if v.fold.hides(entry.startLine) {
-			continue
-		}
 		icon := d.renderIcon
 		color := look.Subtle
 		color.Alpha *= 0.6

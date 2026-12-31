@@ -36,7 +36,7 @@ type wrapIndex struct {
 }
 
 // wrapBlock is n consecutive lines and the sum of their rows. A block is never empty. lines is
-// nil until the block's lines were looked at: each of them is then taken for one row.
+// nil for a block with one estimated row per line or zero rows when fully folded.
 type wrapBlock struct {
 	lines []lineWrap
 	n     int
@@ -208,8 +208,12 @@ func (x *wrapIndex) locate(line int) (block, offset, rows int) {
 // at is what the index keeps about line.
 func (x *wrapIndex) at(line int) lineWrap {
 	block, offset, _ := x.locate(line)
-	if b := &x.blocks[block]; b.lines != nil {
+	b := &x.blocks[block]
+	if b.lines != nil {
 		return b.lines[offset]
+	}
+	if b.rows == 0 {
+		return lineWrap{}
 	}
 	return lineWrap{rows: 1}
 }
@@ -223,7 +227,8 @@ func (x *wrapIndex) rowsBefore(line int) int {
 	block, offset, rows := x.locate(line)
 	b := &x.blocks[block]
 	if b.lines == nil {
-		return rows + offset
+		// Uniform blocks have either one row per line or none at all.
+		return rows + min(offset, b.rows)
 	}
 	for _, w := range b.lines[:offset] {
 		rows += int(w.rows)
@@ -238,10 +243,7 @@ func (x *wrapIndex) lineAt(row int) (line, start, rows int) {
 		return 0, 0, 0
 	}
 	if row >= x.rows {
-		rows = 1
-		if last := x.blocks[len(x.blocks)-1].lines; last != nil {
-			rows = int(last[len(last)-1].rows)
-		}
+		rows = int(x.at(x.lines - 1).rows)
 		return x.lines - 1, x.rows - rows, rows
 	}
 	row = max(row, 0)
@@ -299,6 +301,19 @@ func (x *wrapIndex) nextStale() (block, first int, ok bool) {
 	return 0, 0, false
 }
 
+// skipFolded keeps a fully hidden block as a zero sum. Reopening marks
+// the block stale, so its first visible count will measure the current text.
+func (x *wrapIndex) skipFolded(block, first int, fold *foldState) bool {
+	b := &x.blocks[block]
+	if fold.nextVisible(first) < first+b.n {
+		return false
+	}
+	x.looked -= len(b.lines)
+	b.lines = nil
+	x.setRows(block, 0)
+	return true
+}
+
 // count has the rows of block counted: count is given the block's lines to set the rows of, and
 // fresh says the lines were never looked at, so that it has everything about them to set.
 func (x *wrapIndex) count(block int, count func(lines []lineWrap, fresh bool)) {
@@ -313,6 +328,11 @@ func (x *wrapIndex) count(block int, count func(lines []lineWrap, fresh bool)) {
 	for _, w := range b.lines {
 		rows += int(w.rows)
 	}
+	x.setRows(block, rows)
+}
+
+func (x *wrapIndex) setRows(block, rows int) {
+	b := &x.blocks[block]
 	change := rows - b.rows
 	b.rows = rows
 	if b.stale {
@@ -333,6 +353,11 @@ func (x *wrapIndex) replace(first, removed int, fresh []lineWrap) {
 	size := b.n - removed + len(fresh)
 	if offset+removed <= b.n && size <= wrapBlockSize {
 		if b.lines == nil {
+			// An edit can reach a previously folded block before its recount.
+			if b.rows == 0 && !b.stale {
+				b.stale = true
+				x.stale++
+			}
 			x.add(block, size-b.n, size-b.rows)
 			b.n, b.rows = size, size
 			return

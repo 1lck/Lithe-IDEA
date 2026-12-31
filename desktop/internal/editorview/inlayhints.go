@@ -440,24 +440,10 @@ func (v *View) ViewportLineRanges(dst []LineSpan, marginRows int) []LineSpan {
 	if lastDR.kind == displayDocBlock {
 		last = v.docs.active[lastDR.block].endLine
 	}
-	if len(v.fold.collapsed) == 0 || first == last {
-		return append(dst, LineSpan{first, last})
+	for span := range v.fold.visibleSpans(first, last) {
+		dst = append(dst, span)
 	}
-
-	span := LineSpan{first, first}
-	for line := first; line < last; {
-		next := line + 1
-		if v.fold.hides(next) {
-			// Hidden lines share the next visible line's first base row. Map that
-			// base row back once, regardless of how many logical lines the fold hides.
-			next, _ = v.baseRowLine(v.rowStartForLine(next))
-			dst = append(dst, span)
-			span.First = next
-		}
-		span.Last = next
-		line = next
-	}
-	return append(dst, span)
+	return dst
 }
 
 func (v *View) viewportRows(marginRows int) (firstRow, lastRow int, ok bool) {
