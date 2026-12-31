@@ -1,9 +1,8 @@
 // Package markdownhtml gives the native Markdown page the HTML that common tags in a file hold.
 //
-// Viva's markdown package reads Markdown only: a tag such as <strong> stays in the text as
-// typed. The native page therefore takes the blocks Viva parsed, which keep their byte ranges in
-// the source (scroll sync and the outline depend on them), and rewrites each one into a new
-// Document: inline tags become the styles, links and images Viva already draws, and block tags
+// Parse asks Viva to leave HTML tags in the Markdown text. Apply converts the blocks into
+// a new Document, keeping their source ranges for scroll sync and the outline.
+// Inline tags become the styles, links and images Viva already draws, and block tags
 // (headings, paragraphs, lists, quotes, preformatted text, tables, rules) become the blocks of
 // the same kinds. Tags outside that set keep their source text, so nothing is silently dropped.
 //
@@ -22,7 +21,12 @@ import (
 	"github.com/vivaui/viva/markdown"
 )
 
-// Apply rewrites the blocks of parsed, which is the parse of source, into dst. dst is reset
+// Parse keeps tags for Apply, including the opening line of a multi-line pre block.
+func Parse(parsed *markdown.Document, source string) {
+	parsed.ParseWithOptions(source, markdown.ParseOptions{PreserveHTML: true})
+}
+
+// Apply rewrites the blocks returned by Parse into dst. dst is reset
 // first; each block of dst takes the byte range of the block of parsed it came from.
 func Apply(dst, parsed *markdown.Document, source string) {
 	dst.Reset()
@@ -110,7 +114,7 @@ func (c *converter) table(b *markdown.Block, parsed *markdown.Document) {
 
 // markdown parses Markdown inside an HTML text and returns its spans, copied.
 func (c *converter) markdown(text string) []markdown.Span {
-	c.scratch.Parse(text)
+	Parse(&c.scratch, text)
 	var out []markdown.Span
 	for i := range c.scratch.Blocks {
 		b := &c.scratch.Blocks[i]
