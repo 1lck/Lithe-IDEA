@@ -425,10 +425,6 @@ func (p *inlineProjection) buildFlatLines(bl *blockLines) bool {
 	return true
 }
 
-func isASCIIPunct(b byte) bool {
-	return (b >= '!' && b <= '/') || (b >= ':' && b <= '@') || (b >= '[' && b <= '`') || (b >= '{' && b <= '~')
-}
-
 func isEscapedAt(src string, pos int) bool {
 	slashes := 0
 	for i := pos - 1; i >= 0 && src[i] == '\\'; i-- {
