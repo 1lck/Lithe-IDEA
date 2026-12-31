@@ -550,9 +550,17 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 					// Hard break using trailing backslash `\<newline>`.
 					if v.HardLineBreak() && plainAt < len(plain) && plain[plainAt] == '\\' {
 						s0, s1 := bl.toSource(plainAt), bl.toSource(plainAt+1)
+						gIdx := len(p.groups)
+						p.groups = append(p.groups, revealGroup{
+							kind:     groupPrefix,
+							start:    s0,
+							end:      s1,
+							parent:   parentGrp,
+							trailing: true,
+						})
 						p.runs = append(p.runs, inlineRun{
 							start: s0, body: s1, end: s1,
-							kind: runDelim, group: parentGrp,
+							kind: runDelim, group: gIdx,
 						})
 						plainAt++
 					}
@@ -720,6 +728,12 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 				}
 				label := plain[plainAt+1 : plainAt+1+end]
 				dest := string(v.URL([]byte(input)))
+				if v.AutoLinkType == ast.AutoLinkEmail && !strings.HasPrefix(strings.ToLower(dest), "mailto:") {
+					dest = "mailto:" + dest
+				}
+				if !isRemoteHTTPURL(dest) && !strings.HasPrefix(strings.ToLower(dest), "mailto:") {
+					return false
+				}
 				gIdx := len(p.groups)
 				p.groups = append(p.groups, revealGroup{
 					kind:      groupInline,
@@ -842,7 +856,7 @@ func (p *inlineProjection) applyInlineHighlights() bool {
 		srcAt  int // byte offset in p.source
 		group  int // enclosing revealGroup
 	}
-	var open *eqPos
+	openByGroup := make(map[int]eqPos)
 	type hlPair struct {
 		open, close eqPos
 	}
@@ -850,7 +864,7 @@ func (p *inlineProjection) applyInlineHighlights() bool {
 
 	for i, r := range p.runs {
 		if r.kind == runNewline {
-			open = nil
+			clear(openByGroup)
 			continue
 		}
 		if r.kind != runText || r.span.Style&markdown.Mono != 0 {
@@ -880,17 +894,16 @@ func (p *inlineProjection) applyInlineHighlights() bool {
 				continue
 			}
 			cand := eqPos{runIdx: i, off: pos, srcAt: srcAt, group: r.group}
-			if open != nil && open.group == cand.group {
+			if op, ok := openByGroup[cand.group]; ok {
 				// Validate non-empty content without leading/trailing whitespace.
-				inner := p.source[open.srcAt+2 : cand.srcAt]
+				inner := p.source[op.srcAt+2 : cand.srcAt]
 				if len(inner) > 0 && strings.TrimSpace(inner) == inner {
-					pairs = append(pairs, hlPair{open: *open, close: cand})
-					open = nil
+					pairs = append(pairs, hlPair{open: op, close: cand})
+					delete(openByGroup, cand.group)
 					continue
 				}
 			}
-			c := cand
-			open = &c
+			openByGroup[cand.group] = cand
 		}
 	}
 	if len(pairs) == 0 {
@@ -929,16 +942,28 @@ func (p *inlineProjection) applyInlineHighlights() bool {
 			splitMark{runIdx: pr.close.runIdx, off: pr.close.off, pairID: pid, isOpen: false},
 		)
 	}
+	slices.SortFunc(marks, func(a, b splitMark) int {
+		if a.runIdx != b.runIdx {
+			return a.runIdx - b.runIdx
+		}
+		return a.off - b.off
+	})
 
 	out := make([]inlineRun, 0, len(p.runs)+len(marks)*2)
 	mi := 0
-	activeHL := -1 // currently active highlight group ID while scanning
+	var hlStack []int
+	activeHL := func() int {
+		if len(hlStack) == 0 {
+			return -1
+		}
+		return hlStack[len(hlStack)-1]
+	}
 	for i, r := range p.runs {
 		if mi >= len(marks) || marks[mi].runIdx != i {
-			if activeHL >= 0 && r.kind == runText {
+			if hl := activeHL(); hl >= 0 && (r.kind == runText || r.kind == runEscape) {
 				r.span.Style |= highlightStyle
-				if r.group == p.groups[activeHL].parent {
-					r.group = activeHL
+				if r.group == p.groups[hl].parent {
+					r.group = hl
 				}
 			}
 			out = append(out, r)
@@ -955,10 +980,10 @@ func (p *inlineProjection) applyInlineHighlights() bool {
 				seg.body = r.body + cur
 				seg.end = r.body + m.off
 				seg.span.Text = txt[cur:m.off]
-				if activeHL >= 0 {
+				if hl := activeHL(); hl >= 0 {
 					seg.span.Style |= highlightStyle
-					if seg.group == p.groups[activeHL].parent {
-						seg.group = activeHL
+					if seg.group == p.groups[hl].parent {
+						seg.group = hl
 					}
 				}
 				out = append(out, seg)
@@ -970,9 +995,13 @@ func (p *inlineProjection) applyInlineHighlights() bool {
 				kind: runDelim, group: gID,
 			})
 			if m.isOpen {
-				activeHL = gID
-			} else {
-				activeHL = -1
+				hlStack = append(hlStack, gID)
+			} else if len(hlStack) > 0 {
+				if hlStack[len(hlStack)-1] == gID {
+					hlStack = hlStack[:len(hlStack)-1]
+				} else if k := slices.Index(hlStack, gID); k >= 0 {
+					hlStack = slices.Delete(hlStack, k, k+1)
+				}
 			}
 			cur = m.off + 2
 		}
@@ -982,10 +1011,10 @@ func (p *inlineProjection) applyInlineHighlights() bool {
 			seg.body = r.body + cur
 			seg.end = r.end
 			seg.span.Text = txt[cur:]
-			if activeHL >= 0 {
+			if hl := activeHL(); hl >= 0 {
 				seg.span.Style |= highlightStyle
-				if seg.group == p.groups[activeHL].parent {
-					seg.group = activeHL
+				if seg.group == p.groups[hl].parent {
+					seg.group = hl
 				}
 			}
 			out = append(out, seg)
@@ -1514,7 +1543,11 @@ func (p *inlineProjection) StepSource(source int, dir int, extend bool) (int, bo
 				endOff := pt.source.start + min(curVis, pt.visible.end) - pt.visible.start
 				if endOff > pt.source.start {
 					_, sz := utf8.DecodeLastRuneInString(p.source[pt.source.start:endOff])
-					return endOff - max(sz, 1), true
+					next := endOff - max(sz, 1)
+					if next > 0 && next < len(p.source) && p.source[next] == '\n' && p.source[next-1] == '\r' {
+						next--
+					}
+					return next, true
 				}
 			}
 			return pt.source.start, true

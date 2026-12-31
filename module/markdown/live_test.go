@@ -344,4 +344,102 @@ func TestInlineProjectionHeadingsQuotesEscapesNestedAndLinks(t *testing.T) {
 			t.Fatalf("expandDeletedLink = (%d,%d,%v) -> %q", lo, hi, exp, src[lo:hi])
 		}
 	})
+
+	t.Run("CRLF StepSource, hard break reveal, autolink safety, highlights, and table isolation", func(t *testing.T) {
+		// 1. CRLF StepSource never lands between '\r' and '\n'.
+		crlf := "> line1\r\n> line2"
+		var doc markdown.Document
+		doc.Parse(crlf)
+		p := newInlineProjection(&doc, crlf, "")
+		if p == nil {
+			t.Fatal("missing projection for CRLF quote")
+		}
+		p.SetCaret(&doc, -1)
+		line2Body := strings.Index(crlf, "line2")
+		next, ok := p.StepSource(line2Body, -1, true)
+		if !ok || (next > 0 && next < len(crlf) && crlf[next] == '\n' && crlf[next-1] == '\r') {
+			t.Fatalf("CRLF StepSource landed on CRLF seam: next=%d ok=%v", next, ok)
+		}
+
+		// 2. Top-level hard break `\` reveals at end of line 1 and hides elsewhere.
+		hb := "line1\\\nline2"
+		doc.Parse(hb)
+		p = newInlineProjection(&doc, hb, "")
+		if p == nil {
+			t.Fatal("missing projection for hard break")
+		}
+		p.SetCaret(&doc, -1)
+		if got := renderPlainSpans(&doc); got != "line1\nline2" {
+			t.Fatalf("hidden hard break = %q, want %q", got, "line1\nline2")
+		}
+		p.SetCaret(&doc, strings.Index(hb, "\n"))
+		if got := renderPlainSpans(&doc); got != hb {
+			t.Fatalf("revealed hard break = %q, want %q", got, hb)
+		}
+
+		// 3. AutoLink rejects unsafe schemes and normalizes email links to mailto:.
+		unsafe := "<javascript:alert(1)>"
+		doc.Parse(unsafe)
+		if newInlineProjection(&doc, unsafe, "") != nil {
+			t.Fatal("expected unsafe autolink scheme to fall back to source")
+		}
+		email := "contact <user@example.com>"
+		doc.Parse(email)
+		p = newInlineProjection(&doc, email, "")
+		if p == nil {
+			t.Fatal("missing projection for email autolink")
+		}
+		p.SetCaret(&doc, -1)
+		var sawMailto bool
+		for _, sp := range doc.Spans(&doc.Blocks[0]) {
+			if sp.Text == "user@example.com" && sp.Link == "mailto:user@example.com" {
+				sawMailto = true
+			}
+		}
+		if !sawMailto {
+			t.Fatalf("email autolink missing mailto: destination: %+v", doc.Spans(&doc.Blocks[0]))
+		}
+
+		// 4. Highlights cover escaped punctuation and survive inner unclosed/nested `==`.
+		escHL := `==a \* b==`
+		doc.Parse(escHL)
+		p = newInlineProjection(&doc, escHL, "")
+		if p == nil {
+			t.Fatal("missing projection for highlight with escape")
+		}
+		p.SetCaret(&doc, -1)
+		for _, sp := range doc.Spans(&doc.Blocks[0]) {
+			if sp.Style&highlightStyle == 0 {
+				t.Fatalf("escape inside highlight lost highlightStyle: %+v", sp)
+			}
+		}
+		nestedHL := `==outer **==unclosed** outer==`
+		doc.Parse(nestedHL)
+		p = newInlineProjection(&doc, nestedHL, "")
+		if p == nil {
+			t.Fatal("missing projection for highlight wrapping inner unclosed ==")
+		}
+		p.SetCaret(&doc, -1)
+		if got := renderPlainSpans(&doc); got != "outer ==unclosed outer" {
+			t.Fatalf("highlight wrapping inner unclosed == rendered %q, want %q", got, "outer ==unclosed outer")
+		}
+
+		// 5. tableProjection must not inherit paragraph-only optional interfaces.
+		tblSrc := "| A | B |\n| --- | --- |\n| 1 | 2 |"
+		doc.Parse(tblSrc)
+		tp := newTableProjection(&doc, tblSrc)
+		if tp == nil {
+			t.Fatal("missing tableProjection")
+		}
+		var proj editorview.DocProjection = tp
+		if _, ok := proj.(editorview.DocCompositionProjection); ok {
+			t.Fatal("tableProjection unexpectedly implements DocCompositionProjection")
+		}
+		if _, ok := proj.(editorview.DocVisualStepper); ok {
+			t.Fatal("tableProjection unexpectedly implements DocVisualStepper")
+		}
+		if _, ok := proj.(editorview.DocSelectionBalancer); ok {
+			t.Fatal("tableProjection unexpectedly implements DocSelectionBalancer")
+		}
+	})
 }

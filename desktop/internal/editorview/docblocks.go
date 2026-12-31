@@ -1607,11 +1607,11 @@ func (v *View) syncEditableDocBlocks() {
 		// keyboard selection (Shift+Left/Right). Multi-block selections still
 		// collapse formatting so cross-paragraph selection stays compact.
 		if e.projection != nil && !v.dragging {
-			if outside {
+			if outside || v.readOnly {
 				if e.projection.SetCaret(&e.doc, -1) {
 					e.measuredWidth = 0
 				}
-			} else if start == end && !v.readOnly {
+			} else if start == end {
 				caret := start - v.text.LineStart(e.startLine)
 				if e.projection.SetCaret(&e.doc, caret) {
 					e.measuredWidth = 0
@@ -2256,6 +2256,9 @@ func (v *View) projectedCompositionRect() (gfx.Rect, bool) {
 			return r0, true
 		}
 	}
+	// CaretAt returns Width=1; clear it so wrapped or unmeasured composition falls
+	// back to the caller's scaled width estimate instead of a 1px mask.
+	r0.Width = 0
 	return r0, true
 }
 
@@ -2296,6 +2299,9 @@ func (v *View) stepProjectedHorizontal(dir int, extend bool) (int, bool) {
 	}
 	off := base + nextLocal
 	for off > base && inside(v.text, off) {
+		off--
+	}
+	if off > base && off < v.text.Len() && v.text.ByteAt(off) == '\n' && v.text.ByteAt(off-1) == '\r' {
 		off--
 	}
 	return off, true
@@ -2339,6 +2345,9 @@ func (v *View) projectedLineEdge(toEnd bool) (int, bool) {
 	local := e.projection.SourceOffset(vis, toEnd)
 	off := base + min(max(local, 0), blockEnd-base)
 	for off > base && inside(v.text, off) {
+		off--
+	}
+	if off > base && off < v.text.Len() && v.text.ByteAt(off) == '\n' && v.text.ByteAt(off-1) == '\r' {
 		off--
 	}
 	if !toEnd && off == v.caret {

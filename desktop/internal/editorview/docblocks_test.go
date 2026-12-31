@@ -1733,4 +1733,123 @@ func TestDocBlockProjectionSelectionNoJumpStepperAndComposition(t *testing.T) {
 	if _, _, hasComp := proj.CompositionRange(); hasComp {
 		t.Fatal("composition range persisted after TextUnmark")
 	}
+
+	// 6. Switching to read-only collapses already-revealed delimiters.
+	v.SetSelection(6, 6)
+	paint()
+	if !proj.revealed {
+		t.Fatal("expected caret inside formatted span to reveal delimiters before read-only")
+	}
+	v.SetReadOnly(true)
+	paint()
+	if proj.revealed {
+		t.Fatal("switching to read-only left delimiters revealed")
+	}
+	v.SetReadOnly(false)
+	paint()
+
+	// 7. Wrapped composition falls back to estimated preedit width instead of 1px caret width.
+	narrowArea := gfx.Rect{X: 0, Y: 0, Width: 70, Height: 200}
+	paintNarrow := func() {
+		canvas.Reset()
+		v.Paint(canvas, narrowArea, Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111), Caret: gfx.RGB24(0xFFFFFF)})
+	}
+	v.SetSelection(2, 2)
+	paintNarrow()
+	ti = v.TextInput(app.TextInputContext{ID: v.cfg.HitID})
+	if _, err := ti.OnEvent(app.TextEvent{Kind: app.TextSetMarked, Text: "中文输入测试预编辑超长字符串"}); err != nil {
+		t.Fatal(err)
+	}
+	paintNarrow()
+	ti = v.TextInput(app.TextInputContext{ID: v.cfg.HitID})
+	if ti.Bounds.Width <= v.cellW*2 {
+		t.Fatalf("wrapped IME bounds collapsed to %v (cellW=%v)", ti.Bounds.Width, v.cellW)
+	}
+	if _, err := ti.OnEvent(app.TextEvent{Kind: app.TextUnmark}); err != nil {
+		t.Fatal(err)
+	}
+	paint()
+}
+
+type syntheticCRLFStepperProjection struct {
+	source string
+}
+
+func (p *syntheticCRLFStepperProjection) SetCaret(doc *markdown.Document, _ int) bool {
+	if len(doc.Blocks) > 0 {
+		return false
+	}
+	doc.Reset()
+	doc.AppendParagraph(0, 0, []markdown.Span{{Text: strings.ReplaceAll(p.source, "\r\n", "\n")}})
+	return true
+}
+
+func (p *syntheticCRLFStepperProjection) VisibleOffset(src int) int {
+	if src > 5 {
+		return src - 1
+	}
+	return src
+}
+
+func (p *syntheticCRLFStepperProjection) SourceOffset(vis int, _ bool) int {
+	// Intentionally return the offset between '\r' (5) and '\n' (6) to verify
+	// editorview clamps projected offsets off the CRLF seam.
+	if vis == 5 {
+		return 6
+	}
+	if vis > 5 {
+		return vis + 1
+	}
+	return vis
+}
+
+func (p *syntheticCRLFStepperProjection) StepSource(source int, dir int, extend bool) (int, bool) {
+	if !extend || dir >= 0 {
+		return 0, false
+	}
+	if source == 7 {
+		return 6, true // raw '\n' offset right after '\r'
+	}
+	return source - 1, true
+}
+
+func TestDocBlockProjectedNavigationNeverSplitsCRLF(t *testing.T) {
+	const source = "line1\r\nline2"
+	proj := &syntheticCRLFStepperProjection{source: source}
+	v := newTestView(t, source)
+	v.SetWrap(true)
+	v.SetDocRenderDefault(true)
+	v.SetDocBlockCallbacks(DocBlockCallbacks{
+		Inline: true,
+		SourceOffset: func(_ *markdown.Document, visible int, upstream bool) int {
+			return proj.SourceOffset(visible, upstream)
+		},
+		RequestParse: func(docGen uint64, rev int, blockID uint64, startLine, endLine int, contentHash uint64, _, _ string) {
+			var doc markdown.Document
+			proj.SetCaret(&doc, -1)
+			v.InstallPreparedDocBlock(PreparedDocBlock{
+				DocGeneration: docGen, Revision: rev, BlockID: blockID, ContentHash: contentHash,
+				Doc: doc, Projection: proj,
+			})
+		},
+	})
+	v.SetDocBlockCandidates(1, v.Revision(), []DocBlockCandidate{{StartLine: 0, EndLine: 1, ContentHash: 99}})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{X: 0, Y: 0, Width: 500, Height: 200}
+	v.focused = true
+	v.Paint(canvas, area, Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111), Caret: gfx.RGB24(0xFFFFFF)})
+
+	// Shift+Left from start of line2 (byte 7) must land before '\r' (byte 5), never on '\n' (byte 6).
+	v.SetSelection(7, 7)
+	v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyLeft, Modifiers: gfx.ModifierShift})
+	if a, b := v.Selection(); a != 5 || b != 7 {
+		t.Fatalf("CRLF Shift+Left split CRLF: selection=(%d,%d) %q, want (5,7)", a, b, source[a:b])
+	}
+
+	// End on line1 must land before '\r' (byte 5), never on '\n' (byte 6).
+	v.SetSelection(0, 0)
+	v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyEnd})
+	if a, _ := v.Selection(); a != 5 {
+		t.Fatalf("CRLF End landed at %d, want 5", a)
+	}
 }

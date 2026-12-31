@@ -574,6 +574,44 @@ func TestLiveIssue3333HeadingsQuotesEscapesSelectionAndIME(t *testing.T) {
 	})
 }
 
+func TestLiveTableIMECompositionPreservesTableProjection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const src = "| 列一 | 列二 |\n| --- | --- |\n| 单元格 | 值 |"
+		h, s := openLiveEditor(t, src)
+		v := h.w.sourceView
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		cellAt := strings.Index(src, "单元格") + len("单元")
+		v.SetSelection(cellAt, cellAt)
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Compose("ceshi"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if !v.DocBlockRendered(0) {
+			t.Fatal("table stopped rendering during IME composition")
+		}
+		if _, ok := v.DocProjectionAt(0).(*tableProjection); !ok {
+			t.Fatalf("table projection changed during IME composition: %T", v.DocProjectionAt(0))
+		}
+		if err := s.Type("测试"); err != nil {
+			t.Fatal(err)
+		}
+		h.acceptEdit()
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(h.w.draftText(), "| 单元测试格 | 值 |") {
+			t.Fatalf("table IME commit produced unexpected source: %q", h.w.draftText())
+		}
+	})
+}
+
 func TestLiveIssue3333VisualCapture(t *testing.T) {
 	dir := os.Getenv("LITHE_MD_VISUAL_OUT")
 	if dir == "" {
