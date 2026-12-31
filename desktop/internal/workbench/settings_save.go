@@ -336,6 +336,8 @@ func (s settings) clone() settings {
 	s.CustomEditorChoices = slices.Clone(s.CustomEditorChoices)
 	s.MarketplaceSources = slices.Clone(s.MarketplaceSources)
 	s.GitAutoFetchDisabledRepos = slices.Clone(s.GitAutoFetchDisabledRepos)
+	s.BranchProtectionRules = cloneBranchProtectionRuleSlicePtr(s.BranchProtectionRules)
+	s.BranchProtectionRepoOverrides = cloneBranchProtectionRepoOverridesMap(s.BranchProtectionRepoOverrides)
 	s.DismissedPluginRecommendations = slices.Clone(s.DismissedPluginRecommendations)
 	s.EditorTabLimit = cloneSetting(s.EditorTabLimit)
 	s.TreeNameDurationMS = cloneSetting(s.TreeNameDurationMS)

@@ -73,6 +73,12 @@ func (a *App) drawPushDialog(p *project) {
 				return
 			}
 			pv := s.preview
+			bp := pv.BranchProtection
+			forceBlocked := bp != nil && (bp.BlockForcePush || bp.BlockDirectPush)
+			directBlocked := bp != nil && bp.BlockDirectPush
+			if forceBlocked {
+				s.force = false
+			}
 			destination := pv.Remote + "/" + pv.RemoteBranch
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
 				ui.Text(pv.LocalBranch).Weight(600).Shrink(0)
@@ -91,12 +97,24 @@ func (a *App) drawPushDialog(p *project) {
 					FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 				ui.Row().FillWidth().Shrink(0).Gap(8).Children(func() {
 					publish := s.target == core.PushTargetPublish
-					if ui.Checkbox(&publish, i18n.SharedFormat(a.language(), "git.pushDialog.publishSameName", map[string]string{"remote": pv.Remote, "branch": pv.LocalBranch})).Disabled(locked).Clicked() && !locked {
-						ui.After(func() { s.target = core.PushTargetPublish; a.loadPush(p) })
+					if ui.Checkbox(&publish, i18n.SharedFormat(a.language(), "git.pushDialog.publishSameName", map[string]string{"remote": pv.Remote, "branch": pv.LocalBranch})).Disabled(locked).Clicked() && !locked && s.target != core.PushTargetPublish {
+						ui.After(func() {
+							if a.project != p || !s.open || s.busy || s.loading {
+								return
+							}
+							s.target = core.PushTargetPublish
+							a.loadPush(p)
+						})
 					}
 					toUpstream := s.target == core.PushTargetUpstream
-					if ui.Checkbox(&toUpstream, i18n.SharedFormat(a.language(), "git.pushDialog.pushToUpstream", map[string]string{"branch": upstream})).Disabled(locked).Clicked() && !locked {
-						ui.After(func() { s.target = core.PushTargetUpstream; a.loadPush(p) })
+					if ui.Checkbox(&toUpstream, i18n.SharedFormat(a.language(), "git.pushDialog.pushToUpstream", map[string]string{"branch": upstream})).Disabled(locked).Clicked() && !locked && s.target != core.PushTargetUpstream {
+						ui.After(func() {
+							if a.project != p || !s.open || s.busy || s.loading {
+								return
+							}
+							s.target = core.PushTargetUpstream
+							a.loadPush(p)
+						})
 					}
 				})
 			}
@@ -117,6 +135,24 @@ func (a *App) drawPushDialog(p *project) {
 					ui.Text(i18n.Shared(a.language(), "git.pushDialog.moreCommits")).FontSize(size).Muted()
 				}
 			})
+			if directBlocked {
+				patterns := matchedProtectionPatterns(bp.MatchedRules, func(m core.BranchProtectionMatch) bool {
+					return m.BlockDirectPush
+				})
+				ui.Paragraph(i18n.SharedFormat(a.language(), "desktop.git.branchProtection.directPushBlocked", map[string]string{
+					"branch":   pv.RemoteBranch,
+					"patterns": patterns,
+				}), 3).FontSize(size).Color(a.theme.Danger)
+			}
+			// Keep the restriction visible even when the options row has little space.
+			if forceBlocked {
+				patterns := matchedProtectionPatterns(bp.MatchedRules, func(m core.BranchProtectionMatch) bool {
+					return m.BlockForcePush || m.BlockDirectPush
+				})
+				ui.Text(i18n.SharedFormat(a.language(), "desktop.git.branchProtection.forcePushBlockedInline", map[string]string{
+					"patterns": patterns,
+				})).FontSize(size).Color(a.colors.Subtle).FillWidth().Ellipsis().Shrink(0)
+			}
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
 				lang := a.language()
 				pushTagsLabel := i18n.Shared(lang, "git.pushDialog.pushTags")
@@ -127,12 +163,17 @@ func (a *App) drawPushDialog(p *project) {
 				if locked {
 					s.tags = before
 				} else if s.tags != before {
-					ui.After(func() { a.loadPush(p) })
+					ui.After(func() {
+						if a.project != p || !s.open || s.busy || s.loading {
+							return
+						}
+						a.loadPush(p)
+					})
 				}
 				ui.Spacer()
 				beforeForce := s.force
-				ui.Checkbox(&s.force, i18n.Shared(a.language(), "git.pushDialog.forcePush")).Disabled(locked)
-				if locked {
+				ui.Checkbox(&s.force, i18n.Shared(lang, "git.pushDialog.forcePush")).Disabled(locked || forceBlocked)
+				if locked || forceBlocked {
 					s.force = beforeForce
 				}
 			})

@@ -883,6 +883,7 @@ var gitConsoleUnrecorded = map[string]bool{
 	"git.changelists":                true,
 	"git.classifyMetadataChanges":    true,
 	"git.branchNamePreview":          true,
+	"git.branchProtectionCheck":      true,
 	"git.parseCheckoutMetadata":      true,
 	"git.parseGitdirPointer":         true,
 	"git.graphProjection":            true,
