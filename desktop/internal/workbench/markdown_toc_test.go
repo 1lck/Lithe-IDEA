@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strings"
@@ -154,8 +155,23 @@ func TestMarkdownNativeTOCFoldIndependenceAndJumpUnfoldsTarget(t *testing.T) {
 	}
 }
 
+type countingTOCKernel struct {
+	*testKernel
+	empty, populated int
+}
+
+func (k *countingTOCKernel) MarkdownToc(ctx context.Context, req core.MarkdownTocRequest) (core.MarkdownTocResponse, error) {
+	if len(req.Headings) == 0 {
+		k.empty++
+	} else {
+		k.populated++
+	}
+	return k.Client.MarkdownToc(ctx, req)
+}
+
 func TestMarkdownNativeTOCSearchAndNoHeadingsEmptyState(t *testing.T) {
-	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	kernel := &countingTOCKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
 	d := openMarkdown(t, h, "Just plain prose without any headings.\n")
 	lang := h.app.language()
 	h.click(center(h.hitLabeled(i18n.Shared(lang, "editor.markdownPreviewView"))))
@@ -174,6 +190,10 @@ func TestMarkdownNativeTOCSearchAndNoHeadingsEmptyState(t *testing.T) {
 		t.Fatalf("no-heading document TOC did not render empty state %q", wantEmpty)
 	}
 
+	if kernel.empty != 0 {
+		t.Errorf("sent %d empty TOC requests for prose without headings", kernel.empty)
+	}
+
 	// Insert headings and test search filtering retains ancestor context without altering tocCollapsed.
 	h.app.post(func(a *App) {
 		a.insertForTest(d, "\n# Alpha\n\n## Beta\n\n### Target\n\n# Gamma\n")
@@ -186,6 +206,9 @@ func TestMarkdownNativeTOCSearchAndNoHeadingsEmptyState(t *testing.T) {
 		s.toc.valid = false
 	})
 	h.settle()
+	if kernel.populated == 0 {
+		t.Fatal("adding headings did not request a Core projection")
+	}
 	if s.toc.matchCount != 1 || len(s.toc.rows) != 3 {
 		t.Fatalf("search filter mismatch: matchCount=%d rows=%d, want 1 and 3 (with ancestors)", s.toc.matchCount, len(s.toc.rows))
 	}

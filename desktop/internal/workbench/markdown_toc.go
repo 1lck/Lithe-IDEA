@@ -130,6 +130,11 @@ func (s *markdownPreviewState) tocHeadingInputs() []markdowntoc.HeadingInput {
 }
 
 func (a *App) projectMarkdownTOC(s *markdownPreviewState, jumpIndex *int) markdowntoc.Response {
+	// Prose-only edits have no sections to project. The caller still
+	// clears stale rows, hidden blocks and fold keys after the last heading goes.
+	if len(s.headings) == 0 {
+		return markdowntoc.Response{}
+	}
 	inputs := s.tocHeadingInputs()
 	tocCollapsed := markdowntoc.SortedKeys(s.toc.tocCollapsed)
 	bodyFolded := markdowntoc.SortedKeys(s.toc.bodyFolded)
