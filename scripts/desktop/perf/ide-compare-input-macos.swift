@@ -33,6 +33,10 @@
 //                                           before and after; the lowest B points, the status bar
 //                                           that shows the caret's column, are left out
 //   {"op":"snapshot","file":PATH}           writes the last frame as a PNG
+//   {"op":"watch","pid":PID,"token":TEXT}  waits for visible text in the attached window
+//   {"op":"mark"}                           starts a clock before an external action
+//   {"op":"background"}                     move focus to this driver before a disk change
+//   {"op":"return","pid":PID}               return focus to the measured IDE after the change
 //   {"op":"frontmost"}                      the process of the frontmost window
 //   {"op":"activate","pid":PID}             brings PID and its largest window to the front through
 //                                           Accessibility, and waits up to 3 s until it is there
@@ -63,6 +67,7 @@ import Foundation
 import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
+import Vision
 
 var timebase = mach_timebase_info_data_t()
 mach_timebase_info(&timebase)
@@ -243,6 +248,15 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         lock.lock()
         baseline = nil
         lock.unlock()
+    }
+
+    // Keep the presentation timestamp together with the buffer. OCR finishes later and
+    // may skip intermediate frames, so the result is an upper bound on visual latency.
+    func latestFrame() -> (CVPixelBuffer, UInt64)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let latest, let frame = frames.last else { return nil }
+        return (latest, frame.ticks)
     }
 
     func snapshot(to path: String) throws {
@@ -639,6 +653,60 @@ func waitQuiet(from: UInt64, index: Int, minPixels: Int, quietMs: Double, timeou
     }
 }
 
+var actionStart: UInt64 = 0
+
+// Some IDEs synchronize external changes only on application activation. Use
+// the same focus transitions for every editor, without sending system keys.
+@MainActor var focusWindow: NSWindow?
+
+@MainActor
+func focus(_ application: NSRunningApplication) async throws {
+    if application == .current {
+        if focusWindow == nil {
+            let window = NSWindow(contentRect: NSRect(x: 20, y: 60, width: 180, height: 30),
+                                  styleMask: .titled, backing: .buffered, defer: false)
+            window.title = "IDE benchmark"
+            focusWindow = window
+        }
+        focusWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    } else {
+        application.activate(options: [])
+    }
+    let deadline = mach_absolute_time() + ticks(milliseconds: 2000)
+    while NSWorkspace.shared.frontmostApplication?.processIdentifier != application.processIdentifier {
+        if mach_absolute_time() > deadline { throw DriverError("disturbed: activation timed out for \(application.processIdentifier)") }
+        await sleep(ms: 20)
+    }
+}
+
+func watch(pid: pid_t, token: String, timeoutMs: Double) async throws -> [String: Any] {
+    let deadline = mach_absolute_time() + ticks(milliseconds: timeoutMs)
+    var checked: UInt64 = 0
+    let request = VNRecognizeTextRequest()
+    request.usesLanguageCorrection = false
+    request.recognitionLevel = .accurate
+    request.minimumTextHeight = 0.006
+    while mach_absolute_time() < deadline {
+        if let reason = disturbance(pid: pid, attached: recorder.attachedFrame) {
+            throw DriverError("disturbed: \(reason)")
+        }
+        guard let (buffer, shown) = recorder.latestFrame(), shown > checked, shown >= actionStart else {
+            await sleep(ms: 20)
+            continue
+        }
+        checked = shown
+        try VNImageRequestHandler(cvPixelBuffer: buffer).perform([request])
+        for result in request.results ?? [] {
+            let text = result.topCandidates(1).first?.string ?? ""
+            if text.lowercased().filter({ $0.isLetter || $0.isNumber }).contains(token.lowercased()) {
+                return ["matched": true, "ms": milliseconds(shown - actionStart)]
+            }
+        }
+    }
+    return ["matched": false]
+}
+
 // Text Input Source and NSWorkspace calls belong on the main thread.
 @MainActor
 func handle(_ command: [String: Any]) async throws -> [String: Any] {
@@ -648,6 +716,21 @@ func handle(_ command: [String: Any]) async throws -> [String: Any] {
     let quietMs = command["quietMs"] as? Double ?? 500
     let timeoutMs = command["timeoutMs"] as? Double ?? 10000
     switch op {
+    case "background":
+        try await focus(.current)
+        await sleep(ms: 350)
+        return [:]
+    case "return":
+        guard let target = NSRunningApplication(processIdentifier: pid) else { throw DriverError("editor exited") }
+        try await focus(target)
+        focusWindow?.orderOut(nil)
+        return [:]
+    case "mark":
+        actionStart = mach_absolute_time()
+        return [:]
+    case "watch":
+        guard let token = command["token"] as? String, !token.isEmpty else { throw DriverError("missing token") }
+        return try await watch(pid: pid, token: token, timeoutMs: timeoutMs)
     case "permissions":
         return [
             "accessibility": AXIsProcessTrusted(),
@@ -772,4 +855,9 @@ Task { @MainActor in
     await recorder.stop()
     exit(0)
 }
-RunLoop.main.run()
+if CommandLine.arguments.contains("--focus-window") {
+    NSApplication.shared.setActivationPolicy(.regular)
+    NSApplication.shared.run()
+} else {
+    RunLoop.main.run()
+}

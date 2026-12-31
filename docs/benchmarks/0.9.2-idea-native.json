@@ -1,0 +1,1412 @@
+{
+  "machine": {
+    "model": "Mac16,13",
+    "cpu": "Apple M4",
+    "cores": 10,
+    "memoryBytes": 25769803776,
+    "os": "macOS 27.4 (26D5036g)"
+  },
+  "revision": "0663cd1ea4a89409c8facfc2f28f4b9cbedcb00f",
+  "binaries": {
+    "native": "55784569d028407c2bdeb925920dc49e8d2438f79679031bdb2c88f34c081bf8"
+  },
+  "seconds": 45,
+  "pilot": false,
+  "matched": false,
+  "legacy": false,
+  "nativeProbe": true,
+  "records": [
+    {
+      "id": "native",
+      "round": 0,
+      "load": [
+        9.6298828125,
+        11.044921875,
+        11.6650390625
+      ],
+      "version": {
+        "short": "2026.2.4",
+        "build": "IU-262.11879.100"
+      },
+      "start": "2026-12-31T19:25:10.808Z",
+      "launch": {
+        "samples": 251,
+        "endMs": 44538.9,
+        "projectWindowMs": 2986,
+        "tailFootprint": 4094097088,
+        "peakFootprint": 4235507392,
+        "tailCpuPercent": 421.95407004724495,
+        "cpuSeconds": 230.545392,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "cef_server",
+          "cef_server Helper",
+          "cef_server Helper (Renderer)",
+          "com.apple.SafariPlatformSupport",
+          "fsnotifier",
+          "git",
+          "idea",
+          "java",
+          "jetbrainsd",
+          "jspawnhelper",
+          "node",
+          "profiles",
+          "xcodebuild"
+        ]
+      },
+      "probe": {
+        "attempts": [
+          {
+            "timestamp": 1798745137327,
+            "definitionMs": 30.595417,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745139792,
+            "definitionMs": 2.188,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745141794,
+            "definitionMs": 0.082958,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745143801,
+            "definitionMs": 0.073458,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745145806,
+            "definitionMs": 0.144083,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745147808,
+            "definitionMs": 0.075333,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745149812,
+            "definitionMs": 0.173833,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745151815,
+            "definitionMs": 0.105083,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745153819,
+            "definitionMs": 0.163541,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745155824,
+            "definitionMs": 0.152667,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745157831,
+            "definitionMs": 0.265667,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745159835,
+            "definitionMs": 0.137708,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745161840,
+            "definitionMs": 0.182209,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745163844,
+            "definitionMs": 0.223375,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745165849,
+            "definitionMs": 0.247416,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745167853,
+            "definitionMs": 0.101458,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745169863,
+            "definitionMs": 0.239958,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745171868,
+            "definitionMs": 0.304625,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745173873,
+            "definitionMs": 0.244416,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745175880,
+            "definitionMs": 0.19475,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745177886,
+            "definitionMs": 0.1015,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745179891,
+            "definitionMs": 0.188125,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745181896,
+            "definitionMs": 0.175084,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745183900,
+            "definitionMs": 0.1855,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745185904,
+            "definitionMs": 0.192834,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745187910,
+            "definitionMs": 0.412875,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745189918,
+            "definitionMs": 0.187458,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745191926,
+            "definitionMs": 0.050916,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745193933,
+            "definitionMs": 0.17,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745195939,
+            "definitionMs": 0.132,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745197944,
+            "definitionMs": 0.148542,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745199952,
+            "definitionMs": 0.117625,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745201956,
+            "definitionMs": 0.07,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745215308,
+            "definitionMs": 8.152042,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          }
+        ],
+        "rounds": [
+          {
+            "timestamp": 1798745217313,
+            "definitionMs": 0.027875,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 4.217917,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 18.414959,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745219342,
+            "definitionMs": 0.064666,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 2.464458,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 4.859333,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745221355,
+            "definitionMs": 0.117375,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 2.549291,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 7.553416,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745223371,
+            "definitionMs": 0.078125,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 3.514041,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 10.500834,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745225390,
+            "definitionMs": 0.131959,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 3.547542,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 8.470917,
+            "documented": true
+          }
+        ],
+        "firstDefinition": 1798745215308,
+        "firstCompleteSearch": 1798745217317,
+        "cancelled": 0,
+        "sdk": "21"
+      },
+      "idea": {
+        "mavenImport": true,
+        "mavenUpdateFinished": true,
+        "artifactResolutionExceptions": 2,
+        "externalAdapter": false
+      },
+      "forcedExit": 0,
+      "swept": 4
+    },
+    {
+      "id": "native",
+      "round": 1,
+      "load": [
+        8.974609375,
+        11.6259765625,
+        11.9248046875
+      ],
+      "version": {
+        "short": "2026.2.4",
+        "build": "IU-262.11879.100"
+      },
+      "start": "2026-12-31T19:27:19.919Z",
+      "launch": {
+        "samples": 270,
+        "endMs": 45012.1,
+        "projectWindowMs": 2656.8,
+        "tailFootprint": 4320755168,
+        "peakFootprint": 4485053896,
+        "tailCpuPercent": 441.3123862841148,
+        "cpuSeconds": 236.838228,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "cef_server",
+          "cef_server Helper",
+          "cef_server Helper (Renderer)",
+          "com.apple.SafariPlatformSupport",
+          "env",
+          "fsnotifier",
+          "git",
+          "idea",
+          "java",
+          "jetbrainsd",
+          "jspawnhelper",
+          "node",
+          "profiles",
+          "xcodebuild"
+        ]
+      },
+      "probe": {
+        "attempts": [
+          {
+            "timestamp": 1798745268794,
+            "definitionMs": 47.438917,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745271231,
+            "definitionMs": 20.184375,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745273239,
+            "definitionMs": 0.052583,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745275243,
+            "definitionMs": 0.073959,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745277246,
+            "definitionMs": 0.163625,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745279253,
+            "definitionMs": 0.084541,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745281257,
+            "definitionMs": 0.170875,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745283261,
+            "definitionMs": 0.093375,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745285264,
+            "definitionMs": 0.17275,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745287267,
+            "definitionMs": 0.192959,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745289270,
+            "definitionMs": 0.234792,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745291278,
+            "definitionMs": 0.17075,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745293285,
+            "definitionMs": 0.165041,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745295293,
+            "definitionMs": 0.174208,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745297300,
+            "definitionMs": 0.083917,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745299302,
+            "definitionMs": 0.188917,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745301311,
+            "definitionMs": 0.067916,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745303315,
+            "definitionMs": 0.344333,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745305322,
+            "definitionMs": 0.099041,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745307330,
+            "definitionMs": 0.062791,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745309337,
+            "definitionMs": 0.068917,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745311345,
+            "definitionMs": 0.171125,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745313350,
+            "definitionMs": 0.152541,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745315354,
+            "definitionMs": 0.332667,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745317359,
+            "definitionMs": 0.084583,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745319364,
+            "definitionMs": 0.2405,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745321369,
+            "definitionMs": 0.177084,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745323378,
+            "definitionMs": 0.15225,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745325380,
+            "definitionMs": 0.221792,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745327384,
+            "definitionMs": 0.170959,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745329388,
+            "definitionMs": 0.111375,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745345284,
+            "definitionMs": 11.827083,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          }
+        ],
+        "rounds": [
+          {
+            "timestamp": 1798745347292,
+            "definitionMs": 0.045791,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 4.05425,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 27.313333,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745349328,
+            "definitionMs": 0.18675,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 2.297791,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 4.1765,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745351345,
+            "definitionMs": 0.105667,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 3.243542,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 11.739458,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745353365,
+            "definitionMs": 0.092667,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 6.743958,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 10.780042,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745355390,
+            "definitionMs": 0.110541,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 2.696041,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 6.864834,
+            "documented": true
+          }
+        ],
+        "firstDefinition": 1798745345284,
+        "firstCompleteSearch": 1798745347296,
+        "cancelled": 0,
+        "sdk": "21"
+      },
+      "idea": {
+        "mavenImport": true,
+        "mavenUpdateFinished": true,
+        "artifactResolutionExceptions": 2,
+        "externalAdapter": false
+      },
+      "forcedExit": 0,
+      "swept": 4
+    },
+    {
+      "id": "native",
+      "round": 2,
+      "load": [
+        11.9794921875,
+        12.6943359375,
+        12.3779296875
+      ],
+      "version": {
+        "short": "2026.2.4",
+        "build": "IU-262.11879.100"
+      },
+      "start": "2026-12-31T19:29:29.512Z",
+      "launch": {
+        "samples": 270,
+        "endMs": 44546.5,
+        "projectWindowMs": 2999,
+        "tailFootprint": 4277247456,
+        "peakFootprint": 4422434272,
+        "tailCpuPercent": 421.4811616901256,
+        "cpuSeconds": 222.804555,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "cef_server",
+          "cef_server Helper",
+          "cef_server Helper (Renderer)",
+          "com.apple.SafariPlatformSupport",
+          "fsnotifier",
+          "git",
+          "idea",
+          "java",
+          "jetbrainsd",
+          "jspawnhelper",
+          "locale",
+          "node",
+          "profiles",
+          "xcodebuild",
+          "zsh"
+        ]
+      },
+      "probe": {
+        "attempts": [
+          {
+            "timestamp": 1798745396642,
+            "definitionMs": 50.969417,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745399227,
+            "definitionMs": 5.214166,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745401231,
+            "definitionMs": 0.160791,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745403238,
+            "definitionMs": 0.067167,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745405240,
+            "definitionMs": 0.242333,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745407248,
+            "definitionMs": 0.141542,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745409252,
+            "definitionMs": 0.174666,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745411256,
+            "definitionMs": 0.141417,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745413262,
+            "definitionMs": 0.085791,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745415266,
+            "definitionMs": 0.1165,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745417271,
+            "definitionMs": 0.154666,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745419275,
+            "definitionMs": 0.166667,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745421283,
+            "definitionMs": 0.067292,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745423290,
+            "definitionMs": 0.137917,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745425294,
+            "definitionMs": 0.120334,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745427297,
+            "definitionMs": 0.109166,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745429303,
+            "definitionMs": 0.063125,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745431307,
+            "definitionMs": 0.086417,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745433314,
+            "definitionMs": 0.068833,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745435321,
+            "definitionMs": 0.069458,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745437327,
+            "definitionMs": 0.079834,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745439329,
+            "definitionMs": 0.127041,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745441337,
+            "definitionMs": 0.086041,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745443341,
+            "definitionMs": 0.084333,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745445348,
+            "definitionMs": 0.055541,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745447350,
+            "definitionMs": 0.111542,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745449354,
+            "definitionMs": 0.081459,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745451359,
+            "definitionMs": 0.072,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745453364,
+            "definitionMs": 0.260541,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745455367,
+            "definitionMs": 0.087292,
+            "target": "",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          },
+          {
+            "timestamp": 1798745470491,
+            "definitionMs": 11.789084,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 0,
+            "sites": [],
+            "documentationMs": 0,
+            "documented": false
+          }
+        ],
+        "rounds": [
+          {
+            "timestamp": 1798745472495,
+            "definitionMs": 0.0375,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 4.369292,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 27.792458,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745474534,
+            "definitionMs": 0.037833,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 1.49225,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 2.94625,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745476540,
+            "definitionMs": 0.116208,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 4.470083,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 11.771209,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745478560,
+            "definitionMs": 0.138334,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 3.999209,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 11.992708,
+            "documented": true
+          },
+          {
+            "timestamp": 1798745480581,
+            "definitionMs": 0.108084,
+            "target": "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:173",
+            "referencesMs": 4.52375,
+            "sites": [
+              "api/src/main/java/com/alibaba/nacos/api/naming/utils/NamingUtils.java:219",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:204",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:215",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:225",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:236",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:298",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:325",
+              "api/src/test/java/com/alibaba/nacos/api/naming/utils/NamingUtilsTest.java:327",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:181",
+              "client/src/main/java/com/alibaba/nacos/client/naming/NacosNamingService.java:240",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:105",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/InstanceOperatorClientImpl.java:130",
+              "naming/src/main/java/com/alibaba/nacos/naming/core/v2/service/impl/EphemeralClientOperationServiceImpl.java:58"
+            ],
+            "documentationMs": 13.201375,
+            "documented": true
+          }
+        ],
+        "firstDefinition": 1798745470491,
+        "firstCompleteSearch": 1798745472499,
+        "cancelled": 0,
+        "sdk": "21"
+      },
+      "idea": {
+        "mavenImport": true,
+        "mavenUpdateFinished": true,
+        "artifactResolutionExceptions": 2,
+        "externalAdapter": false
+      },
+      "forcedExit": 0,
+      "swept": 4
+    }
+  ]
+}

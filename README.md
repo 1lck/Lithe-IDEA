@@ -53,7 +53,7 @@ If you cannot scan the WeChat QR code, [click here to join through Feishu](https
 
 > **AI writes the code. Lithe helps you understand the project, run and debug it, and review every change.**
 
-Rebuilt on **Viva (Go native workbench) + Rust Core**, Lithe is a modular, pluggable cross-platform native IDE. The core workbench leaves behind Electron / WebView overhead—starting in **under 1 second** with **171 MB** steady memory—while language servers, build tools, run targets, and debuggers plug in independently on demand.
+Lithe is a cross-platform native IDE built on **Viva (Go native workbench) + Rust Core**. Independent plugins provide language servers, build tools, run targets and debuggers on demand.
 
 | Capability | Overview |
 | --- | --- |
@@ -68,26 +68,34 @@ Rebuilt on **Viva (Go native workbench) + Rust Core**, Lithe is a modular, plugg
 
 ## Performance Benchmarks
 
-### Layer 1: Cold Startup & Idle Resource Usage
+### Lithe 0.9.2 · Nacos 3.3.2 (Java)
 
-| Editor | Project window shown | Startup to idle | Steady memory | Peak memory | Idle CPU | Cumulative CPU time | Processes / Threads |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| **Lithe 0.7.0** | 0.67 s | **0.97 s** | **171 MB** | **246 MB** | **0.01%** | **1.9 s** | 4 / 31 |
-| GoLand 2026.2.4 | 2.27 s | 9.77 s | 2658 MB | 2954 MB | 7.11% | 56.4 s | 9 / 259 |
-| VS Code 1.146.0 | 1.27 s | 4.58 s | 697 MB | 1383 MB | 0.86% | 10.1 s | 12 / 232 |
-| Zed 1.28.1 | **0.51 s** | 1.43 s | 188 MB | 274 MB | 0.58% | 2.3 s | 3 / 30 |
+We ran release builds on one Mac (M4, 24 GiB), with three cold launches per configuration and fresh processes, profiles and project paths. All five IDEs launched **Eclipse JDT LS 1.61.0** with Temurin 25, Lombok 1.18.46 and a 2 GiB heap limit. IntelliJ IDEA also runs its built-in analysis alongside JDT LS. The second table shows its usual Java setup.
 
-### Layer 2: Real-World Interaction Latency (`Lithe-IDEA` repo `app.go`, median of 5 runs)
+| Release | Window (ms) | JDT init (s) | Memory (MiB) | CPU (s) | Git (ms) | Reload (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Lithe 0.9.2 + Java Support 4.5.2 | 473.9 | 8.968 | 709 | 32.42 | 778 | 424 |
+| Zed 1.31.0 + Java 6.8.30 | 548.1 | 4.082 | 1264 | 27.16 | 271 | 234 |
+| OpenIDEA 0.1.63 | 1384.7 | 5.689 | 2205 | 65.94 | 486 | 227 |
+| IntelliJ IDEA 2026.2.4 + JDT LS | 2896.9 | 13.602 | 4479 | 279.21 | 703 | 541 |
+| Winc 0.4.0 | 392.0 | 5.264 | 997 | 25.91 | 770 | 254 |
 
-| Metric | Lithe | Zed | GoLand |
-| --- | --- | --- | --- |
-| Open to ready | 8.31 s | 6.59 s | 26.0 s |
-| Go to Definition (first response / frame settled) | 61 / **78 ms** | 62 / 149 ms | 79 / 165 ms |
-| Hover | 552 ms | 382 ms | 569 ms |
-| Hover, excluding editor debounce wait | **52 ms** (500 ms wait) | 82 ms (300 ms wait) | 69 ms (~500 ms wait) |
-| Find References (first response / frame settled) | 78 / **94 ms** | 63 / 113 ms | 82 / 1365 ms |
-| Typing (input / backspace) | **32 / 46 ms** | 64 / 64 ms | 62 / 64 ms |
-| Peak memory / Cumulative CPU during test | 2163 MB / **62.5 s** | 2119 MB / 71.5 s | 4540 MB / 524.3 s |
+**IDEA with built-in Java and Lithe Lite** used their own engines with the same desktop workload.
+
+| Release | Window (ms) | Memory (MiB) | CPU (s) | Git (ms) | Reload (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| IntelliJ IDEA 2026.2.4 (built-in Java) | 2652.2 | 3833 | 248.16 | 875 | 580 |
+| Lithe 0.9.2 + Java Support Lite 0.2.3 | 486.8 | 363 | 7.59 | 444 | 84 |
+
+All figures are medians. Window and JDT initialization times run from IDE launch to the first project title and the server receiving the handshake confirmation, respectively. Memory is process-tree physical footprint during seconds 15–45. CPU is cumulative core time over the first 45 seconds. Git and reload include the external branch switch or file write, switching back to the IDE and waiting for the new text to appear (15 trials each). These timings cannot isolate typing or rendering latency. Scrolling was unmeasured.
+
+Zed displayed branch changes sooner than Lithe with Java Support in all three rounds. Reload medians differed by 10 ms in round one. Lithe took 190 and 374 ms longer in the next two rounds, both immediately after IDEA with built-in Java and under higher pre-launch system load. Run order and load may have widened the gap. CPU sampling ended before the interactions, so the cause is uncertain. Java imports may continue beyond 45 seconds, and a shared JDT LS cannot isolate the plugin's contribution to latency.
+
+With **IDEA's built-in Java analysis**, the first correct cross-module definition took a median of 104.500 s from IDE launch. The first complete search for all 13 references took 106.509 s from launch, including a two-second pause between probes. Repeated in-process calls for that method took a median of 0.106 ms for definition, 3.548 ms for references and 10.780 ms for documentation.
+
+A separate stdio client measured 171.134 s for JDT LS and 0.763 s for Lite to return that definition from server launch. Both found all 13 references. Lite did not advertise hover. The two probes have different starting points and call paths.
+
+[Full report, samples and reproduction steps](docs/benchmarks/0.9.2.en.md) · [中文报告](docs/benchmarks/0.9.2.md) · [0.7.0 Go benchmark archive](docs/benchmarks/0.7.0.en.md)
 
 ---
 
