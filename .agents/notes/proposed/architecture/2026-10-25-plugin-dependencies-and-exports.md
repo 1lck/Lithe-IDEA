@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-插件之间复用运行时、JSON 声明和计算能力属于整个插件平台，不应由某个 Debug 格式顺带定义，因此依赖、导出和授权从 [Debug #1210](https://github.com/1lck/Lithe-IDEA/issues/1210) 拆出，挂在[公共扩展契约](2026-10-13-public-extension-contract-and-provider-api.md)下；Debug 的 Registry 与第三方 DAP 接入不依赖它。
+插件之间复用运行时、JSON 声明和计算能力属于整个插件平台，不应由某个 Debug 格式顺带定义，因此依赖、导出和授权从 [Debug #1210](https://github.com/1lck/Lithe-IDEA/issues/1210) 拆出，边界见[插件能力与领域边界](../../implemented/architecture/2026-10-31-plugin-capability-and-domain-boundaries.md)；Debug 的 Registry 与第三方 DAP 接入不依赖它。
 
 **第一阶段已经落地**：两个已安装、已启用的插件之间，可以经 Rust Core 中转调用被明确导出的函数（见提案第 5 节）。安装依赖、版本范围解析、依赖闭包、跨包资源租约和工作流字段仍只是待单独实施的决策边界，`pluginDependencies` 也不存在。
 

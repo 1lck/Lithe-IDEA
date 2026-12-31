@@ -1,10 +1,15 @@
 # Agent 笔记：可选调试扩展
 
-状态：提议中
+状态：已实现
+归档日期：2026-12-31
+
+## 归档原因
+
+归档前的状态是“提议中”。扩展分层和仍有效的约束已并入[统一调试内核](../../implemented/architecture/2026-10-25-unified-debug-engine-and-adapter-registry.md)。
 
 ## 先说结论
 
-除断点、线程与调用栈、变量这些必选能力外，调试功能都是**可选扩展**：寄存器、内存、反汇编、反编译源码、条件断点、子会话等。每个扩展挂在[统一调试内核](2026-10-25-unified-debug-engine-and-adapter-registry.md)上，由内核请求处理器、它允许内核声明的客户端能力和平台界面入口三部分组成，各自排期、各自验收，都不是 #1210 的关闭条件。某个功能是否可用，要同时满足适配器在 DAP 协商中声明支持、本平台已注册对应扩展、操作已获授权；插件清单不逐项声明，最多用 `capabilities.disabled` 关掉一项。
+除断点、线程与调用栈、变量这些必选能力外，调试功能都是**可选扩展**：寄存器、内存、反汇编、反编译源码、条件断点、子会话等。每个扩展挂在[统一调试内核](../../implemented/architecture/2026-10-25-unified-debug-engine-and-adapter-registry.md)上，由内核请求处理器、它允许内核声明的客户端能力和平台界面入口三部分组成，各自排期、各自验收，都不是 #1210 的关闭条件。某个功能是否可用，要同时满足适配器在 DAP 协商中声明支持、本平台已注册对应扩展、操作已获授权；插件清单不逐项声明，最多用 `capabilities.disabled` 关掉一项。
 
 ## 问题
 
@@ -129,5 +134,5 @@ GDB、LLDB 可以调试 C、C++、Rust 和汇编，但二进制不一定有源�
 
 ## 依据
 
-- [统一调试内核与调试适配器 Registry](2026-10-25-unified-debug-engine-and-adapter-registry.md)
+- [统一调试内核与调试适配器 Registry](../../implemented/architecture/2026-10-25-unified-debug-engine-and-adapter-registry.md)
 - [DAP 规范](https://microsoft.github.io/debug-adapter-protocol/specification)、[GDB DAP](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Debugger-Adapter-Protocol.html)、[LLDB DAP](https://lldb.llvm.org/use/lldbdap.html)

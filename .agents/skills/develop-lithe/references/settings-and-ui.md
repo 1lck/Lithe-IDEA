@@ -1,6 +1,6 @@
 # 设置项、ⓘ 说明与真实配置读写
 
-新增、修改或审查设置项、设置页、对话框选项或有标题的功能区时遵守本页。通用界面与 i18n 规则见 [Lithe 开发规范](../SKILL.md) 第五节；设置页分类见 `.agents/notes/implemented/feature/2026-10-15-macos-settings-hierarchy.md`；原生配置编辑设计见 `.agents/notes/implemented/architecture/2026-10-25-settings-native-configuration-editing.md`。
+新增、修改或审查设置项、设置页、对话框选项或有标题的功能区时遵守本页。通用界面与 i18n 规则见[界面与文案](interface.md)；设置页分类见 `.agents/notes/implemented/feature/2026-10-15-macos-settings-hierarchy.md`；原生配置编辑设计见 `.agents/notes/implemented/architecture/2026-10-25-settings-native-configuration-editing.md`。
 
 ## 一、用 ⓘ 解释难以理解的配置和功能
 
@@ -17,7 +17,7 @@
 - 沿用 `desktop/internal/settingswindow/` 既有的信息按钮和提示交互；插件设置的 `description` 和插件动作的 `summary` 也通过 ⓘ 或悬停提示显示，必须支持鼠标与键盘访问。
 - 不得在控件下方常驻说明段落或说明性小字，不得把说明写进状态标签。每行保持“标签、ⓘ、控件、状态标签”的紧凑结构；状态标签只显示生效值、作用域、来源、是否生效等状态。
 - 需要用户处理或立即知道的信息可以常驻显示：错误、警告、需要重启、空状态、加载中、当前生效值。
-- ⓘ 文案按 `develop-lithe` 第五节“界面文案与 i18n”在同一次改动中补齐中英文词条。
+- ⓘ 文案按[文案与翻译](interface.md#文案与翻译)在同一次改动中补齐中英文词条。
 
 ## 二、显示实际生效值，不只写“自动”
 

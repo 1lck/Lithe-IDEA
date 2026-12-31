@@ -14,6 +14,7 @@
       "desktop/internal/core/default_folding_test.go",
       "desktop/internal/editorview/fold.go",
       "desktop/internal/editorview/fold_collapse_test.go",
+      "desktop/internal/editorview/fold_viewport_test.go",
       "desktop/internal/settingswindow/editor_folding_view.go",
       "desktop/internal/settingswindow/editor_folding_view_test.go",
       "desktop/internal/workbench/folding_defaults_visual_test.go",
@@ -31,6 +32,7 @@
       "desktop/internal/core/default_folding_test.go",
       "desktop/internal/editorview/fold.go",
       "desktop/internal/editorview/fold_collapse_test.go",
+      "desktop/internal/editorview/fold_viewport_test.go",
       "desktop/internal/settingswindow/editor_folding_view.go",
       "desktop/internal/settingswindow/editor_folding_view_test.go",
       "desktop/internal/workbench/folding_defaults_visual_test.go",
@@ -48,6 +50,7 @@
       "desktop/internal/core/default_folding_test.go",
       "desktop/internal/editorview/fold.go",
       "desktop/internal/editorview/fold_collapse_test.go",
+      "desktop/internal/editorview/fold_viewport_test.go",
       "desktop/internal/settingswindow/editor_folding_view.go",
       "desktop/internal/settingswindow/editor_folding_view_test.go",
       "desktop/internal/workbench/folding_defaults_visual_test.go",
@@ -56,5 +59,5 @@
   },
   "owner": "Editor",
   "notes": "设置在“外观与行为 → 编辑器 → 代码折叠”，import 默认开启，其余三项默认关闭。哪段代码属于哪一类由 Rust Core 按 LSP 折叠范围的 kind 和文档符号的类型判断（editor.folding.defaultCollapsed），宿主不按语言特判。只在语言服务器第一次给出折叠范围时折叠一次；用户编辑过、虚拟文档、没有标签页的文档和全部关闭时跳过。文档符号取不到或超时（10 秒）时只折叠 import。光标所在的范围不折叠。修改设置只影响之后打开的文件。光标位于已折叠行（例如跳转或导航后尚未绘制、或额外光标位于折叠块内）时，光标位置查询返回不可见且绘制、输入与代码操作灯泡不崩溃；折叠范围更新扩大覆盖当前光标时将其移至最外层折叠头行。",
-  "verification": "安装提供折叠范围和文档符号的语言服务器插件，打开带 import、方法、内部类、匿名类和局部类的源文件。默认设置下只有 import 折叠；分别单独打开每项设置后重新打开文件，确认只折叠对应类别，顶层类从不折叠。手动展开、编辑或重新请求折叠范围后不会再折回。光标所在的行不被折叠，滚动位置不跳动。在已折叠范围上执行跳转/导航且启用代码操作灯泡时，不应出现 caretPoint 越界 panic，且下一帧会自动展开该范围并显示光标。关闭语言服务器或全部设置后打开文件不折叠。在设置里搜索“折叠”“fold”“import”能找到卡片，恢复默认后回到 import 开、其余关。"
+  "verification": "安装提供折叠范围和文档符号的语言服务器插件，打开带 import、方法、内部类、匿名类和局部类的源文件。默认设置下只有 import 折叠；分别单独打开每项设置后重新打开文件，确认只折叠对应类别，顶层类从不折叠。手动展开、编辑或重新请求折叠范围后不会再折回。光标所在的行不被折叠，滚动位置不跳动。在已折叠范围上执行跳转/导航且启用代码操作灯泡时，不应出现 caretPoint 越界 panic，且下一帧会自动展开该范围并显示光标。关闭语言服务器或全部设置后打开文件不折叠。在设置里搜索“折叠”“fold”“import”能找到卡片，恢复默认后回到 import 开、其余关。对跨越折叠范围的正反向选区、位于末尾空行的光标和连续折叠分别检查端点可见性，核对折叠两侧图标点击、行内提示与展开后的断点位置。"
 }

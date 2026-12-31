@@ -212,14 +212,7 @@ func (s *session) snapshot(dst []byte) (int, int) {
 	if len(dst) == 0 || len(dst) > maxText {
 		return 0, invalid
 	}
-	text := s.screen.AppendRetainedText(nil)
-	if len(text) > len(dst) {
-		text = text[len(text)-len(dst):]
-		for len(text) > 0 && !utf8.RuneStart(text[0]) {
-			text = text[1:]
-		}
-	}
-	return copy(dst, text), ok
+	return s.screen.CopyRetainedText(dst), ok
 }
 
 // compose follows an input method, whose composition covers the cursor.

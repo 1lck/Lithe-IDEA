@@ -1,6 +1,11 @@
 # Agent 笔记：公共扩展契约与原生 Provider 接入方向
 
-状态：提议中
+状态：已实现
+归档日期：2026-12-31
+
+## 归档原因
+
+归档前的状态是“提议中”。提案面向旧客户端。落地后的边界见[插件能力与领域边界](../../implemented/architecture/2026-10-31-plugin-capability-and-domain-boundaries.md)，接口进度见[插件 API 计划](../../../../docs/development/macos-plugin-api-plan.md)，字段以 Core 仓库的插件契约为准。
 
 > Viva 迁移状态（2026-11-08）：下文记录旧 macOS 客户端的已实现能力及当时的后续计划，不代表 Viva 已完成对应宿主功能。当前目标为 macOS 和 Windows 共用 Viva 与 Core；新宿主的能力声明、可信安装及两平台验收以功能矩阵和实际代码为准。
 
@@ -48,13 +53,13 @@ PR #37 建立了第一阶段 UI Contribution（插件声明的界面入口）；
 
 公共 Extension Contract（插件和宿主交换能力声明及调用结果的协议）覆盖 Language/LSP、BuildSystem/Task、RunConfiguration/Test、DebugAdapter 和 ServiceProvider。Provider 提供业务行为、进程协议或数据，宿主负责发现、调度、权限、展示、取消、超时、失效结果和资源生命周期。纯 Build/Debug 等入口已存在；尚待定义的通用 Services 与独立命令也不应为了通过校验而造空语言或空窗口。
 
-版本控制（VCS）也作为领域扩展点接入，但第一期统一模型只服务插件 Provider：内置 Git 按 2026-10-22 评审暂不接入，仍由 Git 模块持有，见[统一 VCS 模型与 Provider 接入](2026-10-22-unified-vcs-provider-model.md)。插件读取内置 Git 走 API-42 的只读方法：`git/stagedChanges`（下一次提交的内容）和 `git/repositories`（仓库、分支和工作树）。
+版本控制（VCS）也作为领域扩展点接入，但第一期统一模型只服务插件 Provider：内置 Git 按 2026-10-22 评审暂不接入，仍由 Git 模块持有，见[统一 VCS 模型与 Provider 接入](../../implemented/architecture/2026-10-22-unified-vcs-provider-model.md)。插件读取内置 Git 走 API-42 的只读方法：`git/stagedChanges`（下一次提交的内容）和 `git/repositories`（仓库、分支和工作树）。
 
 内置模块和插件尽量实现相同领域 Provider 契约。Build/Run/Test/Debug 等采用类型化 Registry（按能力类型登记和查询实现的目录），组合根负责装配通用适配器，不按新增插件名追加分支。先盘点并复用已有语言服务器、构建工具、运行/测试和 DAP（调试适配器协议）链路；上游拥有的项目、任务和依赖事实仍由原工具提供，避免再造一套解释器、工程模型或调试 UI。
 
 [PR #1517](https://github.com/1lck/Lithe-IDEA/pull/1517) 已于 2026-10-28 合并，扩展了原生 Build/Run/Test/Debug 准备与只读工程模型输入；该 PR 声明的 `buildProviders:1–6`、`buildModelInputs:1`、`debugAdapters:1/2` 以宿主能力声明为准（`desktop/internal/pluginhost`）。后续只补文档、SDK 对齐和端到端验收，不另建协议。[PR #1515](https://github.com/1lck/Lithe-IDEA/pull/1515) 于 2026-10-29 合并，把远程工作区的文件、工作区、终端、Build 以及 Build/VCS/语言 Provider 启动路由到远程适配器，但它是阶段性实现，范围见下一节。
 
-Debug 的统一内核、三层能力、插件声明与迁移验收见[统一调试内核与调试适配器 Registry](2026-10-25-unified-debug-engine-and-adapter-registry.md)，跟踪当前仓库的 [#1210](https://github.com/1lck/Lithe-IDEA/issues/1210)。寄存器、内存、反汇编等可选能力另见[可选调试扩展](2026-10-25-optional-debug-extensions.md)，插件依赖与导出另见[平台级独立提案](2026-10-25-plugin-dependencies-and-exports.md)；两者都不作为 #1210 的前置条件。这些提案没有开放新字段，也不改变其他领域 Provider 的设计。
+Debug 的统一内核、三层能力、插件声明与迁移验收见[统一调试内核与调试适配器 Registry](../../implemented/architecture/2026-10-25-unified-debug-engine-and-adapter-registry.md)，跟踪当前仓库的 [#1210](https://github.com/1lck/Lithe-IDEA/issues/1210)。寄存器、内存、反汇编等可选能力另见[可选调试扩展](2026-10-25-optional-debug-extensions.md)，插件依赖与导出另见[平台级独立提案](../../proposed/architecture/2026-10-25-plugin-dependencies-and-exports.md)；两者都不作为 #1210 的前置条件。这些提案没有开放新字段，也不改变其他领域 Provider 的设计。
 
 ### 通用 Services 与资源所有权
 

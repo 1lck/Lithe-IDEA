@@ -25,6 +25,15 @@ func TestSearchRetainedTerminalText(t *testing.T) {
 			},
 		},
 		{
+			name: "partial matches before overlapping soft wraps", cols: 6, rows: 2,
+			text: "abxababababa", query: "ababa",
+			want: []SearchMatch{
+				{Start: BufferPosition{Line: 0, Column: 3}, End: BufferPosition{Line: 1, Column: 2}},
+				{Start: BufferPosition{Line: 0, Column: 5}, End: BufferPosition{Line: 1, Column: 4}},
+				{Start: BufferPosition{Line: 1, Column: 1}, End: BufferPosition{Line: 1, Column: 6}},
+			},
+		},
+		{
 			name: "wide and combining", cols: 10, rows: 2,
 			text: "你e\u0301好", query: "E\u0301好",
 			want: []SearchMatch{{Start: BufferPosition{Line: 0, Column: 2}, End: BufferPosition{Line: 0, Column: 5}}},
