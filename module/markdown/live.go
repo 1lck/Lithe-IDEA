@@ -12,6 +12,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/markdownhtml"
 	"github.com/vivaui/viva/markdown"
 )
 
@@ -208,7 +209,7 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	if !fenced && (strings.ContainsRune(text, '<') || strings.Contains(text, "![[") || containsVideoSyntax(text)) {
 		processed := preprocessRichMarkdown(text)
 		var rawDoc markdown.Document
-		rawDoc.Parse(processed)
+		markdownhtml.Parse(&rawDoc, processed)
 		w.restoreWorkspaceLinks(&rawDoc, processed)
 		applyStudioHTML(&doc, &rawDoc, processed)
 	} else {
@@ -362,7 +363,7 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	if first == 0 {
 		text = strings.TrimPrefix(text, utf8BOM)
 	}
-	l.fragment.Parse(text)
+	markdownhtml.Parse(&l.fragment, text)
 	next := l.index(&l.fragment, computeLineStarts(text), first)
 	if delta != 0 {
 		for i := hi; i < len(l.blocks); i++ {

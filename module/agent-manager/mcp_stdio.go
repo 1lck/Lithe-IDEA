@@ -95,7 +95,7 @@ func handleMCPStdioRequest(descriptorPath string, client *http.Client, req jsonR
 				"capabilities":    map[string]any{"tools": map[string]any{}},
 				"serverInfo": map[string]any{
 					"name":    "lithe-agent-manager",
-					"version": "0.1.1",
+					"version": "0.1.2",
 				},
 				"instructions": "Search and read local coding agent session records indexed by Lithe Agent Manager.",
 			},
