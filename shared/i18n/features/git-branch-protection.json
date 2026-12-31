@@ -472,8 +472,8 @@
       "desktop.git.branchProtection.rejectedDeleteRemote": "Deleting remote branch '{branch}' is blocked by branch protection ({patterns}).",
       "desktop.branch.deleteProtectedRow": "Protected ({patterns})",
       "desktop.branch.deleteProtectedSingle": "Branch '{branch}' is protected against deletion ({patterns}).",
-      "desktop.branch.deleteProtectedAllSkipped": "All {count} selected branches are protected against deletion.",
-      "desktop.branch.deleteProtectedSomeSkipped": "{protected} protected branch(es) will be skipped; only the {deletable} unprotected branch(es) will be deleted."
+      "desktop.branch.deleteProtectedAllSkipped": "Selected branches protected against deletion: {count}.",
+      "desktop.branch.deleteProtectedSomeSkipped": "Protected (skipped): {protected} · Unprotected (will be deleted): {deletable}."
     },
     "zh-CN": {
       "desktop.git.settings.branchProtectionSection": "分支保护",
