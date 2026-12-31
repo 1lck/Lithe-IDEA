@@ -53,24 +53,18 @@ func (w *previewWindow) updateSlash(shortcut bool) {
 	}
 	src := v.TextSnapshot()
 	line := src.LineOf(end)
-	from, to := src.LineSpan(line)
+	from := src.LineStart(line)
 	if end-from > maxLiveBlockBytes || !w.proseLine(line) {
 		return
 	}
 	before, _ := src.Substring(from, end)
 	query := ""
 	if !shortcut {
-		if end != to && !(end == to-1 && src.ByteAt(end) == '\r') {
-			return
-		}
 		prefix, typed, ok := slashQuery(before)
 		if !ok || len(typed) > 64 {
 			return
 		}
 		start = from + len(prefix)
-		if start < end && src.ByteAt(start) != '/' && strings.TrimSpace(prefix) == "" {
-			start++ // retain indentation on an otherwise empty line
-		}
 		query = strings.ToLower(typed)
 	}
 	if insideBacktickCode(before, start-from) {
@@ -110,6 +104,9 @@ func (w *previewWindow) writingKey(e gfx.KeyEvent) bool {
 	}
 	m := w.slash
 	if m == nil || !m.visible || !m.current(v) {
+		if w.tableKey(e) {
+			return true
+		}
 		if e.Key == gfx.KeyTab && (e.Modifiers == 0 || e.Modifiers == gfx.ModifierShift) {
 			return w.indentListItem(e.Modifiers == gfx.ModifierShift)
 		}
@@ -189,8 +186,9 @@ func (w *previewWindow) insertSlash(item *slashItem) {
 		} else if item.id == "frontmatter" {
 			start = from
 		}
-	} else if start < m.end && v.TextSnapshot().ByteAt(start) != '/' {
-		start++ // keep the space before an inline insertion
+		if m.end < trimCR(src, src.LineEnd(src.LineOf(m.end))) && !strings.HasSuffix(text, nl) {
+			text += nl + nl
+		}
 	}
 	end := start + caret
 	if item.id == "table" {

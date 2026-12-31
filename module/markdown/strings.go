@@ -16,6 +16,7 @@ var moduleStrings = map[string]msgPair{
 	"preview.retry":                 {"Retry", "重试"},
 	"preview.dismiss":               {"Dismiss", "关闭"},
 	"preview.refresh":               {"Refresh preview", "刷新预览"},
+	"preview.tools":                 {"Markdown tools", "Markdown 工具"},
 	"settings.open":                 {"Markdown Studio settings", "Markdown 工作室设置"},
 	"settings.openFailed":           {"Could not open Markdown Studio settings.", "无法打开 Markdown 工作室设置。"},
 	"watch.failed":                  {"Live updates paused.", "文档同步已暂停。"},

@@ -48,7 +48,7 @@ func (a *App) servicesView(p *project) {
 				a.runPortsRow(run, 10)
 			}
 			console := ui.Row().Fill().Clip().Children(func() {
-				a.runConsoleView(p, run, &panel.log, "serviceconsole/")
+				a.runConsoleView(p, run, &panel.log, "serviceconsole/", &panel.focusConsole)
 			})
 			if a.elementShortcut(console, "editor.find") {
 				focused := ui.Canvas().Focused()

@@ -137,6 +137,7 @@ func TestPinnedTabClearsPreviewAndCopyActionWhenSourceClosed(t *testing.T) {
 	nextErr = nil
 	mu.Unlock()
 
+	openMarkdownTools(t, session, w)
 	if err := session.ClickLabel(tr(w.lang, "preview.refresh")); err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +210,7 @@ func TestTransientReadFailureShowsRetryWithoutClearingPreview(t *testing.T) {
 	nextErr = errors.New("temporary host timeout")
 	mu.Unlock()
 
+	openMarkdownTools(t, session, w)
 	if err := session.ClickLabel(tr(w.lang, "preview.refresh")); err != nil {
 		t.Fatal(err)
 	}

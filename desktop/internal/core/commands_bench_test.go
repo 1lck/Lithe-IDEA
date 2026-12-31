@@ -110,7 +110,11 @@ func BenchmarkCoreCommand(b *testing.B) {
 		graph.Commits = append(graph.Commits, GraphCommit{Hash: fmt.Sprintf("%040x", i+1), ParentHashes: []string{fmt.Sprintf("%040x", i+2)}})
 	}
 	var markdown strings.Builder
+	toc := MarkdownTocRequest{BlockCount: 1500, Numbering: true, Query: "Section"}
 	for i := range 500 {
+		toc.Headings = append(toc.Headings, MarkdownTocHeadingInput{
+			Level: 2, Text: fmt.Sprintf("Section %d", i), BlockIndex: 3 * i, Start: markdown.Len(), Line: 8*i + 1,
+		})
 		fmt.Fprintf(&markdown, "## Section %d\n\nSome *text* with `code` and a [link](page.md).\n\n```go\nfunc f%d() {}\n```\n\n", i, i)
 	}
 	completions := make([]CompletionMergeList, 2)
@@ -177,6 +181,10 @@ func BenchmarkCoreCommand(b *testing.B) {
 		{"MarkdownOutline/500", func(ctx context.Context) error {
 			symbols, err := client.MarkdownOutline(ctx, markdown.String())
 			return want("headings", len(symbols), 500, err)
+		}},
+		{"MarkdownToc/500", func(ctx context.Context) error {
+			projection, err := client.MarkdownToc(ctx, toc)
+			return want("visible headings", len(projection.VisibleRows), 500, err)
 		}},
 		{"ClassifyNavigationTarget", func(ctx context.Context) error {
 			target, err := client.ClassifyNavigationTarget(ctx, NavigationTargetClassificationRequest{

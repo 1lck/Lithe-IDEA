@@ -214,9 +214,10 @@ func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 	return plugins, errors.Join(errs...)
 }
 
-// LocalizeBuildPresentation updates only this detection's copy of the option
-// lists. Project the manifests Core actually translated in one batch, without
-// rereading packages, decoding plugin JSON here or mutating the inventory.
+// LocalizeBuildPresentation updates only this detection's copy of the localized
+// build-system presentation (displayName, options, runs, entrypoint runs and tasks).
+// Project the manifests Core actually translated in one batch, without rereading
+// packages, decoding plugin JSON here or mutating the inventory.
 func (s *Service) LocalizeBuildPresentation(ctx context.Context, plugins []BuildPlugin, texts core.BuildOptionTexts) error {
 	var request []core.InstalledPluginManifest
 	var targets []BuildPlugin
@@ -248,9 +249,11 @@ func (s *Service) LocalizeBuildPresentation(ctx context.Context, plugins []Build
 		for _, localized := range declared.BuildSystems {
 			system, ok := systems[localized.ID]
 			if ok {
+				system.DisplayName = localized.DisplayName
 				system.Options = localized.Options
 				system.Runs = buildRuns(localized.Runs)
 				system.EntrypointRuns = buildRuns(localized.EntrypointRuns)
+				system.Tasks = buildTasks(localized.Tasks)
 				systems[localized.ID] = system
 			}
 		}
@@ -266,11 +269,9 @@ func buildSystemDeclaration(system core.ContributedBuildSystem) BuildSystemDecla
 		DisplayName:    system.DisplayName,
 		Outermost:      system.Outermost,
 		Provider:       system.Provider,
+		Tasks:          buildTasks(system.Tasks),
 		Runs:           buildRuns(system.Runs),
 		EntrypointRuns: buildRuns(system.EntrypointRuns),
-	}
-	for _, task := range system.Tasks {
-		declaration.Tasks = append(declaration.Tasks, BuildTaskDeclaration(task))
 	}
 	if test := system.Test; test != nil {
 		declaration.Test = &BuildTestDeclaration{
@@ -282,6 +283,15 @@ func buildSystemDeclaration(system core.ContributedBuildSystem) BuildSystemDecla
 		declaration.Dependencies = &BuildDependenciesDeclaration{Scopes: dependencies.Scopes, Source: dependencies.Source}
 	}
 	return declaration
+}
+
+// buildTasks copies Core's catalog entries of a build system's declared tasks.
+func buildTasks(tasks []core.ContributedBuildTask) []BuildTaskDeclaration {
+	var declarations []BuildTaskDeclaration
+	for _, task := range tasks {
+		declarations = append(declarations, BuildTaskDeclaration(task))
+	}
+	return declarations
 }
 
 // buildRuns copies Core's catalog entries of a build system's provider runs.

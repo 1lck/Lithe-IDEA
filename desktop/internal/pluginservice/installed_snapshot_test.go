@@ -433,3 +433,134 @@ func TestInstalledSummariesKeepsPackageRowsWithoutCore(t *testing.T) {
 		})
 	}
 }
+
+type localizedSnapshotKernel struct {
+	*fakeKernel
+}
+
+func (k *localizedSnapshotKernel) InstalledContributionsLocalized(ctx context.Context, plugins []core.InstalledPluginManifest, language string) (core.InstalledContributions, error) {
+	return core.NewClient().InstalledContributionsLocalized(ctx, plugins, language)
+}
+
+func TestInstalledSummariesAndBuildPresentationLocalizeLabels(t *testing.T) {
+	const pluginID = "dev.lithe.test.l10n-summary"
+	manifest := `{
+  "schemaVersion": 0,
+  "id": "` + pluginID + `",
+  "displayName": "Summary L10n",
+  "version": "1.0.0",
+  "pluginAPIVersion": 0,
+  "requires": { "ui": 0, "agents": 0, "backend": 0, "buildSystems": 0, "buildProviders": 0 },
+  "requiresTools": ["sample-agent"],
+  "vendor": { "id": "dev.lithe", "displayName": "Lithe", "signatureRequirement": "publisherPackage" },
+  "permissions": ["ui.contribute", "agents.run", "backend.launch", "process.build", "languageServer.launch"],
+  "activationEvents": ["onView:` + pluginID + `.panel", "onCommand:` + pluginID + `.open", "onBuildSystem:simple"],
+  "ui": {
+    "toolWindows": [{ "id": "` + pluginID + `.panel", "title": "Sample Panel", "placement": "right", "text": "hello" }],
+    "commands": [{ "id": "` + pluginID + `.open", "title": "Open Panel", "toolWindowID": "` + pluginID + `.panel", "placements": ["commandPalette"] }]
+  },
+  "agents": [{ "id": "alpha", "displayName": "Alpha Agent", "tool": "sample-agent", "terminal": { "arguments": [] } }],
+  "buildSystems": [{
+    "id": "simple",
+    "displayName": "Simple Build",
+    "detection": { "markers": ["simple.cfg"] },
+    "invocation": { "executables": [{ "kind": "command", "command": "simple" }] },
+    "provider": { "launch": { "kind": "systemCommand", "commands": ["simple-provider"] }, "executesProjectCode": false, "mayUseNetwork": false },
+    "model": { "source": "provider" },
+    "tasks": [
+      { "id": "check", "displayName": "Check", "group": "verification", "scopes": ["workspace"], "source": "provider", "arguments": [] },
+      { "id": "lint", "displayName": "Lint", "group": "verification", "scopes": ["workspace"], "source": "provider", "arguments": [] }
+    ],
+    "run": [{ "id": "serve", "source": "provider", "name": "Serve App", "fromTargets": { "tags": ["application"] }, "arguments": [], "execution": "service" }]
+  }],
+  "backend": { "launch": { "kind": "packaged", "path": "bin/backend" } }
+}`
+	entry := snapshotEntry(t, pluginID, "1.0.0", manifest)
+	l10nDir := filepath.Join(entry.Installed.Path, "l10n")
+	if err := os.MkdirAll(l10nDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	zh := `{
+  "ui": {
+    "toolWindows": { "` + pluginID + `.panel": { "title": "示例面板" } },
+    "commands": { "` + pluginID + `.open": { "title": "打开面板" } }
+  },
+  "agents": { "alpha": { "displayName": "阿尔法智能体" } },
+  "buildSystems": {
+    "simple": {
+      "displayName": "简易构建",
+      "run": { "serve": { "name": "启动服务" } },
+      "tasks": { "check": { "displayName": "检查" } }
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(l10nDir, "zh-Hans.json"), []byte(zh), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	service := &Service{kernel: &localizedSnapshotKernel{fakeKernel: &fakeKernel{}}}
+	service.SetRuntimeLanguage("zh-Hans")
+	ctx := t.Context()
+
+	summaries, err := service.InstalledSummaries(ctx, []pluginmanager.Entry{entry})
+	if err != nil {
+		t.Fatalf("InstalledSummaries error = %v", err)
+	}
+	capTitle := func(kind, id string) string {
+		for _, c := range summaries[0].Summary.Capabilities {
+			if c.Kind == kind && c.ID == id {
+				return c.Title
+			}
+		}
+		return ""
+	}
+	if capTitle("agent", "alpha") != "阿尔法智能体" || capTitle("buildSystem", "simple") != "简易构建" ||
+		capTitle("toolWindow", pluginID+".panel") != "示例面板" || capTitle("command", pluginID+".open") != "打开面板" {
+		t.Fatalf("localized summary capabilities = %+v", summaries[0].Summary.Capabilities)
+	}
+
+	// LocalizeBuildPresentation updates displayName, run name, and task displayName for build-only plugins.
+	snapshot, err := service.ReadInstalled(ctx, []pluginmanager.Entry{entry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins, err := snapshot.BuildPlugins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts, err := core.NewClient().LocalizeBuildOptions(ctx, "zh-Hans", []core.BuildOptionPlugin{{
+		Manifest:      json.RawMessage(manifest),
+		Localizations: map[string]string{"l10n/zh-Hans.json": zh},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.LocalizeBuildPresentation(ctx, plugins, texts); err != nil {
+		t.Fatal(err)
+	}
+	bs := plugins[0].Systems["simple"]
+	if bs.DisplayName != "简易构建" || bs.Runs[0].Name != "启动服务" || bs.Tasks[0].DisplayName != "检查" || bs.Tasks[1].DisplayName != "Lint" {
+		t.Fatalf("localized BuildSystemDeclaration = %+v", bs)
+	}
+
+	// Rejected localization reports the error and falls back to manifest titles.
+	if err := os.WriteFile(filepath.Join(l10nDir, "zh-Hans.json"), []byte(`{"agents":{"alpha":{"displayName":""}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fallback, err := service.InstalledSummaries(ctx, []pluginmanager.Entry{entry})
+	if err == nil || !strings.Contains(err.Error(), "plugin.ui.invalidLocalization") {
+		t.Fatalf("expected plugin.ui.invalidLocalization error, got %v", err)
+	}
+	foundAgent := false
+	for _, c := range fallback[0].Summary.Capabilities {
+		if c.Kind == "agent" && c.ID == "alpha" {
+			foundAgent = true
+			if c.Title != "Alpha Agent" {
+				t.Fatalf("fallback agent title = %q, want Alpha Agent", c.Title)
+			}
+		}
+	}
+	if !foundAgent {
+		t.Fatalf("fallback summary missing agent capability: %+v", fallback[0].Summary.Capabilities)
+	}
+}

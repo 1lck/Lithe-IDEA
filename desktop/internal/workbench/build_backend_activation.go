@@ -1871,6 +1871,7 @@ func sameBuildDetectionInstances(prev, next []buildInstance) bool {
 			prev[i].Linked != next[i].Linked ||
 			prev[i].ModelSource != next[i].ModelSource ||
 			prevFP != next[i].OptionFingerprint ||
+			!sameBuildSystemPresentation(prev[i].System, next[i].System) ||
 			!slices.Equal(prev[i].Markers, next[i].Markers) ||
 			!slices.Equal(prevDropped, next[i].DroppedOptions) {
 			return false
@@ -1882,6 +1883,56 @@ func sameBuildDetectionInstances(prev, next []buildInstance) bool {
 		if prev[i].pendingOptions == nil {
 			if !bytes.Equal(prev[i].BuildInstance.Model, next[i].BuildInstance.Model) ||
 				!sameMarketplaceRejection(prev[i].ModelError, next[i].ModelError) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func sameBuildSystemPresentation(prev, next pluginservice.BuildSystemDeclaration) bool {
+	if prev.DisplayName != next.DisplayName ||
+		len(prev.Tasks) != len(next.Tasks) ||
+		len(prev.Runs) != len(next.Runs) ||
+		len(prev.EntrypointRuns) != len(next.EntrypointRuns) ||
+		len(prev.Options) != len(next.Options) {
+		return false
+	}
+	for i := range prev.Tasks {
+		if prev.Tasks[i].ID != next.Tasks[i].ID ||
+			prev.Tasks[i].DisplayName != next.Tasks[i].DisplayName ||
+			prev.Tasks[i].Description != next.Tasks[i].Description {
+			return false
+		}
+	}
+	if !sameBuildRunLabels(prev.Runs, next.Runs) || !sameBuildRunLabels(prev.EntrypointRuns, next.EntrypointRuns) {
+		return false
+	}
+	for i := range prev.Options {
+		a, b := prev.Options[i], next.Options[i]
+		if a.ID != b.ID || a.DisplayName != b.DisplayName || a.Description != b.Description || !slices.Equal(a.Choices, b.Choices) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameBuildRunLabels(prev, next []pluginservice.BuildRunDeclaration) bool {
+	for i := range prev {
+		if prev[i].ID != next[i].ID || prev[i].Name != next[i].Name {
+			return false
+		}
+		if (prev[i].Editor == nil) != (next[i].Editor == nil) {
+			return false
+		}
+		if prev[i].Editor != nil {
+			a, b := prev[i].Editor, next[i].Editor
+			if a.DisplayName != b.DisplayName ||
+				a.EntrypointTitle != b.EntrypointTitle ||
+				a.RuntimeArgumentsTitle != b.RuntimeArgumentsTitle ||
+				a.OptionsTab != b.OptionsTab ||
+				a.ConfigurationTab != b.ConfigurationTab ||
+				!slices.Equal(a.EnvironmentFields, b.EnvironmentFields) {
 				return false
 			}
 		}

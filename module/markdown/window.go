@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"net"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -119,6 +118,7 @@ type previewWindow struct {
 	contentW      float32
 	input         ui.Handlers
 	images        map[string]*gfx.Bitmap
+	technical     technicalCache
 	imageWidths   map[string]int
 	imageBytes    int
 	loadingImages int
@@ -149,6 +149,7 @@ type previewWindow struct {
 
 	contents       ui.ListState
 	contentsOpen   bool
+	toolsOpen      bool
 	loading        bool
 	refreshPending bool
 	closed         bool
@@ -196,7 +197,12 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 		cfg := w.config()
 		shown.OnMessage(func(data []byte) {
 			wasHidden := w.around.hidden
+			prev := w.around.theme
 			m.hearMessage(data, &w.around)
+			if prev != w.around.theme {
+				w.technical.clear()
+				w.invalidateImageLayouts()
+			}
 			if wasHidden && !w.around.hidden {
 				w.refreshAsync()
 			}
@@ -405,6 +411,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 }
 
 func (w *previewWindow) setSource(text string) {
+	w.technical.trimOnEdit()
 	w.previewDirty = false
 	w.docSeq++
 	w.rawSource = text
@@ -423,6 +430,7 @@ func (w *previewWindow) rebuildDocument() {
 	var richParsed markdown.Document
 	richParsed.Parse(processed)
 	applyStudioHTML(&w.doc, &richParsed, processed)
+	technicalBlocks(&w.doc, processed)
 	bindVideoDocBlocks(&w.doc, w.videos)
 	w.applyAlertBlocks()
 	w.indexCodeBlocks()
@@ -509,8 +517,6 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 		return
 	}
 	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
-		w.declareToolbar(look, region.Width)
-		ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
 		w.declareNoticeBanners(look)
 		if !w.loaded {
 			if w.loading || w.watching || w.loadError != "" {
@@ -537,6 +543,10 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 		if !w.outlinePinned && region.Width >= 600 && w.mode != modeSource {
 			w.declareMiniTOC(look, region)
 		}
+		if w.outlinePinned && region.Width >= 560 && w.mode != modeSource {
+			region.Width -= studioTOCSidebarWidth + 1
+		}
+		w.declareToolbar(look, region)
 	})
 }
 
@@ -586,40 +596,83 @@ func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction 
 	ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
 }
 
-func (w *previewWindow) declareToolbar(look windowLook, width float32) {
+func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
+	if region.Width < 52 || region.Height < 50 || w.slash != nil {
+		return
+	}
 	c := look.Colors
-	ui.Row().FillWidth().Height(38).Shrink(0).Background(c.Editor).PadX(10).Gap(4).Items(ui.Center).Children(func() {
-		if width >= 400 && w.path != "" {
-			dir := filepath.ToSlash(filepath.Dir(w.path))
-			base := filepath.Base(w.path)
-			ui.Row().Items(ui.Center).Gap(4).Shrink(1).Children(func() {
-				if dir != "" && dir != "." && width >= 560 {
-					ui.Text(dir + " /").FontSize(12).Color(c.Subtle).Ellipsis().Shrink(1)
-				}
-				ui.Text(base).FontSize(12.5).Weight(gfx.WeightMedium).Color(c.Text).Ellipsis().Shrink(1)
-			})
+	width := region.Width - 20
+	r := gfx.Rect{X: region.Right() - 44, Y: region.Y + 8, Width: 32, Height: 32}
+	if w.editFailed || w.watchFailed || w.loadError != "" || w.saveError != "" || w.mode == modePreview && w.liveTooLarge() {
+		r.Y = max(r.Y, w.sourceArea.Y+4)
+	}
+	if w.m.settings.get().ShowFormattingToolbar && !w.readOnly {
+		r.Y = max(r.Y, w.sourceArea.Y+4)
+	}
+	if r.Bottom() > region.Bottom() {
+		return
+	}
+	// A loaded document with no headings still offers the empty TOC.
+	showContents := w.loaded && width >= 180
+	if !showContents {
+		w.contentsOpen = false
+	}
+	if w.toolsOpen || w.contentsOpen {
+		buttons := 1
+		if width >= 210 {
+			buttons++
 		}
-		ui.Spacer()
-		if w.loaded {
-			if width >= 240 {
-				w.declareSourceLinesButton(look)
-				w.declareSyncScrollButton(look)
+		if showContents {
+			buttons++
+		}
+		if width >= 240 && w.mode != modeSource {
+			buttons++
+			if w.mode == modeSplit {
+				buttons++
 			}
-			w.declareModeSwitch(look, width)
 		}
-		if w.loaded && width >= 180 {
-			w.declareContentsButton(look)
-		}
-		if width >= 210 && w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, w.editFailed, look).Clicked() {
-			w.resetImages()
-			w.closeVideoPlayers()
-			w.videos = nil
-			w.imageWidths = nil
-			w.refreshAsync()
-		}
-		if w.codeButton("settings", tr(w.lang, "settings.open"), icons.Settings, false, false, look).Clicked() {
-			go w.openSettings()
-		}
+		r.Width = min(width, 112+float32(buttons)*28)
+		r.X = region.Right() - 12 - r.Width
+	}
+	if w.toolsOpen && !w.contentsOpen && !w.page.PointerOver(r) && ui.Canvas().HoverCrossed() {
+		w.toolsOpen = false
+		r.X, r.Width = region.Right()-44, 32
+	}
+	ui.Key("markdown-tools")
+	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: r}).Radius(8).Border(1, c.Line).Background(c.Panel).Shadow(gfx.ShadowSM).Pad(2).Children(func() {
+		ui.Row().Fill().Gap(2).Items(ui.Center).Children(func() {
+			if w.toolsOpen || w.contentsOpen {
+				if w.loaded {
+					if width >= 240 {
+						w.declareSourceLinesButton(look)
+						w.declareSyncScrollButton(look)
+					}
+					if width >= 140 {
+						w.declareModeSwitch(look)
+					}
+				}
+				if showContents {
+					w.declareContentsButton(look)
+				}
+				if width >= 210 && w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, w.editFailed, look).Clicked() {
+					w.resetImages()
+					w.technical.clear()
+					w.closeVideoPlayers()
+					w.videos = nil
+					w.imageWidths = nil
+					w.refreshAsync()
+				}
+				if w.codeButton("settings", tr(w.lang, "settings.open"), icons.Settings, false, false, look).Clicked() {
+					go w.openSettings()
+				}
+			}
+			ui.Spacer()
+			btn := w.codeButton("tools", tr(w.lang, "preview.tools"), icons.Ellipsis, w.toolsOpen, false, look)
+			if !w.toolsOpen && (btn.Clicked() || btn.State().Hovered) {
+				w.toolsOpen = true
+				w.wakes.Invalidate()
+			}
+		})
 	})
 }
 

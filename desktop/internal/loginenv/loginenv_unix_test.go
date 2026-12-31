@@ -30,6 +30,18 @@ func TestMain(m *testing.M) {
 	case "fresh":
 		fmt.Print(marker + "PATH=/fresh/bin\x00" + marker)
 		os.Exit(0)
+	case "guarded-profile":
+		// Simulates Linux /etc/profile prepending system defaults unconditionally,
+		// followed by ~/.bashrc tools (nvm, sdkman, cargo) that skip prepending
+		// when their directory is already present in PATH.
+		path := "/sys/node/bin:/sys/jdk/bin:" + os.Getenv("PATH")
+		for _, dir := range []string{"/user/cargo/bin", "/user/sdkman/bin", "/user/nvm/bin"} {
+			if !strings.Contains(":"+path+":", ":"+dir+":") {
+				path = dir + ":" + path
+			}
+		}
+		fmt.Print(marker + "PATH=" + path + "\x00" + marker)
+		os.Exit(0)
 	case "missing-markers":
 		fmt.Println("no-markers")
 		os.Exit(1)
@@ -66,14 +78,7 @@ func TestColdStartAppliesPathBeforeCacheUpdate(t *testing.T) {
 	t.Setenv(SkipVariable, "")
 	t.Setenv("PATH", "/inherited/bin")
 	installFakeLoginShell(t, dir, "shell", "path")
-	mu.Lock()
-	oldCaptured, oldActivated := captured, activated
-	mu.Unlock()
-	t.Cleanup(func() {
-		mu.Lock()
-		captured, activated = oldCaptured, oldActivated
-		mu.Unlock()
-	})
+	saveLoginEnvGlobals(t)
 
 	update := Activate()
 	if got := os.Getenv("PATH"); got != "/login/bin:/inherited/bin" {
@@ -192,10 +197,12 @@ func saveLoginEnvGlobals(t *testing.T) {
 	t.Helper()
 	mu.Lock()
 	oldCaptured, oldActivated := captured, activated
+	oldModified, oldInherited, oldHadInherited := pathModified, inheritedPath, hasInheritedPath
 	mu.Unlock()
 	t.Cleanup(func() {
 		mu.Lock()
 		captured, activated = oldCaptured, oldActivated
+		pathModified, inheritedPath, hasInheritedPath = oldModified, oldInherited, oldHadInherited
 		mu.Unlock()
 	})
 }
@@ -334,5 +341,98 @@ func TestCaptureLoginEnvironmentEmitsWarnFailedOnFailureTimeoutAndSanitizesShell
 			t.Fatalf("timeout failed record = %+v", records[1])
 		}
 		encodeLoginEnvRecords(t, records)
+	})
+}
+
+// A warm start applies the cached login PATH to this process before running its
+// background refresh. The refresh must probe the login shell with the PATH this
+// process originally inherited, not the cached one; otherwise /etc/profile (or
+// macOS path_helper) prepends system defaults ahead of idempotent user PATH
+// guards (nvm, sdkman, cargo) and poisons the cache on every subsequent launch.
+func TestWarmStartRefreshProbesWithInheritedPathNotCachedPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	t.Setenv(SkipVariable, "")
+	t.Setenv("PATH", "/user/.local/bin:/sys/node/bin:/sys/jdk/bin:/usr/bin:/bin")
+	installFakeLoginShell(t, dir, "bash", "guarded-profile")
+	initialCache := "/user/nvm/bin:/user/sdkman/bin:/user/cargo/bin:/user/.local/bin:/sys/node/bin:/sys/jdk/bin:/usr/bin:/bin"
+	if err := writeCache(cachePath(), initialCache); err != nil {
+		t.Fatal(err)
+	}
+	saveLoginEnvGlobals(t)
+
+	update := Activate()
+	if update == nil {
+		t.Fatal("warm start did not return a refresh func")
+	}
+	if err := update(); err != nil {
+		t.Fatalf("refresh update: %v", err)
+	}
+	gotBytes, err := os.ReadFile(cachePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.TrimSpace(string(gotBytes))
+	for _, pair := range [][2]string{
+		{"/user/nvm/bin", "/sys/node/bin"},
+		{"/user/sdkman/bin", "/sys/jdk/bin"},
+		{"/user/cargo/bin", "/sys/node/bin"},
+	} {
+		userIdx := strings.Index(got, pair[0])
+		sysIdx := strings.Index(got, pair[1])
+		if userIdx < 0 || sysIdx < 0 || userIdx > sysIdx {
+			t.Fatalf("refreshed cache inverted %s (%d) vs %s (%d): %q", pair[0], userIdx, pair[1], sysIdx, got)
+		}
+	}
+}
+
+func TestRestoreInheritedPath(t *testing.T) {
+	t.Run("no-op when Activate did not modify PATH", func(t *testing.T) {
+		saveLoginEnvGlobals(t)
+		mu.Lock()
+		pathModified = false
+		inheritedPath = "/old/bin"
+		hasInheritedPath = true
+		mu.Unlock()
+
+		base := []string{"FOO=bar", "PATH=/current/bin"}
+		got := RestoreInheritedPath(base)
+		if len(got) != 2 || got[0] != "FOO=bar" || got[1] != "PATH=/current/bin" {
+			t.Fatalf("RestoreInheritedPath = %q, want unchanged %q", got, base)
+		}
+	})
+
+	t.Run("restores pre-Activate PATH without mutating input", func(t *testing.T) {
+		saveLoginEnvGlobals(t)
+		mu.Lock()
+		pathModified = true
+		inheritedPath = "/inherited/bin"
+		hasInheritedPath = true
+		mu.Unlock()
+
+		base := []string{"FOO=bar", "PATH=/login/bin:/inherited/bin", "BAZ=qux"}
+		got := RestoreInheritedPath(base)
+		if len(got) != 3 || got[0] != "FOO=bar" || got[1] != "PATH=/inherited/bin" || got[2] != "BAZ=qux" {
+			t.Fatalf("RestoreInheritedPath = %q", got)
+		}
+		if base[1] != "PATH=/login/bin:/inherited/bin" {
+			t.Fatalf("input slice mutated: %q", base)
+		}
+	})
+
+	t.Run("removes PATH when process inherited no PATH", func(t *testing.T) {
+		saveLoginEnvGlobals(t)
+		mu.Lock()
+		pathModified = true
+		inheritedPath = ""
+		hasInheritedPath = false
+		mu.Unlock()
+
+		base := []string{"FOO=bar", "PATH=/login/bin", "BAZ=qux"}
+		got := RestoreInheritedPath(base)
+		if len(got) != 2 || got[0] != "FOO=bar" || got[1] != "BAZ=qux" {
+			t.Fatalf("RestoreInheritedPath = %q, want PATH omitted", got)
+		}
 	})
 }

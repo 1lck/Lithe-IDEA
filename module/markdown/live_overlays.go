@@ -47,6 +47,9 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 		}
 		switch b.kind {
 		case markdown.Item:
+			if p, ok := v.DocProjectionAt(b.first).(*inlineProjection); ok && p.task && p.active == 0 {
+				continue
+			}
 			w.declareLiveTaskCheckbox(b, top, textLeft, src, look)
 		case markdown.Code:
 			w.declareLiveCodeOverlay(b, top, src, look)
@@ -115,6 +118,10 @@ func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, top float32, src int
 		rawLang = fields[0]
 	}
 	lang := trimCodeDisplayLanguage(rawLang, tr(w.lang, "code.plain"))
+	switch strings.ToLower(rawLang) {
+	case "mermaid", "math", "tex", "latex":
+		return
+	}
 	bodyLast := min(b.last, src.LineCount()-1)
 	var body strings.Builder
 	for ln := b.first + 1; ln < bodyLast; ln++ {

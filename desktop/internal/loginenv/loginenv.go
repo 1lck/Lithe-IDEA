@@ -36,10 +36,13 @@ const (
 const SkipVariable = "LITHE_SKIP_SHELL_ENV"
 
 var (
-	mu        sync.Mutex
-	captured  map[string]string
-	activated bool
-	once      sync.Once
+	mu               sync.Mutex
+	captured         map[string]string
+	activated        bool
+	pathModified     bool
+	inheritedPath    string
+	hasInheritedPath bool
+	once             sync.Once
 )
 
 // shellOwnVariables are the ones a shell sets for itself or its terminal rather than from the
@@ -115,6 +118,36 @@ func Merged(base []string) []string {
 		if key != "PATH" && !have[key] {
 			out = append(out, key+"="+value)
 		}
+	}
+	return out
+}
+
+// RestoreInheritedPath returns env with PATH restored to the value this process inherited before
+// Activate modified it. When Activate did not modify PATH (or was never called, as on Windows or
+// in unit tests), env is returned unchanged. The input slice is never mutated.
+func RestoreInheritedPath(env []string) []string {
+	mu.Lock()
+	modified := pathModified
+	original := inheritedPath
+	had := hasInheritedPath
+	mu.Unlock()
+	if !modified {
+		return env
+	}
+	out := make([]string, 0, len(env)+1)
+	replaced := false
+	for _, entry := range env {
+		if key, _, ok := strings.Cut(entry, "="); ok && key == "PATH" {
+			if had && !replaced {
+				out = append(out, "PATH="+original)
+				replaced = true
+			}
+			continue
+		}
+		out = append(out, entry)
+	}
+	if had && !replaced {
+		out = append(out, "PATH="+original)
 	}
 	return out
 }

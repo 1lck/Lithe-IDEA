@@ -552,9 +552,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core #443: bound history shutdown and distinguish cursor closure from Git failure.
 # Keep the operation ID when cancellation races a plugin function submission.
 # Core main #329: scoped plugin view idle backend release and agent handoff validation (includes #443-#445).
-# Core PR #450 (feat/3335-markdown-native-toc at e7aaae0, on top of cb4c963e): markdown.toc deterministic
-# TOC projection command and rust/fixtures/editor/markdown-toc-v1.json (#3335). Switch to main's commit once #450 merges.
-PINNED_CORE_REVISION="e7aaae03fb12c4321ee17ea1619c0d2389cba263"
+# Core main #448: Before Launch behavior booleans on run configurations (Refs #2173).
+# Core main #449: localize agent display names and build-system labels (#2493, #2139).
+PINNED_CORE_REVISION="53046ec24246aa83f93f8fc696c179ea5104e35d"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

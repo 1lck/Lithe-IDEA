@@ -43,6 +43,237 @@ func TestLiveEditingInFileTab(t *testing.T) {
 	synctest.Test(t, testLiveEditingInFileTab)
 }
 
+func TestLiveInlineWriting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const src = "# Title\n\n正文 **粗体** and *italic* `code` [link](https://example.org)\n\n## Next"
+		h, s := openLiveEditor(t, src)
+		v := h.w.sourceView
+		check := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		expect := func(line int, want string) {
+			t.Helper()
+			check(s.Frame())
+			if got, ok := v.RenderedDocBlockText(line); !ok || got != want {
+				t.Fatalf("line %d: rendered=%v text=%q want %q", line, ok, got, want)
+			}
+		}
+		expect(0, "Title")
+		check(s.Keys("left"))
+		expect(0, "# Title")
+		check(s.Keys("right"))
+		expect(0, "Title")
+		at := strings.Index(src, "粗体") + len("粗")
+		v.SetSelection(at, at)
+		expect(2, "正文 **粗体** and italic code link")
+		check(s.Type("新"))
+		h.acceptEdit()
+		expect(2, "正文 **粗新体** and italic code link")
+		at = strings.Index(h.w.draftText(), "example")
+		v.SetSelection(at, at)
+		expect(2, "正文 粗新体 and italic code [link](https://example.org)")
+		v.SetSelection(2, v.TextSnapshot().Len())
+		expect(0, "Title")
+		expect(2, "正文 粗新体 and italic code link")
+		expect(4, "Next")
+		if h.w.draftText() != strings.Replace(src, "粗体", "粗新体", 1) {
+			t.Fatal(h.w.draftText())
+		}
+	})
+}
+
+func TestLiveClosingDelimiter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const src = "- ==重点== and **bold*"
+		h, s := openLiveEditor(t, src)
+		v := h.w.sourceView
+		v.SetSelection(len(src), len(src))
+		if err := s.Type("*"); err != nil {
+			t.Fatal(err)
+		}
+		h.acceptEdit()
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if text, ok := v.RenderedDocBlockText(0); !ok || text != "重点 and bold" {
+			t.Fatalf("after typing: %q rendered=%v", text, ok)
+		}
+		if err := s.Keys("left"); err != nil {
+			t.Fatal(err)
+		}
+		if text, ok := v.RenderedDocBlockText(0); !ok || text != "重点 and **bold**" {
+			t.Fatalf("inside emphasis: %q rendered=%v", text, ok)
+		}
+	})
+}
+
+func TestLiveDragAcrossFormattedParagraphs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const src = "# Title\n\n**first** and *second*\n\n**last**"
+		h, s := openLiveEditor(t, src)
+		v := h.w.sourceView
+		check := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		check(s.Press(v.TextLeft()+1, v.LineTop(2)+v.LineHeight()/2))
+		x, y := v.TextLeft()+150, v.LineTop(4)+v.LineHeight()/2
+		check(s.Move(x, y))
+		check(s.Release(x, y))
+		check(s.Frame())
+		a, b := v.Selection()
+		if a != strings.Index(src, "first") || b != len(src)-2 || !v.DocBlockRendered(2) || !v.DocBlockRendered(4) {
+			t.Fatalf("drag selected %q at %d..%d", src[a:b], a, b)
+		}
+	})
+}
+
+func TestLiveTableCellEditing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const src = "Title\r\n\r\n| A | B |\r\n| --- | :---: |\r\n| 一 |   |"
+		h, s := openLiveEditor(t, src)
+		v := h.w.sourceView
+		check := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		at := strings.Index(src, "A")
+		v.SetSelection(at, at)
+		check(s.Frame())
+		if !v.DocBlockRendered(2) {
+			t.Fatal("entering a cell exposed the table source")
+		}
+		for _, want := range []string{"B", "一", ""} {
+			check(s.Keys("tab"))
+			if v.SelectedText() != want || !v.DocBlockRendered(2) {
+				t.Fatalf("selected %q, want %q", v.SelectedText(), want)
+			}
+		}
+		r, ok := v.CaretRect()
+		if !ok {
+			t.Fatal("missing empty cell caret")
+		}
+		check(s.Click(r.X+1, r.Y+r.Height/2))
+		check(s.Keys("backspace"))
+		check(s.Keys("delete"))
+		if h.w.draftText() != src {
+			t.Fatal("empty cell deletion changed separators")
+		}
+		check(s.Type("二"))
+		h.acceptEdit()
+		check(s.Frame())
+		if got := h.w.draftText(); got != strings.Replace(src, "   |", " 二  |", 1) {
+			t.Fatalf("empty cell: %q", got)
+		}
+		check(s.Keys("shift+tab"))
+		if v.SelectedText() != "一" {
+			t.Fatal(v.SelectedText())
+		}
+		check(s.Keys("tab"))
+		check(s.Keys("tab"))
+		h.acceptEdit()
+		check(s.Frame())
+		if !strings.HasSuffix(h.w.draftText(), "\r\n|   |   |") || !v.DocBlockRendered(2) {
+			t.Fatalf("append row: %q", h.w.draftText())
+		}
+		check(s.Keys("tab"))
+		check(s.Keys("enter"))
+		h.acceptEdit()
+		check(s.Frame())
+		check(s.Type("third"))
+		h.acceptEdit()
+		check(s.Frame())
+		if !strings.HasSuffix(h.w.draftText(), "\r\n|   | third  |") {
+			t.Fatal(h.w.draftText())
+		}
+	})
+}
+
+func TestLiveTableInlineMarkers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const src = "| A | B |\n| --- | --- |\n| **one** | ==two== |"
+		h, s := openLiveEditor(t, src)
+		v := h.w.sourceView
+		for _, tc := range []struct{ word, shown, hidden string }{{"one", "**one**", "=="}, {"two", "==two==", "**"}} {
+			at := strings.Index(src, tc.word) + 1
+			v.SetSelection(at, at)
+			if err := s.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := v.RenderedDocBlockText(0); !ok || !strings.Contains(got, tc.shown) || strings.Contains(got, tc.hidden) {
+				t.Fatalf("inside %s: %q", tc.word, got)
+			}
+		}
+	})
+}
+
+func TestLiveTableTrailingSpace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const src = "| A | B |\n| --- | --- |\n| first | next |"
+		h, s := openLiveEditor(t, src)
+		v := h.w.sourceView
+		at := strings.Index(src, "first") + len("first")
+		v.SetSelection(at, at)
+		if err := s.Type(" "); err != nil {
+			t.Fatal(err)
+		}
+		h.acceptEdit()
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		r, ok := v.CaretRect()
+		v.SetSelection(at, at)
+		before, found := v.CaretRect()
+		if !ok || !found || r.X != before.X {
+			t.Fatalf("trailing space moved caret to another cell: %v -> %v", before, r)
+		}
+		v.SetSelection(at+1, at+1)
+		if err := s.Keys("tab"); err != nil {
+			t.Fatal(err)
+		}
+		if v.SelectedText() != "next" {
+			t.Fatal(v.SelectedText())
+		}
+	})
+}
+
+func TestLiveTaskBody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const src = "- [ ] **Plan** today"
+		h, s := openLiveEditor(t, src)
+		v := h.w.sourceView
+		v.SetSelection(len(src), len(src))
+		if err := s.Type("!"); err != nil {
+			t.Fatal(err)
+		}
+		h.acceptEdit()
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := v.RenderedDocBlockText(0); !ok || !strings.HasSuffix(got, "Plan today!") || strings.Contains(got, "[ ]") {
+			t.Fatalf("task after edit: %q", got)
+		}
+		v.SetSelection(len(src), len(src)-5)
+		if !h.w.toggleTaskOnLine(0) {
+			t.Fatal("toggle failed")
+		}
+		h.acceptEdit()
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if a, c := v.SelectionOffsets(); a != len(src) || c != len(src)-5 || !strings.HasPrefix(h.w.draftText(), "- [x]") {
+			t.Fatalf("toggle: %d %d %q", a, c, h.w.draftText())
+		}
+	})
+}
+
 func testLiveEditingInFileTab(t *testing.T) {
 	const original = "# 标题\r\n\r\n**同文🙂**\r\n\r\n**同文🙂**\r\n\r\n~~~go\r\n# code\r\n~~~"
 	h, session := openLiveEditor(t, original)
@@ -54,15 +285,15 @@ func testLiveEditingInFileTab(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if v.DocBlockRendered(0) || !v.DocBlockRendered(4) || !v.DocBlockRendered(6) || len(w.headings) != 1 {
+	if !v.DocBlockRendered(0) || !v.DocBlockRendered(4) || !v.DocBlockRendered(6) || len(w.headings) != 1 {
 		t.Fatalf("wrong initial projection: %d/%d rendered", v.ActiveDocBlockCount(), v.DocBlockCount())
 	}
 	check(session.Click(v.TextLeft()+1, v.LineTop(4)+v.LineHeight()/2))
-	if _, at := v.SelectionOffsets(); at != strings.LastIndex(original, "同文") || v.DocBlockRendered(4) || !v.DocBlockRendered(2) {
+	if _, at := v.SelectionOffsets(); at != strings.LastIndex(original, "同文") || !v.DocBlockRendered(4) || !v.DocBlockRendered(2) {
 		t.Fatalf("click at repeated paragraph landed at byte %d", at)
 	}
 	check(session.Compose("zhong"))
-	if !v.IsComposing() || len(w.edits) != 0 || v.DocBlockRendered(4) {
+	if !v.IsComposing() || len(w.edits) != 0 || !v.DocBlockRendered(4) {
 		t.Fatal("preedit reached host or collapsed the active block")
 	}
 	check(session.Type("中🙂"))
@@ -86,10 +317,11 @@ func testLiveEditingInFileTab(t *testing.T) {
 	}
 	check(session.Keys("shift+up"))
 	start, end := v.Selection()
-	if start == end || v.DocBlockRendered(4) {
+	if start == end || !v.DocBlockRendered(4) {
 		t.Fatal("arrow selection skipped rendered block")
 	}
 	for _, mode := range []viewMode{modeSource, modeSplit, modePreview} {
+		openMarkdownTools(t, session, w)
 		check(session.ClickLabel(tr(w.lang, "mode."+string(mode))))
 		check(session.Frame())
 		a, b := v.Selection()

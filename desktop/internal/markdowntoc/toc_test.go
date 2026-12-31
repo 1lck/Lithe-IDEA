@@ -3,6 +3,7 @@ package markdowntoc
 import (
 	"encoding/json"
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
@@ -53,5 +54,21 @@ func TestVisibleActiveRowFallsBackToCollapsedAncestor(t *testing.T) {
 	}
 	if got := ActiveHeadingByOffset(resp.Nodes, 35); got != 1 {
 		t.Fatalf("ActiveHeadingByOffset(35) = %d, want 1", got)
+	}
+}
+
+func TestPruningOnlyRequiresProjectionWhenLiveKeysAreEvicted(t *testing.T) {
+	nodes := make([]Node, MaxFoldStateKeys+1)
+	folds := map[string]bool{"stale": true, "off": false}
+	for i := range nodes {
+		nodes[i].Key = strconv.Itoa(i)
+		folds[nodes[i].Key] = true
+	}
+	if !PruneFoldMap(folds, nodes) || len(folds) != MaxFoldStateKeys || folds[nodes[MaxFoldStateKeys].Key] {
+		t.Fatal("expected the last live key to be evicted")
+	}
+	folds["missing"] = true
+	if PruneFoldMap(folds, nodes) || len(folds) != MaxFoldStateKeys {
+		t.Fatal("a missing key changed the projection")
 	}
 }

@@ -121,9 +121,9 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 	}
 	bounds := ui.Rect{
 		X:      x,
-		Y:      area.Y + 24,
+		Y:      area.Y + 44,
 		Width:  20,
-		Height: min(height, area.Height-48),
+		Height: min(height, area.Height-68),
 	}
 	active := w.activeHeadingIndex()
 	topLevel := w.headings[0].level

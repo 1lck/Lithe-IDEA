@@ -224,9 +224,11 @@ func (a *App) ensureMarkdownTOC(s *markdownPreviewState) {
 	docChanged := !t.valid || t.cachedRev != s.revision || t.cachedWindowed != s.windowed || t.cachedWindow != s.shown
 	resp := a.projectMarkdownTOC(s, nil)
 	if docChanged {
-		markdowntoc.PruneFoldMap(t.tocCollapsed, resp.Nodes)
-		markdowntoc.PruneFoldMap(t.bodyFolded, resp.Nodes)
-		resp = a.projectMarkdownTOC(s, nil)
+		treeEvicted := markdowntoc.PruneFoldMap(t.tocCollapsed, resp.Nodes)
+		bodyEvicted := markdowntoc.PruneFoldMap(t.bodyFolded, resp.Nodes)
+		if treeEvicted || bodyEvicted {
+			resp = a.projectMarkdownTOC(s, nil)
+		}
 	}
 	t.nodes = resp.Nodes
 	t.rows = resp.VisibleRows

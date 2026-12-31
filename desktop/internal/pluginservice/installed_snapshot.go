@@ -70,54 +70,74 @@ func (s *Service) readInstalled(ctx context.Context, entries []pluginmanager.Ent
 		captured = append(captured, entry)
 		snapshot.manifests = append(snapshot.manifests, installedManifest{entry: entry, manifest: manifest})
 	}
-	language := s.runtimeLanguage()
-	snapshot.catalog, snapshot.catalogErr = pluginmanager.ProjectWithLocalization(ctx, s.kernel, captured, language, nil)
-	if language != "" && len(snapshot.catalog.Localizations) > 0 {
-		localizations := make(map[int]map[string]string)
-		anyFiles := false
-		for _, report := range snapshot.catalog.Localizations {
-			if !report.ReadRequired || report.PluginIndex < 0 || report.PluginIndex >= len(captured) {
-				continue
-			}
-			installed := captured[report.PluginIndex].Installed
-			files, unreadable, readErr := pluginsettings.ReadTranslations(ctx, installed.Path, report.PluginSettingsLocalization)
-			if readErr != nil {
-				if ctx.Err() != nil {
-					return InstalledSnapshot{}, errors.Join(append(failures, readErr)...)
-				}
-				failures = append(failures, readErr)
-				continue
-			}
-			for _, bad := range unreadable {
-				failures = append(failures, fmt.Errorf("plugin %s@%s localization %s: %w", installed.ID, installed.Version, bad.Path, bad.Err))
-			}
-			localizations[report.PluginIndex] = files
-			if len(files) > 0 {
-				anyFiles = true
-			}
-		}
-		if anyFiles {
-			localizedCatalog, localizedErr := pluginmanager.ProjectWithLocalization(ctx, s.kernel, captured, language, localizations)
-			if localizedErr == nil || len(localizedCatalog.Plugins) == len(captured) {
-				snapshot.catalog = localizedCatalog
-				snapshot.catalogErr = localizedErr
-				for _, report := range localizedCatalog.Localizations {
-					for _, rejected := range report.Rejected {
-						if rejected.Error.Field != "" {
-							failures = append(failures, fmt.Errorf("plugin %s localization %s rejected: %s at %s: %s",
-								report.PluginID, rejected.Path, rejected.Error.Code, rejected.Error.Field, rejected.Error.Message))
-						} else {
-							failures = append(failures, fmt.Errorf("plugin %s localization %s rejected: %s: %s",
-								report.PluginID, rejected.Path, rejected.Error.Code, rejected.Error.Message))
-						}
-					}
-				}
-			} else {
-				failures = append(failures, localizedErr)
-			}
-		}
+	catalog, catalogErr, locErr := s.projectInstalledCatalog(ctx, captured)
+	if ctx.Err() != nil {
+		return InstalledSnapshot{}, errors.Join(append(failures, catalogErr, locErr, ctx.Err())...)
+	}
+	snapshot.catalog = catalog
+	snapshot.catalogErr = catalogErr
+	if locErr != nil {
+		failures = append(failures, locErr)
 	}
 	return snapshot, errors.Join(failures...)
+}
+
+// projectInstalledCatalog asks Core for the installed contributions catalog using the current
+// runtime UI language and packaged l10n/<language>.json files. It returns the catalog, Core's
+// catalog error (for manifest rejections or failed requests), and any translation read or rejection
+// errors so callers preserve partial results while reporting every rejected file.
+func (s *Service) projectInstalledCatalog(ctx context.Context, entries []pluginmanager.Entry) (core.InstalledContributions, error, error) {
+	language := s.runtimeLanguage()
+	catalog, catalogErr := pluginmanager.ProjectWithLocalization(ctx, s.kernel, entries, language, nil)
+	if language == "" || len(catalog.Localizations) == 0 {
+		return catalog, catalogErr, nil
+	}
+	var failures []error
+	localizations := make(map[int]map[string]string)
+	anyFiles := false
+	for _, report := range catalog.Localizations {
+		if !report.ReadRequired || report.PluginIndex < 0 || report.PluginIndex >= len(entries) {
+			continue
+		}
+		installed := entries[report.PluginIndex].Installed
+		files, unreadable, readErr := pluginsettings.ReadTranslations(ctx, installed.Path, report.PluginSettingsLocalization)
+		if readErr != nil {
+			if ctx.Err() != nil {
+				return core.InstalledContributions{}, nil, readErr
+			}
+			failures = append(failures, readErr)
+			continue
+		}
+		for _, bad := range unreadable {
+			failures = append(failures, fmt.Errorf("plugin %s@%s localization %s: %w", installed.ID, installed.Version, bad.Path, bad.Err))
+		}
+		localizations[report.PluginIndex] = files
+		if len(files) > 0 {
+			anyFiles = true
+		}
+	}
+	if !anyFiles {
+		return catalog, catalogErr, errors.Join(failures...)
+	}
+	localizedCatalog, localizedErr := pluginmanager.ProjectWithLocalization(ctx, s.kernel, entries, language, localizations)
+	if localizedErr == nil || len(localizedCatalog.Plugins) == len(entries) {
+		catalog = localizedCatalog
+		catalogErr = localizedErr
+		for _, report := range localizedCatalog.Localizations {
+			for _, rejected := range report.Rejected {
+				if rejected.Error.Field != "" {
+					failures = append(failures, fmt.Errorf("plugin %s localization %s rejected: %s at %s: %s",
+						report.PluginID, rejected.Path, rejected.Error.Code, rejected.Error.Field, rejected.Error.Message))
+				} else {
+					failures = append(failures, fmt.Errorf("plugin %s localization %s rejected: %s: %s",
+						report.PluginID, rejected.Path, rejected.Error.Code, rejected.Error.Message))
+				}
+			}
+		}
+	} else {
+		failures = append(failures, localizedErr)
+	}
+	return catalog, catalogErr, errors.Join(failures...)
 }
 
 // InstalledSummary is one row of the Installed tab: an installed package and what Core summarised
@@ -138,7 +158,9 @@ func (s *Service) InstalledSummaries(ctx context.Context, entries []pluginmanage
 	var catalog core.InstalledContributions
 	err := ErrAssembly
 	if s != nil && s.kernel != nil {
-		catalog, err = pluginmanager.Project(ctx, s.kernel, entries)
+		var catalogErr, locErr error
+		catalog, catalogErr, locErr = s.projectInstalledCatalog(ctx, entries)
+		err = errors.Join(catalogErr, locErr)
 	}
 	rows := make([]InstalledSummary, 0, len(entries))
 	if len(catalog.Summaries) != len(entries) {

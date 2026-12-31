@@ -46,6 +46,7 @@ type DocBlockAnchor struct {
 // anchor table for one specific document generation, revision, block identity,
 // and content fingerprint.
 type PreparedDocBlock struct {
+	Projection       DocProjection
 	DocGeneration    uint64
 	Revision         int
 	BlockID          uint64
@@ -55,9 +56,30 @@ type PreparedDocBlock struct {
 	EstimatedIRBytes int
 }
 
+// DocProjection keeps an editable block typeset. Positions are block-local
+// byte offsets. A negative caret hides all optional formatting delimiters.
+type DocProjection interface {
+	SetCaret(doc *markdown.Document, caret int) (layoutChanged bool)
+	VisibleOffset(source int) int
+	SourceOffset(visible int, upstream bool) int
+}
+
+// DocProjectionAt returns the currently painted mapping for an input event.
+// It is invalidated by editing or relayout and must not be retained.
+func (v *View) DocProjectionAt(line int) DocProjection {
+	i := v.activeDocBlockAtLine(line)
+	if i < 0 {
+		return nil
+	}
+	return v.docs.blocks[v.docs.active[i].blockIdx].projection
+}
+
 // DocBlockCallbacks wires host-side parsing, link activation, and fenced-code
 // syntax highlighting for rendered doc blocks.
 type DocBlockCallbacks struct {
+	// Inline enables synchronous layout of editable projections on typing frames.
+	Inline        bool
+	DecorateSpan  func(markdown.Span) (components.MarkdownSpanDecoration, bool)
 	RequestParse  func(docGen uint64, revision int, blockID uint64, startLine, endLine int, contentHash uint64, shellKind, dialect string)
 	OnLinkClick   func(dest string, blockID uint64)
 	HighlightCode func(language, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun
@@ -136,6 +158,8 @@ type docFontKey struct {
 }
 
 type docBlockEntry struct {
+	projection  DocProjection
+	paintedY    float32
 	blockID     uint64
 	startLine   int
 	endLine     int
@@ -304,6 +328,9 @@ func (v *View) SetDocBlockCandidates(docGen uint64, revision int, candidates []D
 	if d.docGen != 0 && docGen < d.docGen {
 		return
 	}
+	if d.cb.Inline && docGen == d.docGen && v.refreshInlineCandidates(candidates) {
+		return
+	}
 	var anchor docScrollAnchor
 	if v.painted && len(d.active) > 0 {
 		anchor = v.captureDocScrollAnchor(v.lineH, v.area.Y, v.textLeft, v.scrollX)
@@ -442,6 +469,28 @@ func (v *View) SetDocBlockCandidates(docGen uint64, revision int, candidates []D
 	}
 }
 
+// shiftDocBlocks already released the edited layouts. When ranges stay the
+// same, a keystroke only needs to rearm those entries for layout.
+func (v *View) refreshInlineCandidates(candidates []DocBlockCandidate) bool {
+	blocks := v.docs.blocks
+	if len(blocks) != len(candidates) {
+		return false
+	}
+	for i, c := range candidates {
+		e := &blocks[i]
+		if e.startLine != c.StartLine || e.endLine != c.EndLine || e.shellKind != c.ShellKind || e.dialect != c.Dialect || !e.invalidated && e.contentHash != c.ContentHash {
+			return false
+		}
+	}
+	for i, c := range candidates {
+		if blocks[i].invalidated {
+			blocks[i].invalidated = false
+			blocks[i].contentHash = c.ContentHash
+		}
+	}
+	return true
+}
+
 // InstallPreparedDocBlock installs a background-parsed IR for one doc block if
 // its generation, revision, identity, and content fingerprint still match and
 // it passes static admission caps and cache memory admission.
@@ -496,6 +545,7 @@ func (v *View) InstallPreparedDocBlock(prepared PreparedDocBlock) bool {
 	}
 
 	entry.doc = prepared.Doc
+	entry.projection = prepared.Projection
 	entry.anchors = slices.Clone(prepared.Anchors)
 	entry.estimatedIRBytes = prepared.EstimatedIRBytes
 	entry.hasDoc = true
@@ -935,6 +985,26 @@ func (v *View) stepRowAcrossDocBlocks(row, dir int) int {
 		}
 		ab := v.docs.active[dr.block]
 		if v.docs.cb.SourceOffset != nil {
+			if v.docs.blocks[ab.blockIdx].projection != nil {
+				// A large heading can occupy several editor rows but only
+				// one visual line. Skip its padding when leaving that line.
+				if r, ok := v.projectedCaret(v.caret); ok && v.activeDocBlockAtLine(v.text.LineOf(v.caret)) == dr.block {
+					view := v.docs.blocks[ab.blockIdx].view
+					edge := 0
+					if dir > 0 {
+						edge = view.TextLen()
+					}
+					if boundary, ok := view.CaretAt(edge); ok && boundary.Y == r.Y {
+						if dir > 0 {
+							row = ab.displayStartRow + ab.rows
+						} else {
+							row = ab.displayStartRow - 1
+						}
+						continue
+					}
+				}
+				return row
+			}
 			v.expandDocBlockByIndex(ab.blockIdx)
 			if dir > 0 {
 				return v.lineRow(ab.startLine)
@@ -1000,7 +1070,11 @@ func (v *View) expandDocBlockAtLine(line int) bool {
 	if abIdx < 0 {
 		return false
 	}
-	return v.expandDocBlockByIndex(v.docs.active[abIdx].blockIdx)
+	idx := v.docs.active[abIdx].blockIdx
+	if v.docs.blocks[idx].projection != nil {
+		return false
+	}
+	return v.expandDocBlockByIndex(idx)
 }
 
 // expandDocBlocksInLineRange exits rendered mode for every active doc block
@@ -1024,6 +1098,9 @@ func (v *View) expandDocBlocksInLineRange(firstLine, lastLine int) bool {
 	changed := false
 	for ; i < len(a) && a[i].startLine <= lastLine; i++ {
 		entry := &v.docs.blocks[a[i].blockIdx]
+		if entry.projection != nil {
+			continue
+		}
 		if entry.wantRendered {
 			entry.wantRendered = false
 			entry.pinned = false
@@ -1345,6 +1422,7 @@ func (v *View) makeDocCacheRoom(needBytes, needEntries, budgetCap int, skipBlock
 // compact height metadata (measuredHeight, measuredRows, measuredWidth,
 // measuredFontKey) so off-screen LRU eviction never shifts scrollbars.
 func (v *View) evictDocBlockCache(entry *docBlockEntry) {
+	entry.projection = nil
 	d := &v.docs
 	if entry.inCache {
 		d.cacheBytes = max(d.cacheBytes-entry.cachedBytes, 0)
@@ -1426,11 +1504,12 @@ func (v *View) currentDocFontKey() docFontKey {
 
 func (v *View) docMarkdownStyle() components.MarkdownStyle {
 	return components.MarkdownStyle{
-		Size:       v.font.Size,
-		LineHeight: v.lineH,
-		MonoFace:   v.font.Face,
-		Highlight:  v.docs.cb.HighlightCode,
-		Image:      v.docs.cb.Image,
+		Size:         v.font.Size,
+		LineHeight:   v.lineH,
+		MonoFace:     v.font.Face,
+		Highlight:    v.docs.cb.HighlightCode,
+		Image:        v.docs.cb.Image,
+		DecorateSpan: v.docs.cb.DecorateSpan,
 	}
 }
 
@@ -1484,11 +1563,26 @@ func (v *View) requestVisibleDocBlockParses() {
 func (v *View) syncEditableDocBlocks() {
 	start, end := v.Selection()
 	first, last := v.text.LineOf(start), v.text.LineOf(end)
+	visFirst, visLast, visible := v.visibleDocLineBounds()
 	changed := false
 	for i := range v.docs.blocks {
 		e := &v.docs.blocks[i]
 		outside := e.endLine < first || e.startLine > last
-		show := !e.invalidated && !v.HasExtraCarets() && (outside || v.readOnly && start == end)
+		if v.docs.cb.Inline && !outside && visible && e.endLine >= visFirst && e.startLine <= visLast && !e.hasDoc && !e.invalidated && !e.rejectedAdmission && !e.parseRequested && e.deferredEpoch != v.docs.budgetEpoch && v.docs.cb.RequestParse != nil {
+			e.parseRequested = true
+			v.docs.cb.RequestParse(v.docs.docGen, v.revision, e.blockID, e.startLine, e.endLine, e.contentHash, e.shellKind, e.dialect)
+		}
+		// Keep the hit geometry stable between pointer down and release.
+		if e.projection != nil && !v.dragging {
+			caret := -1
+			if !outside && start == end && !v.readOnly {
+				caret = start - v.text.LineStart(e.startLine)
+			}
+			if e.projection.SetCaret(&e.doc, caret) {
+				e.measuredWidth = 0
+			}
+		}
+		show := !e.invalidated && !v.HasExtraCarets() && (outside || v.readOnly && start == end || e.projection != nil)
 		if e.wantRendered != show {
 			e.wantRendered = show
 			e.deferredEpoch = 0
@@ -1586,7 +1680,7 @@ func (v *View) prepareDocBlocks(canvas *gfx.Canvas, cols int, wasPainted bool, w
 
 	// Typing frames skip new doc block layout and only request a follow-up frame
 	// when visible blocks are still waiting to be laid out or parsed.
-	if d.editedThisFrame {
+	if d.editedThisFrame && !d.cb.Inline {
 		if wrapChanged || lineHChanged {
 			var anchor docScrollAnchor
 			if wasPainted {
@@ -1732,6 +1826,9 @@ func (v *View) layoutDocBlockEntry(canvas *gfx.Canvas, entry *docBlockEntry, sty
 	}
 
 	actualBytes := entry.doc.AllocatedBytes() + entry.view.AllocatedBytes()
+	if entry.projection != nil {
+		actualBytes = irBytes + entry.view.AllocatedBytes()
+	}
 	delta := actualBytes - entry.cachedBytes
 	if delta > 0 && !v.makeDocCacheRoom(delta, needEntry, budgetCap, entry.blockID) {
 		entry.view = nil
@@ -1986,7 +2083,13 @@ func (v *View) docBlockSelected(ab activeDocBlock, selStart, selEnd int) bool {
 func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, ab activeDocBlock, top, blockH float32, selected bool, linkBase *int) {
 	entry := &v.docs.blocks[ab.blockIdx]
 
-	if selected && look.Selection.Alpha > 0 {
+	var selection base.TextRange
+	if selected && entry.projection != nil {
+		start, end := v.Selection()
+		baseOffset := v.text.LineStart(ab.startLine)
+		selection.Anchor = entry.projection.VisibleOffset(start - baseOffset)
+		selection.Focus = entry.projection.VisibleOffset(end - baseOffset)
+	} else if selected && look.Selection.Alpha > 0 {
 		selTop := max(top, textArea.Y)
 		selBottom := min(top+blockH, textArea.Y+textArea.Height)
 		if selBottom > selTop {
@@ -2020,6 +2123,7 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 	}
 	paintX := v.textLeft + v.docInsetX() - v.scrollX
 	paintY := top + v.docPaddingY()
+	entry.paintedY = paintY
 
 	var linksScope gfx.Scope
 	baseIdx := *linkBase
@@ -2027,12 +2131,13 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 		linksScope = v.docs.linkScope
 	}
 	entry.view.Paint(canvas, components.MarkdownPaint{
-		Look:  mdLook,
-		X:     paintX,
-		Y:     paintY,
-		Clip:  textArea,
-		Links: linksScope,
-		Base:  baseIdx,
+		Selection: selection,
+		Look:      mdLook,
+		X:         paintX,
+		Y:         paintY,
+		Clip:      textArea,
+		Links:     linksScope,
+		Base:      baseIdx,
 	})
 	if !linksScope.IsZero() {
 		count := entry.view.LinkCount()
@@ -2044,6 +2149,24 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 		})
 		*linkBase = baseIdx + count
 	}
+}
+
+func (v *View) projectedCaret(offset int) (gfx.Rect, bool) {
+	if !v.docs.cb.Inline {
+		return gfx.Rect{}, false
+	}
+	i := v.activeDocBlockAtLine(v.text.LineOf(offset))
+	if i < 0 {
+		return gfx.Rect{}, false
+	}
+	ab := v.docs.active[i]
+	e := &v.docs.blocks[ab.blockIdx]
+	if e.projection == nil || e.view == nil {
+		return gfx.Rect{}, false
+	}
+	r, ok := e.view.CaretAt(e.projection.VisibleOffset(offset - v.text.LineStart(ab.startLine)))
+	r.Y += v.area.Y + float32(ab.displayStartRow)*v.lineH - v.scroll - e.paintedY
+	return r, ok
 }
 
 func (v *View) paintDocBlockFallback(canvas *gfx.Canvas, textArea gfx.Rect, ab activeDocBlock, top, blockH float32) {

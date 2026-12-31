@@ -295,9 +295,9 @@ func unfoldKeys(nodes []Node, jumpIndex *int, bodySet map[string]struct{}) []str
 	}
 	out := make([]string, 0, len(chain))
 	for i := len(chain) - 1; i >= 0; i-- {
-		key := nodes[chain[i]].Key
-		if _, ok := bodySet[key]; ok {
-			out = append(out, key)
+		node := nodes[chain[i]]
+		if _, ok := bodySet[node.Key]; ok && node.Foldable {
+			out = append(out, node.Key)
 		}
 	}
 	return out
@@ -357,9 +357,11 @@ func VisibleActiveRow(nodes []Node, rows []Row, activeIdx int) (int, bool) {
 }
 
 // PruneFoldMap removes keys no longer present in nodes and enforces MaxFoldStateKeys.
-func PruneFoldMap(m map[string]bool, nodes []Node) {
+// It reports whether a live key was evicted. Removing absent keys alone
+// cannot change the projection and does not require another pass.
+func PruneFoldMap(m map[string]bool, nodes []Node) bool {
 	if len(m) == 0 {
-		return
+		return false
 	}
 	valid := make(map[string]struct{}, len(nodes))
 	for _, n := range nodes {
@@ -385,7 +387,9 @@ func PruneFoldMap(m map[string]bool, nodes []Node) {
 				}
 			}
 		}
+		return true
 	}
+	return false
 }
 
 // SortedKeys returns sorted true keys from m.

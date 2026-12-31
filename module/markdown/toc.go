@@ -102,18 +102,8 @@ func (w *previewWindow) ensureTOC() {
 	}
 	docChanged := !t.valid || t.cachedSeq != w.docSeq
 	inputs := w.tocInputs()
-	resp := markdowntoc.Project(markdowntoc.Request{
-		Headings:     inputs,
-		BlockCount:   len(w.doc.Blocks),
-		Numbering:    numbering,
-		Query:        t.filter,
-		TocCollapsed: markdowntoc.SortedKeys(t.tocCollapsed),
-		BodyFolded:   markdowntoc.SortedKeys(t.bodyFolded),
-	})
-	if docChanged {
-		markdowntoc.PruneFoldMap(t.tocCollapsed, resp.Nodes)
-		markdowntoc.PruneFoldMap(t.bodyFolded, resp.Nodes)
-		resp = markdowntoc.Project(markdowntoc.Request{
+	project := func() markdowntoc.Response {
+		return markdowntoc.Project(markdowntoc.Request{
 			Headings:     inputs,
 			BlockCount:   len(w.doc.Blocks),
 			Numbering:    numbering,
@@ -121,6 +111,14 @@ func (w *previewWindow) ensureTOC() {
 			TocCollapsed: markdowntoc.SortedKeys(t.tocCollapsed),
 			BodyFolded:   markdowntoc.SortedKeys(t.bodyFolded),
 		})
+	}
+	resp := project()
+	if docChanged {
+		treeEvicted := markdowntoc.PruneFoldMap(t.tocCollapsed, resp.Nodes)
+		bodyEvicted := markdowntoc.PruneFoldMap(t.bodyFolded, resp.Nodes)
+		if treeEvicted || bodyEvicted {
+			resp = project()
+		}
 	}
 	t.nodes = resp.Nodes
 	t.rows = resp.VisibleRows
