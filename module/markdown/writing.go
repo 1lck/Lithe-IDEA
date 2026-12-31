@@ -403,8 +403,26 @@ func (w *previewWindow) formatLink(start, end int, selected, dest string) bool {
 
 func linkEnd(s string) int {
 	depth := 0
+	var quote byte
 	for i := 0; i < len(s); i++ {
+		if quote != 0 {
+			switch s[i] {
+			case '\\':
+				i++
+			case '\n', '\r':
+				return -1
+			case quote:
+				quote = 0
+			}
+			continue
+		}
 		switch s[i] {
+		case '"', '\'':
+			// Only a quote after a separator starts a title. Parentheses
+			// inside it do not affect the destination's closing delimiter.
+			if depth == 0 && i > 0 && (s[i-1] == ' ' || s[i-1] == '\t') {
+				quote = s[i]
+			}
 		case '\n', '\r':
 			return -1
 		case '\\':
@@ -434,7 +452,10 @@ func existingLink(line string, start, end int) (int, int, bool) {
 			break
 		}
 		if open >= 0 && open <= start && end <= at+close+1 && (open == 0 || line[open-1] != '!') {
-			return at, at + close, true
+			raw := line[at : at+close]
+			dest := strings.TrimLeft(raw, " \t")
+			start := at + len(raw) - len(dest)
+			return start, start + len(linkDestinationSource(dest)), true
 		}
 		at += close + 1
 	}
