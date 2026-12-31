@@ -252,7 +252,7 @@ func (s *markdownPreviewState) sync(d *document) {
 	s.toc.valid = false
 	if s.too {
 		s.source = ""
-		s.parsed.Parse("")
+		markdownhtml.Parse(&s.parsed, "")
 		markdownhtml.Apply(&s.doc, &s.parsed, "")
 		return
 	}
@@ -267,7 +267,7 @@ func (s *markdownPreviewState) sync(d *document) {
 			s.lineStarts = append(s.lineStarts, i+1)
 		}
 	}
-	s.parsed.Parse(s.source)
+	markdownhtml.Parse(&s.parsed, s.source)
 	markdownhtml.Apply(&s.doc, &s.parsed, s.source)
 	for i := range s.doc.Blocks {
 		b := &s.doc.Blocks[i]
