@@ -287,6 +287,9 @@ func (v *View) countSmall() {
 
 // countBlock counts the rows of the lines of block, the first of which is line first.
 func (v *View) countBlock(block, first int) {
+	if v.wraps.skipFolded(block, first, &v.fold) {
+		return
+	}
 	v.wraps.count(block, func(lines []lineWrap, fresh bool) {
 		if fresh {
 			v.countFresh(first, lines)
@@ -389,6 +392,9 @@ func (v *View) settleRows(canvas *gfx.Canvas) {
 	v.ensureRows()
 	x := &v.wraps
 	if x.pending() == 0 {
+		if v.rowsJob != nil {
+			v.dropRowsJob()
+		}
 		return
 	}
 	row := int(v.scroll / v.lineH)
@@ -396,13 +402,13 @@ func (v *View) settleRows(canvas *gfx.Canvas) {
 	was := x.rowsBefore(top)
 	// The lines in view: block after block from the top line's, until their rows fill the view.
 	need := int(v.area.Height/v.lineH) + 2
-	for line := top; line < x.len(); {
-		block, first, n := x.blockOf(line)
+	for block, first, _ := x.blockOf(top); block < len(x.blocks); block++ {
 		if x.isStale(block) {
 			v.countBlock(block, first)
 		}
-		line = first + n
-		if x.rowsBefore(line)-x.rowsBefore(top) >= need {
+		b := &x.blocks[block]
+		first += b.n
+		if b.rows > 0 && x.rowsBefore(first)-x.rowsBefore(top) >= need {
 			break
 		}
 	}
