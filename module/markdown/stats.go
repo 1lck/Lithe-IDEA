@@ -873,10 +873,6 @@ func skipAngleConstruct(input string, start int) (int, bool) {
 	return 0, false
 }
 
-func isASCIIPunct(b byte) bool {
-	return (b >= '!' && b <= '/') || (b >= ':' && b <= '@') || (b >= '[' && b <= '`') || (b >= '{' && b <= '~')
-}
-
 func isASCIIAlpha(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
