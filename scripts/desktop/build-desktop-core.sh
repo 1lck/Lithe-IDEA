@@ -554,8 +554,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #329: scoped plugin view idle backend release and agent handoff validation (includes #443-#445).
 # Core main #448: Before Launch behavior booleans on run configurations (Refs #2173).
 # Core main #449: localize agent display names and build-system labels (#2493, #2139).
-# TEMPORARY: points to Lithe-IDEA/Lithe-core-rust#451 head for Draft CI; replace with Core main's squashed commit before merge.
-PINNED_CORE_REVISION="79b47a28cf2b99c542f92682c52af50adea3a6dd"
+# Core main #451: local branch protection defaults, override precedence, draft validation, and write gates (includes #452).
+PINNED_CORE_REVISION="c345ff1a949e1971b18353c7bd86e54bd51bb895"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
