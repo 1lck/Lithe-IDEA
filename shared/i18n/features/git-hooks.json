@@ -130,6 +130,11 @@
       "parameters": { "name": "string", "reason": "string" }
     },
     {
+      "id": "desktop.gitHooks.toggleHelp",
+      "description": "Git Hooks dialog: tooltip explaining platform hook toggling semantics and read-only directories",
+      "platforms": ["desktop"]
+    },
+    {
       "id": "desktop.commit.noVerify",
       "description": "Commit options: one-shot checkbox to skip Git hooks (--no-verify)",
       "platforms": ["desktop"]
@@ -155,8 +160,8 @@
       "platforms": ["desktop"]
     },
     {
-      "id": "desktop.push.viewOutput",
-      "description": "Push failure notification action: open Git Console to inspect output",
+      "id": "desktop.push.noVerifyHelp",
+      "description": "Push dialog: tooltip explaining one-shot --no-verify behavior",
       "platforms": ["desktop"]
     }
   ],
@@ -186,12 +191,13 @@
       "desktop.gitHooks.statusSample": "Sample",
       "desktop.gitHooks.loadFailed": "Could not load Git hooks: {reason}",
       "desktop.gitHooks.toggleFailed": "Could not update hook {name}: {reason}",
+      "desktop.gitHooks.toggleHelp": "On Unix, toggling changes execute permissions; on Windows, disabling renames the file to .lithe-disabled without overwriting existing files. Custom core.hooksPath directories and remote workspaces are read-only.",
       "desktop.commit.noVerify": "Skip Git hooks (--no-verify)",
       "desktop.commit.noVerifyHelp": "Bypass pre-commit and commit-msg hooks for this commit only. Resets automatically after a successful commit.",
       "desktop.commit.noVerifyNote": "Git hooks will be skipped (--no-verify) for this run.",
       "desktop.commit.viewOutput": "View Output",
       "desktop.push.noVerify": "Skip Git hooks (--no-verify)",
-      "desktop.push.viewOutput": "View Git Console"
+      "desktop.push.noVerifyHelp": "Bypass pre-push hooks for this push only. Resets automatically when reopening the dialog."
     },
     "zh-CN": {
       "desktop.git.hooks": "管理 Hooks…",
@@ -218,12 +224,13 @@
       "desktop.gitHooks.statusSample": "示例模板",
       "desktop.gitHooks.loadFailed": "无法加载 Git Hooks：{reason}",
       "desktop.gitHooks.toggleFailed": "无法更新 Hook {name}：{reason}",
+      "desktop.gitHooks.toggleHelp": "在 Unix 上切换文件执行权限；在 Windows 上停用时会重命名为 .lithe-disabled 且不覆盖已有文件。自定义 core.hooksPath 目录与远程工作区保持只读。",
       "desktop.commit.noVerify": "跳过 Git Hooks（--no-verify）",
       "desktop.commit.noVerifyHelp": "仅本次提交跳过 pre-commit 与 commit-msg 钩子。提交成功后自动复位。",
       "desktop.commit.noVerifyNote": "本次将跳过 Git Hooks（--no-verify）。",
       "desktop.commit.viewOutput": "查看输出",
       "desktop.push.noVerify": "跳过 Git Hooks（--no-verify）",
-      "desktop.push.viewOutput": "查看 Git 控制台"
+      "desktop.push.noVerifyHelp": "仅本次推送跳过 pre-push 钩子。重新打开弹窗时自动复位。"
     }
   }
 }

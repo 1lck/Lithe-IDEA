@@ -487,7 +487,7 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 // drawCommitOptions shows Git options and the checks available in this area.
 func (a *App) drawCommitOptions(p *project, cs *commitState, lists bool) {
 	t, lang := a.text.Commit, a.language()
-	button, clicked := a.gitToolButton(t.Options, icons.Settings, cs.signOff || cs.authorText() != "", false)
+	button, clicked := a.gitToolButton(t.Options, icons.Settings, cs.signOff || cs.noVerify || cs.authorText() != "", false)
 	if clicked {
 		cs.optionsOpen = !cs.optionsOpen
 		if cs.optionsOpen && lists && p != nil && len(p.runConfigs.list) == 0 && !p.runConfigs.loading {

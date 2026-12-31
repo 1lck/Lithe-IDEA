@@ -50,7 +50,11 @@ func (a *App) drawGitHooksDialog(p *project) {
 			ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 				if s.hasSnap {
 					ui.Column().Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(gitHooksSourceLabel(lang, s.snapshot)).FontSize(size).Weight(gfx.WeightMedium).Ellipsis()
+						ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
+							ui.Text(gitHooksSourceLabel(lang, s.snapshot)).FontSize(size).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
+							ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).
+								Tooltip(i18n.Shared(lang, "desktop.gitHooks.toggleHelp"))
+						})
 						ui.Text(i18n.SharedFormat(lang, "desktop.gitHooks.directory", map[string]string{"path": s.snapshot.Directory})).
 							Mono().FontSize(size).Color(a.colors.Subtle).Ellipsis()
 					})

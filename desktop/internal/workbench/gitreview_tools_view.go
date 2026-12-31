@@ -133,11 +133,15 @@ func (a *App) drawPushDialog(p *project) {
 					ui.After(func() { a.loadPush(p) })
 				}
 				ui.Spacer()
-				beforeNoVerify := s.noVerify
-				ui.Checkbox(&s.noVerify, i18n.Shared(lang, "desktop.push.noVerify")).Disabled(locked)
-				if locked {
-					s.noVerify = beforeNoVerify
-				}
+				ui.Row().Items(ui.Center).Gap(4).Shrink(0).Children(func() {
+					beforeNoVerify := s.noVerify
+					ui.Checkbox(&s.noVerify, i18n.Shared(lang, "desktop.push.noVerify")).Disabled(locked)
+					if locked {
+						s.noVerify = beforeNoVerify
+					}
+					ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).Shrink(0).
+						Tooltip(i18n.Shared(lang, "desktop.push.noVerifyHelp"))
+				})
 				beforeForce := s.force
 				ui.Checkbox(&s.force, i18n.Shared(a.language(), "git.pushDialog.forcePush")).Disabled(locked)
 				if locked {
