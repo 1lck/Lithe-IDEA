@@ -555,7 +555,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #448: Before Launch behavior booleans on run configurations (Refs #2173).
 # Core main #449: localize agent display names and build-system labels (#2493, #2139).
 # TEMPORARY: points to Lithe-IDEA/Lithe-core-rust#451 head for Draft CI; replace with Core main's squashed commit before merge.
-PINNED_CORE_REVISION="15de51a1d788aa0ccae34ab4e49af064a4c41f04"
+PINNED_CORE_REVISION="79b47a28cf2b99c542f92682c52af50adea3a6dd"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
