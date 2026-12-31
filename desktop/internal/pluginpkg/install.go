@@ -107,7 +107,7 @@ func Sweep(root string) (err error) {
 			continue
 		}
 		for _, entry := range entries {
-			if err := os.RemoveAll(filepath.Join(directory, entry.Name())); err != nil {
+			if err := removeAllWithRetry(filepath.Join(directory, entry.Name())); err != nil {
 				failures = append(failures, err)
 			}
 		}
@@ -162,7 +162,7 @@ func Install(root, id, version, staging string) (Installed, error) {
 	if err := os.MkdirAll(filepath.Join(root, id), 0o700); err != nil {
 		return Installed{}, err
 	}
-	if err := os.Rename(staging, target); err != nil {
+	if err := renameWithRetry(staging, target); err != nil {
 		return Installed{}, fmt.Errorf("install %s %s: %w", id, version, err)
 	}
 	return Installed{ID: id, Version: version, Path: target}, nil
@@ -178,10 +178,11 @@ func Uninstall(root, id, version string) error {
 	if err != nil {
 		return err
 	}
-	removeErr := os.RemoveAll(scratch)
+	removeErr := removeAllWithRetry(scratch)
 	// The version is gone even when the delete failed, so drop the ID directory
 	// instead of leaving an empty one behind. It only succeeds when it is empty.
-	_ = os.Remove(filepath.Join(root, id))
+	// log-exempt: 预期失败：同一插件仍有其他版本时目录非空，仅在目录为空时移除。
+	_ = removeEmptyDirWithRetry(filepath.Join(root, id))
 	return removeErr
 }
 
@@ -216,7 +217,7 @@ func moveToTrash(root, id, version string) (target, scratch string, err error) {
 	if err := os.Remove(scratch); err != nil {
 		return "", "", err
 	}
-	if err := os.Rename(target, scratch); err != nil {
+	if err := renameWithRetry(target, scratch); err != nil {
 		return "", "", fmt.Errorf("uninstall %s %s: %w", id, version, err)
 	}
 	return target, scratch, nil
@@ -234,10 +235,10 @@ func SetAside(root, id, version string) (Aside, error) {
 }
 
 // Restore puts the version back after its replacement could not be published.
-func (a Aside) Restore() error { return os.Rename(a.scratch, a.target) }
+func (a Aside) Restore() error { return renameWithRetry(a.scratch, a.target) }
 
 // Discard deletes the replaced version. After a failure, Sweep collects it.
-func (a Aside) Discard() error { return os.RemoveAll(a.scratch) }
+func (a Aside) Discard() error { return removeAllWithRetry(a.scratch) }
 
 // RemoveState removes the state directory of plugin id below root, which its
 // programs wrote while it was installed. The user's plugin settings live in the
@@ -275,10 +276,10 @@ func RemoveState(root, id string) error {
 	if err := os.Remove(scratch); err != nil {
 		return err
 	}
-	if err := os.Rename(target, scratch); err != nil {
+	if err := renameWithRetry(target, scratch); err != nil {
 		return fmt.Errorf("remove the state of %s: %w", id, err)
 	}
-	return os.RemoveAll(scratch)
+	return removeAllWithRetry(scratch)
 }
 
 // List reports every installed plugin version, ordered by ID then version.

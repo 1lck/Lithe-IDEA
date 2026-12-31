@@ -822,7 +822,12 @@ func TestWorkbenchPluginLifecycleDifferentPluginsRunInParallelAcrossTabs(t *test
 	unlock()
 	h.settle()
 	if _, err := os.Stat(filepath.Join(pluginRoot, alpha)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("alpha survived after unlock: %v", err)
+		entries, readErr := os.ReadDir(filepath.Join(pluginRoot, alpha))
+		var names []string
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		t.Fatalf("alpha survived after unlock: %v (entries=%v readErr=%v notice=%q)", err, names, readErr, h.app.notice)
 	}
 }
 
