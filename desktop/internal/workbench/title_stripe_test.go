@@ -200,6 +200,8 @@ func TestSearchAndDebugOnAStripeDoTheirWork(t *testing.T) {
 	}
 	h.settle()
 
+	// Exercise the default Current File target after configuration discovery.
+	h.await("run configuration discovery", h.app.project.runConfigsSettled)
 	h.click(center(h.button(itemTitleDebug)))
 	h.settleChain()
 	if !h.app.chrome.isOpen(catalogIndex[itemDebug]) {
