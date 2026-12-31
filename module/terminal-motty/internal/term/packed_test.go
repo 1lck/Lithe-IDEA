@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // Whatever a line holds comes back exactly, also what no program can print.
@@ -157,7 +158,75 @@ func TestScansReusePackedRowsWithoutChangingVisibleRows(t *testing.T) {
 		}
 		checkCache()
 	}
+	dst := make([]byte, 4096)
+	if n := terminal.CopyRetainedText(dst); !bytes.HasSuffix(dst[:n], []byte("https://example.test/two")) {
+		t.Fatal("missing last link in snapshot")
+	}
+	checkCache()
 	checkInvariants(t, terminal)
+}
+
+func TestCopyRetainedTextMatchesUTF8Tail(t *testing.T) {
+	terminal := New(7, 3, 16)
+	for _, input := range []string{
+		"\r\n\r\n",
+		"plain  \r\na\x1b[4Gb\r\ne\u0301\r\n\x1b[8msecret\x1b[0m\r\nend\r\n\r\n",
+		"one  \r\n\r\nabcde界猫e\u0301\r\n\x1b[8mhide\u0301\x1b[0m!  \r\n\r\n",
+		strings.Repeat("abc😀xyz\r\n", 20) + "\r\nend",
+		"\x1b[?1049h\x1b[Halt\r\n界",
+		"\x1b[?1049l",
+	} {
+		terminal.Write([]byte(input))
+		full := terminal.AppendRetainedText(nil)
+		for limit := 0; limit <= len(full)+1; limit++ {
+			want := full[max(0, len(full)-limit):]
+			for len(want) > 0 && !utf8.RuneStart(want[0]) {
+				want = want[1:]
+			}
+			dst := make([]byte, limit)
+			if n := terminal.CopyRetainedText(dst); !bytes.Equal(dst[:n], want) {
+				t.Fatalf("tail(%d) of %q = %q, want %q", limit, full, dst[:n], want)
+			}
+		}
+	}
+}
+
+// A read-only copy must not evict rows held by the renderer, even when the
+// cache is full and the selection includes more rows than it can hold.
+func TestHistoryCopiesPreserveVisibleRows(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		copy func(*Terminal, Point, Point) string
+		want string
+	}{
+		{"linear", (*Terminal).SelectedRange, "abcd界e\u0301"},
+		{"display", (*Terminal).SelectedDisplayRange, "abcd界e\u0301"},
+		{"block", (*Terminal).BlockRange, "abcd\n界e\u0301"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			terminal := New(5, 3, 2*thawedLines)
+			terminal.Write([]byte(strings.Repeat("abcd界e\u0301\r\n", thawedLines+1)))
+			terminal.Scroll(3)
+			held := terminal.Row(0)
+			cells := slices.Clone(held.Cells)
+			for i := range thawedLines - 1 {
+				terminal.RetainedRow(i)
+			}
+			before := slices.Clone(terminal.thawed)
+			if len(before) != thawedLines || len(cells) == 0 {
+				t.Fatal("expected a visible row in a full cache")
+			}
+			first, _ := terminal.RetainedFrom()
+			from, to := Point{Line: first}, Point{Line: first + 2*thawedLines - 1, Column: 4}
+			want := strings.TrimSuffix(strings.Repeat(test.want+"\n", thawedLines), "\n")
+			if got := test.copy(terminal, to, from); got != want {
+				t.Fatalf("copied %d bytes, want %d, prefix %q", len(got), len(want), got[:min(len(got), 50)])
+			}
+			if !slices.Equal(terminal.thawed, before) || !slices.Equal(held.Cells, cells) {
+				t.Fatal("copy changed the visible history cache")
+			}
+		})
+	}
 }
 
 func benchHistory(b *testing.B) (*Terminal, []byte) {
@@ -169,6 +238,58 @@ func benchHistory(b *testing.B) (*Terminal, []byte) {
 	}
 	b.ReportAllocs()
 	return terminal, stream
+}
+
+func BenchmarkCopyHistory(b *testing.B) {
+	terminal, _ := benchHistory(b)
+	for _, size := range []int{4, 256} {
+		b.Run("10000lines/"+itoa(size)+"KiB", func(b *testing.B) {
+			dst := make([]byte, size<<10)
+			if n := terminal.CopyRetainedText(dst); n != len(dst) {
+				b.Fatalf("snapshot has %d bytes, want %d", n, len(dst))
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				terminal.CopyRetainedText(dst)
+			}
+		})
+	}
+	first, _ := terminal.RetainedFrom()
+	from, to := Point{Line: first}, Point{Line: first + 9999, Column: 119}
+	b.Run("10000lines/clipboard256KiB", func(b *testing.B) {
+		dst := make([]byte, 256<<10)
+		if n := terminal.CopySelection(dst, from, to, false); n != len(dst) || !bytes.HasPrefix(dst, []byte("The quick brown fox")) {
+			b.Fatalf("incomplete selection, got %d bytes", n)
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			terminal.CopySelection(dst, from, to, false)
+		}
+	})
+	b.Run("10000lines/selection", func(b *testing.B) {
+		if got := terminal.SelectedRange(from, to); strings.Count(got, "\n") != 9999 {
+			b.Fatal("expected a selection spanning the full history")
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			terminal.SelectedRange(from, to)
+		}
+	})
+}
+
+// AppendRetainedText is the unbounded, forward reference for tests that read
+// the entire screen and scrollback, including the UTF-8 suffix comparison.
+func (t *Terminal) AppendRetainedText(dst []byte) []byte {
+	var scratch line
+	start := len(dst)
+	for index := 0; index < t.bufferLineCount(); index++ {
+		row := t.scanLine(index, &scratch)
+		dst = t.appendRetainedRow(dst, row)
+		if !row.wrapped {
+			dst = append(dst, '\n')
+		}
+	}
+	return dst[:start+len(bytes.TrimRight(dst[start:], "\n"))]
 }
 
 // A new terminal that gets 10,000 lines of text. B/op is about what they keep.

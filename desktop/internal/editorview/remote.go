@@ -18,12 +18,8 @@ func (v *View) ApplyEdit(edit Edit, recordUndo bool) bool {
 	if v.readOnly {
 		return false
 	}
-	start, ok := v.offsetOf(edit.StartLine, edit.StartColumn)
+	start, end, ok := v.mirrorRange(edit)
 	if !ok {
-		return false
-	}
-	end, ok := v.offsetOf(edit.EndLine, edit.EndColumn)
-	if !ok || end < start {
 		return false
 	}
 	// The other view's edit does not move this view's selection to the edit: each end keeps its place
@@ -51,28 +47,44 @@ func shiftForEdit(at, start, end, delta int) int {
 	return at
 }
 
-// offsetOf is the byte offset of the zero-based line and UTF-16 column in v's text. It reports
-// false when the line or the column is past the text.
-func (v *View) offsetOf(line, column int) (int, bool) {
-	if line < 0 || line >= v.text.LineCount() || column < 0 {
-		return 0, false
+// mirrorRange resolves both UTF-16 positions. Most edits replace a few
+// characters on one line, so measure the end from the start of the edit.
+func (v *View) mirrorRange(edit Edit) (int, int, bool) {
+	if edit.StartLine < 0 || edit.EndLine < edit.StartLine || edit.EndLine >= v.text.LineCount() ||
+		edit.StartColumn < 0 || edit.EndColumn < 0 {
+		return 0, 0, false
 	}
-	start, end := v.text.LineStart(line), v.text.LineEnd(line)
-	bytes := v.text.AppendRange(nil, start, end)
-	units, i := 0, 0
-	for i < len(bytes) && units < column {
-		r, size := utf8.DecodeRune(bytes[i:])
-		if r >= 0x10000 {
-			units += 2
-		} else {
-			units++
+	from, to := v.text.LineSpan(edit.StartLine)
+	start, exact := v.text.UTF16Offset(from, to, edit.StartColumn)
+	if !exact {
+		if start == to {
+			return 0, 0, false
 		}
-		i += size
+		// Mirroring rounds a split surrogate forward past its four-byte
+		// UTF-8 character. Account for the extra unit below.
+		start += utf8.UTFMax
 	}
-	if units < column {
-		return 0, false
+	column := edit.EndColumn
+	if edit.EndLine != edit.StartLine {
+		from, to = v.text.LineSpan(edit.EndLine)
+	} else if column >= edit.StartColumn {
+		if column == edit.StartColumn {
+			return start, start, true
+		}
+		from = start
+		column -= edit.StartColumn
+		if !exact {
+			column--
+		}
 	}
-	return start + i, true
+	end, exact := v.text.UTF16Offset(from, to, column)
+	if !exact {
+		if end == to {
+			return 0, 0, false
+		}
+		end += utf8.UTFMax
+	}
+	return start, end, end >= start
 }
 
 // CopyContent is the text of v as Content, so that another view shows the same text. The rope is

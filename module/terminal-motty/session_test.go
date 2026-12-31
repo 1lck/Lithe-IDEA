@@ -115,6 +115,25 @@ func TestHiddenStartRetainedTextAndClear(t *testing.T) {
 	}
 }
 
+func TestSnapshotReusesBufferForLongHistory(t *testing.T) {
+	s := newSession(&fakeStream{})
+	defer s.stop()
+	if s.start([]byte("{}")) != ok {
+		t.Fatal("hidden start")
+	}
+	s.screen.Write([]byte(strings.Repeat("build output\r\n", 2000) + "last 界"))
+	dst := make([]byte, 6)
+	allocs := testing.AllocsPerRun(10, func() {
+		n, rc := s.snapshot(dst)
+		if rc != ok || string(dst[:n]) != "st 界" {
+			t.Fatalf("snapshot = %q, status %d", dst[:n], rc)
+		}
+	})
+	if allocs > 1 {
+		t.Fatalf("small snapshot of a long history allocated %.0f times", allocs)
+	}
+}
+
 func TestMottyDSRAndKeyboardBackpressure(t *testing.T) {
 	h := &fakeStream{chunk: 1, credit: 2}
 	s := newSession(h)

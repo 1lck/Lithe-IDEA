@@ -74,7 +74,7 @@ Core 的 `lsp.functionRequest` 和 `lithe/build/*` 请求是同步把消息写�
 
 函数和 `lithe/build/*` 用的是同一个 Provider 会话，也走同一套进程表。下面这些已有的停止路径都会把它停掉：项目关闭、插件停用或替换、设置变更引起的重启。本次没有新增缓存目录。
 
-后端被强杀或崩溃时，SDK 来不及结束它启动的工具。这条边界由宿主的[统一子进程生命周期](../../proposed/architecture/2026-10-16-unified-child-process-lifecycle.md)负责：
+后端被强杀或崩溃时，SDK 来不及结束它启动的工具。这条边界由宿主的[子进程随 IDE 结束](../bug-fix/2026-10-14-child-processes-end-with-the-ide.md)规则负责：
 
 - 每个 Provider 启动时，宿主在它的环境里放一个独有的 `LITHE_PLUGIN_BACKEND_SCOPE`（UUID）。它和 `LITHE_PROCESS_SCOPE` 一样被所有后代继承，`setsid` 或被重新挂到 `launchd` 后也还在；SDK 的 `runProcess` 在插件替换 `env` 时也强制带上这两个标记。
 - 会话结束、交还给 Core 之后，宿主在本实例的 `LITHE_PROCESS_SCOPE` 里找出带这个标记的进程，按 PID 加启动时间的精确身份先 `SIGTERM`、过了设置里的优雅停止时间再 `SIGKILL`，全程不在主线程。

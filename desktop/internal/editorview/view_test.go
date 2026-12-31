@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
@@ -269,7 +270,7 @@ func TestGoToNavigationCRLFAndTrailingCR(t *testing.T) {
 		{1, 0, true, 7, 16, 5},
 		{1, 2, false, 8, 8, 1},
 		{1, 999, false, 16, 16, 5},
-		// A trailing lone CR at EOF is not followed by LF, so lineContentEnd keeps it.
+		// A trailing lone CR at EOF is not followed by LF, so lineContentSpan keeps it.
 		{2, 0, true, 18, 23, 5},
 		{2, 999, false, 23, 23, 5},
 	} {
@@ -351,7 +352,7 @@ func TestPositionAtCountsFromTheNearerKnownColumn(t *testing.T) {
 	v := New(Config{HitID: gfx.Item(1), Label: "test", Content: Prepare([]byte("first\n" + line + "\nlast"))})
 	t.Cleanup(v.Close)
 	lineStart, lineEnd := v.text.LineStart(1), v.text.LineStart(1)+len(line)
-	want := func(offset int) int { return utf16Length(line[:offset-lineStart]) }
+	want := func(offset int) int { return len(utf16.Encode([]rune(line[:offset-lineStart]))) }
 	boundary := func(offset int) bool { return offset == lineEnd || utf8.RuneStart(v.text.ByteAt(offset)) }
 	for caret := lineStart; caret <= lineEnd; caret++ {
 		if !boundary(caret) {

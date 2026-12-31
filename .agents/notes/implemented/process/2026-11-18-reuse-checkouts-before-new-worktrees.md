@@ -18,7 +18,7 @@
 
 ## 决策
 
-规则写在 `develop-lithe` Skill 第七节“检出与编译缓存复用”，AGENTS.md 只保留提醒。
+规则写在 `develop-lithe` Skill 的[检出与缓存](../../../skills/develop-lithe/references/checkout-and-cache.md)，AGENTS.md 只保留提醒。
 
 1. 开始修改前按顺序选检出：主检出空闲就在主检出从最新 `origin/main` 切新分支；主检出不空闲就复用一个空闲的已有工作树，在其中切新分支；都不空闲才按[检出规则](../../../skills/develop-lithe/references/checkout-and-cache.md)在宿主指定的持久目录新建工作树。本仓库和 Core 都照此执行。
 2. “空闲”用两条可以直接检查的条件判定：`git status --porcelain` 没有输出；当前分支是 `main`，或分支的 PR 已合入或已关闭（分离 HEAD 时要求提交已在远端分支上）。正在进行的任务要么有未提交改动，要么在一个 PR 还没合入的分支上，所以不会被判为空闲。选中后立刻切出新分支，让它不再空闲。
@@ -76,5 +76,5 @@
 ## 适用范围
 
 - `AGENTS.md`
-- `.agents/skills/develop-lithe/SKILL.md`
-- `docs/ci-builds.md`
+- `.agents/skills/develop-lithe/references/checkout-and-cache.md`
+- `docs/development/local-build-resources.md`

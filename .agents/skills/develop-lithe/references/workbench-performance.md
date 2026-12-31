@@ -1,6 +1,6 @@
 # 工作台性能基线
 
-修改工作台窗口（`desktop/internal/workbench/**`）和 Agent 对话（`module/agent-manager/internal/agentchat/**`）中会影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时遵守本页。通用性能规则见 [Lithe 开发规范](../SKILL.md) 第四节；编辑器模块自己的基线见[编辑器性能基线](editor-performance.md)。本页路径都相对于仓库根目录。决策原因和被否方案见 `.agents/notes/implemented/testing/2026-12-04-workbench-performance-baseline.md`。
+修改工作台窗口（`desktop/internal/workbench/**`）和 Agent 对话（`module/agent-manager/internal/agentchat/**`）中会影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时遵守本页。通用性能规则见[性能与内存](performance.md)；编辑器模块自己的基线见[编辑器性能基线](editor-performance.md)。本页路径都相对于仓库根目录。决策原因和被否方案见 `.agents/notes/implemented/testing/2026-12-04-workbench-performance-baseline.md`。
 
 ## 测什么
 
@@ -95,7 +95,7 @@ scripts/desktop/perf/workbench-bench.sh record --machine m4-mbp --kind physical
 ## 新增基准
 
 - 命名为 `BenchmarkWorkbench<场景>/<变体>/<规模>`。规模放在最后，写成字节大小（`100KiB`，由 `editorperf.Size.Name` 给出）或“数字加小写单位”（`20000rows`、`400turns`）；同一场景的各个规模必须用同一个单位，报告才会计算规模比。
-- 输入由基准自己生成，不读仓库外的文件、不下载；不得依赖真实插件，Agent 和插件只用测试内联的合成数据（见 [Lithe 开发规范](../SKILL.md) 第三节“插件归属与宿主零依赖”）。
+- 输入由基准自己生成，不读仓库外的文件、不下载；不得依赖真实插件，Agent 和插件只用测试内联的合成数据（见[插件架构与零依赖](plugin-architecture.md)）。
 - 一个计时迭代必须是用户可感知的一次完整操作，并让状态在迭代之间保持不变：追加的内容要在停表后还原，展开的文件夹要收起。
 - 无头驱动的输入方法（`Click`、`Type`、`Key`、`Scroll`）处理事件后会像窗口一样自己重绘，这类基准不要再多画一帧；只有不经输入改变状态时（例如输出或 Agent 片段到达）才调用 `Paint`。
 - 进入计时循环前等后台工作结束，并先画一帧，避免首帧的一次性开销被平摊进每次迭代。所有等待使用夹具的 `await`，它有明确的截止时间。
