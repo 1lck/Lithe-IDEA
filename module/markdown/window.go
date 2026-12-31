@@ -9,6 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/markdownhtml"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
@@ -422,10 +423,10 @@ func (w *previewWindow) rebuildDocument() {
 	w.videos = scanVideoBlocks(w.source, w.fmLines)
 	w.videoRev = -1
 	w.lineStarts = computeLineStarts(w.source)
-	w.parsed.Parse(w.source)
+	markdownhtml.Parse(&w.parsed, w.source)
 	processed := preprocessRichMarkdown(w.source)
 	var richParsed markdown.Document
-	richParsed.Parse(processed)
+	markdownhtml.Parse(&richParsed, processed)
 	w.restoreWorkspaceLinks(&richParsed, processed)
 	applyStudioHTML(&w.doc, &richParsed, processed)
 	technicalBlocks(&w.doc, processed, true)
