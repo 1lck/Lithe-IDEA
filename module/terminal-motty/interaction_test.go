@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+	"lithe.local/mottyterminal/internal/term"
 )
 
 // startVisibleSession places the grid's first cell at the origin, and the margins around it.
@@ -37,6 +39,45 @@ func copyText(t *testing.T, s *session, cap int) string {
 		t.Fatalf("copySelection rc=%d", rc)
 	}
 	return string(buf[:n])
+}
+
+func TestCopySelectionStopsAtByteBudget(t *testing.T) {
+	s, _ := startVisibleSession(t, 400, 110, 0, 0)
+	s.screen.Write([]byte(strings.Repeat("a\t界e\u0301\r\n", 2000)))
+	first, _ := s.screen.RetainedFrom()
+	s.selection = terminalSelection{
+		selected: true,
+		anchor:   term.Point{Line: first + 1999, Column: 10},
+		focus:    term.Point{Line: first},
+	}
+	for _, test := range []struct {
+		block bool
+		want  string
+	}{
+		{false, "a\t界e\u0301\na\t界e\u0301"},
+		{true, "a       界e\u0301\na       界e\u0301"},
+	} {
+		s.selection.block = test.block
+		for limit := 1; limit <= len(test.want); limit++ {
+			want := test.want[:limit]
+			for !utf8.ValidString(want) {
+				want = want[:len(want)-1]
+			}
+			if got := copyText(t, s, limit); got != want {
+				t.Fatalf("block=%t limit=%d: got %q, want %q", test.block, limit, got, want)
+			}
+		}
+		dst := make([]byte, len(test.want))
+		allocs := testing.AllocsPerRun(10, func() {
+			n, rc := s.copySelection(dst)
+			if rc != ok || n != len(dst) {
+				t.Fatalf("copy returned %d bytes, status %d", n, rc)
+			}
+		})
+		if allocs > 0 {
+			t.Errorf("block=%t: copying into caller buffer allocated %.0f times", test.block, allocs)
+		}
+	}
 }
 
 func TestPointerOriginAndSelectionCopy(t *testing.T) {

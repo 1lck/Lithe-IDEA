@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -146,7 +147,10 @@ func (a *App) toggleGitHook(p *project, hook core.GitHook, enabled bool) {
 		return
 	}
 	s := &p.hooks
-	if !s.open || s.busy() || !hook.Toggleable {
+	// A deferred UI callback can outlive the listing it was built from.
+	// Recheck the current repository and entry before dispatching a write.
+	if !s.open || s.busy() || !s.hasSnap || !s.snapshot.Editable || !hook.Toggleable ||
+		!slices.Contains(s.snapshot.Hooks, hook) {
 		return
 	}
 	s.toggling, s.toggleErr = hook.Name, ""
@@ -169,7 +173,7 @@ func (a *App) toggleGitHook(p *project, hook core.GitHook, enabled bool) {
 				return
 			}
 			for i := range s.snapshot.Hooks {
-				if s.snapshot.Hooks[i].Name == name {
+				if s.snapshot.Hooks[i] == hook {
 					s.snapshot.Hooks[i] = updated
 					break
 				}

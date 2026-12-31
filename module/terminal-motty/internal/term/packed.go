@@ -1,6 +1,7 @@
 package term
 
 import (
+	"bytes"
 	"encoding/binary"
 	"slices"
 	"unsafe"
@@ -112,6 +113,24 @@ func packCells(dst []byte, cells []Cell) []byte {
 	return dst[:n]
 }
 
+// packedText borrows a row's plain text with trailing blanks trimmed.
+// A single unstyled run with exactly one byte per character is ASCII. Empty
+// cells (NUL) need spaces, and combining marks live outside the packed bytes.
+func (l *line) packedText(cols int) []byte {
+	if len(l.packed) == 0 || len(l.marks) != 0 || l.cells != nil {
+		return nil
+	}
+	length, n := binary.Uvarint(l.packed)
+	if n <= 0 || length != uint64(len(l.packed)-n)<<1 {
+		return nil
+	}
+	text := l.packed[n:min(n+cols, len(l.packed))]
+	if bytes.IndexByte(text, 0) >= 0 {
+		return nil
+	}
+	return bytes.TrimRight(text, " ")
+}
+
 func unpackCells(dst []Cell, packed []byte) []Cell {
 	next := func() uint64 {
 		v, n := binary.Uvarint(packed)
@@ -126,6 +145,17 @@ func unpackCells(dst []Cell, packed []byte) []Cell {
 			tab, n := binary.Varint(packed)
 			packed = packed[n:]
 			cell.tab = int16(tab)
+		}
+		// Each remaining character takes at least one byte. Equality means
+		// this is the last run and every character is single-byte ASCII.
+		if length>>1 == uint64(len(packed)) {
+			start := len(dst)
+			dst = slices.Grow(dst, len(packed))[:start+len(packed)]
+			for i, b := range packed {
+				cell.R = rune(b)
+				dst[start+i] = cell
+			}
+			return dst
 		}
 		for range length >> 1 {
 			if b := packed[0]; b < 0x80 {
@@ -165,7 +195,10 @@ func (t *Terminal) store(l *line, cells []Cell) {
 // the view cache. Even a scan that stops mid-row cannot evict a visible Row
 // or leave a newly expanded line behind.
 func (t *Terminal) scanLine(index int, scratch *line) *line {
-	row := t.bufferMeta(index)
+	return t.scanCells(t.bufferMeta(index), scratch)
+}
+
+func (t *Terminal) scanCells(row, scratch *line) *line {
 	if row.packed == nil || row.cells != nil {
 		return row
 	}
@@ -226,15 +259,14 @@ func (t *Terminal) cellBuffer(n int) []Cell {
 	return make([]Cell, 0, n)
 }
 
-// release takes back the cells that thaw gave since there were from thawed lines.
-// Nobody may hold them any more, because they are used again.
-func (t *Terminal) release(from int) {
-	if from >= len(t.thawed) {
+// release reclaims the view cache when Write or Resize invalidates borrowed rows.
+func (t *Terminal) release() {
+	if len(t.thawed) == 0 {
 		return
 	}
-	if cells := freeze(t.thawed[from:]); cap(cells) > cap(t.spareCells) {
+	if cells := freeze(t.thawed); cap(cells) > cap(t.spareCells) {
 		t.spareCells = cells
 	}
-	clear(t.thawed[from:])
-	t.thawed = t.thawed[:from]
+	clear(t.thawed)
+	t.thawed = t.thawed[:0]
 }

@@ -2,7 +2,6 @@ package editorview
 
 import (
 	"runtime"
-	"sort"
 	"sync"
 	"sync/atomic"
 
@@ -53,7 +52,10 @@ type rowsJob struct {
 	room    int
 	started bool
 	blocks  []rowsJobBlock
-	// out is the lines of each block of blocks, counted without regard to folds.
+	// hide builds a new slice on every change. Workers use this immutable
+	// snapshot to skip whole blocks. The view applies current folds on adoption.
+	hidden []foldSpan
+	// A nil result means the entire block was hidden when counting started.
 	out    [][]lineWrap
 	cancel atomic.Bool
 	done   chan struct{}
@@ -81,11 +83,15 @@ func (j *rowsJob) run() {
 		to := min(from+share, len(j.blocks))
 		wait.Go(func() {
 			c := rowCounter{text: j.text, cols: j.cols}
+			fold := foldState{hidden: j.hidden}
 			for k := from; k < to; k++ {
 				if j.cancel.Load() {
 					return
 				}
 				b := j.blocks[k]
+				if fold.nextVisible(int(b.first)) >= int(b.first)+int(b.n) {
+					continue
+				}
 				lines := make([]lineWrap, b.n)
 				c.fresh(int(b.first), lines)
 				j.out[k] = lines
@@ -107,42 +113,36 @@ func (x *wrapIndex) staleBlocks(stale []rowsJobBlock) []rowsJobBlock {
 	return stale
 }
 
-// adopt makes lines, counted elsewhere, the lines of block. It reports false, and leaves the
-// block alone, when the block was counted in the meantime or is not the block lines were
-// counted for.
-func (x *wrapIndex) adopt(block int, lines []lineWrap) bool {
+// adopt rechecks the current fold even for skipped blocks. An intervening
+// unfold leaves those blocks stale for the next count.
+func (x *wrapIndex) adopt(job rowsJobBlock, lines []lineWrap, fold *foldState) {
+	block, first := int(job.block), int(job.first)
 	if block >= len(x.blocks) {
-		return false
+		return
 	}
 	b := &x.blocks[block]
-	if !b.stale || b.n != len(lines) {
-		return false
+	if !b.stale || b.n != int(job.n) || x.skipFolded(block, first, fold) || lines == nil {
+		return
 	}
+	fold.hideIn(first, lines)
 	rows := 0
 	for _, w := range lines {
 		rows += int(w.rows)
 	}
-	change := rows - b.rows
 	x.looked += len(lines) - len(b.lines)
-	b.lines, b.rows, b.stale = lines, rows, false
-	x.stale--
-	if change != 0 {
-		x.add(block, 0, change)
-	}
-	return true
+	b.lines = lines
+	x.setRows(block, rows)
 }
 
 // hideIn takes the rows away of those of lines, the first of which is line first, that a fold
 // hides.
 func (f *foldState) hideIn(first int, lines []lineWrap) {
-	hidden := f.hidden
-	if len(hidden) == 0 {
-		return
-	}
 	last := first + len(lines) - 1
-	i := sort.Search(len(hidden), func(i int) bool { return hidden[i].last >= first })
-	for ; i < len(hidden) && hidden[i].first <= last; i++ {
-		for line := max(hidden[i].first, first); line <= min(hidden[i].last, last); line++ {
+	for _, run := range f.hiddenFrom(first) {
+		if run.first > last {
+			break
+		}
+		for line := max(run.first, first); line <= min(run.last, last); line++ {
 			lines[line-first].rows = 0
 		}
 	}
@@ -179,6 +179,7 @@ func (v *View) settleWithJob() bool {
 				v.dropRowsJob()
 				return false
 			}
+			j.hidden = v.fold.hidden
 			j.blocks = x.staleBlocks(j.blocks)
 			j.out = j.out[:len(j.blocks)]
 			j.started = true
@@ -193,11 +194,7 @@ func (v *View) settleWithJob() bool {
 		for end := min(j.next+rowsAdoptBlocks, len(j.blocks)); j.next < end; j.next++ {
 			b, lines := j.blocks[j.next], j.out[j.next]
 			j.out[j.next] = nil
-			if lines == nil {
-				continue
-			}
-			v.fold.hideIn(int(b.first), lines)
-			x.adopt(int(b.block), lines)
+			x.adopt(b, lines, &v.fold)
 		}
 		if j.next == len(j.blocks) {
 			v.rowsJob = nil

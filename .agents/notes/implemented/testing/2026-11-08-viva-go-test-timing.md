@@ -56,7 +56,7 @@ Viva 无头驱动的 `Pump()` 只消费已经请求的重绘，不会因测试�
 - `node --test --test-timeout=60000 .agents/skills/write-stable-tests/scripts/test-go-timing.mjs`：通过、失败、零匹配、损坏输出、超预算、超时和清理失败；Windows 额外覆盖 `taskkill` 失败。
 - `node --test --test-timeout=60000 --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs`：以真实 PowerShell 入口和 Node 计时器验证 scope、缺失来源、参数透传、失败状态和超时后代清理；只替换 Git 工具发现与 Go 事件来源。Linux PowerShell 的通过结果不代表 Windows PowerShell 5、Git Bash 或原生 Windows 清理已经验收，Windows 仍需执行同一用例及真实桌面测试。
 - `./.agents/skills/write-stable-tests/scripts/test-stability-macos.sh --package ./internal/workbench --filter '^TestClosingWindowCancelsClone$'`。对照报告中的包名与测试名核实实际执行。
-- Windows 本地验收按 [Parallels 操作指引](../../../skills/debug-windows-on-parallels/SKILL.md)在虚拟机运行同一组自检，另用 `test-stability-windows.ps1` 运行目标包。脚本夹具不会编译 Core，不能代替真实桌面测试。
+- Windows 本地验收需要时按 [Windows 实机验证](../../../skills/debug-windows/SKILL.md)运行同一组自检，另用 `test-stability-windows.ps1` 运行目标包。脚本夹具不会编译 Core，不能代替真实桌面测试。
 - `TestTerminalMenuSelectsAllAndCopies` 在排空后台重绘后，旧的直接状态调用连续 5 次失败；改为真实按钮点击后连续 20 次通过。该证据是 macOS 无头交互，不代替原生窗口验收。
 
 ## 适用范围

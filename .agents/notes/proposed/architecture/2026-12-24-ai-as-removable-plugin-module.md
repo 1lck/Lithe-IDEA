@@ -406,7 +406,6 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 ## 落地后要更新的决策
 
 - [AI 管理窗口由宿主原生绘制](../../implemented/feature/2026-11-28-ai-management-window.md)：切换后归档。
-- [Agent 原生调用官方 CLI](2026-11-25-agent-native-cli-and-local-session-records.md)：“逻辑放在 Core”的部分由本文取代，防封号底线继续有效。
 - [全局供应商清单](2026-12-14-ai-provider-library.md)：规则不变，归属改为 AI 模块。
 - [插件依赖、导出与跨包授权](2026-10-25-plugin-dependencies-and-exports.md)：补充插件间通道。
 

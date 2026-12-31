@@ -74,6 +74,12 @@ func TestGitHooksDialogListToggleAndCustomPathReadOnly(t *testing.T) {
 		t.Fatalf("expected single read-only hook, got %+v", s.snapshot.Hooks)
 	}
 
+	// A deferred switch callback must not act on a previous snapshot.
+	h.app.toggleGitHook(p, preCommit, false)
+	if s.toggling != "" {
+		t.Fatal("stale hook started a write after a read-only refresh")
+	}
+
 	h.app.closeGitHooks(p)
 	if s.open {
 		t.Fatal("expected hooks dialog to be closed")

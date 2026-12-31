@@ -146,7 +146,7 @@ func TestCaretQueriesSafeOnFoldedLine(t *testing.T) {
 	// A hidden extra caret must not panic when extra carets paint.
 	v.GoToLine(2)
 	v.extra = []span{{anchor: v.text.LineStart(7), caret: v.text.LineStart(7)}}
-	v.paintExtraCarets(new(gfx.Canvas), Look{})
+	v.paintExtraCarets(new(gfx.Canvas), Look{}, 0, v.text.LineCount()-1)
 	v.extra = nil
 
 	// Painting after moving the primary caret onto the folded line unfolds it

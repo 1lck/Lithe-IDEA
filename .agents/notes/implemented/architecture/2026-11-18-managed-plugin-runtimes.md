@@ -39,7 +39,7 @@ Core 校验清单、按平台选择唯一归档、计算稳定缓存键，并校
 
 下载归档经过 SHA-256 校验后保存。解压先写私有目录，核对路径、链接、数量和字节预算，再调用插件检查；检查通过且输入文件没有被改写，才原子发布完成记录。每次发布使用新的完整目录，不原地替换旧进程正在读取的文件。归档损坏时重新下载；展开文件损坏而归档仍有效时可离线重建。旧的完整目录保留到插件状态被删除，为仍运行的进程和旧插件版本提供稳定路径。
 
-安装与升级完整核对缓存文件哈希；正常启动先核对文件清单和元数据，再由插件作有界兼容性检查。启动发现缺失或损坏时复用同一准备流程。缓存布局、限制与清理规则见 [CI 构建与资源归属](../../../../docs/ci-builds.md)，它不是可以跨工作树复制的构建缓存。
+安装与升级完整核对缓存文件哈希；正常启动先核对文件清单和元数据，再由插件作有界兼容性检查。启动发现缺失或损坏时复用同一准备流程。缓存布局、限制与清理规则见 [本地构建资源](../../../../docs/development/local-build-resources.md)，它不是可以跨工作树复制的构建缓存。
 
 ### 4. 取消、禁用和卸载必须等待准备工作结束
 
@@ -89,6 +89,6 @@ Core 校验清单、按平台选择唯一归档、计算稳定缓存键，并校
 - `desktop/internal/workbench/settings_toolchains.go`
 - `desktop/internal/workbench/runtime_preparation_test.go`
 - `shared/i18n/features/plugin-managed-runtimes.json`
-- `docs/ci-builds.md`
+- `docs/development/local-build-resources.md`
 - `shared/platform-feature-matrix/features/plugin-managed-runtimes.json`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md`
