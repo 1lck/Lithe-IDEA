@@ -20,9 +20,9 @@ import (
 // broker never reads or changes page state itself. Every action is the same function the
 // Build tool window calls; this file only identifies the target and reports the execution.
 
-// ideAPIServedTools are the tools this client serves. A tool that is not listed is not
-// advertised to the helper's clients and is refused by Core's validate: the list is the
-// capability claim, not a documentation hint.
+// ideAPIServedTools is the baseline supported by every compatible Core.
+// ideAPIExposureForCatalog adds the read-only queries a newer Core recognizes.
+// The connection uses the same combined list for discovery and validation.
 var ideAPIServedTools = []string{
 	"lithe_project_inspect",
 	"lithe_build_inspect",

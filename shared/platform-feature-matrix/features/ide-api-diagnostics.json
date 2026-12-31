@@ -1,0 +1,48 @@
+{
+  "id": "ide-api-diagnostics",
+  "area": "AI",
+  "group": "IDE MCP",
+  "capability": "MCP 查询构建和语言服务已经发布的诊断，可按项目内文件、严重级别和条数筛选。",
+  "owner": "Agent",
+  "verification": "在可信本地项目只开启读取，从客户端调用 lithe_diagnostics。用多文件报错核对文件、行列、消息与来源，切换问题面板选项后重查。核对无数据、构建中、空结果和截断。",
+  "notes": "需要配套 Core 的代码查询工具清单。只读查询不触发构建，诊断快照不能证明编译通过。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "verified",
+    "evidence": [
+      "desktop/internal/core/ide_host.go",
+      "desktop/internal/workbench/ide_api.go",
+      "desktop/internal/workbench/ide_api_queries.go",
+      "desktop/internal/workbench/ide_api_queries_test.go",
+      "desktop/internal/plugindiag/plugindiag.go",
+      "desktop/internal/workbench/plugindiagnostics.go",
+      "desktop/internal/workbench/build_diagnostics.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/ide_host.go",
+      "desktop/internal/workbench/ide_api.go",
+      "desktop/internal/workbench/ide_api_queries.go",
+      "desktop/internal/workbench/ide_api_queries_test.go",
+      "desktop/internal/plugindiag/plugindiag.go",
+      "desktop/internal/workbench/plugindiagnostics.go",
+      "desktop/internal/workbench/build_diagnostics.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/ide_host.go",
+      "desktop/internal/workbench/ide_api.go",
+      "desktop/internal/workbench/ide_api_queries.go",
+      "desktop/internal/workbench/ide_api_queries_test.go",
+      "desktop/internal/plugindiag/plugindiag.go",
+      "desktop/internal/workbench/plugindiagnostics.go",
+      "desktop/internal/workbench/build_diagnostics.go"
+    ]
+  }
+}

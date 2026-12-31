@@ -92,7 +92,14 @@ func (a *App) ideAPIEnable(p *project, permissions core.IDEPermissions, helperPa
 	}
 	ctx, cancel := context.WithTimeout(p.ctx, ideAPICallTimeout)
 	defer cancel()
-	exposure := ideAPIToolExposure()
+	catalog, err := a.kernel.IDEHostCatalog(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	exposure, err := ideAPIExposureForCatalog(catalog)
+	if err != nil {
+		return nil, err
+	}
 	queueEmptyAt := time.Now() // the descriptor cannot accept calls before open
 	opened, err := a.kernel.IDEHostOpen(ctx, core.IDEHostOpenRequest{
 		Directory:    a.ideAPIDirectory(),
@@ -219,6 +226,8 @@ func (a *App) ideAPIHandle(ctx context.Context, conn *ideAPIConnection, request 
 		result = map[string]any{"error": validation.Error}
 	case !validation.OK:
 		result = ideAPIFailure("INVALID_ARGUMENTS", "The call was rejected")
+	case validation.Query != nil:
+		result = a.ideAPICodeQuery(callCtx, conn, request.Name, *validation.Query)
 	default:
 		result = a.ideAPIDispatch(callCtx, conn, request.Name, request.Arguments)
 	}

@@ -82,17 +82,23 @@ func TestIDEAPIEnableRequiresHelper(t *testing.T) {
 	}
 }
 
-// TestIDEAPIPolledToolCall uses the stdio configuration a user copies from Settings.
-// An actual reply exercises poll ownership in the pinned Core, which discovery alone misses.
-func TestIDEAPIPolledToolCall(t *testing.T) {
+// startIDEAPIClient launches the actual stdio helper using the configuration copied from Settings.
+func startIDEAPIClient(t *testing.T, permissions core.IDEPermissions) (*project, func(string, any) json.RawMessage) {
+	t.Helper()
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	p, _ := ideAPIProject(t, h)
+	return p, connectIDEAPIClient(t, h, p, permissions)
+}
+
+// connectIDEAPIClient also supports a project with a running language server.
+func connectIDEAPIClient(t *testing.T, h *harness, p *project, permissions core.IDEPermissions) func(string, any) json.RawMessage {
+	t.Helper()
 	app := h.app
 	helper, err := app.ideAPIHelperPath()
 	if err != nil {
 		t.Fatalf("locate the staged helper (run with desktop-go.sh): %v", err)
 	}
-	configuration, err := app.ideAPIEnable(p, core.IDEPermissions{}, helper)
+	configuration, err := app.ideAPIEnable(p, permissions, helper)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,8 +114,10 @@ func TestIDEAPIPolledToolCall(t *testing.T) {
 	}
 	server := config.Servers["lithe"]
 	// Killing the helper on the local deadline also unblocks any pipe read or write.
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
+	// t.Context is cancelled before cleanup. Keep the helper alive until stdin
+	// closes so a premature exit cannot be mistaken for normal test teardown.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 10*time.Second)
+	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, server.Command, server.Args...)
 	cmd.WaitDelay = time.Second
 	stdin, err := cmd.StdinPipe()
@@ -123,11 +131,14 @@ func TestIDEAPIPolledToolCall(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		_ = stdin.Close()
-		cancel()
-		_ = cmd.Wait()
-	}()
+	t.Cleanup(func() {
+		if err := stdin.Close(); err != nil && ctx.Err() == nil {
+			t.Errorf("close client input: %v", err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("helper exit: %v (context: %v)", err, ctx.Err())
+		}
+	})
 	in, out := json.NewEncoder(stdin), json.NewDecoder(stdout)
 	id := 0
 	request := func(method string, params any) json.RawMessage {
@@ -158,6 +169,13 @@ func TestIDEAPIPolledToolCall(t *testing.T) {
 	if err := in.Encode(map[string]string{"jsonrpc": "2.0", "method": "notifications/initialized"}); err != nil {
 		t.Fatal(err)
 	}
+	return request
+}
+
+// TestIDEAPIPolledToolCall uses the stdio configuration a user copies from Settings.
+// An actual reply exercises poll ownership in the pinned Core, which discovery alone misses.
+func TestIDEAPIPolledToolCall(t *testing.T) {
+	p, request := startIDEAPIClient(t, core.IDEPermissions{})
 	for _, tc := range []struct {
 		tool string
 		args map[string]any
