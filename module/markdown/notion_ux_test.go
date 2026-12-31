@@ -503,6 +503,24 @@ func TestMoveErrorAndLegacyEditor(t *testing.T) {
 	}
 }
 
+func TestBlockDragKeepsQuotedChildrenInList(t *testing.T) {
+	const list = "- first\n\n  > nested quote\n\n- second"
+	h, _ := openLiveEditor(t, list+"\n\n# End")
+	w := h.w
+	w.startBlockDrag(0, 0, gfx.PointerEvent{})
+	if !w.drag.active {
+		t.Fatal("list handle did not start a drag")
+	}
+	snapshot := w.drag.snapshot
+	w.cancelStructureDrag(false)
+	w.submitMove(snapshot, sourceUnit{6, 6}, true)
+	h.dispatch()
+	h.acceptEdit()
+	if got := w.draftText(); got != "# End\n\n"+list {
+		t.Fatalf("drag detached a child from its list: %q", got)
+	}
+}
+
 func TestBlockDragReorderLiveOverlaysAndFrontMatterEdit(t *testing.T) {
 	const original = "---\ntitle: Draft\nstatus: WIP\n---\n\n# First\n\n> [!TIP]\n> Helpful note\n\n- [ ] Live task\n\n```go\nfmt.Println(1)\n```\n\nLast paragraph"
 	h, s := openLiveEditor(t, original)

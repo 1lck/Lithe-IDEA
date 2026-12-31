@@ -15,6 +15,11 @@ func TestMovableBlockBoundaries(t *testing.T) {
 		src  string
 		want []sourceUnit
 	}{
+		{"- item\n  > nested\n\n- next", []sourceUnit{{0, 3}}},
+		{"1. item\n\n   > nested\n\n2. next", []sourceUnit{{0, 4}}},
+		{"- item\n\n  > nested\n\n  > another\n\n> outside", []sourceUnit{{0, 4}, {6, 6}}},
+		{"- item\n\n  > nested\n> outside", []sourceUnit{{0, 2}, {3, 3}}},
+		{"10. item\n\n   > outside", []sourceUnit{{0, 0}, {2, 2}}},
 		{"- item\n\n> - quoted\n> body", []sourceUnit{{0, 0}, {2, 3}}},
 		{"> Q1\n\n> Q2", []sourceUnit{{0, 0}, {2, 2}}},
 		{"> Q1\n>\n> Q2", []sourceUnit{{0, 2}}},
@@ -31,6 +36,16 @@ func TestMovableBlockBoundaries(t *testing.T) {
 		if got := groupedUnits(nil, blocks, rope.FromString(tc.src).Line); !slices.Equal(got, tc.want) {
 			t.Errorf("%q: units %v, want %v", tc.src, got, tc.want)
 		}
+	}
+}
+
+func TestReorderLeavesOutdentedQuoteOutsideList(t *testing.T) {
+	const list = "- item\n\n  > child"
+	const outside = "> outside"
+	s := moveSnapshot{text: rope.FromString(list + "\n" + outside), from: sourceUnit{0, 2}}
+	p, reason := s.plan(sourceUnit{3, 3}, true)
+	if p == nil || p.text != outside+"\n"+list {
+		t.Fatalf("moving past an outdented quote: %q, %+v", reason, p)
 	}
 }
 

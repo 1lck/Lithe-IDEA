@@ -417,6 +417,26 @@ func TestLiveSelectionFormatCopyPasteAndList(t *testing.T) {
 	}
 }
 
+func TestEditLinkPreservesTitleAndAdjacentText(t *testing.T) {
+	const original = `[Guide](guide.md "Details ) here") next [Other](<a%20b.md> 'See also')`
+	h, _ := openLiveEditor(t, original)
+	w, v := h.w, h.w.sourceView
+	v.SetSelection(1, 6)
+	if !w.formatSelection("link", "") || v.SelectedText() != "guide.md" {
+		t.Fatalf("expected the destination alone, selected %q", v.SelectedText())
+	}
+	v.SetSelection(1, 6)
+	if !w.formatSelection("link", "other.md") || w.draftText() != `[Guide](other.md "Details ) here") next [Other](<a%20b.md> 'See also')` {
+		t.Fatalf("unexpected link replacement: %q", w.draftText())
+	}
+	h.acceptEdit()
+	at := strings.Index(w.draftText(), "Other")
+	v.SetSelection(at, at+len("Other"))
+	if !w.formatSelection("link", "") || v.SelectedText() != "<a%20b.md>" {
+		t.Fatalf("unexpected second destination: %q", v.SelectedText())
+	}
+}
+
 func TestLiveFormatExistingMarkup(t *testing.T) {
 	const original = "a`b\n[示例](https://example.org/a(b))\n*italic*"
 	h, _ := openLiveEditor(t, original)

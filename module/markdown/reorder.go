@@ -106,7 +106,8 @@ func sameUnits(before, after string) bool {
 		})
 		block := 0
 		for _, u := range units {
-			for blocks[block].first < u.first {
+			// An outdented quote can start inside a rendered paragraph.
+			for blocks[block].last < u.first {
 				block++
 			}
 			end := len(source)

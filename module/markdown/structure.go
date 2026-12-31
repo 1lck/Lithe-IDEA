@@ -130,9 +130,8 @@ func sectionDrop(h []headingItem, from, to int, after bool) (int, bool) {
 	return at, at != from && at != h[from].next
 }
 
-// A list continuation starts at the item's content column. A marker at
-// the outer level must match the bullet or ordered-list delimiter.
-func listIndent(line string) (indent int, marker byte, content int) {
+func leadingIndent(line string) (int, string) {
+	indent := 0
 	for len(line) > 0 && (line[0] == ' ' || line[0] == '\t') {
 		if line[0] == '\t' {
 			indent += 4 - indent%4
@@ -141,6 +140,13 @@ func listIndent(line string) (indent int, marker byte, content int) {
 		}
 		line = line[1:]
 	}
+	return indent, line
+}
+
+// A list continuation starts at the item's content column. A marker at
+// the outer level must match the bullet or ordered-list delimiter.
+func listIndent(line string) (indent int, marker byte, content int) {
+	indent, line = leadingIndent(line)
 	rest := strings.TrimLeft(line, "0123456789")
 	if len(rest) == 0 {
 		return indent, 0, 0
@@ -162,6 +168,20 @@ func listIndent(line string) (indent int, marker byte, content int) {
 	return indent, rest[0], content
 }
 
+// Adjacent nested and top-level quotes can share a rendered paragraph.
+// Only an explicit quote marker outside the item's content column ends it.
+func listContinuationEnd(b liveBlock, content int, line func(int) string) int {
+	if b.quoted && b.kind == markdown.Paragraph {
+		for row := b.first + 1; row <= b.last; row++ {
+			indent, rest := leadingIndent(line(row))
+			if indent < content && strings.HasPrefix(rest, ">") {
+				return row - 1
+			}
+		}
+	}
+	return b.last
+}
+
 // Viva splits list items, their continued paragraphs, and quoted paragraphs
 // into separate paint blocks. A bare blank line ends a quote, a ">" line does not.
 func groupedUnits(dst []sourceUnit, blocks []liveBlock, line func(int) string) []sourceUnit {
@@ -169,21 +189,30 @@ func groupedUnits(dst []sourceUnit, blocks []liveBlock, line func(int) string) [
 	var content int
 	for i, b := range blocks {
 		join := false
-		if b.quoted && i > 0 && blocks[i-1].quoted {
+		// Test the list's content column before joining adjacent quotes. An
+		// indented quote belongs to the item, but an outdented one ends it.
+		if marker != 0 || (!b.quoted && b.kind == markdown.Item) {
+			indent, next, column := listIndent(strings.TrimPrefix(line(b.first), utf8BOM))
+			if marker != 0 && indent >= content {
+				end := listContinuationEnd(b, content, line)
+				dst[len(dst)-1].last = end
+				if end < b.last {
+					dst = append(dst, sourceUnit{end + 1, b.last})
+					marker = 0
+				}
+				continue
+			}
+			if !b.quoted && b.kind == markdown.Item {
+				join = marker != 0 && marker == next
+				marker, content = next, column
+			}
+		} else if b.quoted && i > 0 && blocks[i-1].quoted {
 			join = true
 			for row := blocks[i-1].last + 1; row < b.first; row++ {
 				if !strings.HasPrefix(strings.TrimLeft(line(row), " \t"), ">") {
 					join = false
 					break
 				}
-			}
-		} else if !b.quoted && (marker != 0 || b.kind == markdown.Item) {
-			indent, next, column := listIndent(strings.TrimPrefix(line(b.first), utf8BOM))
-			if marker != 0 && indent >= content {
-				join = true
-			} else if b.kind == markdown.Item {
-				join = marker != 0 && marker == next
-				marker, content = next, column
 			}
 		}
 		if b.underline && i > 0 && !b.quoted && !blocks[i-1].quoted && blocks[i-1].kind == markdown.Paragraph && b.first == blocks[i-1].last+1 {

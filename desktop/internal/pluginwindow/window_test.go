@@ -179,29 +179,32 @@ func TestAPluginWindowOutlivesTheTabItWasOpenedFrom(t *testing.T) {
 func TestAPluginWindowIsToldItsLook(t *testing.T) {
 	backend := newTab()
 	f := newFixture(t, nil, backend)
+	_, plugin := f.opened(backend)
+	defer plugin.Close()
+	// A connection can be ready on the very first frame. Finish opening it
+	// before changing the look, then paint the invalidation independently.
+	f.await("connection", func() bool { return !f.shows("Starting Manager") })
 	look := *f.look
 	look.Plugin.Colors = &core.ThemeSlot{Name: "Dusk"}
 	f.look = &look
 	f.ctrl.Invalidate()
-	_, plugin := f.opened(backend)
-	told := make(chan string, 1)
-	go func() {
-		for {
-			kind, data, _, err := remote.ReadMessage(plugin, nil)
-			if err != nil || kind == remote.KindApplication {
-				told <- string(data)
-				return
+	if err := f.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if err := plugin.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		kind, data, _, err := remote.ReadMessage(plugin, nil)
+		if err != nil {
+			t.Fatalf("reading plugin theme: %v", err)
+		}
+		if kind == remote.KindApplication {
+			if !strings.Contains(string(data), `"name":"Dusk"`) {
+				t.Fatalf("the plugin was told %q", data)
 			}
+			return
 		}
-	}()
-	f.await("connection", func() bool { return !f.shows("Starting Manager") })
-	select {
-	case message := <-told:
-		if !strings.Contains(message, `"name":"Dusk"`) {
-			t.Fatalf("the plugin was told %q", message)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the plugin was told nothing")
 	}
 }
 
