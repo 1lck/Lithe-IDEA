@@ -202,16 +202,18 @@ func TestFrontMatterInPreviewOutlinePinAndStatusWidth(t *testing.T) {
 		t.Fatal("async stats did not become ready after frame")
 	}
 
-	// Status strip displays Chinese char count, English word count, char count, and paragraphs (excluding Front Matter).
+	// Status strip displays compact Chinese/English counts (excluding Front Matter),
+	// with full character and paragraph breakdown inside the details popover.
 	// Body: Overview(1 EN) + Hello(1 EN) + world(1 EN) + 你好世界(4 ZH) + Details(1 EN) + More(1 EN) + prose(1 EN) + here(1 EN).
-	wantStats := trFormat(w.lang, "status.statsSummary", map[string]string{
-		"cjk":   "4",
-		"en":    "7",
-		"chars": "43",
-		"paras": "2",
+	wantStats := trFormat(w.lang, "status.statsCompact", map[string]string{
+		"cjk": "4",
+		"en":  "7",
 	})
 	if !s.HasText(wantStats) {
 		t.Fatalf("missing stats summary %q in status strip: %v", wantStats, s.Texts())
+	}
+	if w.stats.chars != 43 || w.stats.paragraphs != 2 {
+		t.Fatalf("unexpected detailed body stats: %+v", w.stats)
 	}
 	check(s.ClickLabel(tr(w.lang, "status.width")))
 	check(s.Frame())

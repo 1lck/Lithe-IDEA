@@ -394,11 +394,6 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 				prefs := w.m.settings.get()
 				if w.mode == modePreview {
 					w.prepareLiveEditing(v)
-					v.SetPresentation(editorview.Presentation{
-						HideLineNumbers: !w.showSourceLineNumbers(),
-						FocusMode:       prefs.FocusMode,
-						TypewriterMode:  prefs.TypewriterMode,
-					})
 					images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
 					v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
 					finishMarkdownPaint(dc.Canvas, images, texts)

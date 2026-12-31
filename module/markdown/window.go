@@ -399,6 +399,10 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.scroll = 0
 		w.contentsOpen = false
 		w.fmUserToggled = false
+		w.statsOpen = false
+		w.statsInfoOpen = false
+		w.stopStats()
+		w.stats = docStats{}
 		w.docID = snap.DocumentID
 		w.applyOpenViewMode()
 		w.focusSource = true

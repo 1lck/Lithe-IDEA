@@ -72,15 +72,13 @@ func TestMarkdownWritingModesAndAsyncStatusBarStats(t *testing.T) {
 	}
 
 	lang := h.app.language()
-	wantSummary := i18n.SharedFormat(lang, "desktop.markdown.statsSummary", map[string]string{
-		"cjk":   strconv.Itoa(got.CJKChars),
-		"en":    strconv.Itoa(got.EnglishWords),
-		"chars": strconv.Itoa(got.Chars),
-		"paras": strconv.Itoa(got.Paragraphs),
+	wantCompact := i18n.SharedFormat(lang, "desktop.markdown.statsCompact", map[string]string{
+		"cjk": strconv.Itoa(got.CJKChars),
+		"en":  strconv.Itoa(got.EnglishWords),
 	})
-	h.await("status bar summary", func() bool {
+	h.await("status bar compact summary", func() bool {
 		for _, lbl := range h.driver.Snapshot().Labels {
-			if strings.Contains(lbl.Value, wantSummary) {
+			if strings.Contains(lbl.Value, wantCompact) {
 				return true
 			}
 		}
@@ -146,11 +144,21 @@ func TestMarkdownStatsFailureStaysWithItsRevision(t *testing.T) {
 	if k.calls.Load() != 2 || !h.app.markdownStats.ready || h.app.markdownStats.stats.Chars != 2 {
 		t.Fatal("fresh revision did not recover")
 	}
+	// Same-document edits must keep the previous ready counts and open popover
+	// visible during debounce instead of flashing back to "Counting…".
+	state := &h.app.markdownStats
+	state.open, state.methodOpen = true, true
+	state.debounceFunc = func(int) time.Duration { return time.Hour }
+	v.ShowContent(editorview.Prepare([]byte("xyz")))
+	h.app.syncMarkdownStats(d)
+	if !state.ready || state.stats.Chars != 2 || !state.open || !state.methodOpen || !state.scheduled {
+		t.Fatalf("same-document edit cleared ready stats or closed popover during debounce: %+v", *state)
+	}
+	state.debounceFunc = func(int) time.Duration { return 0 }
+
 	// A different document can have exactly the same revision number.
 	next := &document{previewKind: "Markdown", view: v}
 	defer h.app.clearMarkdownStatsFor(next)
-	state := &h.app.markdownStats
-	state.open, state.methodOpen = true, true
 	h.app.syncMarkdownStats(next)
 	if state.ready || state.open || state.methodOpen || state.stats != (core.MarkdownStats{}) {
 		t.Fatal("switching documents exposed stale statistics")

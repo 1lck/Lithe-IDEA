@@ -161,7 +161,7 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 	})
 }
 
-func (w *previewWindow) declareStatusStrip(look windowLook, width float32) {
+func (w *previewWindow) declareStatusStrip(look windowLook, _ float32) {
 	c := look.Colors
 	stats := w.pollStats()
 	if !stats.ready && !stats.computing && w.loaded {
@@ -170,30 +170,34 @@ func (w *previewWindow) declareStatusStrip(look windowLook, width float32) {
 	ui.Row().FillWidth().Height(1).Background(c.Line)
 	ui.Part("markdown-status-strip")
 	ui.Row().FillWidth().Height(24).Shrink(0).Background(c.Panel).PadX(10).Gap(10).Items(ui.Center).Children(func() {
-		var summary string
+		var summary, tooltip string
 		if !stats.ready {
 			summary = tr(w.lang, "status.statsCalculating")
-		} else if width >= 540 {
-			summary = trFormat(w.lang, "status.statsSummary", map[string]string{
-				"cjk":   strconv.Itoa(stats.cjkChars),
-				"en":    strconv.Itoa(stats.englishWords),
-				"chars": strconv.Itoa(stats.chars),
-				"paras": strconv.Itoa(stats.paragraphs),
-			})
+			tooltip = tr(w.lang, "status.statsMethod")
 		} else {
 			summary = trFormat(w.lang, "status.statsCompact", map[string]string{
 				"cjk": strconv.Itoa(stats.cjkChars),
 				"en":  strconv.Itoa(stats.englishWords),
 			})
+			tooltip = trFormat(w.lang, "status.statsSummary", map[string]string{
+				"cjk":   strconv.Itoa(stats.cjkChars),
+				"en":    strconv.Itoa(stats.englishWords),
+				"chars": strconv.Itoa(stats.chars),
+				"paras": strconv.Itoa(stats.paragraphs),
+			})
 		}
 		ui.Part("status-stats")
-		statsBtn := ui.ButtonBase(tr(w.lang, "status.statsTitle")).Height(20).PadX(6).Shrink(0).Center().Radius(4).
+		statsBtn := ui.ButtonBase(tr(w.lang, "status.statsTitle")).Height(20).PadX(6).Shrink(0).Items(ui.Center).Gap(4).Radius(4).
 			Hover(ui.Look{}.Background(c.Hover)).
 			Pressed(ui.Look{}.Background(c.Active)).
 			Focus(ui.Look{}.Ring(2, c.Accent)).
-			Tooltip(tr(w.lang, "status.statsMethod"))
+			Tooltip(tooltip)
+		if stats.ready && w.statsOpen {
+			statsBtn.Background(c.Hover)
+		}
 		statsBtn.Children(func() {
-			ui.Text(summary).FontSize(11).Color(c.Subtle)
+			ui.Icon(icons.FileText).Size(12, 12).Shrink(0).Color(c.Subtle)
+			ui.Text(summary).FontSize(11).Color(c.Subtle).Shrink(0)
 		})
 		if stats.ready && statsBtn.Clicked() {
 			w.statsOpen = !w.statsOpen
@@ -205,12 +209,6 @@ func (w *previewWindow) declareStatusStrip(look windowLook, width float32) {
 		if stats.ready && w.statsOpen {
 			w.declareStatsPopover(look, statsBtn, stats)
 		}
-		if stats.ready && width >= 700 {
-			ui.Text(trFormat(w.lang, "status.lines", map[string]string{"count": strconv.Itoa(stats.lines)})).FontSize(11).Color(c.Subtle).Shrink(0)
-			if stats.readMins > 0 {
-				ui.Text(trFormat(w.lang, "status.readTime", map[string]string{"min": strconv.Itoa(stats.readMins)})).FontSize(11).Color(c.Subtle).Shrink(0)
-			}
-		}
 		ui.Spacer()
 		if w.mode != modeSource {
 			w.declareQuickWidthPicker(look)
@@ -220,44 +218,67 @@ func (w *previewWindow) declareStatusStrip(look windowLook, width float32) {
 
 func (w *previewWindow) declareStatsPopover(look windowLook, anchor ui.Box, stats docStats) {
 	c := look.Colors
-	ui.Popover(anchor, &w.statsOpen, ui.PopoverSpec{Side: components.PopoverTop, Align: ui.Start, Offset: 4, Width: 296, ConsumeOutsidePress: true}, func() {
-		ui.Column().FillWidth().Pad(10).Gap(6).Children(func() {
-			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				ui.Text(tr(w.lang, "status.statsTitle")).FontSize(12).Weight(gfx.WeightMedium).Color(c.Text).Grow(1).Shrink(1)
+	ui.Popover(anchor, &w.statsOpen, ui.PopoverSpec{Side: components.PopoverTop, Align: ui.Start, Offset: 4, Width: 280, ConsumeOutsidePress: true}, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			ui.Row().FillWidth().Height(22).Items(ui.Center).Gap(6).Children(func() {
+				ui.Text(tr(w.lang, "status.statsTitle")).FontSize(12).Weight(gfx.WeightSemibold).Color(c.Text).Grow(1).Shrink(1).Ellipsis()
+				if stats.readMins > 0 {
+					readLabel := trFormat(w.lang, "status.readTime", map[string]string{"min": strconv.Itoa(stats.readMins)})
+					readTitle := tr(w.lang, "status.statsReadTime")
+					ui.Part("stats-readtime")
+					ui.Row().Height(20).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Radius(4).
+						Background(c.Hover).
+						Hit(ui.ID(), readTitle).Tooltip(readTitle).Children(func() {
+						ui.Icon(icons.Clock).Size(11, 11).Shrink(0).Color(c.Subtle)
+						ui.Text(readLabel).FontSize(11).Color(c.Subtle).Shrink(0)
+					})
+				}
+				infoColor := c.Subtle
+				if w.statsInfoOpen {
+					infoColor = c.Accent
+				}
 				ui.Part("stats-method-info")
-				infoBtn := ui.ButtonBase(tr(w.lang, "status.statsMethodTitle")).Size(20, 20).Center().Radius(4).
+				infoBtn := ui.ButtonBase(tr(w.lang, "status.statsMethodTitle")).Size(20, 20).Shrink(0).Center().Radius(4).
 					Hover(ui.Look{}.Background(c.Hover)).
 					Pressed(ui.Look{}.Background(c.Active)).
 					Focus(ui.Look{}.Ring(2, c.Accent)).
 					Tooltip(tr(w.lang, "status.statsMethod"))
 				infoBtn.Children(func() {
-					ui.Icon(icons.Info).Size(13, 13).Color(c.Subtle)
+					ui.Icon(icons.Info).Size(13, 13).Color(infoColor)
 				})
 				if infoBtn.Clicked() {
 					w.statsInfoOpen = !w.statsInfoOpen
 					w.wakes.Invalidate()
 				}
 			})
-			ui.Row().FillWidth().Height(1).Background(c.Line)
-			row := func(labelKey, value string) {
-				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
-					ui.Text(tr(w.lang, labelKey)).FontSize(11.5).Color(c.Subtle).Grow(1).Shrink(1)
-					ui.Text(value).FontSize(11.5).Weight(gfx.WeightMedium).Color(c.Text).Shrink(0)
+			heroCard := func(labelKey, value string) {
+				ui.Column().Grow(1).MinWidth(0).PadX(10).PadY(7).Gap(2).Radius(6).
+					Background(c.Hover).Border(1, c.Line).Children(func() {
+					ui.Text(value).FontSize(17).Weight(gfx.WeightSemibold).Color(c.Text).Ellipsis()
+					ui.Text(tr(w.lang, labelKey)).FontSize(11).Color(c.Subtle).Ellipsis()
 				})
 			}
-			row("status.statsCjk", strconv.Itoa(stats.cjkChars))
-			row("status.statsEnglish", strconv.Itoa(stats.englishWords))
-			row("status.statsChars", strconv.Itoa(stats.chars))
-			row("status.statsCharsWithSpaces", strconv.Itoa(stats.charsWithSpaces))
-			row("status.statsParagraphs", strconv.Itoa(stats.paragraphs))
-			row("status.statsLines", strconv.Itoa(stats.lines))
-			row("status.statsCodeLines", strconv.Itoa(stats.codeLines))
-			if stats.readMins > 0 {
-				row("status.statsReadTime", trFormat(w.lang, "status.readTime", map[string]string{"min": strconv.Itoa(stats.readMins)}))
-			}
+			ui.Row().FillWidth().Gap(6).Children(func() {
+				heroCard("status.statsCjk", strconv.Itoa(stats.cjkChars))
+				heroCard("status.statsEnglish", strconv.Itoa(stats.englishWords))
+			})
+			ui.Column().FillWidth().Gap(5).Children(func() {
+				row := func(labelKey, value string) {
+					ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+						ui.Text(tr(w.lang, labelKey)).FontSize(11.5).Color(c.Subtle).Grow(1).Shrink(1).Ellipsis()
+						ui.Text(value).FontSize(11.5).Weight(gfx.WeightMedium).Color(c.Text).Shrink(0)
+					})
+				}
+				row("status.statsChars", strconv.Itoa(stats.chars))
+				row("status.statsCharsWithSpaces", strconv.Itoa(stats.charsWithSpaces))
+				row("status.statsParagraphs", strconv.Itoa(stats.paragraphs))
+				row("status.statsLines", strconv.Itoa(stats.lines))
+				row("status.statsCodeLines", strconv.Itoa(stats.codeLines))
+			})
 			if w.statsInfoOpen {
-				ui.Row().FillWidth().Height(1).Background(c.Line)
-				ui.Wrap(tr(w.lang, "status.statsMethod")).FontSize(11).LineHeight(15).Color(c.Subtle).FillWidth()
+				ui.Row().FillWidth().PadX(8).PadY(6).Radius(5).Background(c.Hover).Children(func() {
+					ui.Wrap(tr(w.lang, "status.statsMethod")).FontSize(11).LineHeight(15).Color(c.Subtle).FillWidth()
+				})
 			}
 		})
 	})

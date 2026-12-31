@@ -274,13 +274,54 @@ func TestStatsRepeatedSnapshotConsumesCompletedResult(t *testing.T) {
 	}
 }
 
+func TestStatsResetOnDocumentSwitchAndStalePollClearsComputing(t *testing.T) {
+	store, err := loadSettingsStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &previewWindow{
+		m:             &module{settings: store},
+		loaded:        true,
+		docID:         "doc-a",
+		docSeq:        3,
+		rawSource:     "旧文档内容",
+		stats:         docStats{ready: true, cjkChars: 5, seq: 3},
+		statsOpen:     true,
+		statsInfoOpen: true,
+		statsDebounce: func(int) time.Duration { return time.Hour },
+	}
+	defer w.closeStats()
+
+	w.applySnapshot(&documentSnapshot{DocumentID: "doc-b", Path: "b.md", Text: "new doc", Version: 1})
+	if w.stats.ready || w.stats.cjkChars != 0 || w.statsOpen || w.statsInfoOpen {
+		t.Fatalf("switching document kept stale stats or open popover: stats=%+v open=%v info=%v", w.stats, w.statsOpen, w.statsInfoOpen)
+	}
+
+	// Simulate a completed worker result that becomes stale before pollStats runs:
+	// pollStats must drop the stale result and clear computing so scheduling cannot stall.
+	w.stopStats()
+	w.stats = docStats{computing: true}
+	w.statsJob.mu.Lock()
+	w.statsJob.hasResult = true
+	w.statsJob.result = docStats{ready: true, seq: w.docSeq - 1, cjkChars: 99}
+	w.statsJob.scheduled = false
+	w.statsJob.mu.Unlock()
+
+	polled := w.pollStats()
+	if polled.ready || polled.computing || polled.cjkChars != 0 {
+		t.Fatalf("stale poll left computing stuck or accepted stale stats: %+v", polled)
+	}
+}
+
 func TestWritingCountsUseNeutralEnglishLabels(t *testing.T) {
-	for key, label := range map[string]string{"fm.count": "Properties", "status.lines": "Lines"} {
-		for _, n := range []string{"0", "1", "2"} {
-			got := trFormat(i18n.English, key, map[string]string{"count": n})
-			if want := label + " " + n; got != want {
-				t.Errorf("%s = %q, want %q", key, got, want)
-			}
+	for _, n := range []string{"0", "1", "2"} {
+		got := trFormat(i18n.English, "fm.count", map[string]string{"count": n})
+		if want := "Properties " + n; got != want {
+			t.Errorf("fm.count = %q, want %q", got, want)
+		}
+		summary := trFormat(i18n.English, "status.statsSummary", map[string]string{"cjk": n, "en": n, "chars": n, "paras": n})
+		if want := "ZH " + n + " · EN " + n + " · Chars " + n + " · ¶ " + n; summary != want {
+			t.Errorf("status.statsSummary = %q, want %q", summary, want)
 		}
 	}
 }

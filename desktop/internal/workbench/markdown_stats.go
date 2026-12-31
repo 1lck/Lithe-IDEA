@@ -19,7 +19,7 @@ const (
 	markdownStatsDebounceLarge  = 800 * time.Millisecond
 	markdownStatsLargeDocBytes  = 2 << 20
 	markdownStatsTimeout        = 10 * time.Second
-	markdownStatsPopoverWidth   = 296
+	markdownStatsPopoverWidth   = 280
 )
 
 type markdownStatsChunkKernel interface {
@@ -91,9 +91,12 @@ func (a *App) syncMarkdownStats(d *document) {
 	a.stopMarkdownStats()
 	generation := s.generation
 	s.doc, s.revision = d, rev
-	s.ready, s.failed = false, false
-	s.stats = core.MarkdownStats{}
-	s.open, s.methodOpen = false, false
+	s.failed = false
+	if immediate {
+		s.ready = false
+		s.stats = core.MarkdownStats{}
+		s.open, s.methodOpen = false, false
+	}
 
 	snap := d.view.TextSnapshot()
 	delay := markdownStatsDebounceNormal
@@ -176,16 +179,16 @@ func (a *App) markdownStatusBarItem() {
 		return
 	}
 	lang := a.language()
-	var label string
+	var label, tooltip string
 	if !s.ready {
 		label = i18n.Shared(lang, "desktop.markdown.statsCounting")
-	} else if pageW := ui.PageBounds().Width; pageW > 0 && pageW < 820 {
+		tooltip = i18n.Shared(lang, "desktop.markdown.statsMethod")
+	} else {
 		label = i18n.SharedFormat(lang, "desktop.markdown.statsCompact", map[string]string{
 			"cjk": strconv.Itoa(s.stats.CJKChars),
 			"en":  strconv.Itoa(s.stats.EnglishWords),
 		})
-	} else {
-		label = i18n.SharedFormat(lang, "desktop.markdown.statsSummary", map[string]string{
+		tooltip = i18n.SharedFormat(lang, "desktop.markdown.statsSummary", map[string]string{
 			"cjk":   strconv.Itoa(s.stats.CJKChars),
 			"en":    strconv.Itoa(s.stats.EnglishWords),
 			"chars": strconv.Itoa(s.stats.Chars),
@@ -195,13 +198,17 @@ func (a *App) markdownStatusBarItem() {
 
 	title := i18n.Shared(lang, "desktop.markdown.statsTitle")
 	ui.Part("markdown-stats")
-	btn := ui.ButtonBase(title).Height(chromeStatusItem).Shrink(0).Items(ui.Center).PadX(chromeStatusPad).
+	btn := ui.ButtonBase(title).Height(chromeStatusItem).Shrink(0).Items(ui.Center).Gap(4).PadX(chromeStatusPad).
 		Radius(a.theme.Metrics.RadiusItem()).
 		Hover(ui.Look{}.Background(a.colors.Hover)).
 		Pressed(ui.Look{}.Background(a.colors.Active)).
 		Focus(ui.Look{}.Ring(2, a.colors.Accent)).
-		Tooltip(i18n.Shared(lang, "desktop.markdown.statsMethod"))
+		Tooltip(tooltip)
+	if s.open && s.ready {
+		btn.Background(a.colors.Hover)
+	}
 	btn.Children(func() {
+		ui.Icon(icons.FileText).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 		a.chromeStatusLabel(label)
 	})
 	if btn.Clicked() && s.ready {
@@ -227,49 +234,69 @@ func (a *App) markdownStatsPopover(anchor ui.Box, lang i18n.Language, stats core
 	}
 	ui.Key("markdownStatsDetails")
 	ui.Popover(anchor, &s.open, spec, func() {
-		ui.Column().FillWidth().Pad(10).Gap(6).Children(func() {
-			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			ui.Row().FillWidth().Height(22).Items(ui.Center).Gap(6).Children(func() {
 				ui.Text(i18n.Shared(lang, "desktop.markdown.statsTitle")).
-					FontSize(a.theme.Metrics.FontSizeM).Weight(gfx.WeightMedium).Color(a.colors.Text).Grow(1).Shrink(1)
+					FontSize(a.theme.Metrics.FontSizeM).Weight(gfx.WeightSemibold).Color(a.colors.Text).Grow(1).Shrink(1).Ellipsis()
+				if stats.ReadMinutes > 0 {
+					readLabel := i18n.SharedFormat(lang, "desktop.markdown.statsReadMinutes", map[string]string{"minutes": strconv.Itoa(stats.ReadMinutes)})
+					readTitle := i18n.Shared(lang, "desktop.markdown.statsReadTime")
+					ui.Part("markdown-stats-readtime")
+					ui.Row().Height(20).Shrink(0).Items(ui.Center).Gap(4).PadX(6).Radius(4).
+						Background(a.colors.Hover).
+						Hit(ui.ID(), readTitle).Tooltip(readTitle).Children(func() {
+						ui.Icon(icons.Clock).Size(11, 11).Shrink(0).Color(a.colors.Subtle)
+						ui.Text(readLabel).FontSize(11).Color(a.colors.Subtle).Shrink(0)
+					})
+				}
+				infoColor := a.colors.Subtle
+				if s.methodOpen {
+					infoColor = a.colors.Accent
+				}
 				ui.Part("markdown-stats-info")
 				infoBtn := ui.ButtonBase(i18n.Shared(lang, "desktop.markdown.statsMethodTitle")).
-					Size(20, 20).Center().Radius(a.theme.Metrics.RadiusItem()).
+					Size(20, 20).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
 					Hover(ui.Look{}.Background(a.colors.Hover)).
 					Pressed(ui.Look{}.Background(a.colors.Active)).
 					Focus(ui.Look{}.Ring(2, a.colors.Accent)).
 					Tooltip(i18n.Shared(lang, "desktop.markdown.statsMethod"))
 				infoBtn.Children(func() {
-					ui.Icon(icons.Info).Size(13, 13).Color(a.colors.Subtle)
+					ui.Icon(icons.Info).Size(13, 13).Color(infoColor)
 				})
 				if infoBtn.Clicked() {
 					s.methodOpen = !s.methodOpen
 					a.invalidator.Invalidate()
 				}
 			})
-			ui.Divider()
-			metricRow := func(label, value string) {
-				ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
-					ui.Text(label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Grow(1).Shrink(1)
-					ui.Text(value).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Color(a.colors.Text).Shrink(0)
+			heroCard := func(label, value string) {
+				ui.Column().Grow(1).MinWidth(0).PadX(10).PadY(7).Gap(2).Radius(6).
+					Background(a.colors.Hover).Border(1, a.colors.Line).Children(func() {
+					ui.Text(value).FontSize(17).Weight(gfx.WeightSemibold).Color(a.colors.Text).Ellipsis()
+					ui.Text(label).FontSize(11).Color(a.colors.Subtle).Ellipsis()
 				})
 			}
-			metricRow(i18n.Shared(lang, "desktop.markdown.statsCjk"), strconv.Itoa(stats.CJKChars))
-			metricRow(i18n.Shared(lang, "desktop.markdown.statsEnglish"), strconv.Itoa(stats.EnglishWords))
-			metricRow(i18n.Shared(lang, "desktop.markdown.statsChars"), strconv.Itoa(stats.Chars))
-			metricRow(i18n.Shared(lang, "desktop.markdown.statsCharsWithSpaces"), strconv.Itoa(stats.CharsWithSpaces))
-			metricRow(i18n.Shared(lang, "desktop.markdown.statsParagraphs"), strconv.Itoa(stats.Paragraphs))
-			metricRow(i18n.Shared(lang, "desktop.markdown.statsLines"), strconv.Itoa(stats.Lines))
-			metricRow(i18n.Shared(lang, "desktop.markdown.statsCodeLines"), strconv.Itoa(stats.CodeLines))
-			if stats.ReadMinutes > 0 {
-				metricRow(
-					i18n.Shared(lang, "desktop.markdown.statsReadTime"),
-					i18n.SharedFormat(lang, "desktop.markdown.statsReadMinutes", map[string]string{"minutes": strconv.Itoa(stats.ReadMinutes)}),
-				)
-			}
+			ui.Row().FillWidth().Gap(6).Children(func() {
+				heroCard(i18n.Shared(lang, "desktop.markdown.statsCjk"), strconv.Itoa(stats.CJKChars))
+				heroCard(i18n.Shared(lang, "desktop.markdown.statsEnglish"), strconv.Itoa(stats.EnglishWords))
+			})
+			ui.Column().FillWidth().Gap(5).Children(func() {
+				metricRow := func(label, value string) {
+					ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+						ui.Text(label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Grow(1).Shrink(1).Ellipsis()
+						ui.Text(value).FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Color(a.colors.Text).Shrink(0)
+					})
+				}
+				metricRow(i18n.Shared(lang, "desktop.markdown.statsChars"), strconv.Itoa(stats.Chars))
+				metricRow(i18n.Shared(lang, "desktop.markdown.statsCharsWithSpaces"), strconv.Itoa(stats.CharsWithSpaces))
+				metricRow(i18n.Shared(lang, "desktop.markdown.statsParagraphs"), strconv.Itoa(stats.Paragraphs))
+				metricRow(i18n.Shared(lang, "desktop.markdown.statsLines"), strconv.Itoa(stats.Lines))
+				metricRow(i18n.Shared(lang, "desktop.markdown.statsCodeLines"), strconv.Itoa(stats.CodeLines))
+			})
 			if s.methodOpen {
-				ui.Divider()
-				ui.Wrap(i18n.Shared(lang, "desktop.markdown.statsMethod")).
-					FontSize(a.theme.Metrics.FontSizeS).LineHeight(16).Color(a.colors.Subtle).FillWidth()
+				ui.Row().FillWidth().PadX(8).PadY(6).Radius(5).Background(a.colors.Hover).Children(func() {
+					ui.Wrap(i18n.Shared(lang, "desktop.markdown.statsMethod")).
+						FontSize(11).LineHeight(15).Color(a.colors.Subtle).FillWidth()
+				})
 			}
 		})
 	})

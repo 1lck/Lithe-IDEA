@@ -94,6 +94,7 @@ func (w *previewWindow) pollStats() docStats {
 	s.mu.Lock()
 	hasResult := s.hasResult
 	res := s.result
+	scheduled := s.scheduled
 	if hasResult {
 		s.hasResult = false
 	}
@@ -114,6 +115,7 @@ func (w *previewWindow) pollStats() docStats {
 			w.stats = res
 		}
 	}
+	w.stats.computing = scheduled
 	return w.stats
 }
 
