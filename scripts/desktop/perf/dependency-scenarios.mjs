@@ -101,6 +101,7 @@ export const scenarios = {
     'BenchmarkRow', 'BenchmarkWidth', 'BenchmarkOSC52ClipboardWrite', 'BenchmarkImagesUnused', 'BenchmarkEncodeKittyKey',
     'BenchmarkAppendMouse', 'BenchmarkSearchScrollback', 'BenchmarkSelectedText',
     'BenchmarkFillHistory', 'BenchmarkResizeHistory',
+    ...cases('CopyHistory', ['10000lines'], ['4KiB', '256KiB', 'clipboard256KiB', 'selection']),
     ...['AtScrollback', 'Scrollback', 'ScrollbackOneMatch', 'ResultLimit', 'OSC8Scrollback'].map(op => `BenchmarkLinks${op}`),
     ...cases('LogicalLineNumbersLargeScrollback', ['live', 'scrolled']),
     ...cases('DecodeImage', ['png', 'jpeg'], ['1024', '2048']), ...cases('WordBounds', ['default', 'custom']),
