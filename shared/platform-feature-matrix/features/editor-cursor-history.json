@@ -4,7 +4,7 @@
   "group": "文本编辑",
   "capability": "键盘移动后优先撤销光标，并支持独立光标撤销与重做",
   "owner": "Editor",
-  "verification": "输入文字后按方向键，首次撤销恢复光标，第二次撤销文字；分别执行光标撤销、重做和文本重做，检查多光标、只读文件及切换分栏后的归属。",
+  "verification": "输入文字后按方向键，首次撤销恢复光标，第二次撤销文字；分别执行光标撤销、重做和文本重做，检查多光标、只读文件及切换分栏后的归属。从反向选区选择全部相同文本，批量编辑后撤销，检查主光标、其他选区及其顺序。滚动到仅部分选区可见的位置，检查跨行和相邻选区的绘制范围与光标数量。",
   "notes": "编辑、鼠标移动选区和外部选区设置会清空光标历史；普通撤销只优先恢复一次光标。",
   "macos": {
     "implementationStatus": "implemented",
@@ -17,7 +17,9 @@
       "desktop/internal/editorview/cursor_history.go",
       "desktop/internal/editorview/cursor_history_test.go",
       "desktop/internal/editorview/input.go",
-      "desktop/internal/editorview/view.go"
+      "desktop/internal/editorview/view.go",
+      "desktop/internal/editorview/multicaret.go",
+      "desktop/internal/editorview/snapshot_access_test.go"
     ]
   },
   "windows": {
@@ -31,7 +33,9 @@
       "desktop/internal/editorview/cursor_history.go",
       "desktop/internal/editorview/cursor_history_test.go",
       "desktop/internal/editorview/input.go",
-      "desktop/internal/editorview/view.go"
+      "desktop/internal/editorview/view.go",
+      "desktop/internal/editorview/multicaret.go",
+      "desktop/internal/editorview/snapshot_access_test.go"
     ]
   },
   "linux": {
@@ -45,7 +49,9 @@
       "desktop/internal/editorview/cursor_history.go",
       "desktop/internal/editorview/cursor_history_test.go",
       "desktop/internal/editorview/input.go",
-      "desktop/internal/editorview/view.go"
+      "desktop/internal/editorview/view.go",
+      "desktop/internal/editorview/multicaret.go",
+      "desktop/internal/editorview/snapshot_access_test.go"
     ]
   },
   "legacy": {

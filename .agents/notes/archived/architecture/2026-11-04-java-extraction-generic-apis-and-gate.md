@@ -1,6 +1,11 @@
 # Agent 笔记：Java 拆分用到的通用 API 与宿主语言闸门
 
-状态：提议中
+状态：已实现
+归档日期：2026-12-31
+
+## 归档原因
+
+归档前的状态是“提议中”。Java、Maven、Gradle 的业务已全部迁到插件仓库，[#1495](https://github.com/1lck/Lithe-IDEA/issues/1495) 已关闭。宿主不写语言专属逻辑的规则见[插件能力与领域边界](../../implemented/architecture/2026-10-31-plugin-capability-and-domain-boundaries.md)。文中的语言闸门脚本没有做。
 
 ## 先说结论
 

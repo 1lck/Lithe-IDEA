@@ -259,18 +259,16 @@ func (v *View) paintAnnotation(canvas *gfx.Canvas, l lineRef, row wrapRow, y flo
 	if n == 0 || l.long || l.size > annotationLineLimit {
 		return
 	}
-	// Lines are painted in order, so the cursor only moves forward; a scroll up starts again.
+	// Consume one match per line. Seek across a scrolled or folded gap.
 	i := *cursor
-	if i >= n || (i > 0 && g.annotations[i-1].Line >= l.line) {
+	if i < n && g.annotations[i].Line < l.line {
 		i = sort.Search(n, func(k int) bool { return g.annotations[k].Line >= l.line })
-	}
-	for i < n && g.annotations[i].Line < l.line {
-		i++
 	}
 	*cursor = i
 	if i >= n || g.annotations[i].Line != l.line {
 		return
 	}
+	*cursor = i + 1
 	note := &g.annotations[i]
 	text := note.Text
 	cells := 0

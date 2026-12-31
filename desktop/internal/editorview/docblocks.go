@@ -2066,12 +2066,11 @@ func (v *View) docBlockSelected(ab activeDocBlock, selStart, selEnd int) bool {
 	if selStart < selEnd && selStart < blockEnd && selEnd > blockStart {
 		return true
 	}
-	for _, c := range v.extra {
-		a, b := c.anchor, c.caret
-		if a > b {
-			a, b = b, a
+	for _, c := range v.extraFrom(blockStart) {
+		if c.lo() >= blockEnd {
+			break
 		}
-		if a < b && a < blockEnd && b > blockStart {
+		if c.lo() < c.hi() && c.hi() > blockStart {
 			return true
 		}
 	}
@@ -2208,9 +2207,6 @@ func (v *View) paintDocGutterIcons(canvas *gfx.Canvas, area gfx.Rect, look Look,
 	i := sort.Search(len(d.blocks), func(k int) bool { return d.blocks[k].startLine >= firstLine })
 	for ; i < len(d.blocks) && d.blocks[i].startLine <= lastLine; i++ {
 		entry := &d.blocks[i]
-		if v.fold.hides(entry.startLine) {
-			continue
-		}
 		icon := d.renderIcon
 		color := look.Subtle
 		color.Alpha *= 0.6

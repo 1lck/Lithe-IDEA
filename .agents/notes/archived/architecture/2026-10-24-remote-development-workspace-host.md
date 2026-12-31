@@ -1,6 +1,11 @@
 # Agent 笔记：远程开发——传输链与远端工作区服务
 
-状态：提议中
+状态：已实现
+归档日期：2026-12-31
+
+## 归档原因
+
+归档前的状态是“提议中”。分层和传输链已经落地，现行规则见[远程工作区按根目录路由](../../implemented/architecture/2026-10-24-remote-workspace-routing.md)，协议以 Core 仓库的 `rust/contracts/remote-workspace-protocol-v1.md` 为准。没做完的部分由 [#2231](https://github.com/1lck/Lithe-IDEA/issues/2231) 跟踪；文中“待评估能力候选”没有批准，不作为待办。
 
 > Viva 迁移状态：下文的产品接入与持续集成规划基于旧客户端，不代表 Viva 已有对应实现。当前 Viva 尚未接入完整远程工作区或远端服务发布路径；Core 仓库的测试结果不能代替远端部署、跨平台连接和断线恢复验收。
 

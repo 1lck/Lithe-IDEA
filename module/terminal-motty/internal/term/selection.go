@@ -3,6 +3,7 @@ package term
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Position identifies one visible terminal cell.
@@ -41,13 +42,17 @@ func (t *Terminal) SelectedText(anchor, focus Position) string {
 // hard line endings remain newlines, and blanks past the end of the text are
 // dropped.
 func (t *Terminal) SelectedRange(anchor, focus Point) string {
-	return t.selectedRange(anchor, focus, true)
+	result := selectionText{preserveTabs: true}
+	t.writeSelection(&result, anchor, focus)
+	return result.text.String()
 }
 
 // SelectedDisplayRange reads a selection as visible text, expanding tabs to
 // their occupied cells so it can be matched against the terminal grid.
 func (t *Terminal) SelectedDisplayRange(anchor, focus Point) string {
-	return t.selectedRange(anchor, focus, false)
+	var result selectionText
+	t.writeSelection(&result, anchor, focus)
+	return result.text.String()
 }
 
 // SelectionFitsOneLine reports whether the linear selection between two buffer
@@ -77,46 +82,77 @@ func (t *Terminal) SelectionFitsOneLine(anchor, focus Point, maxRows int) bool {
 	return true
 }
 
-// selectedRange reads a linear selection, optionally reconstructing tabs.
-func (t *Terminal) selectedRange(anchor, focus Point, preserveTabs bool) string {
+// CopySelection writes the plain-text prefix that fits in the host's buffer.
+// Stop at the first rune that does not fit, even if a later rune is smaller.
+func (t *Terminal) CopySelection(dst []byte, anchor, focus Point, block bool) int {
+	if len(dst) == 0 {
+		return 0
+	}
+	result := selectionText{block: block, preserveTabs: !block, dst: dst[:0:len(dst)]}
+	t.writeSelection(&result, anchor, focus)
+	return len(result.dst)
+}
+
+func (t *Terminal) writeSelection(result *selectionText, anchor, focus Point) {
 	base, count := t.lineBase(), uint64(t.bufferLineCount())
 	if count == 0 {
-		return ""
+		return
 	}
 	anchor, focus = t.clampPoint(anchor, base, count), t.clampPoint(focus, base, count)
 	if pointLess(focus, anchor) {
 		anchor, focus = focus, anchor
 	}
+	left, right := 0, t.cols-1
+	if result.block {
+		left, right = min(anchor.Column, focus.Column), max(anchor.Column, focus.Column)
+	}
+	if result.dst == nil {
+		result.text.Grow(int(min(focus.Line-anchor.Line+1, 1<<16)) * (right - left + 2))
+	}
 
-	result := selectionText{preserveTabs: preserveTabs}
-	result.Grow(int(min(focus.Line-anchor.Line+1, 1<<16)) * (t.cols + 1))
-	for line := anchor.Line; line <= focus.Line; line++ {
-		from, to := 0, t.cols-1
-		if line == anchor.Line {
+	var scratch line
+	var alternate []Cell
+	first, last := int(anchor.Line-base), int(focus.Line-base)
+	current := t.bufferMeta(first)
+	for index := first; index <= last && !result.full; index++ {
+		from, to := left, right
+		if !result.block && index == first {
 			from = anchor.Column
 		}
-		if line == focus.Line {
+		if !result.block && index == last {
 			to = focus.Column
 		}
-		row := t.rowOf(t.bufferLine(int(line - base)))
-		if line < focus.Line && row.Wrapped {
-			// The line goes on in the row below, so this row's right edge is the
-			// middle of one line and a blank there is a space the program wrote,
-			// not padding the user reached past. Only the cell a wide character
-			// left unwritten goes, as when a word is read across the wrap.
-			next := t.rowOf(t.bufferLine(int(line-base) + 1))
-			result.writeThrough(row, from, t.wrapEnd(row, next))
+		if !result.block && index < last && current.wrapped {
+			// wrapEnd needs both rows to distinguish a written space from the
+			// gap before a wide character. Keep the first row until it is copied.
+			current = t.scanCells(current, &scratch)
+			row := t.rowOf(current)
+			if current == &scratch {
+				t.spareCells, alternate = alternate, t.spareCells
+			}
+			current = t.scanLine(index+1, &scratch)
+			end := min(t.wrapEnd(row, t.rowOf(current)), len(row.Cells)-1)
+			result.writeRange(row, from, end)
 			continue
 		}
-		// Keep selected tab cells at the end even when emitting them as spaces.
-		result.writeRange(row, from, selectedRowEnd(row, from, to, true))
-		if line < focus.Line {
-			result.flushPartialTab()
-			result.WriteByte('\n')
+		if !result.writePacked(current, from, to) {
+			row := t.rowOf(t.scanCells(current, &scratch))
+			if result.block && from > 0 && from < len(row.Cells) && row.Cells[from].Attr&WideTail != 0 {
+				from--
+			}
+			// Linear selections keep trailing tab cells even when expanded to spaces.
+			result.writeRange(row, from, selectedRowEnd(row, from, to, !result.block))
 		}
+		result.flushPartialTab()
+		if index == last {
+			break
+		}
+		result.put('\n')
+		current = t.bufferMeta(index + 1)
 	}
-	result.flushPartialTab()
-	return result.String()
+	if cap(alternate) > cap(t.spareCells) {
+		t.spareCells = alternate
+	}
 }
 
 // BlockRange returns the cells of the rectangle between two buffer points: the
@@ -127,30 +163,9 @@ func (t *Terminal) selectedRange(anchor, focus Point, preserveTabs bool) string 
 // right edge are dropped from each line, so a column copied out of a table keeps
 // its alignment without trailing spaces.
 func (t *Terminal) BlockRange(anchor, focus Point) string {
-	base, count := t.lineBase(), uint64(t.bufferLineCount())
-	if count == 0 {
-		return ""
-	}
-	anchor, focus = t.clampPoint(anchor, base, count), t.clampPoint(focus, base, count)
-	if focus.Line < anchor.Line {
-		anchor.Line, focus.Line = focus.Line, anchor.Line
-	}
-	from, to := min(anchor.Column, focus.Column), max(anchor.Column, focus.Column)
-
-	var result selectionText
-	result.Grow(int(min(focus.Line-anchor.Line+1, 1<<16)) * (to - from + 1))
-	for line := anchor.Line; line <= focus.Line; line++ {
-		if line > anchor.Line {
-			result.WriteByte('\n')
-		}
-		row := t.rowOf(t.bufferLine(int(line - base)))
-		start := from
-		if start > 0 && start < len(row.Cells) && row.Cells[start].Attr&WideTail != 0 {
-			start--
-		}
-		result.writeCells(row, start, to)
-	}
-	return result.String()
+	result := selectionText{block: true}
+	t.writeSelection(&result, anchor, focus)
+	return result.text.String()
 }
 
 // lineBase is the line number of retained-buffer index 0.
@@ -300,10 +315,63 @@ func positionLess(left, right Position) bool {
 }
 
 type selectionText struct {
-	strings.Builder
+	text         strings.Builder
+	dst          []byte // non-nil for a bounded host copy instead of a string
+	full         bool
+	block        bool
 	preserveTabs bool
 	tabWidth     int
 	tabCells     int
+}
+
+// writePacked copies a range when byte offsets and cell columns coincide.
+// Let the regular writer handle tabs split by reflow and control filtering.
+func (result *selectionText) writePacked(row *line, from, to int) bool {
+	text := row.packedText(to + 1)
+	if text == nil || result.tabCells != 0 {
+		return false
+	}
+	text = text[min(from, len(text)):]
+	if result.dst == nil {
+		result.text.Write(text)
+		return true
+	}
+	text = text[:min(len(text), cap(result.dst)-len(result.dst))]
+	for _, b := range text {
+		if b < ' ' || b == 0x7f {
+			return false
+		}
+	}
+	result.dst = append(result.dst, text...)
+	result.full = len(result.dst) == cap(result.dst)
+	return true
+}
+
+func (result *selectionText) put(r rune) {
+	if result.dst == nil {
+		if uint32(r) < utf8.RuneSelf {
+			result.text.WriteByte(byte(r))
+		} else {
+			result.text.WriteRune(r)
+		}
+		return
+	}
+	if result.full {
+		return
+	}
+	// Only TAB, CR and LF controls are allowed in host clipboard text.
+	if unicode.IsControl(r) && r != '\t' && r != '\r' && r != '\n' {
+		return
+	}
+	if !utf8.ValidRune(r) {
+		r = utf8.RuneError
+	}
+	if utf8.RuneLen(r) > cap(result.dst)-len(result.dst) {
+		result.full = true
+		return
+	}
+	result.dst = utf8.AppendRune(result.dst, r)
+	result.full = len(result.dst) == cap(result.dst)
 }
 
 // A complete tab may span two rows after reflow. Hold its blanks until the
@@ -312,58 +380,39 @@ func (result *selectionText) writeTabCell(tag int16) {
 	if tag > 0 || result.tabWidth == 0 || int(tag) != -result.tabCells {
 		result.flushPartialTab()
 		if tag < 0 {
-			result.WriteByte(' ')
+			result.put(' ')
 			return
 		}
 		result.tabWidth = int(tag)
 	}
 	result.tabCells++
 	if result.tabCells == result.tabWidth {
-		result.WriteByte('\t')
+		result.put('\t')
 		result.tabCells, result.tabWidth = 0, 0
 	}
 }
 
 func (result *selectionText) flushPartialTab() {
 	for ; result.tabCells > 0; result.tabCells-- {
-		result.WriteByte(' ')
+		result.put(' ')
 	}
 	result.tabWidth = 0
 }
 
-// writeCells copies from..to and drops the blanks at their right end, so a
-// selection that reaches past the text does not take the padding of the line
-// with it. writeThrough is the same writer for a row that goes on below.
-func (result *selectionText) writeCells(row Row, from, to int) {
-	result.writeRange(row, from, selectedRowEnd(row, from, to, result.preserveTabs))
-}
-
-// writeThrough copies from..to as the row holds them, blanks and all: a
-// soft-wrapped row ends in the middle of one line, so a blank at its right edge
-// is the space the program wrote there, not padding. Cells the row never grew to
-// hold are left out rather than written out as blanks.
-func (result *selectionText) writeThrough(row Row, from, to int) {
-	result.writeRange(row, from, min(to, len(row.Cells)-1))
-}
-
 func (result *selectionText) writeRange(row Row, from, to int) {
 	mark := 0
-	for column := from; column <= to; column++ {
+	for column := from; column <= to && !result.full; column++ {
+		cell := row.Cells[column]
 		for mark < len(row.Marks) && int(row.Marks[mark].Col) < column {
 			mark++
 		}
-		if result.preserveTabs && column < len(row.Cells) && row.Cells[column].tab != 0 {
-			result.writeTabCell(row.Cells[column].tab)
+		if result.preserveTabs && cell.tab != 0 {
+			result.writeTabCell(cell.tab)
 			continue
 		}
 		if result.tabCells != 0 {
 			result.flushPartialTab()
 		}
-		if column >= len(row.Cells) {
-			result.WriteByte(' ')
-			continue
-		}
-		cell := row.Cells[column]
 		if cell.Attr&WideTail != 0 {
 			continue
 		}
@@ -371,20 +420,17 @@ func (result *selectionText) writeRange(row Row, from, to int) {
 		if character == 0 {
 			character = ' '
 		}
-		result.WriteRune(character)
+		result.put(character)
 		for mark < len(row.Marks) && int(row.Marks[mark].Col) == column {
-			result.WriteRune(row.Marks[mark].R)
+			result.put(row.Marks[mark].R)
 			mark++
 		}
 	}
 }
 
 func selectedRowEnd(row Row, from, to int, preserveTabs bool) int {
+	to = min(to, len(row.Cells)-1)
 	for to >= from {
-		if to >= len(row.Cells) {
-			to--
-			continue
-		}
 		cell := row.Cells[to]
 		if preserveTabs && cell.tab != 0 {
 			return to

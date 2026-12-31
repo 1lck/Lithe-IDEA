@@ -11,7 +11,7 @@
 - 宿主测试要验证通用扩展点（宿主给所有插件提供的接口，例如语言服务器会话、构建 Provider、调试启动）时，只能用测试里内联的合成插件，插件 ID 写成 `dev.lithe.test.<名称>`。不读取真实插件包、插件仓库检出或构建产物，不用真实插件 ID，也不保留“没设环境变量就跳过”的插件测试。
 - 宿主功能矩阵只记录宿主自己的能力，`plugin-provided` 状态已经删除。插件能力写在插件仓库自己的矩阵里。
 - 插件文案用插件包里的 `l10n/<语言>.json` 和插件自己的翻译，`shared/i18n/` 不收插件词条。
-- 规则正文在 `develop-lithe` Skill 第三节“插件归属与宿主零依赖”，提交前要运行其中的自查命令；代码审查按 `lithe-code-review` 的对应检查项执行。
+- 规则正文在 [插件架构](../../../skills/develop-lithe/references/plugin-architecture.md)的“插件归属与宿主零依赖”，提交前要运行其中的自查命令；代码审查按 `lithe-code-review` 的对应检查项执行。
 
 ## 问题
 
@@ -65,11 +65,11 @@ if pkg == "" { t.Skip("no Java plugin") }
 
 插件清单里的文案用插件包的 `l10n/<语言>.json` 翻译；插件界面和插件后端返回的文字，由插件按界面语言自己翻译。契约翻译不了某段插件文字时，在 Core 扩展插件翻译契约，不在宿主补词条。
 
-插件构建时下载、生成、打包或打补丁的资源，在插件仓库说明来源、校验方式和复用规则。宿主的 `docs/ci-builds.md` 只记录宿主自己构建产生的资源，以及宿主为所有插件统一管理的通用目录（插件安装目录、插件状态目录）。
+插件构建时下载、生成、打包或打补丁的资源，在插件仓库说明来源、校验方式和复用规则。宿主的 `docs/development/local-build-resources.md` 只记录宿主自己构建产生的资源，以及宿主为所有插件统一管理的通用目录（插件安装目录、插件状态目录）。
 
 ### 6. 用自查命令和审查兜底
 
-`develop-lithe` Skill 给出一条 `rg` 自查命令，能发现 Lithe-IDEA 组织插件的 ID 和仓库名、指向插件包的环境变量和 `plugin-provided` 状态，提交前结果必须为空。命令覆盖不了第三方插件 ID 和只在断言里描述插件行为的测试，这部分由代码审查逐项检查。`.github/pull_request_template.md` 增加了“插件归属”检查项。
+插件架构参考给出一条 `rg` 自查命令，能发现 Lithe-IDEA 组织插件的 ID 和仓库名、指向插件包的环境变量和 `plugin-provided` 状态，提交前结果必须为空。命令覆盖不了第三方插件 ID 和只在断言里描述插件行为的测试，这部分由代码审查逐项检查。`.github/pull_request_template.md` 增加了“插件归属”检查项。
 
 ## 考虑过的备选方案
 
@@ -96,7 +96,7 @@ if pkg == "" { t.Skip("no Java plugin") }
 
 ## 验证
 
-- `develop-lithe` Skill “插件归属与宿主零依赖”一节的自查命令在仓库根目录输出为空。
+- 插件架构参考“插件归属与宿主零依赖”一节的自查命令在仓库根目录输出为空。
 - `./scripts/platform-feature-matrix/verify-platform-feature-matrix.sh`
 - `node scripts/i18n/generate-i18n.mjs --check`
 - `node scripts/i18n/verify-app-language-localization.mjs`
@@ -105,11 +105,11 @@ if pkg == "" { t.Skip("no Java plugin") }
 
 ## 适用范围
 
-- `.agents/skills/develop-lithe/SKILL.md`
+- `.agents/skills/develop-lithe/references/plugin-architecture.md`
 - `.agents/skills/create-lithe-plugin/SKILL.md`
 - `.agents/skills/lithe-code-review/SKILL.md`
 - `.agents/skills/write-stable-tests/SKILL.md`
 - `.github/pull_request_template.md`
 - `shared/platform-feature-matrix/metadata.json`
 - `shared/i18n/`
-- `docs/ci-builds.md`
+- `docs/development/local-build-resources.md`

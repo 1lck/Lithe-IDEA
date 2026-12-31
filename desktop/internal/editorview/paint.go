@@ -196,10 +196,8 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 			activeIdx++
 			continue
 		}
-		if v.fold.hides(line) {
-			// A folded line has no rows and no number, and is not looked up in the text: a fold
-			// of a thousand lines in view would otherwise cost a thousand lookups a frame.
-			line++
+		if next := v.fold.nextVisible(line); next != line {
+			line = next
 			continue
 		}
 		if focusOn && (line < focusStart || line > focusEnd) {
@@ -344,7 +342,9 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	}
 	if v.focused && !v.preedit.Composing && (v.vimBlock() || v.presentation.DisableCursorBlink || v.blinkOn(canvas)) {
 		if len(v.extra) > 0 {
-			v.paintExtraCarets(canvas, look)
+			for span := range v.fold.visibleSpans(firstLine, lastLine) {
+				v.paintExtraCarets(canvas, look, span.First, span.Last)
+			}
 		}
 		if r, ok := v.projectedCaret(v.caret); ok {
 			v.paintConfiguredCaret(canvas, r.X, r.Y+(r.Height-v.lineH)/2, look.Caret)
@@ -372,28 +372,29 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	canvas.Clip(gfx.Rect{X: area.X, Y: area.Y, Width: gutter, Height: area.Height})
 	v.paintGutterDecorations(canvas, area, look, firstLine, lastLine)
 	v.paintBlameGutter(canvas, area, look, caretLine)
-	v.paintLineIcons(canvas, area, look, firstLine, lastLine)
-	v.paintDocGutterIcons(canvas, area, look, firstLine, lastLine)
-	v.paintFoldArrows(canvas, area, look, firstLine, lastLine)
+	// Each column can seek straight to the next visible run, even when
+	// the fold contains thousands of actions, comments or nested ranges.
+	for span := range v.fold.visibleSpans(firstLine, lastLine) {
+		v.paintLineIcons(canvas, area, look, span.First, span.Last)
+		v.paintDocGutterIcons(canvas, area, look, span.First, span.Last)
+		v.paintFoldArrows(canvas, area, look, span.First, span.Last)
+	}
 	style := gfx.TextStyle{Size: font.Size, Weight: font.Weight, Color: look.Subtle, Mono: true, MonoFace: font.Face}
 	right := area.X + numbersEnd - gutterPad
-	// A line with a breakpoint shows the breakpoint in place of its number. The numbers go down
-	// the lines, so the breakpoints are walked once from the first in view.
+	// Walk adjacent breakpoints in order and seek across gaps.
 	points := v.gutter.breakpoints
 	point := 0
-	if len(points) > 0 && len(v.numbers) > 0 {
-		point = v.gutter.breakpointFrom(v.numbers[0].line)
-	}
 	var sparse []string
 	if !v.presentation.HideLineNumbers && !v.decor.labelled {
 		sparse = v.numberText.sparseLabels(v.numbers)
 	}
 	for i, number := range v.numbers {
-		for point < len(points) && points[point].Line < number.line {
-			point++
+		if point < len(points) && points[point].Line < number.line {
+			point = v.gutter.breakpointFrom(number.line)
 		}
 		if point < len(points) && points[point].Line == number.line {
 			v.paintBreakpoint(canvas, look, points[point], area.X+gutterBarX+gutterBarWidth, area.X+numbersEnd, number.y)
+			point++
 			continue
 		}
 		if v.presentation.HideLineNumbers && !v.decor.labelled {
@@ -1056,10 +1057,13 @@ func (v *View) highlightLineRanges(dst []syntax.LineRange, first, last int) []sy
 	if first > last {
 		return dst
 	}
-	if len(v.fold.collapsed) == 0 && !v.hasActiveDocBlocks() {
+	if !v.hasActiveDocBlocks() {
 		from, _ := v.rowLine(first)
 		through, _ := v.rowLine(last)
-		return append(dst, syntax.LineRange{First: from, Last: through})
+		for span := range v.fold.visibleSpans(from, through) {
+			dst = append(dst, syntax.LineRange{First: span.First, Last: span.Last})
+		}
+		return dst
 	}
 	start := len(dst)
 	for row := first; row <= last; {

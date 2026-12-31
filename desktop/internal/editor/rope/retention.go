@@ -223,11 +223,13 @@ type block struct {
 	path  uint64
 }
 
-func indexStorage(n *node, owner *storage, path uint64, source string) {
+func indexStorage(n *node, owner *storage, path uint64, source string, start int) {
+	n.text = source[start : start+n.length]
 	n.storage, n.position, n.source = owner, path, source
 	n.structure = nodeSize(n)
 	for i, child := range n.children {
-		indexStorage(child, owner, path*maxChildren+uint64(i), source)
+		indexStorage(child, owner, path*maxChildren+uint64(i), source, start)
+		start += child.length
 		n.structure += child.structure
 	}
 }

@@ -272,7 +272,7 @@ make run
 ./scripts/desktop/desktop-go.sh test -tags dev -count=1 -run '^TestName$' ./internal/workbench
 ```
 
-把 `TestName` 换成实际测试名，确认测试被选中。UI 改动另按[界面验证要求](../../.agents/skills/develop-lithe/SKILL.md#ui-改动必须提供无头截图证据)核验无头截图和原生交互。
+把 `TestName` 换成实际测试名，确认测试被选中。UI 改动另按[界面验证要求](../../.agents/skills/develop-lithe/references/interface.md#界面改动附截图)核验无头截图和原生交互。
 
 常用环境变量：
 
@@ -337,11 +337,11 @@ Linux 的偏好目录和插件目录按 `$XDG_CONFIG_HOME` 解析，表中是未
 
 ## 八、在多个 worktree 中开发
 
-先按[检出与缓存规则](../../.agents/skills/develop-lithe/references/checkout-and-cache.md)选择空闲检出。工作树各自拥有 `.artifacts/desktop/`，只有依赖版本、工具链、平台和架构匹配且没有本地 Core 覆盖时才能按规则复制。不得复制运行时数据或共享同一编译目录。Go 和 Cargo 的全局缓存保持原位。各类资源的生命周期见[独立工作树的本地编译](../ci-builds.md#独立工作树的本地编译)。
+先按[检出与缓存规则](../../.agents/skills/develop-lithe/references/checkout-and-cache.md)选择空闲检出。工作树各自拥有 `.artifacts/desktop/`，只有依赖版本、工具链、平台和架构匹配且没有本地 Core 覆盖时才能按规则复制。不得复制运行时数据或共享同一编译目录。Go 和 Cargo 的全局缓存保持原位。各类资源的生命周期见[本地编译与运行资源](local-build-resources.md)。
 
 ## 九、提交前检查
 
-本地只检查受影响的包和用例，全量格式、vet 与测试由 [Desktop CI](../../.github/workflows/desktop-ci.yml) 执行。按[验证与交付](../../.agents/skills/develop-lithe/SKILL.md#十一验证与交付)选择专项检查，测试代码还要遵循 [write-stable-tests](../../.agents/skills/write-stable-tests/SKILL.md)。例如，修改设置窗口时可从仓库根目录运行：
+本地只检查受影响的包和用例，全量格式、vet 与测试由 [Desktop CI](../../.github/workflows/desktop-ci.yml) 执行。按[验证与交付](../../.agents/skills/develop-lithe/references/verification.md)选择专项检查，测试代码还要遵循 [write-stable-tests](../../.agents/skills/write-stable-tests/SKILL.md)。例如，修改设置窗口时可从仓库根目录运行：
 
 ```bash
 ./scripts/desktop/desktop-go.sh test -tags dev -race ./internal/settingswindow
@@ -351,9 +351,8 @@ node scripts/i18n/generate-i18n.mjs --check                # i18n 生成结果�
 ```
 
 - 新增或修改界面文案时，先在 `shared/i18n/` 补齐中英词条，再运行 `node scripts/i18n/generate-i18n.mjs`，规则见 [`shared/i18n/README.md`](../../shared/i18n/README.md)。
-- 改动工作台窗口中影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时，按 [工作台性能基线](../../.agents/skills/develop-lithe/references/workbench-performance.md) 在改动前后各运行一次 `scripts/desktop/perf/workbench-bench.sh`。
-- 改动编辑器模块（`desktop/internal/editor/**`、`desktop/internal/editorview/**`）时，按 [编辑器性能基线](../../.agents/skills/develop-lithe/references/editor-performance.md) 在改动前后各运行一次 `scripts/desktop/perf/editor-bench.sh run`，把对比写进 PR 说明。
-- `desktop/` 有变更时核对[功能矩阵](platform-parity.md)。提交后自审完整差异，按[贡献流程](../../CONTRIBUTING.md)准备 Draft、独立评审和当前提交的 CI 证据。
+- 改动可能影响启动、输入、滚动等性能敏感路径时，按[性能与内存](../../.agents/skills/develop-lithe/references/performance.md#什么时候要测)做前后对比，小改动不需要。
+- 新增能力或改变行为时更新[功能矩阵](platform-parity.md)。提交前看一遍完整差异，按[贡献流程](../../CONTRIBUTING.md)提 Draft PR。
 
 ## 十、常见问题
 

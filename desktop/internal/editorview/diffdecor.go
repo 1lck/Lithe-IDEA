@@ -4,6 +4,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -120,11 +121,11 @@ func (v *View) SetInlineHighlights(highlights []InlineHighlight) {
 		if l.long {
 			continue
 		}
-		start, ok := utf16ToByte(l.text, h.Start)
+		start, ok := rope.UTF16ByteOffset(l.text, h.Start)
 		if !ok {
 			continue
 		}
-		end, ok := utf16ToByte(l.text, h.End)
+		end, ok := rope.UTF16ByteOffset(l.text, h.End)
 		if !ok {
 			continue
 		}
