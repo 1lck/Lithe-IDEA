@@ -1616,15 +1616,18 @@ func isLinkRefDefCandidate(s string) bool {
 // collectLinkRefDefs extracts bounded top-level Markdown link reference
 // definitions (`[label]: destination`) outside fenced code blocks so single-block
 // live projections preserve link styling for `[text][label]` references.
-func collectLinkRefDefs(src string) string {
+// The returned line numbers include the front matter offset.
+func collectLinkRefDefs(src string, body int) (string, []int) {
 	if !strings.Contains(src, "]:") {
-		return ""
+		return "", nil
 	}
 	var b strings.Builder
-	count := 0
+	var lines []int
+	lineNo := body - 1
 	var fence byte
 	fenceLen := 0
 	for line := range strings.SplitSeq(src, "\n") {
+		lineNo++
 		raw := strings.TrimSuffix(line, "\r")
 		if ch, n, rest, quoted, ok := parseFenceLine(raw); ok && !quoted {
 			if fence == 0 {
@@ -1653,14 +1656,14 @@ func collectLinkRefDefs(src string) string {
 		if dest == "" {
 			continue
 		}
-		if count >= maxRefDefCount || b.Len()+len(raw)+1 > maxRefDefBytes {
+		if len(lines) >= maxRefDefCount || b.Len()+len(raw)+1 > maxRefDefBytes {
 			break
 		}
 		if b.Len() > 0 {
 			b.WriteByte('\n')
 		}
 		b.WriteString(raw)
-		count++
+		lines = append(lines, lineNo)
 	}
-	return b.String()
+	return b.String(), lines
 }

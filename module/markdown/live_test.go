@@ -67,6 +67,49 @@ func TestLiveBlockIndexMatchesFullParse(t *testing.T) {
 	}
 }
 
+func TestLiveInvalidatesRemovedLinkDefinition(t *testing.T) {
+	const def = "[id]: https://old.example"
+	for _, tc := range []struct {
+		name, prefix, insert, replacement string
+	}{
+		{"delete", "", "", ""},
+		{"edit after inserting lines", "---\ntitle: Notes\n---\n", "Intro\n\n", "plain text"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := tc.prefix + "[Read][id]\n\n" + def + "\n\nEnd"
+			h := newTestHost(t)
+			w := h.w
+			w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "notes.md", Version: 1, Text: body})
+			v := w.ensureSourceEditor()
+			w.prepareLiveEditing(v)
+			version := 1
+			edit := func(start, end int, text string) {
+				t.Helper()
+				if err := v.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: start, End: end}, Text: text}}); err != nil {
+					t.Fatal(err)
+				}
+				version++
+				id, _ := h.request("editor/applyEdits")
+				h.reply(id, object{"documentID": "doc", "version": version, "applied": true})
+				h.dispatch()
+				w.prepareLiveEditing(v)
+			}
+			start := strings.Index(body, def)
+			if tc.insert != "" {
+				edit(len(tc.prefix), len(tc.prefix), tc.insert)
+				start += len(tc.insert)
+			}
+			if w.live.refDefs != def {
+				t.Fatalf("missing reference before edit: %q", w.live.refDefs)
+			}
+			edit(start, start+len(def), tc.replacement)
+			if w.live.refDefs != "" {
+				t.Fatalf("removed reference still active: %q", w.live.refDefs)
+			}
+		})
+	}
+}
+
 func TestLiveRebuildsAfterChangingFence(t *testing.T) {
 	const body = "# One\n\n~~~\n# Inside\n~~~\n\n# Two"
 	h := newTestHost(t)

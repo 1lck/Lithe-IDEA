@@ -35,6 +35,7 @@ type liveEditor struct {
 	blocks      []liveBlock
 	headings    int
 	refDefs     string
+	refLines    []int
 	fragment    markdown.Document
 	candidates  []editorview.DocBlockCandidate
 	first, last int
@@ -153,7 +154,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		l := &liveEditor{seed: maphash.MakeSeed()}
 		l.blocks = l.index(&w.parsed, w.lineStarts, w.fmLines)
 		l.headings = countLiveHeadings(l.blocks)
-		l.refDefs = collectLinkRefDefs(w.parsed.Source())
+		l.refDefs, l.refLines = collectLinkRefDefs(w.parsed.Source(), w.fmLines)
 		w.live = l
 		v.SetWrap(true)
 		v.SetDocRenderDefault(true)
@@ -316,6 +317,12 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	if first < body {
 		return false
 	}
+	// A deleted definition no longer has a marker in the new text. Its
+	// references may be in distant blocks, outside the local reparse.
+	ref := sort.SearchInts(l.refLines, first)
+	if ref < len(l.refLines) && l.refLines[ref] <= edit.EndLine {
+		return false
+	}
 	lo := l.lowerBound(first)
 	hi := lo
 	for hi < len(l.blocks) && l.blocks[hi].first <= edit.EndLine {
@@ -356,6 +363,9 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	l.fragment.Parse(text)
 	next := l.index(&l.fragment, computeLineStarts(text), first)
 	if delta != 0 {
+		for i := ref; i < len(l.refLines); i++ {
+			l.refLines[i] += delta
+		}
 		for i := hi; i < len(l.blocks); i++ {
 			l.blocks[i].first += delta
 			l.blocks[i].last += delta
