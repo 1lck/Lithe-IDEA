@@ -1342,6 +1342,8 @@ func New(options Options) *App {
 	gitExecutable := strings.TrimSpace(a.settings.GitExecutable)
 	a.gitExecutable.Store(&gitExecutable)
 	a.settings.GitAutoFetchDisabledRepos = normalizeAutoFetchDisabledRepos(a.settings.GitAutoFetchDisabledRepos)
+	a.settings.BranchProtectionRules = cloneBranchProtectionRuleSlicePtr(a.settings.BranchProtectionRules)
+	a.settings.BranchProtectionRepoOverrides = cloneBranchProtectionRepoOverridesMap(a.settings.BranchProtectionRepoOverrides)
 	a.syncAutoFetchDisabledSnapshot()
 	// A value of a shape this version cannot take leaves only its own setting on the default;
 	// the rest loaded. It is logged below with the failures, and the notice tells it is kept.

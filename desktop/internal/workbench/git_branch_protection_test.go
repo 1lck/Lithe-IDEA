@@ -723,3 +723,154 @@ func TestGitBranchProtectionFailClosedOnResolverError(t *testing.T) {
 		t.Fatalf("expected error reported when confirmDelete fails closed")
 	}
 }
+
+func TestGitBranchProtectionStartupNormalizesOmittedSource(t *testing.T) {
+	dir := t.TempDir()
+	raw := `{
+  "branchProtectionRules": [
+    {"pattern": "main", "blockForcePush": true, "blockDelete": true, "blockDirectPush": false}
+  ],
+  "branchProtectionRepoOverrides": {
+    "org.example/repo": [
+      {"pattern": "release/*", "blockForcePush": true, "blockDelete": true, "blockDirectPush": true}
+    ]
+  }
+}`
+	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	open := func() *harness {
+		h := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(dir), Languages: []string{"en"}})
+		h.settle()
+		return h
+	}
+	first := open()
+	if changed := diffAppSettings(first.app.settingsBase, first.app.settings); len(changed) != 0 {
+		t.Fatalf("diffAppSettings(settingsBase, settings) at startup = %+v, want empty", changed)
+	}
+	if first.app.settings.BranchProtectionRules == nil || (*first.app.settings.BranchProtectionRules)[0].Source != core.BranchProtectionSourceLocal {
+		t.Fatalf("startup BranchProtectionRules = %#v, want normalized source=%q", first.app.settings.BranchProtectionRules, core.BranchProtectionSourceLocal)
+	}
+	if ov := first.app.settings.BranchProtectionRepoOverrides["org.example/repo"]; len(ov) != 1 || ov[0].Source != core.BranchProtectionSourceLocal {
+		t.Fatalf("startup BranchProtectionRepoOverrides = %#v, want normalized source=%q", first.app.settings.BranchProtectionRepoOverrides, core.BranchProtectionSourceLocal)
+	}
+
+	second := open()
+	updatedRules := []core.BranchProtectionRule{
+		{Pattern: "main", BlockForcePush: true, BlockDelete: true, Source: core.BranchProtectionSourceLocal},
+		{Pattern: "hotfix/*", BlockDelete: true, Source: core.BranchProtectionSourceLocal},
+	}
+	otherOverride := []core.BranchProtectionRule{
+		{Pattern: "staging/*", BlockDirectPush: true, Source: core.BranchProtectionSourceLocal},
+	}
+	second.app.setGitBranchProtectionRules(updatedRules)
+	second.app.setGitBranchProtectionRepoOverride("org.example/other", otherOverride)
+
+	// Window A saves an unrelated setting before draining Window B's updates.
+	// Without startup source normalization, Window A would treat both branch
+	// protection fields as locally dirty and overwrite Window B's edits.
+	first.app.setVimMode(true)
+	ctx, cancel := context.WithTimeout(t.Context(), settingsFlushTimeout)
+	defer cancel()
+	if err := first.app.queueSettingsSave().wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	second.app.drainSettings()
+	first.app.drainSettings()
+
+	var disk settings
+	if found, err := store.At(dir).Load(settingsFile, &disk); err != nil || !found {
+		t.Fatalf("store.Load(settingsFile) = found:%v err:%v", found, err)
+	}
+	wantOverrides := map[string][]core.BranchProtectionRule{
+		"org.example/repo": {
+			{Pattern: "release/*", BlockForcePush: true, BlockDelete: true, BlockDirectPush: true, Source: core.BranchProtectionSourceLocal},
+		},
+		"org.example/other": otherOverride,
+	}
+	for owner, got := range map[string]settings{"first": first.app.settings, "second": second.app.settings, "disk": disk} {
+		if !got.VimMode {
+			t.Fatalf("%s VimMode = false, want true", owner)
+		}
+		if got.BranchProtectionRules == nil || !slices.Equal(*got.BranchProtectionRules, updatedRules) {
+			t.Fatalf("%s BranchProtectionRules = %#v, want %+v", owner, got.BranchProtectionRules, updatedRules)
+		}
+		if !reflect.DeepEqual(got.BranchProtectionRepoOverrides, wantOverrides) {
+			t.Fatalf("%s BranchProtectionRepoOverrides = %#v, want %#v", owner, got.BranchProtectionRepoOverrides, wantOverrides)
+		}
+	}
+}
+
+func TestGitBranchProtectionNewTabsInheritOrLoadDefaults(t *testing.T) {
+	root := t.TempDir()
+	alpha := filepath.Join(root, "alpha")
+	beta := filepath.Join(root, "beta")
+	createProjectFiles(t, alpha, map[string]string{"a.txt": "a\n"})
+	createProjectFiles(t, beta, map[string]string{"b.txt": "b\n"})
+	noteFile := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(noteFile, []byte("standalone note\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	coreDefaults := queryCoreBranchProtectionDefaults(t, core.NewClient())
+
+	t.Run("document_tab_inherits_defaults", func(t *testing.T) {
+		h := newSessionHarness(t, t.TempDir(), nil)
+		h.app.loadBranchProtectionDefaults()
+		h.await("first tab branchProtectionDefaults", func() bool {
+			return len(h.app.branchProtectionDefaults) > 0
+		})
+		wantDefaults := slices.Clone(h.app.branchProtectionDefaults)
+
+		h.app.sessions.openDocumentTab(noteFile)
+		if len(h.app.sessions.list) != 2 {
+			t.Fatalf("sessions len = %d, want 2", len(h.app.sessions.list))
+		}
+		docTab := h.app.sessions.list[1]
+		if !reflect.DeepEqual(docTab.branchProtectionDefaults, wantDefaults) {
+			t.Fatalf("document tab branchProtectionDefaults = %+v, want %+v", docTab.branchProtectionDefaults, wantDefaults)
+		}
+		h.await("document tab opened", func() bool { return docTab.documentOnly && docTab.project != nil })
+		h.settleTabs()
+	})
+
+	t.Run("restored_tab_inherits_defaults", func(t *testing.T) {
+		h := newSessionHarness(t, t.TempDir(), nil)
+		h.app.loadBranchProtectionDefaults()
+		h.await("first tab branchProtectionDefaults", func() bool {
+			return len(h.app.branchProtectionDefaults) > 0
+		})
+		wantDefaults := slices.Clone(h.app.branchProtectionDefaults)
+
+		h.app.sessions.restoreProjects([]string{alpha, beta}, alpha)
+		if len(h.app.sessions.list) != 2 {
+			t.Fatalf("sessions len = %d, want 2", len(h.app.sessions.list))
+		}
+		restoredTab := h.app.sessions.list[1]
+		if !reflect.DeepEqual(restoredTab.branchProtectionDefaults, wantDefaults) {
+			t.Fatalf("restored tab branchProtectionDefaults = %+v, want %+v", restoredTab.branchProtectionDefaults, wantDefaults)
+		}
+		h.await("restored tabs opened", func() bool {
+			return h.app.sessions.list[0].project != nil && restoredTab.project != nil
+		})
+		h.settleTabs()
+	})
+
+	t.Run("restored_tab_loads_defaults_when_unseeded", func(t *testing.T) {
+		h := newSessionHarness(t, t.TempDir(), nil)
+		if len(h.app.branchProtectionDefaults) != 0 {
+			t.Fatalf("expected unseeded first tab, got %+v", h.app.branchProtectionDefaults)
+		}
+		h.app.sessions.restoreProjects([]string{alpha, beta}, alpha)
+		h.await("restored tab loads branchProtectionDefaults", func() bool {
+			return len(h.app.sessions.list) == 2 && len(h.app.sessions.list[1].branchProtectionDefaults) > 0
+		})
+		if !reflect.DeepEqual(h.app.sessions.list[1].branchProtectionDefaults, coreDefaults) {
+			t.Fatalf("restored tab branchProtectionDefaults = %+v, want Core defaults %+v", h.app.sessions.list[1].branchProtectionDefaults, coreDefaults)
+		}
+		h.await("restored tabs opened", func() bool {
+			return h.app.sessions.list[0].project != nil && h.app.sessions.list[1].project != nil
+		})
+		h.settleTabs()
+	})
+}
