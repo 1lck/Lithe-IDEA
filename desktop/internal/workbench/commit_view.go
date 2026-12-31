@@ -575,7 +575,7 @@ func (a *App) drawCommitResults(p *project, target commitTarget) {
 				ui.After(func() { a.dismissResults(cs) })
 			}
 			if !session.Succeeded && ui.Button(i18n.Shared(a.language(), "desktop.commit.viewOutput")).Ghost().Clicked() {
-				ui.After(func() { a.showGitConsole(itemCommit) })
+				ui.After(func() { a.showGitConsole("") })
 			}
 			if cs.retryable() && ui.Button(t.Retry).Outline().Disabled(cs.busy).Clicked() {
 				ui.After(func() { a.retryCommit(p, target) })

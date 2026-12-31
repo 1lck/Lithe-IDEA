@@ -149,7 +149,7 @@ func (a *App) drawGitHooksList(p *project) {
 			if item.Clicked() && !busy {
 				s.selected = i
 			}
-		}).Fill()
+		}).Scrollbars().Pad(4).Fill().Label(i18n.Shared(lang, "desktop.gitHooks.title"))
 	})
 }
 

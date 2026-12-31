@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
 func TestGitHooksDialogListToggleAndCustomPathReadOnly(t *testing.T) {
@@ -104,5 +105,37 @@ func TestCommitNoVerifyBypassesFailingHookAndResetsAfterCommit(t *testing.T) {
 	})
 	if p.commit.noVerify {
 		t.Fatal("expected commit.noVerify to reset to false after successful commit")
+	}
+}
+
+func TestCommitViewOutputOpensGitConsoleInSharedDockZone(t *testing.T) {
+	dir := newTestRepository(t)
+	h := newHarness(t, gitKernel{core.NewClient()})
+	p := h.openCommit(dir)
+
+	h.app.post(func(a *App) {
+		a.reduceChrome(core.MoveChrome(itemGit, core.ZoneLeftTop, ""))
+		a.reduceChrome(core.SetChromeOpen(itemGit, false))
+		a.reduceChrome(core.SetChromeOpen(itemCommit, true))
+		a.layout.gitTab = gitTabLog
+		p.commit.attempt = &core.WorkspaceCommitSession{
+			OrderedIDs: []string{commitRepositoryID},
+			Results: map[string]core.WorkspaceCommitResult{
+				commitRepositoryID: {Status: core.CommitFailed, Detail: "pre-commit blocked"},
+			},
+			Succeeded: false,
+		}
+	})
+	h.redraw()
+	if got := h.app.chrome.zoneOf(catalogIndex[itemGit]); got != h.app.chrome.zoneOf(catalogIndex[itemCommit]) {
+		t.Fatalf("expected Git (%v) and Commit (%v) to share a dock zone", got, h.app.chrome.zoneOf(catalogIndex[itemCommit]))
+	}
+	if h.app.chrome.isOpen(catalogIndex[itemGit]) {
+		t.Fatal("expected Git tool window to start closed")
+	}
+
+	h.clickNamed(i18n.Shared(h.app.language(), "desktop.commit.viewOutput"))
+	if h.app.layout.gitTab != gitTabConsole || !h.app.chrome.isOpen(catalogIndex[itemGit]) {
+		t.Fatalf("after View Output: gitTab=%d, gitOpen=%v; want Console open", h.app.layout.gitTab, h.app.chrome.isOpen(catalogIndex[itemGit]))
 	}
 }
