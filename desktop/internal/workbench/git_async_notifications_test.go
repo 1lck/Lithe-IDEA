@@ -49,7 +49,7 @@ func (k *asyncGitNotificationKernel) GitPushPreviewOf(context.Context, string, c
 	}, nil
 }
 
-func (k *asyncGitNotificationKernel) GitPush(context.Context, string, core.GitPushPreview, core.GitPushTags, core.PushTargetChoice, bool) error {
+func (k *asyncGitNotificationKernel) GitPush(context.Context, string, core.GitPushPreview, core.GitPushTags, core.PushTargetChoice, bool, bool) error {
 	return k.pushErr
 }
 

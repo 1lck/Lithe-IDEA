@@ -21,7 +21,7 @@ func TestGitPushPreviewAndPush(t *testing.T) {
 	// Another clone moves the remote after the review: the reviewed push must not go out.
 	publish(t, other, "raced.txt")
 	runGit(t, mine, "fetch", "origin")
-	if err := client.GitPush(ctx, mine, preview, GitPushTagsNone, "", false); err == nil {
+	if err := client.GitPush(ctx, mine, preview, GitPushTagsNone, "", false, false); err == nil {
 		t.Fatal("GitPush of a stale review succeeded, want a rejection")
 	}
 	runGit(t, mine, "rebase", "origin/main")
@@ -29,7 +29,7 @@ func TestGitPushPreviewAndPush(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GitPushPreviewOf() after the rebase error: %v", err)
 	}
-	if err := client.GitPush(ctx, mine, preview, GitPushTagsNone, "", false); err != nil {
+	if err := client.GitPush(ctx, mine, preview, GitPushTagsNone, "", false, false); err != nil {
 		t.Fatalf("GitPush() error: %v", err)
 	}
 	if got := runGit(t, bare, "log", "-1", "--format=%s", "main"); got != "pushed" {

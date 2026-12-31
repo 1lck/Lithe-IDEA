@@ -1,0 +1,78 @@
+{
+  "id": "git-hooks",
+  "area": "版本控制",
+  "group": "Git",
+  "capability": "查看仓库生效的 Git Hooks 目录与来源、按平台安全启停默认目录中的 Hook、在提交与推送时单次跳过 Hooks（--no-verify）并在提交失败后直达 Git 控制台查看完整输出",
+  "owner": "Git",
+  "verification": "在含 .git/hooks/pre-commit 的仓库打开 Git 菜单“管理 Hooks…”或命令面板“Git: 管理 Hooks…”，核对生效目录、默认来源、Hook 启停规则 ⓘ 说明、状态（Active/Disabled/Sample）与启停开关；切换停用后验证提交不再被拦截，重新启用后恢复拦截；配置 core.hooksPath=.husky 时核对只读来源提示与禁用开关且 .husky 目录不受改动；在提交选项和单仓/多仓推送弹窗勾选“跳过 Git Hooks（--no-verify）”（含 ⓘ 说明）验证跳过失败 Hook 且提交成功后或重开推送弹窗（含失败通知重开复核）后自动复位；提交被 Hook 拦截时点击结果区“查看输出”跳转 Git 控制台查看完整输出。",
+  "notes": "Core 新增 git.hooks 与 git.setHookEnabled，经 git rev-parse --git-path hooks 解析默认与 core.hooksPath 目录及 linked worktree commondir，Unix 切换可执行位、Windows 以 .lithe-disabled 后缀安全重命名（冲突不覆盖），自定义 core.hooksPath 与远端工作区保持只读；git.write（commit/push/pushUpdate）与 workspaceCommitPrepare/Step 接入向后兼容的 noVerify 字段；Desktop 接入管理 Hooks 弹窗、提交与推送单次跳过开关、对应 ⓘ 说明提示及提交失败直达 Git 控制台入口（Part of #3068）。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/git_hooks.go",
+      "desktop/internal/core/git_hooks_test.go",
+      "desktop/internal/core/gitcommit.go",
+      "desktop/internal/core/git_push.go",
+      "desktop/internal/core/git_push_update.go",
+      "desktop/internal/core/git_workspace_push.go",
+      "desktop/internal/workbench/git_hooks.go",
+      "desktop/internal/workbench/git_hooks_view.go",
+      "desktop/internal/workbench/git_hooks_test.go",
+      "desktop/internal/workbench/git_hooks_visual_test.go",
+      "desktop/internal/workbench/commit.go",
+      "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/gitreview_tools.go",
+      "desktop/internal/workbench/gitreview_tools_view.go",
+      "desktop/internal/workbench/gitpush_workspace.go",
+      "desktop/internal/workbench/gitpush_workspace_view.go",
+      "desktop/internal/workbench/gitpush_update.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/git_hooks.go",
+      "desktop/internal/core/git_hooks_test.go",
+      "desktop/internal/core/gitcommit.go",
+      "desktop/internal/core/git_push.go",
+      "desktop/internal/core/git_push_update.go",
+      "desktop/internal/core/git_workspace_push.go",
+      "desktop/internal/workbench/git_hooks.go",
+      "desktop/internal/workbench/git_hooks_view.go",
+      "desktop/internal/workbench/git_hooks_test.go",
+      "desktop/internal/workbench/git_hooks_visual_test.go",
+      "desktop/internal/workbench/commit.go",
+      "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/gitreview_tools.go",
+      "desktop/internal/workbench/gitreview_tools_view.go",
+      "desktop/internal/workbench/gitpush_workspace.go",
+      "desktop/internal/workbench/gitpush_workspace_view.go",
+      "desktop/internal/workbench/gitpush_update.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/git_hooks.go",
+      "desktop/internal/core/git_hooks_test.go",
+      "desktop/internal/core/gitcommit.go",
+      "desktop/internal/core/git_push.go",
+      "desktop/internal/core/git_push_update.go",
+      "desktop/internal/core/git_workspace_push.go",
+      "desktop/internal/workbench/git_hooks.go",
+      "desktop/internal/workbench/git_hooks_view.go",
+      "desktop/internal/workbench/git_hooks_test.go",
+      "desktop/internal/workbench/git_hooks_visual_test.go",
+      "desktop/internal/workbench/commit.go",
+      "desktop/internal/workbench/commit_view.go",
+      "desktop/internal/workbench/gitreview_tools.go",
+      "desktop/internal/workbench/gitreview_tools_view.go",
+      "desktop/internal/workbench/gitpush_workspace.go",
+      "desktop/internal/workbench/gitpush_workspace_view.go",
+      "desktop/internal/workbench/gitpush_update.go"
+    ]
+  }
+}

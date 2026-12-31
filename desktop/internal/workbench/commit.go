@@ -43,6 +43,9 @@ type commitState struct {
 	author ui.Field
 	// signOff adds a Signed-off-by trailer to the commits; it stays on until turned off.
 	signOff bool
+	// noVerify skips Git hooks (--no-verify) for the next commit only; it clears when a
+	// commit succeeds, as amend and author do.
+	noVerify bool
 	// parents also records, in a parent repository, the new commits of the submodules
 	// committed with it; it starts on, as on macOS.
 	parents bool
@@ -172,6 +175,7 @@ func (t commitTarget) request(push bool) core.WorkspaceCommitRequest {
 		Amend:                   c.amend,
 		Author:                  c.authorText(),
 		SignOff:                 c.signOff,
+		NoVerify:                c.noVerify,
 		Push:                    push,
 		IncludeParentReferences: c.parents,
 		PathScope:               t.scope,
@@ -313,7 +317,7 @@ func (a *App) retryCommit(p *project, t commitTarget) {
 	previous := *c.attempt
 	request := a.commitRequest(t, previous.Push)
 	request.Message, request.Amend = previous.Message, previous.Amend
-	request.Author, request.SignOff = previous.Author, previous.SignOff
+	request.Author, request.SignOff, request.NoVerify = previous.Author, previous.SignOff, previous.NoVerify
 	request.Previous, request.PathScope = &previous, nil
 	a.prepareCommit(p, t, request, true)
 }
@@ -359,7 +363,7 @@ func (a *App) confirmReview(p *project, t commitTarget) {
 	session := r.prep.Session
 	request := a.commitRequest(t, session.Push)
 	request.Message, request.Amend = session.Message, session.Amend
-	request.Author, request.SignOff = session.Author, session.SignOff
+	request.Author, request.SignOff, request.NoVerify = session.Author, session.SignOff, session.NoVerify
 	request.Reviewed = &session
 	if session.IsRetry && c.attempt != nil {
 		previous := *c.attempt
@@ -478,6 +482,7 @@ func (a *App) commitFinished(c *commitState, session core.WorkspaceCommitSession
 		c.resetMessage()
 		c.prefillTemplate()
 		c.amend = false
+		c.noVerify = false
 		c.author.SetText("")
 		c.attempt = nil
 		return
