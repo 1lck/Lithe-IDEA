@@ -85,6 +85,7 @@ func (w *window) gitPage() {
 			})
 		})
 		w.gitAutoFetchCard(language)
+		w.gitBranchProtectionCard(language)
 		w.gitLogLimitsCard(language)
 		w.gitConsoleCards(language)
 	})

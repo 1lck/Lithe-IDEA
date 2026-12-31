@@ -575,6 +575,10 @@ type settings struct {
 	// auto-fetch while GitAutoFetch is enabled (git_auto_fetch.go). Bounded to
 	// gitAutoFetchMaxDisabledRepos entries (oldest evicted).
 	GitAutoFetchDisabledRepos []string `json:"gitAutoFetchDisabledRepos,omitempty"`
+	// BranchProtectionRules configures global branch protection rules (git_branch_protection.go).
+	// Nil uses Core defaults; a non-nil pointer to an empty slice keeps all rules cleared.
+	BranchProtectionRules         *[]core.BranchProtectionRule           `json:"branchProtectionRules,omitempty"`
+	BranchProtectionRepoOverrides map[string][]core.BranchProtectionRule `json:"branchProtectionRepoOverrides,omitempty"`
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console (gitconsole_settings.go).
 	GitConsole core.GitConsolePreferences `json:"gitConsole,omitzero"`
@@ -816,6 +820,7 @@ type project struct {
 	tracking gitTrackingState
 	// reflog is the Reflog dialog (git_reflog.go).
 	reflog gitReflogState
+	hooks  gitHooksState
 	// gitHistory is the history actions of the log's commit menu and the merge, cherry-pick or
 	// revert Git holds active (git_history.go).
 	gitHistory           historyState
@@ -898,12 +903,18 @@ type App struct {
 	// autoFetchChoices is Core's last plan of a background fetch, for the intervals and the
 	// default the Git settings page offers (git_auto_fetch.go).
 	autoFetchChoices core.GitAutoFetchPlan
+	// branchProtectionDefaults holds Core's default branch protection rules for the Git settings
+	// page (git_branch_protection.go).
+	branchProtectionDefaults []core.BranchProtectionRule
 	// autoFetchDisabled holds an immutable snapshot of settings.GitAutoFetchDisabledRepos
 	// for lock-free reads by background auto-fetch goroutines.
 	autoFetchDisabled atomic.Pointer[map[string]bool]
 	// autoFetchReposSnap holds the active project's Git repositories for lock-free reads
 	// from the settings window thread.
 	autoFetchReposSnap atomic.Pointer[autoFetchRepoSnapshot]
+	// branchProtectionReposSnap holds the active project's Git repositories for lock-free
+	// reads from the settings window thread.
+	branchProtectionReposSnap atomic.Pointer[branchProtectionRepoSnapshot]
 	// memory is the memory monitor's last reading (memory_monitor.go).
 	memory memoryState
 	// backdrop is the window's background image, shared by its project tabs, and backdropOpen
@@ -1335,6 +1346,8 @@ func New(options Options) *App {
 	gitExecutable := strings.TrimSpace(a.settings.GitExecutable)
 	a.gitExecutable.Store(&gitExecutable)
 	a.settings.GitAutoFetchDisabledRepos = normalizeAutoFetchDisabledRepos(a.settings.GitAutoFetchDisabledRepos)
+	a.settings.BranchProtectionRules = cloneBranchProtectionRuleSlicePtr(a.settings.BranchProtectionRules)
+	a.settings.BranchProtectionRepoOverrides = cloneBranchProtectionRepoOverridesMap(a.settings.BranchProtectionRepoOverrides)
 	a.syncAutoFetchDisabledSnapshot()
 	// A value of a shape this version cannot take leaves only its own setting on the default;
 	// the rest loaded. It is logged below with the failures, and the notice tells it is kept.
@@ -1601,6 +1614,7 @@ func (a *App) Run() error {
 		a.startUpdateInbox()
 		a.startUpdates()
 		a.loadAutoFetchChoices()
+		a.loadBranchProtectionDefaults()
 		a.startPluginInventory()
 		// Core's stop time applies to every process stopped from now on, and Core decides what an
 		// earlier run left behind; both need the window, which delivers their answers.
@@ -2210,6 +2224,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.startGitObservation(p)
 		a.armAutoFetch(p)
 		a.publishAutoFetchRepos()
+		a.publishBranchProtectionRepos()
 		a.loadLog(p)
 		a.activatePluginWorkspace(p)
 		if !p.standalone && !p.safeMode() && p.remote == nil && hasDetectableVcsWindows(a.vcsWindowsShown()) {
@@ -2391,6 +2406,7 @@ func (a *App) disposeProject(p *project) {
 	a.activeProjectMappings.Store(nil)
 	a.project = nil
 	a.publishAutoFetchRepos()
+	a.publishBranchProtectionRepos()
 	if a.sessions != nil {
 		a.sessions.forgetProject(a)
 	}

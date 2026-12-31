@@ -47,6 +47,9 @@ const (
 	// CodeGitPushRejected means the remote refused a pushed ref, such as because it has commits
 	// the local branch lacks; the push fails with *GitPushRejectedError, which says why.
 	CodeGitPushRejected ErrorCode = "git_push_rejected"
+	// CodeGitBranchProtected means a branch protection rule blocked a git.write operation
+	// (push, pushUpdate, publishBranch, deleteBranch, or deleteRemoteBranch).
+	CodeGitBranchProtected ErrorCode = "git_branch_protected"
 	// CodeGitWorktreeNotRegistered means a worktree removal, lock or unlock named a path that
 	// is not a registered worktree of the repository: the caller's list is out of date.
 	CodeGitWorktreeNotRegistered ErrorCode = "git_worktree_not_registered"

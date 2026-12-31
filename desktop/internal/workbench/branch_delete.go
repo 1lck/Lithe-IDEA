@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -28,6 +29,32 @@ func deletableBranch(r core.GitReference) bool {
 // beginDelete opens the dialog that confirms deleting the local or remote branch r.
 func (a *App) beginDelete(r core.GitReference) { a.beginDeleteBranches([]core.GitReference{r}, 0) }
 
+func deleteBranchKey(r core.GitReference) string {
+	if r.FullName != "" {
+		return r.FullName
+	}
+	return r.Kind + ":" + r.ShortName
+}
+
+func branchNameForProtection(r core.GitReference) string {
+	if r.Kind == "remote" {
+		if rest, ok := strings.CutPrefix(r.FullName, "refs/remotes/"); ok {
+			if _, branch, ok := strings.Cut(rest, "/"); ok && branch != "" {
+				return branch
+			}
+		}
+		if _, branch, ok := strings.Cut(r.ShortName, "/"); ok && branch != "" {
+			return branch
+		}
+	}
+	if r.Kind == "local" {
+		if branch, ok := strings.CutPrefix(r.FullName, "refs/heads/"); ok && branch != "" {
+			return branch
+		}
+	}
+	return r.ShortName
+}
+
 // beginDeleteBranches opens the dialog that confirms deleting branches, which deletableBranch
 // accepts, in that order. skipped counts the marked references left out because they cannot be
 // deleted there, which the dialog mentions.
@@ -37,9 +64,40 @@ func (a *App) beginDeleteBranches(branches []core.GitReference, skipped int) {
 	}
 	a.leaveBranches()
 	b := &a.branch
+	root := a.branchRoot(a.project)
+	report := &branchDeleteReport{root: root, fromPopup: b.fromPopup}
+	if checker, ok := a.kernel.(branchProtectionKernel); ok {
+		policy := a.branchProtectionPolicy(a.project, root)
+		names := make([]string, len(branches))
+		for i, r := range branches {
+			names[i] = branchNameForProtection(r)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
+		res, err := checker.GitBranchProtectionCheck(ctx, core.BranchProtectionCheckRequest{
+			Rules:           policy.rules,
+			RepositoryRules: policy.repositoryRules,
+			Branches:        names,
+		})
+		cancel()
+		if err != nil {
+			a.backgroundFailed("git_branch_protection_check", err)
+		} else {
+			for i := 0; i < len(branches) && i < len(res.Evaluations); i++ {
+				if !res.Evaluations[i].BlockDelete {
+					continue
+				}
+				if report.protected == nil {
+					report.protected = make(map[string]string)
+				}
+				report.protected[deleteBranchKey(branches[i])] = matchedProtectionPatterns(res.Evaluations[i].MatchedRules, func(m core.BranchProtectionMatch) bool {
+					return m.BlockDelete
+				})
+			}
+		}
+	}
 	b.dialog, b.target = branchDialogDelete, branches[0]
 	b.deleting, b.deleteSkipped = slices.Clone(branches), skipped
-	b.deleteReport = &branchDeleteReport{root: a.branchRoot(a.project), fromPopup: b.fromPopup}
+	b.deleteReport = report
 	b.deleteFromNotice, b.deleteError = false, ""
 	b.deleteList, b.deleteResultList = ui.ListState{}, ui.ListState{}
 }
@@ -77,8 +135,35 @@ type branchDeletion struct {
 type branchDeleteReport struct {
 	root      string
 	fromPopup bool
+	protected map[string]string
 	results   []branchDeletion
 	unmerged  []branchDeletion
+}
+
+func (r *branchDeleteReport) protectedPatternText(ref core.GitReference) string {
+	if r == nil || len(r.protected) == 0 {
+		return ""
+	}
+	return r.protected[deleteBranchKey(ref)]
+}
+
+func (r *branchDeleteReport) isProtected(ref core.GitReference) bool {
+	if r == nil || len(r.protected) == 0 {
+		return false
+	}
+	_, ok := r.protected[deleteBranchKey(ref)]
+	return ok
+}
+
+func (r *branchDeleteReport) splitProtected(branches []core.GitReference) (deletable []core.GitReference, protectedCount int) {
+	for _, ref := range branches {
+		if r.isProtected(ref) {
+			protectedCount++
+		} else {
+			deletable = append(deletable, ref)
+		}
+	}
+	return deletable, protectedCount
 }
 
 // inView reports whether the user is still on the surface that started the deletion.
@@ -117,7 +202,15 @@ func (a *App) confirmDelete(p *project) {
 	}
 	branches := slices.Clone(b.deleting)
 	reviews := slices.Clone(report.unmerged)
+	if !force {
+		branches, _ = report.splitProtected(branches)
+		if len(branches) == 0 {
+			return
+		}
+	}
 	root := report.root
+	policy := a.branchProtectionPolicy(p, root)
+	check := a.branchProtectionChecker()
 	remote := slices.ContainsFunc(branches, func(r core.GitReference) bool { return r.Kind == "remote" })
 	timeout := branchOperationTimeout
 	if remote {
@@ -146,6 +239,22 @@ func (a *App) confirmDelete(p *project) {
 	orgSeq := nextBranchOrgSeq()
 	results := make([]branchDeletion, len(branches))
 	a.background(p, timeout, func(ctx context.Context) func(*App) {
+		rules, resolveErr := resolveBranchProtectionRules(ctx, check, policy)
+		if resolveErr != nil {
+			for i, r := range branches {
+				results[i] = branchDeletion{branch: r, err: resolveErr}
+			}
+			return func(a *App) {
+				a.operationFailed("git_branch_delete", resolveErr)
+				b := &a.branch
+				if b.deleteReport != report {
+					return
+				}
+				b.busy = false
+				a.reportDeletions(p, report, results)
+			}
+		}
+		ctx = core.WithBranchProtectionRules(ctx, rules)
 		if remote {
 			// The push that deletes a remote branch may ask for credentials.
 			ctx = a.gitAuthentication(ctx)
@@ -335,6 +444,9 @@ func (a *App) showBranchDeleteReport(report *branchDeleteReport, fromNotice bool
 
 // branchDeletionReason localizes a stale confirmation and preserves other upstream diagnostics.
 func (a *App) branchDeletionReason(err error) string {
+	if violation, ok := core.BranchProtectionOf(err); ok {
+		return branchProtectionViolationMessage(a.language(), violation)
+	}
 	var failure *core.Error
 	if errors.As(err, &failure) && failure.Code == core.CodeGitBranchChanged {
 		return i18n.Shared(a.language(), "desktop.branch.deleteChanged")
@@ -358,8 +470,30 @@ func (a *App) drawBranchDeleteDialog(p *project) {
 	default:
 		prompt = t.DeletePrompt(b.target.ShortName)
 	}
+	deletable, protectedCount := b.deleteReport.splitProtected(b.deleting)
+	allProtected := len(b.deleting) > 0 && len(deletable) == 0
 	body := func() {
 		a.drawBranchDeleteList(many)
+		if protectedCount > 0 {
+			size := a.theme.Metrics.FontSizeS
+			switch {
+			case !many:
+				patterns := b.deleteReport.protectedPatternText(b.deleting[0])
+				ui.Paragraph(i18n.SharedFormat(lang, "desktop.branch.deleteProtectedSingle", map[string]string{
+					"branch":   b.deleting[0].ShortName,
+					"patterns": patterns,
+				}), 3).FontSize(size).Color(a.theme.Danger)
+			case allProtected:
+				ui.Paragraph(i18n.SharedFormat(lang, "desktop.branch.deleteProtectedAllSkipped", map[string]string{
+					"count": strconv.Itoa(len(b.deleting)),
+				}), 3).FontSize(size).Color(a.theme.Danger)
+			default:
+				ui.Paragraph(i18n.SharedFormat(lang, "desktop.branch.deleteProtectedSomeSkipped", map[string]string{
+					"protected": strconv.Itoa(protectedCount),
+					"deletable": strconv.Itoa(len(deletable)),
+				}), 3).FontSize(size).Color(a.colors.Warning)
+			}
+		}
 		if b.deleteError != "" {
 			ui.Paragraph(b.deleteError, 4).Color(a.theme.Danger)
 		}
@@ -368,7 +502,7 @@ func (a *App) drawBranchDeleteDialog(p *project) {
 		if ui.Button(t.Cancel).Outline().Disabled(b.busy).AutoFocus().Clicked() {
 			ui.After(a.cancelBranchDialog)
 		}
-		if ui.Button(t.DeleteButton).Danger().Disabled(b.busy).Clicked() {
+		if ui.Button(t.DeleteButton).Danger().Disabled(b.busy || allProtected).Clicked() {
 			ui.After(func() { a.confirmDelete(p) })
 		}
 	})
@@ -425,6 +559,7 @@ func (a *App) drawBranchForceDeleteDialog(p *project) {
 // drawBranchDeleteRows virtualizes the selection in either confirmation dialog.
 func (a *App) drawBranchDeleteRows() {
 	b, g := &a.branch, a.text.Git
+	lang := a.language()
 	height := min(branchBlockingHeight, float32(len(b.deleting))*28)
 	ui.List(&b.deleteList, len(b.deleting), func(row ui.ListRow) {
 		r := b.deleting[row.Index]
@@ -432,10 +567,20 @@ func (a *App) drawBranchDeleteRows() {
 		if r.Kind == "remote" {
 			kind = g.RemoteGroup
 		}
+		protectedPatterns := ""
+		if b.dialog == branchDialogDelete {
+			protectedPatterns = b.deleteReport.protectedPatternText(r)
+		}
 		row.Element.FillWidth().Height(28).Gap(8).Items(ui.Center).Children(func() {
 			name := ui.Text(r.ShortName).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 			if b.dialog == branchDialogForceDelete {
 				name.Color(a.theme.Danger)
+			} else if protectedPatterns != "" {
+				name.Color(a.colors.Subtle)
+			}
+			if protectedPatterns != "" {
+				ui.Text(i18n.SharedFormat(lang, "desktop.branch.deleteProtectedRow", map[string]string{"patterns": protectedPatterns})).
+					Shrink(0).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			}
 			ui.Text(kind).Shrink(0).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		})

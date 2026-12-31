@@ -27,7 +27,7 @@ var workspacePushTagChoices = []core.GitPushTags{core.GitPushTagsReachable, core
 // and Commit and Push then only commits.
 type workspacePushKernel interface {
 	WorkspacePushPreview(ctx context.Context, repositories []core.WorkspaceCommitRepository, tags core.GitPushTags, targets map[string]core.PushTargetChoice) ([]core.WorkspacePushRepository, error)
-	GitPushInWorkspace(ctx context.Context, root string, preview core.GitPushPreview, tags core.GitPushTags, target core.PushTargetChoice) error
+	GitPushInWorkspace(ctx context.Context, root string, preview core.GitPushPreview, tags core.GitPushTags, target core.PushTargetChoice, noVerify bool) error
 	GitCommitFiles(ctx context.Context, root, commit string) ([]core.GitCommitFile, error)
 	changedFileGrouper
 }
@@ -58,6 +58,8 @@ type workspacePushState struct {
 	tags             int
 	tagsSelectActive bool
 	tagsSelectGen    int
+	// noVerify skips Git hooks (--no-verify) for this workspace push only.
+	noVerify bool
 	// selRepo and selCommit are the selected commit, whose files the right side lists.
 	selRepo   string
 	selCommit string
@@ -89,6 +91,11 @@ type workspacePushStep struct {
 	preview  core.GitPushPreview
 	target   core.PushTargetChoice
 	records  []string
+	policy   branchProtectionPolicy
+}
+
+func workspaceRepoDirectPushBlocked(repo core.WorkspacePushRepository) bool {
+	return repo.Preview != nil && repo.Preview.BranchProtection != nil && repo.Preview.BranchProtection.BlockDirectPush
 }
 
 // workspacePusher is the window's kernel as the dialog uses it.
@@ -158,12 +165,18 @@ func (a *App) loadWorkspacePush(p *project) {
 	}
 	s.loading, s.err, s.gen = true, "", s.gen+1
 	gen, bindings, tags := s.gen, s.bindings, s.pushTags()
+	policy := a.workspaceBranchProtectionPolicy(p, bindings)
+	check := a.branchProtectionChecker()
 	targets := make(map[string]core.PushTargetChoice, len(s.targets))
 	for id, target := range s.targets {
 		targets[id] = target
 	}
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
-		repos, err := kernel.WorkspacePushPreview(ctx, bindings, tags, targets)
+		global, perRepo, err := resolveWorkspaceBranchProtectionRules(ctx, check, policy)
+		var repos []core.WorkspacePushRepository
+		if err == nil {
+			repos, err = kernel.WorkspacePushPreview(core.WithWorkspaceBranchProtectionRules(ctx, global, perRepo), bindings, tags, targets)
+		}
 		return func(a *App) {
 			s := &p.review.workspacePush
 			if !s.open || s.gen != gen {
@@ -188,7 +201,7 @@ func (a *App) reviewedWorkspacePush(p *project) {
 	s := &p.review.workspacePush
 	for _, repo := range s.repos {
 		switch {
-		case repo.State != core.WorkspacePushReady:
+		case repo.State != core.WorkspacePushReady || workspaceRepoDirectPushBlocked(repo):
 			delete(s.checked, repo.ID)
 		case !s.reviewed:
 			s.checked[repo.ID] = s.prefer == nil || s.prefer[repo.ID]
@@ -324,7 +337,7 @@ func (a *App) chooseWorkspacePushTarget(p *project, id string, target core.PushT
 func (s *workspacePushState) workspacePushSteps() []workspacePushStep {
 	var steps []workspacePushStep
 	for _, repo := range s.repos {
-		if !s.checked[repo.ID] || repo.State != core.WorkspacePushReady || repo.Preview == nil {
+		if !s.checked[repo.ID] || repo.State != core.WorkspacePushReady || repo.Preview == nil || workspaceRepoDirectPushBlocked(repo) {
 			continue
 		}
 		steps = append(steps, workspacePushStep{
@@ -343,7 +356,7 @@ func (s *workspacePushState) canPushWorkspace() bool {
 	}
 	any := false
 	for _, repo := range s.repos {
-		if !s.checked[repo.ID] || repo.State != core.WorkspacePushReady {
+		if !s.checked[repo.ID] || repo.State != core.WorkspacePushReady || workspaceRepoDirectPushBlocked(repo) {
 			continue
 		}
 		if repo.NeedsTarget {
@@ -365,7 +378,11 @@ func (a *App) submitWorkspacePush(p *project) {
 	if !s.canPushWorkspace() || p.log.sync.running(p.root, "git_push") {
 		return
 	}
-	steps, tags, lang := s.workspacePushSteps(), s.pushTags(), a.language()
+	steps, tags, noVerify, lang := s.workspacePushSteps(), s.pushTags(), s.noVerify, a.language()
+	for i := range steps {
+		steps[i].policy = a.branchProtectionPolicy(p, steps[i].root)
+	}
+	check := a.branchProtectionChecker()
 	reopen := s.reopener(p)
 	a.performed("git.workspacePush", surfaceButton)
 	s.busy, s.open, s.outcomes = true, false, map[string]workspacePushOutcome{}
@@ -381,7 +398,11 @@ func (a *App) submitWorkspacePush(p *project) {
 				outcomes[step.id] = workspacePushOutcome{skippedFor: blocked}
 				continue
 			}
-			if err := pusher.GitPushInWorkspace(ctx, step.root, step.preview, tags, step.target); err != nil {
+			rules, err := resolveBranchProtectionRules(ctx, check, step.policy)
+			if err == nil {
+				err = pusher.GitPushInWorkspace(core.WithBranchProtectionRules(ctx, rules), step.root, step.preview, tags, step.target, noVerify)
+			}
+			if err != nil {
 				outcomes[step.id] = workspacePushOutcome{err: pushFailureReason(lang, err), updatable: updatableRejection(err)}
 				if first == nil {
 					first = fmt.Errorf("%s: %w", step.id, err)
@@ -463,7 +484,7 @@ func (a *App) updateWorkspaceRejectedPush(p *project, id string) {
 	reopen := s.reopener(p)
 	push := rejectedPush{
 		root: s.rootOf(id), branch: preview.LocalBranch, upstream: preview.Remote + "/" + preview.RemoteBranch,
-		tags: s.pushTags(), target: s.targets[id], checkedOut: true, keepLocalCommits: recorded, checkSubmodules: true,
+		tags: s.pushTags(), target: s.targets[id], checkedOut: true, keepLocalCommits: recorded, checkSubmodules: true, noVerify: s.noVerify,
 		review: func(a *App) { reopen(a, outcomes) },
 	}
 	if left {
