@@ -120,6 +120,7 @@ type previewWindow struct {
 	input         ui.Handlers
 	images        map[string]*gfx.Bitmap
 	technical     technicalCache
+	paintDark     bool
 	imageWidths   map[string]int
 	imageBytes    int
 	loadingImages int
@@ -459,8 +460,9 @@ func (w *previewWindow) rebuildDocument() {
 	processed := preprocessRichMarkdown(w.source)
 	var richParsed markdown.Document
 	richParsed.Parse(processed)
+	w.restoreWorkspaceLinks(&richParsed, processed)
 	applyStudioHTML(&w.doc, &richParsed, processed)
-	technicalBlocks(&w.doc, processed)
+	technicalBlocks(&w.doc, processed, true)
 	bindVideoDocBlocks(&w.doc, w.videos)
 	w.applyAlertBlocks()
 	w.indexCodeBlocks()
@@ -521,6 +523,11 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 		w.refreshAsync()
 	}
 	look := lookFromSurroundings(&w.around)
+	if dark := w.around.dark(); dark != w.paintDark {
+		w.paintDark = dark
+		w.technical.clear()
+		w.invalidateImageLayouts()
+	}
 	if w.code.fullscreen.open {
 		w.declareCodeFullscreen(look)
 		return
@@ -820,10 +827,11 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			}
 		}
 		style := components.MarkdownStyle{
-			Size:       look.Theme.Metrics.FontSizeM,
-			LineHeight: 23,
-			CodeBlock:  w.codeStyleFor,
-			Image:      w.previewImage,
+			Size:         look.Theme.Metrics.FontSizeM,
+			LineHeight:   23,
+			CodeBlock:    w.codeStyleFor,
+			Image:        w.previewImage,
+			DecorateSpan: w.decorateInline,
 		}
 		w.height = w.view.Layout(dc.Canvas, style, &w.doc, width) + 2*previewPadding
 		w.sourceMarkers = nil
@@ -842,6 +850,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	originY := dc.Rect.Y + previewPadding - w.scroll
 	w.paintSourceLineGutter(dc, look, gutterX, gutterW, originY)
 	w.paintAlertFrames(dc, look, w.contentX, w.contentW, originY)
+	images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
 	w.view.Paint(dc.Canvas, components.MarkdownPaint{
 		CodeOffset: w.codeOffsetFor,
 		Look:       components.MarkdownLookFor(look.Theme),
@@ -850,5 +859,6 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 		Clip:       dc.Rect,
 		Links:      w.input.Parts(),
 	})
+	finishMarkdownPaint(dc.Canvas, images, texts)
 	w.paintAlertIcons(dc, look, w.contentX, originY)
 }

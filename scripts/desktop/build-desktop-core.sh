@@ -554,7 +554,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #329: scoped plugin view idle backend release and agent handoff validation (includes #443-#445).
 # Core main #448: Before Launch behavior booleans on run configurations (Refs #2173).
 # Core main #449: localize agent display names and build-system labels (#2493, #2139).
-PINNED_CORE_REVISION="53046ec24246aa83f93f8fc696c179ea5104e35d"
+# Core main #447, #446 and #450: selection pairs, Markdown statistics and TOC.
+PINNED_CORE_REVISION="912f081dadd933f12d183da73932b76b80b76d84"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

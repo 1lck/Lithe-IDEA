@@ -40,6 +40,19 @@ func TestSharedTemplateFormatsOnceAndPreservesUnknownPlaceholders(t *testing.T) 
 	}
 }
 
+func TestSharedTemplateWithAdjacentAndNestedBraces(t *testing.T) {
+	args := map[string]string{"name": "{file}", "file": "文件", "none": ""}
+	const template = "{{name}}{file}{none}{unknown}{file} {"
+	var got string
+	allocs := testing.AllocsPerRun(16, func() { got = formatSharedTemplate(template, args) })
+	if got != "{{file}}文件{unknown}文件 {" {
+		t.Fatalf("unexpected substitutions %q", got)
+	}
+	if allocs > 1 {
+		t.Fatalf("formatting a short label allocated %v times", allocs)
+	}
+}
+
 func TestApplicationVersionUsesSharedLanguage(t *testing.T) {
 	for _, test := range []struct {
 		language Language

@@ -166,6 +166,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 			Inline:       true,
 			RequestParse: w.parseLiveBlock,
 			SourceOffset: liveSourceOffset,
+			OnLinkClick:  func(dest string, _ uint64) { w.followLink(dest) },
 			Image:        w.previewImage,
 		})
 		w.collapseFrontMatterInLive(v)
@@ -208,9 +209,11 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 		processed := preprocessRichMarkdown(text)
 		var rawDoc markdown.Document
 		rawDoc.Parse(processed)
+		w.restoreWorkspaceLinks(&rawDoc, processed)
 		applyStudioHTML(&doc, &rawDoc, processed)
 	} else {
 		doc.Parse(text)
+		w.restoreWorkspaceLinks(&doc, text)
 	}
 	// Format GitHub Alert marker lines cleanly in live preview blocks too.
 	if len(doc.Blocks) > 0 && doc.Blocks[0].Quote > 0 {
@@ -235,7 +238,7 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	projection := newInlineProjection(&doc, text)
 	if projection != nil && strings.Contains(text, "$") && !strings.Contains(text, "$$") && !strings.Contains(text, `\$`) {
 		projection.addInlineMath()
-	} else if technicalBlocks(&prepared.Doc, text) {
+	} else if technicalBlocks(&prepared.Doc, text, false) {
 		v.InstallPreparedDocBlock(prepared)
 		return
 	}

@@ -224,10 +224,21 @@ func (p *processPage) report() bool {
 	if seen == nil {
 		return false // Viva had no reason to declare the page again
 	}
-	widgets := bytes.Clone(unsafe.Slice((*byte)(seen), int(size)))
-	acted := slices.Clone(widgets)
+	return p.reportWidgets(unsafe.Slice((*byte)(seen), int(size)), bool(C.proc_page_moved(p.instance())))
+}
+
+// seen belongs to the mounted page until its next declaration. The saved
+// copy has zero edges, so an exact match cannot contain a new user action.
+func (p *processPage) reportWidgets(seen []byte, moved bool) bool {
+	if !moved && bytes.Equal(seen, p.widgets) {
+		return false
+	}
+	if cap(p.widgets) > 256<<10 && len(seen) < 64<<10 {
+		p.widgets = nil
+	}
+	p.widgets = append(p.widgets[:0], seen...)
 	changed := false
-	for m := (wireReader{data: widgets}); m.at < len(widgets); {
+	for m := (wireReader{data: p.widgets}); m.at < len(p.widgets); {
 		id, size, text := m.u64(), m.u32(), m.u32() // a ProcWidget
 		if edges := m.take(8)[:4]; binary.NativeEndian.Uint32(edges) != 0 {
 			changed = true
@@ -236,11 +247,6 @@ func (p *processPage) report() bool {
 		}
 		m.take(int(size + text))
 	}
-	moved := bool(C.proc_page_moved(p.instance()))
-	if !changed && !moved && bytes.Equal(widgets, p.widgets) {
-		return false
-	}
-	p.widgets = widgets
 	if p.link == nil {
 		return false
 	}
@@ -249,7 +255,8 @@ func (p *processPage) report() bool {
 		p.hold()
 		limit = processInputWait
 	}
-	p.tell(limit, p.page, [4]uint32{}, nil, acted)
+	// send copies the original report, including its edges, before returning.
+	p.tell(limit, p.page, [4]uint32{}, nil, seen)
 	return true
 }
 

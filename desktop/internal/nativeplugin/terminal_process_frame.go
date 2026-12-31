@@ -3,6 +3,9 @@
 package nativeplugin
 
 import (
+	"encoding/binary"
+	"math"
+	"strings"
 	"sync/atomic"
 	"unicode/utf8"
 
@@ -49,15 +52,10 @@ func validMonoFace(face uint32) bool {
 // the desktop's process.
 func decodeTerminalFrame(data []byte, images map[uint64]gfx.Bitmap) (*terminalFrame, error) {
 	r := wireReader{data: data}
-	text := string(data) // one allocation for the text of all lines
-	str := func(n uint32) string {
-		at := r.at
-		if r.take(int(n)); r.bad {
-			return ""
-		}
-		s := text[at : at+int(n)]
+	readText := func(n uint32) []byte {
+		s := r.take(int(n))
 		r.take(int(-n & 3))
-		if !utf8.ValidString(s) {
+		if !utf8.Valid(s) {
 			r.bad = true
 		}
 		return s
@@ -67,14 +65,14 @@ func decodeTerminalFrame(data []byte, images map[uint64]gfx.Bitmap) (*terminalFr
 	f.textFlags = r.u32()
 	label, count := r.u32(), r.u32()
 	f.role, f.cursor = gfx.Role(role), gfx.PointerCursor(cursor)
-	f.label = str(label)
+	f.label = string(readText(label))
 	if r.bad || f.role != gfx.RoleTerminal || cursor > terminalMaxCursor || int(count) > len(data)/4 {
 		return nil, errProcessMessage
 	}
 	f.paint = make([]terminalPaint, 0, count)
 	depth := 0
-	items := make(map[uint64]bool)
-	for range count {
+	var items map[uint64]bool
+	for op := range count {
 		p := terminalPaint{kind: r.u32()}
 		switch p.kind {
 		case procPaintRect:
@@ -92,6 +90,21 @@ func decodeTerminalFrame(data []byte, images map[uint64]gfx.Bitmap) (*terminalFr
 			if r.bad || !(size > 0 && size <= 512) || !(cell > 0 && cell <= 1e6) || !validMonoFace(face) || lines > 4096 || runs > 32768 {
 				return nil, errProcessMessage
 			}
+			// Only the UTF-8 text outlives the read buffer. Exclude fixed-size
+			// records before reserving storage for this grid's strings.
+			room := len(data) - r.at - int(lines)*terminalLineBytes - int(runs)*terminalRunBytes
+			if room < 0 {
+				return nil, errProcessMessage
+			}
+			var text strings.Builder
+			if op+1 == count {
+				text.Grow(room)
+			} else {
+				text.Grow(min(room, int(lines)*256))
+			}
+			if len(items) == 0 {
+				items = make(map[uint64]bool, lines)
+			}
 			p.style, p.cell = gfx.TextStyle{Size: size, Mono: true, MonoFace: gfx.MonoFace(face)}, cell
 			p.lines = make([]terminalLine, lines)
 			all := make([]gfx.TextRun, runs)
@@ -99,7 +112,9 @@ func decodeTerminalFrame(data []byte, images map[uint64]gfx.Bitmap) (*terminalFr
 				line := &p.lines[i]
 				line.item, line.rect = r.u64(), r.rect()
 				length, n := r.u32(), r.u32()
-				line.text = str(length)
+				start := text.Len()
+				text.Write(readText(length))
+				line.text = text.String()[start:]
 				if r.bad || int(n) > len(all) {
 					return nil, errProcessMessage
 				}
@@ -135,11 +150,22 @@ const (
 )
 
 func (r *wireReader) runs(line *terminalLine, cell float32) bool {
+	data := r.take(len(line.runs) * terminalRunBytes)
+	if r.bad {
+		return false
+	}
 	var column, offset uint32
 	for i := range line.runs {
-		at, bytes, cells, flags := r.u32(), r.u32(), r.u32(), r.u32()
-		color, token, weight := r.color(), r.u32(), r.f32()
-		if r.bad || at < column || at >= terminalMaxColumns || cells == 0 || cells > terminalMaxColumns-at || bytes == 0 ||
+		run := data[:terminalRunBytes]
+		data = data[terminalRunBytes:]
+		at := binary.NativeEndian.Uint32(run)
+		bytes := binary.NativeEndian.Uint32(run[4:])
+		cells := binary.NativeEndian.Uint32(run[8:])
+		flags := binary.NativeEndian.Uint32(run[12:])
+		color := gfx.RGBA(run[16], run[17], run[18], float32(run[19])/255)
+		token := binary.NativeEndian.Uint32(run[20:])
+		weight := math.Float32frombits(binary.NativeEndian.Uint32(run[24:]))
+		if at < column || at >= terminalMaxColumns || cells == 0 || cells > terminalMaxColumns-at || bytes == 0 ||
 			bytes > uint32(len(line.text))-offset || flags > 15 || token != 0 || !(weight >= 0 && weight <= 1) {
 			return false
 		}
@@ -171,6 +197,10 @@ func terminalBitmap(b gfx.Bitmap) gfx.Bitmap {
 
 func (f *terminalFrame) draw(owner uint32, dc *ui.DrawContext) {
 	canvas := dc.Canvas
+	// LabelRunsWithIdentity copies its runs. Reuse this paint's scratch space
+	// for every faded line without touching the retained frame.
+	var faded [32]gfx.TextRun
+	scratch := faded[:0]
 	at := func(r gfx.Rect) gfx.Rect {
 		r.X += dc.Rect.X
 		r.Y += dc.Rect.Y
@@ -197,10 +227,12 @@ func (f *terminalFrame) draw(owner uint32, dc *ui.DrawContext) {
 		case procPaintGrid:
 			style := p.style
 			style.Color = dc.Theme.Foreground
-			for _, line := range p.lines {
+			for i := range p.lines {
+				line := &p.lines[i]
 				runs := line.runs
 				if dc.Opacity != 1 {
-					runs = append([]gfx.TextRun(nil), runs...)
+					scratch = append(scratch[:0], runs...)
+					runs = scratch
 					for j := range runs {
 						runs[j].Color.Alpha *= dc.Opacity
 					}

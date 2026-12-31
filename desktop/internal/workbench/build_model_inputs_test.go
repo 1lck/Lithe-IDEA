@@ -1307,7 +1307,7 @@ func TestModelInputsRevokeRunningTestAndPendingTitleAction(t *testing.T) {
 	if p.tests.running || p.tests.stopping || p.tests.operation != nil {
 		t.Fatalf("test state not cleared: running=%v stopping=%v op=%v", p.tests.running, p.tests.stopping, p.tests.operation)
 	}
-	if len(p.tests.output.lines) != 1 || p.tests.output.lines[0].text != "partial" {
+	if p.tests.output.lines.Len() != 1 || p.tests.output.row(0).text != "partial" {
 		t.Fatalf("expected open test output line to be flushed by seal on revocation, got %+v", p.tests.output.lines)
 	}
 	if p.tests.verdict.Outcome != "cancelled" || p.tests.status != h.app.text.Tests.Cancelled {

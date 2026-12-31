@@ -49,18 +49,29 @@ type terminalChunk struct {
 // One at a time, so that a flood of output does not take every core.
 var terminalPacking = make(chan struct{}, 1)
 
+// Log chunks and sleeping terminals may be packed concurrently. Reset the
+// compressor between streams so each snapshot remains independently readable.
+var terminalCompressors = sync.Pool{New: func() any {
+	w, err := flate.NewWriter(io.Discard, flate.BestSpeed)
+	if err != nil {
+		panic(err) // a fixed, valid compression level
+	}
+	return w
+}}
+
 func packTerminalBytes(data []byte) []byte {
 	var packed bytes.Buffer
-	w, err := flate.NewWriter(&packed, flate.BestSpeed)
-	if err == nil {
-		_, err = w.Write(data)
-	}
+	w := terminalCompressors.Get().(*flate.Writer)
+	w.Reset(&packed)
+	_, err := w.Write(data)
 	if err == nil {
 		err = w.Close()
 	}
 	if err != nil {
-		panic(err) // a valid level, and a buffer takes everything
+		panic(err) // a buffer takes everything
 	}
+	w.Reset(io.Discard)
+	terminalCompressors.Put(w)
 	return bytes.Clone(packed.Bytes())
 }
 

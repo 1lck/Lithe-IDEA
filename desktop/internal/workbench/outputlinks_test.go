@@ -79,7 +79,7 @@ func TestOutputSegmentsCutAtStyleAndLinkBoundaries(t *testing.T) {
 		{Start: 3, Length: 10},
 		{Start: 5, Length: 2}, // overlaps the link before it
 	}
-	segments := outputSegments(line, links)
+	segments := outputSegments(line, links, nil)
 	want := []struct {
 		text   string
 		bold   bool
@@ -98,7 +98,7 @@ func TestOutputSegmentsCutAtStyleAndLinkBoundaries(t *testing.T) {
 		}
 	}
 	// An offset inside a character moves to its end, so no piece splits the character.
-	split := outputSegments(styledLine{text: "😀a", spans: []core.OutputSpan{{Start: 1, Length: 2, Style: bold}}}, nil)
+	split := outputSegments(styledLine{text: "😀a", spans: []core.OutputSpan{{Start: 1, Length: 2, Style: bold}}}, nil, nil)
 	if len(split) != 2 || split[0].text != "😀" || split[0].style.Bold || split[1].text != "a" || !split[1].style.Bold {
 		t.Fatalf("segments = %+v, want the whole emoji plain and a bold", split)
 	}
@@ -217,8 +217,8 @@ func TestOutputBufferWidestLineFollowsAddedAndDroppedLines(t *testing.T) {
 		if got := b.widestCells(); got != want {
 			t.Fatalf("after %s the widest line is %d cells, want %d", what, got, want)
 		}
-		if len(b.widest) > len(b.lines) {
-			t.Fatalf("after %s %d widths are kept for %d lines", what, len(b.widest), len(b.lines))
+		if b.widest.Len() > b.lines.Len() {
+			t.Fatalf("after %s %d widths are kept for %d lines", what, b.widest.Len(), b.lines.Len())
 		}
 	}
 	check("nothing")

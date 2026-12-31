@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ring"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
@@ -54,21 +55,28 @@ type Runtime struct {
 	views                   map[string]*view
 	lastSession, lastRecord int
 
-	events     []agents.SessionEvent
+	events     ring.Buffer[replayEvent]
 	eventBytes int
 	// sequence is of the last event, dropped of the last one that is no longer kept.
 	sequence, dropped uint64
 	refused           []agents.SessionEvent
 	refusedBytes      int
-	// more is closed, and replaced, when there is an event.
+	// Readers share a channel until the next event wakes them all.
 	more chan struct{}
+}
+
+// Most events only tell a window to read the view. Keep the full payload
+// only for actions that the window needs to perform itself.
+type replayEvent struct {
+	session, kind string
+	detail        *agents.Event
 }
 
 // New answers the commands about running sessions over next, and serves the plugins on channels.
 func New(next agents.Executor, plugins *adapter.Plugins, channels *adapter.Channels, failed func(operation string, err error)) *Runtime {
 	r := &Runtime{
 		next: next, plugins: plugins, channels: channels, failed: failed,
-		sessions: map[string]*session{}, starting: map[*session]bool{}, views: map[string]*view{}, more: make(chan struct{}),
+		sessions: map[string]*session{}, starting: map[*session]bool{}, views: map[string]*view{},
 	}
 	channels.Host = r
 	return r
@@ -192,33 +200,42 @@ func (r *Runtime) push(id string, event agents.Event) {
 			v.header.ExitSequence = r.sequence
 		}
 	}
-	entry := agents.SessionEvent{Sequence: r.sequence, Session: id, Event: agents.Event{Kind: event.Kind}}
+	entry := replayEvent{session: id, kind: event.Kind}
+	if event.Kind == "inputResolved" && !event.Accepted {
+		event.Message = ""
+		r.refused = append(r.refused, agents.SessionEvent{Sequence: r.sequence, Session: id, Event: event})
+		r.refusedBytes += eventSize(&event)
+	}
 	switch event.Kind {
 	case "turnStarted", "turnEnded", "questionAnswered", "inputResolved":
-		// The windows act on these; what the others say is in the view.
-		entry.Event = event
+		entry.detail = new(event)
 	}
-	if event.Kind == "inputResolved" && !event.Accepted {
-		entry.Event.Message = ""
-		r.refused = append(r.refused, entry)
-		r.refusedBytes += eventSize(&entry)
+	if r.events.Len() == maxEvents {
+		r.dropEvent()
 	}
-	r.events = append(r.events, entry)
-	r.eventBytes += eventSize(&entry)
-	for len(r.events) > maxEvents || r.eventBytes > maxEventBytes {
-		r.dropped = r.events[0].Sequence
-		r.eventBytes -= eventSize(&r.events[0])
-		r.events[0] = agents.SessionEvent{}
-		r.events = r.events[1:]
+	r.events.Push(entry)
+	r.eventBytes += eventSize(entry.detail)
+	for r.eventBytes > maxEventBytes {
+		r.dropEvent()
 	}
-	close(r.more)
-	r.more = make(chan struct{})
+	if r.more != nil {
+		close(r.more)
+		r.more = nil
+	}
+}
+
+func (r *Runtime) dropEvent() {
+	r.eventBytes -= eventSize(r.events.PopFront().detail)
+	r.dropped++
 }
 
 // eventSize is about how much memory an event holds beyond that of every event.
-func eventSize(entry *agents.SessionEvent) int {
-	size := len(entry.Event.Message)
-	if content := entry.Event.Content; content != nil {
+func eventSize(event *agents.Event) int {
+	if event == nil {
+		return 0
+	}
+	size := len(event.Message)
+	if content := event.Content; content != nil {
 		size += len(content.Text)
 		for _, attached := range content.Attachments {
 			size += len(attached.Path)
@@ -228,26 +245,34 @@ func eventSize(entry *agents.SessionEvent) int {
 }
 
 func (r *Runtime) waitEvents(ctx context.Context, request agents.WaitRequest) (agents.EventBatch, error) {
-	timeout := time.NewTimer(min(time.Duration(request.TimeoutMilliseconds)*time.Millisecond, agents.MaxWait))
-	defer timeout.Stop()
+	wait := min(time.Duration(request.TimeoutMilliseconds)*time.Millisecond, agents.MaxWait)
+	deadline := time.Now().Add(wait)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.refused = slices.DeleteFunc(r.refused, func(entry agents.SessionEvent) bool {
 		restored := slices.Contains(request.Acknowledge, entry.Sequence)
 		if restored {
-			r.refusedBytes -= eventSize(&entry)
+			r.refusedBytes -= eventSize(&entry.Event)
 		}
 		return restored
 	})
-	for waiting := true; waiting && r.sequence <= request.After; {
+	var timeout *time.Timer
+	for wait > 0 && r.sequence <= request.After {
+		if timeout == nil {
+			timeout = time.NewTimer(time.Until(deadline))
+			defer timeout.Stop()
+		}
+		if r.more == nil {
+			r.more = make(chan struct{})
+		}
 		more := r.more
 		r.mu.Unlock()
 		select {
 		case <-more:
 		case <-timeout.C:
-			waiting = false
+			wait = 0
 		case <-ctx.Done():
-			waiting = false
+			wait = 0
 		}
 		r.mu.Lock()
 	}
@@ -255,24 +280,41 @@ func (r *Runtime) waitEvents(ctx context.Context, request agents.WaitRequest) (a
 		return agents.EventBatch{}, err
 	}
 	batch := agents.EventBatch{Next: r.sequence, Missed: request.After < r.dropped}
-	shown := func(entry *agents.SessionEvent) bool {
-		return len(request.Sessions) == 0 || slices.Contains(request.Sessions, entry.Session)
+	shown := func(session string) bool {
+		return len(request.Sessions) == 0 || slices.Contains(request.Sessions, session)
 	}
 	if request.After > r.sequence {
 		return batch, nil
 	}
-	left := min(cmp.Or(max(request.Limit, 0), defaultWaitLimit), maxWaitLimit)
-	// The sequences of the events have no gaps.
-	for i := int(max(request.After, r.dropped) - r.dropped); i < len(r.events) && left > 0; i++ {
-		entry := &r.events[i]
-		left--
-		batch.Next = entry.Sequence
-		if shown(entry) {
-			batch.Events = append(batch.Events, *entry)
+	limit := min(cmp.Or(max(request.Limit, 0), defaultWaitLimit), maxWaitLimit)
+	// The limit and cursor include events of other windows. Allocate the
+	// large SessionEvent values only for the entries this window will see.
+	first := int(max(request.After, r.dropped) - r.dropped)
+	end := min(first+limit, r.events.Len())
+	batch.Next = r.dropped + uint64(end)
+	var visible [maxWaitLimit]int
+	n := 0
+	for i := first; i < end; i++ {
+		if shown(r.events.At(i).session) {
+			visible[n] = i
+			n++
+		}
+	}
+	if n > 0 {
+		batch.Events = make([]agents.SessionEvent, n)
+	}
+	for j, i := range visible[:n] {
+		entry := r.events.At(i)
+		out := &batch.Events[j]
+		out.Sequence, out.Session = r.dropped+uint64(i)+1, entry.session
+		if entry.detail != nil {
+			out.Event = *entry.detail
+		} else {
+			out.Event.Kind = entry.kind
 		}
 	}
 	for i := range r.refused {
-		if entry := &r.refused[i]; entry.Sequence <= batch.Next && shown(entry) {
+		if entry := &r.refused[i]; entry.Sequence <= batch.Next && shown(entry.Session) {
 			batch.Recoveries = append(batch.Recoveries, *entry)
 		}
 	}

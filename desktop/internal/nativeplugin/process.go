@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"sync"
 	"time"
 )
@@ -71,7 +72,8 @@ type processLink[S any] struct {
 	out    []byte
 	queued chan struct{}
 
-	lastID uint32 // UI thread only
+	lastID uint32      // UI thread only
+	timer  *time.Timer // reused by synchronous questions on the UI thread
 
 	mu       sync.Mutex
 	inbox    S     // what the surface filed and the UI thread did not collect yet
@@ -82,7 +84,8 @@ type processLink[S any] struct {
 	stuck    bool
 	hang     *time.Timer
 	waiting  uint32
-	answer   *processAnswer
+	answer   processAnswer
+	received bool
 	answered chan struct{}
 	expected uint32 // the question whose answer is filed
 	file     func(*S, processAnswer)
@@ -154,11 +157,16 @@ func (l *processLink[S]) send(kind, id uint32, parts ...[]byte) {
 		size += len(part)
 	}
 	l.outMu.Lock()
+	queued := len(l.out) > 0
+	l.out = slices.Grow(l.out, procHeaderSize+size)
 	l.out = appendWords(l.out, kind, uint32(size), id, 0)
 	for _, part := range parts {
 		l.out = append(l.out, part...)
 	}
 	l.outMu.Unlock()
+	if queued {
+		return
+	}
 	select {
 	case l.queued <- struct{}{}:
 	default:
@@ -199,7 +207,7 @@ func (l *processLink[S]) question(limit time.Duration, insist bool, file func(*S
 	}
 	wait := limit > 0 && (insist || !l.late || l.asked == 0)
 	if wait {
-		l.waiting, l.answer = id, nil
+		l.waiting, l.received = id, false
 		select {
 		case <-l.answered:
 		default:
@@ -213,21 +221,24 @@ func (l *processLink[S]) question(limit time.Duration, insist bool, file func(*S
 	if !wait {
 		return processAnswer{}, false
 	}
-	timer := time.NewTimer(limit)
-	defer timer.Stop()
+	if l.timer == nil {
+		l.timer = time.NewTimer(limit)
+	} else {
+		l.timer.Reset(limit)
+	}
 	select {
 	case <-l.answered:
 	case <-l.dead:
-	case <-timer.C:
+	case <-l.timer.C:
 	}
+	l.timer.Stop()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.waiting = 0
-	l.late = l.answer == nil
-	if l.late {
-		return processAnswer{}, false
-	}
-	return *l.answer, true
+	l.late = !l.received
+	answer := l.answer
+	l.answer = processAnswer{}
+	return answer, l.received
 }
 
 // collect lets the UI thread take what arrived, and the next message wake it again. It
@@ -263,6 +274,9 @@ func (l *processLink[S]) fail(failure error) {
 }
 
 func (l *processLink[S]) write() {
+	// Swap the completed batch back into the queue on the next write. A
+	// slow channel can never borrow the bytes that send is appending to.
+	var spare []byte
 	for {
 		select {
 		case <-l.queued:
@@ -271,7 +285,7 @@ func (l *processLink[S]) write() {
 		}
 		l.outMu.Lock()
 		data, lead := l.out, l.lead
-		l.out, l.lead = nil, nil
+		l.out, l.lead = spare, nil
 		l.outMu.Unlock()
 		var err error
 		if lead != nil {
@@ -284,11 +298,10 @@ func (l *processLink[S]) write() {
 			// log-exempt: 同因收尾失败：the reader sees the same end of the channel and reports it.
 			return
 		}
-		l.outMu.Lock()
-		if l.out == nil && cap(data) <= 64<<10 {
-			l.out = data[:0]
+		spare = nil
+		if cap(data) <= 256<<10 {
+			spare = data[:0]
 		}
-		l.outMu.Unlock()
 	}
 }
 
@@ -345,13 +358,16 @@ func (l *processLink[S]) answers(id uint32, answer processAnswer) bool {
 		l.hang.Stop()
 	}
 	asked := l.asked >= 0
-	answer.body = bytes.Clone(answer.body)
-	if asked && id != 0 && id == l.waiting {
-		l.answer = &answer
-		l.answered <- struct{}{}
-	}
 	file := l.file
 	filed := asked && file != nil && id == l.expected
+	waited := asked && id != 0 && id == l.waiting && !l.received
+	if waited || filed {
+		answer.body = bytes.Clone(answer.body)
+	}
+	if waited {
+		l.answer, l.received = answer, true
+		l.answered <- struct{}{}
+	}
 	if filed {
 		l.file = nil
 	}
