@@ -34,7 +34,7 @@ Lithe 重新做 Agent，但只调用用户自己安装、自己登录好的官�
 - 适配器内部走 Agent SDK，用量也不计入 Claude Code、Codex 本身的额度。
 - 每次模型调用的统计靠本机代理改写 `ANTHROPIC_BASE_URL` 和 Codex 的推理地址（2026-10-13 的“通过本机代理观测 Agent 的模型调用”，已随旧方案归档）。
 
-旧适配器的移除背景见[冻结的 Viva 迁移清单](../../../../docs/viva-migration.md)。
+旧适配器的移除背景见[冻结的 Viva 迁移清单](https://github.com/1lck/Lithe-IDEA/blob/a79e406e2e58ffde17a5f66cff3162ca39e1cde6/docs/viva-migration.md)。
 
 **用户仍然需要三件事：**
 
