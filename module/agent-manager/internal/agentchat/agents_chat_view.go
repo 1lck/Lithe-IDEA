@@ -178,7 +178,7 @@ func (conversation *Conversation) layRows() {
 	entries := t.Entries
 	live := false
 	for i := 0; i < len(entries); {
-		entry := entries[i]
+		entry := &entries[i]
 		if entry.Kind == agents.EntryUser {
 			prompts = append(prompts, len(rows))
 			rows = append(rows, agentRow{kind: agentRowUser, entry: i, turn: entry.Turn})
@@ -234,7 +234,7 @@ func (conversation *Conversation) layRows() {
 func (conversation *Conversation) spanRows(rows []agentRow, from, to int) []agentRow {
 	entries := conversation.transcript.Entries
 	for i := from; i < to; i++ {
-		entry := entries[i]
+		entry := &entries[i]
 		switch entry.Kind {
 		case agents.EntryTool:
 			rows = append(rows, agentRow{kind: agentRowTool, entry: i, turn: entry.Turn})
@@ -2513,10 +2513,11 @@ func (a *Chat) agentPromptNavigator(conversation *Conversation, floating bool) {
 				dc.Canvas.RequestFrame()
 			}
 		}).Children(func() {
+		tokens := a.agentTokens()
 		for d := range dots {
 			i, next := agentDotPrompt(d, dots, n), agentDotPrompt(d+1, dots, n)
 			ui.KeyInt(d)
-			a.agentNavDot(conversation, i, current >= i && current < next)
+			a.agentNavDot(conversation, i, current >= i && current < next, &tokens)
 		}
 	})
 }
@@ -2555,24 +2556,15 @@ func (conversation *Conversation) transcriptRead() int {
 // currentPrompt is the prompt at the top of the transcript as the last paint laid it out: the
 // last one sent at or above its top row, -1 when none is.
 func (conversation *Conversation) currentPrompt() int {
-	current := -1
-	if conversation.readRow == 0 {
-		return current
-	}
-	for i, row := range conversation.prompts {
-		if row >= conversation.readRow {
-			break
-		}
-		current = i
-	}
-	return current
+	next, _ := slices.BinarySearch(conversation.prompts, conversation.readRow)
+	return next - 1
 }
 
 // agentNavDot declares the shared prompt dot and its pointer preview.
-func (a *Chat) agentNavDot(conversation *Conversation, i int, current bool) {
+func (a *Chat) agentNavDot(conversation *Conversation, i int, current bool, tokens *agentTokens) {
 	row := conversation.prompts[i]
-	entry := conversation.transcript.Entries[conversation.rows[row].entry]
-	tokens := a.agentTokens()
+	entry := &conversation.transcript.Entries[conversation.rows[row].entry]
+	hover := tokens.accentText
 	height, color := float32(6), tokens.borderStrong
 	if current {
 		height, color = 14, tokens.accent
@@ -2584,7 +2576,7 @@ func (a *Chat) agentNavDot(conversation *Conversation, i int, current bool) {
 		if dc.State.Hovered && !current {
 			const inset = (8.1 - 6) / 2
 			mark = mark.Inset(gfx.All(-inset))
-			ink = tokens.accentText
+			ink = hover
 		}
 		dc.Canvas.Rounded(mark, mark.Width/2, dc.Fade(ink))
 	})
@@ -2592,7 +2584,7 @@ func (a *Chat) agentNavDot(conversation *Conversation, i int, current bool) {
 		ui.After(func() { conversation.list.ScrollTo(row, ui.ListStart) })
 	}
 	if dot.State().Hovered || conversation.navCard == i+1 {
-		a.agentPromptPreview(a.language(), conversation, i, entry, dot)
+		a.agentPromptPreview(a.language(), conversation, i, *entry, dot)
 	}
 }
 

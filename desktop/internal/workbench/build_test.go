@@ -33,17 +33,17 @@ func TestBuildOutputKeepsWholeLinesWithinTheBudget(t *testing.T) {
 	op := h.app.beginBuildOperation(p, "build", "build", "", nil)
 	feedBuildOutput(h.app, p, op, strings.Repeat("line "+strings.Repeat("x", 8)+"\n", buildOutputMaxLines+50))
 	output := &op.session.output
-	if len(output.lines) > buildOutputMaxLines {
-		t.Fatalf("output has %d lines, want at most %d", len(output.lines), buildOutputMaxLines)
+	if output.lines.Len() > buildOutputMaxLines {
+		t.Fatalf("output has %d lines, want at most %d", output.lines.Len(), buildOutputMaxLines)
 	}
 	if output.bytes > buildOutputBytes {
 		t.Fatalf("output has %d bytes, want at most %d", output.bytes, buildOutputBytes)
 	}
-	if output.open.text != "" || output.lines[len(output.lines)-1].text != "line xxxxxxxx" {
-		t.Fatalf("the last output line was cut: %q, open %q", output.lines[len(output.lines)-1].text, output.open.text)
+	if output.open.text != "" || output.row(output.lines.Len()-1).text != "line xxxxxxxx" {
+		t.Fatalf("the last output line was cut: %q, open %q", output.row(output.lines.Len()-1).text, output.open.text)
 	}
-	if output.sequence != buildOutputMaxLines+50 || output.start != output.sequence-len(output.lines) {
-		t.Fatalf("output counts %d lines from %d, holding %d", output.sequence, output.start, len(output.lines))
+	if output.sequence != buildOutputMaxLines+50 || output.start != output.sequence-output.lines.Len() {
+		t.Fatalf("output counts %d lines from %d, holding %d", output.sequence, output.start, output.lines.Len())
 	}
 }
 

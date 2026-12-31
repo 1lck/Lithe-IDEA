@@ -352,7 +352,7 @@ func TestWaitingForEvents(t *testing.T) {
 	for range 20 {
 		f.push(id, agents.Event{Kind: "inputResolved", Accepted: true, Content: &agents.QueuedInput{Text: strings.Repeat("x", 1<<20)}})
 	}
-	kept := len(f.events)
+	kept := f.events.Len()
 	f.mu.Unlock()
 	if batch, err := f.client.WaitEvents(t.Context(), latest, 0, 0, nil, nil); err != nil || !batch.Missed || kept > 16 {
 		t.Fatalf("%d events are kept, missed %v, %v", kept, batch.Missed, err)
