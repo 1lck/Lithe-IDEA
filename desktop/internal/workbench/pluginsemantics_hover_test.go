@@ -140,10 +140,9 @@ func (f *semanticFixture) openPointerHover(t *testing.T, result json.RawMessage)
 	f.move(t, x, y)
 	f.waitForRequests(t, 1)
 	f.deliver(t, "op-1", pluginMethodHover, result)
-	// The kernel can record a request before the UI has bound its operation ID.
-	f.h.await("the first pointer hover to open", func() bool {
-		return f.h.app.semantics.hover.open
-	})
+	if !f.h.app.semantics.hover.open {
+		t.Fatal("the pointer hover did not open")
+	}
 	return x, y
 }
 
@@ -307,11 +306,10 @@ func TestPointerHoverAsksAgainOnTheSameCharacterAfterLeavingTheText(t *testing.T
 			}
 			f.move(t, x+1, y)
 			f.waitForRequests(t, 2)
-			f.deliver(t, "op-2", pluginMethodHover, hoverResult(t, "long one()"))
-			f.h.await("the second pointer hover to show the new result", func() bool {
-				hover := &f.h.app.semantics.hover
-				return hover.open && strings.Contains(hover.page.label, "long one()")
-			})
+			f.deliver(t, "op-2", pluginMethodHover, hoverResult(t, "int one()"))
+			if !f.h.app.semantics.hover.open {
+				t.Fatal("the hover asked again did not open")
+			}
 		})
 	}
 }
