@@ -144,6 +144,15 @@ func (a *App) drawPushDialog(p *project) {
 					"patterns": patterns,
 				}), 3).FontSize(size).Color(a.theme.Danger)
 			}
+			// Keep the restriction visible even when the options row has little space.
+			if forceBlocked {
+				patterns := matchedProtectionPatterns(bp.MatchedRules, func(m core.BranchProtectionMatch) bool {
+					return m.BlockForcePush || m.BlockDirectPush
+				})
+				ui.Text(i18n.SharedFormat(a.language(), "desktop.git.branchProtection.forcePushBlockedInline", map[string]string{
+					"patterns": patterns,
+				})).FontSize(size).Color(a.colors.Subtle).FillWidth().Ellipsis().Shrink(0)
+			}
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
 				lang := a.language()
 				pushTagsLabel := i18n.Shared(lang, "git.pushDialog.pushTags")
@@ -162,14 +171,6 @@ func (a *App) drawPushDialog(p *project) {
 					})
 				}
 				ui.Spacer()
-				if forceBlocked {
-					patterns := matchedProtectionPatterns(bp.MatchedRules, func(m core.BranchProtectionMatch) bool {
-						return m.BlockForcePush || m.BlockDirectPush
-					})
-					ui.Text(i18n.SharedFormat(lang, "desktop.git.branchProtection.forcePushBlockedInline", map[string]string{
-						"patterns": patterns,
-					})).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1)
-				}
 				beforeForce := s.force
 				ui.Checkbox(&s.force, i18n.Shared(lang, "git.pushDialog.forcePush")).Disabled(locked || forceBlocked)
 				if locked || forceBlocked {

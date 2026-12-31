@@ -313,8 +313,20 @@ func TestBranchProtectionRequestJSONAndContextCloneSafety(t *testing.T) {
 	}
 }
 
+func branchProtectionClones(t *testing.T) (mine, other string) {
+	t.Helper()
+	bare, mine, other := remoteWithClones(t)
+	// A detached Git maintenance process can still touch objects/pack
+	// during TempDir cleanup. Keep housekeeping inside each test command.
+	for _, repo := range []string{bare, mine, other} {
+		runGit(t, repo, "config", "--local", "maintenance.detach", "false")
+		runGit(t, repo, "config", "--local", "gc.autoDetach", "false")
+	}
+	return mine, other
+}
+
 func TestGitBranchProtectionPushAndPushUpdateGates(t *testing.T) {
-	_, mine, other := remoteWithClones(t)
+	mine, other := branchProtectionClones(t)
 	client, baseCtx := NewClient(), testContext(t)
 
 	// Make a local commit ahead of origin/main.
@@ -408,7 +420,7 @@ func TestGitBranchProtectionPushAndPushUpdateGates(t *testing.T) {
 }
 
 func TestGitBranchProtectionDeleteGates(t *testing.T) {
-	_, mine, other := remoteWithClones(t)
+	mine, other := branchProtectionClones(t)
 	client, baseCtx := NewClient(), testContext(t)
 
 	// Create a local branch "release/1.0" and a remote branch "origin/release/1.0".
@@ -460,8 +472,8 @@ func TestGitBranchProtectionDeleteGates(t *testing.T) {
 }
 
 func TestWorkspaceBranchProtectionOverridesClearGlobalRules(t *testing.T) {
-	_, repoA, _ := remoteWithClones(t)
-	_, repoB, _ := remoteWithClones(t)
+	repoA, _ := branchProtectionClones(t)
+	repoB, _ := branchProtectionClones(t)
 	client, baseCtx := NewClient(), testContext(t)
 
 	writeFile(t, filepath.Join(repoA, "a.txt"), "a\n")

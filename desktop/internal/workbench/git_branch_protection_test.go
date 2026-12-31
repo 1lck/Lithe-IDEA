@@ -32,6 +32,9 @@ func TestGitBranchProtectionDefaultsAndEmptyPersistenceAcrossReload(t *testing.T
 	requireTestGit(t)
 	dir := newTestRepository(t)
 	prefs := store.At(t.TempDir())
+	if err := prefs.Save(settingsFile, settings{Theme: "dark", Language: "en"}); err != nil {
+		t.Fatal(err)
+	}
 	client := core.NewClient()
 	coreDefaults := queryCoreBranchProtectionDefaults(t, client)
 
@@ -549,6 +552,8 @@ func TestGitBranchProtectionConcurrentGlobalSettingsPublication(t *testing.T) {
 	openPair := func(t *testing.T, initial settings) (string, *harness, *harness) {
 		t.Helper()
 		dir := t.TempDir()
+		initial.Theme = "dark"
+		initial.Language = "en"
 		if err := store.At(dir).Save(settingsFile, initial); err != nil {
 			t.Fatal(err)
 		}
@@ -727,6 +732,8 @@ func TestGitBranchProtectionFailClosedOnResolverError(t *testing.T) {
 func TestGitBranchProtectionStartupNormalizesOmittedSource(t *testing.T) {
 	dir := t.TempDir()
 	raw := `{
+  "theme": "dark",
+  "language": "en",
   "branchProtectionRules": [
     {"pattern": "main", "blockForcePush": true, "blockDelete": true, "blockDirectPush": false}
   ],
