@@ -7,7 +7,7 @@
   },
   "chart": {
     "columns": ["Project window shown", "Startup to idle", "Steady memory", "Peak memory"],
-    "zh": "图表来自旧版 README 的四款编辑器启动测试。下文另列 Lithe-IDEA 和 Kubernetes 的 Go 实验，使用本地打包的 Lithe 0.7.0。",
-    "en": "The chart shows the four-editor startup test in the original README. The separate Go experiments below used a local Lithe 0.7.0 build on Lithe-IDEA and Kubernetes."
+    "zh": "Apple M4 · 10 核 · 24 GiB · macOS 27.3。图表为四款编辑器的启动记录。下文的 Go 实验使用本地打包的 Lithe 0.7.0。",
+    "en": "Apple M4 · 10 cores · 24 GiB · macOS 27.3. The chart shows startup in four editors. The separate Go tests below used a local Lithe 0.7.0 build."
   }
 }
