@@ -294,14 +294,14 @@ func technicalBlocks(doc *markdown.Document, src string, splitPreview bool) bool
 func (p *inlineProjection) addInlineMath() {
 	var runs []inlineRun
 	for i, r := range p.runs {
-		if r.start == r.body && strings.Contains(r.span.Text, "$") {
+		if (r.kind == runText || r.kind == runInline) && r.start == r.body && r.span.Style&markdown.Mono == 0 && strings.Contains(r.span.Text, "$") {
 			if parts := inlineMath([]markdown.Span{r.span}); len(parts) > 0 {
 				if runs == nil {
 					runs = append(make([]inlineRun, 0, len(p.runs)+2), p.runs[:i]...)
 				}
 				at := r.start
 				for _, s := range parts {
-					runs = append(runs, inlineRun{at, at, at + len(s.Text), s})
+					runs = append(runs, inlineRun{start: at, body: at, end: at + len(s.Text), span: s, kind: r.kind, group: r.group})
 					at += len(s.Text)
 				}
 				if at != r.end || len(runs) > maxInlineRuns {

@@ -3,10 +3,15 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/themeslot"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -444,5 +449,219 @@ func BenchmarkMarkdownLiveScroll(b *testing.B) {
 		if after, _, ok := v.VisibleLineRange(); !ok || after == first {
 			b.Fatalf("document did not scroll past line %v", first)
 		}
+	}
+}
+
+func TestLiveIssue3333HeadingsQuotesEscapesSelectionAndIME(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const src = "# 一级标题\n\n### 三级标题 ###\n\n> 引用第一行 **粗体**\n> 引用第二行 *斜体*\n\n普通 \\*转义\\* 与 \\==非高亮== 以及 ==**高亮加粗**== 和 [**链接文字**](https://example.org/very/long/path/docs)\n\n前 **中** 后\n\n```md\n**代码块内不渲染** ==不高亮== [假链接](url)\n```"
+		h, s := openLiveEditor(t, src)
+		v := h.w.sourceView
+		check := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		expect := func(line int, want string) {
+			t.Helper()
+			check(s.Frame())
+			if got, ok := v.RenderedDocBlockText(line); !ok || got != want {
+				t.Fatalf("line %d: rendered=%v text=%q want %q", line, ok, got, want)
+			}
+		}
+
+		// 1. Headings hide `# ` and closing `###`; moving into prefix reveals `# `.
+		expect(0, "一级标题")
+		expect(2, "三级标题")
+		check(s.Keys("left"))
+		expect(0, "# 一级标题")
+		check(s.Keys("right"))
+		expect(0, "一级标题")
+
+		// 2. Multi-line blockquote reveals all `> ` prefixes when entering line 2's `> `.
+		expect(4, "引用第一行 粗体\n引用第二行 斜体")
+		q2 := strings.Index(src, "> 引用第二行")
+		v.SetSelection(q2, q2)
+		expect(4, "> 引用第一行 粗体\n> 引用第二行 斜体")
+		v.SetSelection(2, 2)
+		expect(4, "引用第一行 粗体\n引用第二行 斜体")
+
+		// 3. Backslash escapes, nested highlight+bold, and nested bold link URL reveal.
+		const pLine = 7
+		expect(pLine, "普通 *转义* 与 ==非高亮== 以及 高亮加粗 和 链接文字")
+		// Caret inside nested bold link reveals both `**` and `[` + `](url)`.
+		linkAt := strings.Index(src, "链接文字") + len("链接")
+		v.SetSelection(linkAt, linkAt)
+		expect(pLine, "普通 *转义* 与 ==非高亮== 以及 高亮加粗 和 [**链接文字**](https://example.org/very/long/path/docs)")
+		// Starting intra-block Shift+Left inside revealed link must NOT collapse and jump text.
+		check(s.Keys("shift+left"))
+		expect(pLine, "普通 *转义* 与 ==非高亮== 以及 高亮加粗 和 [**链接文字**](https://example.org/very/long/path/docs)")
+
+		// 4. Keyboard Shift+Left across hidden long URL skips hidden URL in one keypress (no dead keys).
+		afterLink := strings.Index(src, "docs)") + len("docs)")
+		v.SetSelection(afterLink, afterLink)
+		expect(pLine, "普通 *转义* 与 ==非高亮== 以及 高亮加粗 和 链接文字")
+		check(s.Keys("shift+left"))
+		if a, b := v.Selection(); b != afterLink || src[a:strings.Index(src, "**]")] != "字" {
+			t.Fatalf("Shift+Left stalled on hidden URL: selected %q", src[a:b])
+		}
+
+		// 5. Reverse mouse drag across `前 **中** 后` produces balanced selection without jumping.
+		const dragLine = 9
+		v.SetSelection(2, 2)
+		check(s.Frame())
+		fromPos := strings.Index(src, "后")
+		// Place caret right before opening `**` (at group start, where `**` stays hidden)
+		// to measure the true visual left edge of "中" in hidden mode.
+		toPos := strings.Index(src, "**中**")
+		v.SetSelection(fromPos, fromPos)
+		check(s.Frame())
+		rFrom, ok1 := v.CaretRect()
+		v.SetSelection(toPos, toPos)
+		check(s.Frame())
+		rTo, ok2 := v.CaretRect()
+		if !ok1 || !ok2 {
+			t.Fatal("missing caret rects for reverse drag")
+		}
+		v.SetSelection(2, 2)
+		check(s.Frame())
+		check(s.Press(rFrom.X, rFrom.Y+rFrom.Height/2))
+		check(s.Move(rTo.X, rTo.Y+rTo.Height/2))
+		check(s.Release(rTo.X, rTo.Y+rTo.Height/2))
+		check(s.Frame())
+		if a, b := v.Selection(); !v.DocBlockRendered(dragLine) || src[a:b] != "**中** " {
+			t.Fatalf("reverse drag selected %q (rendered=%v), want %q", src[a:b], v.DocBlockRendered(dragLine), "**中** ")
+		}
+
+		// 6. Code block keeps raw syntax examples untouched.
+		expect(11, "**代码块内不渲染** ==不高亮== [假链接](url)")
+
+		// 7. Chinese IME in-flow composition inside H1 heading: compose -> commit -> undo.
+		v.SetSelection(2, 2)
+		check(s.Frame())
+		check(s.Compose("ceshi"))
+		if !v.IsComposing() || !v.DocBlockRendered(0) {
+			t.Fatal("IME composition collapsed heading projection")
+		}
+		check(s.Type("测试"))
+		h.acceptEdit()
+		expect(0, "测试一级标题")
+		if !v.Undo() {
+			t.Fatal("undo after IME commit failed")
+		}
+		h.acceptEdit()
+		expect(0, "一级标题")
+
+		// 8. Deleting full visible text of a hidden link removes `[` and `](url)` cleanly, one undo restores.
+		labelStart := strings.Index(src, "**链接文字**")
+		labelEnd := labelStart + len("**链接文字**")
+		v.SetSelection(labelStart, labelEnd)
+		check(s.Frame())
+		check(s.Keys("backspace"))
+		h.acceptEdit()
+		check(s.Frame())
+		if strings.Contains(h.w.draftText(), "https://example.org/very/long/path/docs") {
+			t.Fatalf("deleting hidden link left empty shell: %q", h.w.draftText())
+		}
+		if !v.Undo() {
+			t.Fatal("undo after expanded link delete failed")
+		}
+		h.acceptEdit()
+		if h.w.draftText() != src {
+			t.Fatalf("undo did not restore full link: %q", h.w.draftText())
+		}
+	})
+}
+
+func TestLiveTableIMECompositionPreservesTableProjection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const src = "| 列一 | 列二 |\n| --- | --- |\n| 单元格 | 值 |"
+		h, s := openLiveEditor(t, src)
+		v := h.w.sourceView
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		cellAt := strings.Index(src, "单元格") + len("单元")
+		v.SetSelection(cellAt, cellAt)
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Compose("ceshi"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if !v.DocBlockRendered(0) {
+			t.Fatal("table stopped rendering during IME composition")
+		}
+		if _, ok := v.DocProjectionAt(0).(*tableProjection); !ok {
+			t.Fatalf("table projection changed during IME composition: %T", v.DocProjectionAt(0))
+		}
+		if err := s.Type("测试"); err != nil {
+			t.Fatal(err)
+		}
+		h.acceptEdit()
+		if err := s.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(h.w.draftText(), "| 单元测试格 | 值 |") {
+			t.Fatalf("table IME commit produced unexpected source: %q", h.w.draftText())
+		}
+	})
+}
+
+func TestLiveIssue3333VisualCapture(t *testing.T) {
+	dir := os.Getenv("LITHE_MD_VISUAL_OUT")
+	if dir == "" {
+		return
+	}
+	const zhDoc = "# 实时编辑原位呈现\n\n## 二级标题\n\n### 三级标题 ###\n\n> 多行引用第一行包含 **粗体** 与 *斜体*\n> 多行引用第二行包含 `inline_code` 与 ==高亮==\n\n正文支持 ***粗斜体***、~~删除线~~、==**高亮加粗**==、反斜杠 \\*转义\\* 与 [**嵌套链接**](https://example.org/guide)。\n\n```go\n// 代码内示例绝不误渲染: **bold** ==hi== [link](url)\nfunc main() {}\n```"
+	const enDoc = "# Live Inline Rendering\n\n## Second Level\n\n### Third Level ###\n\n> Multi-line quote with **bold** and *italic*\n> Second quote line with `inline_code` and ==highlight==\n\nProse supports ***bold italic***, ~~strike~~, ==**highlighted bold**==, \\*escaped\\* text, and [**nested link**](https://example.org/guide).\n\n```go\n// Code sample stays raw: **bold** ==hi== [link](url)\nfunc main() {}\n```"
+
+	for _, tc := range []struct {
+		name string
+		lang i18n.Language
+		dark bool
+		doc  string
+	}{
+		{"issue-3333-dark-zh", i18n.Chinese, true, zhDoc},
+		{"issue-3333-light-zh", i18n.Chinese, false, zhDoc},
+		{"issue-3333-dark-en", i18n.English, true, enDoc},
+		{"issue-3333-light-en", i18n.English, false, enDoc},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTestHost(t)
+			w := h.w
+			w.rootID = "root"
+			w.lang = tc.lang
+			w.around.theme = &themeslot.Snapshot{Slot: coreapi.ThemeSlot{Dark: tc.dark}}
+			w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "notes.md", Version: 1, Text: tc.doc})
+			cfg := w.config()
+			cfg.Width, cfg.Height = 1100, 760
+			s, err := headless.Open(cfg, nil, headless.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			// Allow all visible blocks (including fenced code) to finish layout.
+			for range 3 {
+				if err := s.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Place caret inside the nested bold link label so both `**` and `[` / `](url)` reveal.
+			at := strings.Index(tc.doc, "example.org")
+			w.sourceView.SetSelection(at, at)
+			for range 2 {
+				if err := s.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.Screenshot(filepath.Join(dir, tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
