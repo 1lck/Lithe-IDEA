@@ -18,8 +18,8 @@ func (v *View) PositionAt(x, y float32) (line, column int, ok bool) {
 		return 0, 0, false
 	}
 	offset := v.offsetAt(x, y)
-	line = v.text.LineOf(offset)
-	return line, v.utf16Units(v.text.LineStart(line), offset), true
+	line, column = v.text.UTF16Position(offset)
+	return line, column, true
 }
 
 // CharAt is the zero-based line and UTF-16 column of the character whose
@@ -60,7 +60,7 @@ func (v *View) CharAt(x, y float32) (line, column int, ok bool) {
 	if !hit {
 		return 0, 0, false
 	}
-	return dr.line, v.utf16Units(l.start, l.start+byteCol), true
+	return dr.line, v.text.UTF16Units(l.start, l.start+byteCol), true
 }
 
 func (v *View) charColumnInRow(l lineRef, from, to, startCells int, targetCells float32) (int, bool) {
@@ -181,25 +181,8 @@ func (v *View) ByteOffset(line, utf16Column int) (int, bool) {
 	if line < 0 || line >= v.text.LineCount() {
 		return 0, false
 	}
-	start, end := v.text.LineStart(line), v.text.LineEnd(line)
-	offset := start
-	remaining := max(utf16Column, 0)
-	v.text.Chunks(start, end, func(chunk string) bool {
-		for len(chunk) > 0 && remaining > 0 {
-			r, size := utf8.DecodeRuneInString(chunk)
-			units := 1
-			if r > 0xffff {
-				units = 2
-			}
-			if units > remaining {
-				return false
-			}
-			remaining -= units
-			offset += size
-			chunk = chunk[size:]
-		}
-		return remaining > 0
-	})
+	start, end := v.text.LineSpan(line)
+	offset, _ := v.text.UTF16Offset(start, end, utf16Column)
 	return offset, true
 }
 
@@ -210,10 +193,8 @@ func (v *View) SelectionUTF16() (startLine, startColumn, endLine, endColumn int,
 	if start == end {
 		return 0, 0, 0, 0, false
 	}
-	startLine = v.text.LineOf(start)
-	endLine = v.text.LineOf(end)
-	startColumn = v.utf16Units(v.text.LineStart(startLine), start)
-	endColumn = v.utf16Units(v.text.LineStart(endLine), end)
+	startLine, startColumn = v.text.UTF16Position(start)
+	endLine, endColumn = v.text.UTF16Position(end)
 	return startLine, startColumn, endLine, endColumn, true
 }
 

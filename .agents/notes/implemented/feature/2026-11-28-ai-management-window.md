@@ -10,7 +10,7 @@ Agent 的会话、用量和资源库（指令、MCP 服务器、Skills、Hooks�
 
 ## 问题
 
-2026-11-28 之前的设计（见 [Agent 原生调用官方 CLI](../../proposed/architecture/2026-11-25-agent-native-cli-and-local-session-records.md) 第 10 节）让一个通用管理插件 `io.github.lithe-idea.agent-hub` 用插件视图画“Agent Hub”工具窗口，Claude Code、Codex 插件通过跨插件函数（API-35，插件之间互相调用的函数）把资源和供应商信息交给它。做出来后发现：
+2026-11-28 之前的设计让一个通用管理插件 `io.github.lithe-idea.agent-hub` 用插件视图画“Agent Hub”工具窗口，Claude Code、Codex 插件通过跨插件函数（API-35，插件之间互相调用的函数）把资源和供应商信息交给它。做出来后发现：
 
 - 插件视图只能用宿主给的有限控件，画不出参考原型里的用量表格、柱状图、可拖选的会话列表和资源库的按 Agent 开关胶囊。
 - 资源库要修改 CLI 自己的配置文件。经跨插件函数转一手后，“谁写了哪个文件、写回前文件有没有被别人改过”要在三个插件里各做一遍。

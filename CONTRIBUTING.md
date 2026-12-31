@@ -1,23 +1,23 @@
 # 向 Lithe 提交、评审和合入 PR
 
-适用于 `1lck/Lithe-IDEA` 向 `main` 提交的 PR。首次开发见[本地上手](docs/development/desktop-getting-started.md)，实现和验证按 [develop-lithe](.agents/skills/develop-lithe/SKILL.md)，评审方法见 [lithe-code-review](.agents/skills/lithe-code-review/SKILL.md)。本页规定协作流程。GitHub 实际强制的项目可用 `gh api repos/1lck/Lithe-IDEA/rules/branches/main` 查询，不能假定页面上的合并按钮已经覆盖所有要求。
+本页规定 PR 的协作流程。首次开发见[本地上手](docs/development/desktop-getting-started.md)，写代码和选验证按 [develop-lithe](.agents/skills/develop-lithe/SKILL.md)，评审方法见 [lithe-code-review](.agents/skills/lithe-code-review/SKILL.md)。GitHub 强制的规则用 `gh api repos/1lck/Lithe-IDEA/rules/branches/main` 查询。
 
 ## 作者提出可验证的变更
 
-从最新 `main` 切任务分支。一个 PR 解决一个可以独立评审和回退的问题。实现、回归测试、必要的生成物与约束文档一起交付。独立重构、依赖升级、格式化另拆。跨仓依赖先验证提供方，再让消费者固定到可取得的提交，并列出关联 PR 和兼容顺序。
+从最新 `main` 切任务分支。一个 PR 解决一个可以独立评审和回退的问题，实现、测试和必要的生成物一起交付。独立的大重构、依赖升级和格式化另拆，顺手修的小问题可以放进来，用单独的提交并在正文写一行。跨仓改动先合入提供方，再让使用方固定到它的提交。
 
-用[模板](.github/pull_request_template.md)填写正文。`gh pr create --body-file` 不会自动套模板。标题用 `类型(范围): 摘要`，无范围可省括号。完成整个 Issue 才用 `Closes #编号`，部分完成用 `Refs #编号` 并说明剩余范围。
+证据按[改动大小](.agents/skills/develop-lithe/SKILL.md#先定改动大小)准备，小改动不需要为不相关的项目写说明。标题用 `类型(范围): 摘要`。完成整个 Issue 用 `Closes #编号`，部分完成用 `Refs #编号` 并写明还剩什么，没有 Issue 就写“无”，不必为了 PR 补建。
 
 | 类型 | 何时选用 | 需要说明 |
 | --- | --- | --- |
-| feat | 用户可见的新增或改善，包括性能改进 | 关联 Issue。逐平台说明实现、验证与矩阵状态。只完成部分平台时，为缺失平台建功能建议并附链接。确属平台专属时给出 `platform-specific` 理由 |
-| fix | 缺陷、测试不稳、CI 修复或保持行为的重构 | 关联 Issue。给出复现、根因与回归证据。纯重构关联 `refactor` Issue，列出须保持的行为 |
-| docs | 仅文档、Agent 笔记、Skill 或入口指引 | 验证路径、命令、示例与实现一致。Skill 自带可执行工具也要测试 |
-| release | 稳定版准备 | 按 [release-lithe](.agents/skills/release-lithe/SKILL.md) 在同一个 PR 更新 `desktop/viva.toml` 与对应版本说明，附版本解析结果、贡献者和产物核对依据。打标签或发布另需授权 |
+| feat | 用户可见的新增或改善，包括性能改进 | 各平台的实现、验证与矩阵状态。只完成部分平台时，为缺失的平台建功能建议并附链接，平台专属的写明原因 |
+| fix | 缺陷、测试不稳、CI 修复或保持行为的重构 | 复现方法、根因和验证结果。重构写明要保持的行为 |
+| docs | 仅文档、笔记、Skill 或入口指引 | 路径、命令和示例与实现一致 |
+| release | 稳定版准备 | 按 [release-lithe](.agents/skills/release-lithe/SKILL.md) 更新 `desktop/viva.toml` 与版本说明，附版本解析结果、贡献者和产物核对依据。打标签或发布另需授权 |
 
-1. 从用户入口自审**全部差异**，包括删除、生成文件和细小变更。说明主要失败路径、如何恢复、实际测到哪一步。检查日志和截图已脱敏，无凭据、个人路径、临时产物或残留进程。
-2. 默认用 `gh pr create --draft --base main --title "…" --body-file <已填模板>`。完成[本地定向验证](.agents/skills/develop-lithe/SKILL.md#十一验证与交付)、修正问题并更新正文后再 `gh pr ready <编号>`。全量测试由 Desktop CI 执行，不要求在本机重跑。普通 Draft 不跑 macOS 和 Windows，转 Ready 后核对同一轮 PR 检查。Ready 后合并整理修改再推送，避免重复占用原生平台 runner。
-3. 新提交说明修复了什么、哪些结论受影响、补了什么验证。不要沿用旧批准、旧 CI 或旧截图证明已变化的行为。自审、AI 总结和机器检查都不能代替独立评审。`review: high` 等标签记录 ghfind 作者评分，不能用作批准证据。
+1. 提交前看一遍全部差异，确认日志和截图已脱敏，没有凭据、个人路径、临时产物或残留进程。
+2. 用 `gh pr create --draft --base main --title "…" --body-file <已填模板>` 提 Draft，正文按[模板](.github/pull_request_template.md)填写。完成[本地验证](.agents/skills/develop-lithe/references/verification.md)并更新正文后再 `gh pr ready <编号>`。Draft 不跑 macOS 和 Windows，Ready 后把修改攒在一起推送。
+3. 推送新提交后，说明修了什么、哪些验证要重做。旧批准、旧 CI 和旧截图不能证明已经变化的行为。自审、AI 总结和 `review: high` 等作者评分标签都不能代替独立评审。
 
 ### 依赖变更的性能证据
 
@@ -50,7 +50,7 @@ node .agents/skills/lithe-code-review/scripts/check-merge.mjs <编号> <已审�
 | --- | --- |
 | PR 仍开放、已 Ready、目标和 head 与已审版本一致，合并结果无冲突且符合最新分支规则 | 目标前进、head 被替换、GitHub 仍在计算、未经仓库 Owner 明确授权绕过保护 |
 | 当前 head 有有效的独立批准，所有评审线程已核实并解决，普通讨论没有未处理的阻塞意见 | 仅作者自审、旧提交上的批准、无法确认评审范围、只有机器人评论、未复核就关闭线程 |
-| 实现和测试覆盖声明的行为，模板中的适用项有证据 | 只测 helper、目标测试未被选中、缺原生验收或应有的回归测试、缺必要的跟进 Issue |
+| 实现和测试覆盖声明的行为，模板中的适用项有证据 | 只测 helper、目标测试未被选中、缺原生验收或应有的回归测试、应有的跟进 Issue 没有建 |
 | 当前 PR 的同一次 Desktop CI 运行符合下表，其他适用检查也已通过 | 只看同名绿色 gate、用 push 或手动运行替代 PR 检查、拼接不同提交的成功任务、运行中或取消 |
 
 | [Desktop CI](.github/workflows/desktop-ci.yml) 场景 | 所需证据 |

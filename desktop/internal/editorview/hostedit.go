@@ -52,17 +52,13 @@ func (v *View) LineEnding() string {
 	return "lf"
 }
 
-// lineContentEnd is where the characters of a line end: before its "\r\n".
-func (v *View) lineContentEnd(line int) int {
-	return lineContentEnd(v.text, line)
-}
-
-func lineContentEnd(text rope.Rope, line int) int {
-	end := text.LineEnd(line)
-	if end > text.LineStart(line) && end < text.Len() && text.ByteAt(end-1) == '\r' {
+// lineContentSpan excludes CR in CRLF, but keeps a bare CR at EOF.
+func lineContentSpan(text rope.Rope, line int) (int, int) {
+	start, end := text.LineSpan(line)
+	if end > start && end < text.Len() && text.ByteAt(end-1) == '\r' {
 		end--
 	}
-	return end
+	return start, end
 }
 
 // OffsetOfSnapshot resolves a zero-based line and UTF-16 column against immutable editor text.
@@ -71,27 +67,9 @@ func OffsetOfSnapshot(text rope.Rope, line, column int) (int, error) {
 	if line < 0 || line >= text.LineCount() || column < 0 {
 		return 0, ErrPosition
 	}
-	start, end := text.LineStart(line), lineContentEnd(text, line)
-	offset, remaining := start, column
-	ok := true
-	text.Chunks(start, end, func(chunk string) bool {
-		for len(chunk) > 0 && remaining > 0 {
-			r, size := utf8.DecodeRuneInString(chunk)
-			units := 1
-			if r > 0xffff {
-				units = 2
-			}
-			if units > remaining {
-				ok = false
-				return false
-			}
-			remaining -= units
-			offset += size
-			chunk = chunk[size:]
-		}
-		return remaining > 0
-	})
-	if !ok || remaining > 0 {
+	start, end := lineContentSpan(text, line)
+	offset, ok := text.UTF16Offset(start, end, column)
+	if !ok {
 		return 0, ErrPosition
 	}
 	return offset, nil

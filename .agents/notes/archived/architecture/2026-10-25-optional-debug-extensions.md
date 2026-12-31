@@ -1,6 +1,11 @@
 # Agent 笔记：可选调试扩展
 
-状态：提议中
+状态：已实现
+归档日期：2026-12-31
+
+## 归档原因
+
+归档前的状态是“提议中”。扩展分层和仍有效的约束已并入[统一调试内核](../../implemented/architecture/2026-10-25-unified-debug-engine-and-adapter-registry.md)。
 
 ## 先说结论
 

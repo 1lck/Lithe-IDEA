@@ -1,6 +1,11 @@
 package editorview
 
-import "github.com/vivaui/viva/gfx"
+import (
+	"slices"
+	"sort"
+
+	"github.com/vivaui/viva/gfx"
+)
 
 // Per-line icons in the gutter: small icons on a line, such as a plugin's run, debug, test status or
 // navigation actions. Each icon takes a slot, a column of the icon area after the line numbers, so a
@@ -33,20 +38,38 @@ func (v *View) SetLineIcons(icons []LineIcon) {
 	g := &v.gutter
 	g.icons = g.icons[:0]
 	g.slots = 0
-	type cell struct{ line, slot int }
-	seen := map[cell]bool{}
+	// Copy into the existing buffer. The common case is already ordered by
+	// line and slot, so it needs neither a sort nor a map of every cell.
+	ordered := true
 	for _, icon := range icons {
-		key := cell{icon.Line, icon.Slot}
-		if icon.Line < 0 || icon.Slot < 0 || seen[key] || icon.Icon.ViewBox <= 0 {
+		if icon.Line < 0 || icon.Slot < 0 || icon.Icon.ViewBox <= 0 {
 			continue
 		}
-		seen[key] = true
+		if n := len(g.icons); n > 0 && compareLineIcons(g.icons[n-1], icon) > 0 {
+			ordered = false
+		}
 		g.icons = append(g.icons, icon)
 		g.slots = max(g.slots, icon.Slot+1)
 	}
+	if !ordered {
+		slices.SortStableFunc(g.icons, compareLineIcons)
+	}
+	g.icons = slices.CompactFunc(g.icons, func(a, b LineIcon) bool { return a.Line == b.Line && a.Slot == b.Slot })
 	if len(g.icons) == 0 {
 		g.hoverIcon = false
 	}
+}
+
+func compareLineIcons(a, b LineIcon) int {
+	if a.Line != b.Line {
+		return a.Line - b.Line
+	}
+	return a.Slot - b.Slot
+}
+
+func (g *gutterState) iconsFrom(line int) []LineIcon {
+	i := sort.Search(len(g.icons), func(i int) bool { return g.icons[i].Line >= line })
+	return g.icons[i:]
 }
 
 // SetLineIconClick makes presses on the line icons call fn with the line and slot of the icon
@@ -66,8 +89,11 @@ func (v *View) paintLineIcons(canvas *gfx.Canvas, area gfx.Rect, look Look, firs
 	side := min(v.lineH-2, lineIconSize)
 	g := &v.gutter
 	slotInner := lineIconWidth - lineIconInset
-	for _, icon := range g.icons {
-		if icon.Line < firstLine || icon.Line > lastLine || icon.Line >= v.text.LineCount() || v.fold.hides(icon.Line) || v.docBlockHidesLine(icon.Line) {
+	for _, icon := range g.iconsFrom(firstLine) {
+		if icon.Line > lastLine || icon.Line >= v.text.LineCount() {
+			break
+		}
+		if v.docBlockHidesLine(icon.Line) {
 			continue
 		}
 		color := icon.Color
@@ -112,9 +138,12 @@ func (v *View) LineIconAt(x, y float32) (line, slot int, cell gfx.Rect, ok bool)
 	if row != v.lineRow(line) {
 		return 0, 0, gfx.Rect{}, false
 	}
-	for _, icon := range g.icons {
-		if icon.Line == line && icon.Slot == slot {
-			top := v.area.Y + float32(v.lineRow(line))*v.lineH - v.scroll
+	for _, icon := range g.iconsFrom(line) {
+		if icon.Line != line {
+			break
+		}
+		if icon.Slot == slot {
+			top := v.area.Y + float32(row)*v.lineH - v.scroll
 			cell = gfx.Rect{X: v.iconX + float32(slot)*lineIconWidth, Y: top, Width: lineIconWidth, Height: v.lineH}
 			return line, slot, cell, true
 		}

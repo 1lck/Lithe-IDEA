@@ -305,7 +305,7 @@ magpie 的“记忆”是资源库里的一个页签（和指令、MCP、技能�
 - 列表、搜索、筛选、排序、分页、计数都以 Core 的回答为准，桌面端不二次过滤；至少覆盖“用户和项目两种范围、两种插件形态（目录加索引、单文件多条）、只读来源、读不出的文件”。
 - 保存带修订号，文件在编辑期间被改过时被拒绝，页面保留草稿；删除前先有备份，撤销后文件和索引都回到删除前。
 - 日志里没有正文、标题、摘要、文件名、路径和搜索词；错误提示只显示错误码对应的文案。
-- 记忆页没有任何按 Agent 名或插件 ID 的分支；`develop-lithe` 第三节的自查命令输出为空。
+- 记忆页没有任何按 Agent 名或插件 ID 的分支；[插件架构](../../../skills/develop-lithe/references/plugin-architecture.md)的自查命令输出为空。
 - 全部可见文案走 `shared/i18n/`，运行 `node scripts/i18n/generate-i18n.mjs --check` 和 `node scripts/i18n/verify-app-language-localization.mjs` 通过；插件文字（类型名、开关名）由插件翻译。
 - 界面 PR 附明暗、中英文的无头截图，覆盖同意卡、列表、搜索、展开、编辑、冲突、只读、空状态；macOS 与 Windows 的功能矩阵条目 `agent-management-window` 如实更新。
 - 实现落地后，本 Note 迁入 `implemented/`，并把最终决策并入 AI 管理窗口的实现 Note。

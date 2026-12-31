@@ -6,7 +6,6 @@ import (
 	"math"
 	"runtime"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"lithe.local/mottyterminal/internal/term"
@@ -261,16 +260,6 @@ func closerToStart(point, start, end term.Point) bool {
 	return point.Column-start.Column < end.Column-point.Column
 }
 
-func (sel terminalSelection) text(screen *term.Terminal) string {
-	if !sel.selected {
-		return ""
-	}
-	if sel.block {
-		return screen.BlockRange(sel.anchor, sel.focus)
-	}
-	return screen.SelectedRange(sel.anchor, sel.focus)
-}
-
 func (sel terminalSelection) span(lineNumber uint64, line term.Row, cols int) (int, int, bool) {
 	if !sel.selected {
 		return 0, 0, false
@@ -313,21 +302,8 @@ func (s *session) copySelection(dst []byte) (int, int) {
 	if !s.selection.selected {
 		return 0, ok
 	}
-	text := s.selection.text(s.screen)
-	// Strip unexpected control runes (host allows only TAB, CR, LF controls).
-	var clean bytes.Buffer
-	clean.Grow(min(len(text), len(dst)))
-	for _, r := range text {
-		if unicode.IsControl(r) && r != '\t' && r != '\r' && r != '\n' {
-			continue
-		}
-		size := utf8.RuneLen(r)
-		if size < 0 || clean.Len()+size > len(dst) {
-			break
-		}
-		clean.WriteRune(r)
-	}
-	return copy(dst, clean.Bytes()), ok
+	sel := &s.selection
+	return s.screen.CopySelection(dst, sel.anchor, sel.focus, sel.block), ok
 }
 
 func (s *session) adjustWide(pos term.Position) term.Position {
