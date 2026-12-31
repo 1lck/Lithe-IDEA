@@ -10,8 +10,11 @@ import (
 
 // Match the parsed grid against the original bytes, keeping the alignment
 // row, padding and line endings outside the editable cell ranges.
+// Keep inlineProjection as a named field rather than embedding it so paragraph-only
+// optional interfaces (DocCompositionProjection, DocVisualStepper,
+// DocSelectionBalancer) are not accidentally promoted onto table blocks.
 type tableProjection struct {
-	inlineProjection
+	inline  inlineProjection
 	columns int
 	cells   []locatorSpan
 	align   []markdown.Align
@@ -79,8 +82,16 @@ func newTableProjection(doc *markdown.Document, src string) *tableProjection {
 		return nil
 	}
 	t := &tableProjection{
-		inlineProjection: inlineProjection{source: src, block: b, active: -2, runs: make([]inlineRun, 0, len(parsed))},
-		columns:          b.Columns, cells: ranges, align: make([]markdown.Align, b.Columns),
+		inline: inlineProjection{
+			source:        src,
+			block:         b,
+			quoteGroup:    -1,
+			leadPrefixGrp: -1,
+			active:        -2,
+			compCaret:     -1,
+			runs:          make([]inlineRun, 0, len(parsed)),
+		},
+		columns: b.Columns, cells: ranges, align: make([]markdown.Align, b.Columns),
 	}
 	for i, cell := range parsed {
 		if i < b.Columns {
@@ -94,8 +105,8 @@ func newTableProjection(doc *markdown.Document, src string) *tableProjection {
 			if !ok || run.end > span.end || s.Image != "" {
 				return nil
 			}
-			t.appendRun(run)
-			if len(t.runs) > maxInlineRuns {
+			t.inline.appendRun(run)
+			if len(t.inline.runs) > maxInlineRuns {
 				return nil
 			}
 			at = run.end
@@ -109,22 +120,22 @@ func newTableProjection(doc *markdown.Document, src string) *tableProjection {
 }
 
 func (t *tableProjection) bytes() int {
-	return t.inlineProjection.bytes() + int(unsafe.Sizeof(*t)-unsafe.Sizeof(t.inlineProjection)) +
+	return t.inline.bytes() + int(unsafe.Sizeof(*t)-unsafe.Sizeof(t.inline)) +
 		cap(t.cells)*int(unsafe.Sizeof(locatorSpan{})) + cap(t.align)*int(unsafe.Sizeof(markdown.Align(0))) +
 		len(t.cells)*int(unsafe.Sizeof(locatorPart{}))
 }
 
 func (t *tableProjection) SetCaret(doc *markdown.Document, caret int) bool {
-	if !t.updateActive(caret) {
+	if !t.inline.updateActive(caret) {
 		return false
 	}
 	rows := make([][]markdown.TableCell, len(t.cells)/t.columns)
 	cells := make([]markdown.TableCell, len(t.cells))
-	out := make([]markdown.Span, 0, len(t.runs)+len(t.cells)+2)
-	if t.parts == nil {
-		t.parts = make([]locatorPart, 0, cap(out))
+	out := make([]markdown.Span, 0, len(t.inline.runs)+len(t.cells)+2)
+	if t.inline.parts == nil {
+		t.inline.parts = make([]locatorPart, 0, cap(out))
 	}
-	l := liveLocator{parts: t.parts[:0]}
+	l := liveLocator{parts: t.inline.parts[:0]}
 	j := 0
 	for i, c := range t.cells {
 		if i%t.columns == 0 {
@@ -135,8 +146,8 @@ func (t *tableProjection) SetCaret(doc *markdown.Document, caret int) bool {
 			l.visible++
 		}
 		first := len(out)
-		for j < len(t.runs) && t.runs[j].start < c.end {
-			out = l.appendInline(out, t.source, t.runs[j], j == t.active)
+		for j < len(t.inline.runs) && t.inline.runs[j].start < c.end {
+			out = l.appendInline(out, t.inline.source, t.inline.runs[j], t.inline.isRunActive(j))
 			j++
 		}
 		if first == len(out) {
@@ -145,7 +156,7 @@ func (t *tableProjection) SetCaret(doc *markdown.Document, caret int) bool {
 		}
 		cells[i] = markdown.TableCell{Align: t.align[i%t.columns], Spans: out[first:]}
 	}
-	t.parts = l.parts
+	t.inline.parts = l.parts
 	doc.Reset()
 	doc.AppendTable(0, t.columns, rows)
 	return true
@@ -154,14 +165,14 @@ func (t *tableProjection) SetCaret(doc *markdown.Document, caret int) bool {
 // The parser trims a space typed at the end of a cell until the next word
 // arrives. Keep the caret and navigation in that cell during this interval.
 func (t *tableProjection) paddingEnd(at int) int {
-	for at < len(t.source) && (t.source[at] == ' ' || t.source[at] == '\t') {
+	for at < len(t.inline.source) && (t.inline.source[at] == ' ' || t.inline.source[at] == '\t') {
 		at++
 	}
 	return at
 }
 
 func (t *tableProjection) VisibleOffset(source int) int {
-	for _, p := range t.parts {
+	for _, p := range t.inline.parts {
 		if source <= p.source.end {
 			return p.visible.start + max(0, source-p.source.start)
 		}
@@ -169,18 +180,18 @@ func (t *tableProjection) VisibleOffset(source int) int {
 			return p.visible.end
 		}
 	}
-	return t.parts[len(t.parts)-1].visible.end
+	return t.inline.parts[len(t.inline.parts)-1].visible.end
 }
 func (t *tableProjection) SourceOffset(visible int, upstream bool) int {
-	for i, p := range t.parts {
-		if visible == p.visible.end && !upstream && i+1 < len(t.parts) && t.parts[i+1].visible.start == visible {
+	for i, p := range t.inline.parts {
+		if visible == p.visible.end && !upstream && i+1 < len(t.inline.parts) && t.inline.parts[i+1].visible.start == visible {
 			continue
 		}
 		if visible <= p.visible.end {
 			return p.source.start + min(max(0, visible-p.visible.start), p.source.end-p.source.start)
 		}
 	}
-	return t.parts[len(t.parts)-1].source.end
+	return t.inline.parts[len(t.inline.parts)-1].source.end
 }
 
 func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {

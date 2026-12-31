@@ -64,6 +64,30 @@ type DocProjection interface {
 	SourceOffset(visible int, upstream bool) int
 }
 
+// DocVisualStepper is an optional interface implemented by DocProjections
+// whose source contains hidden delimiters. StepSource moves a block-local
+// source offset by dir (-1 or +1) to the next distinct visual position so
+// keyboard selection and navigation never stall on hidden delimiters or URLs.
+type DocVisualStepper interface {
+	StepSource(source int, dir int, extend bool) (next int, handled bool)
+}
+
+// DocSelectionBalancer is an optional interface implemented by DocProjections
+// to keep intra-block drag selections balanced across hidden delimiter pairs.
+// Anchor and focus are block-local source byte offsets.
+type DocSelectionBalancer interface {
+	BalanceSelection(anchor, focus int) (newAnchor, newFocus int)
+}
+
+// DocCompositionProjection is an optional interface implemented by
+// DocProjections that reserve inline layout space for IME composition text
+// inside the rendered markdown.Document so trailing text flows smoothly at
+// the block's actual heading or inline font metrics.
+type DocCompositionProjection interface {
+	SetComposition(doc *markdown.Document, caret int, text string) (layoutChanged bool)
+	CompositionRange() (start, end int, ok bool)
+}
+
 // DocProjectionAt returns the currently painted mapping for an input event.
 // It is invalidated by editing or relayout and must not be retained.
 func (v *View) DocProjectionAt(line int) DocProjection {
@@ -251,6 +275,12 @@ type docBlocksState struct {
 	paletteTheme        *syntax.Theme
 	codePalette         [components.MarkdownCodeClasses]gfx.Color
 	minimapCommentColor gfx.Color
+
+	// Pointer-drag boundary snapshot for symmetric forward/reverse selection
+	// across hidden delimiters without mid-drag relayout.
+	dragBlockID        uint64
+	dragDownUpstream   int
+	dragDownDownstream int
 
 	// Test-only deterministic hooks (zero in production).
 	nowFn                func() time.Time
@@ -1572,14 +1602,35 @@ func (v *View) syncEditableDocBlocks() {
 			e.parseRequested = true
 			v.docs.cb.RequestParse(v.docs.docGen, v.revision, e.blockID, e.startLine, e.endLine, e.contentHash, e.shellKind, e.dialect)
 		}
-		// Keep the hit geometry stable between pointer down and release.
+		// Keep the hit geometry stable between pointer down and release, and do
+		// not collapse already-revealed delimiters when starting an intra-block
+		// keyboard selection (Shift+Left/Right). Multi-block selections still
+		// collapse formatting so cross-paragraph selection stays compact.
 		if e.projection != nil && !v.dragging {
-			caret := -1
-			if !outside && start == end && !v.readOnly {
-				caret = start - v.text.LineStart(e.startLine)
+			if outside || v.readOnly {
+				if e.projection.SetCaret(&e.doc, -1) {
+					e.measuredWidth = 0
+				}
+			} else if start == end {
+				caret := start - v.text.LineStart(e.startLine)
+				if e.projection.SetCaret(&e.doc, caret) {
+					e.measuredWidth = 0
+				}
+			} else if first < e.startLine || last > e.endLine {
+				if e.projection.SetCaret(&e.doc, -1) {
+					e.measuredWidth = 0
+				}
 			}
-			if e.projection.SetCaret(&e.doc, caret) {
-				e.measuredWidth = 0
+			if comp, ok := e.projection.(DocCompositionProjection); ok {
+				compCaret := -1
+				compText := ""
+				if !outside && v.preedit.Composing && !v.readOnly && v.caret >= v.text.LineStart(e.startLine) && v.caret <= v.lineEnd(e.endLine) {
+					compCaret = v.caret - v.text.LineStart(e.startLine)
+					compText = v.preedit.Value
+				}
+				if comp.SetComposition(&e.doc, compCaret, compText) {
+					e.measuredWidth = 0
+				}
 			}
 		}
 		show := !e.invalidated && !v.HasExtraCarets() && (outside || v.readOnly && start == end || e.projection != nil)
@@ -2179,6 +2230,146 @@ func (v *View) projectedCaret(offset int) (gfx.Rect, bool) {
 	r, ok := e.view.CaretAt(e.projection.VisibleOffset(offset - v.text.LineStart(ab.startLine)))
 	r.Y += v.area.Y + float32(ab.displayStartRow)*v.lineH - v.scroll - e.paintedY
 	return r, ok
+}
+
+// projectedCompositionRect returns the visual rectangle reserved for in-flow
+// IME composition inside the active projected block, if any.
+func (v *View) projectedCompositionRect() (gfx.Rect, bool) {
+	if !v.docs.cb.Inline || !v.preedit.Composing {
+		return gfx.Rect{}, false
+	}
+	i := v.activeDocBlockAtLine(v.text.LineOf(v.caret))
+	if i < 0 {
+		return gfx.Rect{}, false
+	}
+	ab := v.docs.active[i]
+	e := &v.docs.blocks[ab.blockIdx]
+	if e.projection == nil || e.view == nil {
+		return gfx.Rect{}, false
+	}
+	comp, ok := e.projection.(DocCompositionProjection)
+	if !ok {
+		return gfx.Rect{}, false
+	}
+	cs, ce, hasComp := comp.CompositionRange()
+	if !hasComp || ce <= cs {
+		return gfx.Rect{}, false
+	}
+	r0, ok0 := e.view.CaretAt(cs)
+	r1, ok1 := e.view.CaretAt(ce)
+	if !ok0 {
+		return gfx.Rect{}, false
+	}
+	dy := v.area.Y + float32(ab.displayStartRow)*v.lineH - v.scroll - e.paintedY
+	r0.Y += dy
+	if ok1 {
+		r1.Y += dy
+		if r1.Y == r0.Y && r1.X > r0.X {
+			r0.Width = r1.X - r0.X
+			return r0, true
+		}
+	}
+	// CaretAt returns Width=1; clear it so wrapped or unmeasured composition falls
+	// back to the caller's scaled width estimate instead of a 1px mask.
+	r0.Width = 0
+	return r0, true
+}
+
+// stepProjectedHorizontal asks an active projected block's DocVisualStepper to
+// advance across hidden delimiters on KeyLeft/KeyRight.
+func (v *View) stepProjectedHorizontal(dir int, extend bool) (int, bool) {
+	if !v.docs.cb.Inline || !v.hasActiveDocBlocks() {
+		return 0, false
+	}
+	line := v.text.LineOf(v.caret)
+	i := v.activeDocBlockAtLine(line)
+	if i < 0 {
+		return 0, false
+	}
+	ab := v.docs.active[i]
+	e := &v.docs.blocks[ab.blockIdx]
+	stepper, ok := e.projection.(DocVisualStepper)
+	if !ok {
+		return 0, false
+	}
+	base := v.text.LineStart(ab.startLine)
+	blockEnd := v.lineEnd(ab.endLine)
+	nextLocal, handled := stepper.StepSource(v.caret-base, dir, extend)
+	if !handled {
+		return 0, false
+	}
+	if nextLocal < 0 {
+		if base == 0 {
+			return 0, true
+		}
+		return v.prevRune(base), true
+	}
+	if nextLocal > blockEnd-base {
+		if blockEnd >= v.text.Len() {
+			return v.text.Len(), true
+		}
+		return v.nextRune(blockEnd), true
+	}
+	off := base + nextLocal
+	for off > base && inside(v.text, off) {
+		off--
+	}
+	if off > base && off < v.text.Len() && v.text.ByteAt(off) == '\n' && v.text.ByteAt(off-1) == '\r' {
+		off--
+	}
+	return off, true
+}
+
+// projectedLineEdge resolves Home/End (and macOS Cmd+Left/Right) to the start
+// or end of the current wrapped visual line inside an active projected block.
+// Pressing Home when already at the first visible character after a hidden
+// block prefix toggles to the true source start of that line so prefixes
+// remain keyboard-reachable.
+func (v *View) projectedLineEdge(toEnd bool) (int, bool) {
+	if !v.docs.cb.Inline || !v.hasActiveDocBlocks() {
+		return 0, false
+	}
+	line := v.text.LineOf(v.caret)
+	i := v.activeDocBlockAtLine(line)
+	if i < 0 {
+		return 0, false
+	}
+	ab := v.docs.active[i]
+	e := &v.docs.blocks[ab.blockIdx]
+	if e.projection == nil || e.view == nil {
+		return 0, false
+	}
+	r, ok := v.projectedCaret(v.caret)
+	if !ok {
+		return 0, false
+	}
+	// OffsetAt uses the painted coordinate space of entry.view.
+	queryY := r.Y - (v.area.Y + float32(ab.displayStartRow)*v.lineH - v.scroll - e.paintedY) + r.Height/2
+	queryX := v.textLeft - v.scrollX - 10000
+	if toEnd {
+		queryX = v.textRight + 10000
+	}
+	vis, ok := e.view.OffsetAt(gfx.Point{X: queryX, Y: queryY})
+	if !ok {
+		return 0, false
+	}
+	base := v.text.LineStart(ab.startLine)
+	blockEnd := v.lineEnd(ab.endLine)
+	local := e.projection.SourceOffset(vis, toEnd)
+	off := base + min(max(local, 0), blockEnd-base)
+	for off > base && inside(v.text, off) {
+		off--
+	}
+	if off > base && off < v.text.Len() && v.text.ByteAt(off) == '\n' && v.text.ByteAt(off-1) == '\r' {
+		off--
+	}
+	if !toEnd && off == v.caret {
+		lineStart := v.text.LineStart(line)
+		if v.caret > lineStart {
+			return lineStart, true
+		}
+	}
+	return off, true
 }
 
 func (v *View) paintDocBlockFallback(canvas *gfx.Canvas, textArea gfx.Rect, ab activeDocBlock, top, blockH float32) {

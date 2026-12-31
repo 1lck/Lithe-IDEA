@@ -331,11 +331,24 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	}
 	v.writing.rowDimAlpha = 1
 	if v.focused && v.preedit.Composing && v.docs.cb.Inline {
-		// The platform draws marked text at TextInput.Bounds.
-		if r, ok := v.projectedCaret(v.caret); ok {
-			r.Width = v.cellW
+		// The platform draws marked text at TextInput.Bounds. When the active
+		// projection reserves inline layout room via DocCompositionProjection,
+		// use that exact rectangle; otherwise scale the fallback mask by the
+		// rendered line height so large headings never bleed through.
+		if r, ok := v.projectedCompositionRect(); ok {
+			if r.Width <= 0 {
+				scale := max(r.Height/max(v.lineH, 1), 1)
+				r.Width = v.cellW * scale
+				for _, ch := range v.preedit.Value {
+					r.Width += float32(runeCells(ch, 0)) * v.cellW * scale
+				}
+			}
+			canvas.Fill(r, look.Background)
+		} else if r, ok := v.projectedCaret(v.caret); ok {
+			scale := max(r.Height/max(v.lineH, 1), 1)
+			r.Width = v.cellW * scale
 			for _, ch := range v.preedit.Value {
-				r.Width += float32(runeCells(ch, 0)) * v.cellW
+				r.Width += float32(runeCells(ch, 0)) * v.cellW * scale
 			}
 			canvas.Fill(r, look.Background)
 		}

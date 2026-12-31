@@ -118,14 +118,14 @@ const IDES = {
     executable: 'Contents/MacOS/goland',
     quitSeconds: 60,
     profileNote: 'new config, system, plugins and log paths; bundled plugins only; license file and "What\'s New" record copied; new UI tour off',
-    prepare(profile) {
+    prepare(profile, { product = 'GoLand', launcher = 'goland' } = {}) {
       const dirs = ['config', 'system', 'plugins', 'log'].map((name) => path.join(profile, name));
       dirs.forEach((dir) => fs.mkdirSync(dir, { recursive: true }));
-      const key = newestJetBrainsFile('GoLand', 'goland.key');
+      const key = newestJetBrainsFile(product, launcher + '.key');
       if (!key) {
-        throw new Error('no goland.key under ~/Library/Application Support/JetBrains; start GoLand once and activate it');
+        throw new Error('Start and activate ' + product + ' before measuring it');
       }
-      fs.copyFileSync(key, path.join(profile, 'config', 'goland.key'));
+      fs.copyFileSync(key, path.join(profile, 'config', launcher + '.key'));
       const properties = [
         `idea.config.path=${dirs[0]}`,
         `idea.system.path=${dirs[1]}`,
@@ -142,14 +142,14 @@ const IDES = {
         'ide.show.tips.on.startup.default.value=false',
         'ide.no.platform.update=true',
       ];
-      fs.writeFileSync(path.join(profile, 'goland.properties'), `${properties.join('\n')}\n`);
+      fs.writeFileSync(path.join(profile, launcher + '.properties'), `${properties.join('\n')}\n`);
       // Settings → System Settings → Updates: no update checks, like the other editors.
       fs.mkdirSync(path.join(dirs[0], 'options'), { recursive: true });
       // A new profile opens the "What's New" page in a browser tab on its second launch, which
       // a real user sees once per update, so not part of daily use. The Updates setting does
       // not stop it; GoLand skips it when the version it last showed is recorded, so that
       // record is copied from the user's GoLand configuration.
-      const whatsNew = newestJetBrainsFile('GoLand', path.join('options', 'other.xml'));
+      const whatsNew = newestJetBrainsFile(product, path.join('options', 'other.xml'));
       const shown = whatsNew && /"whats\.new\.last\.shown\.version": ("[^"]*")/.exec(fs.readFileSync(whatsNew, 'utf8'));
       if (shown) {
         fs.writeFileSync(
@@ -162,7 +162,7 @@ const IDES = {
           ].join('\n'),
         );
       } else {
-        log('GoLand: no "What\'s New" record in ~/Library/Application Support/JetBrains; reopens may show the page');
+        log(product + ': no "What\'s New" record in ~/Library/Application Support/JetBrains; reopens may show the page');
       }
       fs.writeFileSync(
         path.join(dirs[0], 'options', 'updates.xml'),
