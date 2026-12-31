@@ -1004,6 +1004,10 @@ func (w *window) footer() {
 			if w.ctrl.opts.SetMarkdownBars != nil {
 				w.ctrl.opts.SetMarkdownBars(false, false)
 			}
+			w.sess.values.MarkdownFocusMode, w.sess.values.MarkdownTypewriterMode = false, false
+			if w.ctrl.opts.SetMarkdownWritingModes != nil {
+				w.ctrl.opts.SetMarkdownWritingModes(false, false)
+			}
 			w.sess.values.MarkdownNativePreview = false
 			if w.ctrl.opts.SetMarkdownNativePreview != nil {
 				w.ctrl.opts.SetMarkdownNativePreview(false)

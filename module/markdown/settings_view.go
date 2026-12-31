@@ -25,6 +25,8 @@ const (
 	settingToolbar         = "formattingToolbar"
 	settingFloatingBar     = "floatingBar"
 	settingSlashMenu       = "slashMenu"
+	settingFocusMode       = "focusMode"
+	settingTypewriterMode  = "typewriterMode"
 	settingImagePaste      = "imagePaste"
 	settingImagePasteMode  = "imagePasteMode"
 	settingImagePasteDir   = "imagePasteDir"
@@ -74,6 +76,10 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			saveErr = m.settings.update(func(s *moduleSettings) { s.HideFloatingBar = !on })
 		case settingSlashMenu:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableSlashMenu = !on })
+		case settingFocusMode:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.FocusMode = on })
+		case settingTypewriterMode:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.TypewriterMode = on })
 		case settingImagePaste:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableImagePaste = !on })
 		case settingImagePasteMode:
@@ -142,10 +148,16 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 	opening := section("settings.heading", node{"type": "row", "children": []node{mode, remember}})
 	opening["info"] = tr(lang, "settings.openingHelp")
 
+	focusToggle := control("toggle", settingFocusMode, "settings.focusMode", cur.FocusMode)
+	focusToggle["info"] = tr(lang, "settings.focusModeHelp")
+	typewriterToggle := control("toggle", settingTypewriterMode, "settings.typewriterMode", cur.TypewriterMode)
+	typewriterToggle["info"] = tr(lang, "settings.typewriterModeHelp")
 	writing := section("settings.writing",
 		control("toggle", settingSlashMenu, "settings.slashMenu", !cur.DisableSlashMenu),
 		control("toggle", settingToolbar, "settings.toolbar", cur.ShowFormattingToolbar),
 		control("toggle", settingFloatingBar, "settings.floatingBar", !cur.HideFloatingBar),
+		focusToggle,
+		typewriterToggle,
 	)
 	preset := normalizeWidthPreset(cur.ContentWidthPreset)
 	width := control("select", settingContentWidth, "settings.contentWidth", preset)

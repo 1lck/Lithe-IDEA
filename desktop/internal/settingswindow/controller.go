@@ -170,6 +170,8 @@ type Values struct {
 	MarkdownNativePreview   bool
 	HideMarkdownFloatingBar bool
 	MarkdownToolbar         bool
+	MarkdownFocusMode       bool
+	MarkdownTypewriterMode  bool
 	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https
 	// images; network images load by default.
 	DisableMarkdownRemoteImages bool
@@ -774,6 +776,7 @@ type Options struct {
 	// SetMarkdownNativePreview hands a change of Values.MarkdownNativePreview to the settings owner.
 	SetMarkdownNativePreview func(bool)
 	SetMarkdownBars          func(hideFloating, top bool)
+	SetMarkdownWritingModes  func(focus, typewriter bool)
 	// SetDisableMarkdownRemoteImages hands a change of Values.DisableMarkdownRemoteImages to the
 	// settings owner.
 	SetDisableMarkdownRemoteImages func(bool)

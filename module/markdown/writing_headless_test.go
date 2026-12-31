@@ -8,8 +8,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -511,4 +513,215 @@ func TestLiveSlashTemplates(t *testing.T) {
 			t.Error(item.id)
 		}
 	}
+}
+
+func TestFocusTypewriterAndAsyncStatsInMarkdownStudio(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("---\ntitle: 长文测试\n---\n\n# 第一章\n\n")
+	for i := 0; i < 40; i++ {
+		b.WriteString("这是中文写作段落 with English words.\n\n")
+	}
+	b.WriteString("## 结尾章节\n\n末尾段落内容。\n")
+
+	h, s := openLiveEditor(t, b.String())
+	w := h.w
+	w.lang = i18n.Chinese
+	w.statsDebounce = func(int) time.Duration { return 0 }
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Enable both focus and typewriter modes via settings store.
+	if err := w.m.settings.update(func(st *moduleSettings) {
+		st.FocusMode = true
+		st.TypewriterMode = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(s.Frame())
+
+	// Wait for async stats via notification channel (bounded deadline, no busy polling).
+	statsDone := make(chan struct{}, 8)
+	w.statsJob.mu.Lock()
+	w.statsJob.onDone = func() {
+		select {
+		case statsDone <- struct{}{}:
+		default:
+		}
+	}
+	w.statsJob.mu.Unlock()
+	waitStats := func(wantMinCJK int) {
+		t.Helper()
+		deadline := time.NewTimer(2 * time.Second)
+		defer deadline.Stop()
+		for {
+			check(s.Frame())
+			if w.stats.ready && w.stats.cjkChars >= wantMinCJK {
+				return
+			}
+			select {
+			case <-statsDone:
+			case <-deadline.C:
+				t.Fatalf("stats did not reach cjk>=%d: %+v", wantMinCJK, w.stats)
+			}
+		}
+	}
+	waitStats(320)
+
+	// Open stats popover and toggle the ⓘ counting rules explanation.
+	check(s.ClickLabel(tr(w.lang, "status.statsTitle")))
+	check(s.Frame())
+	if !w.statsOpen || !s.HasText(tr(w.lang, "status.statsCjk")) || !s.HasText(tr(w.lang, "status.statsParagraphs")) {
+		t.Fatalf("stats popover missing metrics: open=%v texts=%v", w.statsOpen, s.Texts())
+	}
+	check(s.ClickLabel(tr(w.lang, "status.statsMethodTitle")))
+	check(s.Frame())
+	if !w.statsInfoOpen || !hasWrappedText(s.Texts(), tr(w.lang, "status.statsMethod")) {
+		t.Fatalf("stats method explanation did not open: open=%v texts=%v", w.statsInfoOpen, s.Texts())
+	}
+	// Close popover and return keyboard focus to the source editor before typing.
+	w.statsOpen = false
+	w.statsInfoOpen = false
+	w.focusSource = true
+	check(s.Frame())
+
+	// Type at the end of the file with Chinese IME composition and verify typewriter centers + stats update.
+	v := w.sourceView
+	endOff := v.TextSnapshot().Len()
+	v.SetSelection(endOff, endOff)
+	if !v.TypewriterPaused() {
+		t.Fatal("SetSelection must pause typewriter before typing")
+	}
+	beforeCJK := w.stats.cjkChars
+	check(s.Compose("xuxie"))
+	check(s.Type("续写"))
+	h.acceptEdit()
+	check(s.Frame())
+	if v.TypewriterPaused() {
+		t.Fatal("typing must resume typewriter mode")
+	}
+	waitStats(beforeCJK + 2)
+
+	// Heading navigation must pause typewriter mode.
+	w.jumpHeading(0)
+	check(s.Frame())
+	if !v.TypewriterPaused() {
+		t.Fatal("heading jump must pause typewriter mode")
+	}
+}
+
+func TestVisualMarkdownStudioFocusTypewriterAndStats(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var sample strings.Builder
+	sample.WriteString("---\ntitle: Long-form Writing Notes\n---\n\n# Chapter 1 写作笔记\n\n")
+	for i := 0; i < 18; i++ {
+		sample.WriteString("这是一段用于验证专注模式淡化效果与打字机模式居中的中英文混排长文段落 with cross-platform Markdown writing.\n\n")
+	}
+	sample.WriteString("```go\nfunc excludedCode() { println(\"not counted\") }\n```\n\n")
+	sample.WriteString("当前正在编辑的末尾段落：开启专注模式后，上方上下文柔和淡化，打字机模式让末行稳稳居中便于续写。\n")
+
+	for _, theme := range []struct {
+		name string
+		dark bool
+	}{
+		{"dark", true},
+		{"light", false},
+	} {
+		for _, langCase := range []struct {
+			name string
+			lang i18n.Language
+		}{
+			{"zh-Hans", i18n.Chinese},
+			{"en-US", i18n.English},
+		} {
+			t.Run(theme.name+"-"+langCase.name, func(t *testing.T) {
+				h, s := openLiveEditor(t, sample.String())
+				w := h.w
+				w.lang = langCase.lang
+				if theme.dark {
+					s.SetSystemAppearance(app.AppearanceDark)
+				} else {
+					s.SetSystemAppearance(app.AppearanceLight)
+				}
+				w.statsDebounce = func(int) time.Duration { return 0 }
+				check := func(err error) {
+					t.Helper()
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := w.m.settings.update(func(st *moduleSettings) {
+					st.FocusMode = true
+					st.TypewriterMode = true
+				}); err != nil {
+					t.Fatal(err)
+				}
+				statsDone := make(chan struct{}, 8)
+				w.statsJob.mu.Lock()
+				w.statsJob.onDone = func() {
+					select {
+					case statsDone <- struct{}{}:
+					default:
+					}
+				}
+				w.statsJob.mu.Unlock()
+				deadline := time.NewTimer(2 * time.Second)
+				defer deadline.Stop()
+				for {
+					check(s.Frame())
+					if w.stats.ready {
+						break
+					}
+					select {
+					case <-statsDone:
+					case <-deadline.C:
+						t.Fatalf("stats did not finish for %s-%s", theme.name, langCase.name)
+					}
+				}
+
+				v := w.sourceView
+				end := v.TextSnapshot().Len()
+				v.SetSelection(end, end)
+				w.focusSource = true
+				check(s.Frame())
+				check(s.Type("。"))
+				h.acceptEdit()
+				check(s.Frame())
+				if err := s.Screenshot(filepath.Join(out, "studio-focus-typewriter-"+theme.name+"-"+langCase.name+".png")); err != nil {
+					t.Fatal(err)
+				}
+
+				// Open stats details popover and expand ⓘ counting rules.
+				check(s.ClickLabel(tr(w.lang, "status.statsTitle")))
+				check(s.Frame())
+				check(s.ClickLabel(tr(w.lang, "status.statsMethodTitle")))
+				check(s.Frame())
+				s.Advance(300 * time.Millisecond)
+				check(s.Frame())
+				if !w.statsOpen || !w.statsInfoOpen || !hasWrappedText(s.Texts(), tr(w.lang, "status.statsMethod")) {
+					t.Fatalf("popover not visible before screenshot: open=%v info=%v texts=%v", w.statsOpen, w.statsInfoOpen, s.Texts())
+				}
+				if err := s.Screenshot(filepath.Join(out, "studio-stats-popover-"+theme.name+"-"+langCase.name+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func hasWrappedText(texts []string, want string) bool {
+	joined := strings.Join(texts, "")
+	normalize := func(s string) string {
+		return strings.Join(strings.Fields(s), "")
+	}
+	return strings.Contains(normalize(joined), normalize(want))
 }

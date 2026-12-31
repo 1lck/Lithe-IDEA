@@ -17,9 +17,12 @@ type Presentation struct {
 	DisableCursorBlink bool
 	IndentGuides       bool
 	IndentGuideColors  []string
+	FocusMode          bool
+	TypewriterMode     bool
 }
 
 func (v *View) SetPresentation(value Presentation) {
+	prev := v.presentation
 	if !slices.Equal(v.presentation.IndentGuideColors, value.IndentGuideColors) {
 		v.indentGuideColors = v.indentGuideColors[:0]
 		for _, hex := range value.IndentGuideColors {
@@ -31,6 +34,22 @@ func (v *View) SetPresentation(value Presentation) {
 		}
 	}
 	v.presentation = value
+	if prev.FocusMode != value.FocusMode {
+		v.writing.focusValid = false
+	}
+	if !prev.TypewriterMode && value.TypewriterMode {
+		v.writing.typewriterPaused = false
+		if v.focused {
+			v.writing.typewriterPending = true
+		}
+	} else if prev.TypewriterMode && !value.TypewriterMode {
+		v.writing.typewriterPaused = false
+		v.writing.typewriterPending = false
+		v.writing.typewriterMotion = wheelAxis{}
+		if v.painted {
+			v.clampScroll()
+		}
+	}
 }
 
 // SetSearchMatches installs Core's ordered byte ranges for this exact revision.
@@ -83,11 +102,15 @@ func (v *View) paintWhitespace(canvas *gfx.Canvas, r rune, cells, width, shift i
 	if !v.presentation.ShowWhitespace || (r != ' ' && r != '\t') {
 		return
 	}
+	color := v.whitespaceColor
+	if v.writing.rowDimAlpha > 0 && v.writing.rowDimAlpha < 1 {
+		color.Alpha *= v.writing.rowDimAlpha
+	}
 	x := v.textLeft + float32(cells-shift)*v.cellW - v.scrollX
 	if r == ' ' {
-		canvas.Fill(gfx.Rect{X: x + v.cellW/2 - 0.75, Y: y + v.lineH/2 - 0.75, Width: 1.5, Height: 1.5}, v.whitespaceColor)
+		canvas.Fill(gfx.Rect{X: x + v.cellW/2 - 0.75, Y: y + v.lineH/2 - 0.75, Width: 1.5, Height: 1.5}, color)
 	} else {
-		canvas.Fill(gfx.Rect{X: x + 2, Y: y + v.lineH/2, Width: max(float32(width)*v.cellW-4, 1), Height: 1}, v.whitespaceColor)
-		canvas.Fill(gfx.Rect{X: x + float32(width)*v.cellW - 4, Y: y + v.lineH/2 - 2, Width: 1, Height: 5}, v.whitespaceColor)
+		canvas.Fill(gfx.Rect{X: x + 2, Y: y + v.lineH/2, Width: max(float32(width)*v.cellW-4, 1), Height: 1}, color)
+		canvas.Fill(gfx.Rect{X: x + float32(width)*v.cellW - 4, Y: y + v.lineH/2 - 2, Width: 1, Height: 5}, color)
 	}
 }

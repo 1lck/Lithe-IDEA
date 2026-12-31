@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
@@ -179,10 +180,40 @@ func TestFrontMatterInPreviewOutlinePinAndStatusWidth(t *testing.T) {
 		t.Fatalf("missing Front Matter card in preview mode: %v", s.Texts())
 	}
 
-	// Status strip displays body word count (excluding Front Matter) and quick width picker.
-	// Body words: Overview(1) + Hello(1) + world(1) + 你好世界(4) + Details(1) + More(1) + prose(1) + here(1) = 11.
-	if !s.HasText("11 字") {
-		t.Fatalf("missing word count in status strip: %v", s.Texts())
+	// Wait deterministically for async stats to settle (bounded deadline).
+	statsReady := make(chan struct{}, 4)
+	w.statsJob.mu.Lock()
+	w.statsJob.onDone = func() {
+		select {
+		case statsReady <- struct{}{}:
+		default:
+		}
+	}
+	w.statsJob.mu.Unlock()
+	if !w.pollStats().ready {
+		select {
+		case <-statsReady:
+		case <-time.After(2 * time.Second):
+			t.Fatal("async stats did not become ready before deadline")
+		}
+	}
+	check(s.Frame())
+	if !w.stats.ready {
+		t.Fatal("async stats did not become ready after frame")
+	}
+
+	// Status strip displays compact Chinese/English counts (excluding Front Matter),
+	// with full character and paragraph breakdown inside the details popover.
+	// Body: Overview(1 EN) + Hello(1 EN) + world(1 EN) + 你好世界(4 ZH) + Details(1 EN) + More(1 EN) + prose(1 EN) + here(1 EN).
+	wantStats := trFormat(w.lang, "status.statsCompact", map[string]string{
+		"cjk": "4",
+		"en":  "7",
+	})
+	if !s.HasText(wantStats) {
+		t.Fatalf("missing stats summary %q in status strip: %v", wantStats, s.Texts())
+	}
+	if w.stats.chars != 43 || w.stats.paragraphs != 2 {
+		t.Fatalf("unexpected detailed body stats: %+v", w.stats)
 	}
 	check(s.ClickLabel(tr(w.lang, "status.width")))
 	check(s.Frame())

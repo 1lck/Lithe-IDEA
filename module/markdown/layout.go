@@ -391,6 +391,7 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 				w.sourceArea = dc.Rect
 				v.BindWithoutMinimap(hit, w.sourceInput.Parts())
 				v.SetFont(editorview.Font{Face: w.around.mono})
+				prefs := w.m.settings.get()
 				if w.mode == modePreview {
 					w.prepareLiveEditing(v)
 					images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
@@ -400,6 +401,10 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 						dc.Canvas.RequestFrame()
 					}
 				} else {
+					v.SetPresentation(editorview.Presentation{
+						FocusMode:      prefs.FocusMode,
+						TypewriterMode: prefs.TypewriterMode,
+					})
 					v.Paint(dc.Canvas, dc.Rect, look.editorLook())
 				}
 				if l := w.live; l != nil {

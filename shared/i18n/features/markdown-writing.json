@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "settings.editor.markdownFocusMode",
+      "description": "Markdown editor: Focus mode toggle label",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "settings.editor.markdownFocusModeHelp",
+      "description": "Markdown editor: Info tooltip explaining focus mode dimming behavior",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "settings.editor.markdownTypewriterMode",
+      "description": "Markdown editor: Typewriter mode toggle label",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "settings.editor.markdownTypewriterModeHelp",
+      "description": "Markdown editor: Info tooltip explaining typewriter scrolling and pause behavior",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsSummary",
+      "description": "Status bar summary showing Chinese characters, English words, characters, and paragraphs",
+      "platforms": ["desktop"],
+      "parameters": {
+        "cjk": "string",
+        "en": "string",
+        "chars": "string",
+        "paras": "string"
+      }
+    },
+    {
+      "id": "desktop.markdown.statsCompact",
+      "description": "Compact status bar summary for narrow windows showing Chinese characters and English words",
+      "platforms": ["desktop"],
+      "parameters": {
+        "cjk": "string",
+        "en": "string"
+      }
+    },
+    {
+      "id": "desktop.markdown.statsCounting",
+      "description": "Status bar placeholder while Markdown statistics are being computed asynchronously",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsTitle",
+      "description": "Title and accessible label for the Markdown statistics status bar item and popover",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsCjk",
+      "description": "Label for Chinese character count in the Markdown statistics popover",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsEnglish",
+      "description": "Label for English word count in the Markdown statistics popover",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsChars",
+      "description": "Label for character count excluding spaces in the Markdown statistics popover",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsCharsWithSpaces",
+      "description": "Label for character count including spaces in the Markdown statistics popover",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsParagraphs",
+      "description": "Label for paragraph count in the Markdown statistics popover",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsLines",
+      "description": "Label for total source line count in the Markdown statistics popover",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsCodeLines",
+      "description": "Label for code block line count excluded from prose counts",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsReadTime",
+      "description": "Label for estimated reading time in the Markdown statistics popover",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsReadMinutes",
+      "description": "Formatted estimated reading time in minutes",
+      "platforms": ["desktop"],
+      "parameters": {
+        "minutes": "string"
+      }
+    },
+    {
+      "id": "desktop.markdown.statsMethodTitle",
+      "description": "Accessible label for the info button explaining Markdown statistics counting rules",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.markdown.statsMethod",
+      "description": "Explanation of how whitespace, Markdown markup, front matter, and code blocks are counted",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "settings.editor.markdownFocusMode": "Focus mode",
+      "settings.editor.markdownFocusModeHelp": "Dims content outside the active paragraph or selection. Keeps the current paragraph stable during IME composition.",
+      "settings.editor.markdownTypewriterMode": "Typewriter mode",
+      "settings.editor.markdownTypewriterModeHelp": "Keeps the active line near the middle of the viewport while typing, with bottom overscroll at the end of the file. Pauses on manual scroll or navigation and resumes when typing.",
+      "desktop.markdown.statsSummary": "ZH {cjk} · EN {en} · Chars {chars} · ¶ {paras}",
+      "desktop.markdown.statsCompact": "ZH {cjk} · EN {en}",
+      "desktop.markdown.statsCounting": "Counting…",
+      "desktop.markdown.statsTitle": "Document statistics",
+      "desktop.markdown.statsCjk": "Chinese characters",
+      "desktop.markdown.statsEnglish": "English words",
+      "desktop.markdown.statsChars": "Characters (no spaces)",
+      "desktop.markdown.statsCharsWithSpaces": "Characters (with spaces)",
+      "desktop.markdown.statsParagraphs": "Paragraphs",
+      "desktop.markdown.statsLines": "Total lines",
+      "desktop.markdown.statsCodeLines": "Code block lines",
+      "desktop.markdown.statsReadTime": "Estimated read time",
+      "desktop.markdown.statsReadMinutes": "~{minutes} min",
+      "desktop.markdown.statsMethodTitle": "Counting rules",
+      "desktop.markdown.statsMethod": "Prose only; excludes front matter, Markdown markup, code blocks, and spaces."
+    },
+    "zh-CN": {
+      "settings.editor.markdownFocusMode": "专注模式",
+      "settings.editor.markdownFocusModeHelp": "淡化当前光标或选区所在段落之外的内容；选区跨段时高亮所覆盖的全部段落，中文输入法组字期间保持当前段落稳定。",
+      "settings.editor.markdownTypewriterMode": "打字机模式",
+      "settings.editor.markdownTypewriterModeHelp": "输入时平滑保持当前行靠近视口中部，末行提供半屏留白便于续写；手动滚动、搜索跳转或目录导航时暂停跟随，重新输入时恢复。",
+      "desktop.markdown.statsSummary": "中 {cjk} · 英 {en} · 字符 {chars} · {paras} 段",
+      "desktop.markdown.statsCompact": "中 {cjk} · 英 {en}",
+      "desktop.markdown.statsCounting": "统计中…",
+      "desktop.markdown.statsTitle": "文档统计",
+      "desktop.markdown.statsCjk": "中文字数",
+      "desktop.markdown.statsEnglish": "英文单词数",
+      "desktop.markdown.statsChars": "字符数（不含空白）",
+      "desktop.markdown.statsCharsWithSpaces": "字符数（含空白）",
+      "desktop.markdown.statsParagraphs": "段落数",
+      "desktop.markdown.statsLines": "总行数",
+      "desktop.markdown.statsCodeLines": "代码块行数",
+      "desktop.markdown.statsReadTime": "预计阅读时长",
+      "desktop.markdown.statsReadMinutes": "约 {minutes} 分钟",
+      "desktop.markdown.statsMethodTitle": "统计口径说明",
+      "desktop.markdown.statsMethod": "仅计正文，不含 Front Matter、Markdown 标记、代码块与空白。"
+    }
+  }
+}

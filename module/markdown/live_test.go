@@ -130,6 +130,18 @@ func TestLiveRebuildsAfterChangingFence(t *testing.T) {
 	}
 }
 
+func TestLiveFocusRangeRespectsSelectedSeparators(t *testing.T) {
+	w := previewWindow{live: &liveEditor{blocks: []liveBlock{{first: 0, last: 1}, {first: 3, last: 4}, {first: 6, last: 7}}}}
+	for _, tc := range []struct{ start, end, first, last int }{
+		{2, 2, 2, 2}, {2, 3, 2, 4}, {4, 5, 3, 5}, {1, 6, 0, 7},
+	} {
+		first, last, ok := w.liveFocusRange(tc.start, tc.end)
+		if !ok || first != tc.first || last != tc.last {
+			t.Fatalf("selection [%d,%d] resolved to [%d,%d], ok=%v", tc.start, tc.end, first, last, ok)
+		}
+	}
+}
+
 func renderPlainSpans(doc *markdown.Document) string {
 	var b strings.Builder
 	for i := range doc.Blocks {

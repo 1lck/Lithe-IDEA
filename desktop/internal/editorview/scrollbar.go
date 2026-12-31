@@ -61,9 +61,9 @@ func (v *View) layoutParts(gutter float32) {
 }
 
 // maxScroll is how far the text scrolls down: until its last row is at the bottom of the rows in
-// view, and not at all while the text fits.
+// view (plus optional typewriter overscroll), and not at all while the text fits.
 func (v *View) maxScroll() float32 {
-	return max(float32(v.rowCount())*v.lineH-v.rowsHeight(), 0)
+	return max(float32(v.rowCount())*v.lineH+v.typewriterOverscroll()-v.rowsHeight(), 0)
 }
 
 // rowsHeight is how high the rows in view are: the view's height, less the horizontal bar's
@@ -187,6 +187,7 @@ func (v *View) pressVertical(y float32) {
 	if thumb.Height <= 0 {
 		return
 	}
+	v.pauseTypewriter()
 	page := max(v.area.Height-v.lineH, v.lineH)
 	switch {
 	case y < thumb.Y:
@@ -223,6 +224,7 @@ func (v *View) pressHorizontal(x float32) {
 func (v *View) dragGrip(x, y float32) {
 	switch v.grip.kind {
 	case gripVertical:
+		v.pauseTypewriter()
 		thumb, maxY := v.verticalThumb()
 		if travel := v.bars.vertical.Height - thumb.Height; travel > 0 {
 			v.scroll = (y - v.grip.at - v.bars.vertical.Y) / travel * maxY
@@ -233,6 +235,7 @@ func (v *View) dragGrip(x, y float32) {
 			v.scrollX = (x - v.grip.at - v.bars.horizontal.X) / travel * maxX
 		}
 	case gripMinimap:
+		v.pauseTypewriter()
 		if v.mm.rect.Height > 0 {
 			v.scroll = v.minimapLayout().scrollFor(y - v.grip.at - v.mm.rect.Y)
 		}

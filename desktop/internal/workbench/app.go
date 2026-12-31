@@ -600,6 +600,8 @@ type settings struct {
 	MarkdownNativePreview   bool `json:"markdownNativePreview,omitempty"`
 	HideMarkdownFloatingBar bool `json:"hideMarkdownFloatingBar,omitempty"`
 	MarkdownToolbar         bool `json:"markdownToolbar,omitempty"`
+	MarkdownFocusMode       bool `json:"markdownFocusMode,omitempty"`
+	MarkdownTypewriterMode  bool `json:"markdownTypewriterMode,omitempty"`
 	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https
 	// images (markdown_images.go); network images load by default.
 	DisableMarkdownRemoteImages bool `json:"disableMarkdownRemoteImages,omitempty"`
@@ -855,6 +857,7 @@ type App struct {
 	// saved when the keyboard leaves it (document_autosave.go).
 	editorFocus     int
 	markdownEditing *markdownEditing
+	markdownStats   markdownStatsState
 	// statusPath is the navigation path at the leading end of the status bar (status_path.go).
 	statusPath statusPath
 	// network holds the proxy settings' secret store seam and policy update generation (network.go).
@@ -1771,6 +1774,7 @@ func (a *App) closed() {
 	a.closeNewProject()
 	a.closeSettingsWindow()
 	a.stopUpdates()
+	a.stopMarkdownStats()
 }
 
 // openLogs shows the log window.

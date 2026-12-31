@@ -303,6 +303,17 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 				a.invalidator.Invalidate()
 			})
 		},
+		SetMarkdownWritingModes: func(focus, typewriter bool) {
+			a.post(func(a *App) {
+				if a.settings.MarkdownFocusMode == focus && a.settings.MarkdownTypewriterMode == typewriter {
+					return
+				}
+				a.performed("markdown.configureWritingModes", surfaceButton)
+				a.settings.MarkdownFocusMode, a.settings.MarkdownTypewriterMode = focus, typewriter
+				a.saveSettings()
+				a.invalidator.Invalidate()
+			})
+		},
 		SetMarkdownNativePreview: func(value bool) {
 			a.post(func(a *App) { a.setMarkdownNativePreview(value) })
 		},
@@ -778,6 +789,8 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 		MarkdownNativePreview:         a.settings.MarkdownNativePreview,
 		HideMarkdownFloatingBar:       a.settings.HideMarkdownFloatingBar,
 		MarkdownToolbar:               a.settings.MarkdownToolbar,
+		MarkdownFocusMode:             a.settings.MarkdownFocusMode,
+		MarkdownTypewriterMode:        a.settings.MarkdownTypewriterMode,
 		DisableMarkdownRemoteImages:   a.settings.DisableMarkdownRemoteImages,
 		ProcessTermination:            a.settings.ProcessTermination,
 		ConsoleEncoding:               a.settings.ConsoleEncoding,

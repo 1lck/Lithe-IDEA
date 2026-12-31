@@ -150,6 +150,7 @@ func (v *View) pressMinimap(y float32) {
 	if v.mm.rect.Height <= 0 {
 		return
 	}
+	v.pauseTypewriter()
 	l := v.minimapLayout()
 	top := v.mm.rect.Y + l.sliderTop
 	if y < top || y >= top+l.sliderH {

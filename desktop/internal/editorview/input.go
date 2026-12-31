@@ -58,12 +58,14 @@ func (v *View) Shortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 			return gfx.EventResult{Handled: true}, true
 		}
 		v.insert("", editOther)
+		v.activateTypewriter()
 		return gfx.EventResult{Handled: true, Repaint: true, ClipboardText: text}, true
 	case "v":
 		if v.vim.on && v.vim.mode != vimInsert && v.vim.mode != vimReplace {
 			// In Normal and Visual modes the paste is a put (p), so the Vim commands see it.
 			if text, err := app.ClipboardText(); err == nil {
 				v.vimPasteAs(text)
+				v.activateTypewriter()
 			}
 			break
 		}
@@ -73,6 +75,7 @@ func (v *View) Shortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 			} else {
 				v.insert(text, editOther)
 			}
+			v.activateTypewriter()
 		}
 	case "z":
 		if shift {
@@ -196,6 +199,7 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 				v.moveTo(v.prevRune(v.caret), extend)
 			}
 		}
+		v.noteTypewriterCaretMove()
 	case gfx.KeyRight:
 		switch {
 		case edge:
@@ -215,6 +219,7 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 				v.moveTo(v.nextRune(v.caret), extend)
 			}
 		}
+		v.noteTypewriterCaretMove()
 	// Up and down go by rows, entering editable blocks and skipping comments.
 	case gfx.KeyUp:
 		if mods&gfx.ModifierAlt != 0 {
@@ -232,6 +237,7 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 				v.vertical(target, extend)
 			}
 		}
+		v.noteTypewriterCaretMove()
 	case gfx.KeyDown:
 		if mods&gfx.ModifierAlt != 0 {
 			return gfx.EventResult{}, false
@@ -248,20 +254,24 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 				v.vertical(target, extend)
 			}
 		}
+		v.noteTypewriterCaretMove()
 	case gfx.KeyHome:
 		if target, ok := v.projectedLineEdge(false); ok {
 			v.moveTo(target, extend)
 		} else {
 			v.moveTo(v.homeOf(line), extend)
 		}
+		v.noteTypewriterCaretMove()
 	case gfx.KeyEnd:
 		if target, ok := v.projectedLineEdge(true); ok {
 			v.moveTo(target, extend)
 		} else {
 			v.moveTo(v.lineEnd(line), extend)
 		}
+		v.noteTypewriterCaretMove()
 	case gfx.KeyPageUp, gfx.KeyPageDown:
 		v.wheel = wheelMotion{}
+		v.pauseTypewriter()
 		rows := max(int(v.area.Height/max(v.lineH, 1))-1, 1)
 		dir := 1
 		if event.Key == gfx.KeyPageUp {
@@ -298,6 +308,7 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		default:
 			v.edit(v.backspaceFrom(line), v.caret, "", editDeleting)
 		}
+		v.activateTypewriter()
 	case gfx.KeyDelete:
 		switch {
 		case start != end:
@@ -309,16 +320,19 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		default:
 			v.edit(v.caret, v.nextRune(v.caret), "", editOther)
 		}
+		v.activateTypewriter()
 	case gfx.KeyEnter:
 		if mods&^gfx.ModifierShift != 0 {
 			return gfx.EventResult{}, false
 		}
 		v.newline()
+		v.activateTypewriter()
 	case gfx.KeyTab:
 		if mods&^gfx.ModifierShift != 0 {
 			return gfx.EventResult{}, false
 		}
 		v.tab(extend)
+		v.activateTypewriter()
 	case gfx.KeyEscape:
 		if start == end {
 			return gfx.EventResult{}, false
@@ -499,6 +513,7 @@ func (v *View) applyText(event app.TextEvent) app.TextState {
 		default:
 			v.insert(event.Text, editTyping)
 		}
+		v.activateTypewriter()
 		redraw = true
 	case app.TextPaste:
 		if v.vim.on && v.vim.mode != vimInsert && v.vim.mode != vimReplace {
@@ -508,10 +523,19 @@ func (v *View) applyText(event app.TextEvent) app.TextState {
 		} else {
 			v.insert(event.Text, editOther)
 		}
+		v.activateTypewriter()
 		redraw = true
 	case app.TextSetMarked:
+		wasComposing := v.preedit.Composing
 		if len(v.docs.active) > 0 || v.docs.activeDirty {
 			v.expandDocBlockAtLine(v.text.LineOf(v.caret))
+		}
+		if !wasComposing {
+			// Freeze the active focus range before preedit changes and center once if active.
+			if v.presentation.FocusMode {
+				v.resolveFocusLines()
+			}
+			v.noteTypewriterCaretMove()
 		}
 		runes := utf8.RuneCountInString(event.Text)
 		v.preedit = app.TextState{
@@ -567,6 +591,9 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	}
 	if v.painted {
 		if result, ok := v.docBodyPointer(event); ok {
+			if event.Kind == gfx.PointerDown {
+				v.pauseTypewriter()
+			}
 			result.Repaint = result.Repaint || blameRes.Repaint || iconHoverRepaint
 			return result, true
 		}
@@ -586,6 +613,7 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	offset := v.offsetAt(event.X, event.Y)
 	switch event.Kind {
 	case gfx.PointerDown:
+		v.pauseTypewriter()
 		if event.Button != gfx.PointerButtonPrimary {
 			// A press that opens a context menu puts the caret where it is, unless it is in
 			// the selection, so the menu's actions are about the text pointed at.
@@ -814,6 +842,7 @@ func (v *View) Scroll(event gfx.ScrollEvent) (gfx.EventResult, bool) {
 	if !v.Owns(event.Target) || !v.painted {
 		return gfx.EventResult{}, false
 	}
+	v.pauseTypewriter()
 	dx, dy := event.DeltaX, event.DeltaY
 	if dx == 0 && event.Modifiers&gfx.ModifierShift != 0 {
 		dx, dy = dy, 0

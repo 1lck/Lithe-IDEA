@@ -53,6 +53,28 @@ func (c *Client) MarkdownOutline(ctx context.Context, source string) ([]Document
 	return response.Symbols, err
 }
 
+// MarkdownStats holds deterministic prose and structure counts computed by Core's
+// markdown.stats command.
+type MarkdownStats struct {
+	CJKChars        int `json:"cjkChars"`
+	EnglishWords    int `json:"englishWords"`
+	Chars           int `json:"chars"`
+	CharsWithSpaces int `json:"charsWithSpaces"`
+	Paragraphs      int `json:"paragraphs"`
+	Lines           int `json:"lines"`
+	CodeLines       int `json:"codeLines"`
+	ReadMinutes     int `json:"readMinutes"`
+}
+
+// MarkdownStats computes prose statistics for an inline Markdown string.
+func (c *Client) MarkdownStats(ctx context.Context, source string) (MarkdownStats, error) {
+	var response MarkdownStats
+	err := c.Execute(ctx, "markdown.stats", struct {
+		Source string `json:"source"`
+	}{source}, &response)
+	return response, err
+}
+
 // MarkdownReferencePurpose says whether a reference is a clicked link or an image the page loads.
 type MarkdownReferencePurpose string
 

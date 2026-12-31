@@ -100,7 +100,12 @@ func (w *previewWindow) stopLiveEditing() {
 	v.SetWrap(false)
 	v.UnfoldAll()
 	v.SetFoldRanges(nil)
-	v.SetPresentation(editorview.Presentation{})
+	v.SetFocusRangeFunc(nil)
+	prefs := w.m.settings.get()
+	v.SetPresentation(editorview.Presentation{
+		FocusMode:      prefs.FocusMode,
+		TypewriterMode: prefs.TypewriterMode,
+	})
 	w.live = nil
 }
 
@@ -167,9 +172,15 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 			OnLinkClick:  func(dest string, _ uint64) { w.followLink(dest) },
 			Image:        w.previewImage,
 		})
+		v.SetFocusRangeFunc(w.liveFocusRange)
 		w.collapseFrontMatterInLive(v)
 	}
-	v.SetPresentation(editorview.Presentation{HideLineNumbers: !w.showSourceLineNumbers()})
+	prefs := w.m.settings.get()
+	v.SetPresentation(editorview.Presentation{
+		HideLineNumbers: !w.showSourceLineNumbers(),
+		FocusMode:       prefs.FocusMode,
+		TypewriterMode:  prefs.TypewriterMode,
+	})
 	l := w.live
 	first, last, ok := v.VisibleLineRange()
 	if !ok {
@@ -269,6 +280,23 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 
 func (l *liveEditor) lowerBound(line int) int {
 	return sort.Search(len(l.blocks), func(i int) bool { return l.blocks[i].last >= line })
+}
+
+func (w *previewWindow) liveFocusRange(selStartLine, selEndLine int) (int, int, bool) {
+	l := w.live
+	if l == nil || len(l.blocks) == 0 {
+		return 0, 0, false
+	}
+	// Keep selected separator lines without expanding across a blank edge
+	// into the adjacent unselected block.
+	first, last := selStartLine, selEndLine
+	if i := l.lowerBound(first); i < len(l.blocks) && l.blocks[i].first <= first {
+		first = l.blocks[i].first
+	}
+	if i := l.lowerBound(last); i < len(l.blocks) && l.blocks[i].first <= last {
+		last = l.blocks[i].last
+	}
+	return first, last, true
 }
 
 func countLiveHeadings(blocks []liveBlock) int {

@@ -97,6 +97,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		v.reveal = false
 	}
 	v.applyCenter()
+	v.applyTypewriter(canvas)
 	v.advanceWheel(canvas)
 	v.clampScroll()
 	v.settleRows(canvas)
@@ -175,6 +176,12 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	var guideGap indentGuideGap
 	guideInk := look.Foreground
 	guideInk.Alpha *= 0.16
+	focusOn := v.presentation.FocusMode
+	focusStart, focusEnd := 0, 0
+	if focusOn {
+		focusStart, focusEnd = v.resolveFocusLines()
+	}
+	v.writing.rowDimAlpha = 1
 	for line := firstLine; line <= lastLine; {
 		if activeIdx < len(v.docs.active) && line >= v.docs.active[activeIdx].startLine {
 			ab := v.docs.active[activeIdx]
@@ -182,7 +189,8 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 			if top+v.lineH > area.Y {
 				v.numbers = append(v.numbers, gutterNumber{line: ab.startLine, y: top})
 			}
-			v.paintDocBlock(canvas, textArea, look, ab, top, blockH, v.docBlockSelected(ab, selStart, selEnd), &linkBase)
+			dimmed := focusOn && (ab.endLine < focusStart || ab.startLine > focusEnd)
+			v.paintDocBlock(canvas, textArea, look, ab, top, blockH, v.docBlockSelected(ab, selStart, selEnd), dimmed, &linkBase)
 			top += blockH
 			line = ab.endLine + 1
 			activeIdx++
@@ -191,6 +199,11 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		if next := v.fold.nextVisible(line); next != line {
 			line = next
 			continue
+		}
+		if focusOn && (line < focusStart || line > focusEnd) {
+			v.writing.rowDimAlpha = focusDimAlpha
+		} else {
+			v.writing.rowDimAlpha = 1
 		}
 		l := v.ref(line)
 		wraps := v.rowsOf(l)
@@ -316,6 +329,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		top += float32(len(wraps)) * v.lineH
 		line++
 	}
+	v.writing.rowDimAlpha = 1
 	if v.focused && v.preedit.Composing && v.docs.cb.Inline {
 		// The platform draws marked text at TextInput.Bounds. When the active
 		// projection reserves inline layout room via DocCompositionProjection,
@@ -412,6 +426,8 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		style.Color = look.Subtle
 		if number.line == caretLine {
 			style.Color = look.Foreground
+		} else if focusOn && (number.line < focusStart || number.line > focusEnd) {
+			style.Color.Alpha *= focusDimAlpha
 		}
 		run := [1]gfx.TextRun{{Bytes: int32(n), Cells: int32(n), Color: style.Color, Weight: style.Weight}}
 		rect := gfx.Rect{X: right - float32(n)*cellW, Y: number.y + (v.lineH-cellH)/2, Width: float32(n)*cellW + 1, Height: cellH}
@@ -780,6 +796,9 @@ func (v *View) runLookAt(at, token int, colors []colorDecorationSpan, colorAt in
 		} else {
 			end = min(end, start)
 		}
+	}
+	if v.writing.rowDimAlpha > 0 && v.writing.rowDimAlpha < 1 {
+		look.color.Alpha *= v.writing.rowDimAlpha
 	}
 	return look, end, token, colorAt
 }

@@ -174,3 +174,53 @@ func TestMarkdownNativePreviewRestoreDefaults(t *testing.T) {
 		t.Fatalf("expected Restore Defaults callback [true false], got %v", changes)
 	}
 }
+
+func TestMarkdownWritingModesIndependentAndRestoreDefaults(t *testing.T) {
+	var got [2]bool
+	var calls [][2]bool
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:       func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English,
+		SetMarkdownWritingModes: func(focus, typewriter bool) {
+			got = [2]bool{focus, typewriter}
+			calls = append(calls, got)
+		},
+	}), Values{Language: "en"})
+	w.sess.page = pageGeneral
+	d := openWindow(t, w, func(c *app.Config) { c.Height = 900 })
+	d.selectTab(tabLabel("desktop.settings.tabs.markdown"))
+
+	focusLabel := i18n.Shared(i18n.English, "settings.editor.markdownFocusMode")
+	focusHelp := i18n.Shared(i18n.English, "settings.editor.markdownFocusModeHelp")
+	typewriterLabel := i18n.Shared(i18n.English, "settings.editor.markdownTypewriterMode")
+	typewriterHelp := i18n.Shared(i18n.English, "settings.editor.markdownTypewriterModeHelp")
+
+	if d.hit(focusLabel).Checked || d.hit(typewriterLabel).Checked {
+		t.Fatal("focus and typewriter modes should default to off")
+	}
+	if info := d.hintHit(focusHelp); info.Label != i18n.Shared(i18n.English, "native.moreInformation") {
+		t.Fatalf("focus mode info accessibility = %+v", info)
+	}
+	if info := d.hintHit(typewriterHelp); info.Label != i18n.Shared(i18n.English, "native.moreInformation") {
+		t.Fatalf("typewriter mode info accessibility = %+v", info)
+	}
+
+	d.click(focusLabel)
+	d.pump()
+	if got != [2]bool{true, false} || !d.hit(focusLabel).Checked || d.hit(typewriterLabel).Checked {
+		t.Fatalf("after enabling focus: got=%v focus=%v typewriter=%v", got, d.hit(focusLabel).Checked, d.hit(typewriterLabel).Checked)
+	}
+
+	d.click(typewriterLabel)
+	d.pump()
+	if got != [2]bool{true, true} || !d.hit(focusLabel).Checked || !d.hit(typewriterLabel).Checked {
+		t.Fatalf("after enabling both: got=%v", got)
+	}
+
+	d.click(i18n.For(i18n.English).Settings.RestoreDefaults)
+	d.pump()
+	if got != [2]bool{false, false} || d.hit(focusLabel).Checked || d.hit(typewriterLabel).Checked {
+		t.Fatalf("Restore Defaults did not reset writing modes: got=%v calls=%v", got, calls)
+	}
+}

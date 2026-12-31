@@ -309,7 +309,7 @@ func (a *App) documentInput(p *project, d *document) {
 	d.draw = func(dc *ui.DrawContext) {
 		v := d.view
 		prefs := a.editorPreferences
-		v.SetPresentation(a.editorPresentation())
+		v.SetPresentation(a.documentEditorPresentation(d))
 		v.Bind(d.hit, d.input.Parts())
 		// The minimap's button was declared by the last paint; its click turns the minimap of
 		// every view off or on, so the views painted after it in this paint follow too.

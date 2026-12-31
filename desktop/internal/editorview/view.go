@@ -251,6 +251,7 @@ type View struct {
 	hlLines             changedLines
 	words               Messages
 	presentation        Presentation
+	writing             writingState
 	whitespaceColor     gfx.Color
 	searchRanges        []Range
 	searchRevision      int
@@ -735,6 +736,7 @@ func (v *View) GoToLine(line int) bool {
 	v.caret = v.anchor
 	v.clickedBracket = bracketClick{}
 	v.goal, v.lastKind, v.reveal = -1, editOther, true
+	v.pauseTypewriter()
 	return true
 }
 
@@ -757,6 +759,7 @@ func (v *View) GoToNavigation(line, column int, wholeLine bool) bool {
 	}
 	v.clickedBracket = bracketClick{}
 	v.goal, v.lastKind, v.reveal = -1, editOther, true
+	v.pauseTypewriter()
 	return true
 }
 
@@ -1024,6 +1027,7 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 		v.vimShiftMarks(start, end, len(text))
 	}
 	v.textChanged()
+	v.activateTypewriter()
 	newLast := v.text.LineOf(start + len(text))
 	v.measureEdited(firstLine, newLast, adjusted, adjustedCells)
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
@@ -1147,6 +1151,7 @@ func (v *View) restore(s snapshot) {
 	v.compare()
 	v.moved()
 	if changed {
+		v.activateTypewriter()
 		v.reportEdit(change)
 	}
 }

@@ -71,6 +71,7 @@ type previewWindow struct {
 	page     *ui.Page
 	wakes    *app.Invalidator
 	around   surroundings
+	uiTheme  gfx.Theme
 
 	// Current document snapshot state.
 	docID       string
@@ -146,6 +147,9 @@ type previewWindow struct {
 	outlineList    ui.ListState
 	widthMenuOpen  bool
 	stats          docStats
+	statsJob       statsWorker
+	statsOpen      bool
+	statsInfoOpen  bool
 
 	contents       ui.ListState
 	contentsOpen   bool
@@ -163,6 +167,7 @@ type previewWindow struct {
 	fetchRemoteImage func(string) ([]byte, string, error)
 	openVideo        func(videoBlock) (*video.Player, error)
 	nowFunc          func() time.Time
+	statsDebounce    func(bytes int) time.Duration
 }
 
 func (w *previewWindow) fileByte(local int) int { return w.fmOffset + local }
@@ -199,6 +204,7 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 			wasHidden := w.around.hidden
 			prev := w.around.theme
 			m.hearMessage(data, &w.around)
+			w.uiTheme = lookFromSurroundings(&w.around).Theme
 			if prev != w.around.theme {
 				w.technical.clear()
 				w.invalidateImageLayouts()
@@ -231,7 +237,13 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 
 func (w *previewWindow) config() app.Config {
 	var tree gfx.Tree
-	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Invalidator: w.wakes})
+	// The native appearance is unavailable until a driver is running.
+	// declareEditor applies the live palette on the first frame.
+	w.uiTheme = gfx.LightTheme()
+	if w.around.theme != nil {
+		w.uiTheme = lookFromSurroundings(&w.around).Theme
+	}
+	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Theme: &w.uiTheme, Invalidator: w.wakes})
 	return desktop.Configure(w.page, app.Config{Title: tr(w.lang, "settings.heading"), OnShortcut: w.sourceShortcut, Tree: &tree, Invalidator: w.wakes})
 }
 
@@ -354,7 +366,10 @@ func (w *previewWindow) clearDocument() {
 	w.contentsOpen = false
 	w.outlinePinned = false
 	w.widthMenuOpen = false
+	w.statsOpen = false
+	w.statsInfoOpen = false
 	w.closeWritingPopovers()
+	w.stopStats()
 	w.stats = docStats{}
 	w.loadError = ""
 }
@@ -384,6 +399,10 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.scroll = 0
 		w.contentsOpen = false
 		w.fmUserToggled = false
+		w.statsOpen = false
+		w.statsInfoOpen = false
+		w.stopStats()
+		w.stats = docStats{}
 		w.docID = snap.DocumentID
 		w.applyOpenViewMode()
 		w.focusSource = true
@@ -405,6 +424,9 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	}
 	if changed {
 		w.setSource(snap.Text)
+		w.scheduleStats(true)
+	} else if stats := w.pollStats(); !stats.ready && !stats.computing {
+		w.scheduleStats(true)
 	}
 }
 
@@ -506,6 +528,7 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 		w.refreshAsync()
 	}
 	look := lookFromSurroundings(&w.around)
+	w.uiTheme = look.Theme
 	if dark := w.around.dark(); dark != w.paintDark {
 		w.paintDark = dark
 		w.technical.clear()
