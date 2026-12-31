@@ -1,0 +1,4 @@
+interface:
+  display_name: "Windows 实机验证"
+  short_description: "从 macOS 经 SSH 在 Windows 实机上构建、测试和诊断 Viva 客户端"
+  default_prompt: "使用 $debug-windows 在 Windows 实机上构建、验证，并清理本次任务留下的文件和进程。"

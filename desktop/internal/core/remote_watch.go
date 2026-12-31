@@ -30,11 +30,22 @@ type RemoteWatchEvents struct {
 	LimitReached func()
 }
 
+type remoteWatchBatch struct {
+	Changes  []RemoteWatchChange `json:"changes"`
+	Overflow bool                `json:"overflow"`
+}
+
+func (batch *remoteWatchBatch) deliver(events RemoteWatchEvents) {
+	if events.Changed != nil && (len(batch.Changes) > 0 || batch.Overflow) {
+		events.Changed(batch.Changes, batch.Overflow)
+	}
+}
+
 // remoteWatchEvent is one remote event of remote.runWatch, whose params are read by its kind.
-type remoteWatchEvent struct {
-	Type   string          `json:"type"`
-	Event  string          `json:"event"`
-	Params json.RawMessage `json:"params"`
+type remoteWatchEvent[T any] struct {
+	Type   string `json:"type"`
+	Event  string `json:"event"`
+	Params T      `json:"params"`
 }
 
 // errRemoteWatchEvent is an event of remote.runWatch the client cannot read.
@@ -87,7 +98,14 @@ func deliverRemoteWatchEvent(raw json.RawMessage, events RemoteWatchEvents) erro
 	if !bytes.Contains(raw, []byte(`"remote"`)) {
 		return nil
 	}
-	var event remoteWatchEvent
+	// A change batch can contain thousands of paths. Decode the common
+	// case directly, keeping the kind-specific decoder for other shapes.
+	var batch remoteWatchEvent[*remoteWatchBatch]
+	if err := json.Unmarshal(raw, &batch); err == nil && batch.Type == "remote" && batch.Event == "watch.changed" && batch.Params != nil {
+		batch.Params.deliver(events)
+		return nil
+	}
+	var event remoteWatchEvent[json.RawMessage]
 	if err := json.Unmarshal(raw, &event); err != nil || event.Type != "remote" {
 		return nil
 	}
@@ -97,16 +115,11 @@ func deliverRemoteWatchEvent(raw json.RawMessage, events RemoteWatchEvents) erro
 			events.Started()
 		}
 	case "watch.changed":
-		var changed struct {
-			Changes  []RemoteWatchChange `json:"changes"`
-			Overflow bool                `json:"overflow"`
-		}
+		var changed remoteWatchBatch
 		if err := json.Unmarshal(event.Params, &changed); err != nil {
 			return errRemoteWatchEvent
 		}
-		if events.Changed != nil && (len(changed.Changes) > 0 || changed.Overflow) {
-			events.Changed(changed.Changes, changed.Overflow)
-		}
+		changed.deliver(events)
 	case "watch.error":
 		var failed struct {
 			Code string `json:"code"`

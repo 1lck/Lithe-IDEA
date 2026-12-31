@@ -106,8 +106,8 @@ func TestAReaderThatIsBehindStartsOver(t *testing.T) {
 		v.applies(agents.Event{Kind: "notice", Text: "test"})
 	}
 	update := v.read(old.Revision)
-	if !update.Reset || update.Dropped == 0 || len(update.Rows) != len(v.rows) || len(v.rows) > maxRows || len(v.edits) > maxEdits {
-		t.Fatalf("reset %v, dropped %d, %d rows, %d edits", update.Reset, update.Dropped, len(update.Rows), len(v.edits))
+	if !update.Reset || update.Dropped == 0 || len(update.Rows) != len(v.rows) || len(v.rows) > maxRows || v.edits.Len() > maxEdits {
+		t.Fatalf("reset %v, dropped %d, %d rows, %d edits", update.Reset, update.Dropped, len(update.Rows), v.edits.Len())
 	}
 	// A reader that is one behind follows, also where rows leave.
 	shown := transcript(t, v)

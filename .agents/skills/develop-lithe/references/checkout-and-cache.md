@@ -56,6 +56,6 @@
 
 ## 新增缓存资源
 
-新增或修改下载、解压、生成或缓存资源时，同步更新 `docs/ci-builds.md`“独立工作树的本地编译”一节，写清路径、归属、生命周期、全局共用还是检出私有、能否跨工作树复制及前提。
+新增或修改下载、解压、生成或缓存资源时，在[本地编译与运行资源](../../../../docs/development/local-build-resources.md)登记，写清路径、归属、生命周期和能否复制。
 
 决策原因见 `.agents/notes/implemented/process/2026-11-18-reuse-checkouts-before-new-worktrees.md` 和 `.agents/notes/implemented/process/2026-11-16-worktree-cache-reuse-without-script.md`。

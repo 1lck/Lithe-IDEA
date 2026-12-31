@@ -1,7 +1,7 @@
 package editorview
 
 import (
-	"unicode/utf8"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 )
 
 // lineEditLimit bounds the text one line operation hands to Core: a window of the lines the
@@ -42,8 +42,8 @@ func (v *View) LineEditInput() (LineEditInput, bool) {
 	source, _ := v.text.Substring(from, to)
 	return LineEditInput{
 		Source:          source,
-		SelectionStart:  v.utf16Units(from, start),
-		SelectionLength: v.utf16Units(start, end),
+		SelectionStart:  v.text.UTF16Units(from, start),
+		SelectionLength: v.text.UTF16Units(start, end),
 		base:            from,
 		revision:        v.revision,
 		backward:        v.anchor > v.caret,
@@ -58,8 +58,8 @@ func (v *View) SelectLineRange(in LineEditInput, start, length int) bool {
 	if v.readOnly || v.preedit.Composing || v.revision != in.revision {
 		return false
 	}
-	from, ok := utf16ToByte(in.Source, start)
-	to, valid := utf16ToByte(in.Source, start+length)
+	from, ok := rope.UTF16ByteOffset(in.Source, start)
+	to, valid := rope.UTF16ByteOffset(in.Source, start+length)
 	return ok && valid && from <= to && v.SetSelection(in.base+from, in.base+to)
 }
 
@@ -71,20 +71,20 @@ func (v *View) ApplyLineEdit(in LineEditInput, replacedStart, replacedLength int
 	if v.readOnly || v.preedit.Composing || v.revision != in.revision {
 		return false
 	}
-	from, ok := utf16ToByte(in.Source, replacedStart)
+	from, ok := rope.UTF16ByteOffset(in.Source, replacedStart)
 	if !ok {
 		return false
 	}
-	to, ok := utf16ToByte(in.Source, replacedStart+replacedLength)
+	to, ok := rope.UTF16ByteOffset(in.Source, replacedStart+replacedLength)
 	if !ok || to < from {
 		return false
 	}
 	result := in.Source[:from] + text + in.Source[to:]
-	selFrom, ok := utf16ToByte(result, selectionStart)
+	selFrom, ok := rope.UTF16ByteOffset(result, selectionStart)
 	if !ok {
 		return false
 	}
-	selTo, ok := utf16ToByte(result, selectionStart+selectionLength)
+	selTo, ok := rope.UTF16ByteOffset(result, selectionStart+selectionLength)
 	if !ok {
 		return false
 	}
@@ -94,29 +94,4 @@ func (v *View) ApplyLineEdit(in LineEditInput, replacedStart, replacedLength int
 		anchor, active = active, anchor
 	}
 	return v.SetSelection(anchor, active)
-}
-
-// utf16ToByte is the byte offset of the UTF-16 offset units into s. It fails for an offset
-// past the end or inside a surrogate pair.
-func utf16ToByte(s string, units int) (int, bool) {
-	if units < 0 {
-		return 0, false
-	}
-	offset := 0
-	for units > 0 {
-		if offset >= len(s) {
-			return 0, false
-		}
-		r, size := utf8.DecodeRuneInString(s[offset:])
-		n := 1
-		if r > 0xffff {
-			n = 2
-		}
-		if n > units {
-			return 0, false
-		}
-		units -= n
-		offset += size
-	}
-	return offset, true
 }

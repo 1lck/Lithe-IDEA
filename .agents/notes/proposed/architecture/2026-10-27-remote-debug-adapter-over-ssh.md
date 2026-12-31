@@ -4,11 +4,11 @@
 
 ## 先说结论
 
-本 Note 是**暂缓实现的 SSH 子方案草案**：代理、隧道、端口转发与 SSH 远端执行另行评审（范围见[独立网络边界 Note](2026-10-27-debug-network-paths-and-tcp-lifecycle.md)），下文的声明、默认值和实施阶段都只是候选，不是已批准的契约。
+本 Note 是**暂缓实现的 SSH 子方案草案**：代理、隧道、端口转发与 SSH 远端执行另行评审（现状只有[普通 TCP 直连](../../implemented/architecture/2026-10-27-debug-tcp-transport-lifecycle.md)），下文的声明、默认值和实施阶段都只是候选，不是已批准的契约。
 
-候选形态是**适配器本身跑在远端**，例如 `ssh host gdb -i=dap`：DAP（Debug Adapter Protocol，编辑器和调试器之间的标准协议）仍走标准输入输出，中间由 ssh 承载；认证、加密和主机指纹交给系统 `ssh`，命令经远程开发提案中的传输链（`TransportChain`，见[远程开发 Note](2026-10-24-remote-development-workspace-host.md)，目前尚未在 `desktop/` 实现）构造，目的地由用户确认。
+候选形态是**适配器本身跑在远端**，例如 `ssh host gdb -i=dap`：DAP（Debug Adapter Protocol，编辑器和调试器之间的标准协议）仍走标准输入输出，中间由 ssh 承载；认证、加密和主机指纹交给系统 `ssh`，命令经远程工作区的传输链（`TransportChain`，见[远程工作区按根目录路由](../../implemented/architecture/2026-10-24-remote-workspace-routing.md)）构造，目的地由用户确认。
 
-[#1525 的远程 attach 契约](2026-10-25-unified-debug-engine-and-adapter-registry.md)已有 Core 校验，桌面端也已接入通用 attach 表单，但经 SSH 启动远端适配器仍未实现，不能称为完整远程调试已经落地。
+[#1525 的远程 attach 契约](../../implemented/architecture/2026-10-25-unified-debug-engine-and-adapter-registry.md)已有 Core 校验，桌面端也已接入通用 attach 表单，但经 SSH 启动远端适配器仍未实现，不能称为完整远程调试已经落地。
 
 本 Note 里的适配器命令行和参数名只是设计举例，不是验收结论：兼容性审计里标“待核验”的来自记忆，插件落地时必须按上游文档重新核对。
 
@@ -23,13 +23,13 @@
 | 路径 | 按适配器的客户端路径约定处理，可能需要原生映射 | 同样先核对原生映射；并非所有远端适配器都会向客户端返回远端路径 |
 | 需要新东西 | 目的地参数绑定 | 命令怎么在远端执行、目的地由谁给、路径怎么翻译 |
 
-不处理的后果：用户在编辑器里看不到远端 gdb 的栈帧源码（路径对不上）、断点设不到远端、或者为了绕开这些问题自己手写 `ssh host '…'` 脚本——这正是[远程开发 Note](2026-10-24-remote-development-workspace-host.md) 明确禁止在功能代码里出现的做法。
+不处理的后果：用户在编辑器里看不到远端 gdb 的栈帧源码（路径对不上）、断点设不到远端、或者为了绕开这些问题自己手写 `ssh host '…'` 脚本——功能代码里不允许这样做，远程命令只能走传输链。
 
 ## 提案
 
 ### 两种候选模型，未来评审时比较
 
-- **模型 A：完整远程工作区。** 项目和适配器都在远端，通过 `lithe-remote-server` 访问，路径从头到尾都是远端路径，不需要翻译。这是[远程开发 Note](2026-10-24-remote-development-workspace-host.md) 的 M4（“插件声明运行位置，LSP 和调试适配器在远端运行”），产品界面还没有接入。
+- **模型 A：完整远程工作区。** 项目和适配器都在远端，通过 `lithe-remote-server` 访问，路径从头到尾都是远端路径，不需要翻译。它属于远程工作区（见[远程工作区按根目录路由](../../implemented/architecture/2026-10-24-remote-workspace-routing.md)），剩余工作由 [#2231](https://github.com/1lck/Lithe-IDEA/issues/2231) 跟踪。
 - **模型 B：源码在本地，只有适配器和被调试程序在远端。** 用户已经有本地工程，想用一台远端机器（Linux 开发板、服务器、不同架构的机器）上的 gdb 调试，不想把整个项目搬过去。这是用户提到的 gdb 跨机器场景。需要路径翻译、需要用户提供的目的地，不需要在远端安装 `lithe-remote-server`。
 
 本 Note 探索模型 B。若后续采用，优先复用 `TransportChain::command`，不再写第二套 ssh 参数构造；哪些声明、确认和路径处理可以与模型 A 共用，需在独立方案里验证，不能预先承诺完全相同。
@@ -69,7 +69,7 @@
 }
 ```
 
-声明期校验（违反则清单为 `plugin.manifest.invalid`，与[远程 attach 契约](2026-10-25-unified-debug-engine-and-adapter-registry.md)里“目的地冲突在声明期拒绝”同一思路）：
+声明期校验（违反则清单为 `plugin.manifest.invalid`，与[远程 attach 契约](../../implemented/architecture/2026-10-25-unified-debug-engine-and-adapter-registry.md)里“目的地冲突在声明期拒绝”同一思路）：
 
 - `remote` 只允许和 `launch.transport: stdio` 同时出现；`tcpPort`、`tcpAnnounced`、`tcpLanguageServer` 的端点是本机回环，放到远端没有意义，直接拒绝。
 - `launch.process.launch.kind` 只能是 `systemCommand`，且 `commands[]` 恰好一个裸命令名。`packaged`（包内可执行文件）、`runtime`、`runSelectedRuntime` 都是“本机解析出的路径”，对远端没有意义。
@@ -104,7 +104,7 @@
 
 ### 认证、主机指纹与确认
 
-- **第一版只支持密钥和 ssh-agent**，用 `BatchMode=yes`：任何需要交互输入（密码、口令、2FA）的情形直接失败并给出说明，不弹终端、不卡住。密码和口令通过 `SSH_ASKPASS` 回传到 Lithe 弹窗，等[远程开发 Note](2026-10-24-remote-development-workspace-host.md) M2 的 askpass 入口落地后再接，不在这里单独做一套。
+- **第一版只支持密钥和 ssh-agent**，用 `BatchMode=yes`：任何需要交互输入（密码、口令、2FA）的情形直接失败并给出说明，不弹终端、不卡住。密码和口令通过 `SSH_ASKPASS` 回传到 Lithe 弹窗，复用远程连接已有的认证入口，不在这里单独做一套。
 - **不关闭主机指纹校验**：不传 `StrictHostKeyChecking=no`，也不传 `accept-new`。未知主机直接失败，错误里说明“请先在终端里 ssh 一次确认指纹”。理由：调试适配器会在这台机器上以用户身份执行命令，静默接受未知主机等于让中间人替用户执行命令。
 - **新权限 `debug.remote`**：它不是“连一个端口”，而是“以你的身份在你选择的另一台机器上执行一个命令”，比 `debug.attach` 严重得多。安装审查里单独列出（“在你指定的远程主机上运行 `gdb -i=dap`”）；声明的命令变化，需要重新批准。声明 `remote` 的适配器必须同时有 `debug.launch`，用于 attach 时还需要 `debug.attach`。
 - **每次启动都确认，默认不记住**：弹窗显示目的地、完整远端命令（原样，不脱敏，与退出确认弹窗一致）、映射表，以及 attach 时的端点。和摄像头/麦克风同一原则：插件可以请求，但每次请求都不默认有权限。以后若要“记住这个主机”，只能由用户主动选择并按“主机 + 命令”记录。
@@ -140,7 +140,7 @@
 - 插件声明任意 ssh 包装命令或 launcher argv：这会让插件决定本机执行什么。
 - 容器（`docker exec`）作为启动器：`ContainerHop` 已有，以后同一套流程可以接入，不在这一轮。
 - 自动从 `~/.ssh/config` 列出主机建议：是否做、怎么做另议。
-- 模型 A（完整远程工作区）：属于远程开发的 M4。
+- 模型 A（完整远程工作区）：属于远程工作区，由 #2231 跟踪。
 - 子会话的 TCP（`startDebugging` 反向请求）的远端化。
 
 ### 待独立方案评审的候选默认值
@@ -194,11 +194,11 @@
 
 ### 内置 SSH 库
 
-已在[远程开发 Note](2026-10-24-remote-development-workspace-host.md) 否决：用户的 ssh 配置、ProxyJump、硬件密钥、各种 agent 和公司的 Kerberos/证书方案要重新实现，“无缝兼容”反而做不到。
+不采用：用户的 ssh 配置、ProxyJump、硬件密钥、各种 agent 和公司的 Kerberos/证书方案要重新实现，“无缝兼容”反而做不到。
 
 ### 只做模型 A（完整远程工作区）
 
-最吸引人的地方是路径从头到尾都是远端的，不需要翻译，体验最一致。不采用的原因是：它依赖远程工作区的产品界面和 M4，周期长；而“本地有工程、只想借远端的 gdb”是眼前就有的需求。模型 B 复用同一条传输链，不会和模型 A 冲突。
+最吸引人的地方是路径从头到尾都是远端的，不需要翻译，体验最一致。不采用的原因是：它依赖完整的远程工作区，周期长；而“本地有工程、只想借远端的 gdb”是眼前就有的需求。模型 B 复用同一条传输链，不会和模型 A 冲突。
 
 ### 路径翻译放在平台，各平台各做一份
 

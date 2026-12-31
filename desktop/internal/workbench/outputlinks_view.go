@@ -265,24 +265,23 @@ func (a *App) outputSpans(p *project, scope string, line styledLine, ink *output
 	if len(links) == 0 && len(line.spans) == 0 {
 		return overlayOutputFindSpans(len(line.text), nil, ink.foreground, hits, find.current, matchBg, currentBg, dst)
 	}
-	segments := outputSegments(line, links)
-	if len(hits) == 0 {
-		at := 0 // the segments follow each other from the line's start
-		for _, segment := range segments {
-			span := ink.span(segment)
-			span.From, span.To = at, at+len(segment.text)
-			at = span.To
-			dst = append(dst, span)
-		}
-		return dst
+	// Most styled lines have a handful of ranges. Keep their boundaries
+	// and segments on the stack and write directly into the view's spans.
+	var scratch [8]outputSegment
+	segments := outputSegments(line, links, scratch[:0])
+	base := dst
+	if len(hits) > 0 {
+		base = make([]textview.Span, 0, len(segments))
 	}
-	base := make([]textview.Span, 0, len(segments))
 	at := 0
 	for _, segment := range segments {
 		span := ink.span(segment)
 		span.From, span.To = at, at+len(segment.text)
 		at = span.To
 		base = append(base, span)
+	}
+	if len(hits) == 0 {
+		return base
 	}
 	return overlayOutputFindSpans(len(line.text), base, ink.foreground, hits, find.current, matchBg, currentBg, dst)
 }
@@ -291,7 +290,7 @@ func (a *App) outputSpans(p *project, scope string, line styledLine, ink *output
 func (a *App) outputLinkAt(p *project, scope string, line styledLine, at int) (core.OutputLink, bool) {
 	links := a.outputLinksFor(p, scope, line.text)
 	offset := 0
-	for _, segment := range outputSegments(line, links) {
+	for _, segment := range outputSegments(line, links, nil) {
 		end := offset + len(segment.text)
 		if segment.link != nil && offset <= at && at < end {
 			return *segment.link, true
@@ -345,7 +344,7 @@ type outputSegment struct {
 // outputSegments cuts line wherever a styled range or a link starts or ends. Ranges and links
 // are at UTF-16 offsets; a link that runs past the line or overlaps an earlier one is dropped,
 // and an offset inside a character moves to the character's end.
-func outputSegments(line styledLine, links []core.OutputLink) []outputSegment {
+func outputSegments(line styledLine, links []core.OutputLink, segments []outputSegment) []outputSegment {
 	length := utf16Length(line.text)
 	links = slices.Clone(links)
 	slices.SortStableFunc(links, func(x, y core.OutputLink) int { return x.Start - y.Start })
@@ -357,7 +356,8 @@ func outputSegments(line styledLine, links []core.OutputLink) []outputSegment {
 		kept = append(kept, link)
 		reached = link.Start + link.Length
 	}
-	cuts := []int{0, length}
+	cuts := make([]int, 0, 16)
+	cuts = append(cuts, 0, length)
 	for _, span := range line.spans {
 		cuts = append(cuts, span.Start, span.Start+span.Length)
 	}
@@ -367,8 +367,9 @@ func outputSegments(line styledLine, links []core.OutputLink) []outputSegment {
 	cuts = slices.DeleteFunc(cuts, func(cut int) bool { return cut < 0 || cut > length })
 	slices.Sort(cuts)
 	cuts = slices.Compact(cuts)
-	offsets := utf16ByteOffsets(line.text, cuts)
-	segments := make([]outputSegment, 0, len(cuts))
+	var scratch [16]int
+	offsets := appendUTF16ByteOffsets(scratch[:0], line.text, cuts)
+	segments = slices.Grow(segments, len(cuts)-1)
 	span, link := 0, 0
 	for index := 0; index+1 < len(cuts); index++ {
 		text := line.text[offsets[index]:offsets[index+1]]
@@ -406,17 +407,23 @@ func utf16Length(text string) int {
 // utf16ByteOffsets maps ascending UTF-16 offsets into text to byte offsets. An offset inside a
 // character maps to that character's end, and one past the text to its length.
 func utf16ByteOffsets(text string, cuts []int) []int {
-	offsets := make([]int, len(cuts))
+	return appendUTF16ByteOffsets(make([]int, 0, len(cuts)), text, cuts)
+}
+
+func appendUTF16ByteOffsets(offsets []int, text string, cuts []int) []int {
 	next, units := 0, 0
 	for offset, r := range text {
 		for next < len(cuts) && cuts[next] <= units {
-			offsets[next] = offset
+			offsets = append(offsets, offset)
 			next++
+		}
+		if next == len(cuts) {
+			return offsets
 		}
 		units += utf16Units(r)
 	}
 	for ; next < len(cuts); next++ {
-		offsets[next] = len(text)
+		offsets = append(offsets, len(text))
 	}
 	return offsets
 }

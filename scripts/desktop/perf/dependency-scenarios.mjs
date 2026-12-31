@@ -55,6 +55,7 @@ export const scenarios = {
     ...cases('WorkbenchTypeLayers', ['window', 'workbench', 'console', 'output'], sizes),
   ],
   special: [
+    'BenchmarkConsoleBurst', 'BenchmarkAgentReplyFrame',
     ...cases('MarkdownEditing', ['selection/5actions', 'slashInput/6headings', 'slashPaint/13items']),
     ...cases('GitLogSteady', ['Rows10k/query=', 'Rows10k/query=topic09', 'Selection10k', 'Paint10kRefs50kCommits']),
     ...cases('GitLogAppend100', ['Projection', 'Page'], ['1000', '5000', '10000']),
@@ -68,6 +69,14 @@ export const scenarios = {
   ],
   encoding: cases('LargeDocumentEncoding', ['read', 'firstFrame', 'write'], ['gbk', 'utf-16le', 'utf-8-bom'], ['64MiB']),
   modules: [
+    ...cases('FoldedViewport', ['Hidden4096', 'Hidden1000000']),
+    ...cases('GutterViewport', ['Paint100000', 'Hit100000', 'Replace100000']),
+    'BenchmarkCollapseWithCarets512', 'BenchmarkFirstFold1000000',
+    ...cases('DesktopEvents', ['Write64KiB', 'Backend1', 'Backend128', 'Watch2048', 'terminal64KiB', 'process64KiB']),
+    ...cases('SnapshotText', ['original2MiB', 'edited2MiB']), ...cases('PositionRoundTrip', ['ascii2MiB', 'mixed2MiB']),
+    ...cases('MatchSelection', ['next4096', 'all4096']), ...cases('SelectionPaint', ['4096', '65536']), 'BenchmarkStreamSelection',
+    'BenchmarkOccurrenceSequence', ...cases('Reselect', ['first', 'repeat', 'alternate']), 'BenchmarkMirrorLongLine',
+    ...cases('ProcessGrid', ['opaque', 'fading']), 'BenchmarkProcessWidgets', 'BenchmarkProcessOutput', 'BenchmarkProcessLogPack',
     'BenchmarkDocBlockPaint', 'BenchmarkDocBlockScroll', 'BenchmarkDocBlockNavigate20',
     'BenchmarkTableScroll', 'BenchmarkTableKeyDown',
     ...cases('CoreToggleLineComment', ['100KiB', '1MiB', '8MiB']),
@@ -86,13 +95,17 @@ export const scenarios = {
     'BenchmarkTokenizeJava',
     'BenchmarkHighlighterLine', 'BenchmarkHighlighterTypeLetter', 'BenchmarkHighlighterKeystroke',
   ],
-  agentManager: cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
+  agentManager: [
+    ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
+    'BenchmarkAgentReplayBurst',
+  ],
   terminal: [
     ...['PlainText', 'ColoredText', 'CJKText', 'Scrollback', 'ScrollbackWide', 'FullScreenRedraw', 'FullScreenRedrawStamped']
       .map(op => `BenchmarkWrite${op}`),
     'BenchmarkRow', 'BenchmarkWidth', 'BenchmarkOSC52ClipboardWrite', 'BenchmarkImagesUnused', 'BenchmarkEncodeKittyKey',
     'BenchmarkAppendMouse', 'BenchmarkSearchScrollback', 'BenchmarkSelectedText',
     'BenchmarkFillHistory', 'BenchmarkResizeHistory',
+    ...cases('CopyHistory', ['10000lines'], ['4KiB', '256KiB', 'clipboard256KiB', 'selection']),
     ...['AtScrollback', 'Scrollback', 'ScrollbackOneMatch', 'ResultLimit', 'OSC8Scrollback'].map(op => `BenchmarkLinks${op}`),
     ...cases('LogicalLineNumbersLargeScrollback', ['live', 'scrolled']),
     ...cases('DecodeImage', ['png', 'jpeg'], ['1024', '2048']), ...cases('WordBounds', ['default', 'custom']),
