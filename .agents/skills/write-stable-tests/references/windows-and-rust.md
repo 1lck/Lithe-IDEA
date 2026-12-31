@@ -1,18 +1,17 @@
 # Windows desktop Go and Core Rust test stability
 
-## Run local Windows verification in the VM
+## When to verify on Windows
 
-Use the local Windows VM under [debug-windows-on-parallels](../../debug-windows-on-parallels/SKILL.md).
-GitHub Actions Windows checks remain part of CI.
+Desktop CI covers Windows for routine changes. When native Windows evidence is
+needed, use a real machine under [debug-windows](../../debug-windows/SKILL.md).
 
-Record guest and output architectures, emulation, source revision and toolchain.
-Run as the interactive user with the correct Go, GNU Rust target, MinGW-w64 GCC,
+Record the machine and output architectures, source revision and toolchain. Run with the correct Go, GNU Rust target, MinGW-w64 GCC,
 Node.js and Git for Windows Bash. The current desktop wrapper supports Windows
-amd64; an ARM64 guest does not establish native Windows ARM64 client support.
+amd64 only.
 
 ## Time current desktop Go tests
 
-From the guest checkout:
+From the checkout on the Windows machine:
 
 ```powershell
 ./.agents/skills/write-stable-tests/scripts/test-stability-windows.ps1 -Scope DesktopGo -GoPackages ./internal/core -GoTestPattern '<focused-test>'
@@ -32,7 +31,7 @@ thread. Run the affected packages with the race detector where the target
 Windows toolchain supports it; report an unavailable race lane explicitly.
 
 UI changes also require actual headless screenshots attached to the PR under
-`develop-lithe` section 五. Native windows, ConPTY, installation and updates need
+[interface.md](../../develop-lithe/references/interface.md). Native windows, ConPTY, installation and updates need
 their Windows workflow checks in addition to headless output.
 
 ## Run Rust tests where the implementation lives
@@ -76,6 +75,5 @@ zero matches, failed tests, and timed-out process trees. The existing
 fixtures on Linux does not establish Windows PowerShell 5 or native Windows
 process-cleanup coverage.
 
-At the end of the session, clean up task-owned processes and restore the VM's
-initial lifecycle as required by the VM Skill. An x64 run emulated on ARM64 must
-be identified as such; it is not a native AMD64 performance baseline.
+At the end of the session, clean up task-owned processes and files as required
+by the `debug-windows` Skill.

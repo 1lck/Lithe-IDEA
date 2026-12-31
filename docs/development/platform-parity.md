@@ -4,7 +4,7 @@
 
 ## 更新宿主能力
 
-1. 遵循 [develop-lithe 第十节](../../.agents/skills/develop-lithe/SKILL.md#十跨平台功能矩阵与提交门禁)。每个可独立验收的宿主能力在 [features](../../shared/platform-feature-matrix/features/) 下拥有一个稳定的 `<id>.json`。插件独有能力由插件仓库记录。
+1. 什么时候要更新，以及小改动怎样处理门禁，见[验证与交付](../../.agents/skills/develop-lithe/references/verification.md#功能矩阵)。每个可独立验收的宿主能力在 [features](../../shared/platform-feature-matrix/features/) 下拥有一个稳定的 `<id>.json`。插件独有能力由插件仓库记录。
 2. 参照相邻条目填写分组、能力、负责人和验证步骤。分别为 `macos`、`windows`、`linux` 填写 `implementationStatus`、`verificationStatus` 和 `evidence`。代码已接入但未运行时保留 `implemented` 和 `pending`，只在完成实际验证后写 `verified`。状态含义以 [metadata.json](../../shared/platform-feature-matrix/metadata.json) 为准。
 3. 在仓库根目录校验记录与路径，生成需要的阅读视图。只提交源记录，生成的 HTML、Markdown、CSV 和汇总 JSON 留在 `.artifacts/platform-feature-matrix/`。
 

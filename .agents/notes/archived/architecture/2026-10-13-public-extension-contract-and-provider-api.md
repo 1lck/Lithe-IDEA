@@ -1,6 +1,11 @@
 # Agent 笔记：公共扩展契约与原生 Provider 接入方向
 
-状态：提议中
+状态：已实现
+归档日期：2026-12-31
+
+## 归档原因
+
+归档前的状态是“提议中”。提案面向旧客户端。落地后的边界见[插件能力与领域边界](../../implemented/architecture/2026-10-31-plugin-capability-and-domain-boundaries.md)，接口进度见[插件 API 计划](../../../../docs/development/macos-plugin-api-plan.md)，字段以 Core 仓库的插件契约为准。
 
 > Viva 迁移状态（2026-11-08）：下文记录旧 macOS 客户端的已实现能力及当时的后续计划，不代表 Viva 已完成对应宿主功能。当前目标为 macOS 和 Windows 共用 Viva 与 Core；新宿主的能力声明、可信安装及两平台验收以功能矩阵和实际代码为准。
 

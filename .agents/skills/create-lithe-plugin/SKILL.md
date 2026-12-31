@@ -7,7 +7,7 @@ description: 创建新的 Lithe 插件，或为已有插件新增语言服务器
 
 插件契约、SDK、API 等级和示例插件都在持续演进。本 Skill 只规定流程、长期不变的原则和验收要求，不复制任何字段、接口名、版本号或命令；这些内容一律以第一节“参考地址”中的当前版本为准。
 
-插件开发只在插件自己的仓库进行。任务需要同时修改宿主（本仓库）或 Core 仓库时，那部分改动还必须遵守 `.agents/skills/develop-lithe/SKILL.md` 的全部规则，其中第三节“插件归属与宿主零依赖”规定了宿主一侧不得收录哪些插件内容。
+插件开发只在插件自己的仓库进行。任务需要同时修改宿主（本仓库）或 Core 仓库时，那部分改动还必须遵守 `.agents/skills/develop-lithe/SKILL.md` 的全部规则，其中[插件架构与零依赖](../develop-lithe/references/plugin-architecture.md)规定了宿主一侧不得收录哪些插件内容。
 
 ## 用词约定
 
@@ -39,11 +39,11 @@ description: 创建新的 Lithe 插件，或为已有插件新增语言服务器
 | 清单字段、权限、激活事件、启动模板、信任规则、插件翻译文件、插件日志协议 | 契约 `README.md` 及其引用的 schema 和 fixture |
 | 日志级别语义、通道、目录事件 | Core 仓库 `rust/logging/README.md` 和 `rust/logging/events/` |
 | 插件能力边界、新增插件 API | `.agents/notes/implemented/architecture/2026-10-31-plugin-capability-and-domain-boundaries.md` |
-| API 领域扩展、版本限制、日志与错误码、四语 SDK 交付 | [develop-lithe 的“API 复用与版本演进”](../develop-lithe/SKILL.md#api-复用与版本演进) |
+| API 领域扩展、版本限制、日志与错误码、四语 SDK 交付 | [API 复用与版本演进](../develop-lithe/references/plugin-architecture.md#二api-复用与版本演进) |
 | 为插件所需的公共 API 准备 PR | Core 的 [API PR 提交指南（中文）](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/guides/plugin-api-pr-guide.zh-CN.md) |
 | 语言服务器的构建与资源归属 | `.agents/notes/implemented/architecture/2026-09-30-lsp-plugin-build-and-distribution.md` |
 | 插件进入插件市场 | [Lithe Store 发布指南](https://github.com/Lithe-IDEA/Lithe-store/blob/main/docs/publishing.md) |
-| 插件内容与宿主的边界 | `.agents/skills/develop-lithe/SKILL.md` 第三节“插件归属与宿主零依赖” |
+| 插件内容与宿主的边界 | [插件归属与宿主零依赖](../develop-lithe/references/plugin-architecture.md#三插件归属与宿主零依赖) |
 | 契约变更的登记与验证 | [插件契约只在 Rust Core](../develop-lithe/references/plugin-architecture.md#四插件契约只在-rust-core) |
 
 验证目标应用时，先从宿主对应提交的 [Core 构建脚本](../../../scripts/desktop/build-desktop-core.sh) 读取 `PINNED_CORE_REVISION`，核对该修订的契约、SDK 和 fixture。Core 主线新增的能力要等目标宿主升级后才能依赖。契约和实现冲突时，列出对应版本及差异，不能仅凭主线资料宣称已兼容。新增 API 与引入新版本的贡献决策必须同时遵守上表链接的“API 复用与版本演进”，不能把历史升版说明当作本次升版依据。
@@ -52,11 +52,11 @@ description: 创建新的 Lithe 插件，或为已有插件新增语言服务器
 
 1. **日志接线是交付条件。** 第四节中对象存在的每一项都必须完成，并按第五节验收。缺任何一项，插件都按未完成处理，不得以“功能已经可用”为由跳过或推迟。对象不存在的项按“不适用”处理。
 2. **插件是声明式包。** 宿主读取插件清单，再启动其中声明的进程或加载其中声明的动态库。插件的后端、工具和 `processView` 总在自己的进程里运行。只有清单声明的原生动态库（`nativeView`、`terminalProvider`）可能加载进 Lithe 进程，这时库崩溃会使 Lithe 一起退出。库在进程内还是独立进程运行，由 Core 的策略和用户的选择决定，插件不能在清单里指定，两种方式都要测试；独立进程也不是安全沙箱。插件不得要求宿主或 Core 按插件名、工具名增加分支。
-3. **选能满足需求的最低 API 等级及已有能力版本**，只声明实际用到的能力和权限。需要扩展 API 或引入新版本时，先按 [API 复用与版本演进](../develop-lithe/SKILL.md#api-复用与版本演进)判断，不得自行套用“新增字段就升版”的做法。
+3. **选能满足需求的最低 API 等级及已有能力版本**，只声明实际用到的能力和权限。需要扩展 API 或引入新版本时，先按 [API 复用与版本演进](../develop-lithe/references/plugin-architecture.md#二api-复用与版本演进)判断，不得自行套用“新增字段就升版”的做法。
 4. **运行时不下载任何东西。** 插件用到的外部程序、运行时入口和 SDK 都在构建时获取，按锁定的哈希或 commit 校验后放进插件包。安装后的插件必须能离线运行。
 5. **已安装的插件包只读。** 插件只写宿主通过启动模板提供的可写目录，不得从插件包路径推导任何可写路径。
 6. **插件进程只在需要时启动。** 每个提供者由自己的激活事件启动，不得设计成应用启动或项目打开时就常驻。
-7. **契约缺能力时提出公共扩展，不得绕过。** API-01–45 是可扩展的领域分类，当前方法清单没有某项能力不表示禁止增加。按 `develop-lithe` 第三节“插件能力”提出所属领域的公共 API 变更，并完成其日志、错误码和四语 SDK 交付要求；不得用私有字段、借 stderr 传数据或要求宿主特判来实现。依赖该扩展的插件路径在契约和宿主支持前不得交付为可用。
+7. **契约缺能力时提出公共扩展，不得绕过。** API-01–45 是可扩展的领域分类，当前方法清单没有某项能力不表示禁止增加。按[插件能力](../develop-lithe/references/plugin-architecture.md#一插件能力)提出所属领域的公共 API 变更，并完成其日志、错误码和四语 SDK 交付要求；不得用私有字段、借 stderr 传数据或要求宿主特判来实现。依赖该扩展的插件路径在契约和宿主支持前不得交付为可用。
 8. **插件的全部内容只在插件仓库。** 插件的源码、清单、构建脚本和锁文件，插件的全部测试（包括端到端测试），插件的功能矩阵，插件文案的翻译，以及构建资源的说明，都只在插件仓库维护。不得把这些内容提交到宿主仓库或 Core 仓库，也不得要求宿主或 Core 的测试、CI、功能矩阵或 i18n 词条为插件兜底。
 
 ## 三、流程
@@ -191,10 +191,10 @@ description: 创建新的 Lithe 插件，或为已有插件新增语言服务器
    - 使用原生日志文件时，文件只出现在宿主提供的日志目录。
 
    只看到日志窗口“有输出”不算验收。
-4. **翻译。** 分别把宿主界面语言切换为中文和英文，确认插件的清单文案、设置、插件界面和插件返回给用户的文字都显示为对应语言；翻译文件通过契约 schema 校验，缺少某条译文时按契约的回退顺序显示。UI 改动还须按 [develop-lithe](../develop-lithe/SKILL.md) 第五节生成、检查无头截图并附到插件 PR；用例和截图留在插件仓库。
+4. **翻译。** 分别把宿主界面语言切换为中文和英文，确认插件的清单文案、设置、插件界面和插件返回给用户的文字都显示为对应语言；翻译文件通过契约 schema 校验，缺少某条译文时按契约的回退顺序显示。UI 改动还须按[界面与文案](../develop-lithe/references/interface.md#界面改动附截图)生成、检查无头截图并附到插件 PR；用例和截图留在插件仓库。
 5. **功能矩阵。** 插件仓库的功能矩阵覆盖本次新增或修改的每项能力，状态与实际验证结果一致：没有实际执行过的平台不得标为已验证。
 6. **只读。** 比较一次完整工作流前后已安装插件包的文件清单或哈希，结果必须一致。
-7. **平台。** Windows 本地验收使用本机虚拟机；传输与清理按 [debug-windows-on-parallels](../debug-windows-on-parallels/SKILL.md)，插件的工具链、架构及测试入口仍由插件仓库决定，不套用宿主的构建目标。各平台的日志存储进度以 Core 仓库 `rust/logging/README.md` 的当前说明为准。没有在某个平台上实际执行过工作流，就不得声称该平台已验证。
+7. **平台。** 需要在 Windows 上验收时使用实机，连接与清理按 [debug-windows](../debug-windows/SKILL.md)，插件的工具链、架构及测试入口仍由插件仓库决定，不套用宿主的构建目标。各平台的日志存储进度以 Core 仓库 `rust/logging/README.md` 的当前说明为准。没有在某个平台上实际执行过工作流，就不得声称该平台已验证。
 8. **清理。** 验证结束后关闭本次启动的 Lithe 和全部插件进程，并确认没有残留。
 
 ## 六、交付说明
