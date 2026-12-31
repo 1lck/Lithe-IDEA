@@ -435,6 +435,11 @@ func TestWorkspaceLinksKeepDestinationsSeparateFromTitles(t *testing.T) {
 	w := &previewWindow{rootID: "workspace", path: "docs/index.md"}
 	for _, tc := range []struct{ raw, want string }{
 		{`[Guide](guide.md "Read me")`, "guide.md"},
+		{`[Guide](guide.md (Details))`, "guide.md"},
+		{`[Guide](guide.md "Details ) here")`, "guide.md"},
+		{`[Guide](guide.md 'Details ( here')`, "guide.md"},
+		{`[Guide](guide.md "Quote \" and ) here")`, "guide.md"},
+		{`[Guide](https://example.org/guide "Details ) here")`, "https://example.org/guide"},
 		{`[Guide](<a%20b.md> 'Details')`, "a%20b.md"},
 		{`[Guide](#intro "Introduction")`, "#intro"},
 		{`[Guide](guide(v2).md#intro)`, "guide(v2).md#intro"},

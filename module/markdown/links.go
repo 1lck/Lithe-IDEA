@@ -76,13 +76,23 @@ func (w *previewWindow) restoreWorkspaceLinks(doc *markdown.Document, source str
 // Keep only the destination of a parsed link. An optional title is not
 // part of the path or fragment. URL decoding belongs to relativePath.
 func workspaceLinkDestination(raw string) string {
+	dest := linkDestinationSource(raw)
+	if strings.HasPrefix(dest, "<") {
+		return dest[1 : len(dest)-1]
+	}
+	return dest
+}
+
+// Keep the angle brackets when selecting the source for editing. The title
+// belongs to the link and survives a change of destination.
+func linkDestinationSource(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if inner, ok := strings.CutPrefix(raw, "<"); ok {
 		dest, _, closed := strings.Cut(inner, ">")
 		if !closed {
 			return ""
 		}
-		return dest
+		return raw[:len(dest)+2]
 	}
 	if i := strings.IndexAny(raw, " \t"); i >= 0 {
 		title := strings.TrimSpace(raw[i:])
