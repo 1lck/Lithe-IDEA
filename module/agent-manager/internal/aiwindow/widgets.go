@@ -567,6 +567,8 @@ func failureTextIn(lang i18n.Language, code string) string {
 		return i18n.Shared(lang, "desktop.aiWindow.error.usage.saveFailed")
 	case "agentUsage.invalidPrice":
 		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidPrice")
+	case "agentUsage.invalidModelAlias":
+		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidModelAlias")
 	case "agentUsage.invalidCurrency":
 		return i18n.Shared(lang, "desktop.aiWindow.error.usage.invalidCurrency")
 	case "agentUsage.noExchangeRate":

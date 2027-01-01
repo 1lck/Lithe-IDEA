@@ -53,14 +53,15 @@ func TestRequestColumnsDropTheLeastNeededFirst(t *testing.T) {
 		{2000, all},
 		{1466, all},
 		{1465, without(colProvider, colFirstToken)},
-		{1297, without(colProvider, colFirstToken, colRequested, colEffort)},
-		{1121, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate)},
-		{1053, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colDuration, colSpeed)},
-		// The prompt drops before the billing columns (cache write, cache read, cost).
-		{893, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colDuration, colSpeed, colPrompt)},
-		{749, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colDuration, colSpeed, colPrompt, colCacheWrite, colCacheRead, colCost)},
+		{1297, without(colProvider, colFirstToken, colEffort)},
+		{1237, without(colProvider, colFirstToken, colEffort, colHitRate)},
+		{1169, without(colProvider, colFirstToken, colEffort, colHitRate, colDuration, colSpeed)},
+		// Prompt drops before Requested, which stays visible beside Served and the billing columns.
+		{1009, without(colProvider, colFirstToken, colEffort, colHitRate, colDuration, colSpeed, colPrompt)},
+		{865, without(colProvider, colFirstToken, colEffort, colHitRate, colDuration, colSpeed, colPrompt, colRequested)},
+		{749, without(colProvider, colFirstToken, colEffort, colHitRate, colDuration, colSpeed, colPrompt, colRequested, colCacheWrite, colCacheRead, colCost)},
 		// What never goes stays however narrow the room is.
-		{0, without(colProvider, colFirstToken, colRequested, colEffort, colHitRate, colDuration, colSpeed, colPrompt, colCacheWrite, colCacheRead, colCost)},
+		{0, without(colProvider, colFirstToken, colEffort, colHitRate, colDuration, colSpeed, colPrompt, colRequested, colCacheWrite, colCacheRead, colCost)},
 	} {
 		if got := requestColumnsFor(fullRequests(), test.room); !reflect.DeepEqual(got, test.want) {
 			t.Errorf("requestColumnsFor(room %v) = %v, want %v", test.room, got, test.want)

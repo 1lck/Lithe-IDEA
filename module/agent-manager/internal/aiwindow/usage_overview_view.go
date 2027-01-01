@@ -68,6 +68,8 @@ type chartKey struct {
 	line   bool
 	// excludeCache says the tokens are counted without the cache's.
 	excludeCache bool
+	// showModelID formats model series labels as standard IDs instead of official display names.
+	showModelID bool
 	// money is the currency a cost is plotted in.
 	money money
 }
@@ -439,7 +441,7 @@ func (w *window) splitName(split usageSplit) string {
 // groupName is the name of a group of the chart and the list: the model, the provider, both, the
 // agent or the purpose, by what the usage is divided by.
 func (w *window) groupName(key agents.GroupKey, split usageSplit) string {
-	model := key.Model
+	model := w.displayModel(key.Model)
 	if model == "" {
 		model = i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
 	}
@@ -661,7 +663,7 @@ func (w *window) trendCard(o *overviewModel, wide bool) {
 	p := &w.pal
 	u := &w.model.usage
 	v := &w.overview
-	key := chartKey{answer: o.version, lang: w.lang, dark: p.dark, metric: u.metric, line: u.line, excludeCache: u.excludeCache, money: w.model.pricing.money()}
+	key := chartKey{answer: o.version, lang: w.lang, dark: p.dark, metric: u.metric, line: u.line, excludeCache: u.excludeCache, showModelID: u.showModelID, money: w.model.pricing.money()}
 	if !v.built || v.key != key {
 		v.key = key
 		v.build(w, o, u.metric, u.line, u.excludeCache)

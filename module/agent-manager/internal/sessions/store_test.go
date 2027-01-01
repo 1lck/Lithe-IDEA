@@ -31,27 +31,28 @@ var lineByLine = chunkLimits{chunk: 1, line: MaxLineBytes}
 // line is a line of a format no real agent has. Calls, texts and threads belong to the last
 // "session" or "use" line, which the parser carries across chunks in its state.
 type line struct {
-	Type     string  `json:"type"`
-	ID       string  `json:"id,omitempty"`
-	Parent   string  `json:"parent,omitempty"`
-	CWD      string  `json:"cwd,omitempty"`
-	Kind     string  `json:"kind,omitempty"`
-	At       *int64  `json:"at,omitempty"`
-	Updated  *int64  `json:"updated,omitempty"`
-	Title    bool    `json:"title,omitempty"`
-	Key      string  `json:"key,omitempty"`
-	Model    string  `json:"model,omitempty"`
-	Provider string  `json:"provider,omitempty"`
-	Thread   string  `json:"thread,omitempty"`
-	Input    *uint64 `json:"input,omitempty"`
-	Output   *uint64 `json:"output,omitempty"`
-	Duration *uint64 `json:"duration,omitempty"`
-	First    *uint64 `json:"first,omitempty"`
-	Error    string  `json:"error,omitempty"`
-	Purpose  string  `json:"purpose,omitempty"`
-	Cancel   bool    `json:"cancel,omitempty"`
-	Text     string  `json:"text,omitempty"`
-	Bad      string  `json:"bad,omitempty"`
+	Type      string  `json:"type"`
+	ID        string  `json:"id,omitempty"`
+	Parent    string  `json:"parent,omitempty"`
+	CWD       string  `json:"cwd,omitempty"`
+	Kind      string  `json:"kind,omitempty"`
+	At        *int64  `json:"at,omitempty"`
+	Updated   *int64  `json:"updated,omitempty"`
+	Title     bool    `json:"title,omitempty"`
+	Key       string  `json:"key,omitempty"`
+	Requested string  `json:"requested,omitempty"`
+	Model     string  `json:"model,omitempty"`
+	Provider  string  `json:"provider,omitempty"`
+	Thread    string  `json:"thread,omitempty"`
+	Input     *uint64 `json:"input,omitempty"`
+	Output    *uint64 `json:"output,omitempty"`
+	Duration  *uint64 `json:"duration,omitempty"`
+	First     *uint64 `json:"first,omitempty"`
+	Error     string  `json:"error,omitempty"`
+	Purpose   string  `json:"purpose,omitempty"`
+	Cancel    bool    `json:"cancel,omitempty"`
+	Text      string  `json:"text,omitempty"`
+	Bad       string  `json:"bad,omitempty"`
 }
 
 type testParser struct {
@@ -121,7 +122,7 @@ func (p *testParser) Scan(_ context.Context, chunk ScanChunk) (ScanOutput, error
 		case "prompt":
 			state.Prompt = &at
 		case "call":
-			call := CallRecord{Key: line.Key, SessionID: state.Session, ThreadID: line.Thread, Model: line.Model, Provider: line.Provider,
+			call := CallRecord{Key: line.Key, SessionID: state.Session, ThreadID: line.Thread, RequestedModel: line.Requested, Model: line.Model, Provider: line.Provider,
 				Tokens: Tokens{Input: line.Input, Output: line.Output}, DurationMs: line.Duration, FirstTokenMs: line.First,
 				ErrorCategory: line.Error, Purpose: line.Purpose, Cancelled: line.Cancel, Range: at, PromptRange: state.Prompt}
 			if line.At != nil {

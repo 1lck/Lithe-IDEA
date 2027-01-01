@@ -1267,6 +1267,223 @@
       "parameters": {
         "column": "string"
       }
+    },
+    {
+      "id": "desktop.aiWindow.error.usage.invalidModelAlias",
+      "description": "Usage feature failed: the requested or target model name of a mapping is invalid",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.modelNameLabel",
+      "description": "Label of the switch between official model display names and standard model IDs",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.modelNameOfficial",
+      "description": "Choice that displays actual models using their official display names",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.modelNameID",
+      "description": "Choice that displays actual models using their canonical standard IDs",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.modelNameTip",
+      "description": "Tooltip explaining the switch between official display names and standard model IDs",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.pricesTabPrices",
+      "description": "Tab for editing custom model prices in the model prices and mapping dialog",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.pricesTabAliases",
+      "description": "Tab for mapping custom requested model names to official standard models",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasesHelp",
+      "description": "Help text at the top of the model mapping tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasesEmpty",
+      "description": "Empty state text when no model mappings or unrecognized models exist",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasesConfigured",
+      "description": "Section heading for configured model mappings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasesUnmapped",
+      "description": "Section heading for unrecognized custom models seen in usage",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasUnmatched",
+      "description": "Status line under a custom model not matched to any official model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasAdd",
+      "description": "Button to add a new requested-to-official model mapping",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasEdit",
+      "description": "Tooltip of the button that links a custom model to an official model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasRemove",
+      "description": "Tooltip of the button that removes a model mapping",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasDetect",
+      "description": "Button that auto-detects the actual model via provider metadata and a lightweight probe",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasDetecting",
+      "description": "Label while auto-detecting the actual model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasDetectTip",
+      "description": "Tooltip explaining how auto-detection resolves a custom model without a gateway",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasRequested",
+      "description": "Field label for the custom requested model name in the mapping form",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasRequestedHint",
+      "description": "Placeholder for the requested model field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasTarget",
+      "description": "Field label for the target official standard model ID",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasTargetHint",
+      "description": "Placeholder for searching or entering the target official standard model ID",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasCatalogEmpty",
+      "description": "Empty state text when no official catalog models match the search text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasSaved",
+      "description": "Toast when a model mapping was saved",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "requested": "string",
+        "model": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasRemoved",
+      "description": "Toast when a model mapping was removed",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "requested": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasDetected",
+      "description": "Toast when auto-detection resolved a custom model to an actual model",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "requested": "string",
+        "model": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasDetectNotFound",
+      "description": "Toast title when auto-detection could not identify the actual model",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "requested": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasDetectNotFoundBody",
+      "description": "Toast body when auto-detection could not identify the actual model",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.usage.aliasFailed",
+      "description": "Toast title when saving or removing a model mapping failed",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -1433,7 +1650,36 @@
       "desktop.aiWindow.usage.columnUncachedInput": "Uncached In",
       "desktop.aiWindow.usage.columnCacheWrite5m": "Cache Write (5m)",
       "desktop.aiWindow.usage.columnCacheWrite1h": "Cache Write (1h)",
-      "desktop.aiWindow.usage.resizeColumn": "Resize {column} column"
+      "desktop.aiWindow.usage.resizeColumn": "Resize {column} column",
+      "desktop.aiWindow.error.usage.invalidModelAlias": "Choose a requested model and a different target model ID.",
+      "desktop.aiWindow.usage.modelNameLabel": "Model",
+      "desktop.aiWindow.usage.modelNameOfficial": "Official",
+      "desktop.aiWindow.usage.modelNameID": "Standard ID",
+      "desktop.aiWindow.usage.modelNameTip": "Show actual models by their official display names or canonical model IDs from models.dev. Requested model names stay as recorded.",
+      "desktop.aiWindow.usage.pricesTabPrices": "Prices",
+      "desktop.aiWindow.usage.pricesTabAliases": "Model mapping",
+      "desktop.aiWindow.usage.aliasesHelp": "Map custom or relay model names (such as group/astra) to their official standard model IDs. Mapped calls keep the custom name under Requested, count under the official model, and use built-in pricing automatically.",
+      "desktop.aiWindow.usage.aliasesEmpty": "No custom model mappings yet.",
+      "desktop.aiWindow.usage.aliasesConfigured": "Configured mappings",
+      "desktop.aiWindow.usage.aliasesUnmapped": "Unrecognized models",
+      "desktop.aiWindow.usage.aliasUnmatched": "Not matched to an official model",
+      "desktop.aiWindow.usage.aliasAdd": "Add mapping",
+      "desktop.aiWindow.usage.aliasEdit": "Link official model",
+      "desktop.aiWindow.usage.aliasRemove": "Remove mapping",
+      "desktop.aiWindow.usage.aliasDetect": "Auto-detect",
+      "desktop.aiWindow.usage.aliasDetecting": "Detecting…",
+      "desktop.aiWindow.usage.aliasDetectTip": "Checks configured providers' /v1/models metadata first, then sends a single lightweight probe to read the upstream response model without routing normal traffic through a gateway.",
+      "desktop.aiWindow.usage.aliasRequested": "Requested model",
+      "desktop.aiWindow.usage.aliasRequestedHint": "e.g. group/astra",
+      "desktop.aiWindow.usage.aliasTarget": "Official model ID",
+      "desktop.aiWindow.usage.aliasTargetHint": "Search official name or enter standard ID",
+      "desktop.aiWindow.usage.aliasCatalogEmpty": "No matching official models.",
+      "desktop.aiWindow.usage.aliasSaved": "Mapped {requested} to {model}",
+      "desktop.aiWindow.usage.aliasRemoved": "Removed mapping for {requested}",
+      "desktop.aiWindow.usage.aliasDetected": "Detected {requested} as {model}",
+      "desktop.aiWindow.usage.aliasDetectNotFound": "Could not detect the actual model for {requested}",
+      "desktop.aiWindow.usage.aliasDetectNotFoundBody": "Configure a matching provider key or pick an official model manually.",
+      "desktop.aiWindow.usage.aliasFailed": "Couldn't update model mapping"
     },
     "zh-CN": {
       "desktop.aiWindow.error.usage.backendUnavailable": "智能体插件的后端没有运行。",
@@ -1598,7 +1844,36 @@
       "desktop.aiWindow.usage.columnUncachedInput": "未缓存输入",
       "desktop.aiWindow.usage.columnCacheWrite5m": "缓存写入 (5m)",
       "desktop.aiWindow.usage.columnCacheWrite1h": "缓存写入 (1h)",
-      "desktop.aiWindow.usage.resizeColumn": "调整{column}列宽"
+      "desktop.aiWindow.usage.resizeColumn": "调整{column}列宽",
+      "desktop.aiWindow.error.usage.invalidModelAlias": "请填写请求模型和不同的目标模型 ID。",
+      "desktop.aiWindow.usage.modelNameLabel": "模型名",
+      "desktop.aiWindow.usage.modelNameOfficial": "官方名",
+      "desktop.aiWindow.usage.modelNameID": "标准 ID",
+      "desktop.aiWindow.usage.modelNameTip": "实际模型按 models.dev 的官方名称或官方标准 ID 显示；请求模型保持原始记录名。",
+      "desktop.aiWindow.usage.pricesTabPrices": "价格",
+      "desktop.aiWindow.usage.pricesTabAliases": "模型映射",
+      "desktop.aiWindow.usage.aliasesHelp": "将自定义或中转模型名（如 group/astra）映射到官方标准模型 ID。映射后原名保留在「请求模型」列，统计归入官方模型并自动匹配内置价格。",
+      "desktop.aiWindow.usage.aliasesEmpty": "还没有自定义模型映射。",
+      "desktop.aiWindow.usage.aliasesConfigured": "已配置的映射",
+      "desktop.aiWindow.usage.aliasesUnmapped": "未识别的模型",
+      "desktop.aiWindow.usage.aliasUnmatched": "未匹配到官方标准模型",
+      "desktop.aiWindow.usage.aliasAdd": "添加映射",
+      "desktop.aiWindow.usage.aliasEdit": "关联官方模型",
+      "desktop.aiWindow.usage.aliasRemove": "删除映射",
+      "desktop.aiWindow.usage.aliasDetect": "自动识别",
+      "desktop.aiWindow.usage.aliasDetecting": "识别中…",
+      "desktop.aiWindow.usage.aliasDetectTip": "先匹配已配置供应商的 /v1/models 元数据，未命中时再发送一次轻量探测读取上游返回的实际模型，不经网关转发日常对话。",
+      "desktop.aiWindow.usage.aliasRequested": "请求模型",
+      "desktop.aiWindow.usage.aliasRequestedHint": "例如 group/astra",
+      "desktop.aiWindow.usage.aliasTarget": "目标官方模型 ID",
+      "desktop.aiWindow.usage.aliasTargetHint": "搜索官方名称或输入标准 ID",
+      "desktop.aiWindow.usage.aliasCatalogEmpty": "没有匹配的官方模型。",
+      "desktop.aiWindow.usage.aliasSaved": "已将 {requested} 映射到 {model}",
+      "desktop.aiWindow.usage.aliasRemoved": "已删除 {requested} 的模型映射",
+      "desktop.aiWindow.usage.aliasDetected": "已识别 {requested} 的实际模型为 {model}",
+      "desktop.aiWindow.usage.aliasDetectNotFound": "未能自动识别 {requested} 的实际模型",
+      "desktop.aiWindow.usage.aliasDetectNotFoundBody": "请确认已配置对应供应商密钥，或点击关联按钮手动选择官方模型。",
+      "desktop.aiWindow.usage.aliasFailed": "无法更新模型映射"
     }
   }
 }

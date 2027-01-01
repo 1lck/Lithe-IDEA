@@ -19,6 +19,7 @@ type pricingFake struct {
 	priceSets     []priceSetCall
 	currencySets  []string
 	gatewaySets   []gatewaySetCall
+	aliasSets     []agents.ModelAlias
 	rateRefreshes []rateRefreshCall
 }
 
@@ -51,6 +52,8 @@ func (f *fakeSource) ReadUsage(ctx context.Context) (agents.UsageSettings, error
 	settings := f.pricingFake.settings
 	settings.ExchangeRates = slices.Clone(settings.ExchangeRates)
 	settings.Gateways = slices.Clone(settings.Gateways)
+	settings.ModelAliases = slices.Clone(settings.ModelAliases)
+	settings.Catalog = slices.Clone(settings.Catalog)
 	settings.Agents = slices.Clone(settings.Agents)
 	return settings, nil
 }
@@ -111,6 +114,37 @@ func (f *fakeSource) SetGateway(ctx context.Context, provider string, gateway bo
 		slices.Sort(gateways)
 	}
 	f.pricingFake.settings.Gateways = gateways
+	return nil
+}
+
+// SetModelAlias maps requested to model, or removes the mapping when model is empty, as Core does.
+func (f *fakeSource) SetModelAlias(ctx context.Context, requested, model string) error {
+	if err := userOnly(ctx); err != nil {
+		return err
+	}
+	if err := f.held(ctx, "SetModelAlias"); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pricingFake.aliasSets = append(f.pricingFake.aliasSets, agents.ModelAlias{Requested: requested, Model: model})
+	if err := f.failure("SetModelAlias"); err != nil {
+		return err
+	}
+	aliases := slices.DeleteFunc(slices.Clone(f.pricingFake.settings.ModelAliases), func(a agents.ModelAlias) bool { return a.Requested == requested })
+	if model != "" {
+		aliases = append(aliases, agents.ModelAlias{Requested: requested, Model: model})
+		slices.SortFunc(aliases, func(a, b agents.ModelAlias) int {
+			if a.Requested < b.Requested {
+				return -1
+			}
+			if a.Requested > b.Requested {
+				return 1
+			}
+			return 0
+		})
+	}
+	f.pricingFake.settings.ModelAliases = aliases
 	return nil
 }
 
