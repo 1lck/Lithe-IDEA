@@ -184,7 +184,7 @@
     {
       "id": "dev.lithe.markdown",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "markdown/dist/package",
       "icon": "markdown/assets/icon.svg",
       "listing": "markdown/assets/listing.json",
@@ -193,7 +193,7 @@
     {
       "id": "dev.lithe.markdown",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "markdown/dist/package",
       "icon": "markdown/assets/icon.svg",
       "listing": "markdown/assets/listing.json",
@@ -202,7 +202,7 @@
     {
       "id": "dev.lithe.markdown",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "markdown/dist/package",
       "icon": "markdown/assets/icon.svg",
       "listing": "markdown/assets/listing.json",
@@ -211,7 +211,7 @@
     {
       "id": "dev.lithe.markdown",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "markdown/dist/package",
       "icon": "markdown/assets/icon.svg",
       "listing": "markdown/assets/listing.json",
@@ -220,7 +220,7 @@
     {
       "id": "dev.lithe.markdown",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "markdown/dist/package",
       "icon": "markdown/assets/icon.svg",
       "listing": "markdown/assets/listing.json",

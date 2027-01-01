@@ -13,7 +13,7 @@ func TestBundledCatalogDescribesTheShippedPlugin(t *testing.T) {
 		{ID: "dev.lithe.test.described", Version: "1.0.0", Listing: &plugininstall.Listing{
 			Description: "Ships", LocalizedDescriptions: map[string]string{"zh-Hans": "随包"},
 			Overview: "## Use", LocalizedOverviews: map[string]string{"zh-Hans": "## 用法"},
-			Tags: []string{"test"}, License: "Apache-2.0", Homepage: "https://example.com/described",
+			Tags: []string{"test"}, License: "Apache-2.0", Homepage: "https://example.com/described", Experimental: true,
 		}},
 		{ID: "dev.lithe.test.plain", Version: "1.0.0"},
 	}}}
@@ -27,6 +27,9 @@ func TestBundledCatalogDescribesTheShippedPlugin(t *testing.T) {
 	}
 	if len(got.Tags) != 1 || got.License != "Apache-2.0" || got.Homepage == nil || *got.Homepage != "https://example.com/described" {
 		t.Fatalf("lost the facts: %+v", got)
+	}
+	if !got.Experimental || catalog[1].Experimental {
+		t.Fatalf("experimental is %v and %v, want it from the listing alone", got.Experimental, catalog[1].Experimental)
 	}
 	// The changelog reads the releases of a listing's repository, and a shipped plugin has none there.
 	if got.Repository != "" {

@@ -56,6 +56,7 @@ func (s *Service) BundledCatalog() []core.MarketplacePlugin {
 			plugin.Description, plugin.LocalizedDescriptions = listing.Description, listing.LocalizedDescriptions
 			plugin.Overview, plugin.LocalizedOverviews = listing.Overview, listing.LocalizedOverviews
 			plugin.Tags, plugin.License = listing.Tags, listing.License
+			plugin.Experimental = listing.Experimental
 			if listing.Homepage != "" {
 				plugin.Homepage = &listing.Homepage
 			}

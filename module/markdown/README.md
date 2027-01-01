@@ -25,7 +25,7 @@ Click a cell in a regular pipe table (including cells with escaped pipes `\|`, i
 
 ## Architecture Decisions (`module/CREATING.md`)
 
-- **Why same-repo module**: Co-evolves with Viva's `components.MarkdownView` and Lithe's editor workbench while staying isolated from the host release branch (`defaultBundled: false`). Zero host special-casing.
+- **Why same-repo module**: Co-evolves with Viva's `components.MarkdownView` and Lithe's editor workbench and ships with the desktop client as an official plugin. Zero host special-casing.
 - A `ui.customEditors` process view occupies the file's editing area. The host provides its document ID, saves the file and owns undo and redo. The module subscribes with `documents/watch`, reads the live buffer in versioned parts and sends edits through `editor/applyEdits`. A rejected edit keeps the draft available for copying before reload.
 - **Backend & language**: The Go backend uses the official Go Plugin SDK and shares the desktop Viva, editor, and `themeslot` packages through `go.work` without linking Rust Core.
 - Preferences persist to `${stateDir}/settings.json`. Per-file mode memory uses the host's stable workspace root ID and the relative path.
@@ -51,4 +51,4 @@ make package
 
 ## Platform Status
 
-Registered for `darwin-arm64`, `darwin-amd64`, `linux-amd64`, `linux-arm64`, and `windows-amd64` with `defaultBundled: false`.
+Registered for `darwin-arm64`, `darwin-amd64`, `linux-amd64`, `linux-arm64`, and `windows-amd64`, and preinstalled with the desktop client. Markdown files keep opening in the text editor until the user chooses Markdown Studio in **Open with**. `assets/listing.json` marks the plugin experimental.

@@ -134,6 +134,9 @@ type MarketplacePlugin struct {
 	// translations by language tag. No remote index carries one.
 	Overview           string            `json:"-"`
 	LocalizedOverviews map[string]string `json:"-"`
+	// Experimental is a bundled plugin's own word that it is still being tested. No remote index
+	// carries it.
+	Experimental bool `json:"-"`
 	// MarketplaceIndexURL identifies the validated source of a fetched listing. It is
 	// native-only provenance and must never appear in the Core JSON contract.
 	MarketplaceIndexURL string `json:"-"`
