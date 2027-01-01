@@ -5,6 +5,7 @@
 package main
 
 import (
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -104,6 +105,13 @@ func (w *previewWindow) writingKey(e gfx.KeyEvent) bool {
 	}
 	m := w.slash
 	if m == nil || !m.visible || !m.current(v) {
+		primary := gfx.ModifierControl
+		if runtime.GOOS == "darwin" {
+			primary = gfx.ModifierMeta
+		}
+		if e.Key == gfx.KeyEnter && e.Modifiers == primary {
+			return w.exitCurrentBlock()
+		}
 		if w.tableKey(e) {
 			return true
 		}
@@ -111,15 +119,30 @@ func (w *previewWindow) writingKey(e gfx.KeyEvent) bool {
 			if w.deleteExpandedLink() {
 				return true
 			}
+			if e.Key == gfx.KeyBackspace && w.smartBackspace() {
+				return true
+			}
 		}
 		if e.Key == gfx.KeyTab && (e.Modifiers == 0 || e.Modifiers == gfx.ModifierShift) {
 			return w.indentListItem(e.Modifiers == gfx.ModifierShift)
+		}
+		if e.Key == gfx.KeyEnter && e.Modifiers == gfx.ModifierShift {
+			return w.softLineBreak()
 		}
 		if e.Key == gfx.KeyEnter && e.Modifiers == 0 {
 			if w.completeCodeFence() {
 				return true
 			}
-			return w.continueList()
+			if w.completeMathBlock() {
+				return true
+			}
+			if w.continueList() {
+				return true
+			}
+			if w.indentCodeNewline() {
+				return true
+			}
+			return w.typoraParagraphEnter()
 		}
 		return false
 	}
@@ -155,7 +178,10 @@ func (w *previewWindow) slashKey(e gfx.KeyEvent) bool {
 		// A query may be a literal path. Only an explicit choice arms Enter.
 		if e.Key == gfx.KeyEnter && m.selected < 0 {
 			w.slash = nil
-			return w.continueList()
+			if w.continueList() {
+				return true
+			}
+			return w.typoraParagraphEnter()
 		}
 		w.insertSlash(m.matches[max(m.selected, 0)])
 	case gfx.KeyUp, gfx.KeyDown:

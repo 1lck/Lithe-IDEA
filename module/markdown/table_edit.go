@@ -1,7 +1,9 @@
 package main
 
 import (
+	"runtime"
 	"strings"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
@@ -286,143 +288,540 @@ func (t *tableProjection) SourceOffset(visible int, upstream bool) int {
 	return t.inline.parts[len(t.inline.parts)-1].source.end
 }
 
-func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
-	if e.Modifiers != 0 && !(e.Key == gfx.KeyTab && e.Modifiers == gfx.ModifierShift) {
-		return false
+func (w *previewWindow) activeTableCell() (block liveBlock, grid *tableProjection, base, cellIdx, rowIdx, colIdx int, ok bool) {
+	v, l := w.sourceView, w.live
+	if v == nil || l == nil || w.mode != modePreview {
+		return liveBlock{}, nil, 0, 0, 0, 0, false
 	}
+	start, end := v.Selection()
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	if src.LineOf(end) != line {
+		return liveBlock{}, nil, 0, 0, 0, 0, false
+	}
+	i := l.lowerBound(line)
+	if i >= len(l.blocks) {
+		return liveBlock{}, nil, 0, 0, 0, 0, false
+	}
+	b := l.blocks[i]
+	if b.kind != markdown.Table || line < b.first || b.hash == 0 || !v.DocBlockRendered(b.first) {
+		return liveBlock{}, nil, 0, 0, 0, 0, false
+	}
+	grid, _ = v.DocProjectionAt(line).(*tableProjection)
+	if grid == nil || grid.columns <= 0 {
+		return liveBlock{}, nil, 0, 0, 0, 0, false
+	}
+	base = src.LineStart(b.first)
+	for index, cell := range grid.cells {
+		if start >= base+cell.start && end <= base+grid.paddingEnd(cell.end) {
+			return b, grid, base, index, index / grid.columns, index % grid.columns, true
+		}
+	}
+	return liveBlock{}, nil, 0, 0, 0, 0, false
+}
+
+func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
 	switch e.Key {
 	case gfx.KeyTab, gfx.KeyEnter, gfx.KeyLeft, gfx.KeyRight, gfx.KeyBackspace, gfx.KeyDelete, gfx.KeyHome, gfx.KeyEnd, gfx.KeyUp, gfx.KeyDown:
 	default:
 		return false
 	}
-	v, l := w.sourceView, w.live
-	if l == nil {
+	b, grid, base, index, _, _, ok := w.activeTableCell()
+	if !ok {
 		return false
 	}
-	start, end := v.Selection()
+	v := w.sourceView
 	src := v.TextSnapshot()
-	line := src.LineOf(start)
-	i := l.lowerBound(line)
-	if i == len(l.blocks) {
-		return false
+	start, end := v.Selection()
+	anchor, caret := v.SelectionOffsets()
+	cell := grid.cells[index]
+	cellStart, cellEnd := base+cell.start, base+cell.end
+	primary := gfx.ModifierControl
+	if runtime.GOOS == "darwin" {
+		primary = gfx.ModifierMeta
 	}
-	b := l.blocks[i]
-	if b.kind != markdown.Table || line < b.first || b.hash == 0 || !v.DocBlockRendered(b.first) {
-		return false
-	}
-	base := src.LineStart(b.first)
-	grid, _ := v.DocProjectionAt(line).(*tableProjection)
-	if grid == nil {
-		return false
-	}
-	for index, cell := range grid.cells {
-		if start < base+cell.start || end > base+grid.paddingEnd(cell.end) {
-			continue
+	mods := e.Modifiers
+	shift := mods&gfx.ModifierShift != 0
+	edge := runtime.GOOS == "darwin" && mods&gfx.ModifierMeta != 0
+	word := mods&gfx.ModifierAlt != 0 || (runtime.GOOS != "darwin" && mods&gfx.ModifierControl != 0)
+
+	// Protect pipe separators from modified deletes and intra-cell selection extensions.
+	switch e.Key {
+	case gfx.KeyBackspace:
+		if w.isReadOnly() {
+			return true
 		}
-		next := index + 1
-		switch e.Key {
-		case gfx.KeyBackspace:
-			return w.isReadOnly() || (start == end && start == base+cell.start)
-		case gfx.KeyDelete:
-			return w.isReadOnly() || (start == end && end >= base+cell.end)
-		case gfx.KeyHome:
-			return v.SetSelection(base+cell.start, base+cell.start)
-		case gfx.KeyEnd:
-			return v.SetSelection(base+cell.end, base+cell.end)
-		case gfx.KeyLeft, gfx.KeyRight:
-			if start != end {
-				return false
-			}
-			if e.Key == gfx.KeyLeft {
-				if start != base+cell.start {
-					return false
+		if start != end {
+			return false
+		}
+		if start <= cellStart {
+			return true
+		}
+		if edge || mods == primary {
+			return w.replaceSource(cellStart, start, "", cellStart, cellStart)
+		}
+		if word {
+			lineBase := src.LineStart(src.LineOf(start))
+			raw := strings.TrimSuffix(src.Line(src.LineOf(start)), "\r")
+			del := start
+			for del > cellStart {
+				r, sz := utf8.DecodeLastRuneInString(raw[:del-lineBase])
+				if r != ' ' && r != '\t' {
+					break
 				}
-				if index == 0 {
-					return true
+				del -= sz
+			}
+			for del > cellStart {
+				r, sz := utf8.DecodeLastRuneInString(raw[:del-lineBase])
+				if r == ' ' || r == '\t' {
+					break
 				}
-				at := base + grid.cells[index-1].end
-				return v.SetSelection(at, at)
+				del -= sz
 			}
-			if end < base+cell.end {
-				return false
+			return w.replaceSource(del, start, "", del, del)
+		}
+		return false
+	case gfx.KeyDelete:
+		if w.isReadOnly() {
+			return true
+		}
+		if start != end {
+			return false
+		}
+		if end >= cellEnd {
+			return true
+		}
+		if edge || mods == primary {
+			return w.replaceSource(end, cellEnd, "", end, end)
+		}
+		if word {
+			lineBase := src.LineStart(src.LineOf(end))
+			raw := strings.TrimSuffix(src.Line(src.LineOf(end)), "\r")
+			del := end
+			for del < cellEnd {
+				r, sz := utf8.DecodeRuneInString(raw[del-lineBase : cellEnd-lineBase])
+				if r != ' ' && r != '\t' {
+					break
+				}
+				del += sz
 			}
-			if next == len(grid.cells) {
+			for del < cellEnd {
+				r, sz := utf8.DecodeRuneInString(raw[del-lineBase : cellEnd-lineBase])
+				if r == ' ' || r == '\t' {
+					break
+				}
+				del += sz
+			}
+			return w.replaceSource(end, del, "", end, end)
+		}
+		return false
+	case gfx.KeyHome:
+		if shift {
+			return v.SetSelection(anchor, cellStart)
+		}
+		return v.SetSelection(cellStart, cellStart)
+	case gfx.KeyEnd:
+		if shift {
+			return v.SetSelection(anchor, cellEnd)
+		}
+		return v.SetSelection(cellEnd, cellEnd)
+	case gfx.KeyLeft:
+		if edge {
+			if shift {
+				return v.SetSelection(anchor, cellStart)
+			}
+			return v.SetSelection(cellStart, cellStart)
+		}
+		if shift {
+			if caret <= cellStart {
 				return true
 			}
-			at := base + grid.cells[next].start
-			return v.SetSelection(at, at)
-		case gfx.KeyUp:
-			next = index - grid.columns
-		case gfx.KeyDown, gfx.KeyEnter:
-			next = index + grid.columns
-		case gfx.KeyTab:
-			if e.Modifiers == gfx.ModifierShift {
-				next = index - 1
-			}
+			lineBase := src.LineStart(src.LineOf(caret))
+			raw := strings.TrimSuffix(src.Line(src.LineOf(caret)), "\r")
+			_, sz := utf8.DecodeLastRuneInString(raw[:caret-lineBase])
+			return v.SetSelection(anchor, max(cellStart, caret-max(sz, 1)))
 		}
-		if next < 0 {
-			if e.Key == gfx.KeyUp && b.first > 0 {
+		if mods != 0 {
+			return false
+		}
+		if start != end {
+			return false
+		}
+		if start != cellStart {
+			return false
+		}
+		if index == 0 {
+			if b.first > w.fmLines {
 				at := trimCR(src, src.LineEnd(b.first-1))
 				return v.SetSelection(at, at)
 			}
 			return true
 		}
-		if next >= len(grid.cells) {
-			if e.Key == gfx.KeyDown {
-				if b.last+1 < src.LineCount() {
-					at := src.LineStart(b.last + 1)
-					return v.SetSelection(at, at)
-				}
+		at := base + grid.cells[index-1].end
+		return v.SetSelection(at, at)
+	case gfx.KeyRight:
+		if edge {
+			if shift {
+				return v.SetSelection(anchor, cellEnd)
+			}
+			return v.SetSelection(cellEnd, cellEnd)
+		}
+		if shift {
+			if caret >= cellEnd {
 				return true
 			}
-			if w.isReadOnly() {
-				return true
-			}
-			at := trimCR(src, src.LineEnd(b.last))
-			row := w.newline() + "|" + strings.Repeat("   |", grid.columns)
-			caret := at + len(w.newline()) + 2 + 4*(next-len(grid.cells))
-			return w.replaceSource(at, at, row, caret, caret)
+			lineBase := src.LineStart(src.LineOf(caret))
+			raw := strings.TrimSuffix(src.Line(src.LineOf(caret)), "\r")
+			_, sz := utf8.DecodeRuneInString(raw[caret-lineBase : cellEnd-lineBase])
+			return v.SetSelection(anchor, min(cellEnd, caret+max(sz, 1)))
 		}
-		target := grid.cells[next]
-		v.SetSelection(base+target.start, base+target.end)
-		return true
-	}
-	return false
-}
-
-// Viva splits rows before parsing inline code, so even a pipe between
-// backticks needs a table escape. Keep the escape and pipe in one edit.
-func (w *previewWindow) escapeTablePipeInput(start, end int) bool {
-	v, l := w.sourceView, w.live
-	if v == nil || l == nil || w.mode != modePreview || w.isReadOnly() {
-		return false
-	}
-	src := v.TextSnapshot()
-	line := src.LineOf(start)
-	if src.LineOf(end) != line {
-		return false
-	}
-	i := l.lowerBound(line)
-	if i >= len(l.blocks) {
-		return false
-	}
-	b := l.blocks[i]
-	if b.kind != markdown.Table || line < b.first || b.hash == 0 || !v.DocBlockRendered(b.first) {
-		return false
-	}
-	grid, _ := v.DocProjectionAt(line).(*tableProjection)
-	if grid == nil {
-		return false
-	}
-	base := src.LineStart(b.first)
-	for _, cell := range grid.cells {
-		if start < base+cell.start || end > base+grid.paddingEnd(cell.end) {
-			continue
-		}
-		if start > base+cell.start && isEscapedAt(grid.inline.source, start-base) {
+		if mods != 0 {
 			return false
 		}
-		return w.replaceSource(start, end, `\|`, start+2, start+2)
+		if start != end {
+			return false
+		}
+		if end < cellEnd {
+			return false
+		}
+		if index+1 == len(grid.cells) {
+			if b.last+1 < src.LineCount() {
+				at := src.LineStart(b.last + 1)
+				return v.SetSelection(at, at)
+			}
+			return true
+		}
+		at := base + grid.cells[index+1].start
+		return v.SetSelection(at, at)
 	}
-	return false
+
+	if mods != 0 && !(e.Key == gfx.KeyTab && mods == gfx.ModifierShift) {
+		return false
+	}
+	next := index + 1
+	switch e.Key {
+	case gfx.KeyUp:
+		next = index - grid.columns
+	case gfx.KeyDown, gfx.KeyEnter:
+		next = index + grid.columns
+	case gfx.KeyTab:
+		if mods == gfx.ModifierShift {
+			next = index - 1
+		}
+	}
+	if next < 0 {
+		if e.Key == gfx.KeyUp && b.first > w.fmLines {
+			at := trimCR(src, src.LineEnd(b.first-1))
+			return v.SetSelection(at, at)
+		}
+		return true
+	}
+	if next >= len(grid.cells) {
+		if e.Key == gfx.KeyDown {
+			if b.last+1 < src.LineCount() {
+				at := src.LineStart(b.last + 1)
+				return v.SetSelection(at, at)
+			}
+			return true
+		}
+		if w.isReadOnly() {
+			return true
+		}
+		at := trimCR(src, src.LineEnd(b.last))
+		row := w.newline() + "|" + strings.Repeat("   |", grid.columns)
+		caret := at + len(w.newline()) + 2 + 4*(next-len(grid.cells))
+		return w.replaceSource(at, at, row, caret, caret)
+	}
+	target := grid.cells[next]
+	v.SetSelection(base+target.start, base+target.end)
+	return true
+}
+
+// escapeTableTextInput sanitizes pipes and newlines typed or pasted inside a
+// live table cell so column alignment and row structure stay intact.
+func (w *previewWindow) escapeTableTextInput(start, end int, text string) bool {
+	if w.isReadOnly() {
+		return false
+	}
+	_, grid, base, index, _, _, ok := w.activeTableCell()
+	if !ok {
+		return false
+	}
+	cell := grid.cells[index]
+	if start < base+cell.start || end > base+grid.paddingEnd(cell.end) {
+		return false
+	}
+	if text == "|" && start > base+cell.start && isEscapedAt(grid.inline.source, start-base) {
+		return false
+	}
+	sanitized := sanitizeTableCellText(text)
+	if sanitized == text {
+		return false
+	}
+	return w.replaceSource(start, end, sanitized, start+len(sanitized), start+len(sanitized))
+}
+
+func sanitizeTableCellText(text string) string {
+	var b strings.Builder
+	b.Grow(len(text) + 4)
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case '\r':
+			if i+1 < len(text) && text[i+1] == '\n' {
+				i++
+			}
+			b.WriteString("<br>")
+		case '\n':
+			b.WriteString("<br>")
+		case '|':
+			if !isEscapedAt(text, i) {
+				b.WriteString(`\|`)
+			} else {
+				b.WriteByte('|')
+			}
+		default:
+			b.WriteByte(text[i])
+		}
+	}
+	return b.String()
+}
+
+// splitTableRowCells splits a Markdown pipe-table row into individual trimmed
+// cell contents while respecting backslash-escaped pipes (`\|`).
+func splitTableRowCells(line string) []string {
+	s := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+	if strings.HasPrefix(s, "|") {
+		s = s[1:]
+	}
+	if strings.HasSuffix(s, "|") && !isEscapedAt(s, len(s)-1) {
+		s = s[:len(s)-1]
+	}
+	var cells []string
+	start := 0
+	for i := 0; i <= len(s); i++ {
+		if i < len(s) && s[i] == '\\' {
+			i++
+			continue
+		}
+		if i < len(s) && s[i] != '|' {
+			continue
+		}
+		cells = append(cells, strings.TrimSpace(s[start:i]))
+		start = i + 1
+	}
+	return cells
+}
+
+func formatTableRow(cells []string) string {
+	var b strings.Builder
+	b.WriteByte('|')
+	for _, c := range cells {
+		b.WriteByte(' ')
+		if c == "" {
+			b.WriteByte(' ')
+		} else {
+			b.WriteString(c)
+		}
+		b.WriteString(" |")
+	}
+	return b.String()
+}
+
+func tableAlignSeparator(align markdown.Align) string {
+	switch align {
+	case markdown.AlignCenter:
+		return ":---:"
+	case markdown.AlignRight:
+		return "---:"
+	default:
+		return "---"
+	}
+}
+
+func parseTableRows(raw string, cols int) [][]string {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	if len(lines) < 2 {
+		return nil
+	}
+	rows := make([][]string, 0, len(lines))
+	for _, line := range lines {
+		cells := splitTableRowCells(line)
+		for len(cells) < cols {
+			cells = append(cells, "")
+		}
+		if len(cells) > cols {
+			cells = cells[:cols]
+		}
+		rows = append(rows, cells)
+	}
+	return rows
+}
+
+func joinTableRows(rows [][]string, nl string) string {
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = formatTableRow(r)
+	}
+	return strings.Join(out, nl)
+}
+
+func tableSetColumnAlign(raw string, cols, col int, align markdown.Align, nl string) (string, bool) {
+	rows := parseTableRows(raw, cols)
+	if len(rows) < 2 || col < 0 || col >= cols {
+		return "", false
+	}
+	rows[1][col] = tableAlignSeparator(align)
+	return joinTableRows(rows, nl), true
+}
+
+func tableInsertRow(raw string, cols, afterRow int, nl string) (string, int, bool) {
+	rows := parseTableRows(raw, cols)
+	if len(rows) < 2 {
+		return "", 0, false
+	}
+	insertPhys := 2
+	if afterRow >= 1 {
+		insertPhys = min(afterRow+2, len(rows))
+	}
+	blank := make([]string, cols)
+	rows = append(rows[:insertPhys], append([][]string{blank}, rows[insertPhys:]...)...)
+	joined := joinTableRows(rows, nl)
+	off := 0
+	for i := 0; i < insertPhys; i++ {
+		off += len(formatTableRow(rows[i])) + len(nl)
+	}
+	return joined, off + 2, true
+}
+
+func tableDeleteRow(raw string, cols, rowIdx int, nl string) (string, bool) {
+	rows := parseTableRows(raw, cols)
+	if len(rows) <= 3 || rowIdx <= 0 {
+		return "", false
+	}
+	phys := rowIdx + 1
+	if phys >= len(rows) {
+		return "", false
+	}
+	rows = append(rows[:phys], rows[phys+1:]...)
+	return joinTableRows(rows, nl), true
+}
+
+func tableInsertColumn(raw string, cols, afterCol int, headerLabel, nl string) (string, bool) {
+	rows := parseTableRows(raw, cols)
+	if len(rows) < 2 || cols >= 16 {
+		return "", false
+	}
+	idx := min(max(afterCol+1, 0), cols)
+	for i := range rows {
+		val := ""
+		if i == 0 {
+			val = headerLabel
+		} else if i == 1 {
+			val = "---"
+		}
+		r := rows[i]
+		rows[i] = append(r[:idx], append([]string{val}, r[idx:]...)...)
+	}
+	return joinTableRows(rows, nl), true
+}
+
+func tableDeleteColumn(raw string, cols, col int, nl string) (string, bool) {
+	rows := parseTableRows(raw, cols)
+	if len(rows) < 2 || cols <= 1 || col < 0 || col >= cols {
+		return "", false
+	}
+	for i := range rows {
+		rows[i] = append(rows[i][:col], rows[i][col+1:]...)
+	}
+	return joinTableRows(rows, nl), true
+}
+
+func (w *previewWindow) mutateActiveTable(fn func(raw string, cols, rowIdx, colIdx int, nl string) (next string, relCaret int, ok bool)) bool {
+	if w.isReadOnly() {
+		return false
+	}
+	b, grid, base, _, rowIdx, colIdx, ok := w.activeTableCell()
+	if !ok {
+		return false
+	}
+	src := w.sourceView.TextSnapshot()
+	to := trimCR(src, src.LineEnd(b.last))
+	raw, _ := src.Substring(base, to)
+	nl := w.newline()
+	next, relCaret, changed := fn(raw, grid.columns, rowIdx, colIdx, nl)
+	if !changed {
+		return false
+	}
+	caret := base + min(max(relCaret, 0), len(next))
+	return w.replaceSource(base, to, next, caret, caret)
+}
+
+func tableCellCaretOffset(raw string, cols, rowIdx, colIdx int) int {
+	cells := tableRanges(raw, cols)
+	if len(cells) == 0 || cols <= 0 {
+		return 2
+	}
+	rows := len(cells) / cols
+	rowIdx = min(max(rowIdx, 0), rows-1)
+	colIdx = min(max(colIdx, 0), cols-1)
+	return cells[rowIdx*cols+colIdx].start
+}
+
+func (w *previewWindow) setTableColumnAlign(align markdown.Align) bool {
+	return w.mutateActiveTable(func(raw string, cols, rowIdx, colIdx int, nl string) (string, int, bool) {
+		next, ok := tableSetColumnAlign(raw, cols, colIdx, align, nl)
+		if !ok {
+			return "", 0, false
+		}
+		return next, tableCellCaretOffset(next, cols, rowIdx, colIdx), true
+	})
+}
+
+func (w *previewWindow) addTableRowBelow() bool {
+	return w.mutateActiveTable(func(raw string, cols, rowIdx, colIdx int, nl string) (string, int, bool) {
+		next, _, ok := tableInsertRow(raw, cols, rowIdx, nl)
+		if !ok {
+			return "", 0, false
+		}
+		return next, tableCellCaretOffset(next, cols, rowIdx+1, colIdx), true
+	})
+}
+
+func (w *previewWindow) deleteActiveTableRow() bool {
+	return w.mutateActiveTable(func(raw string, cols, rowIdx, colIdx int, nl string) (string, int, bool) {
+		next, ok := tableDeleteRow(raw, cols, rowIdx, nl)
+		if !ok {
+			return "", 0, false
+		}
+		return next, tableCellCaretOffset(next, cols, max(rowIdx-1, 0), colIdx), true
+	})
+}
+
+func (w *previewWindow) addTableColumnRight() bool {
+	return w.mutateActiveTable(func(raw string, cols, rowIdx, colIdx int, nl string) (string, int, bool) {
+		label := tr(w.lang, "slash.column")
+		next, ok := tableInsertColumn(raw, cols, colIdx, label, nl)
+		if !ok {
+			return "", 0, false
+		}
+		return next, tableCellCaretOffset(next, cols+1, rowIdx, colIdx+1), true
+	})
+}
+
+func (w *previewWindow) deleteActiveTableColumn() bool {
+	return w.mutateActiveTable(func(raw string, cols, rowIdx, colIdx int, nl string) (string, int, bool) {
+		next, ok := tableDeleteColumn(raw, cols, colIdx, nl)
+		if !ok {
+			return "", 0, false
+		}
+		return next, tableCellCaretOffset(next, cols-1, rowIdx, max(colIdx-1, 0)), true
+	})
+}
+
+func (w *previewWindow) deleteActiveTable() bool {
+	b, _, _, _, _, _, ok := w.activeTableCell()
+	if !ok {
+		return false
+	}
+	return w.deleteBlock(b.first, b.last)
 }

@@ -20,11 +20,28 @@ import (
 
 // Private to the module: Viva passes span styles through to DecorateSpan.
 const (
+	alertStyle     markdown.Style = 1 << 5
 	syntaxStyle    markdown.Style = 1 << 6
 	highlightStyle markdown.Style = 1 << 7
 )
 
+func (w *previewWindow) alertKindForLabel(label string) string {
+	for _, k := range alertKindsOrder {
+		if label == alertDisplayLabel(w.lang, k) || strings.EqualFold(label, k) {
+			return k
+		}
+	}
+	return "note"
+}
+
 func (w *previewWindow) decorateInline(s markdown.Span) (components.MarkdownSpanDecoration, bool) {
+	if s.Style&alertStyle != 0 {
+		kind := w.alertKindForLabel(s.Text)
+		accent, fill := alertPalette(kind, w.around.dark())
+		c := lookFromSurroundings(&w.around).Colors
+		border := c.Editor.Mix(accent, 0.30)
+		return components.MarkdownSpanDecoration{Fill: fill, Border: border, BorderWidth: 1, Color: accent, Radius: 4, PadX: 6, PadY: 1}, true
+	}
 	if s.Style&highlightStyle != 0 {
 		fill := gfx.RGB24(0xffdf65)
 		if w.around.dark() {
@@ -82,6 +99,11 @@ type inlineProjection struct {
 	quoteGroup    int // index of shared groupQuote, or -1
 	leadPrefixGrp int // index of leading heading/list/task groupPrefix, or -1
 	task, checked bool
+	alertKind     string
+	alertLabel    string
+	alertStart    int
+	alertEnd      int
+	alertActive   bool
 	source        string
 	block         markdown.Block
 	runs          []inlineRun
@@ -222,6 +244,7 @@ func newInlineProjection(doc *markdown.Document, src string, refDefs string) *in
 		if !p.buildFlatLines(&bl) {
 			return nil
 		}
+		p.detectAlertHeader(&bl)
 		return p
 	}
 
@@ -234,7 +257,27 @@ func newInlineProjection(doc *markdown.Document, src string, refDefs string) *in
 	if len(p.runs) > maxInlineRuns {
 		return nil
 	}
+	p.detectAlertHeader(&bl)
 	return p
+}
+
+func (p *inlineProjection) detectAlertHeader(bl *blockLines) {
+	if p.block.Quote <= 0 || len(bl.lines) == 0 {
+		return
+	}
+	ln := bl.lines[0]
+	if kind, ok := parseAlertTag(p.source[ln.lineStart:ln.trailEnd]); ok {
+		p.alertKind = kind
+		p.alertLabel = strings.ToUpper(kind)
+		p.alertStart = ln.prefixEnd
+		p.alertEnd = ln.bodyEnd
+	}
+}
+
+func (p *inlineProjection) setAlertLabel(label string) {
+	if p.alertKind != "" && label != "" {
+		p.alertLabel = label
+	}
 }
 
 // appendInlineCell parses one table cell byte slice [cellStart, cellEnd) of
@@ -1543,7 +1586,7 @@ func (p *inlineProjection) updateActive(caret int) bool {
 			if caret < r.start {
 				break
 			}
-			if r.span.Image != "" && caret >= r.start && caret <= r.end {
+			if r.span.Image != "" && caret > r.start && caret < r.end {
 				nextRun = i
 				break
 			}
@@ -1563,13 +1606,15 @@ func (p *inlineProjection) updateActive(caret int) bool {
 		}
 	}
 
-	changed := p.active != nextRun || p.activeMask != nextMask || !slices.Equal(p.activeExtra, nextExtra)
+	nextAlertActive := p.alertKind != "" && caret >= 0 && (caret >= p.alertStart && caret <= p.alertEnd || p.quoteGroup >= 0 && (p.quoteGroup < 64 && nextMask&(1<<uint(p.quoteGroup)) != 0))
+	changed := p.active != nextRun || p.activeMask != nextMask || p.alertActive != nextAlertActive || !slices.Equal(p.activeExtra, nextExtra)
 	if !changed {
 		return false
 	}
 	p.active = nextRun
 	p.activeMask = nextMask
 	p.activeExtra = nextExtra
+	p.alertActive = nextAlertActive
 	return true
 }
 
@@ -1646,13 +1691,42 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 	}
 
 	prefixShown := p.prefixRevealed()
-	taskPlaceholderDone := false
+	lineHasContent := false
+	lineAt := len(p.source)
+	if len(p.runs) > 0 {
+		lineAt = p.runs[0].start
+	}
+	alertEmitted := false
 	for i, r := range p.runs {
-		if !taskPlaceholderDone && p.task && !prefixShown && r.kind != runPrefix && r.kind != runQuotePrefix {
-			out = l.appendSpan(out, r.start, r.start, markdown.Span{Text: "\u2003\u2002"})
-			taskPlaceholderDone = true
-		}
 		emitCompIfDue(r.start)
+
+		if p.alertKind != "" && r.kind != runPrefix && r.kind != runQuotePrefix && r.kind != runNewline &&
+			r.start >= p.alertStart && r.end <= p.alertEnd {
+			if !p.alertActive {
+				if !alertEmitted {
+					out = l.appendSpan(out, p.alertStart, p.alertEnd, markdown.Span{Text: p.alertLabel, Style: markdown.Bold | alertStyle})
+					alertEmitted = true
+					lineHasContent = true
+				}
+				continue
+			}
+			// Reveal raw `[!KIND]` tag with subtle syntax highlight when editing line 0.
+			sp := r.span
+			sp.Style |= syntaxStyle
+			if !compInserted && p.compCaret > r.body && p.compCaret < r.end {
+				left := sp
+				left.Text = p.source[r.body:p.compCaret]
+				out = l.appendSpan(out, r.body, p.compCaret, left)
+				emitCompIfDue(p.compCaret)
+				right := sp
+				right.Text = p.source[p.compCaret:r.end]
+				out = l.appendSpan(out, p.compCaret, r.end, right)
+			} else {
+				out = l.appendSpan(out, r.body, r.end, sp)
+			}
+			lineHasContent = true
+			continue
+		}
 
 		if r.span.Image != "" {
 			sp := r.span
@@ -1667,11 +1741,13 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 					right := sp
 					right.Text = p.source[p.compCaret:r.end]
 					out = l.appendSpan(out, p.compCaret, r.end, right)
+					lineHasContent = true
 					continue
 				}
 				sp.Text = p.source[r.start:r.end]
 			}
 			out = l.appendSpan(out, r.start, r.end, sp)
+			lineHasContent = true
 			continue
 		}
 
@@ -1685,6 +1761,9 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 				} else {
 					out = l.appendSpan(out, r.start, r.body, markdown.Span{Text: p.source[r.start:r.body], Style: syntaxStyle})
 				}
+				lineHasContent = true
+			} else if !lineHasContent {
+				lineAt = r.end
 			}
 		case runEscape:
 			sp := r.span
@@ -1698,12 +1777,20 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 			} else {
 				out = l.appendSpan(out, r.body, r.end, sp)
 			}
-		case runText, runNewline:
+			lineHasContent = true
+		case runNewline:
+			if !lineHasContent {
+				out = l.appendPlaceholder(out, lineAt, "\u200b")
+			}
+			out = l.appendSpan(out, r.body, r.end, r.span)
+			lineHasContent = false
+			lineAt = r.end
+		case runText:
 			sp := r.span
-			if p.checked && !prefixShown && r.kind == runText {
+			if p.checked && !prefixShown {
 				sp.Style |= markdown.Strike
 			}
-			if !compInserted && r.kind == runText && p.compCaret > r.body && p.compCaret < r.end {
+			if !compInserted && p.compCaret > r.body && p.compCaret < r.end {
 				left := sp
 				left.Text = p.source[r.body:p.compCaret]
 				out = l.appendSpan(out, r.body, p.compCaret, left)
@@ -1714,6 +1801,7 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 			} else {
 				out = l.appendSpan(out, r.body, r.end, sp)
 			}
+			lineHasContent = true
 		default: // runInline (legacy flat runs)
 			sp := r.span
 			if p.checked && !prefixShown {
@@ -1721,13 +1809,13 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 			}
 			r.span = sp
 			out = l.appendInline(out, p.source, r, i == p.active)
+			lineHasContent = true
 		}
 	}
-	if p.task && !prefixShown && !taskPlaceholderDone {
-		end := len(p.source)
-		out = l.appendSpan(out, end, end, markdown.Span{Text: "\u2003\u2002"})
-	}
 	emitCompIfDue(len(p.source))
+	if !lineHasContent && p.compText == "" {
+		out = l.appendPlaceholder(out, lineAt, "\u200b")
+	}
 	// Ensure empty blocks still carry at least one anchor part so VisibleOffset/SourceOffset stay valid.
 	if len(l.parts) == 0 {
 		l.add(len(p.source), len(p.source), 0)
@@ -1760,6 +1848,11 @@ func (l *liveLocator) appendSpan(out []markdown.Span, start, end int, s markdown
 	return append(out, s)
 }
 
+func (l *liveLocator) appendPlaceholder(out []markdown.Span, at int, text string) []markdown.Span {
+	l.addPlaceholder(at, len(text))
+	return append(out, markdown.Span{Text: text})
+}
+
 func (l *liveLocator) appendInline(out []markdown.Span, src string, r inlineRun, active bool) []markdown.Span {
 	if active && r.body > r.start {
 		out = l.appendSpan(out, r.start, r.body, markdown.Span{Text: src[r.start:r.body], Style: syntaxStyle})
@@ -1780,6 +1873,9 @@ func (p *inlineProjection) VisibleOffset(source int) int {
 		return 0
 	}
 	for _, part := range p.parts {
+		if part.placeholder && source <= part.source.end {
+			return part.visible.start
+		}
 		if part.source.start == part.source.end && source >= part.source.end {
 			continue
 		}
@@ -1804,12 +1900,16 @@ func (p *inlineProjection) SourceOffset(visible int, upstream bool) int {
 	return l.visibleToSource(visible, upstream)
 }
 
-// StepSource implements editorview.DocVisualStepper so keyboard Shift+Left/Right
-// selection advances by visible characters across hidden delimiters and URLs
-// without stalling on invisible bytes.
+// StepSource implements editorview.DocVisualStepper so both normal Left/Right
+// and Shift+Left/Right move smoothly across hidden inline delimiters and links
+// without getting stuck between paired markers (e.g. `*|*`) or walking across
+// hidden link URLs byte-by-byte.
 func (p *inlineProjection) StepSource(source int, dir int, extend bool) (int, bool) {
-	if !extend || len(p.parts) == 0 {
+	if len(p.parts) == 0 {
 		return 0, false
+	}
+	if !extend {
+		return p.stepCaretAcrossDelimiters(source, dir)
 	}
 	totalVis := p.parts[len(p.parts)-1].visible.end
 	curVis := p.VisibleOffset(source)
@@ -1869,6 +1969,112 @@ func (p *inlineProjection) StepSource(source int, dir int, extend bool) (int, bo
 		return pt.source.end, true
 	}
 	return len(p.source) + 1, true
+}
+
+// stepCaretAcrossDelimiters makes plain Left/Right feel like Typora:
+//   - entering a hidden inline formatting group jumps straight to its content edge
+//     (revealing delimiters cleanly without stopping inside `*|*` or at the end of a URL);
+//   - exiting an active non-link formatting group jumps cleanly over its closing/opening
+//     delimiter run in one keystroke instead of stalling between `*|*`.
+func (p *inlineProjection) stepCaretAcrossDelimiters(source int, dir int) (int, bool) {
+	if dir > 0 {
+		// 1. Entering one or more nested hidden inline groups at their start.
+		bestBody := -1
+		for gi, g := range p.groups {
+			if g.kind != groupInline || p.isGroupActive(gi) || g.bodyStart <= g.start {
+				continue
+			}
+			if source == g.start && g.bodyStart > bestBody {
+				bestBody = g.bodyStart
+			}
+		}
+		if bestBody > source {
+			// Include immediately adjacent nested opening delimiters (e.g. `***x***`).
+			cur := bestBody
+			for changed := true; changed; {
+				changed = false
+				for gi, g := range p.groups {
+					if g.kind == groupInline && !p.isGroupActive(gi) && g.start == cur && g.bodyStart > cur {
+						cur = g.bodyStart
+						changed = true
+					}
+				}
+			}
+			return cur, true
+		}
+		// 2. Exiting an active non-link inline group from its right content boundary.
+		bestEnd := -1
+		for gi, g := range p.groups {
+			if g.kind != groupInline || g.isLink || !p.isGroupActive(gi) || g.end <= g.bodyEnd {
+				continue
+			}
+			if source == g.bodyEnd && g.end > bestEnd {
+				bestEnd = g.end
+			}
+		}
+		if bestEnd > source {
+			cur := bestEnd
+			for changed := true; changed; {
+				changed = false
+				for gi, g := range p.groups {
+					if g.kind == groupInline && !g.isLink && p.isGroupActive(gi) && g.bodyEnd == cur && g.end > cur {
+						cur = g.end
+						changed = true
+					}
+				}
+			}
+			return cur, true
+		}
+		return 0, false
+	}
+	// dir < 0
+	// 1. Entering one or more nested hidden inline groups (including links) from their right edge.
+	bestBody := len(p.source) + 1
+	for gi, g := range p.groups {
+		if g.kind != groupInline || p.isGroupActive(gi) || g.end <= g.bodyEnd {
+			continue
+		}
+		if source == g.end && g.bodyEnd < bestBody {
+			bestBody = g.bodyEnd
+		}
+	}
+	if bestBody < source {
+		cur := bestBody
+		for changed := true; changed; {
+			changed = false
+			for gi, g := range p.groups {
+				if g.kind == groupInline && !p.isGroupActive(gi) && g.end == cur && g.bodyEnd < cur {
+					cur = g.bodyEnd
+					changed = true
+				}
+			}
+		}
+		return cur, true
+	}
+	// 2. Exiting an active non-link inline group from its left content boundary.
+	bestStart := len(p.source) + 1
+	for gi, g := range p.groups {
+		if g.kind != groupInline || g.isLink || !p.isGroupActive(gi) || g.bodyStart <= g.start {
+			continue
+		}
+		if source == g.bodyStart && g.start < bestStart {
+			bestStart = g.start
+		}
+	}
+	if bestStart < source {
+		cur := bestStart
+		for changed := true; changed; {
+			changed = false
+			for gi, g := range p.groups {
+				if g.kind == groupInline && !g.isLink && p.isGroupActive(gi) && g.bodyStart == cur && g.start < cur {
+					cur = g.start
+					changed = true
+				}
+			}
+		}
+		return cur, true
+	}
+	return 0, false
 }
 
 // BalanceSelection implements editorview.DocSelectionBalancer so intra-block

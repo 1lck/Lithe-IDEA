@@ -1853,3 +1853,212 @@ func TestDocBlockProjectedNavigationNeverSplitsCRLF(t *testing.T) {
 		t.Fatalf("CRLF End landed at %d, want 5", a)
 	}
 }
+
+type syntheticHeadingProjection struct {
+	source string
+	level  int
+	prefix int
+}
+
+func (p *syntheticHeadingProjection) SetCaret(doc *markdown.Document, _ int) bool {
+	if len(doc.Blocks) > 0 {
+		return false
+	}
+	doc.Reset()
+	if p.level > 0 {
+		doc.AppendHeading(0, p.level, []markdown.Span{{Text: p.source[p.prefix:]}})
+	} else {
+		doc.AppendParagraph(0, 0, []markdown.Span{{Text: p.source}})
+	}
+	return true
+}
+
+func (p *syntheticHeadingProjection) VisibleOffset(src int) int {
+	return max(0, src-p.prefix)
+}
+
+func (p *syntheticHeadingProjection) SourceOffset(vis int, _ bool) int {
+	return p.prefix + min(max(vis, 0), len(p.source)-p.prefix)
+}
+
+func TestDocBlockProjectedVerticalNavigationAndWrappedHeading(t *testing.T) {
+	const heading = "# A long wrapped heading line that certainly wraps across multiple visual rows inside a narrow column"
+	const body = "Paragraph below heading"
+	const source = heading + "\n\n" + body
+	hProj := &syntheticHeadingProjection{source: heading, level: 1, prefix: 2}
+	pProj := &syntheticHeadingProjection{source: body, level: 0, prefix: 0}
+	v := newTestView(t, source)
+	v.SetFont(Font{Size: 15, LineSpacing: 1.5})
+	v.SetWrap(true)
+	v.SetDocRenderDefault(true)
+	v.SetDocBlockCallbacks(DocBlockCallbacks{
+		Inline: true,
+		SourceOffset: func(_ *markdown.Document, visible int, _ bool) int {
+			return visible
+		},
+		RequestParse: func(docGen uint64, rev int, blockID uint64, startLine, endLine int, contentHash uint64, _, _ string) {
+			var doc markdown.Document
+			var proj DocProjection = pProj
+			if startLine == 0 {
+				proj = hProj
+			}
+			proj.SetCaret(&doc, -1)
+			v.InstallPreparedDocBlock(PreparedDocBlock{
+				DocGeneration: docGen, Revision: rev, BlockID: blockID, ContentHash: contentHash,
+				Doc: doc, Projection: proj,
+			})
+		},
+	})
+	v.SetDocBlockCandidates(1, v.Revision(), []DocBlockCandidate{
+		{StartLine: 0, EndLine: 0, ContentHash: 1},
+		{StartLine: 2, EndLine: 2, ContentHash: 2},
+	})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{X: 0, Y: 0, Width: 260, Height: 400}
+	look := Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111), Caret: gfx.RGB24(0xFFFFFF)}
+	v.focused = true
+	v.Paint(canvas, area, look)
+	v.Paint(canvas, area, look)
+
+	// Start near the beginning of the wrapped H1 and press Down repeatedly.
+	// Caret must advance on every press across wrapped heading rows and reach the body paragraph.
+	v.SetSelection(4, 4)
+	v.Paint(canvas, area, look)
+	prev := 4
+	reachedBody := false
+	bodyStart := strings.Index(source, body)
+	for step := 0; step < 12; step++ {
+		v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyDown})
+		v.Paint(canvas, area, look)
+		_, cur := v.Selection()
+		if cur <= prev {
+			t.Fatalf("Down stalled at step %d: offset stayed %d -> %d", step, prev, cur)
+		}
+		prev = cur
+		if cur >= bodyStart {
+			reachedBody = true
+			break
+		}
+	}
+	if !reachedBody {
+		t.Fatalf("Down never reached body paragraph; final offset=%d", prev)
+	}
+
+	// Pressing Up from body must walk back cleanly into the H1.
+	for step := 0; step < 12; step++ {
+		v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyUp})
+		v.Paint(canvas, area, look)
+		_, cur := v.Selection()
+		if cur < len(heading) {
+			return
+		}
+	}
+	_, cur := v.Selection()
+	t.Fatalf("Up never re-entered H1; final offset=%d", cur)
+}
+
+func TestDocBlockLinkClickModifierInEditableMode(t *testing.T) {
+	const source = "Intro\n\nVisit [Docs](https://example.org) now"
+	v := newTestView(t, source)
+	var tree gfx.Tree
+	parts := tree.Feature("editor")
+	v.Bind(tree.ID(parts, "hit"), parts)
+	v.SetWrap(true)
+	v.SetDocRenderDefault(true)
+	var opened []string
+	v.SetDocBlockCallbacks(DocBlockCallbacks{
+		Inline:                    true,
+		LinkClickRequiresModifier: true,
+		SourceOffset:              func(_ *markdown.Document, visible int, _ bool) int { return visible },
+		OnLinkClick:               func(dest string, _ uint64) { opened = append(opened, dest) },
+		RequestParse: func(docGen uint64, rev int, blockID uint64, startLine, endLine int, contentHash uint64, _, _ string) {
+			var doc markdown.Document
+			doc.Parse("Visit [Docs](https://example.org) now")
+			v.InstallPreparedDocBlock(PreparedDocBlock{
+				DocGeneration: docGen, Revision: rev, BlockID: blockID, ContentHash: contentHash,
+				Doc: doc,
+			})
+		},
+	})
+	v.SetDocBlockCandidates(1, v.Revision(), []DocBlockCandidate{{StartLine: 2, EndLine: 2, ContentHash: 7}})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{X: 0, Y: 0, Width: 500, Height: 200}
+	look := Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111), Caret: gfx.RGB24(0xFFFFFF)}
+	v.Paint(canvas, area, look)
+	v.Paint(canvas, area, look)
+
+	if len(v.docs.paintedLinks) == 0 {
+		t.Fatal("expected link hit region")
+	}
+	linkID := parts.At(v.docs.paintedLinks[0].base)
+	var linkRect gfx.Rect
+	for _, h := range canvas.Hits() {
+		if h.ID == linkID {
+			linkRect = h.Bounds
+			break
+		}
+	}
+	if linkRect.Width <= 0 {
+		t.Fatal("missing painted link bounds")
+	}
+	cx, cy := linkRect.X+linkRect.Width/2, linkRect.Y+linkRect.Height/2
+
+	// Plain click in editable mode places caret instead of opening link.
+	v.Pointer(gfx.PointerEvent{Target: linkID, Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: cx, Y: cy})
+	v.Pointer(gfx.PointerEvent{Target: linkID, Kind: gfx.PointerUp, Button: gfx.PointerButtonPrimary, X: cx, Y: cy})
+	if len(opened) != 0 {
+		t.Fatalf("plain click opened link in editable mode: %v", opened)
+	}
+	if _, caret := v.Selection(); caret < strings.Index(source, "Visit") {
+		t.Fatalf("plain click did not move caret into link line: caret=%d", caret)
+	}
+
+	// Move caret back to line 0 so the unprojected test block re-renders, then test Cmd/Ctrl+Click.
+	v.SetSelection(0, 0)
+	v.Paint(canvas, area, look)
+	linkID = parts.At(v.docs.paintedLinks[0].base)
+	v.Pointer(gfx.PointerEvent{Target: linkID, Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, Modifiers: commandKey(), X: cx, Y: cy})
+	if len(opened) != 1 || opened[0] != "https://example.org" {
+		t.Fatalf("modified click did not open link: %v", opened)
+	}
+
+	// Read-only mode opens on plain click too.
+	v.SetReadOnly(true)
+	v.Pointer(gfx.PointerEvent{Target: linkID, Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: cx, Y: cy})
+	if len(opened) != 2 {
+		t.Fatalf("read-only plain click did not open link: %v", opened)
+	}
+}
+
+func TestHiddenPrefixLinesAndContentPaddingScrollbar(t *testing.T) {
+	const source = "---\ntitle: Demo\n---\n\n# Heading\n\nBody"
+	v := newTestView(t, source)
+	at := strings.Index(source, "# Heading")
+	v.SetSelection(at, at)
+	v.SetHiddenPrefixLines(3)
+	v.SetPresentation(Presentation{
+		HideLineNumbers: true,
+		ContentPadLeft:  120,
+		ContentPadRight: 120,
+	})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{X: 0, Y: 0, Width: 800, Height: 300}
+	v.Paint(canvas, area, Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111)})
+
+	if v.HiddenPrefixLines() != 3 {
+		t.Fatalf("HiddenPrefixLines = %d, want 3", v.HiddenPrefixLines())
+	}
+	if len(v.fold.boxes) != 0 {
+		t.Fatalf("hidden prefix must not paint fold placeholder boxes: %+v", v.fold.boxes)
+	}
+	if v.TextLeft() < 120 || v.TextRight() > area.Width-120 {
+		t.Fatalf("content padding not applied: textLeft=%v textRight=%v", v.TextLeft(), v.TextRight())
+	}
+	if v.bars.vertical.X+v.bars.vertical.Width != area.Width {
+		t.Fatalf("vertical scrollbar not flush right: %+v vs width %v", v.bars.vertical, area.Width)
+	}
+	v.SetHiddenPrefixLines(0)
+	if v.HiddenPrefixLines() != 0 {
+		t.Fatal("clearing hidden prefix failed")
+	}
+}

@@ -48,6 +48,12 @@ func (v *View) layoutParts(gutter float32) {
 		v.textRight = v.mm.rect.X
 	}
 	v.bars.vertical = gfx.Rect{X: right - barTrack, Y: area.Y, Width: barTrack, Height: area.Height}
+	if padR := max(v.presentation.ContentPadRight, 0); padR > 0 {
+		if v.mm.rect.Width == 0 && !v.decor.noVerticalBar {
+			padR = max(padR, barTrack)
+		}
+		v.textRight = max(v.textRight-padR, v.textLeft+40)
+	}
 	// The horizontal bar runs under the text and stops short of the vertical one, so their
 	// corners never overlap; with the minimap shown the vertical bar is past it already.
 	end := v.textRight

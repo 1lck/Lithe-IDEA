@@ -130,25 +130,36 @@ func (w *previewWindow) placeBodyCaret(v *editorview.View, line int) {
 }
 
 func (w *previewWindow) collapseFrontMatterInLive(v *editorview.View) {
+	v.SetFoldRanges(nil)
 	if w.frontMatter == nil || w.fmLines < 2 {
-		v.SetFoldRanges(nil)
+		v.SetHiddenPrefixLines(0)
 		return
 	}
 	src := v.TextSnapshot()
-	endLine := min(w.fmLines-1, src.LineCount()-1)
-	if endLine <= 0 {
+	if w.fmLines >= src.LineCount() {
+		v.SetHiddenPrefixLines(0)
 		return
 	}
-	if a, b := v.Selection(); a == 0 && b == 0 && w.fmLines < src.LineCount() {
+	if a, b := v.Selection(); a == 0 && b == 0 {
 		bodyLine := w.fmLines
 		for bodyLine < src.LineCount()-1 && strings.TrimSpace(src.Line(bodyLine)) == "" {
 			bodyLine++
 		}
 		w.placeBodyCaret(v, bodyLine)
 	}
-	rng := []editorview.FoldRange{{StartLine: 0, EndLine: endLine}}
-	v.SetFoldRanges(rng)
-	v.CollapseFolds(rng)
+	v.SetHiddenPrefixLines(w.fmLines)
+}
+
+const liveCodeHeaderHeight float32 = 28
+
+func (w *previewWindow) liveContentMargins(paneWidth float32) (padLeft, padRight float32) {
+	layout := resolveLayout(w.m.settings.get(), float64(paneWidth), float64(previewPadding), 0, "")
+	padLeft = float32(layout.OffsetX) + previewPadding
+	padRight = float32(layout.OffsetX) + previewPadding
+	if paneWidth >= 420 && padLeft < blockGutterReserve {
+		padLeft = blockGutterReserve
+	}
+	return padLeft, padRight
 }
 
 func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
@@ -165,22 +176,28 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		v.SetWrap(true)
 		v.SetDocRenderDefault(true)
 		v.SetDocBlockCallbacks(editorview.DocBlockCallbacks{
-			DecorateSpan:  w.decorateInline,
-			Inline:        true,
-			RequestParse:  w.parseLiveBlock,
-			SourceOffset:  liveSourceOffset,
-			OnLinkClick:   func(dest string, _ uint64) { w.followLink(dest) },
-			HighlightCode: w.highlightLiveCodeLine,
-			Image:         w.previewImage,
+			DecorateSpan:              w.decorateInline,
+			Inline:                    true,
+			FillTables:                true,
+			CodeHeaderHeight:          liveCodeHeaderHeight,
+			LinkClickRequiresModifier: true,
+			RequestParse:              w.parseLiveBlock,
+			SourceOffset:              liveSourceOffset,
+			OnLinkClick:               func(dest string, _ uint64) { w.followLink(dest) },
+			HighlightCode:             w.highlightLiveCodeLine,
+			Image:                     w.previewImage,
 		})
 		v.SetFocusRangeFunc(w.liveFocusRange)
 		w.collapseFrontMatterInLive(v)
 	}
 	prefs := w.m.settings.get()
+	padLeft, padRight := w.liveContentMargins(w.sourceArea.Width)
 	v.SetPresentation(editorview.Presentation{
 		HideLineNumbers: !w.showSourceLineNumbers(),
 		FocusMode:       prefs.FocusMode,
 		TypewriterMode:  prefs.TypewriterMode,
+		ContentPadLeft:  padLeft,
+		ContentPadRight: padRight,
 	})
 	w.syncCodeHighlights()
 	l := w.live
@@ -249,6 +266,9 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	}
 	projection := newInlineProjection(&doc, text, refDefs)
 	if projection != nil {
+		if projection.alertKind != "" {
+			projection.setAlertLabel(alertDisplayLabel(w.lang, projection.alertKind))
+		}
 		projection.SetCaret(&prepared.Doc, -1)
 		prepared.Projection = projection
 		prepared.EstimatedIRBytes = projection.bytes() + prepared.Doc.AllocatedBytes()
@@ -266,11 +286,12 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 		prepared.Projection = table
 		prepared.EstimatedIRBytes = table.bytes() + prepared.Doc.AllocatedBytes()
 	} else if len(doc.Blocks) == 1 && doc.Blocks[0].Kind == markdown.Item {
-		// Even when complex markup needs source editing, reserve room for
-		// the checkbox and strike completed tasks in reading mode.
+		// Even when complex markup needs source editing, strip the raw
+		// checkbox marker (rendered by the interactive checkbox overlay) and
+		// strike completed tasks in reading mode.
 		spans := doc.Spans(&doc.Blocks[0])
 		if m := taskLineRe.FindStringSubmatchIndex(text); m != nil && len(spans) > 0 && strings.HasPrefix(spans[0].Text, text[m[3]:m[5]+1]) {
-			spans[0].Text = "\u2003\u2002" + strings.TrimLeft(spans[0].Text[3:], " \t")
+			spans[0].Text = strings.TrimLeft(spans[0].Text[3:], " \t")
 			if text[m[4]] != ' ' {
 				for i := range spans {
 					spans[i].Style |= markdown.Strike
@@ -334,10 +355,35 @@ func (w *previewWindow) liveEdited(edit editorview.Edit) {
 	if w.live == nil {
 		return
 	}
-	if w.liveTooLarge() || !w.live.reparse(w.sourceView.TextSnapshot(), edit, w.fmLines) {
-		// A changed fence or metadata delimiter can reinterpret the entire tail.
-		// Rebuild once from the next frame's snapshot, even for a batch of edits.
+	if w.liveTooLarge() {
 		w.stopLiveEditing()
+		return
+	}
+	if !w.live.reparse(w.sourceView.TextSnapshot(), edit, w.fmLines) {
+		// A changed fence, front matter delimiter, or link reference definition
+		// can reinterpret the tail. Re-index in place without tearing down live
+		// mode so unchanged blocks keep their layouts and never flash raw source.
+		w.rebuildLiveIndex()
+	}
+}
+
+func (w *previewWindow) rebuildLiveIndex() {
+	l := w.live
+	if l == nil || w.sourceView == nil {
+		return
+	}
+	prevFM := w.fmLines
+	w.syncPreview()
+	l.blocks = l.index(&w.parsed, w.lineStarts, w.fmLines)
+	l.headings = countLiveHeadings(l.blocks)
+	l.refDefs, l.refLines = collectLinkRefDefs(w.parsed.Source(), w.fmLines)
+	l.installed = false
+	if prevFM != w.fmLines {
+		if w.frontMatter == nil || w.fmLines < 2 {
+			w.sourceView.SetHiddenPrefixLines(0)
+		} else if w.sourceView.HiddenPrefixLines() > 0 {
+			w.sourceView.SetHiddenPrefixLines(w.fmLines)
+		}
 	}
 }
 

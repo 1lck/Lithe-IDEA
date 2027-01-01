@@ -439,7 +439,7 @@ func (w *previewWindow) declareFrontMatterCard(look windowLook, maxWidth float32
 	}
 	countText := trFormat(w.lang, "fm.count", map[string]string{"count": strconv.Itoa(len(fm.Entries))})
 	ui.Part("front-matter")
-	outer := ui.Row().FillWidth().Shrink(0).PadSides(12, previewPadding, 4, previewPadding)
+	outer := ui.Row().FillWidth().Shrink(0).PadSides(12, 52, 4, max(previewPadding, blockGutterReserve))
 	if maxWidth > 0 {
 		outer = outer.Justify(ui.Center)
 	}
@@ -495,6 +495,7 @@ func (w *previewWindow) declareFrontMatterCard(look windowLook, maxWidth float32
 					})
 					if editBtn.Clicked() {
 						v := w.ensureSourceEditor()
+						v.SetHiddenPrefixLines(0)
 						v.UnfoldAll()
 						v.GoToLine(2)
 						w.focusSource = true

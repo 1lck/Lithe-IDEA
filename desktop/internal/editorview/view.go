@@ -175,6 +175,7 @@ type View struct {
 	// selected. goal is the column, in cells, that up and down keep to; -1 is the caret's.
 	anchor, caret                                      int
 	goal                                               int
+	goalX                                              float32
 	caretUTF16Text                                     rope.Rope
 	caretUTF16Offset, caretUTF16Line, caretUTF16Column int
 	caretUTF16Valid                                    bool
@@ -347,7 +348,7 @@ func New(cfg Config) *View {
 	// alive once edits have replaced it.
 	cfg.Content = Content{}
 	text := content.text
-	v := &View{cfg: cfg, text: text, saved: text, stateID: 1, nextStateID: 1, goal: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
+	v := &View{cfg: cfg, text: text, saved: text, stateID: 1, nextStateID: 1, goal: -1, goalX: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
 	v.history.limit = historyByteLimit
 	v.history.Move(rope.Rope{}, text)
 	v.history.Move(rope.Rope{}, text)
@@ -1205,6 +1206,7 @@ func (v *View) moved() {
 	v.reveal = true
 	v.blinkFrom = v.clock
 	v.goal = -1
+	v.goalX = -1
 }
 
 // prevRune and nextRune are the offsets of the character before and after offset.
