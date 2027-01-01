@@ -199,7 +199,7 @@ async function withFixture(host, body) {
       'LITHE_CORE_REVISION', 'LITHE_CORE_PIN', 'LITHE_CORE_BRANCH', 'LITHE_DESKTOP_NO_BUILTIN_AI',
       'CGO_CFLAGS', 'CGO_LDFLAGS', 'MACOSX_DEPLOYMENT_TARGET', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL',
       'LITHE_OFFICIAL_PLUGINS', 'LITHE_OFFICIAL_PLUGIN_ROOT', 'LITHE_PLUGIN_PUBLISHER_KEYS',
-      'APPLE_CERTIFICATE', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_SIGNING_IDENTITY',
+      'APPLE_CERTIFICATE', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_SIGNING_IDENTITY', 'APPLE_NOTARY_API_KEY',
       'LITHE_BUILD_TIME', 'LITHE_BUILD_COMMIT', 'LITHE_UPDATE_PUBLIC_KEYS', 'LITHE_REMOTE_SERVER_STAGE']) {
       delete env[name];
     }
@@ -399,6 +399,7 @@ test('Linux seals the Mac app before archiving and removes staged credentials on
     const tools = {
       clang: 'exit 0',
       'mac-bundle': `if [[ "$1" == assemble ]]; then
+        echo "$LITHE_MAC_BUNDLE_VERSION" > "$FIXTURE_ROOT/mac-version"
         mkdir -p "$4/Contents"
         cp "$3" "$4/Contents/program"
         echo "$2/entitlements.macos.plist"
@@ -406,7 +407,15 @@ test('Linux seals the Mac app before archiving and removes staged credentials on
         [[ "$1" == zip ]]
         cp "$2/Contents/seal" "$3"
       fi`,
-      rcodesign: `[[ "$*" == *'--code-signature-flags runtime'* && "$*" == *entitlements.macos.plist* ]]
+      rcodesign: `if [[ "$*" == *notary-submit* ]]; then
+        [[ "$*" == *--staple* && -z "\${APPLE_NOTARY_API_KEY:-}" ]]
+        app="\${!#}"
+        [[ "$(cat "$app/../../notary.json")" == 'fixture-key' ]]
+        if [[ -n "\${FAIL_NOTARY:-}" ]]; then echo 'notary failed' >&2; exit 1; fi
+        echo stapled >> "$app/Contents/seal"
+        exit 0
+      fi
+      [[ "$*" == *'--code-signature-flags runtime'* && "$*" == *entitlements.macos.plist* ]]
       [[ -z "\${APPLE_CERTIFICATE:-}\${APPLE_CERTIFICATE_PASSWORD:-}" && "$*" != *fixture-password* ]]
       app="\${!#}"
       if [[ "$*" == *--p12-file* ]]; then
@@ -435,7 +444,19 @@ test('Linux seals the Mac app before archiving and removes staged credentials on
     assert.equal(await readFile(path.join(out, zip), 'utf8'), 'adhoc\n');
     await run('bash', args, env);
     assert.equal(await readFile(path.join(out, zip), 'utf8'), 'certificate\n');
+    env.APPLE_NOTARY_API_KEY = 'fixture-key';
+    assert.match(await refused('bash', [...args, '--ad-hoc-sign'], env), /requires a Developer ID/);
+    assert.match(await failed('bash', args, { ...env, FAIL_NOTARY: '1' }), /notary failed/);
+    assert.equal(await readFile(path.join(out, zip), 'utf8'), 'certificate\n');
+    await run('bash', args, env);
+    assert.equal(await readFile(path.join(out, zip), 'utf8'), 'certificate\nstapled\n');
     assert.deepEqual((await readdir(out)).sort(), ['Lithe Desktop.app', zip]);
+    const preview = '0.0.1-autobuild.20261116100000';
+    await run('bash', [...args, '--autobuild', '--ad-hoc-sign'], {
+      ...channelInputs, SDKROOT: sdk, LITHE_AUTOBUILD_VERSION: preview, LITHE_UPDATE_PUBLIC_KEYS: fixtureKey,
+    });
+    assert.equal((await readFile(path.join(root, 'mac-version'), 'utf8')).trim(), preview);
+    assert.equal(await readFile(path.join(out, `lithe-${preview}-darwin-amd64.zip`), 'utf8'), 'adhoc\n');
   });
 });
 
@@ -453,13 +474,13 @@ test('a Mac builds a Windows zip with host plugin checks and the MinGW target he
   });
 });
 
-test('cross-packaging is explicit and keeps sandbox and AutoBuild native', async () => {
+test('cross-packaging on a Mac is explicit and keeps sandbox and AutoBuild native', async () => {
   await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, refused }) => {
     const script = 'scripts/desktop/package-desktop.sh';
     assert.match(await refused('bash', [script], { GOOS: 'linux' }), /requires the host GOOS/);
     assert.match(await refused('bash', [script, '--target', 'linux', '--stable']), /Missing signed plugin inputs/);
     for (const mode of [['--autobuild'], ['--sandbox-version', '1.2.3']]) {
-      assert.match(await refused('bash', [script, '--target', 'linux', ...mode]), /local preview/);
+      assert.match(await refused('bash', [script, '--target', 'linux', ...mode]), /AutoBuild on Linux/);
     }
     await assert.rejects(readFile(path.join(root, 'core-builds.txt')), { code: 'ENOENT' });
   });

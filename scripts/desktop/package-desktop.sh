@@ -116,8 +116,8 @@ if [[ "$STABLE" == 1 ]]; then
 fi
 
 if [[ ${#TARGET_ARGS[@]} -gt 0 ]]; then
-    if [[ "$GOHOSTOS" == windows || "$CHANNEL" == autobuild || -n "$SANDBOX_VERSION" ]]; then
-        echo 'Cross-packaging supports local previews and stable packages on macOS or Linux.' >&2
+    if [[ "$GOHOSTOS" == windows || ( "$CHANNEL" == autobuild && "$GOHOSTOS" != linux ) || -n "$SANDBOX_VERSION" ]]; then
+        echo 'Cross-packaging supports previews and stable packages on macOS or Linux, and AutoBuild on Linux.' >&2
         exit 2
     fi
 fi
@@ -424,7 +424,7 @@ if [[ "$GOHOSTOS:$TARGET_OS" == linux:darwin ]]; then
         printf '%s\n' "$OUT_DIR/lithe"
         exit 0
     fi
-    "$ROOT_DIR/scripts/desktop/package-mac-cross.sh" "$MAC_STAGE" "lithe-$VERSION-darwin-$ARCH" \
+    LITHE_MAC_BUNDLE_VERSION="$VERSION" "$ROOT_DIR/scripts/desktop/package-mac-cross.sh" "$MAC_STAGE" "lithe-$VERSION-darwin-$ARCH" \
         "$FORMATS" "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
     printf '%s\n' "$OUT_DIR"
     exit 0

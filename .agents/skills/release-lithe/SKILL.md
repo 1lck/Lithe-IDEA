@@ -489,8 +489,10 @@ The method and thresholds are in
 - For a desktop release, confirm before creating the tag that main already
   caches the staged release Core of all five targets for the
   `PINNED_CORE_REVISION` of the target commit:
-  `gh cache list --repo 1lck/Lithe-IDEA --ref refs/heads/main --key desktop-core-staged- --limit 50`
-  lists one key per target ending in that revision. Desktop CI and Desktop Core
+  `gh cache list --repo 1lck/Lithe-IDEA --ref refs/heads/main --key desktop- --limit 100`
+  lists `desktop-core-staged-` keys for Linux and Windows and `desktop-cross-`
+  keys for both Apple targets and the Ubuntu packaging host. Match the revision
+  inside each key and check [the signing inputs](../../../docs/ci-builds.md#macos-sdk-与签名). Desktop CI and Desktop Core
   cache save them after main changes the pin. A missing target is compiled by
   the release itself, which adds up to half an hour. When one is missing, wait
   for those runs to finish; if they failed, report it before tagging. See

@@ -65,6 +65,7 @@ runs:
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix
     - uses: ./.github/actions/setup-macos-cross
+      id: sdk
       if: steps.target.outputs.cross && startsWith(inputs.target, 'darwin-')
       with:
         sdk-url: ${{ inputs.sdk-url }}
@@ -76,7 +77,7 @@ runs:
       if: steps.target.outputs.cross
       with:
         path: .artifacts/desktop/lithe-core/${{ steps.target.outputs.rust }}/release
-        key: desktop-cross-${{ steps.target.outputs.rust }}-${{ steps.rust.outputs.cachekey }}-${{ steps.pin.outputs.revision }}-${{ inputs.sdk-sha256 }}-${{ hashFiles('scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh', '.github/actions/setup-macos-cross/action.yml', '.github/workflows/desktop-cross-build.yml') }}
+        key: desktop-cross-${{ steps.target.outputs.rust }}-${{ steps.rust.outputs.cachekey }}-${{ steps.pin.outputs.revision }}-${{ steps.sdk.outputs.sdk-id }}-${{ hashFiles('scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh', 'scripts/ci/common/apple_sdk.py', '.github/actions/setup-macos-cross/action.yml', '.github/workflows/desktop-cross-build.yml') }}
     - name: Run native checks on matching hosts and verify package contents
       shell: bash
       env:
