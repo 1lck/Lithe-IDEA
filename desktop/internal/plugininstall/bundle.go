@@ -43,6 +43,8 @@ type Listing struct {
 	Tags                  []string          `json:"tags,omitempty"`
 	License               string            `json:"license,omitempty"`
 	Homepage              string            `json:"homepage,omitempty"`
+	// Experimental says the whole plugin is still being tested, so the plugin page labels it.
+	Experimental bool `json:"experimental,omitempty"`
 }
 
 // PrepareBundle copies b's archive out of archives into private staging, then

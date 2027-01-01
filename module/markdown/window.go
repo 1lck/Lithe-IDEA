@@ -148,6 +148,9 @@ type previewWindow struct {
 	formatLinkOpen bool
 	formatLinkURL  ui.Field
 	formatLinkSpan formatRange
+	codeLangOpen   bool
+	codeLangLine   int
+	codeLangInput  ui.Field
 	outlinePinned  bool
 	outlineList    ui.ListState
 	widthMenuOpen  bool

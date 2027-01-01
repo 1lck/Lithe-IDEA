@@ -72,6 +72,13 @@ test('both workflow matrices and publication gates consume the common package co
     assert.match(jobs.publish, /needs:\n      - prepare\n      - build\n      - build-windows\n/);
     if (workflow === 'desktop-release') {
       assert.match(source, /desktop-packages.mjs verify/);
+      // Even when file associations were checked elsewhere, bundle-plugins runs on the host.
+      const hostCache = jobs.build.split('\n      - name: ').find(step => step.includes('lithe-core/aarch64-apple-darwin/release'));
+      assert.ok(hostCache, 'Restore the Apple Silicon host Core when packaging for Intel');
+      assert.match(hostCache, /if: matrix.os == 'darwin' && matrix.arch == 'amd64' && runner.arch == 'ARM64'/);
+      assert.match(hostCache, /uses: actions\/cache\/restore@v6/);
+      assert.ok(hostCache.includes('key: desktop-core-staged-aarch64-apple-darwin-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}'));
+      assert.ok(jobs.build.indexOf(hostCache) < jobs.build.indexOf('Package and verify on macOS'));
       // This job runs with !cancelled(), so both results have to be checked by name.
       assert.match(jobs.publish, /needs.build.result == 'success' && needs.build-windows.result == 'success'/);
       assert.match(jobs['resume-ci'], /needs:\n      - prepare\n      - build\n      - build-windows\n/);

@@ -108,10 +108,11 @@ func visibilityFailures(logger *treeRecordingLog) int {
 	return count
 }
 
-// An enabled plugin's build system hides the folders its layout names from a project tree
-// listed before Core knew them, as the tree is at startup, and disabling the plugin shows them
-// again. A plugin whose names Core rejects hides nothing and is logged, while the others still
-// apply.
+// An enabled plugin's build system marks the folders its layout names as auto-excluded in a
+// project tree listed before Core knew them, keeping them browsable while Show Excluded
+// Directories is on and hiding them once it is turned off. Disabling the plugin restores the
+// folder even while excluded directories are hidden. A plugin whose names Core rejects hides
+// nothing and is logged, while the others still apply.
 func TestPluginDeclaredFoldersLeaveTheProjectTree(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
@@ -146,19 +147,27 @@ func TestPluginDeclaredFoldersLeaveTheProjectTree(t *testing.T) {
 	})
 
 	h.app.reloadPluginLanguages()
-	h.settleUntil("the declared folder to leave the tree", func() bool {
-		return p.tree.find("src") != nil && p.tree.find("fixture-out") == nil
+	h.settleUntil("the declared folder to become auto-excluded in the tree", func() bool {
+		n := p.tree.find("fixture-out")
+		entry, ok := p.indexing.presentation["fixture-out"]
+		return p.tree.find("src") != nil && n != nil && n.autoExcluded && ok && entry.Excluded && entry.Source == "auto"
 	})
 	if got := visibilityFailures(logger); got != 1 {
 		t.Fatalf("the rejected plugin was logged %d times, want once: %+v", got, logger.events)
 	}
+
+	h.app.setShowExcludedDirectories(false)
+	h.settleUntil("the declared folder to leave the tree when excluded directories are hidden", func() bool {
+		return p.tree.find("src") != nil && p.tree.find("fixture-out") == nil
+	})
 
 	if err := pluginstate.New(preferences).SetEnabled(declaring, false); err != nil {
 		t.Fatal(err)
 	}
 	h.app.reloadPluginLanguages()
 	h.settleUntil("the folder to come back once its plugin is disabled", func() bool {
-		return p.tree.find("fixture-out") != nil
+		n := p.tree.find("fixture-out")
+		return n != nil && !n.autoExcluded
 	})
 }
 
@@ -203,8 +212,9 @@ func TestHiddenFoldersListTheTreeAgainOnlyWhenTheyChange(t *testing.T) {
 	}
 }
 
-// Core keeps one list for every tab, so the tab that hands it the new names lists the tree of
-// every other open tab again too.
+// Core keeps one list for every tab, so the tab that hands it the new names updates the tree
+// of every other open tab too: auto-excluding fixture-out while excluded folders are shown and
+// hiding it in every tab when excluded folders are hidden.
 func TestHiddenFoldersLeaveTheTreeOfEveryOpenTab(t *testing.T) {
 	h, alpha, beta := newTabsHarness(t)
 	clearHiddenFolders(t)
@@ -218,17 +228,18 @@ func TestHiddenFoldersLeaveTheTreeOfEveryOpenTab(t *testing.T) {
 		t.Fatal("beta did not open in a second tab")
 	}
 	trees := []*fileTree{&h.app.project.tree, &second.project.tree}
-	shown := func(want bool) func() bool {
+	autoExcluded := func(want bool) func() bool {
 		return func() bool {
 			for _, tree := range trees {
-				if tree.root == nil || !tree.root.listed || (tree.find("fixture-out") != nil) != want {
+				n := tree.find("fixture-out")
+				if tree.root == nil || !tree.root.listed || n == nil || n.autoExcluded != want {
 					return false
 				}
 			}
 			return true
 		}
 	}
-	settleTabsUntil(h, "both trees to list fixture-out", shown(true))
+	settleTabsUntil(h, "both trees to list fixture-out", autoExcluded(false))
 
 	configuration, err := core.NewClient().ConfigureVisibility(context.Background(), []json.RawMessage{
 		hiddenFoldersManifest(t, "dev.lithe.test.hidden-folders", "fixture-hidden", "fixture-out"),
@@ -237,5 +248,15 @@ func TestHiddenFoldersLeaveTheTreeOfEveryOpenTab(t *testing.T) {
 		t.Fatalf("configureVisibility = %+v, %v", configuration, err)
 	}
 	h.app.applyHiddenDirectories(hiddenDirectories{names: configuration.HiddenDirectoryNames, answered: true})
-	settleTabsUntil(h, "both trees to hide fixture-out", shown(false))
+	settleTabsUntil(h, "both trees to mark fixture-out auto-excluded", autoExcluded(true))
+
+	h.app.setShowExcludedDirectories(false)
+	settleTabsUntil(h, "both trees to hide fixture-out when excluded directories are hidden", func() bool {
+		for _, tree := range trees {
+			if tree.root == nil || !tree.root.listed || tree.find("fixture-out") != nil {
+				return false
+			}
+		}
+		return true
+	})
 }

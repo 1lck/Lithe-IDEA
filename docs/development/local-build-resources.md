@@ -19,10 +19,13 @@
 | `.artifacts/desktop/` | Core 源码检出与 Cargo 目录（`lithe-core-rust/`）、暂存的静态库和头文件（`lithe-core/<profile>/`）、桌面程序（`bin/`） | 可复制。两边的 `PINNED_CORE_REVISION`、固定的 Viva、平台、架构和工具链都相同，源检出没有在编译，并且没有使用 `LITHE_CORE_RUST_DIR` |
 | `.artifacts/desktop/tools/viva-<版本>/` | 打包和签名更新源用的 `viva` 命令 | 随上一行复制，前提相同。不满足时删掉重建 |
 | `.artifacts/desktop/remote-server/` | 远端服务程序与清单，由 `build-remote-server.sh` 生成 | 随第一行复制，另要求 Rust 目标相同。使用前运行 `scripts/desktop/verify/verify-remote-server-artifacts.mjs` |
+| `.artifacts/desktop/official-plugins/<锁文件摘要>/<目标>/` | 本地五目标打包缓存的已发布插件，复用前逐个检查摘要 | 同一锁文件和目标下可复用。无打包进程时可删除旧摘要目录 |
+| `.artifacts/desktop/package-all.lock/`、`.artifacts/desktop/sdk.tar.gz` | 五目标脚本运行锁和手动准备的私有 SDK 归档 | 不随检出复制。进程异常退出后确认打包已停止再移除残留锁 |
+| `dist/desktop/darwin-*/.mac-build.*/` | Linux 封装 Mac 的私有临时目录，含主程序、打包工具、HFS+ 卷和可选签名材料 | 退出时清理。进程异常中断后确认任务结束并删除残留目录。禁止复制或上传 |
 | `.artifacts/desktop/devcontainer-cli/` | 手动集成验证用的 `@devcontainers/cli` | 版本、Node、平台和架构都相同时可复制 |
 | `.artifacts/agent-notes-board/cache/github.json` | 工程看板的公开 PR 和 Issue 缓存 | 可复制，删除后会全量重读。同目录的 `site/` 不可复制 |
 | `.artifacts/editor-perf/`、`workbench-perf/`、`dependency-perf/`、`test-stability/`、`platform-feature-matrix/`、各种 `*-visual/` | 报告、矩阵视图和截图 | 不可复制，由开发者自行清理 |
-| `dist/desktop/`、`dist/autobuild/`、`dist/feed/` | 安装包、更新清单和补丁 | 不可复制 |
+| `dist/desktop/`、`dist/desktop-local/`、`dist/autobuild/`、`dist/feed/` | 安装包、更新清单和补丁。五目标打包成功后按版本和随机串保留，按需清理旧版本 | 不可复制 |
 | `.artifacts/ide-compare/`（或指定的输出目录） | IDE 对比的本机采样、探针、试跑截图和报告。每次启动的项目与配置副本在用户目录下的 `.idebench-*`，脚本退出该轮时清理 | 原始文件仅供本地核对，由运行者清理。跨机器重测，归档只保留脱敏结果 |
 
 Core 构建的几个要点：
@@ -37,6 +40,7 @@ Core 构建的几个要点：
 | 资源 | 说明 |
 | --- | --- |
 | Go 构建缓存与模块缓存、`~/.cargo/registry` | 所有检出共用，不另设位置，不手动清空。`desktop-go.sh` 每小时至多修剪一次，把 32 MiB 以上的条目控制在 16 GiB 内 |
+| Zig 全局缓存 | Linux 交叉编译生成的目标库和编译器中间文件。位置见 `zig env` 的 `global_cache_dir`，由 Zig 管理 |
 | 调试信息 | 开发和测试构建默认不带完整调试信息，需要时设 `LITHE_DESKTOP_GO_DEBUG=1`，见[决策笔记](../../.agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md) |
 | Docker 镜像 `lithe-linux-glibc228-build:almalinux-8.10` | 由 `scripts/ci/common/linux-glibc228-env.sh prepare` 创建，同架构的检出共用。容器定义变化后重新运行 |
 | CI 的 `~/.cache/lithe-visual/fonts.deb` | 视觉任务的中文字体包，由 Actions 管理，版本和摘要写在[安装脚本](../../scripts/ci/desktop-ci/install-visual-fonts.sh)里 |

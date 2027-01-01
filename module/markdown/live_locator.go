@@ -13,7 +13,10 @@ import (
 )
 
 type locatorSpan struct{ start, end int }
-type locatorPart struct{ source, visible locatorSpan }
+type locatorPart struct {
+	source, visible locatorSpan
+	placeholder     bool
+}
 
 type liveLocator struct {
 	source      string
@@ -43,8 +46,14 @@ func (l *liveLocator) visibleToSource(offset int, upstream bool) int {
 }
 
 func (l *liveLocator) add(start, end, size int) {
-	l.parts = append(l.parts, locatorPart{locatorSpan{start, end}, locatorSpan{l.visible, l.visible + size}})
+	l.parts = append(l.parts, locatorPart{source: locatorSpan{start, end}, visible: locatorSpan{l.visible, l.visible + size}})
 	l.at = end
+	l.visible += size
+}
+
+func (l *liveLocator) addPlaceholder(at, size int) {
+	l.parts = append(l.parts, locatorPart{source: locatorSpan{at, at}, visible: locatorSpan{l.visible, l.visible + size}, placeholder: true})
+	l.at = at
 	l.visible += size
 }
 

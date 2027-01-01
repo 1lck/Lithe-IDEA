@@ -7,5 +7,6 @@
   "localizedOverviews": { "zh-Hans": "overview.zh-Hans.md" },
   "tags": ["mcp", "diagnostics", "navigation", "build"],
   "license": "Apache-2.0",
+  "experimental": true,
   "homepage": "https://github.com/1lck/Lithe-IDEA/tree/main/module/ide-mcp"
 }

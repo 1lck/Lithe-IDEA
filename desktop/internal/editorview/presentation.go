@@ -19,6 +19,8 @@ type Presentation struct {
 	IndentGuideColors  []string
 	FocusMode          bool
 	TypewriterMode     bool
+	ContentPadLeft     float32
+	ContentPadRight    float32
 }
 
 func (v *View) SetPresentation(value Presentation) {
@@ -85,14 +87,21 @@ func (v *View) paintSearchMatches(canvas *gfx.Canvas, l lineRef, p part, from, t
 }
 
 func (v *View) paintConfiguredCaret(canvas *gfx.Canvas, x, y float32, color gfx.Color) {
-	rect := gfx.Rect{X: float32(int(x + 0.5)), Y: y, Width: 2, Height: v.lineH}
+	v.paintConfiguredCaretHeight(canvas, x, y, v.lineH, color)
+}
+
+func (v *View) paintConfiguredCaretHeight(canvas *gfx.Canvas, x, y, height float32, color gfx.Color) {
+	if height <= 0 {
+		height = v.lineH
+	}
+	rect := gfx.Rect{X: float32(int(x + 0.5)), Y: y, Width: 2, Height: height}
 	switch v.presentation.CursorStyle {
 	case "block":
 		rect.Width = v.cellW
 		color.Alpha *= 0.6
 	case "underline":
 		rect.Width = v.cellW
-		rect.Y += v.lineH - 2
+		rect.Y += height - 2
 		rect.Height = 2
 	}
 	canvas.Fill(rect, color)

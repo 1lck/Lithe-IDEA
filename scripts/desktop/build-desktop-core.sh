@@ -654,11 +654,17 @@ format_identity() {
     if [[ -n "$LINUX_GLIBC" ]]; then
         printf 'linux-glibc=%s\n' "$LINUX_GLIBC"
     fi
+    if [[ -n "${LITHE_ZIG_TARGET:-}" ]]; then
+        printf 'zig-target=%s\n' "$LITHE_ZIG_TARGET"
+    fi
     if [[ "$RUST_TARGET" == *-windows-gnu ]]; then
         printf 'winapi-import-libraries=mingw-system\n'
     fi
     if [[ "$RUST_TARGET" == *-apple-darwin ]]; then
         printf 'macos-deployment-target=%s\n' "$MACOSX_DEPLOYMENT_TARGET"
+        if [[ -n "${LITHE_MACOS_SDK_ID:-}" ]]; then
+            printf 'macos-cross-sdk=%s\n' "$LITHE_MACOS_SDK_ID"
+        fi
     fi
 }
 
@@ -810,7 +816,7 @@ if [[ "$PROFILE" == "release" ]]; then
 fi
 # Cargo puts an explicit target below target/<triple>/ and keeps host builds in target/<profile>/.
 LIBRARY_DIR="$CARGO_TARGET_DIR_BASH/$PROFILE"
-if [[ "$RUST_TARGET" != "$HOST_TARGET" ]]; then
+if [[ "$RUST_TARGET" != "$HOST_TARGET" || -n "${LITHE_ZIG_TARGET:-}" ]]; then
     PROFILE_ARGS+=(--target "$RUST_TARGET")
     LIBRARY_DIR="$CARGO_TARGET_DIR_BASH/$RUST_TARGET/$PROFILE"
 fi

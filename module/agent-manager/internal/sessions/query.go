@@ -124,7 +124,10 @@ func (s *Store) eachCall(ctx context.Context, db querier, filter CallFilter, sco
 			return dbError(failed, err)
 		}
 		call.PromptRange = rangeOf(promptStart, promptEnd)
-		s.routeThroughGateway(call)
+		if !s.applyModelAlias(call) {
+			s.routeThroughGateway(call)
+			s.applyModelAlias(call)
+		}
 		if err := visit(entry); err != nil {
 			return err
 		}
@@ -152,6 +155,33 @@ func (s *Store) routeThroughGateway(call *CallRecord) {
 		}
 	}
 	call.Provider = provider
+}
+
+// applyModelAlias rewrites a custom or requested model name to its mapped standard model ID while
+// preserving the original requested model name in RequestedModel.
+func (s *Store) applyModelAlias(call *CallRecord) bool {
+	raw := call.Model
+	if raw == "" {
+		raw = call.RequestedModel
+	}
+	if raw == "" {
+		return false
+	}
+	target, ok := s.aliasOf(raw)
+	if !ok && call.RequestedModel != "" && call.RequestedModel != raw {
+		target, ok = s.aliasOf(call.RequestedModel)
+		if ok {
+			raw = call.RequestedModel
+		}
+	}
+	if !ok || target == "" {
+		return false
+	}
+	if call.RequestedModel == "" {
+		call.RequestedModel = raw
+	}
+	call.Model = target
+	return true
 }
 
 var messageTimesQuery = `WITH chosen AS (

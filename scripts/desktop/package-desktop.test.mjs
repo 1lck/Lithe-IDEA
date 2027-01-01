@@ -29,7 +29,7 @@ case "$1" in
     mod) ;;
     run)
         if [[ "$2" == ./cmd/bundle-plugins ]]; then
-            [[ "$GOARCH" == "$FIXTURE_GOARCH" && -f "$3" ]]
+            [[ "$GOOS" == "$FIXTURE_GOOS" && "$GOARCH" == "$FIXTURE_GOARCH" && -f "$3" ]]
             if [[ -d "$FIXTURE_ROOT/signed inputs" ]]; then
                 [[ "$LITHE_OFFICIAL_PLUGIN_ROOT" -ef "$FIXTURE_ROOT/signed inputs" ]]
             fi
@@ -54,9 +54,24 @@ case "$1" in
         esac
         ;;
     build)
+        if [[ "$2" == -trimpath ]]; then
+            [[ "$GOOS" == darwin && "$CGO_ENABLED" == 1 && "$GOARCH" == amd64 ]]
+            [[ "$CGO_LDFLAGS" == *"$SDKROOT/libclang_rt.osx.a"* ]]
+            [[ "$*" == *lithe_bundled_fonts*lithe_bundled_remote_server*lithe_package_info* ]]
+            "$CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER" -c "input file.m"
+            while [[ "$1" != -o ]]; do shift; done
+            printf 'Mach-O' > "$2"
+            exit 0
+        fi
+        if [[ "$4" == */mac-bundle.go ]]; then
+            [[ -z "\${GOARCH:-}" && -z "\${GOOS:-}" ]]
+            cp "$FIXTURE_ROOT/fake-bin/mac-bundle" "$3"
+            exit 0
+        fi
         printf '%s\\n' '#!/usr/bin/env bash' 'set -euo pipefail' \\
             '[[ " $* " == *" --cgo "* ]] || { echo "packaging must retain the native core bridge" >&2; exit 1; }' \\
             'printf "%s\\n" "$@" > "$FIXTURE_ROOT/viva-args.txt"' \\
+            'printf "%s\\n" "$GOOS/$GOARCH" "$LITHE_CORE_TARGET" "\${CC:-}" > "$FIXTURE_ROOT/viva-target.txt"' \\
             'for arg in "$@"; do if [[ "\${previous:-}" == -C ]]; then cd "$arg"; fi; previous=$arg; done' \\
             'signed="$(sed -n "s/^entitlements = \\"\\(.*\\)\\"$/\\1/p" viva.toml)"' \\
             '[[ -z "$signed" || -f "$signed" ]] || { echo "entitlements $signed is not a file" >&2; exit 1; }' \\
@@ -150,7 +165,7 @@ async function withFixture(host, body) {
     await writeFile(path.join(root, 'channel.json'), JSON.stringify({ schemaVersion: 1, plugins: [{
       id: 'dev.lithe.test.channel', version: '1.0.0', defaultBundled: true, localArchive: 'fixture.zip',
     }] }));
-    for (const name of ['package-desktop.sh', 'build-viva-tool.sh', 'desktop-go.sh', 'generate-file-associations.sh']) {
+    for (const name of ['package-desktop.sh', 'package-mac-cross.sh', 'mac-bundle.go', 'build-viva-tool.sh', 'desktop-go.sh', 'zig-cc.sh', 'darwin-cc.sh', 'generate-file-associations.sh']) {
       await copyFile(path.join(scripts, name), path.join(root, 'scripts/desktop', name));
     }
     await copyFile(path.join(desktop, 'Makefile'), path.join(root, 'desktop/Makefile'));
@@ -178,6 +193,7 @@ async function withFixture(host, body) {
       'LITHE_CORE_REVISION', 'LITHE_CORE_PIN', 'LITHE_CORE_BRANCH', 'LITHE_DESKTOP_NO_BUILTIN_AI',
       'CGO_CFLAGS', 'CGO_LDFLAGS', 'MACOSX_DEPLOYMENT_TARGET', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL',
       'LITHE_OFFICIAL_PLUGINS', 'LITHE_OFFICIAL_PLUGIN_ROOT', 'LITHE_PLUGIN_PUBLISHER_KEYS',
+      'APPLE_CERTIFICATE', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_SIGNING_IDENTITY',
       'LITHE_BUILD_TIME', 'LITHE_BUILD_COMMIT', 'LITHE_UPDATE_PUBLIC_KEYS', 'LITHE_REMOTE_SERVER_STAGE']) {
       delete env[name];
     }
@@ -210,6 +226,50 @@ async function withFixture(host, body) {
     await rm(root, { recursive: true, force: true });
   }
 }
+
+test('Mac packaging discards a failed batch and exposes only a complete verified retry', async () => {
+  await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, failed }) => {
+    const entry = 'scripts/desktop/package-all.sh';
+    await copyFile(path.join(scripts, 'package-all.sh'), path.join(root, entry));
+    await mkdir(path.join(root, 'scripts/ci/desktop-release'));
+    const tools = {
+      uname: 'echo Darwin',
+      git: 'echo "$FIXTURE_CORE_REVISION"',
+      gh: '[[ "$1 $2" == "variable get" ]] && echo fixture',
+      rustup: 'printf "%s\\n" {aarch64,x86_64}-{apple-darwin,unknown-linux-gnu,unknown-linux-musl} x86_64-pc-windows-gnu',
+      python3: 'mkdir "$3"\necho "{}" > "$3/official-plugins.lock.json"',
+      zig: 'exit 1',
+      'x86_64-w64-mingw32-gcc': 'exit 1',
+      makensis: 'exit 1',
+    };
+    for (const [name, body] of Object.entries(tools)) {
+      await writeFile(path.join(root, 'fake-bin', name), '#!/bin/bash\nset -eu\n' + body + '\n', { mode: 0o755 });
+    }
+    await writeFile(path.join(root, 'scripts/ci/common/official-plugins.mjs'), '');
+    await writeFile(path.join(root, 'scripts/ci/desktop-release/resolve-release-version.sh'), '[[ "$1" == 0.0.1 ]]');
+    await writeFile(path.join(root, 'scripts/ci/desktop-release/package-release.sh'), [
+      'set -eu',
+      'os=darwin',
+      'if [[ $# -eq 4 && $3 == --target ]]; then os=$4; fi',
+      '[[ "$LITHE_OFFICIAL_PLUGIN_ROOT" == */"$os-$1" && "$LITHE_CORE_PIN" == 1 ]]',
+      'if [[ "$os" == windows && -n "${FAIL_WINDOWS:-}" ]]; then echo interrupted >&2; exit 1; fi',
+      'names="$(node scripts/ci/common/desktop-packages.mjs names "$2" "$os" "$1")"',
+      'mkdir -p "$LITHE_RELEASE_PACKAGE_ROOT/$os-$1"',
+      'cd "$LITHE_RELEASE_PACKAGE_ROOT/$os-$1"',
+      'for name in $names; do',
+      '  echo fixture > "$name"',
+      '  shasum -a 256 "$name" > "$name.sha256"',
+      'done',
+    ].join('\n'));
+    assert.match(await failed('sh', [entry], { FAIL_WINDOWS: '1' }), /interrupted/);
+    assert.deepEqual(await readdir(path.join(root, 'dist/desktop-local')), []);
+    const output = await run('sh', [entry]);
+    const packages = output.split('\n').at(-1);
+    assert.match(output, /Verified all 8 desktop packages and 8 checksums/);
+    assert.equal((await readdir(packages)).length, 16);
+    assert.equal(await readFile(path.join(packages, '../official-plugins.lock.json'), 'utf8'), '{}\n');
+  });
+});
 
 test('Windows packaging stages the GNU core when rustc defaults to MSVC', async () => {
   await withFixture({ goos: 'windows', goarch: 'amd64', rustHost: 'x86_64-pc-windows-msvc' }, async ({ root, run, coreBuilds }) => {
@@ -271,10 +331,125 @@ test('an amd64 macOS package on an arm64 host uses the amd64 Core', async () => 
   });
 });
 
-test('skipping the file associations check avoids a second host-arch release Core build when cross-packaging', async () => {
+test('skipping the file associations check avoids the host Core when there are no plugin inputs', async () => {
   await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, coreBuilds }) => {
     await run('bash', ['scripts/desktop/package-desktop.sh', '--arch', 'amd64', '--no-sign', '--skip-file-associations-check']);
     assert.deepEqual(new Set(await coreBuilds()), new Set(['x86_64-apple-darwin --release']));
+  });
+});
+
+test('the Linux cross compiler uses the same glibc target for Cargo and cgo on both architectures', async () => {
+  await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run }) => {
+    await writeFile(path.join(root, 'fake-bin/zig'), '#!/bin/bash\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+    for (const [arch, cpu] of [['arm64', 'aarch64'], ['amd64', 'x86_64']]) {
+      const check = [
+        'set -euo pipefail',
+        'linker="CARGO_TARGET_$(printf %s "$LITHE_CORE_TARGET" | tr "[:lower:]-" "[:upper:]_")_LINKER"',
+        '[[ "$GOOS" == linux && "$CGO_ENABLED" == 1 && "$CC" == \\""${!linker}"\\" ]]',
+        '"${!linker}" "--target=$LITHE_CORE_TARGET" -c "example file.c"',
+      ].join('\n');
+      const output = await run('bash', ['scripts/desktop/desktop-go.sh', '--target', 'linux', '--exec', 'bash', '-c', check], { GOARCH: arch });
+      assert.deepEqual(output.split('\n'), ['cc', '-target', cpu + '-linux-gnu.2.28', '-c', 'example file.c']);
+    }
+  });
+});
+
+test('Linux builds a Mac preview with the SDK, compiler runtime and target Core', async () => {
+  await withFixture({ goos: 'linux', goarch: 'arm64', rustHost: 'aarch64-unknown-linux-gnu' }, async ({ root, refused, run, coreBuilds }) => {
+    const sdk = path.join(root, 'Mac OS.sdk');
+    const args = ['scripts/desktop/package-desktop.sh', '--target', 'darwin', '--arch', 'amd64', '--skip-file-associations-check'];
+    const env = { SDKROOT: sdk };
+    assert.match(await refused('bash', [...args, '--format', 'binary,zip'], env), /standalone binary/);
+    args.push('--format', 'binary');
+    assert.match(await refused('bash', [...args, '--stable'], env), /preview executable/);
+    assert.match(await refused('bash', args, env), /SDKROOT/);
+    await mkdir(path.join(sdk, 'usr/lib'), { recursive: true });
+    await writeFile(path.join(sdk, 'usr/lib/libSystem.tbd'), 'fixture');
+    assert.match(await refused('bash', args, env), /libclang_rt/);
+    await writeFile(path.join(sdk, 'libclang_rt.osx.a'), 'fixture');
+    await writeFile(path.join(sdk, 'SDKSettings.json'), '{}');
+    await writeFile(path.join(root, 'fake-bin/clang'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$FIXTURE_ROOT/clang-args"\n', { mode: 0o755 });
+    await run('bash', args, env);
+    assert.deepEqual(new Set(await coreBuilds()), new Set(['x86_64-apple-darwin --release']));
+    const flags = (await readFile(path.join(root, 'clang-args'), 'utf8')).trim().split('\n');
+    assert.deepEqual(flags.slice(0, 4), ['-target', 'x86_64-apple-macos13.0', '-isysroot', sdk]);
+    assert.deepEqual(flags.slice(-2), ['-c', 'input file.m']);
+    assert.equal(await readFile(path.join(root, 'dist/desktop/darwin-amd64/lithe'), 'utf8'), 'Mach-O');
+  });
+});
+
+test('Linux seals the Mac app before archiving and removes staged credentials on failure and retry', async () => {
+  await withFixture({ goos: 'linux', goarch: 'arm64', rustHost: 'aarch64-unknown-linux-gnu' }, async ({ root, refused, failed, run }) => {
+    const sdk = path.join(root, 'SDK');
+    await mkdir(path.join(sdk, 'usr/lib'), { recursive: true });
+    for (const file of ['usr/lib/libSystem.tbd', 'libclang_rt.osx.a', 'SDKSettings.json']) {
+      await writeFile(path.join(sdk, file), 'fixture');
+    }
+    const tools = {
+      clang: 'exit 0',
+      'mac-bundle': `if [[ "$1" == assemble ]]; then
+        mkdir -p "$4/Contents"
+        cp "$3" "$4/Contents/program"
+        echo "$2/entitlements.macos.plist"
+      else
+        [[ "$1" == zip ]]
+        cp "$2/Contents/seal" "$3"
+      fi`,
+      rcodesign: `[[ "$*" == *'--code-signature-flags runtime'* && "$*" == *entitlements.macos.plist* ]]
+      [[ -z "\${APPLE_CERTIFICATE:-}\${APPLE_CERTIFICATE_PASSWORD:-}" && "$*" != *fixture-password* ]]
+      app="\${!#}"
+      if [[ "$*" == *--p12-file* ]]; then
+        [[ "$*" == *--p12-password-file* && "$*" == *--for-notarization* ]]
+        [[ "$(cat "$app/../../signing.p12")" == fixture-cert ]]
+        [[ "$(cat "$app/../../password")" == fixture-password ]]
+        if [[ -n "\${FAIL_SIGN:-}" ]]; then echo 'signing failed' >&2; exit 1; fi
+        echo certificate > "$app/Contents/seal"
+      else
+        echo adhoc > "$app/Contents/seal"
+      fi`,
+    };
+    for (const [name, body] of Object.entries(tools)) {
+      await writeFile(path.join(root, 'fake-bin', name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o755 });
+    }
+    const args = ['scripts/desktop/package-desktop.sh', '--target', 'darwin', '--arch', 'amd64', '--format', 'app,zip', '--skip-file-associations-check'];
+    const out = path.join(root, 'dist/desktop/darwin-amd64');
+    const zip = 'lithe-0.0.1-darwin-amd64.zip';
+    const env = { SDKROOT: sdk, APPLE_CERTIFICATE: Buffer.from('fixture-cert').toString('base64') };
+    await run('bash', [...args, '--ad-hoc-sign'], { SDKROOT: sdk });
+    assert.equal(await readFile(path.join(out, zip), 'utf8'), 'adhoc\n');
+    assert.match(await refused('bash', args, env), /APPLE_CERTIFICATE_PASSWORD/);
+    env.APPLE_CERTIFICATE_PASSWORD = 'fixture-password';
+    assert.match(await failed('bash', args, { ...env, FAIL_SIGN: '1' }), /signing failed/);
+    assert.deepEqual((await readdir(out)).sort(), ['Lithe Desktop.app', zip]);
+    assert.equal(await readFile(path.join(out, zip), 'utf8'), 'adhoc\n');
+    await run('bash', args, env);
+    assert.equal(await readFile(path.join(out, zip), 'utf8'), 'certificate\n');
+    assert.deepEqual((await readdir(out)).sort(), ['Lithe Desktop.app', zip]);
+  });
+});
+
+test('a Mac builds a Windows zip with host plugin checks and the MinGW target Core', async () => {
+  await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, coreBuilds }) => {
+    await writeFile(path.join(root, 'fake-bin/x86_64-w64-mingw32-gcc'), '#!/bin/bash\nexit 1\n', { mode: 0o755 });
+    await run('bash', ['scripts/desktop/package-desktop.sh', '--target', 'windows', '--arch', 'amd64', '--format', 'zip', '--no-sign'], {
+      LITHE_OFFICIAL_PLUGINS: path.join(root, 'channel.json'),
+    });
+    assert.deepEqual(new Set(await coreBuilds()), new Set(['aarch64-apple-darwin --release', 'x86_64-pc-windows-gnu --release']));
+    assert.equal(await readFile(path.join(root, 'plugin-target'), 'utf8'), 'windows-amd64');
+    assert.equal(await readFile(path.join(root, 'viva-target.txt'), 'utf8'), 'windows/amd64\nx86_64-pc-windows-gnu\nx86_64-w64-mingw32-gcc\n');
+    assert.match(await readFile(path.join(root, 'viva-args.txt'), 'utf8'), /--target\nwindows\n/);
+  });
+});
+
+test('cross-packaging is explicit and keeps sandbox and AutoBuild native', async () => {
+  await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, refused }) => {
+    const script = 'scripts/desktop/package-desktop.sh';
+    assert.match(await refused('bash', [script], { GOOS: 'linux' }), /requires the host GOOS/);
+    assert.match(await refused('bash', [script, '--target', 'linux', '--stable']), /Missing signed plugin inputs/);
+    for (const mode of [['--autobuild'], ['--sandbox-version', '1.2.3']]) {
+      assert.match(await refused('bash', [script, '--target', 'linux', ...mode]), /local preview/);
+    }
+    await assert.rejects(readFile(path.join(root, 'core-builds.txt')), { code: 'ENOENT' });
   });
 });
 

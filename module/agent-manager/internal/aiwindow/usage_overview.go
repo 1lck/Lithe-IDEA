@@ -233,6 +233,7 @@ func addSummary(dst *agents.Summary, s agents.Summary) {
 			dst.Cost.USD += s.Cost.USD
 			dst.Cost.PricedCalls += s.Cost.PricedCalls
 			dst.Cost.UnpricedCalls += s.Cost.UnpricedCalls
+			dst.Cost.NoTokenCalls += s.Cost.NoTokenCalls
 			dst.Cost.ApproximateCalls += s.Cost.ApproximateCalls
 		}
 	}

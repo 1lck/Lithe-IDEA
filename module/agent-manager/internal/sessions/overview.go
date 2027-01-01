@@ -155,10 +155,16 @@ func (s *Store) priceKey(prices *PriceTable, cells []cell) []byte {
 		Version  int
 		Priced   bool
 		Gateways []string
+		Aliases  []string
 		Used     []used
-	}{Version: 1, Priced: prices != nil}
+	}{Version: 2, Priced: prices != nil}
 	if marked := s.gateways.Load(); marked != nil {
 		key.Gateways = slices.Sorted(maps.Keys(*marked))
+	}
+	if aliases := s.aliases.Load(); aliases != nil && len(aliases.exact) > 0 {
+		for _, from := range slices.Sorted(maps.Keys(aliases.exact)) {
+			key.Aliases = append(key.Aliases, from+"="+aliases.exact[from])
+		}
 	}
 	if prices != nil {
 		seen := map[used]bool{}

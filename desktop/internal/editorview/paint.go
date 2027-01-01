@@ -74,7 +74,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	v.fold.x = v.docs.gutterX + v.docGutterColumn()
 	v.fold.boxes = v.fold.boxes[:0]
 	v.area = area
-	v.textLeft = area.X + gutter + textPad
+	v.textLeft = area.X + gutter + textPad + max(v.presentation.ContentPadLeft, 0)
 	v.layoutParts(gutter)
 	v.painted = true
 	v.focused = canvas.Focused() == v.cfg.HitID
@@ -135,7 +135,14 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		symbolRanges = v.symbolRanges
 	}
 	caretLine := v.text.LineOf(v.caret)
-	textArea := gfx.Rect{X: area.X + gutter, Y: area.Y, Width: v.textRight - area.X - gutter, Height: area.Height}
+	clipRight := v.textRight
+	if v.presentation.ContentPadRight > 0 && v.mm.rect.Width == 0 {
+		clipRight = area.X + area.Width
+		if !v.decor.noVerticalBar {
+			clipRight -= barTrack
+		}
+	}
+	textArea := gfx.Rect{X: area.X + gutter, Y: area.Y, Width: max(clipRight-area.X-gutter, 0), Height: area.Height}
 	bottom := area.Y + area.Height
 	v.numbers = v.numbers[:0]
 	v.paintHighlights(canvas, v.textRight, firstLine, lastLine)
@@ -360,7 +367,9 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 			}
 		}
 		if r, ok := v.projectedCaret(v.caret); ok {
-			v.paintConfiguredCaret(canvas, r.X, r.Y+(r.Height-v.lineH)/2, look.Caret)
+			caretH := max(r.Height, v.cellH)
+			pad := min(max((caretH-v.cellH)*0.12, 0), 3)
+			v.paintConfiguredCaretHeight(canvas, r.X, r.Y+pad, max(caretH-2*pad, v.cellH), look.Caret)
 		} else if v.activeDocBlockAtLine(caretLine) < 0 {
 			if x, y, ok := v.caretPoint(); ok {
 				if v.vimBlock() {
@@ -997,12 +1006,14 @@ func (v *View) revealCaret() {
 		return
 	}
 	top := float32(v.lineRow(l.line)+k) * v.lineH
+	bottom := top + v.lineH
 	if r, ok := v.projectedCaret(v.caret); ok {
 		top = r.Y - v.area.Y + v.scroll
+		bottom = top + max(r.Height, v.lineH)
 	}
 	if top < v.scroll {
 		v.scroll = top
-	} else if bottom := top + v.lineH; bottom > v.scroll+v.rowsHeight() {
+	} else if bottom > v.scroll+v.rowsHeight() {
 		v.scroll = bottom - v.rowsHeight()
 	}
 	if v.wrapping() {

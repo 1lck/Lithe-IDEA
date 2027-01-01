@@ -121,7 +121,7 @@ func (w *window) modelsTable(models []agents.Summary) {
 	ui.Part("models")
 	ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
 		for i, summary := range models {
-			name := modelOf(summary)
+			name := w.displayModel(modelOf(summary))
 			if name == "" {
 				name = i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
 			}

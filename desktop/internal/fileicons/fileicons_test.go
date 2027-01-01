@@ -3,6 +3,7 @@ package fileicons
 import (
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -234,6 +235,12 @@ func TestForDirectoryMark(t *testing.T) {
 			requireGeneratedIcon(t, ForDirectoryMark(test.mark, false), test.lightIcon)
 			requireGeneratedIcon(t, ForDirectoryMark(test.mark, true), test.darkIcon)
 		})
+	}
+	for _, dark := range []bool{false, true} {
+		got := ForDirectoryIconName("worktree", dark)
+		if len(got.Commands) == 0 || len(got.Commands) != len(icons.GitBranch.Commands) || &got.Commands[0] != &icons.GitBranch.Commands[0] {
+			t.Fatalf("ForDirectoryIconName(worktree, %v) did not return GitBranch", dark)
+		}
 	}
 }
 
