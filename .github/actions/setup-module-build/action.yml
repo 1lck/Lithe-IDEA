@@ -1,0 +1,95 @@
+name: Set up module builds
+description: Install host tools and configure the target compiler for a registered desktop module.
+inputs:
+  target:
+    description: Target GOOS-GOARCH
+    required: true
+  native:
+    description: Require a matching host and use its native tools
+    default: 'false'
+  package:
+    description: Single release package name, or empty to test all registered modules
+    default: ''
+  sdk-url:
+    description: Private macOS SDK archive URL for Linux to Darwin builds
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: desktop/go.mod
+        cache: false
+    - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+      with:
+        version: '0.17.1'
+        use-cache: false
+    - id: target
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        NATIVE: ${{ inputs.native }}
+      run: |
+        host="$(go env GOHOSTOS | tr -d '\r')-$(go env GOHOSTARCH | tr -d '\r')"
+        if [[ $NATIVE == true || $host != linux-* ]]; then
+          [[ $host == "$TARGET" ]] || { echo "Expected native $TARGET, got $host" >&2; exit 1; }
+        else
+          echo "LITHE_MODULE_TARGET=$TARGET" >> "$GITHUB_ENV"
+          echo 'cross=true' >> "$GITHUB_OUTPUT"
+        fi
+        # Headless text rendering still uses Pango on a native Linux test host.
+        if [[ $host == linux-* && $host == "$TARGET" ]] && ! dpkg -s libpangocairo-1.0-0 libpangoft2-1.0-0 >/dev/null 2>&1; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpangocairo-1.0-0 libpangoft2-1.0-0
+        fi
+        echo 'LITHE_CORE_PIN=1' >> "$GITHUB_ENV"
+        node --input-type=module <<'JS' >> "$GITHUB_OUTPUT"
+        import { packageTargets } from './scripts/ci/common/desktop-packages.mjs';
+        const target = packageTargets.find(t => t.os + '-' + t.arch === process.env.TARGET);
+        console.log('rust=' + target['rust-target']);
+        JS
+    - uses: dtolnay/rust-toolchain@1.100.0
+      id: rust
+      with:
+        targets: ${{ steps.target.outputs.rust }}
+    - uses: ./.github/actions/setup-desktop-windows-build-tools
+      if: runner.os == 'Windows'
+      with:
+        nsis: 'false'
+    - if: steps.target.outputs.cross && inputs.target == 'windows-amd64'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix
+    - uses: ./.github/actions/setup-macos-cross
+      if: steps.target.outputs.cross && startsWith(inputs.target, 'darwin-')
+      with:
+        sdk-url: ${{ inputs.sdk-url }}
+        sdk-sha256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
+    - uses: ./.github/actions/resolve-desktop-core-pin
+      id: pin
+      if: steps.target.outputs.cross
+    - uses: actions/cache@v6
+      if: steps.target.outputs.cross
+      with:
+        path: .artifacts/desktop/lithe-core/${{ steps.target.outputs.rust }}/release
+        key: desktop-cross-${{ steps.target.outputs.rust }}-${{ steps.rust.outputs.cachekey }}-${{ steps.pin.outputs.revision }}-${{ vars.LITHE_MACOS_SDK_SHA256 }}-${{ hashFiles('scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh', '.github/actions/setup-macos-cross/action.yml', '.github/workflows/desktop-cross-build.yml') }}
+    - name: Run native checks on matching hosts and verify package contents
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+        TARGET: ${{ inputs.target }}
+      run: |
+        export PYTHON=python3 BASH_EXE="$BASH"
+        if command -v cygpath >/dev/null 2>&1; then
+          export PYTHON=python
+          BASH_EXE="$(cygpath -w "$BASH")"
+        fi
+        command=build-modules
+        if [[ -n $PACKAGE ]]; then command=build; fi
+        "$PYTHON" -B scripts/ci/common/official_plugins.py "$command"
+        if [[ ${LITHE_MODULE_TARGET:-} == linux-* ]]; then
+          shopt -s nullglob
+          node scripts/desktop/verify/verify-linux-glibc.mjs --max 2.28 --arch "${TARGET#*-}" \
+            module/*/dist/package/bin/* module/*/dist/package/lib/*
+        fi

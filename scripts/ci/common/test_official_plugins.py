@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path, PureWindowsPath
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -107,7 +108,7 @@ class OfficialPackages(unittest.TestCase):
         def planned(published=(), runs=(), changed=()):
             def git(command, **_):
                 self.assertEqual(command[:3] + command[4:6], ['git', 'diff', '--quiet', 'HEAD', '--'])
-                return subprocess.CompletedProcess(command, int((command[3], command[6]) in changed))
+                return subprocess.CompletedProcess(command, int(any((command[3], path) in changed for path in command[6:])))
 
             out = Path('output.txt')
             out.write_text('')
@@ -118,7 +119,13 @@ class OfficialPackages(unittest.TestCase):
             return [m['name'] for m in values['matrix']], list(values['plan']), values['reuse']
 
         both = [ALPHA_ZIP, BETA_ZIP]
-        with checkout([ALPHA, BETA]):
+        with checkout([ALPHA, BETA]), patch.dict(os.environ, LITHE_MACOS_SDK_SHA256=''):
+            with patch.dict(os.environ, LITHE_MACOS_SDK_SHA256='a' * 64):
+                self.assertEqual(planned(runs=[run(1, both)]), ([BETA_ZIP], both, {ALPHA_ZIP: 1}))
+                matching = run(2, [BETA_ZIP + '-' + 'a' * 64])
+                self.assertEqual(planned(runs=[matching, run(1, both)]), ([], both, {ALPHA_ZIP: 1, BETA_ZIP: 2}))
+            self.assertEqual(planned(runs=[run(1, both)], changed=[('sha1', 'scripts/ci/common/module-target.sh')]),
+                             (both, both, {}))
             self.assertEqual(planned(), (both, both, {}))
             self.assertEqual(planned([asset(ALPHA_ZIP, '1')]), ([BETA_ZIP], [BETA_ZIP], {}))
             self.assertEqual(planned([asset(ALPHA_ZIP, '1'), asset(BETA_ZIP, '2')], [run(9, both)]), ([], [], {}))
@@ -245,18 +252,52 @@ class OfficialPackages(unittest.TestCase):
                 exists=lambda _: False,
             )
 
+    def package(self, machine=62, mode=0o100755):
+        dist = Path('module', 'alpha', 'dist')
+        dist.mkdir(parents=True, exist_ok=True)
+        path = dist / ALPHA_ZIP
+        with zipfile.ZipFile(path, 'w') as archive:
+            info = zipfile.ZipInfo('bin/alpha')
+            info.create_system = 3
+            info.external_attr = mode << 16
+            archive.writestr(info, struct.pack('<16sHHIQ', b'\x7fELF\x02\x01', 3, machine, 1, 4096))
+            archive.writestr('plugin.json', json.dumps(dict(ALPHA, backend={'launch': {'path': info.filename}})))
+        return path
+
     def test_build(self):
         with checkout([ALPHA]):
-            dist = Path('module', 'alpha', 'dist')
-            dist.mkdir(parents=True)
-            (dist / 'alpha-0.1.1-linux-x64.zip').write_bytes(b'zip')
+            archive = self.package()
             with patch.object(p, 'resolve_bash', return_value=r'C:\Git\usr\bin\bash.exe'), \
+                    patch.object(p.subprocess, 'check_output', return_value='linux\namd64\n'), \
                     patch.object(p.subprocess, 'run') as run, \
-                    patch.dict(os.environ, MODULE='alpha', PACKAGE=ALPHA_ZIP):
+                    patch.dict(os.environ, TARGET='linux-amd64', PACKAGE=ALPHA_ZIP):
                 p.build()
             run.assert_called_once_with([r'C:\Git\usr\bin\bash.exe', 'scripts/build/ci.sh'],
                                         cwd=Path('module', 'alpha'), check=True, timeout=2700)
-            self.assertEqual(Path('unsigned', ALPHA_ZIP).read_bytes(), b'zip')
+            self.assertEqual(Path('unsigned', ALPHA_ZIP).read_bytes(), archive.read_bytes())
+
+    def test_linux_cross_build_cannot_upload_host_code(self):
+        with checkout([ALPHA, BETA]), patch.object(p.subprocess, 'run') as run, \
+                patch.object(p.subprocess, 'check_output', return_value='linux\narm64\n'), \
+                patch.dict(os.environ, TARGET='linux-amd64', PACKAGE=ALPHA_ZIP, LITHE_MODULE_TARGET=''):
+            with self.assertRaisesRegex(ValueError, 'explicit Linux'):
+                p.build()
+            run.assert_not_called()
+            os.environ['LITHE_MODULE_TARGET'] = 'linux-amd64'
+            self.package(machine=183)
+            with self.assertRaisesRegex(ValueError, 'linux-amd64 executable'):
+                p.build()
+            self.assertFalse(Path('unsigned').exists())
+            self.assertEqual(run.call_args.args[0][1:], ['scripts/build/plugin.sh', 'package'])
+            self.package(mode=0o100644)
+            with self.assertRaisesRegex(ValueError, 'executable file'):
+                p.build(all_modules=True)
+            self.package()
+            p.build(all_modules=True)
+            self.assertEqual(run.call_count, 3)
+            os.environ['PACKAGE'] = BETA_ZIP
+            with self.assertRaisesRegex(ValueError, 'differs from the build matrix'):
+                p.build()
 
 
 if __name__ == '__main__':

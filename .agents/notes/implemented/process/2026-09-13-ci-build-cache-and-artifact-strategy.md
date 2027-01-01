@@ -12,6 +12,8 @@ Viva 桌面端要在 macOS、Windows 和 Linux 上构建，Rust Core 和 Go 桌�
 
 ## 决策
 
+- [官方模块](../../../../module/README.md#linux-交叉编译)在 Ubuntu 上按目标交叉打包，共用桌面端工具链和按目标区分的 Core 缓存。缺少 SDK 配置的构建及外部 PR 保留 macOS 原生任务。上传前逐包核对清单和二进制，平台签名早于原生库摘要，插件发布者签名由独立任务完成。模块与宿主匹配才加载原生代码，手动 `native` 模式覆盖五个原生环境。复用旧包时同时比较模块源码和共用构建输入。
+
 - Mac 本地打包和 Linux 手动交叉编译共用发布矩阵。`desktop-go.sh --target` 只为目标设置 Rust 链接器和 Go 的 C 编译器，生成文件关联和校验插件仍要运行宿主架构的程序。Intel Mac 发布任务在暂存 Intel Core 后恢复同一修订的 ARM64 Core，供 Apple 芯片上的插件校验复用。跳过文件关联检查只能省掉第一个使用者。
 - 本地五目标打包复用同一个检出的生成文件，按目标串行执行，最后整批核对。预览 CI 的各目标有各自的检出，可以并行。交叉编译的 Core 使用独立缓存键，暂存身份记录 Zig 的目标或 macOS SDK 的标识。
 - Linux 上用 Clang 和 LLD 编译 Mac 程序。Go 链接器会重写 Mach-O 的 UUID，所以等最终链接和 Viva 资源封装完成后再让 rcodesign 签名。ZIP 和 HFS+ 磁盘映像复用同一份签好的应用，映像最后单独签名。预览默认临时签名，使用 Developer ID 需由发布者显式选择。工具、私有 SDK 和签名材料均留在构建环境。

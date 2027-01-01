@@ -12,6 +12,14 @@ on:
     paths:
       - module/official-plugins.json
       - scripts/ci/common/official_plugins.py
+      - scripts/ci/common/module_image.py
+      - scripts/ci/common/module-target.sh
+      - scripts/ci/common/desktop-packages.mjs
+      - scripts/desktop/*-cc.sh
+      - scripts/desktop/desktop-go.sh
+      - scripts/desktop/build-desktop-core.sh
+      - .github/actions/setup-module-build/**
+      - .github/actions/setup-macos-cross/**
       - .github/workflows/official-plugins.yml
   workflow_dispatch:
 
@@ -46,6 +54,7 @@ jobs:
           node --test scripts/ci/common/official-plugins.test.mjs
       - id: plan
         env:
+          LITHE_MACOS_SDK_SHA256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/common/official_plugins.py plan
 
@@ -58,45 +67,23 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ !vars.LITHE_MACOS_SDK_SHA256 && startsWith(matrix.target, 'darwin-') &&
+          (matrix.target == 'darwin-arm64' && 'macos-15' || 'macos-15-intel') || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/setup-module-build
         with:
-          go-version: '1.27.4'
-          architecture: ${{ matrix.arch }}
-          cache: false
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
-        with:
-          version: '0.17.1'
-          use-cache: false
-      - uses: dtolnay/rust-toolchain@1.100.0
-        with:
-          targets: ${{ matrix.target == 'windows-amd64' && 'x86_64-pc-windows-gnu' || '' }}
-      - if: matrix.target == 'windows-amd64'
-        uses: ./.github/actions/setup-desktop-windows-build-tools
-        with:
-          nsis: 'false'
-      - name: Build and test the package
-        shell: bash
-        env:
-          MODULE: ${{ matrix.module }}
-          PACKAGE: ${{ matrix.name }}
-          TARGET: ${{ matrix.target }}
-        run: |
-          [[ "$(go env GOHOSTOS | tr -d '\r')-$(go env GOHOSTARCH | tr -d '\r')" == "$TARGET" ]]
-          export PYTHON=python3
-          if [[ $TARGET == windows-* ]]; then export PYTHON=python; fi
-          export BASH_EXE="$BASH"
-          if command -v cygpath >/dev/null 2>&1; then BASH_EXE="$(cygpath -w "$BASH")"; fi
-          "$PYTHON" scripts/ci/common/official_plugins.py build
+          target: ${{ matrix.target }}
+          package: ${{ matrix.name }}
+          sdk-url: ${{ runner.os == 'Linux' && startsWith(matrix.target, 'darwin-') && secrets.LITHE_MACOS_SDK_URL || '' }}
       - uses: actions/upload-artifact@v7
         with:
-          name: unsigned-${{ matrix.name }}
+          name: ${{ matrix.artifact }}
           path: unsigned/*.zip
           if-no-files-found: error
           retention-days: 90
@@ -129,6 +116,7 @@ jobs:
       - name: Fetch the packages that earlier runs built
         env:
           REUSE: ${{ needs.plan.outputs.reuse }}
+          LITHE_MACOS_SDK_SHA256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/common/official_plugins.py fetch
       # Only this step sees the private key, and it runs no code from the packages.
