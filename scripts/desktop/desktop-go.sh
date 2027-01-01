@@ -5,13 +5,14 @@
 #   scripts/desktop/desktop-go.sh test ./...
 #   scripts/desktop/desktop-go.sh build -o ../.artifacts/desktop/bin/lithe ./cmd/lithe
 #   GOARCH=amd64 scripts/desktop/desktop-go.sh build ./cmd/lithe
+#   GOARCH=amd64 scripts/desktop/desktop-go.sh --target linux build -o ../.artifacts/desktop/bin/lithe-linux ./cmd/lithe
 #   scripts/desktop/desktop-go.sh --exec PROGRAM [ARGS...]
 #   scripts/desktop/desktop-go.sh --print-core-stage
 #
 # The core is staged before every run so a changed pin or local LITHE_CORE_RUST_DIR cannot leave
-# cgo linking the previous revision. GOOS must be the host OS; GOARCH selects a supported core
-# target. The --exec mode keeps the same directory, core staging and cgo environment for tools
-# such as Viva that build the application themselves. The --print-core-stage mode stages the core
+# cgo linking the previous revision. Keep GOOS native and opt in to cross-compiling with
+# --target darwin|linux|windows. The --exec mode keeps the same directory, core staging and cgo
+# environment for tools such as Viva. The --print-core-stage mode stages the core
 # for that target and prints only its staging directory; callers that need the staged core without
 # running Go use it instead of build-desktop-core.sh, whose default is the rustc host target.
 set -euo pipefail
@@ -43,8 +44,18 @@ cgo_arg() {
 GOOS="$(go env GOOS)"
 GOHOSTOS="$(go env GOHOSTOS)"
 if [[ "$GOOS" != "$GOHOSTOS" ]]; then
-    printf '%s\n' "Cross-OS builds are not supported: GOOS=$GOOS but the Go host is $GOHOSTOS." >&2
+    printf '%s\n' "Unset GOOS=$GOOS on $GOHOSTOS. Use --target for cross-compilation." >&2
     exit 2
+fi
+explicit_target=0
+if [[ "${1:-}" == --target ]]; then
+    explicit_target=1
+    GOOS="${2:-}"
+    if [[ -z "$GOOS" || $# -lt 3 ]]; then
+        echo 'Expected --target OS followed by a Go command, --exec or --print-core-stage.' >&2
+        exit 2
+    fi
+    shift 2
 fi
 GOARCH="${GOARCH:-$(go env GOARCH)}"
 export GOOS GOARCH
@@ -66,6 +77,52 @@ case "$GOOS:$GOARCH" in
 esac
 if [[ -z "${LITHE_CORE_TARGET:-}" ]]; then
     export LITHE_CORE_TARGET="$MAPPED_CORE_TARGET"
+fi
+
+# Keep the host toolchain for build scripts and proc macros. Only the target's Rust crates,
+# native dependencies and cgo link use the cross compiler.
+cross_cc=''
+if [[ "$GOOS" != "$GOHOSTOS" || ( "$GOOS" == linux && "$explicit_target" == 1 ) ]]; then
+    if [[ "$LITHE_CORE_TARGET" != "$MAPPED_CORE_TARGET" ]]; then
+        echo "Expected LITHE_CORE_TARGET=$MAPPED_CORE_TARGET for $GOOS/$GOARCH." >&2
+        exit 2
+    fi
+    case "$GOHOSTOS:$GOOS" in
+        darwin:linux|linux:linux)
+            if ! command -v zig >/dev/null 2>&1; then
+                echo 'Cross-compiling for Linux requires Zig on PATH (brew install zig).' >&2
+                exit 2
+            fi
+            export LITHE_CORE_LINUX_GLIBC=2.28
+            export LITHE_ZIG_TARGET="${LITHE_CORE_TARGET%%-*}-linux-gnu.$LITHE_CORE_LINUX_GLIBC"
+            cross_cc="$ROOT_DIR/scripts/desktop/zig-cc.sh"
+            export "AR_${LITHE_CORE_TARGET//-/_}=zig ar"
+            ;;
+        linux:darwin)
+            if [[ "${SDKROOT:-}" != /* || ! -f "$SDKROOT/usr/lib/libSystem.tbd" ]]; then
+                echo 'Set SDKROOT to the absolute path of a macOS SDK.' >&2
+                exit 2
+            fi
+            if [[ ! -f "$SDKROOT/libclang_rt.osx.a" ]]; then
+                echo 'Include libclang_rt.osx.a from Xcode at the SDK root (docs/ci-builds.md).' >&2
+                exit 2
+            fi
+            cross_cc="$ROOT_DIR/scripts/desktop/darwin-cc.sh"
+            LITHE_MACOS_SDK_ID="$(sha256sum < "$SDKROOT/SDKSettings.json" | cut -d ' ' -f1)"
+            export LITHE_MACOS_SDK_ID
+            export "AR_${LITHE_CORE_TARGET//-/_}=llvm-ar"
+            ;;
+        darwin:windows|linux:windows)
+            cross_cc=x86_64-w64-mingw32-gcc
+            if ! command -v "$cross_cc" >/dev/null 2>&1; then
+                echo 'Cross-compiling for Windows requires MinGW-w64 on PATH (brew install mingw-w64).' >&2
+                exit 2
+            fi
+            ;;
+        *) echo "Unsupported cross-build from $GOHOSTOS to $GOOS." >&2; exit 2 ;;
+    esac
+    linker_variable="CARGO_TARGET_$(printf '%s' "$LITHE_CORE_TARGET" | tr '[:lower:]-' '[:upper:]_')_LINKER"
+    export "$linker_variable=$cross_cc" "CC_${LITHE_CORE_TARGET//-/_}=$cross_cc"
 fi
 
 PROFILE="${LITHE_DESKTOP_CORE_PROFILE:-debug}"
@@ -139,6 +196,13 @@ if [[ -z "${LITHE_REMOTE_SERVER_STAGE:-}" && -f "$REMOTE_SERVER_STAGE/remote-ser
 fi
 
 export CGO_ENABLED=1
+if [[ -n "$cross_cc" ]]; then
+    CC="$cross_cc"
+    if [[ "$CC" == *[[:space:]]* ]]; then
+        CC="$(cgo_arg "$CC")"
+    fi
+    export CC
+fi
 CGO_INCLUDE_DIR="$(native_path "$STAGE_DIR/include")"
 CGO_LIBRARY_DIR="$(native_path "$STAGE_DIR/lib")"
 NATIVE_STATIC_LIBS="$(<"$STAGE_DIR/native-static-libs.txt")"
@@ -174,7 +238,9 @@ if [[ "$GOOS" == "windows" ]]; then
                 cargo::rustc-link-search=native=*) native_dir="${line#cargo::rustc-link-search=native=}" ;;
                 *) continue ;;
             esac
-            native_dir="$(cygpath -u "$native_dir")"
+            if command -v cygpath >/dev/null 2>&1; then
+                native_dir="$(cygpath -u "$native_dir")"
+            fi
             used_dir=false
             for arg in "${NATIVE_ARGS[@]}"; do
                 case "$arg" in -l*) lib_name="${arg#-l}" ;; *) continue ;; esac
@@ -217,6 +283,10 @@ export CGO_CFLAGS
 # GNU ld and MinGW resolve static archives from left to right, so rustc's native libraries must
 # follow liblithe_core.a, which depends on them.
 CGO_LDFLAGS="$(cgo_arg "-L$CGO_LIBRARY_DIR") -llithe_core $NATIVE_SEARCH_FLAGS $NATIVE_STATIC_LIBS ${CGO_LDFLAGS:-}"
+if [[ "$GOHOSTOS:$GOOS" == linux:darwin ]]; then
+    # Objective-C @available uses __isPlatformVersionAtLeast from Apple's compiler runtime.
+    CGO_LDFLAGS+=" $(cgo_arg "$SDKROOT/libclang_rt.osx.a")"
+fi
 export CGO_LDFLAGS
 
 # The shared Go build cache keeps large entries under a budget; see trim-go-build-cache.mjs. A

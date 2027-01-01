@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Packages and verifies one architecture of the host OS for a Desktop Release:
+# Packages and verifies one desktop release target. On macOS, package-all.sh may cross-build.
 #
-#   package-release.sh <arm64|amd64> <version>
+#   package-release.sh <arm64|amd64> <version> [--target linux|windows]
 #
 # macOS signing uses APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD, with an optional identity.
 # Windows signing uses WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD, with an optional
@@ -20,8 +20,8 @@ native_path() {
     fi
 }
 
-if [[ $# -ne 2 ]]; then
-    printf '%s\n' "Usage: $0 <arm64|amd64> <version>" >&2
+if [[ $# -ne 2 && ! ( $# -eq 4 && "$3" == --target && "$4" =~ ^(linux|windows)$ ) ]]; then
+    printf '%s\n' "Usage: $0 <arm64|amd64> <version> [--target linux|windows]" >&2
     exit 2
 fi
 ARCH="$1"
@@ -37,7 +37,8 @@ if [[ "$GOOS" != "$GOHOSTOS" ]]; then
     printf '%s\n' "Release packaging requires the host GOOS: GOOS=$GOOS but the Go host is $GOHOSTOS." >&2
     exit 2
 fi
-FORMATS="$(node "$ROOT_DIR/scripts/ci/common/desktop-packages.mjs" formats "$GOOS" "$ARCH")"
+TARGET_OS="${4:-$GOOS}"
+FORMATS="$(node "$ROOT_DIR/scripts/ci/common/desktop-packages.mjs" formats "$TARGET_OS" "$ARCH")"
 MANIFEST_VERSION="$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' "$ROOT_DIR/desktop/viva.toml")"
 if [[ "$VERSION" != "$MANIFEST_VERSION" ]]; then
     printf '%s\n' "Requested version $VERSION does not match desktop/viva.toml version $MANIFEST_VERSION." >&2
@@ -55,7 +56,7 @@ fi
 
 SIGN_ARGS=()
 SIGNED=0
-case "$GOOS" in
+case "$TARGET_OS" in
     darwin)
         case "$ARCH" in
             arm64) MACHINE_ARCH="arm64" ;;
@@ -95,8 +96,12 @@ case "$GOOS" in
     *) printf '%s\n' "Desktop packages are not supported on host OS $GOOS." >&2; exit 2 ;;
 esac
 
-OUT_DIR="$ROOT_DIR/dist/desktop/$GOOS-$ARCH"
-OUT_RELATIVE="dist/desktop/$GOOS-$ARCH"
+if [[ -n "${LITHE_RELEASE_PACKAGE_ROOT:-}" && ! "$LITHE_RELEASE_PACKAGE_ROOT" =~ ^dist/desktop-local/\.build\.[a-zA-Z0-9]+/targets$ ]]; then
+    echo 'Expected the private target directory created by package-all.sh.' >&2
+    exit 2
+fi
+OUT_RELATIVE="${LITHE_RELEASE_PACKAGE_ROOT:-dist/desktop}/$TARGET_OS-$ARCH"
+OUT_DIR="$ROOT_DIR/$OUT_RELATIVE"
 ARTIFACT_PATHS=()
 EXPECTED_VERSION_LINE="version = \"$VERSION\""
 
@@ -134,7 +139,7 @@ write_checksum() {
     ARTIFACT_PATHS+=("$OUT_RELATIVE/$artifact_name" "$OUT_RELATIVE/$artifact_name.sha256")
 }
 
-case "$GOOS" in
+case "$TARGET_OS" in
     darwin)
         APPLE_ARGS=(--arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable)
         APPLE_ARGS+=("${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}")
@@ -172,7 +177,7 @@ case "$GOOS" in
         ;;
     windows)
         STEM="lithe-$VERSION-windows-$ARCH"
-        "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable \
+        "$ROOT_DIR/scripts/desktop/package-desktop.sh" "${@:3}" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable \
             "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
 
         INSTALLER="$OUT_DIR/$STEM-setup.exe"
@@ -228,7 +233,14 @@ case "$GOOS" in
             printf '%s\n' 'The Windows program was not built as the stable release (no lithe_stable build tag).' >&2
             exit 1
         fi
-        if [[ "$SIGNED" == 1 ]]; then
+        if [[ "$GOHOSTOS" != windows ]]; then
+            file "$EXTRACTED_PROGRAM" | grep -E 'PE32\+.*x86-64'
+            file "$INSTALLER" | grep -F 'Nullsoft Installer'
+        fi
+        if [[ "$SIGNED" == 1 && "$GOHOSTOS" != windows ]]; then
+            osslsigncode verify -in "$EXTRACTED_PROGRAM"
+            osslsigncode verify -in "$INSTALLER"
+        elif [[ "$SIGNED" == 1 ]]; then
             WINDOWS_PROGRAM_PATH="$(native_path "$EXTRACTED_PROGRAM")"
             WINDOWS_INSTALLER_PATH="$(native_path "$INSTALLER")"
             export WINDOWS_PROGRAM_PATH WINDOWS_INSTALLER_PATH
@@ -260,7 +272,7 @@ case "$GOOS" in
         if [[ -n "${LITHE_LINUX_BUILD_ENV:-}" ]]; then
             "$LITHE_LINUX_BUILD_ENV" exec "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
         else
-            "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
+            "$ROOT_DIR/scripts/desktop/package-desktop.sh" "${@:3}" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
         fi
 
         TARBALL="$OUT_DIR/$STEM.tar.gz"

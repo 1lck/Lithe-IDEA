@@ -127,7 +127,7 @@ def fetch(reuse):
         gh('run', 'download', str(run), '-n', 'unsigned-' + name, '-D', 'unsigned')
 
 
-def lock():
+def lock(output=Path('signed')):
     """Freeze the digests of the published packages this desktop version ships with."""
     releases = pages('releases')
     published, _ = volumes(releases)
@@ -146,8 +146,8 @@ def lock():
     for name, digest in result.items():
         if not re.fullmatch('[0-9a-f]{64}', digest) or pins.get(name, digest) != digest:
             raise ValueError('Conflicting published digest: ' + name)
-    Path('signed').mkdir()
-    Path('signed', LOCK).write_text(json.dumps(result, sort_keys=True, indent=2) + '\n')
+    output.mkdir()
+    (output / LOCK).write_text(json.dumps(result, sort_keys=True, indent=2) + '\n')
 
 
 def _is_wsl_bash(path):
@@ -273,9 +273,11 @@ def publish(names):
 
 if __name__ == '__main__':
     command = sys.argv[1]
-    if command == 'fetch':
+    if command == 'lock':
+        lock(Path(sys.argv[2]) if len(sys.argv) == 3 else Path('signed'))
+    elif command == 'fetch':
         fetch(json.loads(os.environ['REUSE']))
     elif command in ('sign', 'publish'):
         {'sign': sign_all, 'publish': publish}[command](json.loads(os.environ['PLAN']))
     else:
-        {'plan': plan, 'build': build, 'lock': lock}[command]()
+        {'plan': plan, 'build': build}[command]()
