@@ -1,0 +1,45 @@
+{
+  "id": "ide-api-definition",
+  "area": "AI",
+  "group": "IDE MCP",
+  "capability": "MCP 按文件、行和 UTF-16 列查询代码定义。",
+  "owner": "Agent",
+  "verification": "对已同步的源文件调用 lithe_definition，检查跨文件定义的相对路径和行列。核对未打开文件的单文件结果标记、无效位置拒绝和查询过程中修改源文件的处理。",
+  "notes": "需要配套 Core 的代码查询工具清单。已同步文档使用语言服务，文件内近似查询标记为 fileLocal。返回一基位置，省略项目外目标并标记截断。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "verified",
+    "evidence": [
+      "desktop/internal/core/ide_host.go",
+      "desktop/internal/workbench/ide_api.go",
+      "desktop/internal/workbench/ide_api_queries.go",
+      "desktop/internal/workbench/ide_api_queries_test.go",
+      "desktop/internal/pluginservice/languagecommand.go",
+      "desktop/internal/core/lsp_builtin.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/ide_host.go",
+      "desktop/internal/workbench/ide_api.go",
+      "desktop/internal/workbench/ide_api_queries.go",
+      "desktop/internal/workbench/ide_api_queries_test.go",
+      "desktop/internal/pluginservice/languagecommand.go",
+      "desktop/internal/core/lsp_builtin.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/ide_host.go",
+      "desktop/internal/workbench/ide_api.go",
+      "desktop/internal/workbench/ide_api_queries.go",
+      "desktop/internal/workbench/ide_api_queries_test.go",
+      "desktop/internal/pluginservice/languagecommand.go",
+      "desktop/internal/core/lsp_builtin.go"
+    ]
+  }
+}

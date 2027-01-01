@@ -271,3 +271,23 @@ func (s *Set) totalLocked() int {
 	}
 	return total
 }
+
+// ForFile reads a bounded slice of one file's records. Zero is the unfiltered
+// storage lookup. Replace always publishes a new slice, so the snapshot is
+// immutable after the lock is released.
+func (s *Set) ForFile(key string, severity Severity, limit int) []Diagnostic {
+	if limit <= 0 {
+		return nil
+	}
+	s.mu.Lock()
+	records := s.files[key]
+	s.mu.Unlock()
+	var matches []Diagnostic
+	for _, record := range records {
+		if severity == 0 || record.Severity == severity {
+			matches = append(matches, record)
+		}
+	}
+	sort.Slice(matches, func(i, j int) bool { return before(matches[i], matches[j]) })
+	return matches[:min(limit, len(matches))]
+}

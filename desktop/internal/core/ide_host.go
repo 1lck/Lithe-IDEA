@@ -70,11 +70,23 @@ type IDEFailure struct {
 	Message string `json:"message"`
 }
 
-// IDEHostValidateResult is either {ok: true, mutation} or {error: {code, message}}.
+// IDECodeQuery is Core's read plan. Line and Column already use zero-based
+// language-server coordinates. Severity is an LSP number, or zero for all.
+type IDECodeQuery struct {
+	CandidateLimit int    `json:"candidateLimit"`
+	Path           string `json:"path"`
+	Line           int    `json:"line"`
+	Column         int    `json:"column"`
+	Severity       int    `json:"severity"`
+	Limit          int    `json:"limit"`
+}
+
+// IDEHostValidateResult is either {ok: true, mutation, query?} or {error: {code, message}}.
 type IDEHostValidateResult struct {
-	OK       bool        `json:"ok"`
-	Mutation bool        `json:"mutation"`
-	Error    *IDEFailure `json:"error,omitempty"`
+	OK       bool          `json:"ok"`
+	Mutation bool          `json:"mutation"`
+	Query    *IDECodeQuery `json:"query,omitempty"`
+	Error    *IDEFailure   `json:"error,omitempty"`
 }
 
 // IDEHostCatalogResult lists the tools admitted by a toolExposure selection.
