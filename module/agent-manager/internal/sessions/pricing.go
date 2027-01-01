@@ -454,6 +454,15 @@ func (t *PriceTable) find(agent, provider, model string) *ModelPrice {
 	return t.global.find(model)
 }
 
+// HasPrice reports whether the table has a price for entry's agent, provider, and model,
+// independent of whether entry reported token counts.
+func (t *PriceTable) HasPrice(entry CallEntry) bool {
+	if t == nil {
+		return false
+	}
+	return t.find(entry.Agent, entry.Call.Provider, entry.Call.ModelName()) != nil
+}
+
 // CostOf is what the call would cost, and false without a price or without its counts.
 func (t *PriceTable) CostOf(entry CallEntry) (Cost, bool) {
 	if t == nil {

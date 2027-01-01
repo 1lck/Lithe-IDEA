@@ -8,14 +8,35 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
-const aliasPickerHeight = 200
+const (
+	aliasHeadingHeight   = 32
+	aliasRowHeight       = 56
+	aliasesListMaxHeight = 360
+	catalogRowHeight     = 32
+	aliasPickerHeight    = 200
+)
+
+type aliasItemKind uint8
+
+const (
+	aliasItemConfiguredHead aliasItemKind = iota
+	aliasItemConfigured
+	aliasItemUnmappedHead
+	aliasItemUnmapped
+)
+
+type aliasListItem struct {
+	kind    aliasItemKind
+	entry   agents.ModelAlias
+	model   string
+	divider bool
+}
 
 // aliasesBody renders the Model Mapping tab inside pricesDialog: either the inline form or the
-// list of configured mappings and unrecognized custom models.
+// virtualized list of configured mappings and unrecognized custom models.
 func (w *window) aliasesBody() {
 	p := &w.pal
 	m := w.model
@@ -26,8 +47,32 @@ func (w *window) aliasesBody() {
 		w.aliasForm(d.aliasEdit)
 		return
 	}
+	ui.Part("agents")
+	w.pricesAgents()
 	ui.Part("aliasList")
 	w.aliasList()
+}
+
+func (w *window) aliasListItems(aliases []agents.ModelAlias, unmapped []string) ([]aliasListItem, float32) {
+	items := make([]aliasListItem, 0, len(aliases)+len(unmapped)+2)
+	var totalH float32
+	if len(aliases) > 0 {
+		items = append(items, aliasListItem{kind: aliasItemConfiguredHead})
+		totalH += aliasHeadingHeight
+		for i, entry := range aliases {
+			items = append(items, aliasListItem{kind: aliasItemConfigured, entry: entry, divider: i > 0})
+			totalH += aliasRowHeight
+		}
+	}
+	if len(unmapped) > 0 {
+		items = append(items, aliasListItem{kind: aliasItemUnmappedHead, divider: len(aliases) > 0})
+		totalH += aliasHeadingHeight
+		for i, model := range unmapped {
+			items = append(items, aliasListItem{kind: aliasItemUnmapped, model: model, divider: i > 0})
+			totalH += aliasRowHeight
+		}
+	}
+	return items, totalH
 }
 
 func (w *window) aliasList() {
@@ -36,44 +81,81 @@ func (w *window) aliasList() {
 	d := &m.pricing.prices
 	aliases := m.pricing.settings.ModelAliases
 	unmapped := m.unmappedModels()
+	items, totalH := w.aliasListItems(aliases, unmapped)
 
 	ui.Column().FillWidth().Gap(10).Children(func() {
-		if len(aliases) == 0 && len(unmapped) == 0 {
+		if len(items) == 0 {
 			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.usage.aliasesEmpty")).FontSize(12).Color(p.fg2).LineHeight(18).FillWidth()
-		}
-		if len(aliases) > 0 {
-			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.aliasesConfigured")).FontSize(11.5).Weight(gfx.WeightSemibold).Color(p.muted)
-			ui.Part("configured")
-			w.cardBox(ui.Column()).Children(func() {
-				var keys rowkey.Keys
-				for i, entry := range aliases {
-					if i > 0 {
-						ui.KeyInt(i)
-						w.rule()
-					}
-					ui.Key(keys.Next("alias\x00" + entry.Requested))
-					w.aliasRow(entry)
+		} else {
+			d.aliasList.Header = func(i int) bool {
+				if i < 0 || i >= len(items) {
+					return false
 				}
-			})
-		}
-		if len(unmapped) > 0 {
-			ui.Part("unmappedHead")
-			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
-				ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.aliasesUnmapped")).FontSize(11.5).Weight(gfx.WeightSemibold).Color(p.muted)
-				ui.Part("tip")
-				w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.aliasDetectTip"))
-			})
-			ui.Part("unmapped")
-			w.cardBox(ui.Column()).Children(func() {
-				var keys rowkey.Keys
-				for i, model := range unmapped {
-					if i > 0 {
-						ui.KeyInt(i)
-						w.rule()
-					}
-					ui.Key(keys.Next("unmapped\x00" + model))
-					w.unmappedModelRow(model)
+				k := items[i].kind
+				return k == aliasItemConfiguredHead || k == aliasItemUnmappedHead
+			}
+			d.aliasList.Label = func(i int) string {
+				if i < 0 || i >= len(items) {
+					return ""
 				}
+				switch items[i].kind {
+				case aliasItemConfigured:
+					return items[i].entry.Requested
+				case aliasItemUnmapped:
+					return items[i].model
+				}
+				return ""
+			}
+			ui.Part("items")
+			w.cardBox(ui.Column()).Children(func() {
+				ui.List(&d.aliasList, len(items), func(r ui.ListRow) {
+					item := items[r.Index]
+					switch item.kind {
+					case aliasItemConfiguredHead:
+						r.Element.Height(aliasHeadingHeight).FillWidth().Background(p.card2).Children(func() {
+							ui.Row().FillWidth().Height(aliasHeadingHeight).PadX(12).Items(ui.Center).Children(func() {
+								ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.aliasesConfigured")).FontSize(11.5).Weight(gfx.WeightSemibold).Color(p.muted)
+							})
+						})
+					case aliasItemUnmappedHead:
+						r.Element.Height(aliasHeadingHeight).FillWidth().Background(p.card2).Children(func() {
+							ui.Column().FillWidth().Children(func() {
+								if item.divider {
+									ui.Part("rule")
+									w.rule()
+								}
+								ui.Part("head")
+								ui.Row().FillWidth().Height(aliasHeadingHeight).PadX(12).Gap(6).Items(ui.Center).Children(func() {
+									ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.aliasesUnmapped")).FontSize(11.5).Weight(gfx.WeightSemibold).Color(p.muted)
+									ui.Part("tip")
+									w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.aliasDetectTip"))
+								})
+							})
+						})
+					case aliasItemConfigured:
+						r.Element.Height(aliasRowHeight).FillWidth().Children(func() {
+							ui.Column().FillWidth().Children(func() {
+								if item.divider {
+									ui.Part("rule")
+									w.rule()
+								}
+								ui.Part("row")
+								w.aliasRow(item.entry)
+							})
+						})
+					case aliasItemUnmapped:
+						r.Element.Height(aliasRowHeight).FillWidth().Children(func() {
+							ui.Column().FillWidth().Children(func() {
+								if item.divider {
+									ui.Part("rule")
+									w.rule()
+								}
+								ui.Part("row")
+								w.unmappedModelRow(item.model)
+							})
+						})
+					}
+				}).Scrollbars().FillWidth().Height(min(totalH, aliasesListMaxHeight)).Label(i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTabAliases"))
 			})
 		}
 		ui.Part("add")
@@ -184,16 +266,22 @@ func (w *window) aliasForm(e *aliasEdit) {
 					ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.aliasCatalogEmpty")).FontSize(11.5).Color(p.muted).PadSides(10, 12, 10, 12)
 					return
 				}
-				ui.Scroll().Scrollbars().FillWidth().MaxHeight(aliasPickerHeight).Gap(1).Children(func() {
-					var keys rowkey.Keys
-					for _, item := range matches {
-						selected := strings.EqualFold(strings.TrimSpace(e.target), item.ID)
-						ui.Key(keys.Next("cat\x00" + item.ID))
+				d.catalogList.Label = func(i int) string {
+					if i < 0 || i >= len(matches) {
+						return ""
+					}
+					return matches[i].Name + " " + matches[i].ID
+				}
+				listHeight := min(float32(len(matches))*catalogRowHeight+8, aliasPickerHeight)
+				ui.List(&d.catalogList, len(matches), func(r ui.ListRow) {
+					item := matches[r.Index]
+					selected := strings.EqualFold(strings.TrimSpace(e.target), item.ID)
+					r.Element.Height(catalogRowHeight).FillWidth().PadSides(1, 4, 1, 4).Children(func() {
 						w.catalogPickRow(item, selected, saving, func(id string) {
 							e.target = id
 						})
-					}
-				})
+					})
+				}).Scrollbars().FillWidth().Height(listHeight).PadY(4).Label(i18n.Shared(w.lang, "desktop.aiWindow.usage.aliasTarget"))
 			})
 		}
 	})
