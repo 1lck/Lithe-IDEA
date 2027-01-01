@@ -97,6 +97,10 @@ AutoBuild 和稳定版不使用 `desktop/go.mod` 固定的 Viva，而是跟随 [
 
 ### 随包插件
 
+[Native module packages](../.github/workflows/native-modules.yml) 和 [Official Plugins](../.github/workflows/official-plugins.yml) 共用[模块构建步骤](../.github/actions/setup-module-build/action.yml)。日常在 Ubuntu x64 并行构建 Linux 两种架构和 Windows x64。配置下文的 `LITHE_MACOS_SDK_SHA256` 和 `LITHE_MACOS_SDK_URL` 后，两个 macOS 目标也自动使用 Ubuntu。未设摘要、来自 fork 或 Dependabot 的 PR 使用原生 Mac 构建这两份包。选择 Linux 后下载或摘要校验失败会中止对应任务。
+
+匹配宿主的任务跑模块原生测试，交叉目标逐包校验二进制格式、架构、权限和清单摘要。需要五个平台的原生加载测试时，手动运行 Native module packages 并勾选 `native`。单独复现见[模块打包命令](../module/README.md#linux-交叉编译)。
+
 `official-plugins.yml` 构建、签名并发布随桌面预装的插件，让桌面发版不用等插件构建。`module/official-plugins.json` 里的新版本合入 main 后自动构建。发布者点 “Run workflow” 才签名并把包追加到现有的 `official-plugins-N`，然后再运行桌面发版，见[随桌面打包](../module/README.md#随桌面打包)。
 
 ### 稳定版
