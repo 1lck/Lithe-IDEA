@@ -58,6 +58,11 @@ func BenchmarkProjectPanels(b *testing.B) {
 			}
 			h.app.post(func(a *App) {
 				a.finishRunConfigurations(p, p.runConfigs.generation, core.RunConfigResolution{Configurations: configs}, nil)
+				// Oversized groups start collapsed. Measure the expanded service rows
+				// at both sizes, with the initial expansion outside the timed loop.
+				browser := &p.panels.services.browser
+				browser.opened = map[string]bool{p.runConfigs.treeGroup(&configs[0]): true}
+				browser.rowsDirty = true
 				a.openToolWindow("services")
 			})
 			h.settle()
