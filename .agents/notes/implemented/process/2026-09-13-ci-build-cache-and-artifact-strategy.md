@@ -13,7 +13,8 @@ Viva 桌面端要在 macOS、Windows 和 Linux 上构建，Rust Core 和 Go 桌�
 ## 决策
 
 - Mac 本地打包和 Linux 手动交叉编译共用发布矩阵。`desktop-go.sh --target` 只为目标设置 Rust 链接器和 Go 的 C 编译器，生成文件关联和校验插件仍要运行宿主架构的程序。Intel Mac 发布任务在暂存 Intel Core 后恢复同一修订的 ARM64 Core，供 Apple 芯片上的插件校验复用。跳过文件关联检查只能省掉第一个使用者。
-- 本地五目标打包复用同一个检出的生成文件，按目标串行执行，最后整批核对。预览 CI 的各目标有各自的检出，可以并行。交叉编译的 Core 使用独立缓存键，暂存身份记录 Zig 的目标或 macOS SDK 的标识。Linux 上用 Clang 和 LLD 编译 Mac 程序，完整应用的资源封装、签名和磁盘映像交给 Mac，避免把裸程序当成发行包。
+- 本地五目标打包复用同一个检出的生成文件，按目标串行执行，最后整批核对。预览 CI 的各目标有各自的检出，可以并行。交叉编译的 Core 使用独立缓存键，暂存身份记录 Zig 的目标或 macOS SDK 的标识。
+- Linux 上用 Clang 和 LLD 编译 Mac 程序。Go 链接器会重写 Mach-O 的 UUID，所以等最终链接和 Viva 资源封装完成后再让 rcodesign 签名。ZIP 和 HFS+ 磁盘映像复用同一份签好的应用，映像最后单独签名。预览默认临时签名，使用 Developer ID 需由发布者显式选择。工具、私有 SDK 和签名材料均留在构建环境。
 - 日常开发只使用 `main` 作为基线：新分支从最新 `origin/main` 创建，PR 直接合入 `main`。每日 AutoBuild 默认构建 `main`，Agent Notes 和功能矩阵网页也跟随 `main`；`preview` 不再承担集成或发布源码入口。预发布渠道、标签和 appcast 名称是产品更新协议，不随源码分支改名。
 - `main` 的保护由 GitHub 规则集控制。用 `gh api repos/1lck/Lithe-IDEA/rules/branches/main` 查询生效条件，审批人员和豁免名单随授权变化，不在笔记中固定。仓库所有者和 `LITHE_RELEASE_ACTOR` 控制 Desktop Release 工作流的运行资格，不能由此推断所有手工发布权限。
 - `Desktop CI gate` 依赖范围分类、版本固定、格式与脚本、Linux 测试、Linux 视觉检查、远端服务、依赖性能对比、macOS 和 Windows 的结果。纯文档、单个独立模块和纯发版按[分类结果](../../../../docs/ci-builds.md#desktop-ci-如何判定)跳过桌面测试。保留工作流入口，让[汇总脚本](../../../../scripts/ci/desktop-ci/verify-ci-gate.mjs)始终能上报正式评审所需的检查。Linux 作业还检查 Agent 笔记、功能矩阵源数据及平台变更对应的能力记录，防止独立工作流的路径过滤遗漏必需检查。
@@ -102,6 +103,7 @@ Release 编译和打包会把反馈推迟到最慢的任务结束。Draft PR 和
 ## 验证
 
 - `sh scripts/desktop/package-all.sh` 在 Mac 上产出 8 个安装包和 8 个校验文件。见[本地构建和预览工作流](../../../../docs/ci-builds.md#在-mac-上一次打齐五个目标)。
+- [Linux 预览工作流](../../../../.github/workflows/desktop-cross-build.yml)解开 ZIP 和 DMG，比对应用内容、权限和安装快捷方式。rcodesign 0.29.0 的 verify 对临时签名的空 CMS 报错，Linux 检查签名结构，Mac 上用 codesign 和 hdiutil 复验。
 - `node --test scripts/desktop/verify/verify-linux-glibc.test.mjs scripts/ci/common/linux-glibc228-env.test.mjs`：离线验证纯 Node ELF64 `GLIBC_*`/`GLIBC_PRIVATE` 校验器与 glibc 2.28 容器辅助脚本的挂载、`PATH` 隔离与环境变量透传。
 - `node --test scripts/ci/desktop-release/resolve-release-version.test.mjs`：纯版本与 desktop-v 标签都读取规范文件；缺失、无效说明及 manifest 不符均拒绝。
 

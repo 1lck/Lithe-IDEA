@@ -20,6 +20,7 @@
 | `.artifacts/desktop/remote-server/` | 远端服务程序与清单，由 `build-remote-server.sh` 生成 | 随第一行复制，另要求 Rust 目标相同。使用前运行 `scripts/desktop/verify/verify-remote-server-artifacts.mjs` |
 | `.artifacts/desktop/official-plugins/<锁文件摘要>/<目标>/` | 本地五目标打包缓存的已发布插件，复用前逐个检查摘要 | 同一锁文件和目标下可复用。无打包进程时可删除旧摘要目录 |
 | `.artifacts/desktop/package-all.lock/`、`.artifacts/desktop/sdk.tar.gz` | 五目标脚本运行锁和手动准备的私有 SDK 归档 | 不随检出复制。进程异常退出后确认打包已停止再移除残留锁 |
+| `dist/desktop/darwin-*/.mac-build.*/` | Linux 封装 Mac 的私有临时目录，含主程序、打包工具、HFS+ 卷和可选签名材料 | 退出时清理。进程异常中断后确认任务结束并删除残留目录。禁止复制或上传 |
 | `.artifacts/desktop/devcontainer-cli/` | 手动集成验证用的 `@devcontainers/cli` | 版本、Node、平台和架构都相同时可复制 |
 | `.artifacts/agent-notes-board/cache/github.json` | 工程看板的公开 PR 和 Issue 缓存 | 可复制，删除后会全量重读。同目录的 `site/` 不可复制 |
 | `.artifacts/editor-perf/`、`workbench-perf/`、`dependency-perf/`、`test-stability/`、`platform-feature-matrix/`、各种 `*-visual/` | 报告、矩阵视图和截图 | 不可复制，由开发者自行清理 |

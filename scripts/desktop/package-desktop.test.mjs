@@ -60,6 +60,13 @@ case "$1" in
             [[ "$*" == *lithe_bundled_helper*lithe_bundled_remote_server*lithe_package_info* ]]
             cp internal/idehelp/lithe-mcp.bin "$FIXTURE_ROOT/embedded-helper.txt"
             "$CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER" -c "input file.m"
+            while [[ "$1" != -o ]]; do shift; done
+            printf 'Mach-O' > "$2"
+            exit 0
+        fi
+        if [[ "$4" == */mac-bundle.go ]]; then
+            [[ -z "\${GOARCH:-}" && -z "\${GOOS:-}" ]]
+            cp "$FIXTURE_ROOT/fake-bin/mac-bundle" "$3"
             exit 0
         fi
         printf '%s\\n' '#!/usr/bin/env bash' 'set -euo pipefail' \\
@@ -164,7 +171,7 @@ async function withFixture(host, body) {
     await writeFile(path.join(root, 'channel.json'), JSON.stringify({ schemaVersion: 1, plugins: [{
       id: 'dev.lithe.test.channel', version: '1.0.0', defaultBundled: true, localArchive: 'fixture.zip',
     }] }));
-    for (const name of ['package-desktop.sh', 'build-viva-tool.sh', 'desktop-go.sh', 'zig-cc.sh', 'darwin-cc.sh', 'generate-file-associations.sh']) {
+    for (const name of ['package-desktop.sh', 'package-mac-cross.sh', 'mac-bundle.go', 'build-viva-tool.sh', 'desktop-go.sh', 'zig-cc.sh', 'darwin-cc.sh', 'generate-file-associations.sh']) {
       await copyFile(path.join(scripts, name), path.join(root, 'scripts/desktop', name));
     }
     await copyFile(path.join(desktop, 'Makefile'), path.join(root, 'desktop/Makefile'));
@@ -192,6 +199,7 @@ async function withFixture(host, body) {
       'LITHE_CORE_REVISION', 'LITHE_CORE_PIN', 'LITHE_CORE_BRANCH', 'LITHE_DESKTOP_NO_BUILTIN_AI',
       'CGO_CFLAGS', 'CGO_LDFLAGS', 'MACOSX_DEPLOYMENT_TARGET', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL',
       'LITHE_OFFICIAL_PLUGINS', 'LITHE_OFFICIAL_PLUGIN_ROOT', 'LITHE_PLUGIN_PUBLISHER_KEYS',
+      'APPLE_CERTIFICATE', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_SIGNING_IDENTITY',
       'LITHE_BUILD_TIME', 'LITHE_BUILD_COMMIT', 'LITHE_UPDATE_PUBLIC_KEYS', 'LITHE_REMOTE_SERVER_STAGE']) {
       delete env[name];
     }
@@ -360,7 +368,7 @@ test('Linux builds a Mac preview with the SDK, compiler runtime and target helpe
     const sdk = path.join(root, 'Mac OS.sdk');
     const args = ['scripts/desktop/package-desktop.sh', '--target', 'darwin', '--arch', 'amd64', '--skip-file-associations-check'];
     const env = { SDKROOT: sdk };
-    assert.match(await refused('bash', args, env), /--format binary/);
+    assert.match(await refused('bash', [...args, '--format', 'binary,zip'], env), /standalone binary/);
     args.push('--format', 'binary');
     assert.match(await refused('bash', [...args, '--stable'], env), /preview executable/);
     assert.match(await refused('bash', args, env), /SDKROOT/);
@@ -376,7 +384,58 @@ test('Linux builds a Mac preview with the SDK, compiler runtime and target helpe
     const flags = (await readFile(path.join(root, 'clang-args'), 'utf8')).trim().split('\n');
     assert.deepEqual(flags.slice(0, 4), ['-target', 'x86_64-apple-macos13.0', '-isysroot', sdk]);
     assert.deepEqual(flags.slice(-2), ['-c', 'input file.m']);
+    assert.equal(await readFile(path.join(root, 'dist/desktop/darwin-amd64/lithe'), 'utf8'), 'Mach-O');
     await assert.rejects(readFile(path.join(root, 'desktop/internal/idehelp/lithe-mcp.bin')), { code: 'ENOENT' });
+  });
+});
+
+test('Linux seals the Mac app before archiving and removes staged credentials on failure and retry', async () => {
+  await withFixture({ goos: 'linux', goarch: 'arm64', rustHost: 'aarch64-unknown-linux-gnu' }, async ({ root, refused, failed, run }) => {
+    const sdk = path.join(root, 'SDK');
+    await mkdir(path.join(sdk, 'usr/lib'), { recursive: true });
+    for (const file of ['usr/lib/libSystem.tbd', 'libclang_rt.osx.a', 'SDKSettings.json']) {
+      await writeFile(path.join(sdk, file), 'fixture');
+    }
+    const tools = {
+      clang: 'exit 0',
+      'mac-bundle': `if [[ "$1" == assemble ]]; then
+        mkdir -p "$4/Contents"
+        cp "$3" "$4/Contents/program"
+        echo "$2/entitlements.macos.plist"
+      else
+        [[ "$1" == zip ]]
+        cp "$2/Contents/seal" "$3"
+      fi`,
+      rcodesign: `[[ "$*" == *'--code-signature-flags runtime'* && "$*" == *entitlements.macos.plist* ]]
+      [[ -z "\${APPLE_CERTIFICATE:-}\${APPLE_CERTIFICATE_PASSWORD:-}" && "$*" != *fixture-password* ]]
+      app="\${!#}"
+      if [[ "$*" == *--p12-file* ]]; then
+        [[ "$*" == *--p12-password-file* && "$*" == *--for-notarization* ]]
+        [[ "$(cat "$app/../../signing.p12")" == fixture-cert ]]
+        [[ "$(cat "$app/../../password")" == fixture-password ]]
+        if [[ -n "\${FAIL_SIGN:-}" ]]; then echo 'signing failed' >&2; exit 1; fi
+        echo certificate > "$app/Contents/seal"
+      else
+        echo adhoc > "$app/Contents/seal"
+      fi`,
+    };
+    for (const [name, body] of Object.entries(tools)) {
+      await writeFile(path.join(root, 'fake-bin', name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o755 });
+    }
+    const args = ['scripts/desktop/package-desktop.sh', '--target', 'darwin', '--arch', 'amd64', '--format', 'app,zip', '--skip-file-associations-check'];
+    const out = path.join(root, 'dist/desktop/darwin-amd64');
+    const zip = 'lithe-0.0.1-darwin-amd64.zip';
+    const env = { SDKROOT: sdk, APPLE_CERTIFICATE: Buffer.from('fixture-cert').toString('base64') };
+    await run('bash', [...args, '--ad-hoc-sign'], { SDKROOT: sdk });
+    assert.equal(await readFile(path.join(out, zip), 'utf8'), 'adhoc\n');
+    assert.match(await refused('bash', args, env), /APPLE_CERTIFICATE_PASSWORD/);
+    env.APPLE_CERTIFICATE_PASSWORD = 'fixture-password';
+    assert.match(await failed('bash', args, { ...env, FAIL_SIGN: '1' }), /signing failed/);
+    assert.deepEqual((await readdir(out)).sort(), ['Lithe Desktop.app', zip]);
+    assert.equal(await readFile(path.join(out, zip), 'utf8'), 'adhoc\n');
+    await run('bash', args, env);
+    assert.equal(await readFile(path.join(out, zip), 'utf8'), 'certificate\n');
+    assert.deepEqual((await readdir(out)).sort(), ['Lithe Desktop.app', zip]);
   });
 });
 

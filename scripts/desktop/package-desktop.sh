@@ -121,14 +121,11 @@ if [[ ${#TARGET_ARGS[@]} -gt 0 ]]; then
         exit 2
     fi
 fi
-if [[ "$GOHOSTOS:$TARGET_OS" == linux:darwin ]]; then
-    if [[ "$FORMATS" != binary || -n "$CHANNEL" || ${#SIGN_ARGS[@]} -gt 0 ]]; then
-        echo 'On Linux use --target darwin --format binary for a preview executable.' >&2
+if [[ "$FORMATS" == binary ]]; then
+    if [[ "$GOHOSTOS:$TARGET_OS" != linux:darwin || -n "$CHANNEL" || ${#SIGN_ARGS[@]} -gt 0 ]]; then
+        echo '--format binary is a Linux to macOS preview executable. Use app,zip,dmg for signing or release builds.' >&2
         exit 2
     fi
-elif [[ "$FORMATS" == binary ]]; then
-    echo '--format binary requires a Linux host and --target darwin.' >&2
-    exit 2
 fi
 
 if [[ -n "$SANDBOX_VERSION" ]]; then
@@ -229,7 +226,12 @@ elif [[ "$CHANNEL" == autobuild ]]; then
     VERSION_ARGS=(--app-version "$VERSION")
 fi
 
-if [[ "$FORMATS" != binary ]]; then
+if [[ "$GOHOSTOS:$TARGET_OS" == linux:darwin ]]; then
+    if [[ ! "$FORMATS" =~ ^(binary|(app|zip|dmg)(,(app|zip|dmg))*)$ ]]; then
+        echo 'Expected app, zip, dmg or a standalone binary for macOS.' >&2
+        exit 2
+    fi
+else
     VIVA_BIN="$("$ROOT_DIR/scripts/desktop/build-viva-tool.sh")"
     PACKAGE_NAMES="$(node "$ROOT_DIR/scripts/ci/common/desktop-packages.mjs" names "$VERSION" "$TARGET_OS" "$ARCH")"
     while IFS= read -r package; do
@@ -309,9 +311,13 @@ SERVER_EMBED_DIR="$DESKTOP/internal/remoteserver"
 PLUGIN_INPUTS="$DESKTOP/internal/pluginservice/bundled"
 PLUGIN_TAG=""
 PLUGIN_STAGE=""
+MAC_STAGE=""
 # Every generated file is removed when packaging ends, also after a failed copy; *.bin of the server
 # directory is only ever generated here, so a build an interrupted run left is never embedded.
 remove_generated() {
+    if [[ -n "$MAC_STAGE" ]]; then
+        rm -rf -- "$MAC_STAGE"
+    fi
     if [[ -n "$PLUGIN_STAGE" ]]; then
         rm -rf -- "$PLUGIN_STAGE"
     fi
@@ -406,13 +412,21 @@ if [[ "$STABLE" == 1 ]]; then
 else
     printf '%s\n' "Packaging a preview of $VERSION${CHANNEL:+ for the $CHANNEL channel}."
 fi
-# Viva requires a Mac to assemble and sign .app bundles. On Linux compile the same entry point
-# and embedded inputs, and leave the executable available for a native smoke test.
-if [[ "$FORMATS" == binary ]]; then
+# Viva's CLI requires a Darwin host. Reuse its portable bundle writer after the
+# final Go link so the signature covers the final Mach-O UUID and resources.
+if [[ "$GOHOSTOS:$TARGET_OS" == linux:darwin ]]; then
+    MAC_STAGE="$(mktemp -d "$OUT_DIR/.mac-build.XXXXXXXX")"
     GOARCH="$ARCH" LITHE_DESKTOP_CORE_PROFILE=release \
         "$ROOT_DIR/scripts/desktop/desktop-go.sh" --target darwin build -trimpath -ldflags '-s -w -buildid=' \
-        -tags "$BUILD_TAGS" -o "$OUT_DIR/lithe" ./cmd/lithe
-    printf '%s\n' "$OUT_DIR/lithe"
+        -tags "$BUILD_TAGS" -o "$MAC_STAGE/lithe" ./cmd/lithe
+    if [[ "$FORMATS" == binary ]]; then
+        mv -f -- "$MAC_STAGE/lithe" "$OUT_DIR/lithe"
+        printf '%s\n' "$OUT_DIR/lithe"
+        exit 0
+    fi
+    "$ROOT_DIR/scripts/desktop/package-mac-cross.sh" "$MAC_STAGE" "lithe-$VERSION-darwin-$ARCH" \
+        "$FORMATS" "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
+    printf '%s\n' "$OUT_DIR"
     exit 0
 fi
 # Every target links Rust Core; Viva's pure-Go Linux/Windows default would omit its C ABI bridge.

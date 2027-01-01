@@ -161,7 +161,9 @@ Linux 主程序和 MCP 都检查 glibc 2.28 上限。Zig 0.17.1 无法转发 Rus
 
 ### 在 Linux 上验证五目标交叉编译
 
-运行 Actions 的 `Desktop cross-build`。它按仓库固定版本构建预览程序，内嵌目标 MCP 和两种远端服务，省去正式版的插件下载与签名步骤。Windows 输出 NSIS、ZIP，Linux 输出两种 tar.gz。macOS 输出分别装有 arm64 和 x86_64 可执行文件的 tar.gz，完整 .app、ZIP 与 DMG 由上面的 Mac 脚本生成。
+运行 Actions 的 [Desktop cross-build](../.github/workflows/desktop-cross-build.yml)。五个目标都在 Ubuntu 上构建，内嵌目标 MCP 和两种远端服务。每个目标上传一份 `SHA256SUMS`，共八个预览包，保留三天。macOS 两种架构各有 ZIP 和 DMG，Windows 有 NSIS 安装包和 ZIP，Linux 两种架构各有 tar.gz。预览包省去正式版的插件和更新源，发布由维护者另行操作。
+
+Mac 预览默认用临时签名。Desktop Release 发布者可勾选 `developer_id`，使用仓库的 `MACOS_SIGNING_CERTIFICATE`（仅含一个 Developer ID Application 身份的 base64 P12）和 `MACOS_SIGNING_PASSWORD`。缺值或签名失败会中止打包。持证签名请求时间戳，公证与装订需另行完成。
 
 首次使用前，为 macOS 两个任务准备获准在构建环境使用的 SDK。LLVM 19 可读取 macOS 26.5 SDK，27.3 SDK 的 `arm64e.x1` 标记会导致链接失败。Viva 的 Objective-C 系统版本判断还需要匹配的 Clang 运行库。以下示例使用 Mac 上的 Command Line Tools，在仓库根目录执行。
 
@@ -174,7 +176,17 @@ COPYFILE_DISABLE=1 tar -czf .artifacts/desktop/sdk.tar.gz \
 shasum -a 256 .artifacts/desktop/sdk.tar.gz
 ```
 
-把私有归档的 HTTPS 下载地址设为仓库密钥 `LITHE_MACOS_SDK_URL`，把 64 位小写 SHA-256 设为变量 `LITHE_MACOS_SDK_SHA256`。工作流校验后直接解压到 `SDKROOT`。在 Linux 本地复现单目标可执行 `SDKROOT=/path/to/MacOSX.sdk scripts/desktop/package-desktop.sh --target darwin --arch arm64 --format binary`。显式的 `--target linux` 选择 Zig，`--target windows --arch amd64 --no-sign` 选择 MinGW-w64 和 NSIS。
+把私有归档的 HTTPS 下载地址设为仓库密钥 `LITHE_MACOS_SDK_URL`，把 64 位小写 SHA-256 设为变量 `LITHE_MACOS_SDK_SHA256`。工作流校验后直接解压到 `SDKROOT`。
+
+Linux 本地复现时按工作流准备 LLVM 19、`mkfs.hfsplus`（Ubuntu 的 `hfsprogs`）、[rcodesign](https://github.com/indygreg/apple-platform-rs) 和 [Mozilla 的 hfsplus、dmg](https://github.com/mozilla/libdmg-hfsplus)，把工具目录加入 `PATH`。运行以下命令可在 `dist/desktop/darwin-arm64/` 生成 `.app`、ZIP 和 DMG。Intel 目标把 `arm64` 换成 `amd64`。
+
+```bash
+SDKROOT=/path/to/MacOSX.sdk scripts/desktop/package-desktop.sh --target darwin --arch arm64 --ad-hoc-sign
+```
+
+持证时去掉 `--ad-hoc-sign`，设置 `APPLE_CERTIFICATE` 和 `APPLE_CERTIFICATE_PASSWORD`。只需裸程序时把签名参数换为 `--format binary`。显式的 `--target linux` 选择 Zig，`--target windows --arch amd64 --no-sign` 选择 MinGW-w64 和 NSIS。
+
+Linux 复用 Viva 的资源、文件关联和 ZIP 写入逻辑。DMG 使用 HFS+ 和 `/Applications` 快捷方式，Finder 采用默认布局。工作流检查签名标记、资源封装、架构，解开两种包对照整个应用与执行权限。在 Mac 上用 `codesign --verify --deep --strict "Lithe Desktop.app"`、`codesign --verify --strict <映像路径>` 和 `hdiutil verify <映像路径>` 复核，再挂载检查启动。
 
 ### 独立工作树的本地编译
 
