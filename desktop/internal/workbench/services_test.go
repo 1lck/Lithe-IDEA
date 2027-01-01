@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -68,6 +69,49 @@ func TestServicesWindowFollowsTheResolvedConfigurations(t *testing.T) {
 	resolve(plain)
 	if _, ok := a.chrome.index["services"]; ok {
 		t.Fatal("a removed service still owns a stripe button")
+	}
+}
+
+// A newly discovered large service group is folded without a manual close.
+// The toolbar must set the requested state even on the very first click.
+func TestServicesLargeGroupActions(t *testing.T) {
+	h, p := openBuildTree(t, &testKernel{Client: core.NewClient()}, twoEngines())
+	configs := make([]core.RunConfiguration, runConfigAutoCollapseThreshold+1)
+	for i := range configs {
+		id := fmt.Sprintf("service%04d", i)
+		configs[i] = core.RunConfiguration{ID: id, Name: id, Execution: "service", Provider: "process.program"}
+	}
+	h.app.post(func(a *App) {
+		a.finishRunConfigurations(p, p.runConfigs.generation, core.RunConfigResolution{Configurations: configs}, nil)
+		a.openToolWindow(itemServices)
+	})
+	h.settle()
+	b := &p.panels.services.browser
+	check := func(action string, want int) {
+		t.Helper()
+		if len(b.groups) != 1 || len(b.configRows) != want {
+			t.Fatalf("%s: got %d groups and %d service rows, want one group and %d rows", action, len(b.groups), len(b.configRows), want)
+		}
+	}
+	check("initial", 0)
+	h.clickShared("outline.collapseAll")
+	h.settle()
+	check("collapse already folded", 0)
+	for range 2 {
+		h.clickShared("outline.expandAll")
+		h.settle()
+		check("expand all", len(configs))
+	}
+	h.clickShared("outline.collapseAll")
+	h.settle()
+	check("collapse all", 0)
+	h.app.post(func(a *App) {
+		a.showService(p, p.runConfigs.configuration(configs[1].ID))
+	})
+	h.settle()
+	check("reveal", len(configs))
+	if p.panels.services.selected != configs[1].ID || b.selectedRunConfigRow(configs[1].ID) != 2 {
+		t.Fatal("the requested service did not become the selected row")
 	}
 }
 

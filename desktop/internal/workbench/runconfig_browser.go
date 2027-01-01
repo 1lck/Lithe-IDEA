@@ -298,7 +298,6 @@ func (b *runConfigBrowser) selectedRunConfigRow(id string) int {
 // toggleRunConfigGroup closes the group key when it is open and opens it when it is closed.
 // Closing the group of the selected configuration leaves the selection on the group's row.
 func (b *runConfigBrowser) toggleRunConfigGroup(selectedGroup, key string) {
-	b.rowsDirty = true
 	closed := b.closed[key]
 	if !closed && !b.opened[key] {
 		for _, group := range b.groups {
@@ -308,7 +307,15 @@ func (b *runConfigBrowser) toggleRunConfigGroup(selectedGroup, key string) {
 			}
 		}
 	}
-	if closed {
+	b.setRunConfigGroupOpen(selectedGroup, key, closed)
+}
+
+// A group may be folded by size without an entry in closed. A reveal or
+// toolbar command sets the requested state directly, even before the first
+// paint has populated groups.
+func (b *runConfigBrowser) setRunConfigGroupOpen(selectedGroup, key string, open bool) {
+	b.rowsDirty = true
+	if open {
 		delete(b.closed, key)
 		if b.opened == nil {
 			b.opened = map[string]bool{}
