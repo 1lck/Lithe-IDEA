@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 0,
+  "id": "dev.lithe.ide-mcp",
+  "displayName": "IDE MCP",
+  "version": "0.1.0",
+  "pluginAPIVersion": 0,
+  "vendor": {
+    "id": "dev.lithe",
+    "displayName": "Lithe",
+    "signatureRequirement": "publisherPackage"
+  },
+  "requires": { "backend": 0, "settings": 0, "ui": 0 },
+  "permissions": [
+    "backend.launch", "ui.contribute", "workspace.metadata", "clipboard.write",
+    "diagnostics.read", "diagnostics.check", "symbols.read", "build.model.read", "build.options.write",
+    "build.execute", "run.configurations.read", "run.configurations.execute",
+    "operations.read", "operations.stop"
+  ],
+  "settingRegions": [{
+    "id": "connection",
+    "keywords": ["MCP", "IDE", "Assistant", "Diagnostics"],
+    "view": { "function": "settings.view" }
+  }],
+  "backend": {
+    "launch": { "kind": "packaged", "path": "@BACKEND@" },
+    "arguments": ["-state", "${stateDir}"]
+  }
+}

@@ -225,6 +225,51 @@
       "icon": "markdown/assets/icon.svg",
       "listing": "markdown/assets/listing.json",
       "target": "windows-amd64"
+    },
+    {
+      "id": "dev.lithe.ide-mcp",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "ide-mcp/dist/package",
+      "icon": "ide-mcp/assets/icon.svg",
+      "listing": "ide-mcp/assets/listing.json",
+      "target": "darwin-arm64"
+    },
+    {
+      "id": "dev.lithe.ide-mcp",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "ide-mcp/dist/package",
+      "icon": "ide-mcp/assets/icon.svg",
+      "listing": "ide-mcp/assets/listing.json",
+      "target": "darwin-amd64"
+    },
+    {
+      "id": "dev.lithe.ide-mcp",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "ide-mcp/dist/package",
+      "icon": "ide-mcp/assets/icon.svg",
+      "listing": "ide-mcp/assets/listing.json",
+      "target": "linux-amd64"
+    },
+    {
+      "id": "dev.lithe.ide-mcp",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "ide-mcp/dist/package",
+      "icon": "ide-mcp/assets/icon.svg",
+      "listing": "ide-mcp/assets/listing.json",
+      "target": "linux-arm64"
+    },
+    {
+      "id": "dev.lithe.ide-mcp",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "ide-mcp/dist/package",
+      "icon": "ide-mcp/assets/icon.svg",
+      "listing": "ide-mcp/assets/listing.json",
+      "target": "windows-amd64"
     }
   ]
 }

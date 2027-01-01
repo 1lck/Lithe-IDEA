@@ -135,4 +135,6 @@ Desktop Release 与 AutoBuild 共用 [desktop-packages.mjs](../scripts/ci/common
 
 ### 独立工作树的本地编译
 
+可选模块 IDE MCP 的 `module/ide-mcp/dist/` 由模块独立生成，只有源码版本、目标系统与架构、Go 工具链和签名身份一致时才可复制。构建临时目录和插件私有 `connections/` 不跨工作树复制。
+
 编译目录只有留在同一个检出里才能增量复用。选检出和复制缓存的方法见[检出与缓存](../.agents/skills/develop-lithe/references/checkout-and-cache.md)，每种构建产物、缓存和用户数据归谁、能不能复制见[本地编译与运行资源](development/local-build-resources.md)。新增这类资源时在后者登记。

@@ -122,10 +122,6 @@ jobs:
             ./scripts/desktop/build-desktop-core.sh --release > /dev/null
           fi
 
-      - name: Verify Linux helper glibc compatibility
-        if: matrix.target == 'aarch64-unknown-linux-gnu' && steps.core-stage.outputs.cache-hit != 'true'
-        run: node scripts/desktop/verify/verify-linux-glibc.mjs --max 2.28 --arch arm64 .artifacts/desktop/lithe-core/aarch64-unknown-linux-gnu/release/bin/lithe-mcp
-
       - name: Save staged release Core
         if: steps.core-stage.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6

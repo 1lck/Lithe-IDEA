@@ -249,6 +249,9 @@ func (a *App) applyBuildDiagnostics(p *project, op *buildOperation, startGen uin
 		return
 	}
 	if len(diagnostics) == 0 {
+		if op.ide != nil {
+			op.ide.diagnostics = plugindiag.NewSet()
+		}
 		if _, exists := a.buildDiagnostics[instance.ID]; exists {
 			delete(a.buildDiagnostics, instance.ID)
 			if len(a.buildDiagnostics) == 0 {
@@ -272,6 +275,9 @@ func (a *App) applyBuildDiagnostics(p *project, op *buildOperation, startGen uin
 		a.buildDiagnostics = make(map[string]*plugindiag.Set)
 	}
 	a.buildDiagnostics[instance.ID] = set
+	if op.ide != nil {
+		op.ide.diagnostics = set
+	}
 	a.refreshOpenDocumentMarkers()
 	a.markProblemsChanged()
 }

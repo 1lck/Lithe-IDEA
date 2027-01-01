@@ -21,7 +21,7 @@ const (
 )
 
 // styledLine is one line of console output with its escapes removed: plain text, which copying,
-// search, output links and the IDE API read, and the ranges Core styled (UTF-16 offsets).
+// search, output links and the workspace service read, and the ranges Core styled (UTF-16 offsets).
 type styledLine struct {
 	text  string
 	spans []core.OutputSpan

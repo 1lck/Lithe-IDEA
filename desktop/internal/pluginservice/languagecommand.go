@@ -46,22 +46,51 @@ func (s *Service) ExecuteLanguageCommand(ctx context.Context, session *LanguageS
 // QueryLanguageLocations asks the synchronized session without touching editor gestures.
 // No protocol method, command payload or operation ID comes from the external caller.
 func (s *Service) QueryLanguageLocations(ctx context.Context, session *LanguageSession, operation, uri string, position core.PluginDocumentPosition) ([]core.PluginSemanticLocation, error) {
-	if session == nil || (operation != "definition" && operation != "references") {
+	if operation != "definition" && operation != "references" {
 		return nil, ErrBackendUnavailable
 	}
-	event, err := s.awaitLanguageRequest(ctx, session, core.PluginSemanticRequest{
+	event, err := s.languageQuery(ctx, session, core.PluginSemanticRequest{
 		Operation: operation, URI: uri, Position: &position,
 	})
 	if err != nil {
 		return nil, err
 	}
+	return core.PluginSemanticLocations(event)
+}
+
+// QueryDocumentSymbols returns the server's tree without opening an outline view.
+func (s *Service) QueryDocumentSymbols(ctx context.Context, session *LanguageSession, uri string) ([]core.DocumentSymbol, error) {
+	event, err := s.languageQuery(ctx, session, core.PluginSemanticRequest{Operation: "documentSymbols", URI: uri})
+	if err != nil {
+		return nil, err
+	}
+	return core.PluginDocumentSymbols(event)
+}
+
+// QueryWorkspaceSymbols uses the existing session and never starts an indexer.
+func (s *Service) QueryWorkspaceSymbols(ctx context.Context, session *LanguageSession, query string) ([]core.WorkspaceSymbol, error) {
+	event, err := s.languageQuery(ctx, session, core.PluginSemanticRequest{Operation: "workspaceSymbols", Query: query})
+	if err != nil {
+		return nil, err
+	}
+	return core.PluginWorkspaceSymbols(event)
+}
+
+func (s *Service) languageQuery(ctx context.Context, session *LanguageSession, r core.PluginSemanticRequest) (core.BackendEvent, error) {
+	if session == nil {
+		return core.BackendEvent{}, ErrBackendUnavailable
+	}
+	event, err := s.awaitLanguageRequest(ctx, session, r)
+	if err != nil {
+		return core.BackendEvent{}, err
+	}
 	if event.Type == "" {
-		return nil, ErrBackendUnavailable
+		return core.BackendEvent{}, ErrBackendUnavailable
 	}
 	if len(event.Error) != 0 && string(event.Error) != "null" {
-		return nil, decodeEventError(event.Error)
+		return core.BackendEvent{}, decodeEventError(event.Error)
 	}
-	return core.PluginSemanticLocations(event)
+	return event, nil
 }
 
 // awaitLanguageRequest owns one reply slot for this request, including an early

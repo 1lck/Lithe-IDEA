@@ -78,11 +78,26 @@ func (a *App) applyPluginDiagnostics(pluginID string, event core.PluginDiagnosti
 	if !ok {
 		return
 	}
+	var owner *documentSync
+	if a.project != nil {
+		if d := a.project.docs.byPath(fileKey); d != nil && d.sync.pluginID == pluginID {
+			owner = &d.sync
+			owner.publication = nil
+			defer owner.signalChange()
+		}
+	}
 	records := pluginservice.DiagnosticsFromEvent(event, resolve)
 	set := a.pluginDiagnosticSet(pluginID)
 	if err := set.Replace(fileKey, records); err != nil {
 		a.backgroundFailed("plugin_diagnostics", err)
 		return
+	}
+	if owner != nil && len(records) == len(event.Diagnostics) {
+		publication := &documentPublication{file: fileKey, set: set}
+		if event.Version != nil {
+			publication.version = *event.Version
+		}
+		owner.publication = publication
 	}
 	a.storeRawPluginDiagnostics(pluginID, fileKey, event.Diagnostics)
 	a.refreshDocumentMarkers(fileKey)
@@ -176,6 +191,12 @@ func (a *App) clearPluginFileDiagnostics(pluginID, fileKey string) {
 	if set == nil {
 		return
 	}
+	if a.project != nil {
+		if d := a.project.docs.byPath(fileKey); d != nil && d.sync.pluginID == pluginID {
+			d.sync.publication = nil
+			d.sync.signalChange()
+		}
+	}
 	set.Clear(fileKey)
 	a.refreshDocumentMarkers(fileKey)
 	a.markProblemsChanged()
@@ -201,6 +222,10 @@ func (a *App) refreshOpenDocumentMarkers() {
 		return
 	}
 	for _, document := range a.project.docs.list {
+		if pub := document.sync.publication; pub != nil && pub.set != a.pluginDiagnostics[document.sync.pluginID] {
+			document.sync.publication = nil
+			document.sync.signalChange()
+		}
 		a.projectDocumentMarkers(document)
 	}
 }

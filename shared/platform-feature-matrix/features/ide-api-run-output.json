@@ -10,33 +10,39 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/ide_api_dispatch.go",
-      "desktop/internal/workbench/ide_api_run.go",
-      "desktop/internal/workbench/ide_api_operation_test.go",
-      "desktop/internal/workbench/ide_api_run_test.go",
-      "desktop/internal/core/ide_host.go"
+      "module/ide-mcp/catalog.go",
+      "module/ide-mcp/connection_test.go",
+      "desktop/internal/pluginservice/hostworkspacequeries.go",
+      "desktop/internal/workbench/workspace_action_dispatch.go",
+      "desktop/internal/workbench/workspace_action_run.go",
+      "desktop/internal/workbench/workspace_action_operation_test.go",
+      "desktop/internal/workbench/workspace_action_run_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/ide_api_dispatch.go",
-      "desktop/internal/workbench/ide_api_run.go",
-      "desktop/internal/workbench/ide_api_operation_test.go",
-      "desktop/internal/workbench/ide_api_run_test.go",
-      "desktop/internal/core/ide_host.go"
+      "module/ide-mcp/catalog.go",
+      "module/ide-mcp/connection_test.go",
+      "desktop/internal/pluginservice/hostworkspacequeries.go",
+      "desktop/internal/workbench/workspace_action_dispatch.go",
+      "desktop/internal/workbench/workspace_action_run.go",
+      "desktop/internal/workbench/workspace_action_operation_test.go",
+      "desktop/internal/workbench/workspace_action_run_test.go"
     ]
   },
   "linux": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/ide_api_dispatch.go",
-      "desktop/internal/workbench/ide_api_run.go",
-      "desktop/internal/workbench/ide_api_operation_test.go",
-      "desktop/internal/workbench/ide_api_run_test.go",
-      "desktop/internal/core/ide_host.go"
+      "module/ide-mcp/catalog.go",
+      "module/ide-mcp/connection_test.go",
+      "desktop/internal/pluginservice/hostworkspacequeries.go",
+      "desktop/internal/workbench/workspace_action_dispatch.go",
+      "desktop/internal/workbench/workspace_action_run.go",
+      "desktop/internal/workbench/workspace_action_operation_test.go",
+      "desktop/internal/workbench/workspace_action_run_test.go"
     ]
   },
   "legacy": {
@@ -45,20 +51,18 @@
       "implementationStatus": "implemented",
       "verificationStatus": "pending",
       "evidence": [
-        "macos/Sources/Lithe/Application/Features/IdeCapabilitiesFeatureModel.swift",
-        "macos/Sources/Lithe/Views/App/McpSettingsView.swift",
-        "macos/Tests/LitheTests/IdeCapabilitiesTests.swift",
-        "rust/crates/ide-host/src/lib.rs"
+        "module/ide-mcp/catalog.go",
+        "module/ide-mcp/connection_test.go",
+        "desktop/internal/pluginservice/hostworkspacequeries.go"
       ]
     },
     "windows": {
       "implementationStatus": "implemented",
       "verificationStatus": "pending",
       "evidence": [
-        "windows/tauri/src/features/host-api/ide-capabilities.ts",
-        "windows/tauri/src/features/host-api/mcp-settings.tsx",
-        "windows/tauri/src/features/host-api/ide-capabilities.test.ts",
-        "rust/crates/ide-host/src/lib.rs"
+        "module/ide-mcp/catalog.go",
+        "module/ide-mcp/connection_test.go",
+        "desktop/internal/pluginservice/hostworkspacequeries.go"
       ]
     }
   }

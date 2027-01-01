@@ -2,47 +2,59 @@
   "id": "ide-api-diagnostics",
   "area": "AI",
   "group": "IDE MCP",
-  "capability": "MCP 查询构建和语言服务已经发布的诊断，可按项目内文件、严重级别和条数筛选。",
+  "capability": "查询已发布的诊断并按文件、严重级别和条数筛选。检查外部改动后打开文档的版本化错误。",
   "owner": "Agent",
-  "verification": "在可信本地项目只开启读取，从客户端调用 lithe_diagnostics。用多文件报错核对文件、行列、消息与来源，切换问题面板选项后重查。核对无数据、构建中、空结果和截断。",
-  "notes": "需要配套 Core 的代码查询工具清单。只读查询不触发构建，诊断快照不能证明编译通过。",
+  "verification": "在可信本地项目只开启读取，从客户端调用 lithe_diagnostics。用多文件报错核对文件、行列、消息与来源，切换问题面板选项后重查。核对无数据、构建中、空结果和截断。 外部修改已打开文件，再调用 lithe_check_changes。分别核对有错误、无错误、检查中和不可用，未收到匹配版本时不得通过。",
+  "notes": "需要启用 IDE MCP 模块和宿主相应的工作区权限。只读查询不触发构建，诊断快照不能证明编译通过。",
   "macos": {
     "implementationStatus": "implemented",
-    "verificationStatus": "verified",
+    "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/core/ide_host.go",
-      "desktop/internal/workbench/ide_api.go",
-      "desktop/internal/workbench/ide_api_queries.go",
-      "desktop/internal/workbench/ide_api_queries_test.go",
+      "module/ide-mcp/catalog.go",
+      "module/ide-mcp/connection_test.go",
+      "desktop/internal/pluginservice/hostworkspacequeries.go",
+      "desktop/internal/workbench/workspace_action.go",
+      "desktop/internal/workbench/workspace_action_queries.go",
+      "desktop/internal/workbench/workspace_action_queries_test.go",
       "desktop/internal/plugindiag/plugindiag.go",
       "desktop/internal/workbench/plugindiagnostics.go",
-      "desktop/internal/workbench/build_diagnostics.go"
+      "desktop/internal/workbench/build_diagnostics.go",
+      "desktop/internal/workbench/workspace_action_check_test.go",
+      "desktop/internal/workbench/workspace_action_projection.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/core/ide_host.go",
-      "desktop/internal/workbench/ide_api.go",
-      "desktop/internal/workbench/ide_api_queries.go",
-      "desktop/internal/workbench/ide_api_queries_test.go",
+      "module/ide-mcp/catalog.go",
+      "module/ide-mcp/connection_test.go",
+      "desktop/internal/pluginservice/hostworkspacequeries.go",
+      "desktop/internal/workbench/workspace_action.go",
+      "desktop/internal/workbench/workspace_action_queries.go",
+      "desktop/internal/workbench/workspace_action_queries_test.go",
       "desktop/internal/plugindiag/plugindiag.go",
       "desktop/internal/workbench/plugindiagnostics.go",
-      "desktop/internal/workbench/build_diagnostics.go"
+      "desktop/internal/workbench/build_diagnostics.go",
+      "desktop/internal/workbench/workspace_action_check_test.go",
+      "desktop/internal/workbench/workspace_action_projection.go"
     ]
   },
   "linux": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/core/ide_host.go",
-      "desktop/internal/workbench/ide_api.go",
-      "desktop/internal/workbench/ide_api_queries.go",
-      "desktop/internal/workbench/ide_api_queries_test.go",
+      "module/ide-mcp/catalog.go",
+      "module/ide-mcp/connection_test.go",
+      "desktop/internal/pluginservice/hostworkspacequeries.go",
+      "desktop/internal/workbench/workspace_action.go",
+      "desktop/internal/workbench/workspace_action_queries.go",
+      "desktop/internal/workbench/workspace_action_queries_test.go",
       "desktop/internal/plugindiag/plugindiag.go",
       "desktop/internal/workbench/plugindiagnostics.go",
-      "desktop/internal/workbench/build_diagnostics.go"
+      "desktop/internal/workbench/build_diagnostics.go",
+      "desktop/internal/workbench/workspace_action_check_test.go",
+      "desktop/internal/workbench/workspace_action_projection.go"
     ]
   }
 }

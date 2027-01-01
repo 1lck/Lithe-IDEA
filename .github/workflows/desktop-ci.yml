@@ -309,9 +309,6 @@ jobs:
       - name: Stage release Core
         run: ./scripts/ci/common/linux-glibc228-env.sh exec ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
 
-      - name: Verify staged Core glibc compatibility
-        run: node scripts/desktop/verify/verify-linux-glibc.mjs --max 2.28 --arch amd64 .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release/bin/lithe-mcp
-
       # Save the staged Core as soon as it is built: a plain actions/cache saves only when the whole
       # job succeeds, and a failing test must not throw away the Core that Desktop Release and
       # AutoBuild restore for the pinned revision.
@@ -404,9 +401,6 @@ jobs:
       - name: Rebuild missing Core with glibc 2.28
         if: steps.core-stage.outputs.cache-hit != 'true'
         run: ./scripts/ci/common/linux-glibc228-env.sh exec ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
-
-      - name: Verify staged Core glibc compatibility
-        run: node scripts/desktop/verify/verify-linux-glibc.mjs --max 2.28 --arch amd64 .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release/bin/lithe-mcp
 
       - name: Restore CJK font package
         id: font-cache
@@ -874,7 +868,7 @@ jobs:
         uses: ./.github/actions/resolve-desktop-core-pin
 
       # enableCrossOsArchive shares this cache with Desktop Release and AutoBuild, which cross-build
-      # the same staged Core on Linux. Either build is a Windows static library plus lithe-mcp.exe
+      # the same staged Core on Linux. Either build is a Windows static library
       # with the same identity.txt, and the Windows packaging job links it with this runner's MinGW.
       - name: Restore staged release Core
         id: core-stage

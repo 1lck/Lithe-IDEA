@@ -81,3 +81,34 @@ func TestLanguageLocationWaiter(t *testing.T) {
 		t.Fatalf("session shutdown=%v waiters=%d", err, len(session.waiters))
 	}
 }
+
+func TestLanguageSymbolWaiter(t *testing.T) {
+	k := &locationKernel{fakeKernel: &fakeKernel{}}
+	s, err := Open(k, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	session := &LanguageSession{Session: pluginbackend.Session{ID: "ls"}}
+	k.onRequest = func(r core.PluginSemanticRequest) {
+		if r.Operation != "documentSymbols" || r.URI != "file:///example" || r.Query != "" || len(r.Command) > 0 {
+			t.Fatalf("outline=%+v", r)
+		}
+		session.deliver(core.BackendEvent{Type: "requestCompleted", OperationID: r.OperationID, Result: json.RawMessage(`{"symbols":[{"name":"first","kind":12,"selectionRange":{"start":{"line":1,"utf16Column":2}}}]}`)})
+	}
+	tree, err := s.QueryDocumentSymbols(ctx, session, "file:///example")
+	if err != nil || len(tree) != 1 || tree[0].Name != "first" || tree[0].SelectionRange.Start.UTF16Column != 2 {
+		t.Fatalf("tree=%+v err=%v", tree, err)
+	}
+	k.onRequest = func(r core.PluginSemanticRequest) {
+		if r.Operation != "workspaceSymbols" || r.Query != "first" || r.URI != "" || len(r.Command) > 0 {
+			t.Fatalf("query=%+v", r)
+		}
+		session.deliver(core.BackendEvent{Type: "requestCompleted", OperationID: r.OperationID, Result: json.RawMessage(`{"symbols":[{"name":"first","kind":12,"uri":"file:///example"}]}`)})
+	}
+	items, err := s.QueryWorkspaceSymbols(ctx, session, "first")
+	if err != nil || len(items) != 1 || items[0].URI != "file:///example" || len(session.waiters) != 0 {
+		t.Fatalf("items=%+v err=%v", items, err)
+	}
+}
