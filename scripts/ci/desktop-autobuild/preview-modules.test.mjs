@@ -47,7 +47,9 @@ test('AutoBuild uses local packaging without release download or publisher crede
 test('native-modules workflow does not invoke bare bash via Python subprocess', () => {
   const workflow = readFileSync(new URL('../../../.github/workflows/native-modules.yml', import.meta.url), 'utf8');
   assert.doesNotMatch(workflow, /subprocess\.run\(\s*\[\s*'bash'/);
-  assert.match(workflow, /"\$BASH"\s+scripts\/build\/ci\.sh/);
+  assert.match(workflow, /uses: \.\/\.github\/actions\/setup-module-build/);
+  const setup = readFileSync(new URL('../../../.github/actions/setup-module-build/action.yml', import.meta.url), 'utf8');
+  assert.match(setup, /BASH_EXE="\$\(cygpath -w "\$BASH"\)"/);
 });
 
 test('.gitattributes keeps module Zig and shell scripts LF on Windows checkouts', () => {
