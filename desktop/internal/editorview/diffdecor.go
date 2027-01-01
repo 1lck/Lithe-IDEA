@@ -224,6 +224,35 @@ func (v *View) LineHeight() float32 { return v.lineH }
 // 0 before the first paint.
 func (v *View) TextLeft() float32 { return v.textLeft }
 
+// TextRight is the window x where the text column ends in the last paint;
+// 0 before the first paint.
+func (v *View) TextRight() float32 { return v.textRight }
+
+// DocBlockBounds returns the painted window bounds of an active rendered doc block
+// starting on startLine, or false when that block is not currently rendered.
+func (v *View) DocBlockBounds(startLine int) (gfx.Rect, bool) {
+	if !v.painted || v.lineH <= 0 {
+		return gfx.Rect{}, false
+	}
+	v.ensureActiveDocBlocks()
+	abIdx := v.activeDocBlockByStartLine(startLine)
+	if abIdx < 0 {
+		return gfx.Rect{}, false
+	}
+	ab := v.docs.active[abIdx]
+	entry := &v.docs.blocks[ab.blockIdx]
+	if entry.measuredHeight <= 0 {
+		return gfx.Rect{}, false
+	}
+	top := v.area.Y + float32(ab.displayStartRow)*v.lineH - v.scroll + v.docPaddingY()
+	return gfx.Rect{
+		X:      v.textLeft + v.docInsetX() - v.scrollX,
+		Y:      top,
+		Width:  v.docContentWidth(),
+		Height: entry.measuredHeight,
+	}, true
+}
+
 // LineTop is the window y of the top of line's first row, at the last paint's place and the
 // current scroll. A line at or past the line count is the bottom of the last line.
 func (v *View) LineTop(line int) float32 {

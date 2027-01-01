@@ -47,6 +47,7 @@ func (w *previewWindow) closeWritingPopovers() {
 	w.gutter.dragMoved = false
 	w.formatTurnOpen = false
 	w.formatLinkOpen = false
+	w.codeLangOpen = false
 }
 
 func (w *previewWindow) ensureGutterDragHandlers() {
@@ -339,7 +340,12 @@ func (w *previewWindow) toggleTaskOnLine(line int) bool {
 func (w *previewWindow) declareBlockGutter(look windowLook) {
 	v := w.sourceView
 	if w.mode != modePreview || v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() ||
-		w.liveTooLarge() || w.slash != nil || w.contentsOpen || w.sourceArea.Width < 220 || w.sourceArea.X < 44 {
+		w.liveTooLarge() || w.slash != nil || w.contentsOpen || w.sourceArea.Width < 220 {
+		w.gutter.menuOpen = false
+		return
+	}
+	textLeft := v.TextLeft()
+	if textLeft-w.sourceArea.X < 44 {
 		w.gutter.menuOpen = false
 		return
 	}
@@ -357,7 +363,7 @@ func (w *previewWindow) declareBlockGutter(look windowLook) {
 		return
 	}
 	gutterRect := ui.Rect{
-		X:      w.sourceArea.X - 42,
+		X:      max(w.sourceArea.X+2, textLeft-44),
 		Y:      max(w.sourceArea.Y, y),
 		Width:  40,
 		Height: 24,
@@ -419,9 +425,11 @@ func (w *previewWindow) declareBlockDragFeedback(look windowLook) {
 			lineY = v.LineTop(b.last+1) - 1
 		}
 		if lineY >= w.sourceArea.Y && lineY <= w.sourceArea.Bottom() {
+			lineX := max(w.sourceArea.X, v.TextLeft())
+			lineW := max(v.TextRight()-lineX, 40)
 			ui.Key("markdown-drag-line")
 			ui.Overlay(ui.OverlaySpec{Band: ui.LayerDrag, Bounds: ui.Rect{
-				X: w.sourceArea.X, Y: lineY, Width: w.sourceArea.Width, Height: 2,
+				X: lineX, Y: lineY, Width: lineW, Height: 2,
 			}}).Radius(1).Background(c.Accent)
 		}
 	}

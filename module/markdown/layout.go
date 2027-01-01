@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -390,17 +391,19 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 				oldArea := w.sourceArea
 				w.sourceArea = dc.Rect
 				v.BindWithoutMinimap(hit, w.sourceInput.Parts())
-				v.SetFont(editorview.Font{Face: w.around.mono})
 				prefs := w.m.settings.get()
 				if w.mode == modePreview {
+					v.SetFont(editorview.Font{Face: w.around.mono, Size: 15, LineSpacing: 1.5})
 					w.prepareLiveEditing(v)
 					images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
 					v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
+					w.paintLiveHeadingRules(dc.Canvas, dc.Rect, look)
 					finishMarkdownPaint(dc.Canvas, images, texts)
 					if len(w.videos) > 0 && oldArea != w.sourceArea {
 						dc.Canvas.RequestFrame()
 					}
 				} else {
+					v.SetFont(editorview.Font{Face: w.around.mono})
 					v.SetPresentation(editorview.Presentation{
 						FocusMode:      prefs.FocusMode,
 						TypewriterMode: prefs.TypewriterMode,
@@ -424,20 +427,49 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 	})
 }
 
+// paintLiveHeadingRules draws subtle Typora-style bottom hairlines under
+// visible H1 and H2 blocks in Preview mode with zero heap allocations.
+func (w *previewWindow) paintLiveHeadingRules(canvas *gfx.Canvas, clip gfx.Rect, look windowLook) {
+	v, l := w.sourceView, w.live
+	if v == nil || l == nil || len(l.blocks) == 0 {
+		return
+	}
+	firstVis, lastVis, ok := v.VisibleLineRange()
+	if !ok {
+		return
+	}
+	ruleColor := look.Colors.Line
+	ruleColor.Alpha *= 0.65
+	canvas.Clip(clip)
+	defer canvas.Unclip()
+	for i := l.lowerBound(firstVis); i < len(l.blocks); i++ {
+		b := l.blocks[i]
+		if b.first > lastVis {
+			break
+		}
+		if b.kind != markdown.Heading || (b.level != 1 && b.level != 2) || !v.DocBlockRendered(b.first) {
+			continue
+		}
+		bounds, ok := v.DocBlockBounds(b.first)
+		if !ok || bounds.Width <= 0 {
+			continue
+		}
+		y := bounds.Bottom() + 4
+		if y >= clip.Y && y <= clip.Bottom() {
+			canvas.Fill(gfx.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 1}, ruleColor)
+		}
+	}
+}
+
 func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	switch w.mode {
 	case modePreview:
 		layout := resolveLayout(w.m.settings.get(), float64(bounds.Width), float64(previewPadding), 0, "")
-		padLeft := float32(layout.OffsetX)
-		padRight := float32(layout.OffsetX)
-		if bounds.Width >= 420 && padLeft < blockGutterReserve {
-			padLeft = blockGutterReserve
-		}
 		ui.Column().Fill().Clip().Children(func() {
 			if w.frontMatter != nil {
 				w.declareFrontMatterCard(look, float32(layout.MaxWidth))
 			}
-			ui.Column().Fill().PadSides(12, padRight, 12, padLeft).Children(func() {
+			ui.Column().Fill().PadSides(8, 0, 8, 0).Children(func() {
 				w.declareSourcePane(look)
 			})
 		})

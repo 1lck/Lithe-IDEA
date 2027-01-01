@@ -2,7 +2,7 @@
 # Builds the viva command the desktop client is packaged and its update feeds are signed with, and
 # prints its path:
 #
-# Usage: scripts/desktop/build-viva-tool.sh
+# Usage: scripts/desktop/build-viva-tool.sh [--source-dir]
 #
 # desktop/go.mod (its require and replace) is the only place the Viva source is pinned; the tool is
 # built from that same source, the Lithe-IDEA/viva fork through the replace, because
@@ -32,6 +32,11 @@ case "$replacement" in
 esac
 go -C "$ROOT_DIR/desktop" mod download github.com/vivaui/viva
 VIVA_DIR="$(go -C "$ROOT_DIR/desktop" list -m -f '{{.Dir}}' github.com/vivaui/viva)"
+# Linux builds the portable bundle writer from this same pinned module.
+if [[ "${1:-}" == --source-dir ]]; then
+    printf '%s\n' "$VIVA_DIR"
+    exit 0
+fi
 # The version of the source actually built (the fork's pseudo-version, which names the commit) is the
 # tool cache key; a replacement by a local directory has no version.
 VIVA_VERSION="$(go -C "$ROOT_DIR/desktop" list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' github.com/vivaui/viva)"

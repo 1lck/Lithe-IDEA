@@ -384,9 +384,9 @@ func (w *window) tokensBreakdown(t tokenSums) string {
 func (w *window) servedModel(row agents.CallRow) string {
 	switch {
 	case row.Call.Model != "":
-		return row.Call.Model
+		return w.displayModel(row.Call.Model)
 	case row.Call.RequestedModel != "":
-		return row.Call.RequestedModel
+		return w.displayModel(row.Call.RequestedModel)
 	}
 	return i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
 }
@@ -556,7 +556,7 @@ var columnSpecs = [...]columnSpec{
 	colTime:       {width: 78},
 	colAgent:      {width: 86},
 	colPrompt:     {width: 144, drop: 3},
-	colRequested:  {width: 116, drop: 6},
+	colRequested:  {width: 116, drop: 2},
 	colProvider:   {width: 84, drop: 7},
 	colServed:     {width: 96},
 	colEffort:     {width: 60, drop: 6},
@@ -780,7 +780,7 @@ func (w *window) requestCell(column requestColumn, row agents.CallRow) {
 	case colProvider:
 		text(call.Provider, p.fg2)
 	case colServed:
-		text(call.Model, p.fg)
+		text(w.displayModel(call.Model), p.fg)
 	case colEffort:
 		text(call.Effort, p.fg2)
 	case colInput:
@@ -943,7 +943,7 @@ func (w *window) requestDetail(row agents.CallRow) {
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailDirectory"), w.homePath(row.Cwd))
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnPrompt"), row.PromptPreview)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnRequested"), call.RequestedModel)
-		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnServed"), call.Model)
+		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnServed"), w.displayModel(call.Model))
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnProvider"), call.Provider)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnEffort"), call.Effort)
 		item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailContextWindow"), call.ContextWindow)

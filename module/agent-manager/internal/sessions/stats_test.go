@@ -63,7 +63,7 @@ func TestUsageAddsUpCalls(t *testing.T) {
 	usage := f.usage(UsageQuery{Prices: prices, Group: Grouping{By: ByModel}, Detail: true, Costliest: ptr(5)})
 	expect(t, "summary", usage.Summaries, []Summary{{
 		Key: GroupKey{Kind: ByModel, Model: "m"}, Calls: 5, FailedCalls: 1, CancelledCalls: 1, Tokens: Totals{Input: 400, Output: 1620},
-		Cost:           &CostTotal{USD: usage.Summaries[0].Cost.USD, Basis: "apiPriceEquivalent", PricedCalls: 4, UnpricedCalls: 1},
+		Cost:           &CostTotal{USD: usage.Summaries[0].Cost.USD, Basis: "apiPriceEquivalent", PricedCalls: 4, UnpricedCalls: 1, NoTokenCalls: 1},
 		FirstStartedAt: 1000, LastStartedAt: 5000,
 		Speed:      &SpeedSummary{Calls: 3, MedianTokensPerSecond: 100, LowerBound: true},
 		FirstToken: &FirstTokenSummary{Calls: 2, AverageMs: 1000},
@@ -74,6 +74,30 @@ func TestUsageAddsUpCalls(t *testing.T) {
 	plain := f.usage(UsageQuery{Group: Grouping{By: ByModel}}).Summaries[0]
 	if plain.Cost != nil || plain.Speed != nil || plain.FirstToken != nil {
 		t.Errorf("without prices and detail %+v", plain)
+	}
+}
+
+func TestMissingPriceCallsExcludesTokenlessPricedCalls(t *testing.T) {
+	f := newFixture(t)
+	f.sync(f.file("a.jsonl", sessionLine("s1", "/w", 1000),
+		// Priced model: 1 priced call + 1 cancelled call with no input tokens.
+		request("c1", 1000, func(l *line) { l.Model = "priced-m" }),
+		request("c2", 2000, func(l *line) { l.Model = "priced-m"; l.Cancel = true; l.Input = nil }),
+		// Unpriced model: 1 normal call + 1 tokenless call (neither has a price).
+		request("c3", 3000, func(l *line) { l.Model = "unknown-m" }),
+		request("c4", 4000, func(l *line) { l.Model = "unknown-m"; l.Input = nil }),
+	))
+	prices := (*PriceTable)(nil).WithCustom(map[string]map[string]Rates{testAgent: {"priced-m": {Input: 1, Output: 2}}})
+	usage := f.usage(UsageQuery{Prices: prices, Group: Grouping{By: ByModel}})
+	byModel := map[string]*CostTotal{}
+	for _, s := range usage.Summaries {
+		byModel[s.Key.Model] = s.Cost
+	}
+	if got := byModel["priced-m"]; got == nil || got.PricedCalls != 1 || got.UnpricedCalls != 1 || got.NoTokenCalls != 1 || got.MissingPriceCalls() != 0 {
+		t.Fatalf("priced-m cost = %+v, want Priced=1 Unpriced=1 NoToken=1 MissingPrice=0", got)
+	}
+	if got := byModel["unknown-m"]; got == nil || got.PricedCalls != 0 || got.UnpricedCalls != 2 || got.NoTokenCalls != 0 || got.MissingPriceCalls() != 2 {
+		t.Fatalf("unknown-m cost = %+v, want Priced=0 Unpriced=2 NoToken=0 MissingPrice=2", got)
 	}
 }
 

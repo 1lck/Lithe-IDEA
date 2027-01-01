@@ -49,6 +49,8 @@ type settings struct {
 	Alerts map[string]map[string][]int `json:"alerts,omitempty"`
 	// Gateways are the providers whose calls count under the one the model names, sorted.
 	Gateways []string `json:"gateways,omitempty"`
+	// ModelAliases map custom or requested model names to standard model IDs.
+	ModelAliases map[string]string `json:"modelAliases,omitempty"`
 }
 
 type exchangeRate struct {
@@ -174,6 +176,18 @@ func (s *settings) keepValid() {
 	slices.Sort(s.Gateways)
 	s.Gateways = slices.Compact(s.Gateways)
 	s.Gateways = s.Gateways[:min(len(s.Gateways), maxGateways)]
+	maps.DeleteFunc(s.ModelAliases, func(from, to string) bool {
+		return !validLabel(from) || !validLabel(to) || strings.EqualFold(from, to)
+	})
+	if len(s.ModelAliases) > maxModelAliases {
+		keys := slices.Sorted(maps.Keys(s.ModelAliases))
+		for _, drop := range keys[maxModelAliases:] {
+			delete(s.ModelAliases, drop)
+		}
+	}
+	if len(s.ModelAliases) == 0 {
+		s.ModelAliases = nil
+	}
 }
 
 // clone is a copy that may be changed.
@@ -181,6 +195,7 @@ func (s settings) clone() settings {
 	next := s
 	next.Prices, next.Alerts = maps.Clone(s.Prices), maps.Clone(s.Alerts)
 	next.ExchangeRates, next.Gateways = maps.Clone(s.ExchangeRates), slices.Clone(s.Gateways)
+	next.ModelAliases = maps.Clone(s.ModelAliases)
 	return next
 }
 

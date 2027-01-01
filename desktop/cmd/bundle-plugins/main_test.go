@@ -106,7 +106,7 @@ func TestBundlePluginsStage(t *testing.T) {
 			t.Fatalf("staged unusable icon %s", name)
 		}
 	}
-	const described = `{"description":"Ships","localizedDescriptions":{"zh-Hans":"随包"},"overview":"overview.md","localizedOverviews":{"zh-Hans":"zh.md"},"homepage":"https://example.com/shipping"}`
+	const described = `{"description":"Ships","localizedDescriptions":{"zh-Hans":"随包"},"overview":"overview.md","localizedOverviews":{"zh-Hans":"zh.md"},"homepage":"https://example.com/shipping","experimental":true}`
 	for name, content := range map[string]string{
 		"assets/listing.json": described, "assets/overview.md": "## English", "assets/zh.md": "## 中文",
 		"assets/blank.md": " \n", "assets/long.md": strings.Repeat("a", maxListingBytes+1),
@@ -141,7 +141,7 @@ func TestBundlePluginsStage(t *testing.T) {
 		t.Fatalf("the index lost the listing: %s, %v", data, err)
 	}
 	if listing := introduced[0].Listing; listing.Description != "Ships" || listing.LocalizedDescriptions["zh-Hans"] != "随包" ||
-		listing.Overview != "## English" || listing.LocalizedOverviews["zh-Hans"] != "## 中文" || listing.Homepage != "https://example.com/shipping" {
+		listing.Overview != "## English" || listing.LocalizedOverviews["zh-Hans"] != "## 中文" || listing.Homepage != "https://example.com/shipping" || !listing.Experimental {
 		t.Fatalf("the index changed the listing: %+v", listing)
 	}
 	for _, name := range []string{"none", "silent", "unknown", "http", "missing", "empty", "large", "outside"} {

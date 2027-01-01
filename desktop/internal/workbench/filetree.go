@@ -29,9 +29,15 @@ type treeNode struct {
 	// revision advances as native notifications arrive, invalidating older reads.
 	revision uint64
 	// empty says the kernel knows the folder shows nothing, before or after it is listed.
-	empty    bool
-	children []*treeNode
-	depth    int
+	empty bool
+	// hidden says this row is metadata-hidden and shown only when Show Hidden Files is enabled.
+	hidden bool
+	// autoExcluded says Core automatically excludes this directory from indexing.
+	autoExcluded bool
+	// nestedWorktree says this directory is a nested linked Git worktree.
+	nestedWorktree bool
+	children       []*treeNode
+	depth          int
 	// head is, for a row, the first folder of the compact chain the row ends, or the row
 	// itself; nil for a node that is no row. level is how deep the row is indented, which a
 	// chain above it makes less than depth (filetree_compact.go).
@@ -160,7 +166,17 @@ type fileTree struct {
 // node makes a node of the tree from what the kernel listed.
 func (t *fileTree) node(entry core.WorkspaceNode, depth int) *treeNode {
 	t.next++
-	return &treeNode{id: t.next, path: entry.Path, name: entry.Name, dir: entry.IsDirectory, empty: entry.Leaf, depth: depth}
+	return &treeNode{
+		id:             t.next,
+		path:           entry.Path,
+		name:           entry.Name,
+		dir:            entry.IsDirectory,
+		empty:          entry.Leaf,
+		hidden:         entry.Hidden,
+		autoExcluded:   entry.AutoExcluded,
+		nestedWorktree: entry.NestedWorktree,
+		depth:          depth,
+	}
 }
 
 // find is the node at path among the nodes that are listed, and nil when there is none.
@@ -214,8 +230,12 @@ func (p *project) replaceChildren(parent *treeNode, entries []core.WorkspaceNode
 			child = t.node(entry, parent.depth+1)
 			changed = true
 		} else {
-			changed = changed || child.name != entry.Name || parent.children[i] != child
+			changed = changed || child.name != entry.Name || parent.children[i] != child ||
+				child.hidden != entry.Hidden || child.autoExcluded != entry.AutoExcluded || child.nestedWorktree != entry.NestedWorktree
 			child.name = entry.Name
+			child.hidden = entry.Hidden
+			child.autoExcluded = entry.AutoExcluded
+			child.nestedWorktree = entry.NestedWorktree
 			if entry.Leaf {
 				changed = changed || !child.empty || !child.listed || len(child.children) > 0
 				child.empty = true
@@ -305,8 +325,9 @@ func (a *App) pumpTreeListings(p *project) {
 		return
 	}
 	t.reading = true
+	opts := a.treeListingOptions()
 	a.background(p, treeListingTimeout, func(ctx context.Context) func(*App) {
-		listings, err := a.kernel.ListDirectories(ctx, p.root, paths)
+		listings, err := listDirectoriesWithOptions(ctx, a.kernel, p.root, paths, opts)
 		return func(a *App) {
 			t.reading = false
 			if err == nil {

@@ -1,0 +1,185 @@
+name: Desktop cross-build
+
+# A manually requested preview. Only Linux workers, no release writes.
+on:
+  workflow_dispatch:
+    inputs:
+      developer_id:
+        description: Sign the Mac previews with the release Developer ID instead of ad hoc
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  targets:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - name: Check the Desktop Release actor for Developer ID signing
+        if: inputs.developer_id && github.actor != github.repository_owner && !contains(format(',{0},', vars.LITHE_RELEASE_ACTOR), format(',{0},', github.actor))
+        run: |
+          echo 'Developer ID signing requires a Desktop Release actor.' >&2
+          exit 1
+      - uses: actions/checkout@v7
+      - id: targets
+        run: |
+          matrix="$(node scripts/ci/common/desktop-packages.mjs matrix)"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  remote-server:
+    uses: ./.github/workflows/desktop-remote-server.yml
+    with:
+      core-revision: pinned
+
+  build:
+    name: Linux to ${{ matrix.os }}-${{ matrix.arch }}
+    needs: [targets, remote-server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    env:
+      TARGET_OS: ${{ matrix.os }}
+      ARCH: ${{ matrix.arch }}
+      DEVELOPER_ID: ${{ inputs.developer_id && matrix.os == 'darwin' }}
+      LITHE_CORE_REVISION: ${{ needs.remote-server.outputs.revision }}
+      LITHE_REMOTE_SERVER_STAGE: ${{ github.workspace }}/.artifacts/desktop/remote-server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@1.100.0
+        id: rust
+        with:
+          targets: ${{ matrix.rust-target }}
+
+      - name: Install Clang, LLD and the configured macOS SDK
+        if: matrix.os == 'darwin'
+        env:
+          SDK_URL: ${{ secrets.LITHE_MACOS_SDK_URL }}
+          SDK_SHA256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
+        run: |
+          [[ "$SDK_URL" == https://* && "$SDK_SHA256" =~ ^[a-f0-9]{64}$ ]] || {
+            echo 'Configure LITHE_MACOS_SDK_URL and LITHE_MACOS_SDK_SHA256 (docs/ci-builds.md).' >&2
+            exit 1
+          }
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 hfsprogs cmake zlib1g-dev libbz2-dev
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --retry 3 -fsSL "$SDK_URL" -o sdk.tar
+          echo "$SDK_SHA256  sdk.tar" | sha256sum -c -
+          mkdir MacOSX.sdk
+          # Ignore macOS file flag metadata (SCHILY.fflags) in bsdtar archives.
+          tar --warning=no-unknown-keyword -xf sdk.tar -C MacOSX.sdk
+          echo "SDKROOT=$PWD/MacOSX.sdk" >> "$GITHUB_ENV"
+
+      - name: Install rcodesign and Mozilla's HFS+ and DMG tools
+        if: matrix.os == 'darwin'
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir mac-tools
+          curl --retry 3 -fsSL https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz -o rcodesign.tar.gz
+          echo 'dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  rcodesign.tar.gz' | sha256sum -c -
+          tar -xzf rcodesign.tar.gz --strip-components=1 -C mac-tools --wildcards '*/rcodesign'
+          curl --retry 3 -fsSL https://codeload.github.com/mozilla/libdmg-hfsplus/tar.gz/d6287b5afc2406b398de42f74eba432f2123b937 -o dmg.tar.gz
+          echo 'fa7adfee2029acb511929f30839e7b8811d26ec4582193e794c5f5d4b7f06aa7  dmg.tar.gz' | sha256sum -c -
+          mkdir libdmg
+          tar -xzf dmg.tar.gz --strip-components=1 -C libdmg
+          cmake -S libdmg -B build-dmg -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE
+          cmake --build build-dmg --parallel --target hfsplus dmg-bin
+          install -m 755 build-dmg/hfs/hfsplus build-dmg/dmg/dmg mac-tools/
+          echo "$PWD/mac-tools" >> "$GITHUB_PATH"
+
+      - name: Install MinGW-w64 and NSIS
+        if: matrix.os == 'windows'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix nsis
+
+      - name: Install Zig for glibc 2.28
+        if: matrix.os == 'linux'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz -o zig.tar.xz
+          echo '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  zig.tar.xz' | sha256sum -c -
+          tar -xf zig.tar.xz
+          echo "$PWD/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
+
+      - uses: actions/cache@v6
+        with:
+          path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
+          key: desktop-cross-${{ matrix.rust-target }}-${{ steps.rust.outputs.cachekey }}-${{ env.LITHE_CORE_REVISION }}-${{ vars.LITHE_MACOS_SDK_SHA256 }}-${{ hashFiles('scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh', '.github/workflows/desktop-cross-build.yml') }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: remote-server-linux-musl
+          path: ${{ env.LITHE_REMOTE_SERVER_STAGE }}
+      - name: Build the preview with the target helper and both remote servers
+        env:
+          APPLE_CERTIFICATE: ${{ env.DEVELOPER_ID == 'true' && secrets.MACOS_SIGNING_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ env.DEVELOPER_ID == 'true' && secrets.MACOS_SIGNING_PASSWORD || '' }}
+        run: |
+          chmod 0755 "$LITHE_REMOTE_SERVER_STAGE"/*/lithe-remote-server
+          args=(--target "$TARGET_OS" --arch "$ARCH" --skip-file-associations-check)
+          case "$TARGET_OS" in
+            darwin)
+              if [[ "$DEVELOPER_ID" == true ]]; then
+                : "${APPLE_CERTIFICATE:?Missing MACOS_SIGNING_CERTIFICATE}" "${APPLE_CERTIFICATE_PASSWORD:?Missing MACOS_SIGNING_PASSWORD}"
+              else
+                args+=(--ad-hoc-sign)
+              fi
+              ;;
+            windows) args+=(--no-sign) ;;
+          esac
+          scripts/desktop/package-desktop.sh "${args[@]}"
+      - name: Verify and collect the target files
+        run: |
+          cd "dist/desktop/$TARGET_OS-$ARCH"
+          case "$TARGET_OS" in
+            darwin)
+              cpu=arm64
+              if [[ "$ARCH" == amd64 ]]; then cpu=x86_64; fi
+              app='Lithe Desktop.app'
+              program="$app/Contents/MacOS/lithe"
+              file "$program" | grep -E "Mach-O 64-bit.*$cpu"
+              test -s "$app/Contents/_CodeSignature/CodeResources"
+              if [[ "$DEVELOPER_ID" == true ]]; then
+                rcodesign print-signature-info "$program" | grep -F 'CodeSignatureFlags(RUNTIME)'
+                rcodesign print-signature-info ./*.dmg | grep -F 'slot: CMS Signature'
+              else
+                rcodesign print-signature-info "$program" | grep -F 'CodeSignatureFlags(ADHOC | RUNTIME)'
+                rcodesign print-signature-info ./*.dmg | grep -F 'CodeSignatureFlags(ADHOC)'
+              fi
+              # Read back both copies, including the resource seal and executable bits.
+              unzip -q ./*.zip -d "$RUNNER_TEMP/zip"
+              dmg extract ./*.dmg "$RUNNER_TEMP/volume.hfs" > /dev/null
+              mkdir "$RUNNER_TEMP/image"
+              hfsplus "$RUNNER_TEMP/volume.hfs" extractall / "$RUNNER_TEMP/image"
+              test "$(readlink "$RUNNER_TEMP/image/Applications")" = /Applications
+              for copy in zip image; do
+                test -x "$RUNNER_TEMP/$copy/$program"
+                diff -r "$app" "$RUNNER_TEMP/$copy/$app"
+              done
+              mv "$app" "$RUNNER_TEMP/"
+              ;;
+            windows)
+              unzip -p ./*.zip lithe.exe > "$RUNNER_TEMP/lithe.exe"
+              file "$RUNNER_TEMP/lithe.exe" | grep -E 'PE32\+.*x86-64'
+              file ./*-setup.exe | grep -F 'Nullsoft Installer'
+              ;;
+            linux) tar -tzf ./*.tar.gz | grep '/lithe$' ;;
+          esac
+          sha256sum ./* > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cross-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 3

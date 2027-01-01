@@ -50,6 +50,12 @@ type Store struct {
 	snapshotRoot string
 	limits       chunkLimits
 	gateways     atomic.Pointer[map[string]bool]
+	aliases      atomic.Pointer[modelAliasMap]
+}
+
+type modelAliasMap struct {
+	exact map[string]string
+	lower map[string]string
 }
 
 // Open opens the cache in directory, which is in the caches of the system. Caches of other versions
@@ -96,6 +102,50 @@ func (s *Store) SetGateways(providers []string) {
 func (s *Store) isGateway(provider string) bool {
 	marked := s.gateways.Load()
 	return marked != nil && (*marked)[provider]
+}
+
+// SetModelAliases maps custom or requested model names (such as "group/astra") to their actual
+// standard model IDs (such as "gpt-5.4"). Calls matching an alias keep their original name in
+// RequestedModel and count under the mapped Model.
+func (s *Store) SetModelAliases(aliases map[string]string) {
+	if len(aliases) == 0 {
+		s.aliases.Store(nil)
+		return
+	}
+	table := &modelAliasMap{
+		exact: make(map[string]string, len(aliases)),
+		lower: make(map[string]string, len(aliases)),
+	}
+	for from, to := range aliases {
+		from = strings.TrimSpace(from)
+		to = strings.TrimSpace(to)
+		if from == "" || to == "" {
+			continue
+		}
+		table.exact[from] = to
+		table.lower[strings.ToLower(from)] = to
+	}
+	if len(table.exact) == 0 {
+		s.aliases.Store(nil)
+		return
+	}
+	s.aliases.Store(table)
+}
+
+func (s *Store) aliasOf(model string) (string, bool) {
+	table := s.aliases.Load()
+	if table == nil {
+		return "", false
+	}
+	trimmed := strings.TrimSpace(model)
+	if trimmed == "" {
+		return "", false
+	}
+	if to, ok := table.exact[trimmed]; ok {
+		return to, true
+	}
+	to, ok := table.lower[strings.ToLower(trimmed)]
+	return to, ok
 }
 
 // errRebuild means the file is no cache of this version.

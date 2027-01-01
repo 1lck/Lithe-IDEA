@@ -80,10 +80,11 @@ export async function verifyPackages(version, directory) {
 async function main([command, ...args]) {
   switch (command) {
     case 'matrix': console.log(JSON.stringify({ include: packageMatrix(...args) })); break;
+    case 'targets': console.log(packageTargets.map(({ os, arch }) => os + '-' + arch).join('\n')); break;
     case 'formats': console.log(packageFormats(...args)); break;
     case 'names': console.log(packageNames(...args).join('\n')); break;
     case 'verify': await verifyPackages(...args); console.log('Verified all 8 desktop packages and 8 checksums.'); break;
-    default: throw new Error('Usage: desktop-packages.mjs matrix [OS...] | formats OS ARCH | names VERSION [OS ARCH] | verify VERSION DIR');
+    default: throw new Error('Usage: desktop-packages.mjs matrix [OS...] | targets | formats OS ARCH | names VERSION [OS ARCH] | verify VERSION DIR');
   }
 }
 

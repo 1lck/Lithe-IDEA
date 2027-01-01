@@ -581,7 +581,10 @@ func (w *window) installedList(language i18n.Language, facts []PluginFacts) {
 				if len(fact.Unmet) > 0 {
 					ui.Text(PluginDependencyText(language, fact.Unmet[0])).FontSize(11).Color(w.pal.danger).Ellipsis()
 				} else {
-					ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
+					ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+						w.experimentalBadge(language, fact.ID, false)
+						ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
+					})
 				}
 			})
 			w.inProcessOnlyMark(language, fact, false)
@@ -695,6 +698,7 @@ func (w *window) installedHeader(language i18n.Language, fact PluginFacts) {
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				ui.Text(installedName(fact)).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
 				w.installedOriginBadge(language, fact)
+				w.experimentalBadge(language, fact.ID, true)
 				w.inProcessOnlyMark(language, fact, true)
 			})
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.experimental.label",
+      "description": "Small label on anything still being tested: a plugin in the Marketplace list, its detail and the Installed tab, or one feature beside its title in a module's window. Keep it to one word.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.experimental.help",
+      "description": "Tooltip of the Experimental label. It is shown for whole plugins and for single features, so it names neither.",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.experimental.label": "Experimental",
+      "desktop.experimental.help": "Still being tested. It may change a lot in later versions."
+    },
+    "zh-CN": {
+      "desktop.experimental.label": "实验性",
+      "desktop.experimental.help": "仍在测试，后续版本可能有较大变化。"
+    }
+  }
+}

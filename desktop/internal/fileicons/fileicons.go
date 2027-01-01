@@ -257,6 +257,8 @@ func ForDirectoryIconName(name string, dark bool) gfx.Icon {
 		return ForDirectoryMark(MarkResources, dark)
 	case "excluded":
 		return ForDirectoryMark(MarkExcluded, dark)
+	case "worktree":
+		return icons.GitBranch
 	case "module":
 		return ForDirectoryMark(MarkModule, dark)
 	case "package":

@@ -8,6 +8,7 @@
 | [dependencies](dependencies/) | 依赖浏览器 | `nativeView`，Zig 界面 + Go 后端 | 随桌面预装 |
 | [terminal-motty](terminal-motty/) | Motty 终端 | `ui.terminalProviders`，Go 动态库 | 随桌面预装 |
 | [agent-manager](agent-manager/) | AI 管理与对话 | `processView`，Go + Viva + Rust | 随桌面预装 |
+| [markdown](markdown/) | Markdown 编辑器 | `processView`，Go + Viva | 随桌面预装，实验性 |
 
 ## 新增同仓模块的标准模板（必遵）
 
@@ -26,6 +27,7 @@
      | `localizedDescriptions` | 按语言标签的译文，至少提供 `zh-Hans` |
      | `overview`、`localizedOverviews` | Markdown 介绍的文件名，相对 `listing.json` 所在目录，按 `overview.md` 和 `overview.zh-Hans.md` 命名 |
      | `tags`、`license`、`homepage` | 标签、SPDX 许可证标识、模块主页 |
+     | `experimental` | 整个模块仍在测试时写 `true`，插件市场和「已安装」页会显示「实验性」标签。稳定后删掉这一行，随下一个桌面版本生效。只有个别功能在测试时不要写，见[标注实验性功能](CREATING.md#标注实验性功能) |
 
 2. **清单模板 `plugin.json.in` 不得写死平台后缀**
    - 原生动态库与后端可执行文件路径必须使用 `@LIBRARY@`、`@BACKEND@` 与 `@SHA256@` 占位符，由打包脚本按目标平台替换：

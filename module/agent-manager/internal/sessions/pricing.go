@@ -110,9 +110,10 @@ type PriceTable struct {
 	providers map[string]priceIndex
 	// global has the price of a model for a call that names no provider. It is nil for a model that
 	// providers sell at different prices, none of them its maker.
-	global priceIndex
-	custom map[string]map[string]Rates
-	models int
+	global  priceIndex
+	custom  map[string]map[string]Rates
+	catalog *ModelCatalog
+	models  int
 }
 
 // priceIndex finds a model by its full name, and by its normalized one with and without "." turned
@@ -145,23 +146,46 @@ func bareName(model string) string {
 	return strings.ToLower(model[strings.LastIndexByte(model, '/')+1:])
 }
 
-// normalizedNames are the names to look a model up by: the bare one, and that without "(variant)",
-// ":tag" or a reasoning effort.
+// normalizedNames are the names to look a model up by: the bare one, and variants without
+// cloud vendor prefixes, context tails, "(variant)", ":tag", reasoning effort, or snapshot dates.
 func normalizedNames(model string) []string {
 	bare := bareName(model)
-	names := []string{bare}
-	for _, mark := range []string{"(", ":"} {
-		if head, _, found := strings.Cut(bare, mark); found {
-			names = append(names, head)
+	names := make([]string, 0, 8)
+	add := func(s string) {
+		if s != "" && !slices.Contains(names, s) {
+			names = append(names, s)
 		}
 	}
-	for _, suffix := range effortSuffixes {
-		if head, found := strings.CutSuffix(bare, suffix); found {
-			names = append(names, head)
-			break
+	expand := func(s string) {
+		add(s)
+		if stripped := stripVendorDot(s); stripped != s {
+			add(stripped)
+			s = stripped
+		}
+		if stripped := stripContextTail(s); stripped != s {
+			add(stripped)
+			s = stripped
+		}
+		for _, mark := range []string{"(", ":"} {
+			if head, _, found := strings.Cut(s, mark); found {
+				add(head)
+			}
+		}
+		for _, suffix := range effortSuffixes {
+			if head, found := strings.CutSuffix(s, suffix); found {
+				add(head)
+				if undated := stripSnapshotDate(head); undated != head {
+					add(undated)
+				}
+				break
+			}
+		}
+		if undated := stripSnapshotDate(s); undated != s {
+			add(undated)
 		}
 	}
-	return slices.DeleteFunc(names, func(name string) bool { return name == "" })
+	expand(bare)
+	return names
 }
 
 // lenient is a part of the price table that is left out when it is not what it should be.
@@ -198,6 +222,7 @@ func (l listedRates) rates() (Rates, bool) {
 }
 
 type listedModel struct {
+	Name      lenient[string] `json:"name"`
 	Canonical lenient[string] `json:"canonical_model_id"`
 	Cost      lenient[struct {
 		listedRates
@@ -258,6 +283,27 @@ func ReadPrices(data []byte) (*PriceTable, error) {
 	}
 	table := &PriceTable{providers: map[string]priceIndex{}}
 	bare, dash := map[string][]offer{}, map[string][]offer{}
+	type catalogCandidate struct {
+		info          ModelInfo
+		maker, routed bool
+	}
+	catalogEntries := map[string]catalogCandidate{}
+	noteCatalog := func(key string, candidate catalogCandidate) {
+		if key == "" || candidate.info.ID == "" {
+			return
+		}
+		prev, exists := catalogEntries[key]
+		if !exists {
+			catalogEntries[key] = candidate
+			return
+		}
+		betterMaker := candidate.maker && !prev.maker
+		betterRoute := candidate.maker == prev.maker && prev.routed && !candidate.routed
+		betterName := candidate.maker == prev.maker && candidate.routed == prev.routed && prev.info.Name == prev.info.ID && candidate.info.Name != candidate.info.ID
+		if betterMaker || betterRoute || betterName {
+			catalogEntries[key] = candidate
+		}
+	}
 	for _, provider := range slices.Sorted(maps.Keys(providers)) {
 		listed := providers[provider].value
 		if listed == nil || listed.Models.value == nil {
@@ -266,15 +312,42 @@ func ReadPrices(data []byte) (*PriceTable, error) {
 		index := priceIndex{map[string]*ModelPrice{}, map[string]*ModelPrice{}, map[string]*ModelPrice{}}
 		models := *listed.Models.value
 		for _, model := range slices.Sorted(maps.Keys(models)) {
-			if models[model].value == nil {
+			entry := models[model].value
+			if entry == nil {
 				continue
 			}
-			price := models[model].value.price()
+			name := bareName(model)
+			routed := strings.Contains(model, "/")
+			maker := slices.Contains(directProviders, provider) && !routed
+			canonicalID := name
+			if canonical := entry.Canonical.value; canonical != nil {
+				if m, _, found := strings.Cut(*canonical, "/"); found && strings.ToLower(m) == provider {
+					maker = true
+				}
+				if other := bareName(*canonical); other != "" {
+					canonicalID = other
+				}
+			}
+			displayName := ""
+			if entry.Name.value != nil {
+				displayName = strings.TrimSpace(*entry.Name.value)
+			}
+			if canonicalID != "" {
+				info := ModelInfo{ID: canonicalID, Name: displayName}
+				if info.Name == "" {
+					info.Name = info.ID
+				}
+				cand := catalogCandidate{info: info, maker: maker, routed: routed}
+				noteCatalog(canonicalID, cand)
+				if name != "" && name != canonicalID {
+					noteCatalog(name, cand)
+				}
+			}
+			price := entry.price()
 			if price == nil {
 				continue
 			}
 			index.full[model] = price
-			name := bareName(model)
 			if name == "" {
 				continue
 			}
@@ -284,16 +357,10 @@ func ReadPrices(data []byte) (*PriceTable, error) {
 			if index.dashed[dashed(name)] == nil {
 				index.dashed[dashed(name)] = price
 			}
-			offered := offer{price: price, routed: strings.Contains(model, "/")}
-			offered.maker = slices.Contains(directProviders, provider) && !offered.routed
+			offered := offer{price: price, routed: routed, maker: maker}
 			names := []string{name}
-			if canonical := models[model].value.Canonical.value; canonical != nil {
-				if maker, _, found := strings.Cut(*canonical, "/"); found && strings.ToLower(maker) == provider {
-					offered.maker = true
-				}
-				if other := bareName(*canonical); other != "" && other != name {
-					names = append(names, other)
-				}
+			if canonicalID != "" && canonicalID != name {
+				names = append(names, canonicalID)
 			}
 			for _, name := range names {
 				bare[name] = append(bare[name], offered)
@@ -306,6 +373,13 @@ func ReadPrices(data []byte) (*PriceTable, error) {
 		}
 	}
 	table.global = priceIndex{bare: agreed(bare), dashed: agreed(dash)}
+	if len(catalogEntries) > 0 {
+		list := make([]ModelInfo, 0, len(catalogEntries))
+		for _, key := range slices.Sorted(maps.Keys(catalogEntries)) {
+			list = append(list, catalogEntries[key].info)
+		}
+		table.catalog = NewModelCatalog(list)
+	}
 	return table, nil
 }
 
@@ -339,6 +413,22 @@ func agreed(offers map[string][]offer) map[string]*ModelPrice {
 // Models counts the prices of the table, those the user set not included.
 func (t *PriceTable) Models() int { return t.models }
 
+// Catalog returns the official model catalog parsed from models.dev, or nil.
+func (t *PriceTable) Catalog() *ModelCatalog {
+	if t == nil {
+		return nil
+	}
+	return t.catalog
+}
+
+// OfficialModels returns the sorted canonical models from models.dev.
+func (t *PriceTable) OfficialModels() []ModelInfo {
+	if t == nil || t.catalog == nil {
+		return nil
+	}
+	return t.catalog.Models()
+}
+
 // WithCustom is the table with the prices the user set, by agent and model. t may be nil.
 func (t *PriceTable) WithCustom(custom map[string]map[string]Rates) *PriceTable {
 	if len(custom) == 0 {
@@ -362,6 +452,15 @@ func (t *PriceTable) find(agent, provider, model string) *ModelPrice {
 		return index.find(model)
 	}
 	return t.global.find(model)
+}
+
+// HasPrice reports whether the table has a price for entry's agent, provider, and model,
+// independent of whether entry reported token counts.
+func (t *PriceTable) HasPrice(entry CallEntry) bool {
+	if t == nil {
+		return false
+	}
+	return t.find(entry.Agent, entry.Call.Provider, entry.Call.ModelName()) != nil
 }
 
 // CostOf is what the call would cost, and false without a price or without its counts.
