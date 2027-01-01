@@ -139,6 +139,9 @@ jobs:
           bash -n scripts/desktop/build-desktop-core.sh
           bash -n scripts/desktop/build-remote-server.sh
           bash -n scripts/desktop/desktop-go.sh
+          bash -n scripts/desktop/zig-cc.sh
+          bash -n scripts/desktop/darwin-cc.sh
+          bash -n scripts/desktop/package-all.sh
           bash -n scripts/desktop/package-desktop.sh
           bash -n scripts/desktop/generate-file-associations.sh
           bash -n scripts/desktop/build-viva-tool.sh
@@ -162,6 +165,9 @@ jobs:
             scripts/desktop/build-desktop-core.sh \
             scripts/desktop/build-remote-server.sh \
             scripts/desktop/desktop-go.sh \
+            scripts/desktop/zig-cc.sh \
+            scripts/desktop/darwin-cc.sh \
+            scripts/desktop/package-all.sh \
             scripts/desktop/package-desktop.sh \
             scripts/desktop/generate-file-associations.sh \
             scripts/desktop/build-viva-tool.sh \
