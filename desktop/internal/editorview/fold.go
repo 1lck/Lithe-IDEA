@@ -40,6 +40,8 @@ type foldState struct {
 	ranges []FoldRange
 	// collapsed maps the start line of each collapsed range to its last line.
 	collapsed map[int]int
+	// hiddenPrefix hides leading lines [0..hiddenPrefix-1] without a placeholder row.
+	hiddenPrefix int
 	// hidden are the runs of hidden lines in order, none touching another; nil while nothing is
 	// collapsed. They are kept as runs and not a mark a line: marking the lines of a document
 	// of millions for every fold opened, and every key typed while one is closed, is work in
@@ -265,14 +267,35 @@ func (f *foldState) outermostHiding(line int) int {
 	return outer
 }
 
-// UnfoldAll expands every range.
+// UnfoldAll expands every range and clears any hidden leading prefix.
 func (v *View) UnfoldAll() {
-	if len(v.fold.collapsed) == 0 {
+	if len(v.fold.collapsed) == 0 && v.fold.hiddenPrefix == 0 {
 		return
 	}
 	v.fold.collapsed = nil
+	v.fold.hiddenPrefix = 0
 	v.refold()
 }
+
+// SetHiddenPrefixLines hides leading lines [0..n-1] without a fold placeholder row,
+// preserving original 1-based line numbers for the remaining lines.
+func (v *View) SetHiddenPrefixLines(n int) {
+	if n < 0 {
+		n = 0
+	}
+	lines := v.text.LineCount()
+	if n >= lines {
+		n = max(lines-1, 0)
+	}
+	if v.fold.hiddenPrefix == n {
+		return
+	}
+	v.fold.hiddenPrefix = n
+	v.refold()
+}
+
+// HiddenPrefixLines reports how many leading lines are currently hidden without a fold placeholder.
+func (v *View) HiddenPrefixLines() int { return v.fold.hiddenPrefix }
 
 // collapse folds r and keeps the caret on a shown line.
 func (v *View) collapse(r FoldRange) {
@@ -350,11 +373,15 @@ func (f *foldState) visibleSpans(first, last int) iter.Seq[LineSpan] {
 
 // hide works out the runs of hidden lines of a text of lines lines from the collapsed ranges.
 func (f *foldState) hide(lines int) {
-	if len(f.collapsed) == 0 {
+	hasPrefix := f.hiddenPrefix > 0 && lines > 1
+	if len(f.collapsed) == 0 && !hasPrefix {
 		f.collapsed, f.hidden = nil, nil
 		return
 	}
-	spans := make([]foldSpan, 0, len(f.collapsed))
+	spans := make([]foldSpan, 0, len(f.collapsed)+1)
+	if hasPrefix {
+		spans = append(spans, foldSpan{0, min(f.hiddenPrefix-1, lines-2)})
+	}
 	for start, end := range f.collapsed {
 		if span := (foldSpan{start + 1, min(end, lines-1)}); span.first <= span.last {
 			spans = append(spans, span)
@@ -405,12 +432,15 @@ func (v *View) refold() {
 // match or a jump that lands there shows it.
 func (v *View) revealHiddenCaret() {
 	f := &v.fold
-	if len(f.collapsed) == 0 {
+	if len(f.collapsed) == 0 && f.hiddenPrefix == 0 {
 		return
 	}
 	line := v.text.LineOf(v.caret)
 	if !f.hides(line) {
 		return
+	}
+	if f.hiddenPrefix > 0 && line < f.hiddenPrefix {
+		f.hiddenPrefix = 0
 	}
 	for start, end := range f.collapsed {
 		if start < line && line <= end {
@@ -425,10 +455,17 @@ func (v *View) revealHiddenCaret() {
 // a collapse whose hidden lines it changed.
 func (v *View) shiftFolds(first, oldLast, newLast int) {
 	f := &v.fold
-	if len(f.ranges) == 0 && len(f.collapsed) == 0 {
+	if len(f.ranges) == 0 && len(f.collapsed) == 0 && f.hiddenPrefix == 0 {
 		return
 	}
 	delta := newLast - oldLast
+	if f.hiddenPrefix > 0 && first < f.hiddenPrefix {
+		if oldLast < f.hiddenPrefix {
+			f.hiddenPrefix = max(0, f.hiddenPrefix+delta)
+		} else {
+			f.hiddenPrefix = 0
+		}
+	}
 	move := func(r FoldRange) (FoldRange, bool) {
 		switch {
 		case r.EndLine < first:
@@ -472,7 +509,7 @@ func (v *View) refoldAfterEdit() {
 
 // dropFolds forgets every range, for a text that changed as a whole.
 func (v *View) dropFolds() {
-	v.fold.ranges, v.fold.collapsed, v.fold.hidden = nil, nil, nil
+	v.fold.ranges, v.fold.collapsed, v.fold.hidden, v.fold.hiddenPrefix = nil, nil, nil, 0
 }
 
 // dedupeFolds keeps one range per start line, the longest; ranges come sorted.

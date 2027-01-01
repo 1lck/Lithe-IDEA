@@ -225,16 +225,28 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		if mods&gfx.ModifierAlt != 0 {
 			return gfx.EventResult{}, false
 		}
-		switch row := v.caretRow(); {
-		case edge:
-			v.moveTo(0, extend)
-		case row == 0:
-			if v.activeDocBlockAtLine(0) < 0 {
-				v.moveTo(0, extend)
+		if edge {
+			top := 0
+			if v.fold.hiddenPrefix > 0 && v.fold.hiddenPrefix < v.text.LineCount() {
+				top = v.text.LineStart(v.fold.hiddenPrefix)
 			}
-		default:
-			if target := v.stepRowAcrossDocBlocks(row-1, -1); target >= 0 {
-				v.vertical(target, extend)
+			v.moveTo(top, extend)
+		} else if !v.moveProjectedVertical(-1, extend) {
+			switch row := v.caretRow(); {
+			case row == 0:
+				topLine := 0
+				top := 0
+				if v.fold.hiddenPrefix > 0 && v.fold.hiddenPrefix < v.text.LineCount() {
+					topLine = v.fold.hiddenPrefix
+					top = v.text.LineStart(topLine)
+				}
+				if v.activeDocBlockAtLine(topLine) < 0 {
+					v.moveTo(top, extend)
+				}
+			default:
+				if target := v.stepRowAcrossDocBlocks(row-1, -1); target >= 0 {
+					v.vertical(target, extend)
+				}
 			}
 		}
 		v.noteTypewriterCaretMove()
@@ -242,16 +254,18 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		if mods&gfx.ModifierAlt != 0 {
 			return gfx.EventResult{}, false
 		}
-		switch row := v.caretRow(); {
-		case edge:
+		if edge {
 			v.moveTo(v.text.Len(), extend)
-		case row >= v.rowCount()-1:
-			if v.activeDocBlockAtLine(v.text.LineCount()-1) < 0 {
-				v.moveTo(v.text.Len(), extend)
-			}
-		default:
-			if target := v.stepRowAcrossDocBlocks(row+1, +1); target >= 0 {
-				v.vertical(target, extend)
+		} else if !v.moveProjectedVertical(+1, extend) {
+			switch row := v.caretRow(); {
+			case row >= v.rowCount()-1:
+				if v.activeDocBlockAtLine(v.text.LineCount()-1) < 0 {
+					v.moveTo(v.text.Len(), extend)
+				}
+			default:
+				if target := v.stepRowAcrossDocBlocks(row+1, +1); target >= 0 {
+					v.vertical(target, extend)
+				}
 			}
 		}
 		v.noteTypewriterCaretMove()
@@ -599,7 +613,7 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 		}
 	}
 	switch {
-	case event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID:
+	case event.Kind == gfx.PointerDown && (event.Target == v.cfg.HitID || (v.docs.cb.LinkClickRequiresModifier && !v.readOnly && v.docBlockOwnsHit(event.Target))):
 	case v.dragging && (event.Kind == gfx.PointerMove || event.Kind == gfx.PointerUp):
 	default:
 		if blameRes.Repaint || iconHoverRepaint {

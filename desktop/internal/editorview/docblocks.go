@@ -102,12 +102,18 @@ func (v *View) DocProjectionAt(line int) DocProjection {
 // syntax highlighting for rendered doc blocks.
 type DocBlockCallbacks struct {
 	// Inline enables synchronous layout of editable projections on typing frames.
-	Inline        bool
-	DecorateSpan  func(markdown.Span) (components.MarkdownSpanDecoration, bool)
-	RequestParse  func(docGen uint64, revision int, blockID uint64, startLine, endLine int, contentHash uint64, shellKind, dialect string)
-	OnLinkClick   func(dest string, blockID uint64)
-	HighlightCode func(language, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun
-	Image         func(destination string) (gfx.Bitmap, bool)
+	Inline           bool
+	FillTables       bool
+	CodeHeaderHeight float32
+	CodeInset        float32
+	// LinkClickRequiresModifier limits link activation in editable views to
+	// Cmd/Ctrl+Click so plain clicks place the caret inside links for editing.
+	LinkClickRequiresModifier bool
+	DecorateSpan              func(markdown.Span) (components.MarkdownSpanDecoration, bool)
+	RequestParse              func(docGen uint64, revision int, blockID uint64, startLine, endLine int, contentHash uint64, shellKind, dialect string)
+	OnLinkClick               func(dest string, blockID uint64)
+	HighlightCode             func(language, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun
+	Image                     func(destination string) (gfx.Bitmap, bool)
 	// SourceOffset enables editable projections. Map a rendered byte offset to
 	// a byte offset relative to the first source line of the block. A selection
 	// ending at a formatting boundary prefers the preceding text (upstream).
@@ -175,10 +181,13 @@ type activeDocBlock struct {
 }
 
 type docFontKey struct {
-	face        gfx.MonoFace
-	size        float32
-	lineSpacing float32
-	lineH       float32
+	face             gfx.MonoFace
+	size             float32
+	lineSpacing      float32
+	lineH            float32
+	fillTables       bool
+	codeHeaderHeight float32
+	codeInset        float32
 }
 
 type docBlockEntry struct {
@@ -281,6 +290,7 @@ type docBlocksState struct {
 	dragBlockID        uint64
 	dragDownUpstream   int
 	dragDownDownstream int
+	codeBlockStyleFn   func(int) components.MarkdownCodeStyle
 
 	// Test-only deterministic hooks (zero in production).
 	nowFn                func() time.Time
@@ -299,6 +309,14 @@ func (v *View) SetDocBlockIcons(renderIcon, editIcon gfx.Icon) {
 // link clicks, and fenced code highlighting.
 func (v *View) SetDocBlockCallbacks(cb DocBlockCallbacks) {
 	v.docs.cb = cb
+	if cb.CodeHeaderHeight > 0 {
+		h := cb.CodeHeaderHeight
+		v.docs.codeBlockStyleFn = func(int) components.MarkdownCodeStyle {
+			return components.MarkdownCodeStyle{HeaderHeight: h}
+		}
+	} else {
+		v.docs.codeBlockStyleFn = nil
+	}
 }
 
 // SetDocRenderDefault controls whether newly discovered doc block candidates
@@ -1057,11 +1075,14 @@ func (v *View) stepRowAcrossDocBlocks(row, dir int) int {
 // docBlockBlockedByFold reports whether any collapsed fold hides, starts on, or
 // partially overlaps [entry.startLine..entry.endLine].
 func (v *View) docBlockBlockedByFold(entry *docBlockEntry) bool {
-	if len(v.fold.collapsed) == 0 {
+	if len(v.fold.collapsed) == 0 && len(v.fold.hidden) == 0 {
 		return false
 	}
 	if v.fold.hides(entry.startLine) {
 		return true
+	}
+	if len(v.fold.collapsed) == 0 {
+		return false
 	}
 	if _, ok := v.fold.collapsed[entry.startLine]; ok {
 		return true
@@ -1525,10 +1546,13 @@ func (v *View) docContentWidth() float32 {
 
 func (v *View) currentDocFontKey() docFontKey {
 	return docFontKey{
-		face:        v.font.Face,
-		size:        v.font.Size,
-		lineSpacing: v.font.LineSpacing,
-		lineH:       v.lineH,
+		face:             v.font.Face,
+		size:             v.font.Size,
+		lineSpacing:      v.font.LineSpacing,
+		lineH:            v.lineH,
+		fillTables:       v.docs.cb.FillTables,
+		codeHeaderHeight: v.docs.cb.CodeHeaderHeight,
+		codeInset:        v.docs.cb.CodeInset,
 	}
 }
 
@@ -1537,6 +1561,9 @@ func (v *View) docMarkdownStyle() components.MarkdownStyle {
 		Size:         v.font.Size,
 		LineHeight:   v.lineH,
 		MonoFace:     v.font.Face,
+		FillTables:   v.docs.cb.FillTables,
+		CodeInset:    v.docs.cb.CodeInset,
+		CodeBlock:    v.docs.codeBlockStyleFn,
 		Highlight:    v.docs.cb.HighlightCode,
 		Image:        v.docs.cb.Image,
 		DecorateSpan: v.docs.cb.DecorateSpan,
@@ -1823,7 +1850,7 @@ func (v *View) prepareDocBlocks(canvas *gfx.Canvas, cols int, wasPainted bool, w
 	if anchor.valid && (wrapChanged || lineHChanged || activeChanged) {
 		v.restoreDocScrollAnchor(anchor)
 	}
-	if hasMorePending {
+	if hasMorePending || (activeChanged && d.cb.Inline) {
 		canvas.RequestFrame()
 	}
 }
@@ -2372,6 +2399,160 @@ func (v *View) projectedLineEdge(toEnd bool) (int, bool) {
 	return off, true
 }
 
+// moveProjectedVertical moves the caret up (dir=-1) or down (dir=+1) by actual
+// visual lines inside rendered inline projections, maintaining a pixel goal X
+// across wrapped headings, images, tables, and adjacent blocks.
+func (v *View) moveProjectedVertical(dir int, extend bool) bool {
+	if !v.docs.cb.Inline || !v.hasActiveDocBlocks() || !v.painted || v.lineH <= 0 {
+		return false
+	}
+	goalX := v.goalX
+	if goalX < 0 {
+		if r, ok := v.projectedCaret(v.caret); ok {
+			goalX = r.X
+		} else if x, _, ok := v.caretPoint(); ok {
+			goalX = x
+		} else {
+			goalX = v.textLeft
+		}
+	}
+	line := v.text.LineOf(v.caret)
+	if abIdx := v.activeDocBlockAtLine(line); abIdx >= 0 {
+		ab := v.docs.active[abIdx]
+		e := &v.docs.blocks[ab.blockIdx]
+		if e.projection != nil && e.view != nil {
+			if target, ok := v.projectedIntraBlockVertical(ab, e, goalX, dir); ok {
+				v.moveTo(target, extend)
+				v.goalX = goalX
+				return true
+			}
+			nextRow := ab.displayStartRow - 1
+			if dir > 0 {
+				nextRow = ab.displayStartRow + ab.rows
+			}
+			v.moveVerticalToRow(nextRow, dir, goalX, extend)
+			return true
+		}
+	}
+	nextRow := v.caretRow() + dir
+	v.moveVerticalToRow(nextRow, dir, goalX, extend)
+	return true
+}
+
+func (v *View) projectedBlockOffset(ab activeDocBlock, e *docBlockEntry, vis int, upstream bool) int {
+	base := v.text.LineStart(ab.startLine)
+	limit := v.lineEnd(ab.endLine) - base
+	local := e.projection.SourceOffset(vis, upstream)
+	off := base + min(max(local, 0), limit)
+	for off > base && inside(v.text, off) {
+		off--
+	}
+	if off > base && off < v.text.Len() && v.text.ByteAt(off) == '\n' && v.text.ByteAt(off-1) == '\r' {
+		off--
+	}
+	return off
+}
+
+func (v *View) projectedIntraBlockVertical(ab activeDocBlock, e *docBlockEntry, goalX float32, dir int) (int, bool) {
+	base := v.text.LineStart(ab.startLine)
+	curVis := e.projection.VisibleOffset(v.caret - base)
+	curR, ok := e.view.CaretAt(curVis)
+	if !ok {
+		return 0, false
+	}
+	step := max(curR.Height*0.5, 4)
+	topLimit := e.paintedY
+	botLimit := e.paintedY + max(e.measuredHeight, curR.Height)
+	if dir > 0 {
+		for y := curR.Y + max(curR.Height, 1) + 2; y <= botLimit+1; y += step {
+			vis, ok := e.view.OffsetAt(gfx.Point{X: goalX, Y: min(y, botLimit)})
+			if !ok {
+				continue
+			}
+			candR, ok := e.view.CaretAt(vis)
+			if ok && candR.Y > curR.Y+0.5 {
+				return v.projectedBlockOffset(ab, e, vis, false), true
+			}
+		}
+		return 0, false
+	}
+	for y := curR.Y - 2; y >= topLimit-1; y -= step {
+		vis, ok := e.view.OffsetAt(gfx.Point{X: goalX, Y: max(y, topLimit)})
+		if !ok {
+			continue
+		}
+		candR, ok := e.view.CaretAt(vis)
+		if ok && candR.Y < curR.Y-0.5 {
+			return v.projectedBlockOffset(ab, e, vis, false), true
+		}
+	}
+	return 0, false
+}
+
+func (v *View) moveVerticalToRow(nextRow, dir int, goalX float32, extend bool) {
+	rows := v.rowCount()
+	if nextRow < 0 {
+		if target, ok := v.projectedLineEdge(false); ok && target != v.caret {
+			v.moveTo(target, extend)
+			return
+		}
+		topOff := 0
+		if v.fold.hiddenPrefix > 0 && v.fold.hiddenPrefix < v.text.LineCount() {
+			topOff = v.text.LineStart(v.fold.hiddenPrefix)
+		}
+		v.moveTo(topOff, extend)
+		return
+	}
+	if nextRow >= rows {
+		if target, ok := v.projectedLineEdge(true); ok && target != v.caret {
+			v.moveTo(target, extend)
+			return
+		}
+		v.moveTo(v.text.Len(), extend)
+		return
+	}
+	targetRow := v.stepRowAcrossDocBlocks(nextRow, dir)
+	if targetRow < 0 {
+		if dir < 0 {
+			topOff := 0
+			if v.fold.hiddenPrefix > 0 && v.fold.hiddenPrefix < v.text.LineCount() {
+				topOff = v.text.LineStart(v.fold.hiddenPrefix)
+			}
+			v.moveTo(topOff, extend)
+		} else {
+			v.moveTo(v.text.Len(), extend)
+		}
+		return
+	}
+	dr := v.displayRowAt(targetRow)
+	if dr.kind == displayDocBlock {
+		ab := v.docs.active[dr.block]
+		e := &v.docs.blocks[ab.blockIdx]
+		if e.projection != nil && e.view != nil && e.measuredHeight > 0 {
+			probeY := e.paintedY + 2
+			if dir < 0 {
+				probeY = e.paintedY + max(e.measuredHeight-2, 1)
+			}
+			if vis, ok := e.view.OffsetAt(gfx.Point{X: goalX, Y: probeY}); ok {
+				v.moveTo(v.projectedBlockOffset(ab, e, vis, false), extend)
+				v.goalX = goalX
+				return
+			}
+		}
+		if dir > 0 {
+			v.moveTo(v.text.LineStart(ab.startLine), extend)
+		} else {
+			v.moveTo(v.lineEnd(ab.endLine), extend)
+		}
+		v.goalX = goalX
+		return
+	}
+	cells := max((goalX-v.textLeft+v.scrollX)/max(v.cellW, 1), 0)
+	off := v.text.LineStart(dr.line) + v.columnOnRow(dr.line, dr.sub, cells)
+	v.moveTo(off, extend)
+	v.goalX = goalX
+}
+
 func (v *View) paintDocBlockFallback(canvas *gfx.Canvas, textArea gfx.Rect, ab activeDocBlock, top, blockH float32) {
 	y := top
 	limit := min(top+blockH, textArea.Y+textArea.Height)
@@ -2442,6 +2623,11 @@ func (v *View) docLinkPointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	}
 	if event.Kind != gfx.PointerDown {
 		return gfx.EventResult{}, false
+	}
+	if v.docs.cb.LinkClickRequiresModifier && !v.readOnly {
+		if event.Button != gfx.PointerButtonPrimary || event.Modifiers&commandKey() == 0 {
+			return gfx.EventResult{}, false
+		}
 	}
 	if event.Button != gfx.PointerButtonPrimary {
 		// Secondary click on a link opens the editor context menu without expanding.

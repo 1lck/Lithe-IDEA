@@ -72,7 +72,9 @@ func (v *View) wrapping() bool { return v.wrapCols > 0 }
 
 // mapped reports whether lines and rows differ: the text wraps or a fold hides lines. Without
 // either a line is one row.
-func (v *View) mapped() bool { return v.wrapCols > 0 || len(v.fold.collapsed) > 0 }
+func (v *View) mapped() bool {
+	return v.wrapCols > 0 || len(v.fold.collapsed) > 0 || len(v.fold.hidden) > 0
+}
 
 // wrapLine appends to dst the rows text breaks into to fit cols columns. A row breaks after a
 // space or a tab, and before and after a wide character, such as a Chinese one; a word longer
@@ -451,9 +453,9 @@ func (v *View) spliceRows(first, oldLast, newLast, oldCount int) {
 // row counts and bounded visible-row caches are installed on the window thread.
 func (v *View) splicePreparedRows(first, oldLast, newLast, oldCount int, prepared []lineWrap, rows map[int][]wrapRow) {
 	v.dropRowsJob()
-	collapsed := len(v.fold.collapsed)
+	collapsed, hiddenPrefix := len(v.fold.collapsed), v.fold.hiddenPrefix
 	v.shiftFolds(first, oldLast, newLast)
-	foldsChanged := len(v.fold.collapsed) != collapsed
+	foldsChanged := len(v.fold.collapsed) != collapsed || v.fold.hiddenPrefix != hiddenPrefix
 	// The rows of the lines the edit left alone are still right, unless the line numbers moved
 	// or a fold changed: then any line may have moved or hidden.
 	if foldsChanged || newLast != oldLast {
