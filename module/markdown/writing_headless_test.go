@@ -64,8 +64,8 @@ func TestSlashScrolledTab(t *testing.T) {
 	check(s.Driver().Chord(0, "/"))
 	h.acceptEdit()
 	check(s.Frame())
-	if !strings.HasSuffix(w.draftText(), "\n/\n/") || w.slash == nil || !w.slash.visible {
-		t.Fatal("normal keyboard delivery dropped or duplicated slash")
+	if !strings.HasSuffix(w.draftText(), "\n/\n\n/") || w.slash == nil || !w.slash.visible {
+		t.Fatalf("normal keyboard delivery dropped or duplicated slash: %q", w.draftText())
 	}
 	check(s.Type("table"))
 	h.acceptEdit()
@@ -100,8 +100,20 @@ func TestLiveWorkspaceLinks(t *testing.T) {
 		if dir := os.Getenv("LITHE_MD_VISUAL_OUT"); dir != "" {
 			check(s.Screenshot(filepath.Join(dir, "links-"+string(mode)+".png")))
 		}
+		primaryModKey := gfx.KeyControlLeft
+		if runtime.GOOS == "darwin" {
+			primaryModKey = gfx.KeyMetaLeft
+		}
 		for _, tc := range []struct{ label, path string }{{"building-with-viva", ".agents/skills/building-with-viva/SKILL.md"}, {"贡献", "CONTRIBUTING.md"}, {"正文", "guide.md"}} {
-			check(s.ClickLabel(tc.label))
+			if mode == modePreview {
+				// Typora behavior: plain click edits the link in place; Cmd/Ctrl+Click opens it.
+				check(s.Driver().KeyDown(primaryModKey, ""))
+				err := s.ClickLabel(tc.label)
+				_ = s.Driver().KeyUp(primaryModKey, "")
+				check(err)
+			} else {
+				check(s.ClickLabel(tc.label))
+			}
 			id, p := h.request("editor/open")
 			if p["resource"].(object)["path"] != tc.path {
 				t.Fatal(p)
@@ -294,7 +306,7 @@ func TestLiveSlashPreservesLiteralInput(t *testing.T) {
 	}
 	check(s.Keys("enter"))
 	h.acceptEdit()
-	if w.draftText() != "/\n/table\n\n" || w.slash != nil {
+	if w.draftText() != "/\n\n/table\n\n\n" || w.slash != nil {
 		t.Fatalf("Enter rewrote an absolute path: %q", w.draftText())
 	}
 	typeText("/")
@@ -305,8 +317,8 @@ func TestLiveSlashPreservesLiteralInput(t *testing.T) {
 	check(s.Frame())
 	check(s.Keys("enter"))
 	h.acceptEdit()
-	if w.sourceView.TextSnapshot().Line(2) != "/h6" {
-		t.Fatal("hidden choice consumed Enter")
+	if w.sourceView.TextSnapshot().Line(4) != "/h6" {
+		t.Fatalf("hidden choice consumed Enter: %q", w.draftText())
 	}
 	check(s.Driver().Resize(800, 500))
 	check(s.Frame())
@@ -314,8 +326,8 @@ func TestLiveSlashPreservesLiteralInput(t *testing.T) {
 	typeText("h6")
 	check(s.Keys("tab"))
 	h.acceptEdit()
-	if w.sourceView.TextSnapshot().Line(3) != "###### " {
-		t.Fatal("Tab failed to complete a heading")
+	if w.sourceView.TextSnapshot().Line(6) != "###### " {
+		t.Fatalf("Tab failed to complete a heading: %q", w.draftText())
 	}
 }
 

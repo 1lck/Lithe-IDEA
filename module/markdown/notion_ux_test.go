@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -334,7 +335,7 @@ func TestBlockDragReorderLiveOverlaysAndFrontMatterEdit(t *testing.T) {
 	check(err)
 	hx := handle.Bounds.X + handle.Bounds.Width/2
 	hy := handle.Bounds.Y + handle.Bounds.Height/2
-	targetY := v.LineTop(v.TextSnapshot().LineCount()-1) + 12
+	targetY := v.LineTop(v.TextSnapshot().LineCount()-1) + v.LineHeight()*0.8
 	check(s.Press(hx, hy))
 	check(s.Move(hx, targetY))
 	check(s.Release(hx, targetY))
@@ -426,11 +427,18 @@ func TestCaptureMarkdownStudioVisualQA(t *testing.T) {
 			} else {
 				session.SetSystemAppearance(app.AppearanceLight)
 			}
-			if err := session.Frame(); err != nil {
-				t.Fatal(err)
+			for range 2 {
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := session.Frame(); err != nil {
-				t.Fatal(err)
+			hlCtx, hlCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer hlCancel()
+			w.codeHL.waitIdle(hlCtx)
+			for range 2 {
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
 			}
 			shotPath := filepath.Join(outDir, tc.name+".png")
 			if err := session.Screenshot(shotPath); err != nil {

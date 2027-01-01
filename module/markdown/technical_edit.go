@@ -14,7 +14,7 @@ type fenceProjection struct {
 	first, last        int
 	indent             int
 	emptyBody          bool
-	expanded           bool
+	state              int8 // 0 inactive, 1 editing body, 2 editing fences
 	parts              []locatorPart
 }
 
@@ -63,8 +63,9 @@ func newFenceProjection(doc *markdown.Document, src string) *fenceProjection {
 		last:      last,
 		indent:    indent,
 		emptyBody: emptyBody,
+		state:     -1,
 	}
-	p.mapBodyLines()
+	p.SetCaret(doc, -1)
 	return p
 }
 
@@ -87,11 +88,37 @@ func stripFenceIndent(body string, indent int) string {
 	return out.String()
 }
 
+// codeDisplayWithEmptyPlaceholders replaces empty lines with a zero-width
+// space so Viva emits a text piece on every blank code line and CaretAt stays
+// visible inside empty blocks and on blank lines after pressing Enter.
+func codeDisplayWithEmptyPlaceholders(s string) string {
+	if s == "" {
+		return "\u200b"
+	}
+	var out strings.Builder
+	out.Grow(len(s) + 8)
+	first := true
+	for line := range strings.SplitSeq(s, "\n") {
+		if !first {
+			out.WriteByte('\n')
+		}
+		first = false
+		trimmed := strings.TrimSuffix(line, "\r")
+		if trimmed == "" {
+			out.WriteString("\u200b")
+		} else {
+			out.WriteString(trimmed)
+		}
+	}
+	return out.String()
+}
+
 func (p *fenceProjection) mapBodyLines() {
 	if p.emptyBody {
 		p.parts = append(p.parts[:0], locatorPart{
-			source:  locatorSpan{p.first, p.first},
-			visible: locatorSpan{0, 0},
+			source:      locatorSpan{p.first, p.first},
+			visible:     locatorSpan{0, len("\u200b")},
+			placeholder: true,
 		})
 		return
 	}
@@ -104,12 +131,16 @@ func (p *fenceProjection) mapBodyLines() {
 			skip++
 		}
 		size := len(raw) - skip
-		l.add(at+skip, at+skip+size, size)
+		if size == 0 {
+			l.addPlaceholder(at+skip, len("\u200b"))
+		} else {
+			l.add(at+skip, at+skip+size, size)
+		}
 		at += len(line) + 1
 		l.visible++
 	}
 	if len(l.parts) == 0 {
-		l.add(p.first, p.first, 0)
+		l.addPlaceholder(p.first, len("\u200b"))
 	}
 	p.parts = l.parts
 }
@@ -119,14 +150,41 @@ func (p *fenceProjection) mapLines(first, last int) {
 	at := first
 	for line := range strings.SplitSeq(p.source[first:last], "\n") {
 		size := len(strings.TrimSuffix(line, "\r"))
-		l.add(at, at+size, size)
+		if size == 0 {
+			l.addPlaceholder(at, len("\u200b"))
+		} else {
+			l.add(at, at+size, size)
+		}
 		at += len(line) + 1
 		l.visible++
 	}
 	if len(l.parts) == 0 {
-		l.add(first, first, 0)
+		l.addPlaceholder(first, len("\u200b"))
 	}
 	p.parts = l.parts
+}
+
+func (p *fenceProjection) applyDoc(doc *markdown.Document, state int8) {
+	doc.Reset()
+	switch state {
+	case 2:
+		doc.AppendCode(0, p.info, codeDisplayWithEmptyPlaceholders(p.source))
+		p.mapLines(0, len(p.source))
+	case 1:
+		doc.AppendCode(0, p.info, codeDisplayWithEmptyPlaceholders(p.body))
+		p.mapBodyLines()
+	default:
+		if p.emptyBody {
+			doc.AppendCode(0, p.info, "")
+			p.parts = append(p.parts[:0], locatorPart{
+				source:  locatorSpan{p.first, p.first},
+				visible: locatorSpan{0, 0},
+			})
+		} else {
+			doc.AppendCode(0, p.info, codeDisplayWithEmptyPlaceholders(p.body))
+			p.mapBodyLines()
+		}
+	}
 }
 
 func (p *fenceProjection) bytes() int {
@@ -134,19 +192,25 @@ func (p *fenceProjection) bytes() int {
 }
 
 func (p *fenceProjection) SetCaret(doc *markdown.Document, at int) bool {
-	expand := at >= 0 && (at < p.first || at > p.last)
-	if expand == p.expanded {
+	next := int8(0)
+	if at >= 0 {
+		if at < p.first || at > p.last {
+			next = 2
+		} else {
+			next = 1
+		}
+	}
+	if next == p.state {
 		return false
 	}
-	p.expanded = expand
-	doc.Reset()
-	if expand {
-		doc.AppendCode(0, p.info, p.source)
-		p.mapLines(0, len(p.source))
-	} else {
-		doc.AppendCode(0, p.info, p.body)
-		p.mapBodyLines()
+	prev := p.state
+	p.state = next
+	// Switching between inactive (0) and body editing (1) on a non-empty fence
+	// keeps the exact same document and layout unless emptyBody needs a caret anchor.
+	if prev >= 0 && !p.emptyBody && prev != 2 && next != 2 {
+		return false
 	}
+	p.applyDoc(doc, next)
 	return true
 }
 
@@ -155,6 +219,9 @@ func (p *fenceProjection) VisibleOffset(at int) int {
 		return 0
 	}
 	for _, r := range p.parts {
+		if r.placeholder && at <= r.source.end {
+			return r.visible.start
+		}
 		if at <= r.source.end {
 			return r.visible.start + max(0, at-r.source.start)
 		}
@@ -168,6 +235,9 @@ func (p *fenceProjection) SourceOffset(at int, _ bool) int {
 	}
 	for _, r := range p.parts {
 		if at <= r.visible.end {
+			if r.placeholder {
+				return r.source.start
+			}
 			return r.source.start + max(0, at-r.visible.start)
 		}
 	}
@@ -178,10 +248,10 @@ func (p *fenceProjection) SourceOffset(at int, _ bool) int {
 // / ```latex fences) rendered offline while inactive, reveals the editable
 // LaTeX source in place when the caret enters, and restores rendering on leave.
 type mathBlockProjection struct {
-	source   string
-	body     string
-	state    int8 // -1 uninitialized, 0 rendered, 1 editing source
-	parts    []locatorPart
+	source string
+	body   string
+	state  int8 // -1 uninitialized, 0 rendered, 1 editing source
+	parts  []locatorPart
 }
 
 func newMathBlockProjection(doc *markdown.Document, src string) *mathBlockProjection {
