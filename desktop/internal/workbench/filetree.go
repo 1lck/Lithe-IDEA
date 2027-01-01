@@ -37,7 +37,7 @@ type treeNode struct {
 	// nestedWorktree says this directory is a nested linked Git worktree.
 	nestedWorktree bool
 	children       []*treeNode
-	depth    int
+	depth          int
 	// head is, for a row, the first folder of the compact chain the row ends, or the row
 	// itself; nil for a node that is no row. level is how deep the row is indented, which a
 	// chain above it makes less than depth (filetree_compact.go).
