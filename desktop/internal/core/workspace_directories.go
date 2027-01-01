@@ -211,6 +211,13 @@ func (c *Client) RelocateDirectoryRules(ctx context.Context, source, destination
 // manual exclusions across user rules, optional shared project rules, plugin contributions,
 // glob matches and Git ignores.
 func (c *Client) ResolveDirectoryPresentation(ctx context.Context, rules, sharedRules json.RawMessage, pluginTypes []PluginDirectoryType, pluginMarks []PluginDirectoryMark, gitExcluded []string, caseInsensitive bool, paths []string) (DirectoryPresentationResult, error) {
+	return c.ResolveDirectoryPresentationWithTree(ctx, rules, sharedRules, pluginTypes, pluginMarks, gitExcluded, nil, nil, caseInsensitive, paths)
+}
+
+// ResolveDirectoryPresentationWithTree extends ResolveDirectoryPresentation with auto-excluded
+// directories (plugin-declared generated folders, .worktrees) and nested linked Git worktrees
+// discovered while listing the project tree.
+func (c *Client) ResolveDirectoryPresentationWithTree(ctx context.Context, rules, sharedRules json.RawMessage, pluginTypes []PluginDirectoryType, pluginMarks []PluginDirectoryMark, gitExcluded, autoExcluded, nestedWorktrees []string, caseInsensitive bool, paths []string) (DirectoryPresentationResult, error) {
 	if len(rules) == 0 {
 		rules = emptyDirectoryRules
 	}
@@ -227,6 +234,8 @@ func (c *Client) ResolveDirectoryPresentation(ctx context.Context, rules, shared
 		PluginTypes     []PluginDirectoryType `json:"pluginTypes,omitempty"`
 		PluginMarks     []PluginDirectoryMark `json:"pluginMarks,omitempty"`
 		GitExcluded     []string              `json:"gitExcluded,omitempty"`
+		AutoExcluded    []string              `json:"autoExcluded,omitempty"`
+		NestedWorktrees []string              `json:"nestedWorktrees,omitempty"`
 		CaseInsensitive bool                  `json:"caseInsensitive,omitempty"`
 		Paths           []string              `json:"paths"`
 	}{
@@ -236,6 +245,8 @@ func (c *Client) ResolveDirectoryPresentation(ctx context.Context, rules, shared
 		PluginTypes:     pluginTypes,
 		PluginMarks:     pluginMarks,
 		GitExcluded:     gitExcluded,
+		AutoExcluded:    autoExcluded,
+		NestedWorktrees: nestedWorktrees,
 		CaseInsensitive: caseInsensitive,
 		Paths:           paths,
 	}

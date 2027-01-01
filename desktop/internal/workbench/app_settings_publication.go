@@ -455,6 +455,9 @@ func (a *App) applyProjectAppSettings(prev settings) {
 		p.tree.invalidateRows(nil)
 		p.commit.files.invalidate()
 	}
+	if a.settings.HideExcludedDirectories != prev.HideExcludedDirectories || a.settings.ShowHiddenFiles != prev.ShowHiddenFiles {
+		a.resyncTreeListings(p)
+	}
 	singleChanged := a.settings.GitLogLimit != prev.GitLogLimit
 	mergedChanged := a.settings.GitLogMergedLimit != prev.GitLogMergedLimit
 	if (singleChanged || mergedChanged) && p.log.started {

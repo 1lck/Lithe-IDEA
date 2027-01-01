@@ -14,16 +14,61 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.files.showExcludedDirectories",
+      "description": "Project tree view options: checkbox that shows excluded, auto-excluded, and nested worktree directories in the project tree",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.files.showHiddenFiles",
+      "description": "Project tree view options: checkbox that shows metadata-hidden files and directories such as .git, .lithe, and .DS_Store",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.files.openWorktreeInNewTab",
+      "description": "Project tree context menu on a nested Git worktree directory: opens the worktree as a project in a new tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.files.worktreeTag",
+      "description": "Project tree row pill badge identifying a nested linked Git worktree directory",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.files.excludedTag",
+      "description": "Project tree row pill badge identifying an automatically excluded directory when presentation metadata is unavailable",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
     "en-US": {
       "desktop.files.viewOptions": "View Options",
-      "desktop.files.compactFolders": "Compact Middle Folders"
+      "desktop.files.compactFolders": "Compact Middle Folders",
+      "desktop.files.showExcludedDirectories": "Show Excluded Directories",
+      "desktop.files.showHiddenFiles": "Show Hidden Files",
+      "desktop.files.openWorktreeInNewTab": "Open Worktree in New Tab",
+      "desktop.files.worktreeTag": "worktree",
+      "desktop.files.excludedTag": "excluded"
     },
     "zh-CN": {
       "desktop.files.viewOptions": "视图选项",
-      "desktop.files.compactFolders": "压缩中间文件夹"
+      "desktop.files.compactFolders": "压缩中间文件夹",
+      "desktop.files.showExcludedDirectories": "显示已排除目录",
+      "desktop.files.showHiddenFiles": "显示隐藏文件",
+      "desktop.files.openWorktreeInNewTab": "在新标签页打开工作树",
+      "desktop.files.worktreeTag": "worktree",
+      "desktop.files.excludedTag": "excluded"
     }
   }
 }

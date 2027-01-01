@@ -534,6 +534,12 @@ type settings struct {
 	// directory view a row of its own; by default a folder that holds one folder and nothing
 	// else shares that folder's row (filetree_compact.go).
 	DisableCompactFolders bool `json:"disableCompactFolders,omitempty"`
+	// HideExcludedDirectories hides excluded, auto-excluded, and nested worktree directories
+	// from the project tree; by default they stay visible and browsable.
+	HideExcludedDirectories bool `json:"hideExcludedDirectories,omitempty"`
+	// ShowHiddenFiles includes metadata-hidden files and directories (such as .git, .lithe,
+	// .DS_Store, and plugin VCS metadata) in the project tree; off by default.
+	ShowHiddenFiles bool `json:"showHiddenFiles,omitempty"`
 	// HideParentReferences hides the option that records submodule commits in the parent
 	// repositories; while it is hidden every commit updates them. The option shows by default.
 	HideParentReferences bool `json:"hideParentReferences,omitempty"`

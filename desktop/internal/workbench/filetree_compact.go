@@ -1,6 +1,10 @@
 package workbench
 
-import "github.com/1lck/Lithe-IDEA/desktop/internal/core"
+import (
+	"context"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+)
 
 // Compact folders (matrix id workspace-tree-compact-folders): as IntelliJ IDEA's "Compact
 // Middle Packages" and VS Code's explorer.compactFolders, a folder other than the root that
@@ -16,6 +20,68 @@ import "github.com/1lck/Lithe-IDEA/desktop/internal/core"
 // is in no chain, while the folders inside it, which only take its tint, still share rows.
 // Marks are resolved for the rows and the folders their chains stand for, and the rows are
 // laid out again when one of them gains or loses its mark.
+
+// directoryListingOptionsKernel is implemented by Core clients that accept tree listing options.
+type directoryListingOptionsKernel interface {
+	ListDirectoriesWithOptions(ctx context.Context, root string, paths []string, opts core.DirectoryListingOptions) ([]core.DirectoryListing, error)
+}
+
+func listDirectoriesWithOptions(ctx context.Context, kernel Kernel, root string, paths []string, opts core.DirectoryListingOptions) ([]core.DirectoryListing, error) {
+	if !opts.IncludeHidden && opts.IncludeExcluded {
+		return kernel.ListDirectories(ctx, root, paths)
+	}
+	if optKernel, ok := kernel.(directoryListingOptionsKernel); ok {
+		return optKernel.ListDirectoriesWithOptions(ctx, root, paths, opts)
+	}
+	return kernel.ListDirectories(ctx, root, paths)
+}
+
+// treeListingOptions returns the active project-tree visibility and exclusion options.
+func (a *App) treeListingOptions() core.DirectoryListingOptions {
+	return core.DirectoryListingOptions{
+		IncludeHidden:   a.showHiddenFiles(),
+		IncludeExcluded: a.showExcludedDirectories(),
+	}
+}
+
+// showExcludedDirectories reports whether excluded, auto-excluded, and nested worktree
+// directories are shown in the project tree; they are shown by default.
+func (a *App) showExcludedDirectories() bool { return !a.settings.HideExcludedDirectories }
+
+// setShowExcludedDirectories toggles excluded directory visibility across every open tab and
+// persists the choice.
+func (a *App) setShowExcludedDirectories(show bool) {
+	if a.settings.HideExcludedDirectories == !show {
+		return
+	}
+	a.settings.HideExcludedDirectories = !show
+	a.resyncOpenProjectTrees()
+	a.saveSettings()
+}
+
+// showHiddenFiles reports whether metadata-hidden entries (.git, .lithe, .DS_Store, plugin
+// VCS metadata) are shown in the project tree; off by default.
+func (a *App) showHiddenFiles() bool { return a.settings.ShowHiddenFiles }
+
+// setShowHiddenFiles toggles metadata-hidden entry visibility across every open tab and
+// persists the choice.
+func (a *App) setShowHiddenFiles(show bool) {
+	if a.settings.ShowHiddenFiles == show {
+		return
+	}
+	a.settings.ShowHiddenFiles = show
+	a.resyncOpenProjectTrees()
+	a.saveSettings()
+}
+
+func (a *App) resyncOpenProjectTrees() {
+	for _, tab := range a.openTabs() {
+		p := tab.project
+		if p != nil && p.tree.root != nil && p.tree.failed == "" {
+			tab.resyncTreeListings(p)
+		}
+	}
+}
 
 // compactFolders says whether folders that hold one folder share its row; they do by default.
 func (a *App) compactFolders() bool { return !a.settings.DisableCompactFolders }
@@ -96,6 +162,9 @@ func (t *fileTree) chainAbove(n *treeNode) []string {
 func (p *project) keepsOwnRow(n *treeNode) bool {
 	if !n.dir || n.path == "" {
 		return false
+	}
+	if n.hidden || n.autoExcluded || n.nestedWorktree {
+		return true
 	}
 	entry := p.indexing.presentation[n.path]
 	return p.tree.isModuleRoot(n) || (marksRow(entry) && !(pluginPackage(entry) && p.packagePath(n)))
