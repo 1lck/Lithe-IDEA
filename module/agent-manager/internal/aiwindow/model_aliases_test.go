@@ -246,3 +246,70 @@ func TestModelMappingDialogTabAndPicker(t *testing.T) {
 		t.Fatalf("aliasSets = %+v", source.pricingFake.aliasSets)
 	}
 }
+
+func TestPricesDialogVirtualizesLongListsAndDistinguishesTokenlessCalls(t *testing.T) {
+	source := newFakeSource()
+	source.pricingFake.settings.Catalog = []agents.CatalogModel{
+		{ID: "gemini-4-neon", Name: "Gemini 4 Neon"},
+	}
+	// Populate 30 distinct models so both the Prices and Model Mapping lists overflow the viewport.
+	calls := make([]agents.CallRow, 0, 30)
+	for i := range 30 {
+		model := "custom/model-" + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		if i == 0 {
+			model = "gemini-4-neon-medium"
+		}
+		calls = append(calls, agents.CallRow{
+			Agent: alphaKey,
+			Call: agents.CallRecord{
+				Key: "c" + string(rune('0'+i%10)) + model, SessionID: "s1", StartedAtMs: testNow.UnixMilli() - int64(i)*1000,
+				Model:  model,
+				Tokens: agents.CallTokens{Input: tokens(100), Output: tokens(20)},
+			},
+			Cost: &agents.CallCost{USD: 1.5},
+		})
+	}
+	source.calls = calls
+
+	w, driver := paintedWindowOver(t, source, PageUsage)
+	w.model.openPrices()
+	settle(t, w.model)
+	paint(t, driver)
+	paint(t, driver)
+
+	// Virtualized list should NOT paint the 30th off-screen model while scrolled at the top.
+	lastModel := calls[len(calls)-1].Call.Model
+	if paints(driver, lastModel) {
+		t.Fatalf("off-screen price row %q was eagerly painted without virtualization", lastModel)
+	}
+	// The modal footer Close button must remain cleanly clickable and below the list.
+	closeHit := mustHit(t, driver, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesClose"))
+	if closeHit.Bounds.Y <= 0 || closeHit.Bounds.Height <= 0 {
+		t.Fatalf("Close button bounds invalid: %+v", closeHit.Bounds)
+	}
+
+	// Switch to Model Mapping tab and verify the 29 unmapped models are also virtualized.
+	tabHit := mustHit(t, driver, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTabAliases"))
+	if err := driver.Click(tabHit.Bounds.X+tabHit.Bounds.Width/2, tabHit.Bounds.Y+tabHit.Bounds.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	paint(t, driver)
+	if paints(driver, lastModel) {
+		t.Fatalf("off-screen unmapped row %q was eagerly painted without virtualization", lastModel)
+	}
+
+	// Verify priceSource distinguishes tokenless calls on priced models from genuinely unpriced calls.
+	tokenlessPriced := &agents.Summary{Cost: &agents.CostTotal{USD: 295, PricedCalls: 500, UnpricedCalls: 1, NoTokenCalls: 1}}
+	line, _ := w.priceSource(tokenlessPriced, agents.Price{}, false)
+	if want := i18n.Shared(w.lang, "desktop.aiWindow.usage.priceTable"); line != want {
+		t.Fatalf("priceSource(tokenless priced) = %q, want %q", line, want)
+	}
+	partialPriced := &agents.Summary{Cost: &agents.CostTotal{USD: 13.65, PricedCalls: 10, UnpricedCalls: 25, NoTokenCalls: 0}}
+	line, _ = w.priceSource(partialPriced, agents.Price{}, false)
+	wantTable := i18n.Shared(w.lang, "desktop.aiWindow.usage.priceTable")
+	wantMissing := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.priceMissing", map[string]string{"count": "25"})
+	if line != wantTable+" · "+wantMissing {
+		t.Fatalf("priceSource(partial priced) = %q, want %q", line, wantTable+" · "+wantMissing)
+	}
+}

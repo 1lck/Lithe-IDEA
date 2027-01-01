@@ -208,13 +208,24 @@ func (t Totals) Total() uint64 {
 }
 
 // CostTotal is what the priced calls of a group would cost at API prices. The unpriced ones are not
-// free, but have no price or no counts.
+// free, but have no price or no counts. NoTokenCalls is the subset of UnpricedCalls whose model had
+// a price but whose call reported no token counts (for example, cancelled or failed before usage).
 type CostTotal struct {
 	USD              float64 `json:"usd"`
 	Basis            string  `json:"basis"`
 	PricedCalls      uint64  `json:"pricedCalls"`
 	UnpricedCalls    uint64  `json:"unpricedCalls"`
+	NoTokenCalls     uint64  `json:"noTokenCalls,omitempty"`
 	ApproximateCalls uint64  `json:"approximateCalls"`
+}
+
+// MissingPriceCalls returns how many calls lacked a model price (excluding calls whose model had a
+// price but that reported no token counts).
+func (c *CostTotal) MissingPriceCalls() uint64 {
+	if c == nil || c.UnpricedCalls <= c.NoTokenCalls {
+		return 0
+	}
+	return c.UnpricedCalls - c.NoTokenCalls
 }
 
 // Speed is the output speed of a call. Kind is "measured" from the first token to the last, or
@@ -298,6 +309,7 @@ type tally struct {
 	CacheInput uint64  `json:"cacheInput,omitempty"`
 	USD        float64 `json:"usd,omitempty"`
 	Priced     uint64  `json:"priced,omitempty"`
+	NoTokens   uint64  `json:"noTokens,omitempty"`
 	Approx     uint64  `json:"approx,omitempty"`
 	First      int64   `json:"first"`
 	Last       int64   `json:"last"`
@@ -339,6 +351,8 @@ func (t *tally) add(entry *CallEntry, prices *PriceTable) {
 		if cost.Approximate {
 			t.Approx++
 		}
+	} else if (tokens.Input == nil || tokens.Output == nil) && prices.HasPrice(*entry) {
+		t.NoTokens++
 	}
 	if totals.Output >= rankedOutput {
 		if speed, ok := SpeedOf(call); ok {
@@ -359,6 +373,7 @@ func (t *tally) merge(other *tally) {
 	t.CacheInput += other.CacheInput
 	t.USD += other.USD
 	t.Priced += other.Priced
+	t.NoTokens += other.NoTokens
 	t.Approx += other.Approx
 	t.First, t.Last = min(t.First, other.First), max(t.Last, other.Last)
 	t.FirstToken.Calls += other.FirstToken.Calls
@@ -371,7 +386,7 @@ func (t *tally) cost(prices *PriceTable) *CostTotal {
 	if prices == nil {
 		return nil
 	}
-	return &CostTotal{USD: t.USD, Basis: apiPrices, PricedCalls: t.Priced, UnpricedCalls: t.Calls - t.Priced, ApproximateCalls: t.Approx}
+	return &CostTotal{USD: t.USD, Basis: apiPrices, PricedCalls: t.Priced, UnpricedCalls: t.Calls - t.Priced, NoTokenCalls: t.NoTokens, ApproximateCalls: t.Approx}
 }
 
 func (t *tally) speed() *SpeedSummary {

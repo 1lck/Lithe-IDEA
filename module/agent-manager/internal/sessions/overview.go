@@ -157,7 +157,7 @@ func (s *Store) priceKey(prices *PriceTable, cells []cell) []byte {
 		Gateways []string
 		Aliases  []string
 		Used     []used
-	}{Version: 1, Priced: prices != nil}
+	}{Version: 2, Priced: prices != nil}
 	if marked := s.gateways.Load(); marked != nil {
 		key.Gateways = slices.Sorted(maps.Keys(*marked))
 	}

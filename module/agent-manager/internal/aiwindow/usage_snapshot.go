@@ -380,7 +380,7 @@ func (o *overviewContent) recomputeTotals() {
 	o.calls, o.failed, o.compactions = total.Calls, total.FailedCalls, total.CompactionCalls
 	o.cost, o.priced, o.unpriced = 0, false, 0
 	if total.Cost != nil {
-		o.unpriced = total.Cost.UnpricedCalls
+		o.unpriced = total.Cost.MissingPriceCalls()
 		if total.Cost.PricedCalls > 0 {
 			o.cost, o.priced = total.Cost.USD, true
 		}
@@ -393,7 +393,7 @@ func (r *requestsContent) recomputeFromSummary() {
 	r.calls, r.failed = total.Calls, total.FailedCalls
 	r.cost, r.priced, r.unpriced = 0, false, 0
 	if total.Cost != nil {
-		r.unpriced = total.Cost.UnpricedCalls
+		r.unpriced = total.Cost.MissingPriceCalls()
 		if total.Cost.PricedCalls > 0 {
 			r.cost, r.priced = total.Cost.USD, true
 		}

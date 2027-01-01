@@ -66,6 +66,10 @@ type pricesDialog struct {
 	edit *priceEdit
 	// aliasEdit is the model mapping being edited, nil while listing mappings.
 	aliasEdit *aliasEdit
+	// Virtualized scroll state for the dialog's price list, mapping list, and official catalog picker.
+	priceList   ui.ListState
+	aliasList   ui.ListState
+	catalogList ui.ListState
 	// detecting tracks custom requested models currently running auto-detection.
 	detecting map[string]bool
 	saving    bool
@@ -309,6 +313,7 @@ func (m *Model) choosePricesAgent(key string) {
 		return
 	}
 	d.agent, d.edit, d.err, d.models = key, nil, "", nil
+	d.priceList, d.aliasList = ui.ListState{}, ui.ListState{}
 	d.reset()
 	source := m.opts.Source
 	query := agents.StatsQuery{Agents: []string{key}, GroupBy: "model", UTCOffsetSeconds: utcOffset(m.now())}
