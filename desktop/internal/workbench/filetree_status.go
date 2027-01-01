@@ -163,9 +163,12 @@ func (a *App) treeTextColor(p *project, n *treeNode) (gfx.Color, bool) {
 // status wins.
 func (a *App) treeDisplayTextColor(p *project, n *treeNode, entry core.ResolvedDirectoryEntry, hasMeta bool) gfx.Color {
 	textColor, hasVcs := a.treeTextColor(p, n)
+	if n.hidden && !hasVcs && (!hasMeta || entry.Role == "plain") {
+		return a.colors.Subtle
+	}
 	if hasMeta {
 		if entry.Excluded {
-			if entry.Source == "vcs" || p.treeVcsExcluded(n.path) {
+			if entry.Source == "vcs" || entry.Source == "worktree" || entry.Source == "auto" || p.treeVcsExcluded(n.path) {
 				return a.colors.GitIgnored
 			}
 			return textColor
@@ -175,6 +178,8 @@ func (a *App) treeDisplayTextColor(p *project, n *treeNode, entry core.ResolvedD
 				return tinted
 			}
 		}
+	} else if n.nestedWorktree || n.autoExcluded {
+		return a.colors.GitIgnored
 	}
 	return textColor
 }

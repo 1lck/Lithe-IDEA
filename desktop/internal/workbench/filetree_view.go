@@ -114,14 +114,20 @@ func (a *App) projectTree(p *project) {
 			return gfx.Color{}
 		}
 		entry, ok := p.indexing.presentation[n.path]
-		if !ok || entry.BgColor == "" {
+		bgHex := ""
+		if ok {
+			bgHex = entry.BgColor
+		} else if n.nestedWorktree || n.autoExcluded {
+			bgHex = "#e09b3d"
+		}
+		if bgHex == "" {
 			return gfx.Color{}
 		}
 		alpha := uint8(34)
 		if a.colors.Dark {
 			alpha = 42
 		}
-		if col, ok := parseHexColor(entry.BgColor, alpha); ok {
+		if col, ok := parseHexColor(bgHex, alpha); ok {
 			return col
 		}
 		return gfx.Color{}
@@ -316,6 +322,13 @@ func (a *App) drawTreeContent(p *project, i int) {
 			if tinted, ok := readableTreeTint(entry.Color, a.colors.Dark); ok {
 				iconTint = tinted
 			}
+		case n.dir && n.nestedWorktree:
+			icon = icons.GitBranch
+			if tinted, ok := readableTreeTint("#e09b3d", a.colors.Dark); ok {
+				iconTint = tinted
+			}
+		case n.dir && n.autoExcluded:
+			icon = fileicons.ForDirectoryMark(fileicons.MarkExcluded, a.colors.Dark)
 		case p.tree.isModuleRoot(n):
 			icon = fileicons.ForBuildNode(fileicons.BuildProject, a.colors.Dark)
 		case n.packageLabel != "":
@@ -331,21 +344,31 @@ func (a *App) drawTreeContent(p *project, i int) {
 		preview.File, preview.Tint = !n.dir, t.view.RowBackground(i)
 		preview.Style = gfx.TextStyle{Size: treeFontSize, Weight: t.rowWeight(n), Color: textColor}
 		name := preview.Label(n.rowLabel())
-		if n.dir && !p.indexing.hideTags && hasMeta && entry.Tag != "" {
+		tagText, tagColor := "", ""
+		if n.dir && !p.indexing.hideTags {
+			if hasMeta && entry.Tag != "" {
+				tagText, tagColor = entry.Tag, entry.Color
+			} else if !hasMeta && n.nestedWorktree {
+				tagText, tagColor = i18n.Shared(a.language(), "desktop.files.worktreeTag"), "#e09b3d"
+			} else if !hasMeta && n.autoExcluded {
+				tagText, tagColor = i18n.Shared(a.language(), "desktop.files.excludedTag"), "#e09b3d"
+			}
+		}
+		if tagText != "" {
 			tagFg := a.colors.Subtle
 			tagBg := a.colors.Hover
-			if tinted, ok := readableTreeTint(entry.Color, a.colors.Dark); ok {
+			if tinted, ok := readableTreeTint(tagColor, a.colors.Dark); ok {
 				tagFg = tinted
 			}
 			bgAlpha := uint8(42)
 			if a.colors.Dark {
 				bgAlpha = 56
 			}
-			if bg, ok := parseHexColor(entry.Color, bgAlpha); ok {
+			if bg, ok := parseHexColor(tagColor, bgAlpha); ok {
 				tagBg = bg
 			}
 			ui.Row().Shrink(0).PadSides(1, 5, 1, 5).Radius(3).Background(tagBg).Children(func() {
-				ui.Text(entry.Tag).FontSize(11).Color(tagFg).Shrink(0)
+				ui.Text(tagText).FontSize(11).Color(tagFg).Shrink(0)
 			})
 		}
 		a.projectTreeMenu(p, row, n, name)

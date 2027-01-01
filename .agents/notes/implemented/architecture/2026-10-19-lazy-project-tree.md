@@ -58,9 +58,11 @@ Viva 客户端在已加载根目录后将根节点作为第 0 层行显示，包
 
 - 由 Rust Core 负责列目录。`workspace.snapshot` 接受 `includeTree: false`，这时只返回 `files`
   和一个没有子项的 `root`。
-- `workspace.listDirectories` 一次可以列出多个相对路径的下一层。它与快照使用同一套过滤规则：
-  隐藏目录、隐藏文件、符号链接、嵌套工作树。
-  不存在、被隐藏或越过根目录的路径直接不返回，调用方不需要区分具体是哪种原因。
+- `workspace.listDirectories` 一次可以列出多个相对路径的下一层。因为树已经是按需展开、不再全量扫描，它与快照的过滤边界明确分开：
+  - 默认（`includeHidden: false`、`includeExcluded: true`）只隐藏元数据（`.git`、`.lithe`、`.DS_Store`、插件 VCS 元数据及显式隐藏规则）和越界/循环符号链接；
+  - 插件声明的构建产物目录、`.worktree`/`.worktrees`、嵌套 linked worktree 及手工/Git 排除目录在树里保持可见并标出 `autoExcluded` / `nestedWorktree` 供按需浏览，但不进入快照、搜索索引或普通文件监听；
+  - 可选的 `includeExcluded: false` 隐藏全部已排除目录，`includeHidden: true` 展开浏览元数据并标出 `hidden: true`。
+  不存在或当前选项不允许进入的路径直接不返回，调用方不需要区分具体是哪种原因。
 
 ### 正确做法
 
