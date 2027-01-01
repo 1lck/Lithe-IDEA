@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -49,16 +50,18 @@ var probeOrder = []string{protocolResponses, protocolChat, protocolAnthropic, pr
 
 // ProbeOutcome is what came of one exchange. Category is "ok" or why it failed.
 type ProbeOutcome struct {
-	Category   string
-	Status     int
-	Code       string
-	DurationMs int64
+	Category    string
+	Status      int
+	Code        string
+	DurationMs  int64
+	ServedModel string
 }
 
 // ProbedProviderModel is one model a provider lists.
 type ProbedProviderModel struct {
 	ID            string
 	Name          string
+	CanonicalID   string
 	ContextWindow uint64
 }
 
@@ -317,10 +320,14 @@ func listedModels(protocol string, body any) (models []ProbedProviderModel, next
 			model = ProbedProviderModel{
 				ID:            shortText(at(item, "id"), maxModelText),
 				Name:          shortText(at(item, "display_name"), maxModelText),
+				CanonicalID:   shortText(at(item, "canonical_slug"), maxModelText),
 				ContextWindow: contextWindow(item, "context_window", "context_length", "max_input_tokens"),
 			}
 			if model.Name == "" {
 				model.Name = shortText(at(item, "name"), maxModelText)
+			}
+			if model.CanonicalID == "" {
+				model.CanonicalID = shortText(at(item, "canonical_model_id"), maxModelText)
 			}
 			if model.Name == model.ID {
 				model.Name = ""
@@ -425,10 +432,159 @@ func TestProviderModel(ctx context.Context, protocol, baseURL, model, key string
 
 func (p probe) test(ctx context.Context, key string, skipTLSVerify bool) (ProbeOutcome, error) {
 	body, outcome, err := p.send(ctx, key, skipTLSVerify)
-	if outcome.Category == "ok" && !answersTest(p.protocol, body) {
-		outcome.Category = "invalidResponse"
+	if outcome.Category == "ok" {
+		if !answersTest(p.protocol, body) {
+			outcome.Category = "invalidResponse"
+		} else {
+			outcome.ServedModel = servedModelFromBody(p.protocol, body)
+		}
 	}
 	return outcome, err
+}
+
+// servedModelFromBody extracts the actual model identifier reported by an upstream completion or
+// streaming event payload.
+func servedModelFromBody(protocol string, body any) string {
+	switch protocol {
+	case protocolGemini:
+		return shortText(at(body, "modelVersion"), maxModelText)
+	case protocolAnthropic:
+		if m := shortText(at(body, "model"), maxModelText); m != "" {
+			return m
+		}
+		return shortText(at(body, "message", "model"), maxModelText)
+	default:
+		if m := shortText(at(body, "model"), maxModelText); m != "" {
+			return m
+		}
+		return shortText(at(body, "response", "model"), maxModelText)
+	}
+}
+
+// ProbeServedModel sends a minimal request to learn which actual model serves model at baseURL.
+// It tries the standard non-streaming test probe first and falls back to a streaming probe (closing
+// as soon as the first event names the model) for gateways that require stream=true.
+func ProbeServedModel(ctx context.Context, protocol, baseURL, model, key string, skipTLSVerify bool) (ProbeOutcome, error) {
+	outcome, err := TestProviderModel(ctx, protocol, baseURL, model, key, skipTLSVerify)
+	if err != nil || (outcome.Category == "ok" && outcome.ServedModel != "") {
+		return outcome, err
+	}
+	if protocol != protocolResponses && protocol != protocolChat && protocol != protocolAnthropic {
+		return outcome, nil
+	}
+	if outcome.Category == "noKey" || outcome.Category == "unauthorized" || outcome.Category == "notFound" || outcome.Category == "tlsFailed" {
+		return outcome, nil
+	}
+	streamOutcome, streamErr := probeServedModelStream(ctx, protocol, baseURL, model, key, skipTLSVerify)
+	if streamErr != nil {
+		return ProbeOutcome{}, streamErr
+	}
+	if streamOutcome.Category == "ok" && streamOutcome.ServedModel != "" {
+		return streamOutcome, nil
+	}
+	return outcome, nil
+}
+
+func probeServedModelStream(ctx context.Context, protocol, baseURL, model, key string, skipTLSVerify bool) (ProbeOutcome, error) {
+	if strings.TrimSpace(key) == "" {
+		return ProbeOutcome{Category: "noKey"}, nil
+	}
+	base, err := probeBase(baseURL)
+	if err != nil {
+		return ProbeOutcome{}, err
+	}
+	p, err := testProbe(protocol, base, model)
+	if err != nil {
+		return ProbeOutcome{}, err
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(p.body, &payload); err != nil {
+		return ProbeOutcome{}, err
+	}
+	payload["stream"] = true
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return ProbeOutcome{}, err
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(probeCtx, p.method, p.url, bytes.NewReader(data))
+	if err != nil {
+		return ProbeOutcome{}, refusedEndpoint
+	}
+	request.Header.Set("Accept", "text/event-stream, application/json")
+	request.Header.Set("Content-Type", "application/json")
+	switch protocol {
+	case protocolAnthropic:
+		request.Header.Set("x-api-key", key)
+		request.Header.Set("anthropic-version", anthropicAPIVersion)
+	default:
+		request.Header.Set("Authorization", "Bearer "+key)
+	}
+	started := time.Now()
+	response, err := providerHTTPClient(skipTLSVerify).Do(request)
+	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return ProbeOutcome{}, ctx.Err()
+		}
+		return ProbeOutcome{Category: classifyTransportError(probeCtx, err), DurationMs: time.Since(started).Milliseconds()}, nil
+	}
+	defer response.Body.Close()
+	outcome := ProbeOutcome{Status: response.StatusCode, DurationMs: time.Since(started).Milliseconds()}
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		outcome.Category = statusCategory(response.StatusCode)
+		if bodyBytes, err := io.ReadAll(io.LimitReader(response.Body, testAnswerLimit)); err == nil {
+			var decoded any
+			if json.Unmarshal(bodyBytes, &decoded) == nil {
+				outcome.Code = errorCode(decoded)
+			}
+		}
+		return outcome, nil
+	}
+	// Read either JSON or SSE lines, stopping as soon as an event names the served model.
+	scanner := bufio.NewScanner(io.LimitReader(response.Body, testAnswerLimit))
+	scanner.Buffer(make([]byte, 0, 4096), testAnswerLimit)
+	var rawJSON bytes.Buffer
+	isSSE := strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		if payloadStr, ok := strings.CutPrefix(line, "data:"); ok {
+			isSSE = true
+			payloadStr = strings.TrimSpace(payloadStr)
+			if payloadStr == "" || payloadStr == "[DONE]" {
+				continue
+			}
+			var decoded any
+			if json.Unmarshal([]byte(payloadStr), &decoded) == nil {
+				if served := servedModelFromBody(protocol, decoded); served != "" {
+					outcome.Category = "ok"
+					outcome.ServedModel = served
+					outcome.DurationMs = time.Since(started).Milliseconds()
+					return outcome, nil
+				}
+			}
+			continue
+		}
+		if !isSSE {
+			rawJSON.WriteString(line)
+		}
+	}
+	if !isSSE && rawJSON.Len() > 0 {
+		var decoded any
+		if json.Unmarshal(rawJSON.Bytes(), &decoded) == nil {
+			if served := servedModelFromBody(protocol, decoded); served != "" {
+				outcome.Category = "ok"
+				outcome.ServedModel = served
+				outcome.DurationMs = time.Since(started).Milliseconds()
+				return outcome, nil
+			}
+		}
+	}
+	outcome.Category = "invalidResponse"
+	return outcome, nil
 }
 
 // DetectProtocols checks every protocol at baseURL, or at the address endpoints gives it, with

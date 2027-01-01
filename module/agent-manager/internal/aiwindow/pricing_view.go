@@ -160,21 +160,37 @@ func (w *window) pricesDialog() {
 	open := true
 	closed := ui.Modal(&open, i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTitle"), ui.ModalSpec{Width: pricesDialogWidth, NoClose: d.saving}, func() {
 		ui.Column().FillWidth().Gap(12).Children(func() {
-			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesHelp")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
-			if d.edit == nil {
-				ui.Part("agents")
-				w.pricesAgents()
+			if d.edit == nil && d.aliasEdit == nil {
+				ui.Part("tabs")
+				tabs := []segment{
+					{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTabPrices")},
+					{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTabAliases")},
+				}
+				if picked, changed := w.segmentedDisabled(tabs, int(d.tab), d.saving); changed {
+					tab := pricesTab(picked)
+					ui.After(func() { m.setPricesTab(tab) })
+				}
 			}
-			if !agent.Usage.CustomPrices {
-				ui.Wrap(i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.pricesUnsupported", map[string]string{"agent": m.agentName(d.agent)})).
-					FontSize(12).Color(p.fg2).LineHeight(18).FillWidth()
-			}
-			if d.edit != nil {
-				ui.Part("form")
-				w.priceForm(d.edit)
-			} else {
-				ui.Part("list")
-				w.priceList(agent)
+			switch {
+			case d.tab == pricesTabAliases:
+				w.aliasesBody()
+			default:
+				ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesHelp")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
+				if d.edit == nil {
+					ui.Part("agents")
+					w.pricesAgents()
+				}
+				if !agent.Usage.CustomPrices {
+					ui.Wrap(i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.pricesUnsupported", map[string]string{"agent": m.agentName(d.agent)})).
+						FontSize(12).Color(p.fg2).LineHeight(18).FillWidth()
+				}
+				if d.edit != nil {
+					ui.Part("form")
+					w.priceForm(d.edit)
+				} else {
+					ui.Part("list")
+					w.priceList(agent)
+				}
 			}
 			if d.err != "" {
 				ui.Part("error")
@@ -182,6 +198,10 @@ func (w *window) pricesDialog() {
 			}
 		})
 	}, func() {
+		if d.tab == pricesTabAliases && d.aliasEdit != nil {
+			w.aliasFooter(d.aliasEdit)
+			return
+		}
 		if d.edit == nil {
 			ui.Part("close")
 			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesClose"), gfx.Icon{}, buttonGhost, d.saving) {

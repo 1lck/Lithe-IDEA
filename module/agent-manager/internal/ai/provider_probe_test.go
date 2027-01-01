@@ -230,6 +230,49 @@ func TestProviderCertificateAndIcon(t *testing.T) {
 	}
 }
 
+func TestProbeServedModelJSONAndSSEFallback(t *testing.T) {
+	t.Run("json response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `{"id":"resp_1","model":"gpt-6.3-astra","output":[]}`)
+		}))
+		defer server.Close()
+		got, err := ProbeServedModel(testContext(t), protocolResponses, server.URL+"/v1", "group/astra", "k", false)
+		if err != nil || got.Category != "ok" || got.ServedModel != "gpt-6.3-astra" {
+			t.Fatalf("got = %+v, err = %v", got, err)
+		}
+	})
+
+	t.Run("stream required fallback reads first SSE model event", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["stream"] != true {
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprint(w, `{"error":{"code":"stream_required"}}`)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"r1\",\"model\":\"GPT-6.3 Astra\"}}\n\n")
+		}))
+		defer server.Close()
+		got, err := ProbeServedModel(testContext(t), protocolResponses, server.URL+"/v1", "group/astra", "k", false)
+		if err != nil || got.Category != "ok" || got.ServedModel != "GPT-6.3 Astra" {
+			t.Fatalf("got = %+v, err = %v", got, err)
+		}
+	})
+
+	t.Run("listed models preserve canonical_slug", func(t *testing.T) {
+		var body any
+		if err := json.Unmarshal([]byte(`{"data":[{"id":"group/astra","name":"GPT-6.3 Astra","canonical_slug":"openai/gpt-6.3-astra"}]}`), &body); err != nil {
+			t.Fatal(err)
+		}
+		got, _, ok := listedModels(protocolChat, body)
+		if !ok || len(got) != 1 || got[0].CanonicalID != "openai/gpt-6.3-astra" || got[0].Name != "GPT-6.3 Astra" {
+			t.Fatalf("listedModels = %+v %v", got, ok)
+		}
+	})
+}
+
 func TestIconCandidates(t *testing.T) {
 	for address, hosts := range map[string][]string{
 		"https://api.example.com/v1":   {"https://example.com", "https://api.example.com"},

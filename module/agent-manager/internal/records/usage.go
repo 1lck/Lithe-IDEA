@@ -30,6 +30,7 @@ const (
 	maxCurrencies   = 32
 	maxUnitsPerUSD  = 10_000_000
 	maxGateways     = 64
+	maxModelAliases = 256
 )
 
 func now() int64 { return time.Now().UnixMilli() }
@@ -222,6 +223,7 @@ func (r *Records) change(change func(next *settings) error) error {
 	r.applyPrices()
 	if at := r.place.Load(); at != nil {
 		at.store.SetGateways(next.Gateways)
+		at.store.SetModelAliases(next.ModelAliases)
 	}
 	return nil
 }
@@ -234,7 +236,19 @@ func (r *Records) readSettings(context.Context, struct{}) (agents.UsageSettings,
 		return agents.UsageSettings{}, noDataDirectory()
 	}
 	set := &r.kept.settings
-	answer := agents.UsageSettings{Currency: set.Currency, ExchangeRates: set.rates(), Gateways: append([]string{}, set.Gateways...), Agents: []agents.AgentUsageSettings{}}
+	answer := agents.UsageSettings{
+		Currency:      set.Currency,
+		ExchangeRates: set.rates(),
+		Gateways:      append([]string{}, set.Gateways...),
+		Catalog:       r.listed.OfficialModels(),
+		Agents:        []agents.AgentUsageSettings{},
+	}
+	if len(set.ModelAliases) > 0 {
+		answer.ModelAliases = make([]agents.ModelAlias, 0, len(set.ModelAliases))
+		for _, from := range slices.Sorted(maps.Keys(set.ModelAliases)) {
+			answer.ModelAliases = append(answer.ModelAliases, agents.ModelAlias{Requested: from, Model: set.ModelAliases[from]})
+		}
+	}
 	keys := slices.AppendSeq(slices.Collect(maps.Keys(set.Prices)), maps.Keys(set.Alerts))
 	slices.Sort(keys)
 	for _, key := range slices.Compact(keys) {
@@ -357,6 +371,41 @@ func (r *Records) setGateway(_ context.Context, request gatewayRequest) (nothing
 			next.Gateways = slices.Insert(next.Gateways, at, request.Provider)
 		}
 		if len(next.Gateways) > maxGateways {
+			return invalid
+		}
+		return nil
+	})
+}
+
+type modelAliasRequest struct {
+	Requested string
+	// Model is empty to remove the mapping.
+	Model string
+}
+
+func (r *Records) setModelAlias(_ context.Context, request modelAliasRequest) (nothing, error) {
+	invalid := agents.Refuse(coreapi.CodeInvalidRequest, "agentUsage.invalidModelAlias",
+		"Name a requested model and a different target model ID, for at most 256 model mappings.")
+	from := strings.TrimSpace(request.Requested)
+	to := strings.TrimSpace(request.Model)
+	if !validLabel(from) || (to != "" && (!validLabel(to) || strings.EqualFold(from, to))) {
+		return nothing{}, invalid
+	}
+	return nothing{}, r.change(func(next *settings) error {
+		if to == "" {
+			if next.ModelAliases != nil {
+				delete(next.ModelAliases, from)
+				if len(next.ModelAliases) == 0 {
+					next.ModelAliases = nil
+				}
+			}
+			return nil
+		}
+		if next.ModelAliases == nil {
+			next.ModelAliases = map[string]string{}
+		}
+		next.ModelAliases[from] = to
+		if len(next.ModelAliases) > maxModelAliases {
 			return invalid
 		}
 		return nil

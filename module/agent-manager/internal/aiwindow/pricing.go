@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/sessions"
 )
 
 // commonCurrencies are the currencies the window asks a plugin for the rates of: the ones costs are
@@ -37,23 +38,37 @@ type money struct {
 type pricingModel struct {
 	loadState
 	settings agents.UsageSettings
+	catalog  *sessions.ModelCatalog
 	// choosing says a currency is being chosen, fetching that rates are being asked for, and
 	// marking that a provider is being marked as a gateway or unmarked.
 	choosing, fetching, marking bool
 	prices                      pricesDialog
 }
 
-// pricesDialog edits the prices the user set for one agent's models: the models its recorded
-// requests used, with what they cost so far, and the price being edited.
+// pricesTab selects between custom prices and requested-to-official model mappings inside pricesDialog.
+type pricesTab uint8
+
+const (
+	pricesTabPrices pricesTab = iota
+	pricesTabAliases
+)
+
+// pricesDialog edits the prices the user set for an agent's models: the agent, the models its
+// requests used, with what they cost so far, and the price or model mapping being edited.
 type pricesDialog struct {
 	open  bool
+	tab   pricesTab
 	agent string
 	// The read of the agent's models: their requests of all time, grouped by model.
 	loadState
 	models []agents.Summary
 	// edit is the price being edited, nil while the dialog lists the models.
-	edit   *priceEdit
-	saving bool
+	edit *priceEdit
+	// aliasEdit is the model mapping being edited, nil while listing mappings.
+	aliasEdit *aliasEdit
+	// detecting tracks custom requested models currently running auto-detection.
+	detecting map[string]bool
+	saving    bool
 	// err is the code of the change that failed, shown in the dialog.
 	err string
 }
@@ -133,6 +148,7 @@ func (m *Model) loadPricing() {
 			return
 		}
 		p.settings = settings
+		p.rebuildCatalog()
 		if p.money() != before {
 			m.currencyChanged()
 		}
