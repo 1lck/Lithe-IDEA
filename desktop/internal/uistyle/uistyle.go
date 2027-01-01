@@ -3,6 +3,7 @@
 package uistyle
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -30,6 +31,23 @@ func Tooltip(dark bool) gfx.TooltipStyle {
 		style.Background, style.Text = gfx.RGB24(0x33353B), gfx.RGB24(0xD1D3D9)
 	}
 	return style
+}
+
+// ExperimentalTag is the one label for anything still being tested: a whole plugin on the plugin
+// page, or a single feature beside its title in a module's own window. It is filled rather than
+// outlined, so it does not read as a second source badge. color is the window's warning color.
+// With tip, resting the pointer on it says what to expect; leave it out inside a row or button
+// that is pressed as a whole, because a label with a tip takes the press.
+func ExperimentalTag(language i18n.Language, color gfx.Color, tip bool) {
+	ui.Part("experimental")
+	label := i18n.Shared(language, "desktop.experimental.label")
+	tag := ui.Row().Shrink(0).PadX(6).PadY(2).Radius(4).Background(color.WithAlpha(0.14))
+	if tip {
+		tag.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleStatus}).Tooltip(i18n.Shared(language, "desktop.experimental.help"))
+	}
+	tag.Children(func() {
+		ui.Text(label).FontSize(10).Weight(gfx.WeightSemibold).Color(color)
+	})
 }
 
 // SettingsRow is the vertical spacing for an individual settings form entry.
