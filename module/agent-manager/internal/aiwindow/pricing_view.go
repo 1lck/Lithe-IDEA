@@ -11,13 +11,15 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
 const (
 	// pricesDialogWidth is the width of the dialog of the models' prices.
 	pricesDialogWidth = 560
+	// priceRowHeight and pricesListMaxHeight bound the virtualized model list inside pricesDialog.
+	priceRowHeight      = 56
+	pricesListMaxHeight = 360
 	// currencyMenuWidth is the width of the menu of the currencies.
 	currencyMenuWidth = 260
 )
@@ -280,18 +282,29 @@ func (w *window) priceList(agent Agent) {
 		if len(models) == 0 {
 			ui.Wrap(i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesEmpty")).FontSize(12).Color(p.fg2).LineHeight(18).FillWidth()
 		} else {
-			ui.Part("models")
-			w.card().Children(func() {
-				var keys rowkey.Keys
-				for i, model := range models {
-					if i > 0 {
-						ui.KeyInt(i)
-						w.rule()
-					}
-					price, set := prices[model]
-					ui.Key(keys.Next("model\x00" + model))
-					w.priceRow(agent, model, w.modelSummary(model), price, set)
+			d.priceList.Label = func(i int) string {
+				if i < 0 || i >= len(models) {
+					return ""
 				}
+				return w.displayModel(models[i])
+			}
+			listHeight := min(float32(len(models))*priceRowHeight, pricesListMaxHeight)
+			ui.Part("models")
+			w.cardBox(ui.Column()).Children(func() {
+				ui.List(&d.priceList, len(models), func(r ui.ListRow) {
+					model := models[r.Index]
+					price, set := prices[model]
+					r.Element.Height(priceRowHeight).FillWidth().Children(func() {
+						ui.Column().FillWidth().Children(func() {
+							if r.Index > 0 {
+								ui.Part("rule")
+								w.rule()
+							}
+							ui.Part("row")
+							w.priceRow(agent, model, w.modelSummary(model), price, set)
+						})
+					})
+				}).Scrollbars().FillWidth().Height(listHeight).Label(i18n.Shared(w.lang, "desktop.aiWindow.usage.pricesTitle"))
 			})
 		}
 		if agent.Usage.CustomPrices {
@@ -321,9 +334,18 @@ func (w *window) priceRow(agent Agent, model string, s *agents.Summary, price ag
 	p := &w.pal
 	m := w.model
 	saving := m.pricing.prices.saving
+	shown := w.displayModel(model)
 	ui.Row().FillWidth().PadSides(9, 12, 9, 12).Gap(10).Items(ui.Center).Children(func() {
 		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(model).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Mono().Ellipsis().FillWidth()
+			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+				title := ui.Text(shown).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
+				if shown == model {
+					title.Mono()
+				}
+				if shown != model {
+					ui.Text(model).FontSize(11).Color(p.faint).Mono().Ellipsis().Shrink(1).MinWidth(0)
+				}
+			})
 			line, ink := w.priceSource(s, price, set)
 			ui.Text(line).FontSize(11.5).Color(ink).Ellipsis().FillWidth()
 		})
@@ -350,11 +372,18 @@ func (w *window) priceRow(agent Agent, model string, s *agents.Summary, price ag
 // none for some of its requests.
 func (w *window) priceSource(s *agents.Summary, price agents.Price, set bool) (string, gfx.Color) {
 	p := &w.pal
+	missing := uint64(0)
+	if s != nil && s.Cost != nil {
+		missing = s.Cost.MissingPriceCalls()
+	}
 	switch {
 	case set:
 		return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.priceCustom", map[string]string{"prices": w.priceParts(price)}), p.accent
-	case s != nil && s.Cost != nil && s.Cost.UnpricedCalls > 0:
-		return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.priceMissing", map[string]string{"count": count(s.Cost.UnpricedCalls)}), p.amber
+	case missing > 0 && s.Cost.PricedCalls > 0:
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.priceTable") + " · " +
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.priceMissing", map[string]string{"count": count(missing)}), p.amber
+	case missing > 0:
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.priceMissing", map[string]string{"count": count(missing)}), p.amber
 	case s != nil && s.Cost != nil && s.Cost.PricedCalls > 0:
 		return i18n.Shared(w.lang, "desktop.aiWindow.usage.priceTable"), p.muted
 	}

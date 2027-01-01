@@ -18,8 +18,6 @@ import (
 const (
 	// maxAutoDetectProviders bounds how many global providers auto-detection queries on one click.
 	maxAutoDetectProviders = 4
-	// maxCatalogPickerRows bounds how many catalog rows the mapping picker renders at once.
-	maxCatalogPickerRows = 120
 )
 
 // Probe hooks replaced in unit tests for deterministic offline verification.
@@ -131,6 +129,7 @@ func (m *Model) editAlias(requested string) {
 	d.tab = pricesTabAliases
 	d.edit = nil
 	d.aliasEdit = edit
+	d.catalogList = ui.ListState{}
 	d.err = ""
 }
 
@@ -394,12 +393,9 @@ func detectServedModel(
 func filterCatalogModels(models []agents.CatalogModel, query string) []agents.CatalogModel {
 	words := strings.Fields(strings.ToLower(strings.TrimSpace(query)))
 	if len(words) == 0 {
-		if len(models) > maxCatalogPickerRows {
-			return models[:maxCatalogPickerRows]
-		}
 		return models
 	}
-	out := make([]agents.CatalogModel, 0, min(len(models), maxCatalogPickerRows))
+	out := make([]agents.CatalogModel, 0, len(models))
 	for _, item := range models {
 		hay := strings.ToLower(item.Name + "\x00" + item.ID)
 		matched := true
@@ -411,9 +407,6 @@ func filterCatalogModels(models []agents.CatalogModel, query string) []agents.Ca
 		}
 		if matched {
 			out = append(out, item)
-			if len(out) == maxCatalogPickerRows {
-				break
-			}
 		}
 	}
 	return out

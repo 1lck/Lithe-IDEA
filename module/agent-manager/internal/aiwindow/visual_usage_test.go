@@ -405,6 +405,23 @@ func TestUsageModelNamesVisual(t *testing.T) {
 			w.model.setShowModelID(false)
 			w.model.openPrices()
 			settle(t, w.model)
+			// Populate a long model list to visually verify bounded virtualized scrolling & footer clearance.
+			longModels := []agents.Summary{
+				{Key: agents.GroupKey{Kind: "model", Model: "gemini-4-neon-medium"}, Calls: 501, Cost: &agents.CostTotal{USD: 295, PricedCalls: 500, UnpricedCalls: 1, NoTokenCalls: 1}},
+				{Key: agents.GroupKey{Kind: "model", Model: "gpt-6.3-astra"}, Calls: 420, Cost: &agents.CostTotal{USD: 184, PricedCalls: 420}},
+				{Key: agents.GroupKey{Kind: "model", Model: "deepseek-v4.1-flash"}, Calls: 300, Cost: &agents.CostTotal{USD: 13.65, PricedCalls: 50, UnpricedCalls: 250}},
+				{Key: agents.GroupKey{Kind: "model", Model: "custom/my-relay"}, Calls: 80, Cost: &agents.CostTotal{UnpricedCalls: 80}},
+			}
+			for i := range 18 {
+				longModels = append(longModels, agents.Summary{
+					Key:   agents.GroupKey{Kind: "model", Model: "custom/model-" + string(rune('a'+i))},
+					Calls: uint64(40 - i),
+					Cost:  &agents.CostTotal{USD: float64(20 - i), PricedCalls: uint64(40 - i)},
+				})
+			}
+			w.model.pricing.prices.models = longModels
+			shoot(t, session, out, "usage-prices-virtualized-"+tc.name+".png")
+
 			w.model.setPricesTab(pricesTabAliases)
 			shoot(t, session, out, "usage-model-mapping-"+tc.name+".png")
 		})
