@@ -13,6 +13,9 @@ inputs:
   sdk-url:
     description: Private macOS SDK archive URL for Linux to Darwin builds
     default: ''
+  sdk-sha256:
+    description: Expected digest for the SDK and the shared desktop Core cache key
+    default: ''
 runs:
   using: composite
   steps:
@@ -65,7 +68,7 @@ runs:
       if: steps.target.outputs.cross && startsWith(inputs.target, 'darwin-')
       with:
         sdk-url: ${{ inputs.sdk-url }}
-        sdk-sha256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
+        sdk-sha256: ${{ inputs.sdk-sha256 }}
     - uses: ./.github/actions/resolve-desktop-core-pin
       id: pin
       if: steps.target.outputs.cross
@@ -73,7 +76,7 @@ runs:
       if: steps.target.outputs.cross
       with:
         path: .artifacts/desktop/lithe-core/${{ steps.target.outputs.rust }}/release
-        key: desktop-cross-${{ steps.target.outputs.rust }}-${{ steps.rust.outputs.cachekey }}-${{ steps.pin.outputs.revision }}-${{ vars.LITHE_MACOS_SDK_SHA256 }}-${{ hashFiles('scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh', '.github/actions/setup-macos-cross/action.yml', '.github/workflows/desktop-cross-build.yml') }}
+        key: desktop-cross-${{ steps.target.outputs.rust }}-${{ steps.rust.outputs.cachekey }}-${{ steps.pin.outputs.revision }}-${{ inputs.sdk-sha256 }}-${{ hashFiles('scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh', '.github/actions/setup-macos-cross/action.yml', '.github/workflows/desktop-cross-build.yml') }}
     - name: Run native checks on matching hosts and verify package contents
       shell: bash
       env:

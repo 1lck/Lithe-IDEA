@@ -60,6 +60,7 @@ jobs:
         with:
           target: ${{ matrix.target }}
           native: ${{ inputs.native || false }}
+          sdk-sha256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
           sdk-url: ${{ runner.os == 'Linux' && startsWith(matrix.target, 'darwin-') && secrets.LITHE_MACOS_SDK_URL || '' }}
       - uses: actions/upload-artifact@v7
         with:
