@@ -158,7 +158,6 @@ func TestBuildDesktopCoreChecksOutFreshPinnedRevision(t *testing.T) {
 set -euo pipefail
 if [[ "$1" == clean ]]; then exit 0; fi
 out="$CARGO_TARGET_DIR/debug"
-helper=lithe-mcp
 libs=-lm
 for ((i=1; i<=$#; i++)); do
     if [[ "${!i}" == --target ]]; then
@@ -166,14 +165,12 @@ for ((i=1; i<=$#; i++)); do
         out="$CARGO_TARGET_DIR/${!j}/debug"
         if [[ "${!j}" == *-windows-gnu ]]; then
             [[ "${WINAPI_NO_BUNDLED_LIBRARIES:-}" == 1 ]] || { echo 'winapi still requires Cargo-private import libraries' >&2; exit 1; }
-            helper=lithe-mcp.exe
             libs=-lkernel32
         fi
     fi
 done
 mkdir -p "$out"
 printf fixture > "$out/liblithe_core.a"
-printf helper > "$out/$helper"
 for arg in "$@"; do case "$arg" in native-static-libs=*) printf '%s\n' "$libs" > "${arg#native-static-libs=}";; esac; done
 `, 0o700)
 	target := "x86_64-unknown-linux-gnu"

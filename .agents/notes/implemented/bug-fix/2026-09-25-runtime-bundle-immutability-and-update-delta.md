@@ -19,7 +19,7 @@ Sparkle 增量更新（differential update，只下载两个版本之间差异�
 
 1. **已发布的 app bundle 和 Windows 安装目录都是只读发行物。** 构建脚本可以生成资源，运行时只能读取。规则写在 `develop-lithe` Skill 的“已安装程序包运行时只读”一节。
 2. **需要可写配置的外部进程：复制输入，不共享目录。** 平台交出只读的安装包路径和平台缓存目录；宿主或 Core 在启动进程前，把包内唯一的输入文件复制到缓存，按输入哈希选定目录，并把该目录作为可写配置传给进程。输入变化时自动换到新目录；复制出的副本缺失或损坏时原子地重写。缓存路径解析后若落入安装目录，直接拒绝启动。Java 语言服务的具体实现已迁到 [lithe-plugin-java](https://github.com/Lithe-IDEA/lithe-plugin-java)，宿主不再持有它。
-3. **打包的 IDE 辅助程序作为构建输入嵌入客户端二进制，运行时安装到应用数据目录。** Viva 的 IDE API 需要 `lithe-mcp` 可执行文件。它由 `scripts/desktop/build-desktop-core.sh` 从固定 Core 检出按 `features=mcp` 构建到暂存目录，`scripts/desktop/package-desktop.sh` 再把它作为 `desktop/internal/idehelp/lithe-mcp.bin` 以构建标签嵌入 Go 二进制，打包结束或失败时删除该生成文件。客户端第一次使用连接时把嵌入字节原子写到应用数据目录的 `ide-host/bin/`，已有文件哈希一致时直接复用。安装包本身不新增可执行文件，运行时也不需要定位自己的可执行文件；开发运行由 `desktop-go.sh` 用 `LITHE_IDE_HELPER` 指向暂存目录里的辅助程序。
+3. **IDE MCP 使用可卸载插件包内的程序。** 桌面包不嵌入辅助程序。模块把回环连接描述文件和互斥锁放到宿主分配的插件私有状态目录，关闭连接即删除描述文件。安装目录保持只读。
 4. **会写本地文件的工作流，都要在“装好的程序包”里跑一遍，并比较前后文件清单。** 静态检查只能看出代码有没有从可执行文件推导路径，看不出写入最终落在哪里。`desktop/internal/installedpackagetest` 的做法是：
    - 把测试二进制复制进一个仿造的安装包：macOS 是 `Lithe.app/Contents/MacOS/`，Windows 和 Linux 是 `Lithe/`。
    - 把 HOME、USERPROFILE、LOCALAPPDATA、APPDATA 指向临时目录，再从副本重新执行同一个测试。
@@ -29,7 +29,7 @@ Sparkle 增量更新（differential update，只下载两个版本之间差异�
    Go 测试在 macOS、Windows、Linux CI 上都会运行，所以每个平台的生产解析路径都能覆盖到。目前列入的工作流有五个：
    - 远程连接时安装服务端构建（`remoteserver.Resolve`）；Core 随后从用户缓存读取并上传，Core 的远程客户端不写本地文件。
    - 打开远程文件夹时创建占位锚点（`remoteplaceholder.Ensure`）。
-   - IDE API 辅助程序安装（`idehelp.Install`）。
+   - IDE MCP 开启、复制配置、关闭连接（模块打包测试）。
    - Windows ConPTY 安装（`conpty` 的安装）。
    - 插件包的解压、安装和卸载（`pluginpkg`）。
 
@@ -55,18 +55,17 @@ Sparkle 增量更新（differential update，只下载两个版本之间差异�
 
 ## 验证
 
-- `desktop/internal/idehelp` 测试：辅助程序首次安装、同字节复用、旧版本原子替换、未嵌入时报告缺失。运行 `cd desktop && ../scripts/desktop/desktop-go.sh test -race ./internal/idehelp/`。
-- 打包后检查 `.app` 内没有 `lithe-mcp` 文件，且 `desktop/internal/idehelp/lithe-mcp.bin` 已清理。
+- 在 `module/ide-mcp/` 运行 `bash scripts/build/ci.sh`。其中 `test_package.py` 比较连接前后插件包全部文件的哈希。
 - `./scripts/desktop/verify/verify-runtime-bundle-immutability.sh`：
   - 静态检查运行时只通过 `installedpackage` 定位程序包，且这个包不写文件。
   - 要求决策 4 列出的工作流测试都还在，并且都经过 `installedpackagetest.Run(t)`。
   - `scripts/desktop/verify/test-runtime-bundle-immutability.mjs` 覆盖这些规则。
-- 安装包不变的工作流测试：`cd desktop && ../scripts/desktop/desktop-go.sh test ./internal/installedpackagetest ./internal/remoteserver ./internal/remoteplaceholder ./internal/idehelp ./internal/localshell/conpty ./internal/pluginpkg -run 'LeavesTheInstalledPackageUnchanged|TestRunFailsWhenTheWorkflowWritesIntoThePackage'`。其中 `TestRunFailsWhenTheWorkflowWritesIntoThePackage` 证明：工作流往包里写一个文件，就会被报告为新增项并导致测试失败。
+- 安装包不变的工作流测试：`cd desktop && ../scripts/desktop/desktop-go.sh test ./internal/installedpackagetest ./internal/remoteserver ./internal/remoteplaceholder ./internal/localshell/conpty ./internal/pluginpkg -run 'LeavesTheInstalledPackageUnchanged|TestRunFailsWhenTheWorkflowWritesIntoThePackage'`。其中 `TestRunFailsWhenTheWorkflowWritesIntoThePackage` 证明：工作流往包里写一个文件，就会被报告为新增项并导致测试失败。
 - `./scripts/agent-notes/verify-agent-notes.sh`
 
 ## 适用范围
 
-- `desktop/internal/idehelp/`
+- `module/ide-mcp/connection.go`
 - `desktop/internal/installedpackage/`
 - `desktop/internal/installedpackagetest/`
 - `desktop/internal/remoteserver/`、`desktop/internal/remoteplaceholder/`、`desktop/internal/localshell/conpty/`、`desktop/internal/pluginpkg/` 的安装包不变测试

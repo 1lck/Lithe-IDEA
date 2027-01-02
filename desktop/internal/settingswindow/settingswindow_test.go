@@ -330,7 +330,6 @@ func TestBreadcrumb(t *testing.T) {
 		{pagePlugins, []string{"Plugins"}},
 		{pageAI, []string{"AI"}},
 		{pageAIGeneration, []string{"AI", "Generation"}},
-		{pageIDEAPI, []string{"AI", "IDE Connection"}},
 		{pageTools, []string{"Tools"}},
 		{pageTerminal, []string{"Tools", "Terminal"}},
 		{pageAbout, []string{"About"}},

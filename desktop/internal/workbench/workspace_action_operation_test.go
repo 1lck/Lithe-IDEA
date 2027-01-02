@@ -40,9 +40,9 @@ func (k *planBlockingKernel) awaitPlanning(t *testing.T) {
 	}
 }
 
-// ideAPICall dispatches one tool call off the window thread, as the broker does, and pumps
+// workspaceActionCall dispatches one workspace request off the window thread, and pumps
 // the window until it is answered.
-func ideAPICall(t *testing.T, h *harness, conn *ideAPIConnection, tool string, arguments any) any {
+func workspaceActionCall(t *testing.T, h *harness, conn *workspaceAccess, tool string, arguments any) any {
 	t.Helper()
 	raw, err := json.Marshal(arguments)
 	if err != nil {
@@ -53,15 +53,15 @@ func ideAPICall(t *testing.T, h *harness, conn *ideAPIConnection, tool string, a
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		answer := h.app.ideAPIDispatch(ctx, conn, tool, raw)
+		answer := h.app.dispatchWorkspaceAction(ctx, conn, tool, raw)
 		h.app.post(func(*App) { result, answered = answer, true })
 	}()
 	awaitStateWithin(t, h, 25*time.Second, tool+" to answer", func() bool { return answered })
 	return result
 }
 
-// ideAPIObject decodes a tool's value, which Core answers as JSON and the window as a map.
-func ideAPIObject(t *testing.T, result any) map[string]any {
+// workspaceActionObject decodes a tool's value, which Core answers as JSON and the window as a map.
+func workspaceActionObject(t *testing.T, result any) map[string]any {
 	t.Helper()
 	switch value := result.(type) {
 	case map[string]any:
@@ -77,14 +77,14 @@ func ideAPIObject(t *testing.T, result any) map[string]any {
 	return nil
 }
 
-// ideAPIProject opens a temporary project in h and returns it with a connection to it.
-func ideAPIProject(t *testing.T, h *harness) (*project, *ideAPIConnection) {
+// workspaceActionProject opens a temporary project in h and returns it with a connection to it.
+func workspaceActionProject(t *testing.T, h *harness) (*project, *workspaceAccess) {
 	t.Helper()
 	h.open(t.TempDir())
 	p := h.app.project
 	awaitStateWithin(t, h, 10*time.Second, "the project's build detection", func() bool { return !p.build.loading })
 	h.settle()
-	return p, &ideAPIConnection{workspaceKey: p.root, permissions: core.IDEPermissions{Configure: true, Execute: true}}
+	return p, &workspaceAccess{workspaceKey: p.root, ref: p.pluginContext}
 }
 
 // TestIDEBuildExecuteReservesTheWindowUntilItsExecutionEnds drives one execution through the
@@ -94,7 +94,7 @@ func ideAPIProject(t *testing.T, h *harness) (*project, *ideAPIConnection) {
 func TestIDEBuildExecuteReservesTheWindowUntilItsExecutionEnds(t *testing.T) {
 	kernel := &planBlockingKernel{testKernel: &testKernel{Client: core.NewClient()}, planning: make(chan struct{}, 4)}
 	h := newHarness(t, kernel)
-	p, conn := ideAPIProject(t, h)
+	p, conn := workspaceActionProject(t, h)
 	p.build.instances = []buildInstance{{
 		BuildInstance: core.BuildInstance{ID: "cargo", BuildSystemID: "cargo", DisplayName: "Cargo", Root: "."},
 		System:        pluginservice.BuildSystemDeclaration{Tasks: []pluginservice.BuildTaskDeclaration{{ID: "build", DisplayName: "Build"}}},
@@ -102,73 +102,73 @@ func TestIDEBuildExecuteReservesTheWindowUntilItsExecutionEnds(t *testing.T) {
 	}}
 	execute := map[string]any{"instanceID": "cargo", "taskID": "build"}
 
-	started := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_build_execute", execute))
+	started := workspaceActionObject(t, workspaceActionCall(t, h, conn, "build/execute", execute))
 	first, _ := started["operationID"].(string)
 	if first == "" || started["state"] != "preparing" {
 		t.Fatalf("the start answered %#v, want the preparing execution", started)
 	}
 	kernel.awaitPlanning(t)
-	if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_build_execute", execute)); code != "BUSY" {
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "build/execute", execute)); code != "BUSY" {
 		t.Fatalf("a second start answered %q while the first was preparing, want BUSY", code)
 	}
 	if _, err := h.app.runBuildTask(p, "", "", "build", nil); err != errBuildBusy {
 		t.Fatalf("the Build window's own start answered %v while a tool's execution was preparing", err)
 	}
 	configure := map[string]any{"instanceID": "cargo", "optionID": "release", "value": true}
-	if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_build_configure", configure)); code != "BUSY" {
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "build/setOption", configure)); code != "BUSY" {
 		t.Fatalf("an option edit answered %q during an execution, want BUSY", code)
 	}
-	listed := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operations_list", nil))["operations"].([]map[string]any)
+	listed := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/list", nil))["operations"].([]map[string]any)
 	if len(listed) != 1 || listed[0]["operationID"] != first || listed[0]["state"] != "preparing" || listed[0]["exitCode"] != nil {
 		t.Fatalf("operations %#v, want the preparing execution", listed)
 	}
 
 	stop := map[string]any{"operationID": first}
-	if stopped := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operation_stop", stop)); stopped["state"] != "stopping" {
+	if stopped := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/stop", stop)); stopped["state"] != "stopping" {
 		t.Fatalf("the stop answered %#v, want stopping", stopped)
 	}
-	awaitStateWithin(t, h, 10*time.Second, "the stopped execution to end", func() bool { return p.ideAPI.current.State == "cancelled" })
-	if p.build.operation != nil || p.ideAPI.current.ExitCode != nil {
-		t.Fatalf("after the stop: window operation %v, execution %+v", p.build.operation, p.ideAPI.current)
+	awaitStateWithin(t, h, 10*time.Second, "the stopped execution to end", func() bool { return p.workspaceAction.current.State == "cancelled" })
+	if p.build.operation != nil || p.workspaceAction.current.ExitCode != nil {
+		t.Fatalf("after the stop: window operation %v, execution %+v", p.build.operation, p.workspaceAction.current)
 	}
-	output := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operation_output", map[string]any{"operationID": first}))
+	output := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/readOutput", map[string]any{"operationID": first}))
 	if output["state"] != "cancelled" || output["exitCode"] != nil || output["output"] != "" || output["hasMore"] != false || output["reset"] != false {
 		t.Fatalf("the cancelled execution's output %#v", output)
 	}
-	if again := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operation_stop", stop)); again["state"] != "cancelled" {
+	if again := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/stop", stop)); again["state"] != "cancelled" {
 		t.Fatalf("stopping an ended execution answered %#v, want its state unchanged", again)
 	}
 
-	restarted := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_build_execute", execute))
+	restarted := workspaceActionObject(t, workspaceActionCall(t, h, conn, "build/execute", execute))
 	second, _ := restarted["operationID"].(string)
 	if second == "" || second == first || restarted["state"] != "preparing" {
 		t.Fatalf("the next start answered %#v after %s", restarted, first)
 	}
 	kernel.awaitPlanning(t)
-	for _, tool := range []string{"lithe_operation_output", "lithe_operation_stop"} {
-		if code := ideAPIFailureCode(ideAPICall(t, h, conn, tool, stop)); code != "OPERATION_EXPIRED" {
+	for _, tool := range []string{"operations/readOutput", "operations/stop"} {
+		if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, tool, stop)); code != "OPERATION_EXPIRED" {
 			t.Fatalf("%s of the replaced execution answered %q, want OPERATION_EXPIRED", tool, code)
 		}
 	}
-	if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_run_restart", map[string]any{"operationID": second})); code != "NOT_AVAILABLE" {
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "run/restartOperation", map[string]any{"operationID": second})); code != "NOT_AVAILABLE" {
 		t.Fatalf("restarting a build task answered %q, want NOT_AVAILABLE", code)
 	}
 	// The window's own Stop acts on the execution a tool started; between the stop and its
 	// end the window says it is stopping.
 	h.app.stopBuildOperation(p)
-	if p.build.status != h.app.text.Build.Stopping || p.ideAPI.current.State != "stopping" {
-		t.Fatalf("while stopping, the Build window says %q and the execution is %s", p.build.status, p.ideAPI.current.State)
+	if p.build.status != h.app.text.Build.Stopping || p.workspaceAction.current.State != "stopping" {
+		t.Fatalf("while stopping, the Build window says %q and the execution is %s", p.build.status, p.workspaceAction.current.State)
 	}
-	awaitStateWithin(t, h, 10*time.Second, "the second execution to end", func() bool { return p.ideAPI.current.State == "cancelled" })
+	awaitStateWithin(t, h, 10*time.Second, "the second execution to end", func() bool { return p.workspaceAction.current.State == "cancelled" })
 }
 
-// TestIDEOperationOutputIsPagedByCore reads an execution's output through Core's pages: the
+// TestIDEOperationOutputResetsAfterEviction reads an execution's output through Core's pages: the
 // pages join to the output, a page never exceeds Core's bound or splits a character, a read at
 // the end has nothing new until more output arrives, and a cursor into output the bounded
 // console dropped starts again with reset set.
-func TestIDEOperationOutputIsPagedByCore(t *testing.T) {
+func TestIDEOperationOutputResetsAfterEviction(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	p, conn := ideAPIProject(t, h)
+	p, conn := workspaceActionProject(t, h)
 	op := h.app.beginBuildOperation(p, "build", "Cargo: build", "", nil)
 	var want strings.Builder
 	for i := 0; i < 2000; i++ {
@@ -181,7 +181,7 @@ func TestIDEOperationOutputIsPagedByCore(t *testing.T) {
 		if cursor != "" {
 			arguments["cursor"] = cursor
 		}
-		return ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operation_output", arguments))
+		return workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/readOutput", arguments))
 	}
 
 	var got strings.Builder
@@ -236,7 +236,7 @@ func TestIDEBuildConfigureAnswersWithTheValueCoreReadBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	p, conn := ideAPIProject(t, h)
+	p, conn := workspaceActionProject(t, h)
 	install := func() {
 		t.Helper()
 		// The edit detects the instances again; this project has no installed plugin, so the
@@ -255,7 +255,7 @@ func TestIDEBuildConfigureAnswersWithTheValueCoreReadBack(t *testing.T) {
 	configure := func(option string, value any) any {
 		t.Helper()
 		install()
-		return ideAPICall(t, h, conn, "lithe_build_configure", map[string]any{"instanceID": "cargo", "optionID": option, "value": value})
+		return workspaceActionCall(t, h, conn, "build/setOption", map[string]any{"instanceID": "cargo", "optionID": option, "value": value})
 	}
 	stored := func() bool {
 		t.Helper()
@@ -267,32 +267,32 @@ func TestIDEBuildConfigureAnswersWithTheValueCoreReadBack(t *testing.T) {
 		return ok && strings.Contains(string(all[p.root]), "release")
 	}
 
-	set := ideAPIObject(t, configure("release", true))
+	set := workspaceActionObject(t, configure("release", true))
 	if set["value"] != true || set["source"] != "user" || set["reloading"] != true || set["optionID"] != "release" {
 		t.Fatalf("setting the option answered %#v", set)
 	}
 	if !stored() {
 		t.Fatal("the edit did not store the project's local override")
 	}
-	if code := ideAPIFailureCode(configure("release", "sometimes")); code != "INVALID_ARGUMENTS" {
+	if code := workspaceActionFailureCode(configure("release", "sometimes")); code != "INVALID_ARGUMENTS" {
 		t.Fatalf("a value Core refuses answered %q, want INVALID_ARGUMENTS", code)
 	}
-	cleared := ideAPIObject(t, configure("release", nil))
+	cleared := workspaceActionObject(t, configure("release", nil))
 	if cleared["source"] == "user" || cleared["value"] == true {
 		t.Fatalf("removing the override answered %#v", cleared)
 	}
 	if stored() {
 		t.Fatal("removing the override kept it stored")
 	}
-	if code := ideAPIFailureCode(configure("nonexistent", true)); code != "NOT_FOUND" {
+	if code := workspaceActionFailureCode(configure("nonexistent", true)); code != "NOT_FOUND" {
 		t.Fatalf("an unknown option answered %q, want NOT_FOUND", code)
 	}
 	install()
-	if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_build_configure", map[string]any{"instanceID": "gradle", "optionID": "release", "value": true})); code != "NOT_FOUND" {
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "build/setOption", map[string]any{"instanceID": "gradle", "optionID": "release", "value": true})); code != "NOT_FOUND" {
 		t.Fatalf("an unknown instance answered %q, want NOT_FOUND", code)
 	}
 	p.build.options.open = true
-	if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_build_configure", map[string]any{"instanceID": "cargo", "optionID": "release", "value": true})); code != "BUSY" {
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "build/setOption", map[string]any{"instanceID": "cargo", "optionID": "release", "value": true})); code != "BUSY" {
 		t.Fatalf("an edit while the options dialog is open answered %q, want BUSY", code)
 	}
 	p.build.options.open = false

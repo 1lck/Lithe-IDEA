@@ -46,7 +46,7 @@ func TestGenerationOffersOnlyConfiguredWorkspaceExports(t *testing.T) {
 }
 
 func TestAgentPageCannotReopenFromOldSettings(t *testing.T) {
-	if pageNamed("agents") != noPage || pageNamed("ideAPI") != pageIDEAPI || pageNamed("aiGeneration") != pageAIGeneration {
-		t.Fatal("retired session page or surviving IDE and generation pages mapped incorrectly")
+	if pageNamed("agents") != noPage || pageNamed("ideAPI") != noPage || pageNamed("aiGeneration") != pageAIGeneration {
+		t.Fatal("retired session and connection pages or surviving generation page mapped incorrectly")
 	}
 }

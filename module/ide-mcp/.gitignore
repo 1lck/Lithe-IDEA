@@ -1,0 +1,5 @@
+/dist/
+/.artifacts/
+/ide-mcp
+/ide-mcp.exe
+/.zig-cache/

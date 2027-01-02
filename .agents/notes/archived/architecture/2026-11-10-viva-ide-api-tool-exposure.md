@@ -1,6 +1,9 @@
 # Agent 笔记：Viva 客户端的 IDE API 工具发布与 Build 分发
 
 状态：已实现
+归档日期：2027-01-01
+
+当前实现见[独立 IDE MCP 模块](../../implemented/architecture/2026-12-31-ide-mcp-module.md)。
 
 ## 先说结论
 

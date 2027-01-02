@@ -29,6 +29,7 @@ type hostResource struct {
 const (
 	nativePool   = "native"
 	documentPool = "document"
+	retainPool   = "workspace-retain"
 )
 
 // hostResources is the registry of backend-owned resources.
@@ -56,6 +57,22 @@ func (r *hostResources) add(caller pluginhost.Caller, contextID string, dispose 
 // preserves uncapped callers.
 func (r *hostResources) addLimited(caller pluginhost.Caller, contextID string, dispose func(), limit int) string {
 	return r.register(caller, contextID, dispose, limit, nativePool, false)
+}
+
+// addUniqueForContext records at most one non-passive resource per (session,
+// context, pool). It returns empty when that lease is already held.
+func (r *hostResources) addUniqueForContext(caller pluginhost.Caller, contextID, pool string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, resource := range r.byID {
+		if resource.pool == pool && resource.sessionID == caller.SessionID && resource.contextID == contextID {
+			return ""
+		}
+	}
+	r.next++
+	id := "s-" + strconv.FormatUint(r.next, 10)
+	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: contextID, pool: pool}
+	return id
 }
 
 func (r *hostResources) register(caller pluginhost.Caller, contextID string, dispose func(), limit int, pool string, passive bool) string {
@@ -162,5 +179,10 @@ func (s *Service) handleDisposeSubscription(ctx context.Context, params json.Raw
 		return nil, invalidParams(err)
 	}
 	s.resources.dispose(caller, request.SubscriptionID)
+	if s.Host != nil {
+		if session := s.Host.Running(caller.PluginID); session != nil && session.Session.ID == caller.SessionID {
+			session.touch()
+		}
+	}
 	return nil, nil
 }

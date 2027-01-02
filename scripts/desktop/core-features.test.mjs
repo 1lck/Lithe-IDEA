@@ -29,7 +29,6 @@ test('the opt-in desktop requires feature-aware Core and never overwrites the de
         libs="\${!#}"
         printf %s "-l$mode" > "\${libs#native-static-libs=}"
         ;;
-      build) echo helper > "$out/lithe-mcp" ;;
       *) exit 1 ;;
     esac`);
   const manifest = join(core, 'rust/crates/core/Cargo.toml');

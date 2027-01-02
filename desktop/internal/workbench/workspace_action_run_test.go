@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -19,11 +18,11 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
-// TestIDEAPIRunHelperProcess is the self-contained subprocess started by
+// TestWorkspaceActionRunHelperProcess is the self-contained subprocess started by
 // process.executable run configurations in these tests, so every case runs
 // deterministically without depending on external tools or concrete plugins.
-func TestIDEAPIRunHelperProcess(t *testing.T) {
-	mode := os.Getenv("LITHE_TEST_IDE_API_RUN_MODE")
+func TestWorkspaceActionRunHelperProcess(t *testing.T) {
+	mode := os.Getenv("LITHE_TEST_WORKSPACE_RUN_MODE")
 	if mode == "" {
 		return
 	}
@@ -82,7 +81,7 @@ func (k *planBlockingRunKernel) CreateRunLaunchPlan(ctx context.Context, _, _, _
 	return core.RunLaunchPlan{}, ctx.Err()
 }
 
-func ideAPIRunExecutableConfig(id, name, category, program string, args []string, env map[string]string, allowMultiple bool) map[string]any {
+func workspaceActionRunExecutableConfig(id, name, category, program string, args []string, env map[string]string, allowMultiple bool) map[string]any {
 	entry := map[string]any{
 		"id":         id,
 		"name":       name,
@@ -107,7 +106,7 @@ func ideAPIRunExecutableConfig(id, name, category, program string, args []string
 	return entry
 }
 
-func writeIDEAPIRunConfigs(t *testing.T, root, file string, configurations ...map[string]any) {
+func writeWorkspaceActionRunConfigs(t *testing.T, root, file string, configurations ...map[string]any) {
 	t.Helper()
 	data, err := json.Marshal(map[string]any{
 		"version":        2,
@@ -125,7 +124,7 @@ func writeIDEAPIRunConfigs(t *testing.T, root, file string, configurations ...ma
 	}
 }
 
-func openIDEAPIRunProject(t *testing.T, root string) (*harness, *project, *ideAPIConnection) {
+func openWorkspaceActionRunProject(t *testing.T, root string) (*harness, *project, *workspaceAccess) {
 	t.Helper()
 	temporary := t.TempDir()
 	for _, variable := range []string{"TMPDIR", "TMP", "TEMP"} {
@@ -143,13 +142,13 @@ func openIDEAPIRunProject(t *testing.T, root string) (*harness, *project, *ideAP
 		t.Fatalf("run configurations failed: %s", p.runConfigs.failure)
 	}
 	h.settle()
-	return h, p, &ideAPIConnection{
+	return h, p, &workspaceAccess{
 		workspaceKey: p.root,
-		permissions:  core.IDEPermissions{Configure: true, Execute: true},
+		ref:          p.pluginContext,
 	}
 }
 
-func ideAPIIntValue(t *testing.T, raw any) (int, bool) {
+func workspaceActionIntValue(t *testing.T, raw any) (int, bool) {
 	t.Helper()
 	if raw == nil {
 		return 0, false
@@ -167,7 +166,7 @@ func ideAPIIntValue(t *testing.T, raw any) (int, bool) {
 	}
 }
 
-func cleanupIDEAPIRunProcess(t *testing.T, h *harness, p *project) {
+func cleanupWorkspaceActionRunProcess(t *testing.T, h *harness, p *project) {
 	t.Helper()
 	t.Cleanup(func() {
 		if h == nil || h.app == nil || p == nil {
@@ -186,9 +185,9 @@ func cleanupIDEAPIRunProcess(t *testing.T, h *harness, p *project) {
 	})
 }
 
-func TestIDEAPIRunListReportsReadinessAndNeverDisclosesSecrets(t *testing.T) {
+func TestWorkspaceActionRunListReportsReadinessAndNeverDisclosesSecrets(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	p, conn := ideAPIProject(t, h)
+	p, conn := workspaceActionProject(t, h)
 	awaitStateWithin(t, h, 10*time.Second, "initial run configurations to settle", func() bool { return !p.runConfigs.loading })
 
 	buildRef := json.RawMessage(`{"pluginID":"dev.lithe.test.builder","buildSystemID":"builder","root":".","run":"serve","projectID":"app","targetID":"bin"}`)
@@ -236,7 +235,7 @@ func TestIDEAPIRunListReportsReadinessAndNeverDisclosesSecrets(t *testing.T) {
 		}
 	})
 
-	whileLoading := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_run_list", nil))
+	whileLoading := workspaceActionObject(t, workspaceActionCall(t, h, conn, "run/listConfigurations", nil))
 	if whileLoading["loading"] != true {
 		t.Fatalf("loading = %v, want true", whileLoading["loading"])
 	}
@@ -246,7 +245,7 @@ func TestIDEAPIRunListReportsReadinessAndNeverDisclosesSecrets(t *testing.T) {
 	}
 	for _, secret := range []string{"secret-arg-99", "top-secret-token-42", "API_SECRET"} {
 		if strings.Contains(string(encoded), secret) {
-			t.Fatalf("lithe_run_list leaked secret %q in %s", secret, encoded)
+			t.Fatalf("run/listConfigurations leaked secret %q in %s", secret, encoded)
 		}
 	}
 	configs, ok := whileLoading["configurations"].([]map[string]any)
@@ -276,7 +275,7 @@ func TestIDEAPIRunListReportsReadinessAndNeverDisclosesSecrets(t *testing.T) {
 		p.runConfigs.loading = false
 		p.build.instances[0].modelLoaded = true
 	})
-	afterLoad := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_run_list", nil))
+	afterLoad := workspaceActionObject(t, workspaceActionCall(t, h, conn, "run/listConfigurations", nil))
 	if afterLoad["loading"] != false {
 		t.Fatalf("loading = %v, want false", afterLoad["loading"])
 	}
@@ -285,79 +284,54 @@ func TestIDEAPIRunListReportsReadinessAndNeverDisclosesSecrets(t *testing.T) {
 		t.Fatalf("build provider ready after modelLoaded = %v, want true", afterConfigs[2]["ready"])
 	}
 
-	exposure := ideAPIToolExposure()
-	readOnly, err := h.app.kernel.IDEHostValidate(context.Background(), "lithe_run_list", map[string]any{}, core.IDEPermissions{}, exposure)
-	if err != nil || !readOnly.OK || readOnly.Mutation {
-		t.Fatalf("validate lithe_run_list = %#v, %v", readOnly, err)
-	}
-	for _, tc := range []struct {
-		tool         string
-		args         map[string]any
-		wantMutation bool
-	}{
-		{"lithe_run_start", map[string]any{"configurationID": "user:app"}, true},
-		{"lithe_run_restart", map[string]any{"operationID": "ide-run-000000000000-1"}, true},
-		// Core marks lithe_operation_stop non-mutating so stop calls are never blocked behind
-		// an active mutation slot while still requiring Execute permission.
-		{"lithe_operation_stop", map[string]any{"operationID": "ide-run-000000000000-1"}, false},
-	} {
-		denied, err := h.app.kernel.IDEHostValidate(context.Background(), tc.tool, tc.args, core.IDEPermissions{}, exposure)
-		if err != nil || denied.OK || denied.Error == nil || denied.Error.Code != "PERMISSION_DENIED" {
-			t.Fatalf("validate %s without execute = %#v, %v", tc.tool, denied, err)
-		}
-		allowed, err := h.app.kernel.IDEHostValidate(context.Background(), tc.tool, tc.args, core.IDEPermissions{Execute: true}, exposure)
-		if err != nil || !allowed.OK || allowed.Mutation != tc.wantMutation {
-			t.Fatalf("validate %s with execute = %#v (want mutation=%v), %v", tc.tool, allowed, tc.wantMutation, err)
-		}
-	}
 }
 
-func TestIDEAPIRunStartOutputPagingRestartAndExpiration(t *testing.T) {
+func TestWorkspaceActionRunStartOutputPagingRestartAndExpiration(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
 	counterFile := filepath.Join(t.TempDir(), "counter.txt")
-	writeIDEAPIRunConfigs(t, root, "local.yaml",
-		ideAPIRunExecutableConfig("user:paged", "Paged", "project", executable,
-			[]string{"-test.run=^TestIDEAPIRunHelperProcess$"},
+	writeWorkspaceActionRunConfigs(t, root, "local.yaml",
+		workspaceActionRunExecutableConfig("user:paged", "Paged", "project", executable,
+			[]string{"-test.run=^TestWorkspaceActionRunHelperProcess$"},
 			map[string]string{
-				"LITHE_TEST_IDE_API_RUN_MODE":    "paged",
+				"LITHE_TEST_WORKSPACE_RUN_MODE":  "paged",
 				"LITHE_TEST_IDE_API_RUN_COUNTER": counterFile,
 			}, false),
-		ideAPIRunExecutableConfig("user:infra", "Infra", "infrastructure", executable,
-			[]string{"-test.run=^TestIDEAPIRunHelperProcess$"},
-			map[string]string{"LITHE_TEST_IDE_API_RUN_MODE": "quick"}, false),
+		workspaceActionRunExecutableConfig("user:infra", "Infra", "infrastructure", executable,
+			[]string{"-test.run=^TestWorkspaceActionRunHelperProcess$"},
+			map[string]string{"LITHE_TEST_WORKSPACE_RUN_MODE": "quick"}, false),
 	)
 
-	h, p, conn := openIDEAPIRunProject(t, root)
-	cleanupIDEAPIRunProcess(t, h, p)
+	h, p, conn := openWorkspaceActionRunProject(t, root)
+	cleanupWorkspaceActionRunProcess(t, h, p)
 
-	listed := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_run_list", nil))
+	listed := workspaceActionObject(t, workspaceActionCall(t, h, conn, "run/listConfigurations", nil))
 	configs := listed["configurations"].([]map[string]any)
 	// Core omits category when it is "project" so existing documents stay unchanged, and
 	// preserves "infrastructure" when set.
 	if len(configs) != 2 ||
 		configs[0]["configurationID"] != "user:infra" || configs[0]["category"] != "infrastructure" || configs[0]["ready"] != true ||
 		configs[1]["configurationID"] != "user:paged" || configs[1]["category"] != "" || configs[1]["ready"] != true {
-		t.Fatalf("lithe_run_list = %#v", listed)
+		t.Fatalf("run/listConfigurations = %#v", listed)
 	}
 
-	started := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_run_start", map[string]any{"configurationID": "user:paged"}))
+	started := workspaceActionObject(t, workspaceActionCall(t, h, conn, "run/startConfiguration", map[string]any{"configurationID": "user:paged"}))
 	firstID, _ := started["operationID"].(string)
 	if !strings.HasPrefix(firstID, "ide-run-") || (started["state"] != "running" && started["state"] != "completed") {
-		t.Fatalf("lithe_run_start = %#v", started)
+		t.Fatalf("run/startConfiguration = %#v", started)
 	}
 	awaitStateWithin(t, h, 10*time.Second, "first run completion", func() bool {
-		return p.ideAPI.current != nil && p.ideAPI.current.ID == firstID && p.ideAPI.current.State == "completed" && !p.build.active()
+		return p.workspaceAction.current != nil && p.workspaceAction.current.ID == firstID && p.workspaceAction.current.State == "completed" && !p.build.active()
 	})
 
-	ops := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operations_list", nil))["operations"].([]map[string]any)
+	ops := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/list", nil))["operations"].([]map[string]any)
 	if len(ops) != 1 || ops[0]["operationID"] != firstID || ops[0]["configurationID"] != "user:paged" || ops[0]["state"] != "completed" {
 		t.Fatalf("operations = %#v", ops)
 	}
-	if code, ok := ideAPIIntValue(t, ops[0]["exitCode"]); !ok || code != 0 {
+	if code, ok := workspaceActionIntValue(t, ops[0]["exitCode"]); !ok || code != 0 {
 		t.Fatalf("exitCode = %#v, want 0", ops[0]["exitCode"])
 	}
 
@@ -375,9 +349,9 @@ func TestIDEAPIRunStartOutputPagingRestartAndExpiration(t *testing.T) {
 			if cursor != "" {
 				args["cursor"] = cursor
 			}
-			page := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operation_output", args))
-			if code := ideAPIFailureCode(page); code != "" {
-				t.Fatalf("lithe_operation_output(%s, page %d) failed: %#v", opID, pageNum, page)
+			page := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/readOutput", args))
+			if code := workspaceActionFailureCode(page); code != "" {
+				t.Fatalf("operations/readOutput(%s, page %d) failed: %#v", opID, pageNum, page)
 			}
 			text, _ := page["output"].(string)
 			if len(text) == 0 || len(text) > 32<<10 || !utf8.ValidString(text) {
@@ -415,22 +389,22 @@ func TestIDEAPIRunStartOutputPagingRestartAndExpiration(t *testing.T) {
 	if run1Text != "run-1\n"+wantBody.String() {
 		t.Fatalf("run-1 output mismatch: got %d bytes, prefix %q", len(run1Text), run1Text[:min(len(run1Text), 40)])
 	}
-	endPage := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operation_output", map[string]any{"operationID": firstID, "cursor": endCursor}))
+	endPage := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/readOutput", map[string]any{"operationID": firstID, "cursor": endCursor}))
 	if endPage["output"] != "" || endPage["hasMore"] != false || endPage["nextCursor"] != endCursor || endPage["reset"] != false {
 		t.Fatalf("read at end = %#v", endPage)
 	}
 
-	restarted := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_run_restart", map[string]any{"operationID": firstID}))
+	restarted := workspaceActionObject(t, workspaceActionCall(t, h, conn, "run/restartOperation", map[string]any{"operationID": firstID}))
 	secondID, _ := restarted["operationID"].(string)
 	if secondID == "" || secondID == firstID || !strings.HasPrefix(secondID, "ide-run-") {
-		t.Fatalf("lithe_run_restart = %#v (first=%s)", restarted, firstID)
+		t.Fatalf("run/restartOperation = %#v (first=%s)", restarted, firstID)
 	}
 	awaitStateWithin(t, h, 10*time.Second, "second run completion", func() bool {
-		return p.ideAPI.current != nil && p.ideAPI.current.ID == secondID && p.ideAPI.current.State == "completed" && !p.build.active()
+		return p.workspaceAction.current != nil && p.workspaceAction.current.ID == secondID && p.workspaceAction.current.State == "completed" && !p.build.active()
 	})
 
-	for _, tool := range []string{"lithe_operation_output", "lithe_operation_stop", "lithe_run_restart"} {
-		if code := ideAPIFailureCode(ideAPICall(t, h, conn, tool, map[string]any{"operationID": firstID})); code != "OPERATION_EXPIRED" {
+	for _, tool := range []string{"operations/readOutput", "operations/stop", "run/restartOperation"} {
+		if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, tool, map[string]any{"operationID": firstID})); code != "OPERATION_EXPIRED" {
 			t.Fatalf("%s(%s) = %q, want OPERATION_EXPIRED", tool, firstID, code)
 		}
 	}
@@ -444,118 +418,118 @@ func TestIDEAPIRunStartOutputPagingRestartAndExpiration(t *testing.T) {
 	}
 
 	// Reopening the same project expires all IDs from the previous session.
-	h2, _, conn2 := openIDEAPIRunProject(t, root)
-	for _, tool := range []string{"lithe_operation_output", "lithe_operation_stop", "lithe_run_restart"} {
-		if code := ideAPIFailureCode(ideAPICall(t, h2, conn2, tool, map[string]any{"operationID": secondID})); code != "OPERATION_EXPIRED" {
+	h2, _, conn2 := openWorkspaceActionRunProject(t, root)
+	for _, tool := range []string{"operations/readOutput", "operations/stop", "run/restartOperation"} {
+		if code := workspaceActionFailureCode(workspaceActionCall(t, h2, conn2, tool, map[string]any{"operationID": secondID})); code != "OPERATION_EXPIRED" {
 			t.Fatalf("after reopen, %s(%s) = %q, want OPERATION_EXPIRED", tool, secondID, code)
 		}
 	}
-	otherConn := &ideAPIConnection{workspaceKey: t.TempDir(), permissions: core.IDEPermissions{Execute: true}}
-	if code := ideAPIFailureCode(ideAPICall(t, h2, otherConn, "lithe_run_list", nil)); code != "WORKSPACE_CLOSED" {
-		t.Fatalf("mismatched workspace lithe_run_list = %q, want WORKSPACE_CLOSED", code)
+	otherConn := &workspaceAccess{workspaceKey: t.TempDir(), ref: p.pluginContext}
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h2, otherConn, "run/listConfigurations", nil)); code != "WORKSPACE_CLOSED" {
+		t.Fatalf("mismatched workspace run/listConfigurations = %q, want WORKSPACE_CLOSED", code)
 	}
 }
 
-func TestIDEAPIRunStopWhileRunningRefusesRestartUntilStopped(t *testing.T) {
+func TestWorkspaceActionRunStopWhileRunningRefusesRestartUntilStopped(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	writeIDEAPIRunConfigs(t, root, "local.yaml",
-		ideAPIRunExecutableConfig("user:serve", "Serve", "infrastructure", executable,
-			[]string{"-test.run=^TestIDEAPIRunHelperProcess$"},
-			map[string]string{"LITHE_TEST_IDE_API_RUN_MODE": "serve"}, false),
+	writeWorkspaceActionRunConfigs(t, root, "local.yaml",
+		workspaceActionRunExecutableConfig("user:serve", "Serve", "infrastructure", executable,
+			[]string{"-test.run=^TestWorkspaceActionRunHelperProcess$"},
+			map[string]string{"LITHE_TEST_WORKSPACE_RUN_MODE": "serve"}, false),
 	)
 
-	h, p, conn := openIDEAPIRunProject(t, root)
-	cleanupIDEAPIRunProcess(t, h, p)
+	h, p, conn := openWorkspaceActionRunProject(t, root)
+	cleanupWorkspaceActionRunProcess(t, h, p)
 
-	started := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_run_start", map[string]any{"configurationID": "user:serve"}))
+	started := workspaceActionObject(t, workspaceActionCall(t, h, conn, "run/startConfiguration", map[string]any{"configurationID": "user:serve"}))
 	firstID, _ := started["operationID"].(string)
 	if !strings.HasPrefix(firstID, "ide-run-") || started["state"] != "running" {
-		t.Fatalf("lithe_run_start = %#v", started)
+		t.Fatalf("run/startConfiguration = %#v", started)
 	}
 	awaitStateWithin(t, h, 10*time.Second, "serve ready output", func() bool {
-		return p.ideAPI.current != nil && strings.Contains(p.ideAPI.current.output.all(), "ready\n")
+		return p.workspaceAction.current != nil && strings.Contains(p.workspaceAction.current.output.all(), "ready\n")
 	})
 
-	if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_run_start", map[string]any{"configurationID": "user:serve"})); code != "BUSY" {
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "run/startConfiguration", map[string]any{"configurationID": "user:serve"})); code != "BUSY" {
 		t.Fatalf("second start while running = %q, want BUSY", code)
 	}
-	if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_run_restart", map[string]any{"operationID": firstID})); code != "BUSY" {
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "run/restartOperation", map[string]any{"operationID": firstID})); code != "BUSY" {
 		t.Fatalf("restart while running = %q, want BUSY", code)
 	}
-	if p.ideAPI.current == nil || p.ideAPI.current.ID != firstID {
-		t.Fatalf("refused start/restart replaced active operation %+v", p.ideAPI.current)
+	if p.workspaceAction.current == nil || p.workspaceAction.current.ID != firstID {
+		t.Fatalf("refused start/restart replaced active operation %+v", p.workspaceAction.current)
 	}
-	ops := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operations_list", nil))["operations"].([]map[string]any)
+	ops := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/list", nil))["operations"].([]map[string]any)
 	if len(ops) != 1 || ops[0]["operationID"] != firstID || ops[0]["state"] != "running" || ops[0]["exitCode"] != nil || ops[0]["configurationID"] != "user:serve" {
 		t.Fatalf("operations while running = %#v", ops)
 	}
 
-	stopped := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operation_stop", map[string]any{"operationID": firstID}))
+	stopped := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/stop", map[string]any{"operationID": firstID}))
 	if stopped["operationID"] != firstID || (stopped["state"] != "stopping" && stopped["state"] != "cancelled") {
-		t.Fatalf("lithe_operation_stop = %#v", stopped)
+		t.Fatalf("operations/stop = %#v", stopped)
 	}
 	awaitStateWithin(t, h, 10*time.Second, "serve cancellation", func() bool {
-		return p.ideAPI.current != nil && p.ideAPI.current.ID == firstID && p.ideAPI.current.State == "cancelled" && !p.build.active()
+		return p.workspaceAction.current != nil && p.workspaceAction.current.ID == firstID && p.workspaceAction.current.State == "cancelled" && !p.build.active()
 	})
 
-	output := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operation_output", map[string]any{"operationID": firstID}))
+	output := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/readOutput", map[string]any{"operationID": firstID}))
 	if output["state"] != "cancelled" || output["exitCode"] != nil || !strings.Contains(fmt.Sprint(output["output"]), "ready\n") {
 		t.Fatalf("cancelled output = %#v", output)
 	}
-	if again := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operation_stop", map[string]any{"operationID": firstID})); again["state"] != "cancelled" {
+	if again := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/stop", map[string]any{"operationID": firstID})); again["state"] != "cancelled" {
 		t.Fatalf("idempotent stop = %#v", again)
 	}
 
-	restarted := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_run_restart", map[string]any{"operationID": firstID}))
+	restarted := workspaceActionObject(t, workspaceActionCall(t, h, conn, "run/restartOperation", map[string]any{"operationID": firstID}))
 	secondID, _ := restarted["operationID"].(string)
 	if !strings.HasPrefix(secondID, "ide-run-") || secondID == firstID || restarted["state"] != "running" {
-		t.Fatalf("lithe_run_restart = %#v", restarted)
+		t.Fatalf("run/restartOperation = %#v", restarted)
 	}
 	awaitStateWithin(t, h, 10*time.Second, "restarted serve ready output", func() bool {
-		return p.ideAPI.current != nil && p.ideAPI.current.ID == secondID && strings.Contains(p.ideAPI.current.output.all(), "ready\n")
+		return p.workspaceAction.current != nil && p.workspaceAction.current.ID == secondID && strings.Contains(p.workspaceAction.current.output.all(), "ready\n")
 	})
-	if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_run_restart", map[string]any{"operationID": firstID})); code != "OPERATION_EXPIRED" {
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "run/restartOperation", map[string]any{"operationID": firstID})); code != "OPERATION_EXPIRED" {
 		t.Fatalf("restarting expired ID = %q, want OPERATION_EXPIRED", code)
 	}
 
-	ideAPICall(t, h, conn, "lithe_operation_stop", map[string]any{"operationID": secondID})
+	workspaceActionCall(t, h, conn, "operations/stop", map[string]any{"operationID": secondID})
 	awaitStateWithin(t, h, 10*time.Second, "restarted serve cancellation", func() bool {
-		return p.ideAPI.current != nil && p.ideAPI.current.ID == secondID && p.ideAPI.current.State == "cancelled" && !p.build.active()
+		return p.workspaceAction.current != nil && p.workspaceAction.current.ID == secondID && p.workspaceAction.current.State == "cancelled" && !p.build.active()
 	})
 }
 
-func TestIDEAPIRunFailuresRefusalsAndNonZeroExit(t *testing.T) {
+func TestWorkspaceActionRunFailuresRefusalsAndNonZeroExit(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
 	missingBinary := filepath.Join(root, "no-such-binary")
-	writeIDEAPIRunConfigs(t, root, "local.yaml",
-		ideAPIRunExecutableConfig("user:missing", "Missing", "project", missingBinary, nil, nil, false),
-		ideAPIRunExecutableConfig("user:fail", "Fail", "project", executable,
-			[]string{"-test.run=^TestIDEAPIRunHelperProcess$"},
-			map[string]string{"LITHE_TEST_IDE_API_RUN_MODE": "exit-fail"}, false),
+	writeWorkspaceActionRunConfigs(t, root, "local.yaml",
+		workspaceActionRunExecutableConfig("user:missing", "Missing", "project", missingBinary, nil, nil, false),
+		workspaceActionRunExecutableConfig("user:fail", "Fail", "project", executable,
+			[]string{"-test.run=^TestWorkspaceActionRunHelperProcess$"},
+			map[string]string{"LITHE_TEST_WORKSPACE_RUN_MODE": "exit-fail"}, false),
 	)
 
-	h, p, conn := openIDEAPIRunProject(t, root)
-	cleanupIDEAPIRunProcess(t, h, p)
+	h, p, conn := openWorkspaceActionRunProject(t, root)
+	cleanupWorkspaceActionRunProcess(t, h, p)
 
 	// Invalid arguments at dispatch.
 	for _, tc := range []struct {
 		tool string
 		raw  json.RawMessage
 	}{
-		{"lithe_run_start", json.RawMessage(`{}`)},
-		{"lithe_run_start", json.RawMessage(`{bad`)},
-		{"lithe_run_restart", json.RawMessage(`{}`)},
-		{"lithe_run_restart", json.RawMessage(`{bad`)},
+		{"run/startConfiguration", json.RawMessage(`{}`)},
+		{"run/startConfiguration", json.RawMessage(`{bad`)},
+		{"run/restartOperation", json.RawMessage(`{}`)},
+		{"run/restartOperation", json.RawMessage(`{bad`)},
 	} {
-		if code := ideAPIFailureCode(h.app.ideAPIDispatch(context.Background(), conn, tc.tool, tc.raw)); code != "INVALID_ARGUMENTS" {
+		if code := workspaceActionFailureCode(h.app.dispatchWorkspaceAction(context.Background(), conn, tc.tool, tc.raw)); code != "INVALID_ARGUMENTS" {
 			t.Fatalf("%s(%s) = %q, want INVALID_ARGUMENTS", tc.tool, tc.raw, code)
 		}
 	}
@@ -592,63 +566,63 @@ func TestIDEAPIRunFailuresRefusalsAndNonZeroExit(t *testing.T) {
 		{"build:unloaded", "NOT_READY"},
 		{"user:unsupported", "NOT_SUPPORTED"},
 	} {
-		if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_run_start", map[string]any{"configurationID": tc.id})); code != tc.want {
+		if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "run/startConfiguration", map[string]any{"configurationID": tc.id})); code != tc.want {
 			t.Fatalf("start %s = %q, want %q", tc.id, code, tc.want)
 		}
 	}
-	if p.ideAPI.current != nil {
-		t.Fatalf("refused starts recorded %+v", p.ideAPI.current)
+	if p.workspaceAction.current != nil {
+		t.Fatalf("refused starts recorded %+v", p.workspaceAction.current)
 	}
 
-	// Direct check of ideAPIRefusal mapping.
-	if code := ideAPIFailureCode(ideAPIRefusal(refuseBuild(refusalBusy, "busy now"))); code != "BUSY" {
-		t.Fatalf("ideAPIRefusal(*buildRefusal) = %q, want BUSY", code)
+	// Direct check of workspaceActionRefusal mapping.
+	if code := workspaceActionFailureCode(workspaceActionRefusal(refuseBuild(refusalBusy, "busy now"))); code != "BUSY" {
+		t.Fatalf("workspaceActionRefusal(*buildRefusal) = %q, want BUSY", code)
 	}
-	if code := ideAPIFailureCode(ideAPIRefusal(errors.New("plain failure"))); code != "OPERATION_FAILED" {
-		t.Fatalf("ideAPIRefusal(error) = %q, want OPERATION_FAILED", code)
+	if code := workspaceActionFailureCode(workspaceActionRefusal(errors.New("plain failure"))); code != "OPERATION_FAILED" {
+		t.Fatalf("workspaceActionRefusal(error) = %q, want OPERATION_FAILED", code)
 	}
 
 	// Restart refusals for unknown and build operations.
-	if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_run_restart", map[string]any{"operationID": "operation-unknown"})); code != "NOT_FOUND" {
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "run/restartOperation", map[string]any{"operationID": "operation-unknown"})); code != "NOT_FOUND" {
 		t.Fatalf("unknown restart = %q, want NOT_FOUND", code)
 	}
 	var buildOpID string
-	h.app.post(func(*App) { buildOpID = p.recordIDEOperation("build", "Builder: build", "").ID })
+	h.app.post(func(*App) { buildOpID = p.recordWorkspaceOperation("build", "Builder: build", "").ID })
 	awaitStateWithin(t, h, 10*time.Second, "recorded build operation", func() bool { return buildOpID != "" })
-	if code := ideAPIFailureCode(ideAPICall(t, h, conn, "lithe_run_restart", map[string]any{"operationID": buildOpID})); code != "NOT_AVAILABLE" {
+	if code := workspaceActionFailureCode(workspaceActionCall(t, h, conn, "run/restartOperation", map[string]any{"operationID": buildOpID})); code != "NOT_AVAILABLE" {
 		t.Fatalf("build restart = %q, want NOT_AVAILABLE", code)
 	}
 
 	// Launch failure before process start produces LAUNCH_FAILED and settles as failed without exitCode.
-	launchFail := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_run_start", map[string]any{"configurationID": "user:missing"}))
-	if code := ideAPIFailureCode(launchFail); code != "LAUNCH_FAILED" {
+	launchFail := workspaceActionObject(t, workspaceActionCall(t, h, conn, "run/startConfiguration", map[string]any{"configurationID": "user:missing"}))
+	if code := workspaceActionFailureCode(launchFail); code != "LAUNCH_FAILED" {
 		t.Fatalf("missing executable start = %#v, want LAUNCH_FAILED", launchFail)
 	}
-	if p.ideAPI.current == nil || p.ideAPI.current.State != "failed" || p.ideAPI.current.ExitCode != nil || p.ideAPI.current.ConfigurationID != "user:missing" {
-		t.Fatalf("settled launch failure = %+v", p.ideAPI.current)
+	if p.workspaceAction.current == nil || p.workspaceAction.current.State != "failed" || p.workspaceAction.current.ExitCode != nil || p.workspaceAction.current.ConfigurationID != "user:missing" {
+		t.Fatalf("settled launch failure = %+v", p.workspaceAction.current)
 	}
 
 	// Non-zero exit settles as failed with its numeric exit code.
-	nonZero := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_run_start", map[string]any{"configurationID": "user:fail"}))
+	nonZero := workspaceActionObject(t, workspaceActionCall(t, h, conn, "run/startConfiguration", map[string]any{"configurationID": "user:fail"}))
 	failOpID, _ := nonZero["operationID"].(string)
 	if !strings.HasPrefix(failOpID, "ide-run-") {
 		t.Fatalf("non-zero exit start = %#v", nonZero)
 	}
 	awaitStateWithin(t, h, 10*time.Second, "non-zero exit run completion", func() bool {
-		return p.ideAPI.current != nil && p.ideAPI.current.ID == failOpID && p.ideAPI.current.State == "failed" && !p.build.active()
+		return p.workspaceAction.current != nil && p.workspaceAction.current.ID == failOpID && p.workspaceAction.current.State == "failed" && !p.build.active()
 	})
-	ops := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operations_list", nil))["operations"].([]map[string]any)
+	ops := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/list", nil))["operations"].([]map[string]any)
 	if len(ops) != 1 || ops[0]["operationID"] != failOpID || ops[0]["state"] != "failed" {
 		t.Fatalf("operations after exit-fail = %#v", ops)
 	}
-	if code, ok := ideAPIIntValue(t, ops[0]["exitCode"]); !ok || code != 7 {
+	if code, ok := workspaceActionIntValue(t, ops[0]["exitCode"]); !ok || code != 7 {
 		t.Fatalf("exitCode = %#v, want 7", ops[0]["exitCode"])
 	}
-	output := ideAPIObject(t, ideAPICall(t, h, conn, "lithe_operation_output", map[string]any{"operationID": failOpID}))
+	output := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/readOutput", map[string]any{"operationID": failOpID}))
 	if output["state"] != "failed" || !strings.Contains(fmt.Sprint(output["output"]), "failing-run\n") {
 		t.Fatalf("output after exit-fail = %#v", output)
 	}
-	if code, ok := ideAPIIntValue(t, output["exitCode"]); !ok || code != 7 {
+	if code, ok := workspaceActionIntValue(t, output["exitCode"]); !ok || code != 7 {
 		t.Fatalf("output exitCode = %#v, want 7", output["exitCode"])
 	}
 
@@ -659,8 +633,8 @@ func TestIDEAPIRunFailuresRefusalsAndNonZeroExit(t *testing.T) {
 	}
 	bh := newHarness(t, blockingKernel)
 	broot := t.TempDir()
-	writeIDEAPIRunConfigs(t, broot, "local.yaml",
-		ideAPIRunExecutableConfig("user:slow", "Slow", "project", executable, nil, nil, false),
+	writeWorkspaceActionRunConfigs(t, broot, "local.yaml",
+		workspaceActionRunExecutableConfig("user:slow", "Slow", "project", executable, nil, nil, false),
 	)
 	temporary := t.TempDir()
 	for _, variable := range []string{"TMPDIR", "TMP", "TEMP"} {
@@ -668,181 +642,39 @@ func TestIDEAPIRunFailuresRefusalsAndNonZeroExit(t *testing.T) {
 	}
 	bh.open(broot)
 	bp := bh.app.project
-	cleanupIDEAPIRunProcess(t, bh, bp)
+	cleanupWorkspaceActionRunProcess(t, bh, bp)
 	awaitStateWithin(t, bh, 10*time.Second, "blocking project build detection", func() bool { return !bp.build.loading })
 	bh.settle()
 	bsince := bp.runConfigs.generation
 	bh.app.post(func(a *App) { a.refreshRunConfigurations(bp) })
 	awaitRunConfigsAfter(t, bh, bp, bsince)
 	bh.settle()
-	bconn := &ideAPIConnection{workspaceKey: bp.root, permissions: core.IDEPermissions{Execute: true}}
+	bconn := &workspaceAccess{workspaceKey: bp.root, ref: bp.pluginContext}
 
 	callCtx, cancelCall := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancelCall()
 	answerCh := make(chan any, 1)
 	go func() {
 		raw, _ := json.Marshal(map[string]any{"configurationID": "user:slow"})
-		answerCh <- bh.app.ideAPIDispatch(callCtx, bconn, "lithe_run_start", raw)
+		answerCh <- bh.app.dispatchWorkspaceAction(callCtx, bconn, "run/startConfiguration", raw)
 	}()
 	awaitValueWithin(t, bh, 10*time.Second, blockingKernel.planning, "CreateRunLaunchPlan")
 	cancelCall()
 	slowResult := awaitValueWithin(t, bh, 10*time.Second, answerCh, "cancelled launch wait answer")
-	if code := ideAPIFailureCode(slowResult); code != "TIMEOUT" {
+	if code := workspaceActionFailureCode(slowResult); code != "TIMEOUT" {
 		t.Fatalf("cancelled launch wait = %#v, want TIMEOUT", slowResult)
 	}
 
-	opsPreparing := ideAPIObject(t, ideAPICall(t, bh, bconn, "lithe_operations_list", nil))["operations"].([]map[string]any)
+	opsPreparing := workspaceActionObject(t, workspaceActionCall(t, bh, bconn, "operations/list", nil))["operations"].([]map[string]any)
 	if len(opsPreparing) != 1 || opsPreparing[0]["state"] != "preparing" || opsPreparing[0]["configurationID"] != "user:slow" {
 		t.Fatalf("operations while preparing = %#v", opsPreparing)
 	}
 	slowID, _ := opsPreparing[0]["operationID"].(string)
-	stopped := ideAPIObject(t, ideAPICall(t, bh, bconn, "lithe_operation_stop", map[string]any{"operationID": slowID}))
+	stopped := workspaceActionObject(t, workspaceActionCall(t, bh, bconn, "operations/stop", map[string]any{"operationID": slowID}))
 	if stopped["state"] != "stopping" && stopped["state"] != "cancelled" {
 		t.Fatalf("stop preparing run = %#v", stopped)
 	}
 	awaitStateWithin(t, bh, 10*time.Second, "cancelled preparing run", func() bool {
-		return bp.ideAPI.current != nil && bp.ideAPI.current.ID == slowID && bp.ideAPI.current.State == "cancelled" && !bp.build.active()
+		return bp.workspaceAction.current != nil && bp.workspaceAction.current.ID == slowID && bp.workspaceAction.current.State == "cancelled" && !bp.build.active()
 	})
-}
-
-func TestIDEAPIRunFlowThroughStdioHelper(t *testing.T) {
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	writeIDEAPIRunConfigs(t, root, "local.yaml",
-		ideAPIRunExecutableConfig("user:quick", "Quick", "project", executable,
-			[]string{"-test.run=^TestIDEAPIRunHelperProcess$"},
-			map[string]string{"LITHE_TEST_IDE_API_RUN_MODE": "quick"}, false),
-	)
-
-	h, p, _ := openIDEAPIRunProject(t, root)
-	cleanupIDEAPIRunProcess(t, h, p)
-
-	helper, err := h.app.ideAPIHelperPath()
-	if err != nil {
-		t.Fatalf("locate staged helper (run with desktop-go.sh): %v", err)
-	}
-	configuration, err := h.app.ideAPIEnable(p, core.IDEPermissions{Execute: true}, helper)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { h.app.ideAPIDisable(p) })
-
-	var config struct {
-		Servers map[string]struct {
-			Command string   `json:"command"`
-			Args    []string `json:"args"`
-		} `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(configuration, &config); err != nil {
-		t.Fatal(err)
-	}
-	server := config.Servers["lithe"]
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, server.Command, server.Args...)
-	cmd.WaitDelay = time.Second
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		_ = stdin.Close()
-		cancel()
-		_ = cmd.Wait()
-	}()
-
-	in, out := json.NewEncoder(stdin), json.NewDecoder(stdout)
-	id := 0
-	request := func(method string, params any) json.RawMessage {
-		t.Helper()
-		id++
-		if err := in.Encode(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
-			t.Fatal(err)
-		}
-		var reply struct {
-			ID     int
-			Result json.RawMessage
-			Error  json.RawMessage
-		}
-		decoded := make(chan error, 1)
-		go func() { decoded <- out.Decode(&reply) }()
-		if err := awaitValueWithin(t, h, 10*time.Second, decoded, method+" reply"); err != nil {
-			t.Fatalf("%s reply: %v (session: %v)", method, err, ctx.Err())
-		}
-		if reply.ID != id || len(reply.Result) == 0 {
-			t.Fatalf("%s: expected reply %d, got %d, error %s", method, id, reply.ID, reply.Error)
-		}
-		return reply.Result
-	}
-	callTool := func(tool string, args map[string]any) map[string]any {
-		t.Helper()
-		raw := request("tools/call", map[string]any{"name": tool, "arguments": args})
-		var response struct {
-			IsError           bool           `json:"isError"`
-			StructuredContent map[string]any `json:"structuredContent"`
-		}
-		if err := json.Unmarshal(raw, &response); err != nil {
-			t.Fatalf("decode %s response %s: %v", tool, raw, err)
-		}
-		if response.IsError {
-			t.Fatalf("%s returned MCP error: %s", tool, raw)
-		}
-		return response.StructuredContent
-	}
-
-	request("initialize", map[string]any{
-		"protocolVersion": "2025-11-25",
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]string{"name": "workbench-run-test", "version": "1"},
-	})
-	if err := in.Encode(map[string]string{"jsonrpc": "2.0", "method": "notifications/initialized"}); err != nil {
-		t.Fatal(err)
-	}
-
-	list := callTool("lithe_run_list", map[string]any{})
-	rawConfigs, ok := list["configurations"].([]any)
-	if !ok || len(rawConfigs) != 1 {
-		t.Fatalf("mcp lithe_run_list = %#v", list)
-	}
-	firstCfg := rawConfigs[0].(map[string]any)
-	if firstCfg["configurationID"] != "user:quick" || firstCfg["ready"] != true {
-		t.Fatalf("mcp first configuration = %#v", firstCfg)
-	}
-
-	started := callTool("lithe_run_start", map[string]any{"configurationID": "user:quick"})
-	opID, _ := started["operationID"].(string)
-	if !strings.HasPrefix(opID, "ide-run-") {
-		t.Fatalf("mcp lithe_run_start = %#v", started)
-	}
-	awaitStateWithin(t, h, 10*time.Second, "quick run completion", func() bool {
-		return p.ideAPI.current != nil && p.ideAPI.current.ID == opID && p.ideAPI.current.State == "completed" && !p.build.active()
-	})
-
-	ops := callTool("lithe_operations_list", map[string]any{})
-	rawOps, ok := ops["operations"].([]any)
-	if !ok || len(rawOps) != 1 {
-		t.Fatalf("mcp lithe_operations_list = %#v", ops)
-	}
-	opEntry := rawOps[0].(map[string]any)
-	if opEntry["operationID"] != opID || opEntry["state"] != "completed" || opEntry["configurationID"] != "user:quick" {
-		t.Fatalf("mcp operation entry = %#v", opEntry)
-	}
-	if code, ok := ideAPIIntValue(t, opEntry["exitCode"]); !ok || code != 0 {
-		t.Fatalf("mcp exitCode = %#v, want 0", opEntry["exitCode"])
-	}
-
-	outPage := callTool("lithe_operation_output", map[string]any{"operationID": opID})
-	if outPage["state"] != "completed" || outPage["hasMore"] != false || outPage["reset"] != false || !strings.Contains(fmt.Sprint(outPage["output"]), "quick-run-ok\n") {
-		t.Fatalf("mcp lithe_operation_output = %#v", outPage)
-	}
 }

@@ -33,6 +33,7 @@ func (s *Service) buildCaller(ctx context.Context) (pluginhost.Caller, *BackendS
 	if session == nil || session.Session.ID != caller.SessionID {
 		return caller, nil, failure(pluginhost.CodeCancelled, "The requesting backend session ended.")
 	}
+	session.touch()
 	return caller, session, nil
 }
 

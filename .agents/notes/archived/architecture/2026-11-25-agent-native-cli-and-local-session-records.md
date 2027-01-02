@@ -176,7 +176,7 @@ Core 定义一套与具体 Agent 无关的会话事件，两种模式都翻译�
 - Lithe 自己的标注（置顶、自定义标题）不是缓存，存在 Application Support，和缓存分开。
 - 所有写入都在平台可写目录，不碰程序包，符合运行时只读边界。
 
-**MCP 会话搜索。** 在[“IDE 连接”](../../implemented/architecture/2026-09-30-ide-capabilities-and-local-mcp.md)（`ide-host`）里增加两个只读工具：会话搜索和会话读取（候选名 `lithe_sessions_search`、`lithe_sessions_read`）。
+**MCP 会话搜索。** 在[“IDE 连接”](../../archived/architecture/2026-09-30-ide-capabilities-and-local-mcp.md)（`ide-host`）里增加两个只读工具：会话搜索和会话读取（候选名 `lithe_sessions_search`、`lithe_sessions_read`）。
 
 - 只有同时满足三个条件时才提供：用户打开了 IDE 连接、打开了单独的“允许 MCP 客户端搜索本地会话”开关、并且同意读取该 Agent 的会话。
 - 结果条数和字节数都有上限。

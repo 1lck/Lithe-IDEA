@@ -94,12 +94,6 @@ type Kernel interface {
 	EditBuildIgnoredPaths(ctx context.Context, request core.BuildIgnoredPathsEditRequest) (core.BuildIgnoredPathsEdit, error)
 	EditBuildLinkedRoots(ctx context.Context, request core.BuildLinkedRootsEditRequest) (core.BuildLinkedRootsEdit, error)
 	RelocateBuildLinkedRoots(ctx context.Context, request core.BuildLinkedRootsRelocateRequest) (core.BuildLinkedRootsRelocateResult, error)
-	IDEHostOpen(ctx context.Context, request core.IDEHostOpenRequest) (core.IDEHostOpenResult, error)
-	IDEHostPoll(ctx context.Context, hostID string) (core.IDEHostPollResult, error)
-	IDEHostRespond(ctx context.Context, hostID, requestID string, result any) (core.IDEHostRespondResult, error)
-	IDEHostClose(ctx context.Context, hostID string) (core.IDEHostCloseResult, error)
-	IDEHostValidate(ctx context.Context, name string, arguments any, permissions core.IDEPermissions, toolExposure []core.IDEToolExposure) (core.IDEHostValidateResult, error)
-	IDEHostOutputPage(ctx context.Context, snapshot any, cursor string) (json.RawMessage, error)
 	PlanBuildInvocation(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildInvocationRequest) (core.BuildInvocation, error)
 	CheckBuildToolVersion(ctx context.Context, manifest json.RawMessage, buildSystemID, runtime, output string) (core.BuildToolVersion, error)
 	PlanBuildModel(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error)
@@ -794,8 +788,8 @@ type project struct {
 	observe gitObservation
 	// autoFetch is the background fetch of the project's repositories (git_auto_fetch.go).
 	autoFetch autoFetchState
-	// ideAPI is the project's IDE API connection for plugins and MCP clients (ide_api.go).
-	ideAPI ideAPIState
+	// workspaceAction records the latest execution for workspace actions.
+	workspaceAction workspaceExecutions
 	// tasks is the status-bar popover listing active background tasks (background_tasks.go).
 	tasks backgroundTasksState
 	// pluginViewTabs are the editor tabs showing plugin tool window views (plugin_view_tab.go).
@@ -1076,8 +1070,6 @@ type App struct {
 	pluginServerMu sync.Mutex
 	// inline is the editor's AI inline edit dialog (inlineedit.go).
 	inline inlineEditState
-	// ideAPIBridgeState lets the IDE Connection settings page reach the open project (settings_ide_api.go).
-	ideAPIBridgeState ideAPIBridge
 	// pluginServers are the language servers this window started, keyed by plugin.
 	pluginServers map[string]*pluginServer
 	// Native restart tokens prevent a late stop completion from restarting a
@@ -2213,7 +2205,6 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		}
 		a.activeProjectMappings.Store(p.fileTypeMappings)
 		a.loadProjectFileTypeMappings(p, p.fileTypeMappings)
-		a.ideAPISetProject(p)
 		if a.plugins != nil && a.plugins.Contexts != nil {
 			p.pluginContext = a.plugins.Contexts.OpenWithTrust(root, p.trust.allowed()).ContextRef
 		}
@@ -2354,7 +2345,6 @@ func (a *App) disposeProject(p *project) {
 		a.closeNavigation()
 	}
 	a.cancelPrompts()
-	a.ideAPIDisable(p)
 	if p.remote == nil {
 		finishLog := a.prepareLogClose(p, gitTimeout)
 		if finishLog != nil {
@@ -2417,7 +2407,6 @@ func (a *App) disposeProject(p *project) {
 		a.sessions.forgetProject(a)
 	}
 	a.chrome.setRemote(false)
-	a.ideAPISetProject(nil)
 	a.focus = focusTarget{}
 	a.dnd.tool.Cancel()
 	a.dnd.tab.Cancel()

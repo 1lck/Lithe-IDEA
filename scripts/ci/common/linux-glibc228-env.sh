@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manages and runs commands inside the pinned AlmaLinux 8.10 (glibc 2.28) build container so
-# Linux Rust Core archives, helper binaries, and cgo-linked desktop packages stay compatible
+# Linux Rust Core archives and cgo-linked desktop packages stay compatible
 # with distributions shipping glibc 2.28+ (such as UOS 1070, Kylin V10, Debian 10+, Ubuntu 20.04+).
 #
 # Usage:

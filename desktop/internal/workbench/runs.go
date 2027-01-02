@@ -42,7 +42,7 @@ const (
 )
 
 // runEntry is one session of the Run window: an execution the Build window, a run
-// configuration or the IDE API started (operation, while it runs), a build model load (sync),
+// configuration or the workspace service started (operation, while it runs), a build model load (sync),
 // or a run a plugin started (pluginID). It keeps the execution's console, when it started and ended, and
 // how. A plugin's process belongs to the plugin service, which also owns stopping it.
 type runEntry struct {

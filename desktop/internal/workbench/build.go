@@ -116,7 +116,7 @@ type buildState struct {
 	targetID                string
 	taskID                  string
 
-	// operation is the Build window's one task, model or IDE API build at a time; running are
+	// operation is the Build window's one task, model or workspace service build at a time; running are
 	// the applications and services that run, any number at once but one per run key
 	// (buildOperation.key), oldest first.
 	operation *buildOperation
@@ -212,8 +212,8 @@ type buildOperation struct {
 	cancelled  bool
 	// stopped is closed by stop.
 	stopped chan struct{}
-	// ide is the execution's IDE API identity and state (ide_api_dispatch.go).
-	ide *ideAPIOperation
+	// ide is the execution's workspace service identity and state (workspace_action_dispatch.go).
+	ide *workspaceOperation
 	// session is the execution's tab in the Run window, which holds its console.
 	session *runEntry
 	// decoder decodes the execution's output on the goroutines that read it.
@@ -253,7 +253,7 @@ func (a *App) beginOperation(p *project, kind, label, configuration, key string,
 		remote: p.remote != nil,
 	}
 	a.addRunSession(p, operation.session)
-	operation.ide = p.recordIDEOperation(kind, label, configuration)
+	operation.ide = p.recordWorkspaceOperation(kind, label, configuration)
 	operation.ide.output = &operation.session.output
 	if key != "" {
 		p.build.running = append(p.build.running, operation)
@@ -398,7 +398,7 @@ func (o *buildOperation) stop() {
 }
 
 // buildRefusal is a start the window refused before it reserved an operation. code is the
-// IDE API failure code a tool call reports for it; the Build window shows nothing for one,
+// workspace service failure code a tool call reports for it; the Build window shows nothing for one,
 // because its controls never offer the refused start.
 type buildRefusal struct {
 	code, message string
@@ -406,7 +406,7 @@ type buildRefusal struct {
 
 func (r *buildRefusal) Error() string { return r.message }
 
-// The IDE API failure codes a refused start maps to (Lithe-core-rust rust/contracts/ide-api/v1.md).
+// The workspace service failure codes a refused start maps to (Lithe-core-rust shared/plugins/contract/v1/README.md).
 const (
 	refusalInvalid      = "INVALID_ARGUMENTS"
 	refusalNotFound     = "NOT_FOUND"
@@ -415,7 +415,7 @@ const (
 	refusalBusy         = "BUSY"
 )
 
-// refuseBuild returns the refusal of a start with the IDE API code and message.
+// refuseBuild returns the refusal of a start with the workspace service code and message.
 func refuseBuild(code, message string) error { return &buildRefusal{code: code, message: message} }
 
 // errBuildBusy refuses a start while the window runs another execution.
@@ -1772,12 +1772,12 @@ func buildTaskSelection(instance *buildInstance, task *pluginservice.BuildTaskDe
 }
 
 // runBuildTask runs one declared or model task of the selected instance. The Build window
-// passes its stored selection and no user arguments; the IDE API passes the identities a
+// passes its stored selection and no user arguments; the workspace service passes the identities a
 // client chose. It returns the execution it reserved; validation refusals are returned instead
 // so a tool call can report them, and the Build window keeps its notification and ignores them.
 func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userArguments []string) (*buildOperation, error) {
 	// A task runs the build tool on the project: in safe mode the user is asked to trust it
-	// first, and the task starts once trusted. The caller, such as the IDE API, is refused. A
+	// first, and the task starts once trusted. The caller, such as the workspace service, is refused. A
 	// remote workspace's build tool runs on its host, which a task does not reach yet.
 	if a.refuseRemote(p, "build_task") {
 		return nil, refuseBuild(refusalNotReady, "the workspace is remote")
@@ -1842,7 +1842,7 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 	messages := a.text.Build
 	logs := a.logSink
 	userArguments = append([]string(nil), userArguments...)
-	op := a.beginBuildOperation(p, "build", ideAPIBuildLabel(instance, taskID), "", restartWithInstance(instance.ID, func(a *App, p *project) {
+	op := a.beginBuildOperation(p, "build", workspaceActionBuildLabel(instance, taskID), "", restartWithInstance(instance.ID, func(a *App, p *project) {
 		_, _ = a.runBuildTask(p, projectID, targetID, taskID, userArguments)
 	}))
 	op.setModelInputs(inputCapture.slots)
@@ -3058,7 +3058,7 @@ func (a *App) endBuildOperation(p *project, op *buildOperation, state string, ex
 	return true
 }
 
-// endBuildSession records in op's session that the execution ended in state, the IDE API's
+// endBuildSession records in op's session that the execution ended in state, the workspace service's
 // "completed", "failed" or "cancelled", with status as its summary.
 func (a *App) endBuildSession(op *buildOperation, state, status string) {
 	session := op.session
@@ -3125,13 +3125,28 @@ func (a *App) finishBuildRun(p *project, op *buildOperation, err error) {
 	}
 }
 
+func isBuildCancelledError(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, errBuildModelInputsRevoked) {
+		return true
+	}
+	var function *pluginservice.FunctionError
+	if errors.As(err, &function) && function.Code == "plugin.function.cancelled" {
+		return true
+	}
+	var provider *buildprovider.ProviderError
+	if errors.As(err, &provider) && (provider.Code == "cancelled" || provider.Code == "plugin.function.cancelled") {
+		return true
+	}
+	return false
+}
+
 // finishBuildError ends op with err. A stopped operation is cancelled; an execution that failed
 // before it launched keeps err as the reason its start failed.
 func (a *App) finishBuildError(p *project, op *buildOperation, err error) {
 	if err == nil {
 		return
 	}
-	if op.cancelled || errors.Is(err, context.Canceled) || errors.Is(err, errBuildModelInputsRevoked) {
+	if op.cancelled || isBuildCancelledError(err) {
 		a.endBuildOperation(p, op, "cancelled", nil, "", a.text.Build.Cancelled)
 		return
 	}

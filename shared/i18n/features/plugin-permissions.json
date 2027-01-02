@@ -371,6 +371,76 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.marketplace.permissionDiagnosticsRead",
+      "description": "Plugin permission list: what diagnostics.read allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionDiagnosticsCheck",
+      "description": "Plugin permission list: what diagnostics.check allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionSymbolsRead",
+      "description": "Plugin permission list: what symbols.read allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionBuildModelRead",
+      "description": "Plugin permission list: what build.model.read allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionBuildOptionsWrite",
+      "description": "Plugin permission list: what build.options.write allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionBuildExecute",
+      "description": "Plugin permission list: what build.execute allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionRunConfigurationsRead",
+      "description": "Plugin permission list: what run.configurations.read allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionRunConfigurationsExecute",
+      "description": "Plugin permission list: what run.configurations.execute allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionOperationsRead",
+      "description": "Plugin permission list: what operations.read allows",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionOperationsStop",
+      "description": "Plugin permission list: what operations.stop allows",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -427,7 +497,17 @@
       "desktop.marketplace.permissionAgentsSessionsRead": "Read agent session files with your approval",
       "desktop.marketplace.permissionAgentsUsageRead": "Read usage totals and model names for agents with usage recording enabled",
       "desktop.marketplace.permissionAgentsConfiguration": "With your approval, read and change an agent's declared configuration files, instructions and skills",
-      "desktop.marketplace.permissionAIGenerate": "Send a prompt to the AI provider you configured for Lithe and read its answer"
+      "desktop.marketplace.permissionAIGenerate": "Send a prompt to the AI provider you configured for Lithe and read its answer",
+      "desktop.marketplace.permissionDiagnosticsRead": "Read published compiler and language diagnostics for your workspace",
+      "desktop.marketplace.permissionDiagnosticsCheck": "Compare clean open files against disk and wait for versioned diagnostics",
+      "desktop.marketplace.permissionSymbolsRead": "Query definitions, references, workspace symbols and document outlines",
+      "desktop.marketplace.permissionBuildModelRead": "Read build instances, projects, targets, tasks and declared options",
+      "desktop.marketplace.permissionBuildOptionsWrite": "Change local build option overrides and reload build instances",
+      "desktop.marketplace.permissionBuildExecute": "Reload build models and execute declared or model build tasks",
+      "desktop.marketplace.permissionRunConfigurationsRead": "List saved run configurations and their readiness without secrets or arguments",
+      "desktop.marketplace.permissionRunConfigurationsExecute": "Start and restart saved run configurations for your workspace",
+      "desktop.marketplace.permissionOperationsRead": "List retained build or run operations and read their console output",
+      "desktop.marketplace.permissionOperationsStop": "Stop active build or run operations by operation ID"
     },
     "zh-CN": {
       "desktop.marketplace.permissionVcs": "为项目运行版本控制工具",
@@ -482,7 +562,17 @@
       "desktop.marketplace.permissionAgentsSessionsRead": "经你同意后读取 Agent 会话文件",
       "desktop.marketplace.permissionAgentsUsageRead": "读取已开启用量记录的 Agent 的用量汇总和模型名称",
       "desktop.marketplace.permissionAgentsConfiguration": "经你同意后读取和修改 Agent 声明的配置文件、指令和技能",
-      "desktop.marketplace.permissionAIGenerate": "向你在 Lithe 中配置的 AI 提供方发送提示词并读取回答"
+      "desktop.marketplace.permissionAIGenerate": "向你在 Lithe 中配置的 AI 提供方发送提示词并读取回答",
+      "desktop.marketplace.permissionDiagnosticsRead": "读取工作区中已发布的编译和语言诊断",
+      "desktop.marketplace.permissionDiagnosticsCheck": "对照磁盘检查未修改的已打开文件并等待版本化诊断",
+      "desktop.marketplace.permissionSymbolsRead": "查询代码定义、引用、工作区符号和文件大纲",
+      "desktop.marketplace.permissionBuildModelRead": "读取构建实例、项目、目标、任务和已声明选项",
+      "desktop.marketplace.permissionBuildOptionsWrite": "修改本机构建选项覆盖并重新加载构建实例",
+      "desktop.marketplace.permissionBuildExecute": "重新加载构建模型并执行已声明或模型构建任务",
+      "desktop.marketplace.permissionRunConfigurationsRead": "列出已保存的运行配置及其就绪状态，不含密钥或启动参数",
+      "desktop.marketplace.permissionRunConfigurationsExecute": "为工作区启动和重启已保存的运行配置",
+      "desktop.marketplace.permissionOperationsRead": "列出保留的构建或运行执行记录并读取其控制台输出",
+      "desktop.marketplace.permissionOperationsStop": "按执行标识停止正在进行的构建或运行操作"
     }
   }
 }

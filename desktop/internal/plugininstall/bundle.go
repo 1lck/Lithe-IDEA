@@ -28,6 +28,7 @@ type Bundle struct {
 	KeyID      string   `json:"keyID"`
 	PublicKey  string   `json:"publicKey"`
 	TreeSHA256 string   `json:"treeSHA256"`
+	Optional   bool     `json:"optional,omitempty"`
 	UpdateOnly bool     `json:"updateOnly,omitempty"`
 }
 
