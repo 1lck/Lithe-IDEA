@@ -261,9 +261,6 @@ func (w *window) serverDetail(language i18n.Language, l *languageServersState, r
 			})
 			return
 		}
-		if !l.add.open && (row.Server == nil || row.Server.PluginID == "") {
-			ui.Wrap(i18n.Shared(language, "desktop.languageServers.pluginTip")).FillWidth().FontSize(buildSmall).Color(w.bp.sub)
-		}
 		ui.Part("choices")
 		w.serverChoices(language, l, row)
 		if l.fields.server != "" && l.fields.server == l.target() {
@@ -452,6 +449,10 @@ func (w *window) serverChoices(language i18n.Language, l *languageServersState, 
 				w.serverOption(i18n.SharedFormat(language, "desktop.languageServers.unavailable", map[string]string{"server": draft.Server}), "", true, true, nil)
 			}
 		})
+		if !l.add.open && len(row.Form.Servers) > 0 && (l.downloads.fetch != nil || l.downloads.upstream.fetch != nil) {
+			ui.Part("alternatives")
+			w.serverAlternatives(language, &l.downloads, row.ID)
+		}
 		if !l.add.open && (len(row.Form.Servers) == 0 || l.downloads.open) {
 			ui.Part("language-support")
 			ui.Column().FillWidth().MinWidth(0).Gap(4).Children(func() { w.serverSupport(language, row.LanguageServerLanguage) })
@@ -465,6 +466,26 @@ func (w *window) serverChoices(language i18n.Language, l *languageServersState, 
 		if l.add.open {
 			ui.Part("create")
 			w.serverAddRow(language, l)
+		}
+	})
+}
+
+// Keep the names discoverable once the first server has been configured.
+func (w *window) serverAlternatives(language i18n.Language, downloads *serverDownloads, id string) {
+	label := i18n.Shared(language, "desktop.languageServers.more")
+	button := ui.ButtonBase(label).FillWidth().Height(28).Gap(8).PadX(8).Items(ui.Center).Justify(ui.Start).Hover(ui.Look{}.Background(w.bp.hover))
+	if button.Clicked() {
+		downloads.open = !downloads.open
+	}
+	button.Children(func() {
+		chevron := icons.ChevronRight
+		if downloads.open {
+			chevron = icons.ChevronDown
+		}
+		ui.Icon(chevron).Size(12, 12).Shrink(0).Color(w.bp.sub)
+		ui.Text(label).FontSize(buildFont).Color(w.bp.text).Shrink(0)
+		if names := downloads.upstream.summaries[id]; !downloads.open && names != "" {
+			ui.Text(names).FontSize(buildSmall).Color(w.bp.sub).Shrink(1).MinWidth(0).Ellipsis().EllipsisTooltip(true)
 		}
 	})
 }

@@ -21,12 +21,37 @@ import (
 // The release list and the plugin marketplace load independently. A failed request
 // for one must not prevent using the other.
 type serverReleases struct {
-	fetch    *ui.EffectState[marketplace.ServerCatalog, int]
+	releaseCatalog
+	fetch    *ui.EffectState[releaseCatalog, int]
 	status   marketStatus
 	request  int
-	offers   marketplace.ServerCatalog
 	selected map[string]string
 	dialog   *serverDownloadDialog
+}
+
+type releaseCatalog struct {
+	offers    marketplace.ServerCatalog
+	summaries map[string]string
+}
+
+func (r *serverReleases) bind(fetch func(context.Context) (marketplace.ServerCatalog, error)) {
+	r.fetch = ui.NewEffect[releaseCatalog, int](func(ctx context.Context) (releaseCatalog, error) {
+		offers, err := fetch(ctx)
+		if err != nil {
+			return releaseCatalog{}, err
+		}
+		summaries := make(map[string]string, len(offers))
+		for id, servers := range offers {
+			var names []string
+			for _, offer := range servers {
+				if len(offer.Releases) > 0 {
+					names = append(names, offer.Name)
+				}
+			}
+			summaries[id] = strings.Join(names, " · ")
+		}
+		return releaseCatalog{offers: offers, summaries: summaries}, nil
+	})
 }
 
 type serverDownloadDialog struct {
@@ -44,14 +69,14 @@ type serverDownloadDialog struct {
 func (l *languageServersState) takeRelease(report func(error)) {
 	r := &l.downloads.upstream
 	if r.status == marketLoading {
-		if offers, err, ok := r.fetch.Take(); ok {
+		if catalog, err, ok := r.fetch.Take(); ok {
 			if err != nil {
 				r.status = marketFailed
 				if report != nil {
 					report(err)
 				}
 			} else {
-				r.status, r.offers = marketReady, offers
+				r.status, r.releaseCatalog = marketReady, catalog
 				l.filtered = nil
 				r.selected = make(map[string]string)
 			}
@@ -109,7 +134,8 @@ func (l *languageServersState) useRelease(dialog *serverDownloadDialog, path str
 	key := base
 	for i := 2; ; i++ {
 		entry := draft.Servers[key]
-		if member[string](entry, "command") == command && (release.Runtime == "" || slices.Contains(member[[]string](entry, "arguments"), path)) {
+		previousArgs := member[[]string](entry, "arguments")
+		if member[string](entry, "command") == command && (release.Runtime == "" || slices.Contains(previousArgs, path) || slices.Equal(previousArgs, args)) {
 			l.choose(file.language, key)
 			return
 		}
@@ -120,6 +146,12 @@ func (l *languageServersState) useRelease(dialog *serverDownloadDialog, path str
 		key = base + "-" + strconv.Itoa(i)
 	}
 	config := map[string]any{"displayName": displayName, "command": command, "arguments": args}
+	if len(offer.InitializationOptions) > 0 {
+		config["initializationOptions"] = offer.InitializationOptions
+	}
+	if len(offer.WorkspaceConfiguration) > 0 {
+		config["workspaceConfiguration"] = offer.WorkspaceConfiguration
+	}
 	if len(offer.Environment) > 0 {
 		env := make(map[string]string)
 		for k, v := range offer.Environment {
@@ -197,6 +229,9 @@ func (w *window) serverDownloadModal() {
 			if release.Installer != nil {
 				ui.Wrap(i18n.Shared(language, "desktop.languageServers.manager")).FontSize(12).Color(w.pal.warning)
 			}
+			if focus := serverFocus(language, dialog.offer.Focus); focus != "" {
+				ui.Wrap(i18n.SharedFormat(language, "desktop.languageServers.specialized", map[string]string{"focus": focus})).Color(w.pal.warning)
+			}
 			if dialog.offer.Requires != "" {
 				ui.Text(dialog.offer.Requires).Color(w.pal.muted)
 			}
@@ -270,6 +305,18 @@ func (w *window) serverIdentity(language string, server core.ListedServer) (labe
 	return label, icon
 }
 
+func serverFocus(language i18n.Language, focus string) string {
+	switch focus {
+	case "diagnostics":
+		return i18n.Shared(language, "desktop.languageServers.diagnostics")
+	case "lint-format":
+		return i18n.Shared(language, "desktop.languageServers.lintFormat")
+	case "framework":
+		return i18n.Shared(language, "desktop.languageServers.framework")
+	}
+	return ""
+}
+
 func (w *window) serverReleaseRows(language i18n.Language, row LanguageServerLanguage) bool {
 	l := w.languageServers
 	r := &l.downloads.upstream
@@ -295,21 +342,27 @@ func (w *window) serverReleaseRows(language i18n.Language, row LanguageServerLan
 		if len(offer.Releases) == 0 {
 			continue
 		}
-		if !shown {
+		if !shown && len(l.rows[row.ID].Form.Servers) == 0 {
 			ui.Text(i18n.Shared(language, "desktop.languageServers.official")).FontSize(buildSmall).Color(w.bp.sub).PadLeft(8)
-			shown = true
 		}
+		shown = true
 		ui.Key("release:" + offer.ID)
 		ui.Row().FillWidth().MinWidth(0).PadX(8).Height(36).Gap(8).Items(ui.Center).Children(func() {
 			w.serverLogo(offer.Icon, row)
 			ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(offer.Name).FontSize(buildFont).Color(w.bp.text).Ellipsis()
-				if offer.Requires != "" {
-					requirement := offer.Requires
-					if offer.ToolVersion != "" {
-						requirement += " " + offer.ToolVersion
+				ui.Text(offer.Name).FontSize(buildFont).Color(w.bp.text).Ellipsis().EllipsisTooltip(true)
+				detail := offer.Requires
+				if offer.ToolVersion != "" {
+					detail += " " + offer.ToolVersion
+				}
+				if focus := serverFocus(language, offer.Focus); focus != "" {
+					if detail != "" {
+						focus += " · " + detail
 					}
-					ui.Text(requirement).FontSize(buildTiny).Color(w.bp.sub).Ellipsis()
+					detail = focus
+				}
+				if detail != "" {
+					ui.Text(detail).FontSize(buildTiny).Color(w.bp.sub).Ellipsis().EllipsisTooltip(true)
 				}
 			})
 			if offer.Method == "toolchain" {
@@ -341,7 +394,15 @@ func (w *window) serverReleaseRows(language i18n.Language, row LanguageServerLan
 			} else {
 				ui.Text(label(choice)).FontSize(buildSmall).Color(w.bp.sub)
 			}
-			if ui.Button(i18n.Shared(language, "native.download")).Icon(icons.Download).Primary().Small().Disabled(selected.Version == "" || l.busy() || l.locked() || r.dialog != nil).Clicked() {
+			labelDownload := i18n.Shared(language, "native.download")
+			disabled := selected.Version == "" || l.busy() || l.locked() || r.dialog != nil
+			var download bool
+			if w.extent-serverListWidth < 620 {
+				download = w.iconButton(icons.Download, labelDownload, disabled)
+			} else {
+				download = ui.Button(labelDownload).Icon(icons.Download).Outline().Small().Shrink(0).Disabled(disabled).Clicked()
+			}
+			if download {
 				w.showServerDownload(offer, selected)
 			}
 		})

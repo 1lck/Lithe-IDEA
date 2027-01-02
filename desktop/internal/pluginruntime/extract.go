@@ -34,13 +34,14 @@ type archiveLink struct {
 }
 
 type extraction struct {
-	ctx     context.Context
-	root    *os.Root
-	prefix  string
-	paths   map[string]string
-	links   []archiveLink
-	total   int64
-	entries int
+	ctx        context.Context
+	root       *os.Root
+	prefix     string
+	executable string
+	paths      map[string]string
+	links      []archiveLink
+	total      int64
+	entries    int
 }
 
 func extract(ctx context.Context, file *os.File, directory string, artifact Artifact) (_ []inventoryEntry, err error) {
@@ -50,6 +51,9 @@ func extract(ctx context.Context, file *os.File, directory string, artifact Arti
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	x := extraction{ctx: ctx, root: root, prefix: artifact.StripPrefix, paths: make(map[string]string)}
+	if artifact.RequireExecutable && artifact.Executable != "" {
+		x.executable = path.Join(artifact.Home, artifact.Executable)
+	}
 	switch artifact.Archive {
 	case "zip":
 		info, err := file.Stat()
@@ -218,6 +222,11 @@ func (x *extraction) entry(raw string, mode fs.FileMode, size int64, source io.R
 		}
 		x.links = append(x.links, archiveLink{filepath.FromSlash(name), filepath.FromSlash(target), hard})
 		return nil
+	}
+	// Some upstream ZIPs omit Unix permissions. Set the owner bit before
+	// recording the immutable inventory, only for the requested regular file.
+	if name == x.executable {
+		mode |= 0o100
 	}
 	file, err := x.root.OpenFile(filepath.FromSlash(name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode.Perm()|0o600)
 	if err != nil {

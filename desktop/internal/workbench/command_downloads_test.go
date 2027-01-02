@@ -489,14 +489,14 @@ func TestCommandDownloadRecordsRuntimeRepairIssueInLogs(t *testing.T) {
 }
 
 func TestLanguageServerDownloadVerifiesAndReusesArchive(t *testing.T) {
-	archive := adapterArchive(t)
-	server := &archiveServer{body: archive}
-	h, _ := commandDownloadHarness(t, sha256Hex(archive), 900, server)
-	source := settingsLanguageServers{app: h.app}
 	executable := "extension/adapter/" + commandDownloadCommand
 	if runtime.GOOS == "windows" {
 		executable += ".exe"
 	}
+	archive := fixtureZip(t, map[string]os.FileMode{executable: 0o644, "extension/package.json": 0o644})
+	server := &archiveServer{body: archive}
+	h, _ := commandDownloadHarness(t, sha256Hex(archive), 900, server)
+	source := settingsLanguageServers{app: h.app}
 	var progress downloadProgress
 	release := marketplace.ServerRelease{Version: "1.2.3", URL: "https://downloads.example.org/fixture.zip", SHA256: strings.Repeat("a1", 32), Executable: executable, Archive: "zip"}
 	if path, err := source.download(t.Context(), release, progress.add); err == nil || path != "" {

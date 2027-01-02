@@ -46,6 +46,8 @@ type Artifact struct {
 	ID, Version, CacheKey, URL, SHA256, Archive string
 	Mirrors                                     []string
 	StripPrefix, Home, Executable               string
+	// RequireExecutable restores the owner execute bit for a directly launched binary.
+	RequireExecutable bool
 }
 
 // Installation names a completed immutable generation. Directory is the

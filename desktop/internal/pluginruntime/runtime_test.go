@@ -538,3 +538,29 @@ func TestPrepareLanguageServerFormats(t *testing.T) {
 		})
 	}
 }
+
+func TestPrepareServerArchiveRestoresOnlyEntryPointMode(t *testing.T) {
+	body := zipArchive(t, member{name: "distribution/bin/worker", body: "server"}, member{name: "distribution/bin/data", body: "data"})
+	artifact := selected(body, "zip", "1")
+	artifact.RequireExecutable = true
+	manager, _ := testManager(t, map[string][]byte{artifact.URL: body})
+	ctx := testContext(t)
+	installed, err := manager.Prepare(ctx, artifact, validateBody("server"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		for file, want := range map[string]os.FileMode{"worker": 0o100, "data": 0} {
+			info, err := os.Stat(filepath.Join(installed.Home, "bin", file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm() & 0o111; got != want {
+				t.Fatalf("execute bits of %s = %o, want %o", file, got, want)
+			}
+		}
+	}
+	if _, found, err := manager.Verify(ctx, artifact); err != nil || !found {
+		t.Fatalf("verify after extraction: found %v, err %v", found, err)
+	}
+}

@@ -10,7 +10,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowcontrols"
 	"github.com/vivaui/viva/app"
@@ -350,7 +349,7 @@ func newWindow(c *Controller, current Values) *window {
 	w.pluginSettings.report = func(err error) { reportSettingsError(c.opts, pluginSettingsOperation, err) }
 	w.languageServers = newLanguageServersState(c.opts.LanguageServers)
 	if c.opts.ServerReleases != nil && c.opts.DownloadServer != nil {
-		w.languageServers.downloads.upstream.fetch = ui.NewEffect[marketplace.ServerCatalog, int](c.opts.ServerReleases)
+		w.languageServers.downloads.upstream.bind(c.opts.ServerReleases)
 	}
 	if c.opts.LanguageServers != nil && c.opts.InstallPlugin != nil && c.opts.Marketplace != nil {
 		w.languageServers.downloads.bind(c.opts.Marketplace)
