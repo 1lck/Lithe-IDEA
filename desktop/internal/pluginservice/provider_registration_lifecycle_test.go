@@ -94,7 +94,7 @@ func TestColorProviderDetachedRegistrationCannotReplaceNewSession(t *testing.T) 
 	if *refusal == nil {
 		t.Error("detached session's delayed registration succeeded")
 	}
-	bindings := s.colorDecorationsBindings(workspace.Path, "sample.txt", "")
+	bindings := s.decorationBindings(colorDecorationKind, workspace.Path, "sample.txt", "")
 	if len(bindings) != 1 || bindings[0].sessionID != "new" {
 		t.Fatalf("delayed old request replaced the current provider: %+v", bindings)
 	}

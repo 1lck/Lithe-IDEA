@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -320,5 +321,33 @@ func TestThemeLiveInventorySupersedesInitialRead(t *testing.T) {
 	}
 	if p := runtime.Load(); p == nil || p.Failure != nil || len(p.plugins) != 0 || len(runtime.Plugins()) != 0 {
 		t.Fatal("startup scan replaced the newer empty inventory")
+	}
+}
+
+func TestRegisteredThemesFollowTheDeclaredOnesUntilWithdrawn(t *testing.T) {
+	runtime := Start(t.TempDir(), func() {}, nil)
+	defer runtime.Close()
+	runtime.SetPlugins([]core.ThemePlugin{{PluginID: "dev.lithe.test.declared"}})
+	first := runtime.Register(core.ThemePlugin{PluginID: "dev.lithe.test.first"})
+	second := runtime.Register(core.ThemePlugin{PluginID: "dev.lithe.test.second"})
+	owners := func() []string {
+		var ids []string
+		for _, plugin := range runtime.Plugins() {
+			ids = append(ids, plugin.PluginID)
+		}
+		return ids
+	}
+	if got := owners(); !slices.Equal(got, []string{"dev.lithe.test.declared", "dev.lithe.test.first", "dev.lithe.test.second"}) {
+		t.Fatalf("themes come from %v", got)
+	}
+	first()
+	first()
+	runtime.SetPlugins(nil)
+	if got := owners(); !slices.Equal(got, []string{"dev.lithe.test.second"}) {
+		t.Fatalf("after a withdrawal and a reload the themes come from %v", got)
+	}
+	second()
+	if got := owners(); len(got) != 0 {
+		t.Fatalf("withdrawn themes of %v are still offered", got)
 	}
 }

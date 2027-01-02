@@ -202,7 +202,7 @@ func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) er
 	s.workflow = &workflowResources{byID: map[string]*workflowResource{}}
 	methods := []string{"window/showQuickPick", "window/showInputBox", "window/showView",
 		"window/openSettings", "window/setViewBadge", "workspace/requestTrust", "workspace/openFolder", "editor/showWorkspaceChanges",
-		"preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "git/stagedChanges", "git/repositories", "views/refresh", "views/notify", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
+		"preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "git/stagedChanges", "git/repositories", "views/refresh", "views/notify", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request", "network/download", "themes/register"}
 	for _, method := range methods {
 		name := method
 		handler := func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
@@ -269,6 +269,9 @@ type workflowParams struct {
 	Body                 string                     `json:"body"`
 	TimeoutMilliseconds  int                        `json:"timeoutMilliseconds"`
 	MaximumResponseBytes int                        `json:"maximumResponseBytes"`
+	MaximumBytes         int64                      `json:"maximumBytes"`
+	SHA256               string                     `json:"sha256"`
+	Themes               json.RawMessage            `json:"themes"`
 	MaximumCharacters    int                        `json:"maximumCharacters"`
 	Types                []core.PluginDirectoryType `json:"types"`
 	Marks                []core.PluginDirectoryMark `json:"marks"`
@@ -470,6 +473,26 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 		return nil, nil
 	case "network/request":
 		return managedRequest(ctx, p, s.workflow.httpTransport(prepared.Limits.HTTPHeaderBytes))
+	case "themes/register":
+		id, refusal := s.registerThemes(ctx, caller, workspace, p.Themes)
+		if refusal != nil {
+			return nil, refusal
+		}
+		// A context or session that closed meanwhile took the leases it could see.
+		if _, _, refusal := s.workspaceRequest(ctx, p.Context); refusal != nil || session.isEnded() {
+			s.resources.dispose(caller, id)
+			if refusal == nil {
+				refusal = failure(pluginhost.CodeCancelled, "The requesting backend session ended.")
+			}
+			return nil, refusal
+		}
+		return marshalResult(map[string]string{"subscriptionID": id})
+	case "network/download":
+		id, refusal := s.startDownload(ctx, caller, session, workspace, p, s.workflow.httpTransport(prepared.Limits.HTTPHeaderBytes))
+		if refusal != nil {
+			return nil, refusal
+		}
+		return marshalResult(map[string]string{"subscriptionID": id})
 	default:
 		return s.workflowResourceRequest(ctx, host, kernel, caller, workspace, p, method, prepared.Limits.Resources)
 	}
@@ -493,13 +516,7 @@ func managedRequest(ctx context.Context, p workflowParams, transport *http.Trans
 		if ctx.Err() != nil {
 			return nil, hostFailureOf(ctx.Err())
 		}
-		// net/http exposes no typed header-budget error. Match its fixed native
-		// diagnostic only; the URL-wrapping error is never returned or logged.
-		cause := err
-		for errors.Unwrap(cause) != nil {
-			cause = errors.Unwrap(cause)
-		}
-		if strings.HasPrefix(cause.Error(), "net/http: server response headers exceeded ") || cause.Error() == "http2: response header list larger than advertised limit" {
+		if httpHeadersTooLarge(err) {
 			return nil, failure(CodeLimitExceeded, "The HTTP response headers exceed their byte budget.")
 		}
 		return nil, failure(pluginhost.CodeHostFailure, "HTTP request failed: "+httpFailureReason(err)+".")
@@ -520,6 +537,16 @@ func managedRequest(ctx context.Context, p workflowParams, transport *http.Trans
 		encoding, text = "base64", base64.StdEncoding.EncodeToString(body)
 	}
 	return marshalResult(map[string]any{"status": response.StatusCode, "headers": response.Header, "body": text, "encoding": encoding})
+}
+
+// httpHeadersTooLarge recognizes the transport's header budget. net/http exposes no typed error for
+// it, so this matches its fixed native diagnostic only; the URL-wrapping error is never returned
+// or logged.
+func httpHeadersTooLarge(err error) bool {
+	for errors.Unwrap(err) != nil {
+		err = errors.Unwrap(err)
+	}
+	return strings.HasPrefix(err.Error(), "net/http: server response headers exceeded ") || err.Error() == "http2: response header list larger than advertised limit"
 }
 
 // One transport shares native connections without sharing cookies or credentials.

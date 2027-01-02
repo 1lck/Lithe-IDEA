@@ -99,7 +99,7 @@ func (a *App) documentEdited(p *project, d *document, edit editorview.Edit) {
 		return
 	}
 	a.scheduleGitDocumentConflicts(p, d, false)
-	a.scheduleColorDecorations(p, d, colorDecorationsDelay)
+	a.schedulePluginDecorations(p, d, colorDecorationsDelay)
 	if a.plugins == nil {
 		return
 	}

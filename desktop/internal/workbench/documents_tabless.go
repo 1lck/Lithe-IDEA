@@ -168,7 +168,7 @@ func (a *App) attachDocumentTabWith(p *project, d *document, rightSplit bool, an
 		a.startPluginServer(d.languageID)
 	}
 	a.scheduleEditorActions(p, d)
-	a.scheduleColorDecorations(p, d, 0)
+	a.schedulePluginDecorations(p, d, 0)
 	a.enforceTabLimit(p, d)
 	return true
 }

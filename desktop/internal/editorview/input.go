@@ -353,9 +353,12 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		if mods&^gfx.ModifierShift != 0 {
 			return gfx.EventResult{}, false
 		}
-		v.tab(extend)
+		if !v.snippetTab(extend) {
+			v.tab(extend)
+		}
 		v.activateTypewriter()
 	case gfx.KeyEscape:
+		v.snippet = nil
 		if start == end {
 			return gfx.EventResult{}, false
 		}

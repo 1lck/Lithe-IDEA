@@ -227,7 +227,8 @@ func (p *project) hasRunTypeInstance(key core.RunTypeKey) bool {
 // launchDeclaredRun plans the run of configuration id, of the kind key a plugin declares, and
 // starts and waits for its process off the window thread, as launchProcessRun does for a
 // built-in run. Core picks the instance whose root holds the configuration's working
-// directory; the host starts the build tool that instance resolves, as a build task does.
+// directory; the host starts the build tool that instance resolves, as a build task does. A debug
+// start whose adapter launches the program starts the debug session instead of the build tool.
 func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key core.RunTypeKey) {
 	instances := p.runTypeInstances(key)
 	if len(instances) == 0 || a.plugins == nil {
@@ -252,9 +253,17 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 		defer cancel()
 		prepare, release := op.bind(bounded)
 		defer release()
-		spec, releaseLeases, err := a.declaredRunSpec(prepare, p, kernel, root, pluginRoot, id, key, instances, captures, messages)
+		var request *core.RunConfigurationDebugRequest
+		if op.debug != nil {
+			request = &core.RunConfigurationDebugRequest{Port: op.debug.launch.Target.Port}
+		}
+		spec, plan, releaseLeases, err := a.declaredRunSpec(prepare, p, kernel, root, pluginRoot, id, key, request, instances, captures, messages)
 		if err == nil {
 			err = prepare.Err()
+		}
+		var configuration map[string]any
+		if err == nil && op.debug != nil && op.debug.launchesProgram() {
+			configuration, err = declaredDebugConfiguration(plan, spec.Environment)
 		}
 		if err != nil {
 			releaseLeases()
@@ -265,6 +274,9 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
 		}
 		releaseLeases()
+		if configuration != nil {
+			return func(a *App) { a.launchDeclaredDebug(p, op, key, configuration) }
+		}
 		return a.runDeclaredProcess(ctx, p, op, spec)
 	})
 }
@@ -294,15 +306,19 @@ func (a *App) runDeclaredProcess(ctx context.Context, p *project, op *buildOpera
 // (`build.runConfigurationPlan`) of the build system's command, run by the build tool the
 // chosen instance resolves, at the configuration's working directory under the project. The
 // plugin package is read-only, so the writable state directory the plan may name is the
-// plugin's per-workspace state, outside it.
-func (a *App) declaredRunSpec(ctx context.Context, p *project, kernel Kernel, root, pluginRoot, id string, key core.RunTypeKey, instances []buildInstance, captures []buildModelInputCapture, messages i18n.BuildMessages) (buildprocess.Spec, func(), error) {
-	return a.declaredProcessSpec(ctx, kernel, p, root, pluginRoot, instances, captures, messages, func(planCtx context.Context, manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
-		return kernel.PlanRunConfiguration(planCtx, manifest, key.BuildSystemID, root, core.RunConfigurationPlanRequest{
-			ConfigurationID: id, Instances: sources.instances,
+// plugin's per-workspace state, outside it. debug asks for the plan of a debug start, whose plan
+// says how the adapter starts the program.
+func (a *App) declaredRunSpec(ctx context.Context, p *project, kernel Kernel, root, pluginRoot, id string, key core.RunTypeKey, debug *core.RunConfigurationDebugRequest, instances []buildInstance, captures []buildModelInputCapture, messages i18n.BuildMessages) (buildprocess.Spec, core.BuildPlan, func(), error) {
+	var plan core.BuildPlan
+	spec, release, err := a.declaredProcessSpec(ctx, kernel, p, root, pluginRoot, instances, captures, messages, func(planCtx context.Context, manifest json.RawMessage, sources declaredPlanSources) (planned core.BuildPlan, err error) {
+		plan, err = kernel.PlanRunConfiguration(planCtx, manifest, key.BuildSystemID, root, core.RunConfigurationPlanRequest{
+			ConfigurationID: id, Instances: sources.instances, Debug: debug,
 			PluginDirectory: sources.pluginDirectory, WorkspaceStateDirectory: sources.stateDirectory,
 			ProjectCodeAllowed: p.trust.allowed(),
 		})
+		return plan, err
 	})
+	return spec, plan, release, err
 }
 
 // declaredPlanSources are what Core's plan of a declared kind or task takes from the detected

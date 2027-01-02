@@ -337,6 +337,8 @@ type View struct {
 	// decor is the line highlights and labels a diff viewer sets, and the line it asked to
 	// center. See diffdecor.go.
 	decor decorState
+	// snippet is the inserted snippet whose tab stops Tab visits, or nil (snippet_stops.go).
+	snippet *snippetStops
 	// vim is the Vim mode (vim.go); it is off until SetVimMode turns it on.
 	vim vimState
 }
@@ -684,6 +686,8 @@ func (v *View) replaceContent(content Content, fromDisk bool) bool {
 	v.textChanged()
 	v.hl.SetText(v.text)
 	v.clearColors()
+	v.forgetLineDecorations()
+	v.snippet = nil
 	v.forgetRows()
 	boundary := func(at int) int {
 		at = min(max(at, 0), v.text.Len())
@@ -1036,6 +1040,8 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
 	v.hl.Edit(v.text, start, end, start+len(text))
 	v.shiftColors(start, end, start+len(text))
+	v.shiftLineDecorations(firstLine, oldLast, newLast)
+	v.shiftSnippet(start, end, start+len(text))
 	v.shiftInlayHints(before, start, end, start+len(text))
 	v.spliceRows(firstLine, oldLast, newLast, oldCount)
 	v.reflowShiftedInlayRows()
@@ -1138,6 +1144,8 @@ func (v *View) restore(s snapshot) {
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
 	v.hl.Edit(v.text, start, oldEnd, newEnd)
 	v.shiftColors(start, oldEnd, newEnd)
+	v.shiftLineDecorations(firstLine, oldLast, newLast)
+	v.shiftSnippet(start, oldEnd, newEnd)
 	v.shiftInlayHints(before, start, oldEnd, newEnd)
 	v.spliceRows(firstLine, oldLast, newLast, oldCount)
 	v.reflowShiftedInlayRows()
