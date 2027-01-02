@@ -81,7 +81,8 @@ func (s settingsLanguageServers) download(ctx context.Context, release marketpla
 	defer cancel()
 	installation, err := manager.Prepare(run, pluginruntime.Artifact{
 		ID: source, Version: release.Version, CacheKey: release.SHA256,
-		URL: release.URL, SHA256: release.SHA256, Archive: release.Archive, Executable: source,
+		RequireExecutable: release.Installer == nil && release.Runtime == "",
+		URL:               release.URL, SHA256: release.SHA256, Archive: release.Archive, Executable: source,
 	}, func(_ context.Context, candidate pluginruntime.Installation) error {
 		if release.Installer != nil || release.Runtime != "" {
 			return nil
