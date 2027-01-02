@@ -6,6 +6,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"runtime"
 	"strings"
@@ -136,9 +137,9 @@ func (w *previewWindow) recomputeFindMatches(reveal bool) {
 	}
 	limit := min(total, fmBytes+maxFindScanBytes)
 	haystack, _ := src.Substring(fmBytes, limit)
-	matches, truncated, errMsg := findMatchesInText(haystack, q, fmBytes, w.find.matchCase, w.find.wholeWord, w.find.useRegex)
+	matches, truncated, errMsg := findMatchesInText(haystack, q, fmBytes, maxFindMatches, w.find.matchCase, w.find.wholeWord, w.find.useRegex)
 	w.find.matches = matches
-	w.find.truncated = truncated
+	w.find.truncated = truncated || limit < total
 	w.find.regexErr = errMsg
 	if len(matches) == 0 {
 		w.find.current = 0
@@ -146,10 +147,12 @@ func (w *previewWindow) recomputeFindMatches(reveal bool) {
 		return
 	}
 	v.SetSearchMatches(matches)
-	_, caret := v.Selection()
+	// Count from where the selection starts, so that typing on extends the match
+	// that is already selected.
+	from, _ := v.Selection()
 	idx := 0
 	for i, m := range matches {
-		if m.Start >= caret {
+		if m.Start >= from {
 			idx = i
 			break
 		}
@@ -178,9 +181,11 @@ func (w *previewWindow) stepFindMatch(delta int) {
 	if n == 0 {
 		return
 	}
-	next := (w.find.current + delta) % n
-	if next < 0 {
-		next += n
+	next := w.find.current
+	// After an edit or a click the current match is the nearest one ahead, which
+	// has not been visited yet.
+	if start, end := w.sourceView.Selection(); delta < 0 || w.find.matches[next] == (editorview.Range{Start: start, End: end}) {
+		next = (next + delta + n) % n
 	}
 	w.revealFindMatch(next)
 }
@@ -213,14 +218,21 @@ func (w *previewWindow) replaceAllFindMatches() bool {
 		return false
 	}
 	src := w.sourceView.TextSnapshot()
-	first := w.find.matches[0].Start
-	last := w.find.matches[len(w.find.matches)-1].End
+	matches := w.find.matches
+	if w.find.truncated {
+		// The bar lists a limited number of matches, but All means all of them.
+		from := w.find.lastFMBytes
+		text, _ := src.Substring(from, src.Len())
+		matches, _, _ = findMatchesInText(text, w.find.query.Text(), from, math.MaxInt-1, w.find.matchCase, w.find.wholeWord, w.find.useRegex)
+	}
+	first := matches[0].Start
+	last := matches[len(matches)-1].End
 	raw, _ := src.Substring(first, last)
 	rep := w.find.replacement.Text()
 	var out strings.Builder
 	out.Grow(len(raw))
 	cursor := first
-	for _, m := range w.find.matches {
+	for _, m := range matches {
 		if m.Start > cursor {
 			out.WriteString(raw[cursor-first : m.Start-first])
 		}
@@ -240,7 +252,7 @@ func (w *previewWindow) replaceAllFindMatches() bool {
 	return true
 }
 
-func findMatchesInText(haystack, query string, baseOffset int, matchCase, wholeWord, useRegex bool) ([]editorview.Range, bool, string) {
+func findMatchesInText(haystack, query string, baseOffset, limit int, matchCase, wholeWord, useRegex bool) ([]editorview.Range, bool, string) {
 	if query == "" || haystack == "" {
 		return nil, false, ""
 	}
@@ -256,10 +268,10 @@ func findMatchesInText(haystack, query string, baseOffset int, matchCase, wholeW
 		if err != nil {
 			return nil, false, err.Error()
 		}
-		found := re.FindAllStringIndex(haystack, maxFindMatches+1)
-		truncated := len(found) > maxFindMatches
+		found := re.FindAllStringIndex(haystack, limit+1)
+		truncated := len(found) > limit
 		if truncated {
-			found = found[:maxFindMatches]
+			found = found[:limit]
 		}
 		out := make([]editorview.Range, 0, len(found))
 		for _, pair := range found {
@@ -281,20 +293,21 @@ func findMatchesInText(haystack, query string, baseOffset int, matchCase, wholeW
 			needle = lq
 		} else {
 			pattern := "(?i)" + regexp.QuoteMeta(query)
-			if wholeWord {
-				pattern = `\b` + pattern + `\b`
-			}
 			re, err := regexp.Compile(pattern)
 			if err != nil {
 				return nil, false, err.Error()
 			}
-			found := re.FindAllStringIndex(haystack, maxFindMatches+1)
-			truncated := len(found) > maxFindMatches
+			found := re.FindAllStringIndex(haystack, limit+1)
+			truncated := len(found) > limit
 			if truncated {
-				found = found[:maxFindMatches]
+				found = found[:limit]
 			}
 			out := make([]editorview.Range, 0, len(found))
 			for _, pair := range found {
+				// \b only knows ASCII words.
+				if wholeWord && !isWholeWordBounds(haystack, pair[0], pair[1]) {
+					continue
+				}
 				out = append(out, editorview.Range{Start: baseOffset + pair[0], End: baseOffset + pair[1]})
 			}
 			return out, truncated, ""
@@ -309,8 +322,8 @@ func findMatchesInText(haystack, query string, baseOffset int, matchCase, wholeW
 		}
 		start := pos + idx
 		end := start + len(needle)
-		if !wholeWord || isWholeWordBounds(haystack, start, end) {
-			if len(out) >= maxFindMatches {
+		if (matchCase || strings.EqualFold(haystack[start:end], query)) && (!wholeWord || isWholeWordBounds(haystack, start, end)) {
+			if len(out) >= limit {
 				return out, true, ""
 			}
 			out = append(out, editorview.Range{Start: baseOffset + start, End: baseOffset + end})

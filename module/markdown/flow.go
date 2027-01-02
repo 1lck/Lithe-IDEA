@@ -18,8 +18,7 @@ import (
 )
 
 const (
-	liveFontSize   float32 = 15
-	liveLineHeight float32 = liveFontSize * 1.6
+	liveFontSize float32 = 15
 
 	// Includes a paragraph's margin, so an empty document starts where its
 	// first paragraph will.
@@ -44,9 +43,9 @@ const (
 	flowCellPadY float32 = 6.5
 	flowCodeSize float32 = liveFontSize * 0.9
 	// A superscript is three quarters of the text, half of itself higher up.
-	flowSupSize  float32 = liveFontSize * 0.75
-	flowSupRaise float32 = flowSupSize * 0.4
-	flowKeySize  float32 = liveFontSize * 0.8
+	flowSupScale float32 = 0.75
+	flowSupRaise float32 = 0.4
+	flowKeyScale float32 = 0.8
 
 	// Viva scales a level 1 heading's type by this much.
 	vivaHeadingScale float32 = 1.4
@@ -635,12 +634,13 @@ func (w *previewWindow) paintListMarker(canvas *gfx.Canvas, p editorview.DocBloc
 	}
 	ink := dimFlow(c.ink, p.Dimmed)
 	area := p.Content
-	cy := area.Y + liveLineHeight/2
+	lineH := w.bodyLineHeight()
+	cy := area.Y + lineH/2
 	if b.number > 0 || b.ordered {
 		label := strconv.Itoa(b.number) + "."
-		style := gfx.TextStyle{Size: liveFontSize, Color: ink}
+		style := gfx.TextStyle{Size: w.around.bodyFontSize(), Color: ink}
 		width := canvas.TextWidthStyle(label, style)
-		canvas.Label(label, gfx.Rect{X: area.X - 5 - width, Y: area.Y, Width: width + 1, Height: liveLineHeight}, style)
+		canvas.Label(label, gfx.Rect{X: area.X - 5 - width, Y: area.Y, Width: width + 1, Height: lineH}, style)
 		return
 	}
 	cx := area.X - flowMarkerGap
@@ -669,7 +669,7 @@ func (w *previewWindow) paintHeadingBadge(canvas *gfx.Canvas, b *liveBlock, area
 		return
 	}
 	t := headingType[min(b.level, 6)]
-	r := gfx.Rect{X: area.X - 24, Y: area.Y + (liveFontSize*t.size*t.line-14)/2, Width: 17, Height: 14}
+	r := gfx.Rect{X: area.X - 24, Y: area.Y + (w.around.bodyFontSize()*t.size*t.line-14)/2, Width: 17, Height: 14}
 	canvas.RoundedBorder(r, 2, 1, c.border, gfx.Color{})
 	label := "h" + strconv.Itoa(b.level)
 	style := gfx.TextStyle{Size: 9, Color: c.marker}
@@ -683,7 +683,7 @@ func (w *previewWindow) paintAlertTitleIcon(canvas *gfx.Canvas, p editorview.Doc
 		return
 	}
 	accent, _ := alertPalette(b.alert, w.around.dark())
-	canvas.DrawIcon(alertIcon(b.alert), gfx.Rect{X: p.Content.X, Y: p.Content.Y + (liveLineHeight-16)/2, Width: 16, Height: 16}, dimFlow(accent, p.Dimmed))
+	canvas.DrawIcon(alertIcon(b.alert), gfx.Rect{X: p.Content.X, Y: p.Content.Y + (w.bodyLineHeight()-16)/2, Width: 16, Height: 16}, dimFlow(accent, p.Dimmed))
 }
 
 // flowTable is the geometry of the table a block is, relative to its content.
@@ -770,7 +770,7 @@ func (w *previewWindow) underlineRange(canvas *gfx.Canvas, view *components.Mark
 	last := from
 	flush := func(to gfx.Rect) {
 		if to.X > from.X {
-			canvas.Fill(gfx.Rect{X: from.X, Y: from.Y + from.Height/2 + liveFontSize*0.52, Width: to.X - from.X, Height: 1}, color)
+			canvas.Fill(gfx.Rect{X: from.X, Y: from.Y + from.Height/2 + w.around.bodyFontSize()*0.52, Width: to.X - from.X, Height: 1}, color)
 		}
 	}
 	if end, ok := view.CaretAt(r.Focus); ok && end.Y == from.Y {
@@ -794,13 +794,11 @@ func (w *previewWindow) underlineRange(canvas *gfx.Canvas, view *components.Mark
 	flush(last)
 }
 
+func (w *previewWindow) bodyLineHeight() float32 { return w.around.bodyFontSize() * 1.6 }
+
 // liveFont makes a source row, such as an empty paragraph, as tall as a line of
 // body text whatever the code font's own height is.
-func liveFont(canvas *gfx.Canvas, face gfx.MonoFace) editorview.Font {
-	return liveFontSized(canvas, face, liveFontSize)
-}
-
-func liveFontSized(canvas *gfx.Canvas, face gfx.MonoFace, bodySize float32) editorview.Font {
+func liveFont(canvas *gfx.Canvas, face gfx.MonoFace, bodySize float32) editorview.Font {
 	f := editorview.Font{Face: face, Size: bodySize, LineSpacing: 1.5}
 	if _, h := canvas.MonoCellSize(bodySize, face); h > 0 {
 		f.LineSpacing = (bodySize * 1.6) / h

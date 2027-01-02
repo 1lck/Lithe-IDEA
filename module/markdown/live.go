@@ -222,7 +222,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		ContentPadLeft:  padLeft,
 		ContentPadRight: padRight,
 		// Typora's page margins. A short pane keeps them too.
-		ContentPadTop:    flowPadTop,
+		ContentPadTop:    flowPadTop + w.flowFrontMatterHeight(),
 		ContentPadBottom: flowPadBottom,
 	})
 	w.syncCodeHighlights()

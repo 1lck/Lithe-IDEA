@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"log"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 const (
 	splitSyncImmediateMaxBytes = 16 << 10
 	splitRebuildDebounce       = 80 * time.Millisecond
+	liveFullParseMaxBytes      = 32 << 10
 )
 
 func (w *previewWindow) post(fn func()) {
@@ -301,6 +303,8 @@ func (w *previewWindow) resolveConflictAsync() {
 				return
 			}
 			if err != nil || snap == nil || snap.DocumentID != w.docID {
+				// The banner stays, with the draft still recoverable.
+				log.Print("markdown: edit conflict unresolved reason=document_read_failed")
 				w.wakes.Invalidate()
 				return
 			}
@@ -328,14 +332,7 @@ func (w *previewWindow) resolveConflictAsync() {
 				if v := w.sourceView; v != nil {
 					v.SetReadOnly(false)
 					if merged != local {
-						if extEdit, changed := v.ApplyExternalText(merged); changed {
-							if w.mode == modePreview && w.live != nil && !w.liveTooLarge() {
-								w.previewDirty = true
-								w.liveEdited(extEdit)
-							} else {
-								w.setSource(merged)
-							}
-						}
+						w.replaceDraft(merged)
 					}
 				}
 				if diff, ok := diffEditBetween(w.baseSyncedRope, rope.New([]byte(merged))); ok {

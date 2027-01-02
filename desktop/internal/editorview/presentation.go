@@ -88,6 +88,47 @@ func (v *View) paintSearchMatches(canvas *gfx.Canvas, l lineRef, p part, from, t
 	}
 }
 
+// paintProjectedMatches marks the matches in a rendered block. They go over the
+// block, since a code block and a table paint their own background.
+func (v *View) paintProjectedMatches(canvas *gfx.Canvas, area gfx.Rect, ab activeDocBlock, e *docBlockEntry, color gfx.Color) {
+	if v.searchRevision != v.revision || len(v.searchRanges) == 0 || e.projection == nil || e.view == nil {
+		return
+	}
+	start, end := v.text.LineStart(ab.startLine), v.lineEnd(ab.endLine)
+	first := sort.Search(len(v.searchRanges), func(i int) bool { return v.searchRanges[i].End > start })
+	color.Alpha *= 0.45
+	for _, match := range v.searchRanges[first:] {
+		if match.Start >= end {
+			return
+		}
+		from := e.projection.VisibleOffset(max(match.Start, start) - start)
+		to := e.projection.VisibleOffset(min(match.End, end) - start)
+		left, ok := e.view.CaretAt(from)
+		if !ok || to <= from {
+			continue // in hidden source, such as the address of a link
+		}
+		fill := func(right gfx.Rect) {
+			top, bottom := max(left.Y, area.Y), min(left.Bottom(), area.Bottom())
+			if right.X > left.X && bottom > top {
+				canvas.Fill(gfx.Rect{X: left.X, Y: top, Width: right.X - left.X, Height: bottom - top}, color)
+			}
+		}
+		last := left
+		for at := from + 1; at <= to; at++ {
+			caret, ok := e.view.CaretAt(at)
+			if !ok {
+				break
+			}
+			if caret.Y != left.Y {
+				fill(last)
+				left = caret
+			}
+			last = caret
+		}
+		fill(last)
+	}
+}
+
 func (v *View) paintConfiguredCaret(canvas *gfx.Canvas, x, y float32, color gfx.Color) {
 	v.paintConfiguredCaretHeight(canvas, x, y, v.lineH, color)
 }

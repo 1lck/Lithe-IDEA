@@ -45,15 +45,16 @@ func (w *previewWindow) alertKindForLabel(label string) string {
 
 func (w *previewWindow) decorateInline(s markdown.Span) (components.MarkdownSpanDecoration, bool) {
 	c := flowPalette(w.liveColors)
+	size := w.around.bodyFontSize()
 	switch {
 	case s.Style&imageSourceStyle == imageSourceStyle:
 		return components.MarkdownSpanDecoration{Color: c.ink, Lead: missingImageLead}, true
 	case s.Style&footnoteStyle == footnoteStyle:
-		return components.MarkdownSpanDecoration{Fill: c.fill, Color: c.muted, Radius: 4, PadX: 4, PadY: 1, Size: flowSupSize, Raise: flowSupRaise, NoUnderline: true}, true
+		return components.MarkdownSpanDecoration{Fill: c.fill, Color: c.muted, Radius: 4, PadX: 4, PadY: 1, Size: size * flowSupScale, Raise: size * flowSupScale * flowSupRaise, NoUnderline: true}, true
 	case s.Style&definitionStyle == definitionStyle:
 		return components.MarkdownSpanDecoration{PadX: 5}, true
 	case s.Style&keyStyle == keyStyle:
-		return components.MarkdownSpanDecoration{Fill: w.liveColors.Panel, Border: c.marker, BorderWidth: 1, Radius: 3, PadX: 7, PadY: 0.5, Size: flowKeySize}, true
+		return components.MarkdownSpanDecoration{Fill: w.liveColors.Panel, Border: c.marker, BorderWidth: 1, Radius: 3, PadX: 7, PadY: 0.5, Size: size * flowKeyScale}, true
 	case s.Style&alertStyle != 0:
 		// Leave room for the icon painted in front of the title.
 		accent, _ := alertPalette(w.alertKindForLabel(s.Text), w.around.dark())
@@ -1792,64 +1793,49 @@ func (p *inlineProjection) updateActive(caret int) bool {
 	return true
 }
 
-// inlineTarget describes a long-source inline element (link, image, or inline
-// math) at the caret so the UI can offer a stable anchored inspector popover
-// without expanding raw syntax inline.
-type inlineTarget struct {
-	kind  string // "link", "image", "math"
-	start int    // block-local source start byte
-	end   int    // block-local source end byte
-	label string // link text or image alt
-	dest  string // URL, image path, or LaTeX formula body
-}
-
 func (p *inlineProjection) targetAt(local int) (inlineTarget, bool) {
 	if p == nil || local < 0 || local > len(p.source) {
 		return inlineTarget{}, false
 	}
-	// Check images & inline math runs first (touching or inside).
+	target := func(kind string, start, end int, dest string) (inlineTarget, bool) {
+		t := inlineTarget{kind: kind, raw: p.source[start:end], start: start, end: end, dest: dest}
+		if kind != "math" {
+			label, tail := splitInlineLabel(strings.TrimPrefix(t.raw, "!"))
+			if t.label = label; tail == "" && kind == "link" {
+				t.label = strings.Trim(t.raw, "<>")
+			}
+		}
+		return t, true
+	}
+	// An image inside a link is the nearer of the two.
 	for _, r := range p.runs {
-		if r.span.Image == "" {
+		if r.span.Image == "" || local < r.start || local > r.end {
 			continue
 		}
-		if local >= r.start && local <= r.end {
-			raw := p.source[r.start:r.end]
-			if body, ok := strings.CutPrefix(r.span.Image, technicalScheme+"inline:"); ok {
-				return inlineTarget{kind: "math", start: r.start, end: r.end, dest: body}, true
-			}
-			alt := ""
-			if strings.HasPrefix(raw, "![") {
-				if closeBracket := strings.Index(raw[2:], "]("); closeBracket >= 0 {
-					alt = raw[2 : 2+closeBracket]
-				}
-			}
-			return inlineTarget{kind: "image", start: r.start, end: r.end, label: alt, dest: r.span.Image}, true
+		if body, ok := strings.CutPrefix(r.span.Image, technicalScheme+"inline:"); ok {
+			return target("math", r.start, r.end, body)
 		}
+		return target("image", r.start, r.end, r.span.Image)
 	}
-	// Check link groups (caret inside label or delimiters).
 	for _, g := range p.groups {
-		if g.kind == groupInline && g.isLink && local >= g.start && local <= g.end {
-			label := ""
-			if g.bodyStart >= 0 && g.bodyEnd >= g.bodyStart && g.bodyEnd <= len(p.source) {
-				label = p.source[g.bodyStart:g.bodyEnd]
+		if g.kind != groupInline || !g.isLink || local < g.start || local > g.end {
+			continue
+		}
+		for _, r := range p.runs {
+			if r.start >= g.start && r.end <= g.end && r.span.Link != "" {
+				return target("link", g.start, g.end, r.span.Link)
 			}
-			dest := ""
-			for _, r := range p.runs {
-				if r.start >= g.start && r.end <= g.end && r.span.Link != "" {
-					dest = r.span.Link
-					break
-				}
-			}
-			if dest == "" && g.bodyEnd+2 <= g.end && strings.HasPrefix(p.source[g.bodyEnd:g.end], "](") && strings.HasSuffix(p.source[g.bodyEnd:g.end], ")") {
-				dest = strings.TrimSpace(p.source[g.bodyEnd+2 : g.end-1])
-			}
-			return inlineTarget{kind: "link", start: g.start, end: g.end, label: label, dest: dest}, true
+		}
+		// Viva drops destinations it cannot open, but they are still editable.
+		_, tail := splitInlineLabel(p.source[g.start:g.end])
+		if dest, _ := splitInlineTail(tail); dest != "" {
+			return target("link", g.start, g.end, dest)
 		}
 	}
-	// Check flat link runs (e.g. table cells).
+	// Table cells keep links as plain runs.
 	for _, r := range p.runs {
 		if r.span.Link != "" && !strings.HasPrefix(r.span.Link, noteScheme) && !strings.HasPrefix(r.span.Link, noteBackScheme) && local >= r.start && local <= r.end {
-			return inlineTarget{kind: "link", start: r.start, end: r.end, label: r.span.Text, dest: r.span.Link}, true
+			return target("link", r.start, r.end, r.span.Link)
 		}
 	}
 	return inlineTarget{}, false

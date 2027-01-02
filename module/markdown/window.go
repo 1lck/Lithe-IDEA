@@ -90,6 +90,7 @@ type previewWindow struct {
 	baseSyncedRope    rope.Rope
 	splitRebuildTimer *time.Timer
 	sourceInput       ui.Handlers
+	sourceHit         gfx.ID
 	focusSource       bool
 	path              string
 	version           uint64
@@ -112,6 +113,7 @@ type previewWindow struct {
 	fmOffset        int
 	fmLines         int
 	fmExpanded      bool
+	fmHeight        float32 // measured height of the front matter card
 	fmUserToggled   bool
 	fmEditKey       string
 	fmEditVal       ui.Field
@@ -300,7 +302,19 @@ func (w *previewWindow) config() app.Config {
 		w.uiTheme = lookFromSurroundings(&w.around).Theme
 	}
 	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Theme: &w.uiTheme, Invalidator: w.wakes})
-	return desktop.Configure(w.page, app.Config{Title: tr(w.lang, "settings.heading"), OnShortcut: w.sourceShortcut, Tree: &tree, Invalidator: w.wakes})
+	return desktop.Configure(w.page, app.Config{Title: tr(w.lang, "settings.heading"), OnShortcut: w.sourceShortcut, OnScroll: w.scrollUnderCard, Tree: &tree, Invalidator: w.wakes})
+}
+
+// scrollUnderCard gives the text the wheel that a card or a video lying in it
+// has no use for.
+func (w *previewWindow) scrollUnderCard(e gfx.ScrollEvent) gfx.EventResult {
+	r := w.sourceArea
+	if w.mode != modePreview || !w.loaded || w.sourceInput.Scroll == nil ||
+		e.X < r.X || e.X >= r.Right() || e.Y < r.Y || e.Y >= r.Bottom() {
+		return gfx.EventResult{}
+	}
+	e.Target = w.sourceHit
+	return w.sourceInput.Scroll(e)
 }
 
 func (w *previewWindow) initHandlers() {
@@ -488,22 +502,12 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		v.SetLabel(w.sourceLabel())
 		if changed {
 			if !opened {
-				if extEdit, applied := v.ApplyExternalText(snap.Text); applied {
-					if w.mode == modePreview && w.live != nil && !w.liveTooLarge() {
-						w.previewDirty = true
-						w.code.moveOptions(v.TextSnapshot())
-						w.liveEdited(extEdit)
-						if len(snap.Text) <= 32<<10 {
-							w.setSource(snap.Text)
-						}
-						w.scheduleStats(true)
-						return
-					}
-				}
-			} else {
-				w.stopLiveEditing()
-				v.ShowContent(sourceContent(snap.Text))
+				w.replaceDraft(snap.Text)
+				w.scheduleStats(true)
+				return
 			}
+			w.stopLiveEditing()
+			v.ShowContent(sourceContent(snap.Text))
 		}
 	}
 	if changed {
@@ -512,6 +516,24 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	} else if stats := w.pollStats(); !stats.ready && !stats.computing {
 		w.scheduleStats(true)
 	}
+}
+
+// replaceDraft shows text written outside this view, such as a host undo or a
+// change on disk, without moving the reader.
+func (w *previewWindow) replaceDraft(text string) {
+	v := w.sourceView
+	edit, changed := v.ApplyExternalText(text)
+	if changed && w.mode == modePreview && w.live != nil {
+		w.previewDirty = true
+		w.code.moveOptions(v.TextSnapshot())
+		w.liveEdited(edit)
+		w.noteLiveVideoEdit(edit)
+		// A large document is parsed in full only when another view needs it.
+		if w.live != nil && len(text) > liveFullParseMaxBytes {
+			return
+		}
+	}
+	w.setSource(text)
 }
 
 func (w *previewWindow) setSource(text string) {

@@ -449,6 +449,45 @@ func (w *previewWindow) formatAlertTitle(spans []markdown.Span, kind string) {
 	}
 }
 
+// A collapsed card and the space around it, until the card is measured.
+const frontMatterHeight = 50
+
+func (w *previewWindow) frontMatterInFlow() bool {
+	return w.mode == modePreview && w.frontMatter != nil && w.sourceView != nil && !w.liveTooLarge()
+}
+
+func (w *previewWindow) flowFrontMatterHeight() float32 {
+	if !w.frontMatterInFlow() {
+		return 0
+	}
+	if w.fmHeight == 0 {
+		return frontMatterHeight
+	}
+	return w.fmHeight
+}
+
+// declareFlowFrontMatter puts the card in the space reserved above the first
+// block, where it scrolls away with the text.
+func (w *previewWindow) declareFlowFrontMatter(look windowLook) {
+	if !w.frontMatterInFlow() {
+		return
+	}
+	_, scroll := w.sourceView.ScrollOffset()
+	if scroll > w.flowFrontMatterHeight() && w.fmEditKey == "" && !w.fmAdding {
+		return
+	}
+	layout := resolveLayout(w.m.settings.get(), float64(w.sourceArea.Width), float64(previewPadding), 0, "")
+	ui.Part("flow-front-matter")
+	ui.Column().Absolute().Left(0).Top(-scroll).Width(w.sourceArea.Width).Draw(func(dc *ui.DrawContext) {
+		if dc.Rect.Height > 0 && dc.Rect.Height != w.fmHeight {
+			w.fmHeight = dc.Rect.Height
+			dc.Canvas.RequestFrame()
+		}
+	}).Children(func() {
+		w.declareFrontMatterCard(look, float32(layout.MaxWidth))
+	})
+}
+
 func (w *previewWindow) declareFrontMatterCard(look windowLook, maxWidth float32) {
 	fm := w.frontMatter
 	if fm == nil {

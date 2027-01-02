@@ -2349,6 +2349,7 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 		Links:     linksScope,
 		Base:      baseIdx,
 	})
+	v.paintProjectedMatches(canvas, textArea, ab, entry, look.Selection)
 	if !linksScope.IsZero() {
 		count := entry.view.LinkCount()
 		v.docs.paintedLinks = append(v.docs.paintedLinks, docLinkSpan{

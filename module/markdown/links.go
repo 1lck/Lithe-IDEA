@@ -273,40 +273,21 @@ func (w *previewWindow) loadingImagePlaceholder(key string, targetW int) (gfx.Bi
 		if targetW <= 0 {
 			return gfx.Bitmap{}, false
 		}
-		dim = image.Point{X: min(targetW, 800), Y: min(max(32, targetW*9/16), 450)}
+		dim = image.Point{X: targetW, Y: max(targetW*9/16, 1)}
 	}
 	return imagePlaceholderBitmap(dim.X, dim.Y, w.around.dark()), true
 }
 
+var placeholderIDs = [2]uint64{nextImageID.Add(1), nextImageID.Add(1)}
+
+// imagePlaceholderBitmap is one pixel laid out at the size of the picture it
+// stands for, so nothing moves when the picture arrives.
 func imagePlaceholderBitmap(width, height int, dark bool) gfx.Bitmap {
-	w := min(max(width, 16), 800)
-	h := min(max(height, 16), 600)
-	pix := make([]byte, w*h*4)
-	var b, g, r, a byte = 0xe8, 0xe4, 0xe0, 0x90
-	var bb, bg, br, ba byte = 0xd2, 0xce, 0xca, 0xc0
+	pix, id := []byte{0xee, 0xec, 0xea, 0xff}, placeholderIDs[0]
 	if dark {
-		b, g, r, a = 0x36, 0x33, 0x30, 0xa0
-		bb, bg, br, ba = 0x4c, 0x48, 0x44, 0xc8
+		pix, id = []byte{0x3a, 0x36, 0x33, 0xff}, placeholderIDs[1]
 	}
-	for y := range h {
-		edgeY := y == 0 || y == h-1
-		row := y * w * 4
-		for x := range w {
-			off := row + x*4
-			if edgeY || x == 0 || x == w-1 {
-				pix[off], pix[off+1], pix[off+2], pix[off+3] = bb, bg, br, ba
-			} else {
-				pix[off], pix[off+1], pix[off+2], pix[off+3] = b, g, r, a
-			}
-		}
-	}
-	return gfx.Bitmap{
-		ID:     nextImageID.Add(1),
-		Width:  w,
-		Height: h,
-		Stride: w * 4,
-		Pix:    pix,
-	}
+	return gfx.Bitmap{ID: id, Width: width, Height: height, Stride: 4, Pix: pix}
 }
 
 func (w *previewWindow) cacheImageBitmap(key string, bmp gfx.Bitmap) {
@@ -383,9 +364,6 @@ func (w *previewWindow) invalidateTechnicalBlockLayouts(kind string) {
 		case "math":
 			if b.kind == markdown.Code {
 				return true
-			}
-			if b.kind != markdown.Paragraph {
-				return false
 			}
 		}
 		if startLine < 0 || endLine >= src.LineCount() || startLine > endLine {

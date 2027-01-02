@@ -190,21 +190,22 @@ func applyStudioHTML(dst, parsed *markdown.Document, source string) {
 	if len(relLinks) == 0 {
 		return
 	}
-	used := make([]bool, len(relLinks))
+	targets := make(map[string][]string, len(relLinks))
+	for _, link := range relLinks {
+		targets[link.text] = append(targets[link.text], link.href)
+	}
 	assign := func(spans []markdown.Span) {
 		for j := range spans {
 			if spans[j].Link != "" {
 				continue
 			}
-			txt := strings.TrimSpace(spans[j].Text)
-			if txt == "" {
-				continue
-			}
-			for k, item := range relLinks {
-				if !used[k] && item.text == txt {
-					spans[j].Link = item.href
-					used[k] = true
-					break
+			label := strings.TrimSpace(spans[j].Text)
+			if left := targets[label]; len(left) > 0 {
+				spans[j].Link = left[0]
+				// Plain text can read the same as a link's label. Keep the last
+				// target, so that such text never takes the link's away.
+				if len(left) > 1 {
+					targets[label] = left[1:]
 				}
 			}
 		}

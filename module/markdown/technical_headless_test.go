@@ -72,13 +72,13 @@ func TestTechnicalRender(t *testing.T) {
 		if body, ok := mermaidTemplate(item.id, "\n"); ok {
 			t.Run(item.id, func(t *testing.T) {
 				var labels []diagramLabel
-				if bmp := renderTechnical(t.Context(), technicalKey{"mermaid", body, false}, &labels, new(float32)); bmp.Width == 0 {
+				if bmp := renderTechnical(t.Context(), technicalKey{kind: "mermaid", body: body}, &labels, new(float32)); bmp.Width == 0 {
 					t.Fatal("missing template")
 				}
 			})
 		}
 	}
-	for _, tc := range []technicalKey{{"math", `\frac{a^2+b^2}{\sqrt{c}}`, false}, {"inline", `E=mc^2`, true}, {"mermaid", "flowchart LR\n A[Start] --> B[End]", false}, {"mermaid", "sequenceDiagram\n Alice->>Bob: Hello", true}} {
+	for _, tc := range []technicalKey{{kind: "math", body: `\frac{a^2+b^2}{\sqrt{c}}`}, {kind: "inline", body: `E=mc^2`, dark: true}, {kind: "mermaid", body: "flowchart LR\n A[Start] --> B[End]"}, {kind: "mermaid", body: "sequenceDiagram\n Alice->>Bob: Hello", dark: true}} {
 		var labels []diagramLabel
 		bmp := renderTechnical(t.Context(), tc, &labels, new(float32))
 		if bmp.Width == 0 || bmp.Height == 0 {

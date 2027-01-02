@@ -118,7 +118,8 @@ func (w *previewWindow) paintEquationNumbers(canvas *gfx.Canvas, p editorview.Do
 	}
 	rows := equationRows(math.body)
 	top := p.Content.Bottom() - height - 4
-	style := gfx.TextStyle{Size: liveFontSize * 0.92, Color: dimFlow(w.liveColors.Subtle, p.Dimmed)}
+	size := w.around.bodyFontSize()
+	style := gfx.TextStyle{Size: size * 0.92, Color: dimFlow(w.liveColors.Subtle, p.Dimmed)}
 	for i, numbered := range rows {
 		if !numbered {
 			continue
@@ -126,7 +127,7 @@ func (w *previewWindow) paintEquationNumbers(canvas *gfx.Canvas, p editorview.Do
 		text := "(" + strconv.Itoa(number) + ")"
 		number++
 		lw := canvas.TextWidthStyle(text, style)
-		lh := liveFontSize * 1.2
+		lh := size * 1.2
 		y := top + height*(float32(i)+0.5)/float32(len(rows)) - lh/2
 		canvas.Label(text, gfx.Rect{X: p.Content.Right() - lw - 2, Y: y, Width: lw + 2, Height: lh}, style)
 	}

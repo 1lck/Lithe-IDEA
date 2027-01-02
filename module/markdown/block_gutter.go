@@ -260,6 +260,7 @@ func (w *previewWindow) reorderBlockToLiveIndex(fromStart, fromEnd, targetIdx in
 			sep = nl
 		}
 	}
+	renumber := l.sameOrderedList(fromBlk, &target)
 	movingDown := target.first > fromEnd || (target.first == fromStart && after)
 	if movingDown {
 		// Move block after (or before) a lower target block in one atomic edit.
@@ -284,8 +285,9 @@ func (w *previewWindow) reorderBlockToLiveIndex(fromStart, fromEnd, targetIdx in
 			replaced = strings.TrimRight(middle, "\r\n") + sep + blockText + sep
 			caret = fromA + len(strings.TrimRight(middle, "\r\n")) + len(sep)
 		}
-		if fromBlk != nil && fromBlk.ordered && target.ordered {
-			replaced = renumberOrderedSpan(replaced, nl)
+		if renumber {
+			before, _ := src.Substring(fromA, insertAt)
+			replaced = renumberOrderedSpan(before, replaced, src.Line(fromStart), nl)
 		}
 		w.gutter.hoverValid = false
 		return w.replaceSource(fromA, insertAt, replaced, caret, caret)
@@ -312,29 +314,63 @@ func (w *previewWindow) reorderBlockToLiveIndex(fromStart, fromEnd, targetIdx in
 		replaced = blockText + sep + strings.TrimLeft(middle, "\r\n")
 		caret = insertAt
 	}
-	if fromBlk != nil && fromBlk.ordered && target.ordered {
-		replaced = renumberOrderedSpan(replaced, nl)
+	if renumber {
+		before, _ := src.Substring(insertAt, toA)
+		replaced = renumberOrderedSpan(before, replaced, src.Line(fromStart), nl)
 	}
 	w.gutter.hoverValid = false
 	return w.replaceSource(insertAt, toA, replaced, caret, caret)
 }
 
-func renumberOrderedSpan(text, nl string) string {
-	lines := strings.Split(text, nl)
-	nextNum := 1
+// sameOrderedList reports whether two items belong to one numbered list.
+func (l *liveEditor) sameOrderedList(a, b *liveBlock) bool {
+	if a == nil || a.kind != markdown.Item || b.kind != markdown.Item || !a.ordered || !b.ordered || a.level != b.level || a.quote != b.quote {
+		return false
+	}
+	for i := l.lowerBound(min(a.first, b.first)); i < len(l.blocks) && l.blocks[i].first < max(a.first, b.first); i++ {
+		between := &l.blocks[i]
+		if !between.inList() || between.quote != a.quote ||
+			between.kind == markdown.Item && (between.level < a.level || between.level == a.level && !between.ordered) {
+			return false
+		}
+	}
+	return true
+}
+
+// splitOrderedMarker cuts an ordered item's line around its number.
+func splitOrderedMarker(line string) (prefix string, number int, rest string, ok bool) {
+	body := strings.TrimLeft(line, " \t>")
+	digits := len(body) - len(strings.TrimLeft(body, "0123456789"))
+	if digits == 0 || digits > 9 || digits+1 >= len(body) || body[digits] != '.' && body[digits] != ')' ||
+		body[digits+1] != ' ' && body[digits+1] != '\t' {
+		return "", 0, "", false
+	}
+	number, _ = strconv.Atoi(body[:digits])
+	return line[:len(line)-len(body)], number, body[digits:], true
+}
+
+// renumberOrderedSpan gives the items of a reordered stretch of a list the
+// numbers that stretch had before. A list that repeats one number keeps it.
+func renumberOrderedSpan(before, after, item, nl string) string {
+	prefix, _, _, ok := splitOrderedMarker(item)
+	if !ok {
+		return after
+	}
+	var numbers []int
+	for line := range strings.SplitSeq(before, nl) {
+		if at, number, _, ok := splitOrderedMarker(line); ok && at == prefix {
+			numbers = append(numbers, number)
+		}
+	}
+	if len(numbers) < 2 || numbers[0] == numbers[1] {
+		return after
+	}
+	lines := strings.Split(after, nl)
+	next := numbers[0]
 	for i, line := range lines {
-		trimmed := strings.TrimLeft(line, " \t")
-		indent := line[:len(line)-len(trimmed)]
-		if indent != "" {
-			continue
-		}
-		j := 0
-		for j < len(trimmed) && trimmed[j] >= '0' && trimmed[j] <= '9' {
-			j++
-		}
-		if j > 0 && j < len(trimmed) && (trimmed[j] == '.' || trimmed[j] == ')') && j+1 < len(trimmed) && (trimmed[j+1] == ' ' || trimmed[j+1] == '\t') {
-			lines[i] = indent + strconv.Itoa(nextNum) + trimmed[j:]
-			nextNum++
+		if at, _, rest, ok := splitOrderedMarker(line); ok && at == prefix {
+			lines[i] = at + strconv.Itoa(next) + rest
+			next++
 		}
 	}
 	return strings.Join(lines, nl)
@@ -456,10 +492,10 @@ func (w *previewWindow) declareBlockGutter(look windowLook) {
 	}
 	y := v.LineTop(startLine)
 	if bounds, ok := v.DocBlockBounds(startLine); ok && bounds.Height > 0 {
-		firstLineH := liveLineHeight
+		firstLineH := w.bodyLineHeight()
 		if blk := w.flowBlock(startLine); blk != nil && blk.kind == markdown.Heading {
 			t := headingType[min(max(blk.level, 1), 6)]
-			firstLineH = liveFontSize * t.size * t.line
+			firstLineH = w.around.bodyFontSize() * t.size * t.line
 		}
 		y = bounds.Y + max(0, (firstLineH-22)*0.5)
 	}

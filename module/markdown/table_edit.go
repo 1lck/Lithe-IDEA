@@ -729,9 +729,7 @@ func tablePasteGrid(raw string, cols, startRow, startCol int, pasted [][]string,
 	prefix := tableQuotePrefix(raw)
 	maxCols := cols
 	for _, pr := range pasted {
-		if need := startCol + len(pr); need > maxCols {
-			maxCols = min(need, 16)
-		}
+		maxCols = max(maxCols, startCol+len(pr))
 	}
 	if maxCols > cols {
 		for i := range rows {
@@ -754,11 +752,7 @@ func tablePasteGrid(raw string, cols, startRow, startCol int, pasted [][]string,
 			rows = append(rows, make([]string, maxCols))
 		}
 		for dc, val := range pr {
-			c := startCol + dc
-			if c >= maxCols {
-				break
-			}
-			rows[physRow][c] = val
+			rows[physRow][startCol+dc] = val
 		}
 	}
 	return joinTableRowsPrefixed(rows, prefix, nl), maxCols, true

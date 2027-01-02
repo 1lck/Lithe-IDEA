@@ -52,6 +52,7 @@ const (
 type technicalKey struct {
 	kind, body string
 	dark       bool
+	size       float32 // of the text around a formula, 0 for the default
 }
 type technicalCache struct {
 	labels         map[*gfx.Bitmap][]diagramLabel
@@ -113,11 +114,19 @@ func (c *technicalCache) clear() {
 	c.cancel = nil
 }
 
+func (w *previewWindow) technicalKey(kind, body string) technicalKey {
+	key := technicalKey{kind: kind, body: body, dark: w.around.dark()}
+	if kind != "mermaid" {
+		key.size = w.around.bodyFontSize()
+	}
+	return key
+}
+
 func (w *previewWindow) technicalError(kind, body string) string {
 	if kind == "" || body == "" || w.technical.errors == nil {
 		return ""
 	}
-	return w.technical.errors[technicalKey{kind: kind, body: body, dark: w.around.dark()}]
+	return w.technical.errors[w.technicalKey(kind, body)]
 }
 
 // Rendering is requested by layout, never by parsing the entire file. Cache
@@ -127,7 +136,7 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 	if !ok || len(body) == 0 || len(body) > maxTechnicalSource || w.closed {
 		return gfx.Bitmap{}, false
 	}
-	key := technicalKey{kind, body, w.around.dark()}
+	key := w.technicalKey(kind, body)
 	c := &w.technical
 	if slot := c.items[key]; slot != nil {
 		c.clock++
@@ -204,7 +213,7 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 func trimTechnicalError(msg string) string {
 	msg = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(msg, "\r\n", " "), "\n", " "))
 	if len(msg) > 160 {
-		msg = msg[:157] + "..."
+		msg = strings.ToValidUTF8(msg[:157], "") + "..."
 	}
 	return msg
 }
@@ -228,7 +237,11 @@ func renderTechnicalWithError(parent context.Context, k technicalKey, labels *[]
 			return gfx.Bitmap{}, trimTechnicalError(err.Error())
 		}
 		// Typora's formulas are as tall as the text around them, by x-height.
-		req := untie.RenderRequest{Mode: untie.Display, Style: untie.Style{Size: liveFontSize * 1.16}}
+		size := k.size
+		if size == 0 {
+			size = liveFontSize
+		}
+		req := untie.RenderRequest{Mode: untie.Display, Style: untie.Style{Size: size * 1.16}}
 		options := mathdraw.DefaultOptions()
 		options.Padding = 8 // scaled with the formula
 		if k.kind == "inline" {
@@ -330,7 +343,7 @@ func (w *previewWindow) imageDescent(dest string) (float32, bool) {
 	if !ok || kind != "inline" || !strings.HasPrefix(dest, technicalScheme) {
 		return 0, false
 	}
-	slot := w.technical.items[technicalKey{kind, body, w.around.dark()}]
+	slot := w.technical.items[w.technicalKey(kind, body)]
 	descent, ok := w.technical.descents[slot]
 	return descent, ok
 }

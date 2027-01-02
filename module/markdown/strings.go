@@ -64,6 +64,7 @@ var moduleStrings = map[string]msgPair{
 	"settings.writing":              {"Writing", "写作"},
 	"settings.slashMenu":            {"Open insert menu with /", "输入 / 显示插入菜单"},
 	"settings.toolbar":              {"Show formatting toolbar", "常驻格式工具栏"},
+	"settings.miniTOC":              {"Show outline marks at the right edge", "在右侧边缘显示目录刻度"},
 	"settings.equationNumbers":      {"Number formulas", "给公式编号"},
 	"settings.floatingBar":          {"Show toolbar on selection", "选中文字时显示浮动工具栏"},
 	"settings.focusMode":            {"Focus mode", "专注模式"},

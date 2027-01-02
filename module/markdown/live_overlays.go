@@ -80,7 +80,7 @@ func (w *previewWindow) declareLiveTaskCheckbox(b liveBlock, top, textLeft float
 	c := look.Colors
 	// Centered where the bullet of a plain item would be.
 	x := textLeft + b.insetLeft() - flowMarkerGap - 11
-	y := top + (liveLineHeight-20)/2
+	y := top + (w.bodyLineHeight()-20)/2
 	if x+22 > w.sourceArea.Right() {
 		return
 	}
@@ -694,11 +694,11 @@ func (w *previewWindow) declareInlineInspector(look windowLook) {
 			caretRect = gfx.Rect{X: w.sourceArea.X + 24, Y: topY, Width: 2, Height: v.LineHeight()}
 		}
 		x = min(max(caretRect.X, w.sourceArea.X+8), w.sourceArea.Right()-pillW-8)
-		y = caretRect.Y - pillH - 6
-		if y < w.sourceArea.Y+4 {
-			y = caretRect.Bottom() + 6
-		}
+		y = caretRect.Bottom() + 4
 		if y+pillH > w.sourceArea.Bottom()-4 {
+			y = caretRect.Y - pillH - 4
+		}
+		if y < w.sourceArea.Y+4 {
 			return
 		}
 	}
@@ -763,29 +763,12 @@ func (w *previewWindow) declareInlineInspectorPopover(anchor ui.Box, target inli
 	c := look.Colors
 	open := w.inspectorOpen
 	apply := func() {
-		dest := strings.TrimSpace(w.inspectorDest.Text())
-		label := w.inspectorLabel.Text()
-		var replacement string
-		switch target.kind {
-		case "link":
-			if dest == "" {
-				replacement = label
-			} else {
-				replacement = "[" + label + "](" + dest + ")"
-			}
-		case "image":
-			widthStr := strings.TrimSpace(w.inspectorWidth.Text())
-			if widthStr != "" {
-				replacement = `<img src="` + dest + `" alt="` + label + `" width="` + widthStr + `">`
-			} else {
-				replacement = "![" + label + "](" + dest + ")"
-			}
-		case "math":
-			if dest == "" {
-				replacement = ""
-			} else {
-				replacement = "$" + dest + "$"
-			}
+		replacement, ok := target.rewrite(w.inspectorLabel.Text(), w.inspectorDest.Text(), w.inspectorWidth.Text())
+		if !ok {
+			return // leave the fields open for a correction
+		}
+		if b := w.flowBlock(w.inspectorLine); b != nil && b.kind == markdown.Table && replacement != target.raw {
+			replacement = sanitizeTableCellText(replacement)
 		}
 		open = false
 		w.inspectorOpen = false
