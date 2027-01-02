@@ -537,6 +537,10 @@ func (a *App) applyBuildMarkerWatch(p *project, ready, available bool, err error
 		if rel == ".git" || strings.HasPrefix(rel, ".git/") {
 			continue
 		}
+		if len(probeCandidates) > buildMarkerProbeMaxQueued {
+			// enqueueBuildMarkerDirProbe reads every build again for so many.
+			continue
+		}
 		for _, item := range matchingInactiveLinkedRoots(rel, p.build.instances, p.build.linkedRoots) {
 			item.expectedWatch = syncWatchPathsUnder(item.rel, p.build.syncWatchPaths)
 			probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, item)

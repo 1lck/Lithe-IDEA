@@ -49,6 +49,7 @@ export const scenarios = {
     'BenchmarkWorkbenchStartup/welcome', ...cases('WorkbenchOpenProject/tree', files),
     ...cases('WorkbenchTreeExpand/folder100', rows), ...cases('WorkbenchTreeSelect/click', rows),
     ...cases('WorkbenchTreeScroll/wheel', rows), ...cases('WorkbenchSearch', ['cold', 'warm'], files),
+    ...cases('WorkbenchWatch', ['build20000files', 'checkout4000files']),
     ...cases('WorkbenchOutputAppend', ['line', '64KiB'], ['0lines', '4000lines']),
     'BenchmarkWorkbenchOutputScroll/wheel/4000lines', ...cases('WorkbenchAgentStream/delta', ['10turns', '400turns']),
     ...cases('WorkbenchType', ['plain', 'breakpoint', 'breakpointBelow', 'breakpointEnd'], sizes),
