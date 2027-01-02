@@ -565,7 +565,7 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 		return
 	}
 	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
-		w.declareNoticeBanners(look)
+		bannerHeight := w.declareNoticeBanners(look)
 		if !w.loaded {
 			if w.loading || w.watching || w.loadError != "" {
 				return
@@ -576,59 +576,79 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 			})
 			return
 		}
+		showOutline := w.outlinePinned && region.Width >= 560 && w.mode != modeSource
+		showStatus := region.Height >= 260 && region.Width >= 320
+		body := region
+		if showOutline {
+			body.Width -= outlinePanelWidth + 1
+		}
+		if showStatus {
+			body.Height -= 24 + 1 // Status strip and divider.
+		}
+		body.Height = max(0, body.Height-bannerHeight)
 		ui.Row().Fill().Clip().Children(func() {
 			ui.Column().Fill().Clip().Children(func() {
-				w.declareBody(look, region)
+				w.declareBody(look, body)
 			})
-			if w.outlinePinned && region.Width >= 560 && w.mode != modeSource {
+			if showOutline {
 				w.declareOutlineSidebar(look)
 			}
 		})
-		if region.Height >= 260 && region.Width >= 320 {
+		if showStatus {
 			w.declareStatusStrip(look, region.Width)
 		}
 		w.declareWritingTools(look)
 		if !w.outlinePinned && region.Width >= 600 && w.mode != modeSource {
 			w.declareMiniTOC(look, region)
 		}
-		if w.outlinePinned && region.Width >= 560 && w.mode != modeSource {
-			region.Width -= outlinePanelWidth + 1
-		}
+		region.Width = body.Width
 		w.declareToolbar(look, region)
 	})
 }
 
-func (w *previewWindow) declareNoticeBanners(look windowLook) {
+// Only error banners with an action button can appear above a split view.
+func (w *previewWindow) declareNoticeBanners(look windowLook) float32 {
 	if w.mode == modePreview && w.liveTooLarge() {
 		w.declareBanner("live-large", tr(w.lang, "live.large"), "", nil, look)
 	}
+	var height float32
 	if w.editFailed {
-		w.declareBanner("edit-error", tr(w.lang, "edit.failed"), tr(w.lang, "edit.recover"), w.recoverDraft, look)
+		height += w.declareBanner("edit-error", tr(w.lang, "edit.failed"), tr(w.lang, "edit.recover"), w.recoverDraft, look)
 	}
 	if w.watchFailed {
-		w.declareBanner("watch-error", tr(w.lang, "watch.failed"), tr(w.lang, "preview.retry"), w.watchDocument, look)
+		height += w.declareBanner("watch-error", tr(w.lang, "watch.failed"), tr(w.lang, "preview.retry"), w.watchDocument, look)
 	}
 	if w.loadError != "" {
-		w.declareBanner("load-error", w.loadError, tr(w.lang, "preview.retry"), func() {
+		height += w.declareBanner("load-error", w.loadError, tr(w.lang, "preview.retry"), func() {
 			w.refreshAsync()
 		}, look)
 	}
 	if w.saveError != "" {
-		w.declareBanner("save-error", w.saveError, tr(w.lang, "preview.dismiss"), func() {
+		height += w.declareBanner("save-error", w.saveError, tr(w.lang, "preview.dismiss"), func() {
 			w.saveError = ""
 			w.wakes.Invalidate()
 		}, look)
 	}
+	return height
 }
 
-func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction func(), look windowLook) {
+func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction func(), look windowLook) float32 {
+	const padY, actionHeight, dividerHeight = 6, 24, 1
+	hasAction := actionLabel != "" && onAction != nil
+	var splitHeight float32
 	ui.Key("md-banner-" + id)
-	ui.Row().FillWidth().Shrink(0).Background(look.Colors.Panel).PadSides(6, 10, 6, 10).Gap(8).Items(ui.Center).Children(func() {
+	row := ui.Row().FillWidth().Shrink(0).Background(look.Colors.Panel).PadSides(padY, 10, padY, 10).Gap(8).Items(ui.Center)
+	if hasAction {
+		const rowHeight = 2*padY + actionHeight
+		row.Height(rowHeight)
+		splitHeight = rowHeight + dividerHeight
+	}
+	row.Children(func() {
 		ui.Icon(icons.CircleAlert).Size(14, 14).Color(look.Colors.Accent)
 		ui.Text(message).FontSize(12).Color(look.Colors.Text).Grow(1).Shrink(1)
-		if actionLabel != "" && onAction != nil {
+		if hasAction {
 			ui.Part(id + "-action")
-			btn := ui.ButtonBase(actionLabel).Height(24).PadX(8).Shrink(0).Center().
+			btn := ui.ButtonBase(actionLabel).Height(actionHeight).PadX(8).Shrink(0).Center().
 				Radius(4).Background(look.Colors.Editor).Border(1, look.Colors.Line).
 				Hover(ui.Look{}.Background(look.Colors.Hover)).
 				Pressed(ui.Look{}.Background(look.Colors.Active)).
@@ -641,7 +661,8 @@ func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction 
 			}
 		}
 	})
-	ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
+	ui.Row().FillWidth().Height(dividerHeight).Shrink(0).Background(look.Colors.Line)
+	return splitHeight
 }
 
 func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
