@@ -1380,6 +1380,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	if s := a.markdownEditing; s != nil && s.doc == d {
 		a.markdownEditing = nil
 	}
+	a.clearMarkdownStatsFor(d)
 	if a.semantics.symbolHighlights.key.document == d {
 		a.clearSymbolHighlights()
 	}
@@ -1530,6 +1531,7 @@ func (a *App) closeDocuments(p *project) {
 		watch.close()
 	}
 	for _, d := range p.docs.list {
+		a.clearMarkdownStatsFor(d)
 		a.closePreviewsOfDocument(d)
 		if d.markdown != nil {
 			d.markdown.cancelImages()

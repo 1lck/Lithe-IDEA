@@ -123,6 +123,17 @@ type Host interface {
 	// how long one stays unused before its CLI rests, zero for never.
 	Alerts() Alerts
 	IdleAfter() time.Duration
+	// StartsInEditor reports whether the user wants new conversations in editor tabs rather than
+	// in the Agent tool window, and StartPermissions what they want a conversation to start out
+	// allowed to do (agents.StartRequest.Permissions). StartPermissions may run on any goroutine.
+	StartsInEditor() bool
+	StartPermissions() string
+	// FavoriteModels and LastAgent remember the user's starred models ("<agentKey>\x00<modelID>")
+	// and last chosen agent across sessions; Save* persist them off the window thread.
+	FavoriteModels() []string
+	SaveFavoriteModels(models []string)
+	LastAgent() string
+	SaveLastAgent(agentKey string)
 	// Icon is an agent's icon on the light and on the dark look.
 	Icon(agent agents.CatalogAgent) (light, dark gfx.Icon)
 	// Grammars are the editor's.

@@ -164,7 +164,7 @@ func (a *Chat) Resume(p *Project, resume aiwindow.Resume) {
 // InUse reports whether a conversation is open or starting, so its agent's plugin has to run and
 // the user would miss the Chat.
 func (a *Chat) InUse() bool {
-	return len(a.agentsView.conversations) > 0 || len(a.agentsView.starts) > 0
+	return len(a.agentsView.conversations) > 0 || len(a.agentsView.starts) > 0 || len(a.agentsView.runs) > 0
 }
 
 // RecordsChanged shows the recorded sessions again after something else read their files.

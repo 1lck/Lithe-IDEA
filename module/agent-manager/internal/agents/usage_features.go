@@ -1,6 +1,10 @@
 package agents
 
-import "context"
+import (
+	"context"
+
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/sessions"
+)
 
 // RefreshRateLimits asks the agent's plugin for its rate limits now. Lithe keeps the answer as the
 // agent's latest snapshot and answers it as agentSessions.stats gives it, alerts marked. It runs
@@ -53,9 +57,23 @@ type UsageSettings struct {
 	ExchangeRates []ExchangeRate `json:"exchangeRates"`
 	// Gateways are the providers, as calls record them, whose calls count under the provider the
 	// model ID names before its first "/", in order.
-	Gateways []string             `json:"gateways"`
-	Agents   []AgentUsageSettings `json:"agents"`
+	Gateways []string `json:"gateways"`
+	// ModelAliases map custom or requested model names to standard model IDs, sorted by Requested.
+	ModelAliases []ModelAlias `json:"modelAliases,omitempty"`
+	// Catalog lists the canonical models and official display names parsed from models.dev.
+	Catalog []CatalogModel       `json:"catalog,omitempty"`
+	Agents  []AgentUsageSettings `json:"agents"`
 }
+
+// ModelAlias maps a custom or requested model name (such as "group/astra") to the standard model
+// ID it runs as.
+type ModelAlias struct {
+	Requested string `json:"requested"`
+	Model     string `json:"model"`
+}
+
+// CatalogModel is a canonical model from models.dev: its standard ID and official display name.
+type CatalogModel = sessions.ModelInfo
 
 // ExchangeRate is the last rate of a currency a plugin reported: units of it per US dollar, when
 // Lithe received it and the agent whose plugin gave it.
@@ -121,6 +139,17 @@ func (c *Client) SetCurrency(ctx context.Context, currency string) error {
 // changes at once.
 func (c *Client) SetGateway(ctx context.Context, provider string, gateway bool) error {
 	return c.core.Execute(ctx, "agentUsage.setGateway", map[string]any{"provider": provider, "gateway": gateway}, nil)
+}
+
+// SetModelAlias maps requested to the standard model ID model, or removes the mapping when model is
+// empty. Calls matching requested keep it as RequestedModel and count under model; every statistic
+// and cost changes at once.
+func (c *Client) SetModelAlias(ctx context.Context, requested, model string) error {
+	var target any
+	if model != "" {
+		target = model
+	}
+	return c.core.Execute(ctx, "agentUsage.setModelAlias", map[string]any{"requested": requested, "model": target}, nil)
 }
 
 // RefreshExchangeRates asks the agent's plugin for the rates of currencies, 1 to 32 ISO 4217 codes

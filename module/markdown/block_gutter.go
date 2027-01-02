@@ -36,7 +36,7 @@ type blockGutterState struct {
 }
 
 var (
-	taskLineRe   = regexp.MustCompile(`^([ \t]*[-+*][ \t]+)\[([ xX])\]([ \t]+|$)`)
+	taskLineRe   = regexp.MustCompile(`^([ \t]*(?:>[ \t]*)*[-+*][ \t]+)\[([ xX])\]([ \t]+|$)`)
 	stripBlockRe = regexp.MustCompile(`^([ \t]*)(?:#{1,6}[ \t]+|[-+*][ \t]+\[[ xX]\][ \t]+|[-+*][ \t]+|[0-9]{1,9}[.)][ \t]+|>[ \t]*)`)
 	alertTagRe   = regexp.MustCompile(`^[ \t]*>[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*$`)
 )
@@ -47,6 +47,7 @@ func (w *previewWindow) closeWritingPopovers() {
 	w.gutter.dragMoved = false
 	w.formatTurnOpen = false
 	w.formatLinkOpen = false
+	w.codeLangOpen = false
 }
 
 func (w *previewWindow) ensureGutterDragHandlers() {
@@ -124,8 +125,8 @@ func (w *previewWindow) currentGutterBlockSpan() (int, int, bool) {
 	} else if w.gutter.hoverValid && w.gutter.hoverLine >= w.fmLines {
 		targetLine = w.gutter.hoverLine
 	} else {
-		_, caret := v.SelectionOffsets()
-		targetLine = v.TextSnapshot().LineOf(caret)
+		// Writing stays free of controls. They wait for the pointer.
+		return 0, 0, false
 	}
 	return w.activeBlockSpan(targetLine)
 }
@@ -301,12 +302,17 @@ func (w *previewWindow) tryToggleTaskAtPoint(pt gfx.Point) bool {
 	if v == nil || v.ReadOnly() || v.IsComposing() || w.liveTooLarge() {
 		return false
 	}
-	textLeft := v.TextLeft()
-	if textLeft <= 0 || pt.X < textLeft-6 || pt.X > textLeft+34 {
-		return false
-	}
 	line, ok := v.LineAt(pt.Y)
 	if !ok || line < w.fmLines || !w.proseLine(line) {
+		return false
+	}
+	b := w.flowBlock(line)
+	if b == nil || b.first != line || !b.task {
+		return false
+	}
+	// A little around the box, but not the text: a press there is for the caret.
+	text := v.TextLeft() + b.insetLeft()
+	if v.TextLeft() <= 0 || pt.X < text-flowListStep || pt.X > text-2 {
 		return false
 	}
 	return w.toggleTaskOnLine(line)
@@ -314,7 +320,7 @@ func (w *previewWindow) tryToggleTaskAtPoint(pt gfx.Point) bool {
 
 func (w *previewWindow) toggleTaskOnLine(line int) bool {
 	v := w.sourceView
-	if v == nil || v.ReadOnly() || v.IsComposing() {
+	if v == nil || w.isReadOnly() || v.IsComposing() {
 		return false
 	}
 	src := v.TextSnapshot()
@@ -339,7 +345,12 @@ func (w *previewWindow) toggleTaskOnLine(line int) bool {
 func (w *previewWindow) declareBlockGutter(look windowLook) {
 	v := w.sourceView
 	if w.mode != modePreview || v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() ||
-		w.liveTooLarge() || w.slash != nil || w.contentsOpen || w.sourceArea.Width < 220 || w.sourceArea.X < 44 {
+		w.liveTooLarge() || w.slash != nil || w.contentsOpen || w.sourceArea.Width < 220 {
+		w.gutter.menuOpen = false
+		return
+	}
+	textLeft := v.TextLeft()
+	if textLeft-w.sourceArea.X < 44 {
 		w.gutter.menuOpen = false
 		return
 	}
@@ -357,7 +368,7 @@ func (w *previewWindow) declareBlockGutter(look windowLook) {
 		return
 	}
 	gutterRect := ui.Rect{
-		X:      w.sourceArea.X - 42,
+		X:      max(w.sourceArea.X+2, textLeft-44),
 		Y:      max(w.sourceArea.Y, y),
 		Width:  40,
 		Height: 24,
@@ -419,9 +430,11 @@ func (w *previewWindow) declareBlockDragFeedback(look windowLook) {
 			lineY = v.LineTop(b.last+1) - 1
 		}
 		if lineY >= w.sourceArea.Y && lineY <= w.sourceArea.Bottom() {
+			lineX := max(w.sourceArea.X, v.TextLeft())
+			lineW := max(v.TextRight()-lineX, 40)
 			ui.Key("markdown-drag-line")
 			ui.Overlay(ui.OverlaySpec{Band: ui.LayerDrag, Bounds: ui.Rect{
-				X: w.sourceArea.X, Y: lineY, Width: w.sourceArea.Width, Height: 2,
+				X: lineX, Y: lineY, Width: lineW, Height: 2,
 			}}).Radius(1).Background(c.Accent)
 		}
 	}

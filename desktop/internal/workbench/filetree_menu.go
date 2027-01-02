@@ -159,6 +159,16 @@ func (a *App) treeRowMenuItems(p *project, n *treeNode) func(*ui.MenuItems) {
 			}
 		}
 		menu.Separator()
+		if n.dir && n.nestedWorktree && !root && menu.Item(i18n.Shared(language, "desktop.files.openWorktreeInNewTab")).Icon(icons.GitBranch).Clicked() {
+			ui.After(func() {
+				a.performed("git.worktree.open", surfaceContextMenu)
+				if p.remote != nil {
+					a.openRemoteWorktree(p, full)
+					return
+				}
+				a.openProjectThisWindow(full)
+			})
+		}
 		if !n.dir && menu.Item(i18n.Shared(language, "desktop.files.open")).Clicked() {
 			ui.After(func() {
 				a.performed("workspace.tree.open", surfaceContextMenu)
@@ -886,9 +896,10 @@ func (a *App) directoryMarkMenu(p *project, n *treeNode, menu *ui.MenuItems, lan
 	entry, hasMeta := p.indexing.presentation[n.path]
 	rulesState := core.ParseDirectoryRules(p.indexing.rules)
 	excluded := p.directoryExcluded(n.path)
-	// Cancel Exclusion only reverses built-in "excluded" marks or VCS (.gitignore) exclusions;
-	// custom-type exclusions (e.g. custom.archive) are cleared via Unmark Directory or role switch.
-	canCancelExclusion := (hasMeta && entry.Excluded && (entry.Role == "excluded" || entry.Source == "vcs")) || (!hasMeta && excluded)
+	// Cancel Exclusion only reverses built-in "excluded" marks (user/shared/plugin) or VCS
+	// (.gitignore) exclusions; custom-type exclusions, auto-excluded generated/worktree folders,
+	// and nested worktrees are not canceled via Git include exceptions.
+	canCancelExclusion := (hasMeta && entry.Excluded && ((entry.Role == "excluded" && entry.Source != "auto") || entry.Source == "vcs")) || (!hasMeta && excluded && !n.autoExcluded && !n.nestedWorktree)
 
 	menu.Sub(i18n.Shared(language, "desktop.directoryMarks.menuTitle"), func(sub *ui.MenuItems) {
 		sub.WidthRange(212, 320)

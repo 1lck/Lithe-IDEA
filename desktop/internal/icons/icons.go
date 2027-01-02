@@ -2265,6 +2265,31 @@ var ShieldCheck = gfx.Icon{
 	},
 }
 
+// shield-off is a compiled vector icon.
+var ShieldOff = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(2.0, 2.0),
+		gfx.LineTo(22.0, 22.0),
+		gfx.MoveTo(5.0, 5.0),
+		gfx.CubicTo(4.44772, 5.0, 4.0, 5.44772, 4.0, 6.0),
+		gfx.LineTo(4.0, 13.0),
+		gfx.CubicTo(4.0, 18.0, 7.5, 20.5, 11.67, 21.94),
+		gfx.CubicTo(11.8855, 22.0203, 12.1222, 22.0238, 12.34, 21.95),
+		gfx.CubicTo(14.69, 21.13, 16.82, 19.98, 18.24, 18.24),
+		gfx.MoveTo(9.309, 3.652),
+		gfx.CubicTo(9.99547, 3.25811, 10.6422, 2.79863, 11.24, 2.28),
+		gfx.CubicTo(11.6777, 1.90607, 12.3223, 1.90607, 12.76, 2.28),
+		gfx.CubicTo(14.51, 3.81, 17.0, 5.0, 19.0, 5.0),
+		gfx.CubicTo(19.5523, 5.0, 20.0, 5.44772, 20.0, 6.0),
+		gfx.LineTo(20.0, 13.0),
+		gfx.CubicTo(20.0007, 13.4226, 19.9739, 13.8448, 19.92, 14.264),
+	},
+}
+
 // sparkles is a compiled vector icon.
 var Sparkles = gfx.Icon{
 	ViewBox: 24.0,
@@ -2364,6 +2389,42 @@ var SquareTerminal = gfx.Icon{
 		gfx.CubicTo(3.89543, 21.0, 3.0, 20.1046, 3.0, 19.0),
 		gfx.LineTo(3.0, 5.0),
 		gfx.CubicTo(3.0, 3.89543, 3.89543, 3.0, 5.0, 3.0),
+		gfx.ClosePath(),
+	},
+}
+
+// star is a compiled vector icon.
+var Star = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(11.525, 2.295),
+		gfx.CubicTo(11.6144, 2.11439, 11.7985, 2.00011, 12.0, 2.00011),
+		gfx.CubicTo(12.2015, 2.00011, 12.3856, 2.11439, 12.475, 2.295),
+		gfx.LineTo(14.785, 6.974),
+		gfx.CubicTo(15.0939, 7.59914, 15.6901, 8.03273, 16.38, 8.134),
+		gfx.LineTo(21.546, 8.89),
+		gfx.CubicTo(21.7457, 8.91893, 21.9116, 9.05873, 21.974, 9.25061),
+		gfx.CubicTo(22.0364, 9.44248, 21.9845, 9.65314, 21.84, 9.794),
+		gfx.LineTo(18.104, 13.432),
+		gfx.CubicTo(17.6038, 13.9194, 17.3754, 14.6216, 17.493, 15.31),
+		gfx.LineTo(18.375, 20.45),
+		gfx.CubicTo(18.4103, 20.6496, 18.3286, 20.8519, 18.1645, 20.971),
+		gfx.CubicTo(18.0005, 21.0901, 17.7829, 21.1053, 17.604, 21.01),
+		gfx.LineTo(12.986, 18.582),
+		gfx.CubicTo(12.3683, 18.2577, 11.6307, 18.2577, 11.013, 18.582),
+		gfx.LineTo(6.396, 21.01),
+		gfx.CubicTo(6.21714, 21.1047, 5.99997, 21.0893, 5.8363, 20.9702),
+		gfx.CubicTo(5.67262, 20.8512, 5.59103, 20.6493, 5.626, 20.45),
+		gfx.LineTo(6.507, 15.311),
+		gfx.CubicTo(6.62514, 14.6223, 6.39663, 13.9195, 5.896, 13.432),
+		gfx.LineTo(2.16, 9.795),
+		gfx.CubicTo(2.01431, 9.65429, 1.96156, 9.44285, 2.02408, 9.25019),
+		gfx.CubicTo(2.0866, 9.05754, 2.25345, 8.91736, 2.454, 8.889),
+		gfx.LineTo(7.619, 8.134),
+		gfx.CubicTo(8.30971, 8.03351, 8.90684, 7.59978, 9.216, 6.974),
 		gfx.ClosePath(),
 	},
 }

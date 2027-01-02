@@ -1,5 +1,6 @@
 const std = @import("std");
 const markdown = @import("markdown.zig");
+const reader = @import("reader.zig");
 // Generated from viva.h and lithe_native.h by `zig translate-c` in the build script.
 pub const c = @import("c");
 pub const Str = []const u8;
@@ -22,11 +23,19 @@ pub const Item = struct {
     baseRef: Str = "",
     updatedAt: Str = "",
     labels: []const Str = &.{},
+    labelColors: []const Str = &.{},
     assignees: []const Str = &.{},
     reviewers: []const Str = &.{},
     reviewStatus: Str = "",
     draft: bool = false,
     partial: bool = false,
+    additions: u64 = 0,
+    deletions: u64 = 0,
+    conflict: bool = false,
+    checks: Str = "",
+    oldPath: Str = "",
+    viewed: bool = false,
+    size: u64 = 0,
 
     // Only the backend can establish a viewer-specific request. REST search
     // supplies a draft flag but no viewer history; never infer from reviewers.
@@ -37,24 +46,8 @@ pub const Item = struct {
         return std.meta.stringToEnum(ReviewFilter, it.reviewStatus) orelse .unknown;
     }
 };
-pub const Page = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
-// One row of the aggregated file tree: a folder chain or a changed file.
-pub const TreeRow = struct {
-    item: u16 = 0,
-    folder: bool = false,
-    depth: u8 = 0,
-    label: Str = "",
-    dir: Str = "",
-};
-// One row of the pull request's commit graph. Masks and lanes use lane indices.
-pub const CommitGraphRow = struct {
-    lane: u8 = 0,
-    lanes: u8 = 1,
-    top_mask: u16 = 0,
-    bottom_mask: u16 = 0,
-    parent_lanes: [4]u8 = @splat(0),
-    parent_count: u8 = 0,
-};
+// `stale` marks an answer the backend kept for a while: it shows while a new one is read.
+pub const Page = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "", stale: bool = false };
 pub const Repos = struct { registered: []const Str, selected: Str, colors: std.json.Value = .null };
 pub const AccountAction = enum { status, login, wait, logout };
 const Comparison = struct {
@@ -69,17 +62,106 @@ const Account = struct { login: Str };
 const Publication = struct { sha: [40]u8, proof: [64]u8 };
 pub const Comment = struct { author: Str, body: Str, created: Str };
 pub const Commit = struct { oid: Str = "", sha: Str = "", message: Str = "", parents: []const Str = &.{} };
-pub const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, moreThreads: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Commit = &.{}, moreCommits: bool = false };
+pub const Detail = struct {
+    id: Str = "",
+    title: Str,
+    body: Str,
+    state: Str,
+    url: Str,
+    author: Str,
+    branch: Str = "",
+    mergeable: Str = "",
+    headSha: Str = "",
+    headRef: Str = "",
+    baseRef: Str = "",
+    updatedAt: Str = "",
+    additions: u64 = 0,
+    deletions: u64 = 0,
+    changedFiles: u64 = 0,
+    checksTotal: u64 = 0,
+    checksFailed: u64 = 0,
+    checksPending: u64 = 0,
+    labels: []const Str = &.{},
+    labelColors: []const Str = &.{},
+    comments: []const Comment = &.{},
+    moreComments: bool = false,
+    reviewers: []const Str = &.{},
+    assignees: []const Str = &.{},
+    milestone: Str = "",
+    linkedIssues: ?[]const Str = null,
+    commits: []const Commit = &.{},
+    moreCommits: bool = false,
+    stale: bool = false,
+};
 pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "", branch: Str = "", headSha: Str = "", previewToken: Str = "" };
 const CheckoutPreview = struct {
     branch: [255]u8 = undefined,
     branch_len: usize,
     token: [64]u8,
 };
-pub const BranchInfo = struct { branch: Str = "", published: bool = false, base: Str = "" };
+pub const ReviewState = enum { queued, running, waiting, ready, posted, cancelled, failed };
+// What the backend keeps of one AI review. Its text comes separately.
+pub const ReviewRecord = struct {
+    id: Str,
+    repo: Str,
+    number: u64,
+    title: Str = "",
+    headSha: Str = "",
+    state: ReviewState,
+    reason: Str = "",
+    run: Str = "",
+    pub fn active(r: ReviewRecord) bool {
+        return r.state == .queued or r.state == .running or r.state == .waiting;
+    }
+};
+pub const ReviewSettings = struct { prompt: Str = "", format: Str = "", agent: Str = "", ask: bool = false, auto: bool = false };
+const Reviews = struct { settings: ReviewSettings, defaults: struct { prompt: Str, format: Str }, records: []const ReviewRecord };
+const ReviewText = struct { id: Str, body: Str };
+const Agents = struct { agents: []const struct { id: Str, name: Str } };
+pub const ReviewCall = enum { start, save, remove, cancel, open, explain, ask, fix };
+pub const Sort = enum { updated, newest, oldest, largest };
+/// View presets are names for common filters.
+pub const Preset = enum { pulls, mine, requested, drafts, issues, everything, other };
+const Avatar = struct {
+    login_buf: [39]u8 = undefined,
+    login_len: usize = 0,
+    state: enum { wanted, loading, ready, failed } = .wanted,
+    request: u64 = 0,
+    bytes: []u8 = &.{},
+    // The image the surface registered for it.
+    handle: u64 = 0,
+};
+const ReviewItem = struct { repo: Str, number: u64, title: Str };
+// One pull request chosen for review. It outlives the page it was chosen on.
+const Pick = struct {
+    repo_buf: [max_repo]u8 = undefined,
+    repo_len: usize = 0,
+    number: u64 = 0,
+    title_buf: [256]u8 = undefined,
+    title_len: usize = 0,
+    fn is(p: *const Pick, name: Str, number: u64) bool {
+        return p.number == number and std.ascii.eqlIgnoreCase(p.repo_buf[0..p.repo_len], name);
+    }
+};
+pub const BranchInfo = struct { branch: Str = "", published: bool = false, base: Str = "", branches: []const Str = &.{} };
+/// What a new pull request can choose from.
+pub const Options = struct {
+    base: Str = "",
+    // Whether the account may set people, labels and a milestone.
+    assign: bool = false,
+    labels: []const Str = &.{},
+    labelColors: []const Str = &.{},
+    users: []const Str = &.{},
+    milestones: []const struct { number: u64, title: Str } = &.{},
+    templates: []const struct { name: Str, body: Str } = &.{},
+};
+pub const Commits = struct { ahead: u64, behind: u64, commits: []const struct { title: Str, body: Str } };
+pub const max_options = 100;
+/// Chosen are places in a list of Options.
+pub const Chosen = std.StaticBitSet(max_options);
+const max_chosen = 50;
 pub const Phase = enum { idle, loading, ready, cancelled, failed, invalid, busy, malformed };
-pub const Action = enum { comment, approve, request_changes, merge, create, checkout, publish };
+pub const Action = enum { comment, approve, request_changes, merge, create, checkout, publish, ready, draft, close, reopen };
 // A cancelled preview is read-only; only a sent write can have an unknown result.
 pub const Notice = enum { none, previewing, working, done, rejected, failed, busy, unknown };
 pub const MergeMethod = enum { merge, squash, rebase };
@@ -87,19 +169,24 @@ pub const alloc = std.heap.c_allocator;
 pub const max_body = 65536;
 pub const max_repo = 140;
 const max_rows = 1500;
-const max_tree_rows = 4096;
-const max_folded = 128;
-pub const max_commits = 100;
-pub const max_lanes = 10;
+const max_avatars = 128;
+const max_avatar_requests = 4;
+const max_commits = 100;
 const max_comments = 100;
 const max_reply = 1024 * 1024;
 const max_message = 512;
 pub const max_repos = 64;
-const max_entries = 256;
-const max_key = 160;
-const max_stamp = 40;
+pub const max_picks = 20;
+pub const max_prompt = 16 * 1024;
+pub const max_format = 8 * 1024;
+const max_number = 9007199254740991;
+const no_head: [40]u8 = @splat('0');
 
-fn containsIgnoreCase(haystack: Str, needle: Str) bool {
+pub fn isRunning(state: Str) bool {
+    for ([_]Str{ "queued", "in_progress", "pending", "waiting", "requested" }) |name| if (std.ascii.eqlIgnoreCase(name, state)) return true;
+    return false;
+}
+pub fn containsIgnoreCase(haystack: Str, needle: Str) bool {
     if (needle.len > haystack.len) return false;
     for (0..haystack.len - needle.len + 1) |i| {
         if (std.ascii.eqlIgnoreCase(haystack[i..][0..needle.len], needle)) return true;
@@ -131,8 +218,8 @@ fn short(item: anytype) bool {
 }
 fn validItem(it: Item) bool {
     if (!short(it) or !validRepo(it.repo)) return false;
-    if (it.headRef.len > 255 or it.baseRef.len > 255 or it.updatedAt.len > 64 or it.reviewStatus.len > 32) return false;
-    if (it.labels.len > 20 or it.assignees.len > 10 or it.reviewers.len > 100) return false;
+    if (it.headRef.len > 255 or it.baseRef.len > 255 or it.updatedAt.len > 64 or it.reviewStatus.len > 32 or it.checks.len > 32) return false;
+    if (it.labels.len > 20 or it.labelColors.len > 20 or it.assignees.len > 10 or it.reviewers.len > 100) return false;
     for (it.labels) |label| if (label.len > 256) return false;
     for (it.assignees) |login| if (login.len > 256) return false;
     for (it.reviewers) |login| if (login.len > 256) return false;
@@ -145,6 +232,11 @@ fn validPage(page: Page) bool {
 }
 pub fn blank(text: Str) bool {
     return std.mem.trim(u8, text, " \t\r\n").len == 0;
+}
+pub fn clip(text: Str, limit: usize) Str {
+    var end = @min(text.len, limit);
+    while (end > 0 and end < text.len and text[end] & 0xc0 == 0x80) end -= 1;
+    return text[0..end];
 }
 fn listHas(list: []const Str, want: Str) bool {
     for (list) |value| if (std.ascii.eqlIgnoreCase(value, want)) return true;
@@ -224,70 +316,6 @@ fn matchesQuery(it: Item, viewer: Str, query: Str) bool {
     return true;
 }
 
-const BuildNode = struct {
-    name: Str = "",
-    dir: Str = "",
-    file: ?u16 = null,
-    children: std.ArrayList(*BuildNode) = .empty,
-};
-
-fn insertFileNode(a: Allocator, root: *BuildNode, title: Str, index: u16) !void {
-    var parent = root;
-    var start: usize = 0;
-    while (std.mem.indexOfScalarPos(u8, title, start, '/')) |slash| {
-        const seg = title[start..slash];
-        var found: ?*BuildNode = null;
-        for (parent.children.items) |child| {
-            if (child.file == null and std.mem.eql(u8, child.name, seg)) {
-                found = child;
-                break;
-            }
-        }
-        if (found == null) {
-            const node = try a.create(BuildNode);
-            node.* = .{ .name = seg, .dir = title[0..slash] };
-            try parent.children.append(a, node);
-            found = node;
-        }
-        parent = found.?;
-        start = slash + 1;
-    }
-    const node = try a.create(BuildNode);
-    node.* = .{ .name = if (start < title.len) title[start..] else title, .file = index };
-    try parent.children.append(a, node);
-}
-
-fn nodeBefore(x: *const BuildNode, y: *const BuildNode) bool {
-    if ((x.file == null) != (y.file == null)) return x.file == null;
-    const n = @min(x.name.len, y.name.len);
-    for (0..n) |i| {
-        const cx = std.ascii.toLower(x.name[i]);
-        const cy = std.ascii.toLower(y.name[i]);
-        if (cx != cy) return cx < cy;
-    }
-    return x.name.len < y.name.len;
-}
-
-fn sortNodeChildren(node: *BuildNode) void {
-    const items = node.children.items;
-    var i: usize = 1;
-    while (i < items.len) : (i += 1) {
-        const key = items[i];
-        var j = i;
-        while (j > 0 and nodeBefore(key, items[j - 1])) : (j -= 1) items[j] = items[j - 1];
-        items[j] = key;
-    }
-    for (items) |child| sortNodeChildren(child);
-}
-
-fn firstFileIndex(node: *const BuildNode) u16 {
-    if (node.file) |index| return index;
-    for (node.children.items) |child| {
-        if (child.file != null or child.children.items.len != 0) return firstFileIndex(child);
-    }
-    return 0;
-}
-
 // Fields of the new pull request form, copied out of host snapshots each paint.
 pub const Form = struct {
     title_buf: [256]u8 = undefined,
@@ -300,6 +328,14 @@ pub const Form = struct {
     body_len: usize = 0,
     draft: bool = false,
     overflow: bool = false,
+    reviewers: Chosen = .empty,
+    assignees: Chosen = .empty,
+    labels: Chosen = .empty,
+    milestone: ?usize = null,
+    // What was filled in for the user, until the user changes it.
+    auto_title: u64 = 0,
+    auto_body: u64 = 0,
+    body_from: union(enum) { auto, template: usize, commits, blank } = .auto,
     fn put(buf: []u8, len: *usize, text: Str) void {
         len.* = if (text.len > buf.len) 0 else text.len;
         @memcpy(buf[0..len.*], text[0..len.*]);
@@ -329,15 +365,60 @@ pub const Form = struct {
     pub fn body(f: *const Form) Str {
         return f.body_buf[0..f.body_len];
     }
+    /// own tells whether the user wrote the text, which then stays as it is.
+    pub fn own(text: Str, filled: u64) bool {
+        return !blank(text) and std.hash.Wyhash.hash(0, text) != filled;
+    }
+    /// toggle adds or removes one, up to what GitHub accepts at once.
+    pub fn toggle(chosen: *Chosen, index: usize) void {
+        if (chosen.isSet(index) or chosen.count() < max_chosen) chosen.toggle(index);
+    }
 };
 
-const Merged = struct { arena: std.heap.ArenaAllocator, page: Page };
-const Seen = struct {
-    key_buf: [max_key]u8 = undefined,
-    key_len: usize = 0,
-    stamp_buf: [max_stamp]u8 = undefined,
-    stamp_len: usize = 0,
+/// Target is one pull request or issue, with the title the list had for it.
+pub const Target = struct {
+    repo_buf: [max_repo]u8 = undefined,
+    repo_len: usize = 0,
+    title_buf: [256]u8 = undefined,
+    title_len: usize = 0,
+    pull: bool,
+    number: u64,
+    fn init(name: Str, title_text: Str, pull: bool, number: u64) ?Target {
+        if (number == 0 or number > max_number or name.len == 0 or !validRepo(name)) return null;
+        const shown = clip(title_text, 256);
+        var t = Target{ .repo_len = name.len, .title_len = shown.len, .pull = pull, .number = number };
+        @memcpy(t.repo_buf[0..name.len], name);
+        @memcpy(t.title_buf[0..shown.len], shown);
+        return t;
+    }
+    pub fn repo(t: *const Target) Str {
+        return t.repo_buf[0..t.repo_len];
+    }
+    pub fn title(t: *const Target) Str {
+        return t.title_buf[0..t.title_len];
+    }
 };
+
+/// Seed is what the list knew of a pull request or issue. Its page shows it until the rest is read.
+pub const Seed = struct {
+    title: Str = "",
+    state: Str = "",
+    author: Str = "",
+    url: Str = "",
+    headRef: Str = "",
+    baseRef: Str = "",
+    updatedAt: Str = "",
+    additions: u64 = 0,
+    deletions: u64 = 0,
+
+    fn of(it: Item) Seed {
+        return .{ .title = it.title, .state = if (it.draft) "draft" else it.state, .author = it.author, .url = it.url, .headRef = it.headRef, .baseRef = it.baseRef, .updatedAt = it.updatedAt, .additions = it.additions, .deletions = it.deletions };
+    }
+    fn valid(s: Seed) bool {
+        return s.title.len != 0 and short(s) and s.headRef.len <= 255 and s.baseRef.len <= 255 and s.updatedAt.len <= 64;
+    }
+};
+const Merged = struct { arena: std.heap.ArenaAllocator, page: Page };
 
 // One visible destination per instance. Retain the page while drilling down;
 // never use the native callback's borrowed bytes as backing storage.
@@ -357,11 +438,6 @@ pub const Model = struct {
     compare_pending: ?u64 = null,
     comparison: ?std.json.Parsed(Comparison) = null,
     compare_failed: bool = false,
-    thread_page: u32 = 1,
-    thread_data: ?std.json.Parsed(Detail) = null,
-    thread_pending: ?u64 = null,
-    thread_target: u32 = 1,
-    thread_failed: bool = false,
     account_action: AccountAction = .status,
     account_error: bool = false,
     account_known: bool = false,
@@ -377,20 +453,51 @@ pub const Model = struct {
     branch_base_len: usize = 0,
     branch_published: bool = true,
     branch_prefill: bool = false,
+    // The remote branches, the newest first.
+    branches: ?std.json.Parsed(BranchInfo) = null,
+    options: ?std.json.Parsed(Options) = null,
+    options_pending: ?u64 = null,
+    options_failed: bool = false,
+    // The commits a new pull request would have, and the branches they were asked for.
+    commits: ?std.json.Parsed(Commits) = null,
+    commits_pending: ?u64 = null,
+    commits_failed: bool = false,
+    commits_for: u64 = 0,
+    // Something arrived that the form can be filled from.
+    suggest: bool = false,
+    // The device code was not put on the clipboard yet.
+    code_fresh: bool = false,
     repos: ?std.json.Parsed(Repos) = null,
     repo_buf: [max_repo]u8 = undefined,
     repo_len: usize = 0,
     view: View = .repository,
     state: StateFilter = .open,
-    kind_filter: KindFilter = .all,
+    kind_filter: KindFilter = .pr,
     kind: Kind = .pulls,
     page: u32 = 1,
-    // PR number for the checks and files lists; 0 for repository-wide lists.
-    parent: u64 = 0,
+    // The pull request or issue this view reads; 0 in the sidebar.
     editor_number: u64 = 0,
+    // The pull request page shows what the sidebar last opened.
+    page_mode: bool = false,
+    page_request: ?u64 = null,
+    page_stale: bool = false,
+    // What the page shall show next. Its instance takes it before it draws.
+    target: ?Target = null,
+    target_seed: ?std.json.Parsed(Seed) = null,
+    seed: ?std.json.Parsed(Seed) = null,
+    own_count: usize = 0,
+    // A pull request on the page, which looks after the account for it.
+    embedded: bool = false,
+    pr: reader.Reader = .{},
     editor_request: ?u64 = null,
     editor_failed: bool = false,
-    detail_seq: u64 = 0,
+    viewed_failed: bool = false,
+    // The sidebar row whose pull request was opened last.
+    opened: ?Target = null,
+    sort: Sort = .updated,
+    avatars: [max_avatars]Avatar = undefined,
+    avatar_count: usize = 0,
+    avatar_requests: usize = 0,
     // Reopen this PR once the repository list reloads after leaving files/checks.
     reopen_number: u64 = 0,
     phase: Phase = .idle,
@@ -404,7 +511,6 @@ pub const Model = struct {
     inbox_failed_buf: [max_repos * (max_repo + 2)]u8 = undefined,
     inbox_failed_len: usize = 0,
     merged: ?Merged = null,
-    selected: ?usize = null,
     detail: ?std.json.Parsed(Detail) = null,
     // Keep just the original detail and one extra page, regardless of discussion length.
     comment_data: ?std.json.Parsed(Detail) = null,
@@ -416,12 +522,6 @@ pub const Model = struct {
     all_count: usize = 0,
     issue_count: usize = 0,
     pr_count: usize = 0,
-    tree_rows: [max_tree_rows]TreeRow = undefined,
-    tree_count: usize = 0,
-    folded: [max_folded]Str = @splat(""),
-    folded_len: usize = 0,
-    commit_graph: [max_commits]CommitGraphRow = @splat(.{}),
-    commit_graph_len: usize = 0,
     filter: [128]u8 = undefined,
     filter_len: usize = 0,
     filter_too_long: bool = false,
@@ -440,8 +540,6 @@ pub const Model = struct {
     review_filter: ReviewFilter = .any,
     mine: bool = false,
     list_key: u32 = 100,
-    seen: [max_entries]Seen = undefined,
-    seen_len: usize = 0,
     // Preview and write requests share one slot, separate from the visible detail.
     acting: ?u64 = null,
     preview: ?CheckoutPreview = null,
@@ -458,6 +556,28 @@ pub const Model = struct {
     // Set after a successful merge/checkout/create so panel emits a host toast.
     toast: ?Action = null,
     review_empty_error: bool = false,
+    // AI reviews. Lists and everything the user starts have a slot each, so a
+    // conversation that takes a while to open does not hold back their progress.
+    reviews: ?std.json.Parsed(Reviews) = null,
+    reviews_pending: ?u64 = null,
+    reviews_stale: bool = false,
+    review_call: ReviewCall = .start,
+    review_pending: ?u64 = null,
+    review_note: enum { none, failed, text } = .none,
+    review_note_buf: [max_message]u8 = undefined,
+    review_note_len: usize = 0,
+    review_saved: bool = false,
+    // The write in flight sends an AI review and leaves the comment draft alone.
+    review_sending: bool = false,
+    review_text: ?std.json.Parsed(ReviewText) = null,
+    review_text_state: ReviewState = .ready,
+    review_text_pending: ?u64 = null,
+    review_text_failed: bool = false,
+    agents: ?std.json.Parsed(Agents) = null,
+    agents_pending: ?u64 = null,
+    picking: bool = false,
+    picks: [max_picks]Pick = undefined,
+    pick_count: usize = 0,
 
     pub fn login(m: *const Model) Str {
         return m.login_buf[0..m.login_len];
@@ -509,21 +629,28 @@ pub const Model = struct {
         if (m.cancel) |cancel| {
             if (m.branch_pending) |id| _ = cancel(m.owner, id);
             if (m.editor_request) |id| _ = cancel(m.owner, id);
+            if (m.page_request) |id| _ = cancel(m.owner, id);
             if (m.repos_pending) |id| _ = cancel(m.owner, id);
         }
         m.branch_pending = null;
+        m.clearChoices();
         m.editor_request = null;
+        m.page_request = null;
+        m.page_stale = false;
+        m.target = null;
+        m.dropSeeds();
         m.repos_pending = null;
+        m.clearReviews();
         m.publication = null;
-        m.seen_len = 0;
         m.reopen_number = 0;
         m.notice = .none;
         m.state = .open;
         m.view = .repository;
+        m.sort = .updated;
         m.resetFilters();
-        if (m.parent != 0) m.kind = .pulls;
-        m.parent = 0;
+        m.pr.clear(m);
         m.phase = .idle;
+        m.opened = null;
         m.account_reset = true;
         m.filter_open = false;
         m.editor_failed = false;
@@ -552,6 +679,7 @@ pub const Model = struct {
             for (code) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-') return;
             @memcpy(m.code[0..code.len], code);
             m.code_len = code.len;
+            m.code_fresh = true;
             m.account(.wait);
             return;
         }
@@ -581,9 +709,10 @@ pub const Model = struct {
         m.login_len = name.len;
         @memcpy(m.login_buf[0..name.len], name);
         if (name.len == 0) return;
+        if (m.reviews == null and (m.editor_number == 0 or m.kind == .pulls)) m.loadReviews();
         if (m.editor_number != 0) {
-            if (m.phase == .idle) m.open(0);
-        } else m.loadRepos();
+            if (m.phase == .idle) m.open(true);
+        } else if (m.page_mode) m.loadTarget() else m.loadRepos();
     }
     pub fn repo(m: *const Model) Str {
         return m.repo_buf[0..m.repo_len];
@@ -598,17 +727,6 @@ pub const Model = struct {
         if (m.repos) |r| return r.value.selected;
         return "";
     }
-    fn running(state: Str) bool {
-        for ([_]Str{ "queued", "in_progress", "pending", "waiting", "requested" }) |name| if (std.ascii.eqlIgnoreCase(name, state)) return true;
-        return false;
-    }
-    pub fn runningChecks(m: *const Model) bool {
-        if (m.phase != .ready or m.kind != .checks) return false;
-        if (m.detail) |d| return running(d.value.state);
-        const page = m.pageOf() orelse return false;
-        for (page.items) |it| if (running(it.state)) return true;
-        return false;
-    }
     pub fn pageOf(m: *const Model) ?*const Page {
         if (m.view == .inbox and m.kind == .inbox) {
             if (m.merged) |*mg| return &mg.page;
@@ -621,31 +739,28 @@ pub const Model = struct {
         if (m.pageOf()) |p| if (p.repo.len != 0) return p.repo;
         return m.repo();
     }
+    /// head is the newest commit of the pull request that is read, or zeros.
+    pub fn head(m: *const Model) Str {
+        if (m.detail) |d| if (d.value.headSha.len == 40) return d.value.headSha;
+        return &no_head;
+    }
+    /// about is what can be said of it now: what was read, or what the list knew.
+    pub fn about(m: *const Model) ?Detail {
+        if (m.detail) |d| return d.value;
+        const s = (m.seed orelse return null).value;
+        return .{ .title = s.title, .body = "", .state = s.state, .url = s.url, .author = s.author, .headRef = s.headRef, .baseRef = s.baseRef, .updatedAt = s.updatedAt, .additions = s.additions, .deletions = s.deletions };
+    }
+    fn dropSeeds(m: *Model) void {
+        for ([_]*?std.json.Parsed(Seed){ &m.seed, &m.target_seed }) |slot| {
+            if (slot.*) |old| old.deinit();
+            slot.* = null;
+        }
+    }
+    /// item is the pull request or issue that is read.
     pub fn item(m: *const Model) ?Item {
-        const index = m.selected orelse return null;
-        if (m.editor_number != 0 and m.parent == 0) return .{
-            .number = m.editor_number,
-            .repo = m.repo(),
-            .pull = m.kind == .pulls,
-            .title = "",
-            .state = "",
-            .author = "",
-            .url = "",
-            .headRef = if (m.detail) |d| d.value.headRef else "",
-        };
-        const page = m.pageOf() orelse return null;
-        if (index >= page.items.len) return null;
-        return page.items[index];
-    }
-    // Inbox rows carry their own repository and open as a PR or an issue.
-    pub fn detailKind(m: *const Model) Kind {
-        if (m.kind != .inbox) return m.kind;
-        const it = m.item() orelse return .issues;
-        return if (it.pull) .pulls else .issues;
-    }
-    pub fn detailRepo(m: *const Model) Str {
-        if (m.item()) |it| if (it.repo.len != 0) return it.repo;
-        return m.resolved();
+        if (m.editor_number == 0) return null;
+        const d = if (m.detail) |d| d.value else return .{ .number = m.editor_number, .repo = m.repo(), .pull = m.kind == .pulls, .title = "", .state = "", .author = "", .url = "" };
+        return .{ .number = m.editor_number, .repo = m.repo(), .pull = m.kind == .pulls, .title = d.title, .state = d.state, .author = d.author, .url = d.url, .headRef = d.headRef, .baseRef = d.baseRef };
     }
     pub fn message(m: *const Model) Str {
         return m.message_buf[0..m.message_len];
@@ -667,8 +782,8 @@ pub const Model = struct {
             m.phase = .ready;
             return;
         }
-        // Keep the destination for Refresh, including a selected detail or a PR's lists.
-        m.phase = .cancelled;
+        // Keep the destination for Refresh, and what an earlier answer showed.
+        m.phase = if (m.detail != null) .ready else .cancelled;
     }
     pub fn cancelAct(m: *Model) void {
         const old = m.acting orelse return;
@@ -684,26 +799,23 @@ pub const Model = struct {
         m.merge_open = false;
         if (m.detail) |value| value.deinit();
         m.detail = null;
-        if (m.thread_pending) |id| if (m.cancel) |cancel| {
-            _ = cancel(m.owner, id);
-        };
-        if (m.thread_data) |d| d.deinit();
-        m.thread_data = null;
-        m.thread_pending = null;
-        m.thread_page = 1;
-        m.thread_failed = false;
         if (m.comment_data) |page| page.deinit();
         m.comment_data = null;
         m.comment_target = null;
         m.more_failed = false;
         m.detail_page = 1;
-        m.commit_graph_len = 0;
     }
     pub fn loadComments(m: *Model, next_page: u32) void {
-        if (m.stopped or m.pending != null or m.detail == null or next_page < 2 or next_page > 10000) return;
-        const target = m.item() orelse return;
+        if (m.stopped or m.pending != null or m.detail == null or next_page == 0 or next_page > 10000) return;
         m.more_failed = false;
-        const status = m.send("github.detail", .{ .repo = m.detailRepo(), .kind = @tagName(m.detailKind()), .number = target.number, .pr = m.parent, .page = next_page }) orelse {
+        // The detail itself has the first page. What was read stays until it is
+        // replaced, as this frame still draws it.
+        if (next_page == 1) {
+            m.detail_page = 1;
+            return;
+        }
+        const target = m.item() orelse return;
+        const status = m.send("github.detail", .{ .repo = m.repo(), .kind = @tagName(m.kind), .number = target.number, .pr = 0, .page = next_page }) orelse {
             m.more_failed = true;
             return;
         };
@@ -725,9 +837,6 @@ pub const Model = struct {
         m.all_count = 0;
         m.issue_count = 0;
         m.pr_count = 0;
-        m.tree_count = 0;
-        m.folded_len = 0;
-        m.selected = null;
     }
     fn cancelInbox(m: *Model) void {
         for (&m.inbox_ids) |*id| {
@@ -741,7 +850,6 @@ pub const Model = struct {
     fn clearInbox(m: *Model) void {
         m.cancelInbox();
         m.clearDetail();
-        m.selected = null;
         for (&m.inbox_results) |*slot| {
             if (slot.*) |value| value.deinit();
             slot.* = null;
@@ -759,6 +867,81 @@ pub const Model = struct {
         m.compare_pending = null;
         m.compare_failed = false;
     }
+    // Not while a frame is drawn that still shows them.
+    fn clearChoices(m: *Model) void {
+        m.drop(&m.options_pending);
+        m.drop(&m.commits_pending);
+        if (m.branches) |old| old.deinit();
+        if (m.options) |old| old.deinit();
+        if (m.commits) |old| old.deinit();
+        m.branches = null;
+        m.options = null;
+        m.commits = null;
+        m.options_failed = false;
+        m.commits_failed = false;
+        m.commits_for = 0;
+        m.suggest = false;
+    }
+    /// loadOptions asks for the people, labels, milestones and templates of the repository.
+    pub fn loadOptions(m: *Model) void {
+        m.drop(&m.options_pending);
+        m.options_failed = m.send("github.options", .{ .repo = m.resolved() }) != @as(?u32, c.LITHE_NATIVE_OK);
+        if (!m.options_failed) m.options_pending = m.seq;
+    }
+    /// choices are the options once they are known. What is chosen counts in them.
+    pub fn choices(m: *const Model) ?*const Options {
+        if (m.options_pending != null or m.options_failed) return null;
+        return if (m.options) |*o| &o.value else null;
+    }
+    /// unpublished tells whether GitHub does not know the branch yet.
+    pub fn unpublished(m: *const Model, name: Str) bool {
+        return m.branch_len != 0 and !m.branch_published and std.mem.eql(u8, name, m.branchName());
+    }
+    /// loadCommits asks for the commits between the chosen branches, once for each pair.
+    pub fn loadCommits(m: *Model, form: *const Form, again: bool) void {
+        const from = form.head();
+        const to = form.base();
+        var wanted: u64 = 0;
+        if (from.len != 0 and to.len != 0 and !std.mem.eql(u8, from, to) and !m.unpublished(from)) {
+            var hash = std.hash.Wyhash.init(1);
+            hash.update(from);
+            hash.update(":");
+            hash.update(to);
+            wanted = hash.final();
+        }
+        if (wanted == m.commits_for and !again) return;
+        m.drop(&m.commits_pending);
+        m.commits_for = wanted;
+        m.commits_failed = false;
+        if (wanted == 0) return;
+        m.commits_failed = m.send("github.commits", .{ .repo = m.resolved(), .head = from, .base = to }) != @as(?u32, c.LITHE_NATIVE_OK);
+        if (!m.commits_failed) m.commits_pending = m.seq;
+    }
+    /// between are the commits of the chosen branches once they are known.
+    pub fn between(m: *const Model) ?*const Commits {
+        if (m.commits_for == 0 or m.commits_failed or m.commits_pending != null) return null;
+        return if (m.commits) |*found| &found.value else null;
+    }
+    fn receiveOptions(m: *Model, bytes: ?Str) void {
+        m.options_pending = null;
+        m.options_failed = true;
+        const parsed = std.json.parseFromSlice(Options, alloc, bytes orelse return, .{ .allocate = .alloc_always }) catch return;
+        const o = parsed.value;
+        if (o.base.len > 255 or @max(o.labels.len, o.users.len, o.milestones.len, o.templates.len) > max_options) return parsed.deinit();
+        if (m.options) |old| old.deinit();
+        m.options = parsed;
+        m.options_failed = false;
+        m.suggest = true;
+    }
+    fn receiveCommits(m: *Model, bytes: ?Str) void {
+        m.commits_pending = null;
+        m.commits_failed = true;
+        const parsed = std.json.parseFromSlice(Commits, alloc, bytes orelse return, .{ .allocate = .alloc_always }) catch return;
+        if (m.commits) |old| old.deinit();
+        m.commits = parsed;
+        m.commits_failed = false;
+        m.suggest = true;
+    }
     pub fn compare(m: *Model, form: *const Form) void {
         m.clearComparison();
         m.compare_failed = true;
@@ -767,20 +950,10 @@ pub const Model = struct {
         m.compare_failed = false;
         m.compare_pending = m.seq;
     }
-    pub fn loadThreads(m: *Model, page: u32) void {
-        if (m.thread_pending != null or m.pending != null or page < 1 or page > 10000) return;
-        const target = m.item() orelse return;
-        m.thread_failed = true;
-        const rc = m.send("github.detail", .{ .repo = m.detailRepo(), .kind = "pulls", .number = target.number, .page = page, .section = "threads" }) orelse return;
-        if (rc != c.LITHE_NATIVE_OK) return;
-        m.thread_failed = false;
-        m.thread_target = page;
-        m.thread_pending = m.seq;
-    }
     pub fn stop(m: *Model) void {
         // The host retires the bridge (cancelling workers) BEFORE stop.
         m.stopped = true;
-        m.thread_pending = null;
+        m.page_request = null;
         m.compare_pending = null;
         m.clearComparison();
         m.account_pending = null;
@@ -788,14 +961,33 @@ pub const Model = struct {
         m.acting = null;
         m.repos_pending = null;
         m.branch_pending = null;
+        m.reviews_pending = null;
+        m.review_pending = null;
+        m.review_text_pending = null;
+        m.agents_pending = null;
+        m.options_pending = null;
+        m.commits_pending = null;
+        m.clearChoices();
+        m.clearReviews();
         m.clearInbox();
         m.clearList();
+        m.dropSeeds();
+        m.cancel = null;
+        m.pr.clear(m);
+        for (m.avatars[0..m.avatar_count]) |a| alloc.free(a.bytes);
+        m.avatar_count = 0;
         if (m.repos) |value| value.deinit();
         m.repos = null;
         m.invoke = null;
         m.cancel = null;
     }
-    fn send(m: *Model, name: Str, args: anytype) ?u32 {
+    /// drop gives up a request.
+    pub fn drop(m: *Model, slot: *?u64) void {
+        const id = slot.* orelse return;
+        slot.* = null;
+        if (m.cancel) |cancel| _ = cancel(m.owner, id);
+    }
+    pub fn send(m: *Model, name: Str, args: anytype) ?u32 {
         if (m.stopped) return null;
         const invoke = m.invoke orelse return null;
         const bytes = std.json.Stringify.valueAlloc(alloc, args, .{}) catch return null;
@@ -875,11 +1067,36 @@ pub const Model = struct {
         }
         m.project();
     }
-    pub fn clearFilters(m: *Model) void {
-        m.kind_filter = .all;
-        m.filter_len = 0;
-        m.filter_too_long = false;
+    pub fn setSort(m: *Model, sort: Sort) void {
+        m.sort = sort;
         m.project();
+    }
+    /// preset names the filters in use, if they have a name.
+    pub fn preset(m: *const Model) Preset {
+        const filters = m.activeFilters() - @intFromBool(m.filter_len != 0) - @intFromBool(m.kind_filter != .pr);
+        if (filters == 0) return switch (m.kind_filter) {
+            .pr => .pulls,
+            .issues => .issues,
+            .all => .everything,
+        };
+        if (filters != 1 or m.kind_filter != .pr) return .other;
+        if (std.mem.eql(u8, m.filterText(.author), "@me")) return .mine;
+        if (std.mem.eql(u8, m.filterText(.reviewer), "@me")) return .requested;
+        return if (m.review_filter == .draft) .drafts else .other;
+    }
+    pub fn setPreset(m: *Model, value: Preset) void {
+        const closed = m.state != .open;
+        m.state = .open;
+        m.resetFilters();
+        switch (value) {
+            .pulls, .other => {},
+            .mine => m.setFilterText(.author, "@me"),
+            .requested => m.setFilterText(.reviewer, "@me"),
+            .drafts => m.setReviewFilter(.draft),
+            .issues => m.setKindFilter(.issues),
+            .everything => m.setKindFilter(.all),
+        }
+        if (closed and m.view == .repository) m.loadRepoList(1);
     }
     // The repository's list: open uses the inbox query, closed/all list PRs.
     pub fn loadRepoList(m: *Model, page: u32) void {
@@ -889,23 +1106,21 @@ pub const Model = struct {
         m.view = .repository;
         m.kind = if (m.state == .open) .inbox else .pulls;
         m.page = page;
-        m.parent = 0;
         m.request("github.list", .{ .repo = m.repo(), .kind = @tagName(m.kind), .state = @tagName(m.state), .page = page, .number = 0 });
     }
     pub fn enterInbox(m: *Model) void {
         if (m.stopped or m.view == .inbox) return;
+        m.endPicking();
         m.invalidate();
         m.clearList();
         m.view = .inbox;
         m.kind = .inbox;
-        m.kind_filter = .all;
-        m.parent = 0;
-        m.filter_len = 0;
-        m.filter_too_long = false;
+        m.state = .open;
         m.inboxRefresh();
     }
     pub fn leaveInbox(m: *Model) void {
         if (m.view != .inbox) return;
+        m.endPicking();
         m.clearInbox();
         m.filter_open = false;
         m.resetFilters();
@@ -916,8 +1131,6 @@ pub const Model = struct {
         if (m.stopped) return;
         m.invalidate();
         m.cancelInbox();
-        m.clearDetail();
-        m.selected = null;
         m.inbox_failed_len = 0;
         var targets: [max_repos]Str = undefined;
         var count: usize = 0;
@@ -1026,161 +1239,93 @@ pub const Model = struct {
         }
         m.project();
     }
-    fn seenKey(it: Item, buf: *[max_key]u8) Str {
-        return std.fmt.bufPrint(buf, "{s}:{s}:{d}", .{ it.repo, if (it.pull) "p" else "i", it.number }) catch "";
-    }
-    // Unread rows are the inbox-style ones whose updated time moved past what was seen.
-    pub fn unread(m: *const Model, it: Item) bool {
-        if (!m.inboxStyle()) return false;
-        if (it.updatedAt.len == 0 or it.updatedAt.len > max_stamp) return false;
-        var buf: [max_key]u8 = undefined;
-        const key = seenKey(it, &buf);
-        if (key.len == 0) return false;
-        for (m.seen[0..m.seen_len]) |entry| {
-            if (std.ascii.eqlIgnoreCase(entry.key_buf[0..entry.key_len], key)) {
-                return !std.mem.eql(u8, entry.stamp_buf[0..entry.stamp_len], it.updatedAt);
-            }
-        }
-        return true;
-    }
     pub fn inboxStyle(m: *const Model) bool {
         return m.view == .inbox or m.state == .open;
     }
-    pub fn unreadCount(m: *const Model) usize {
-        const page = m.pageOf() orelse return 0;
-        var n: usize = 0;
-        for (page.items) |it| {
-            if (m.unread(it)) n += 1;
-        }
-        return n;
-    }
-    pub fn toggleAuthorFilter(m: *Model, author: Str) void {
-        if (author.len == 0) return;
-        if (std.ascii.eqlIgnoreCase(m.filterText(.author), author)) {
-            m.f_author_len = 0;
-        } else {
-            m.f_author_len = @min(author.len, m.f_author.len);
-            @memcpy(m.f_author[0..m.f_author_len], author[0..m.f_author_len]);
-        }
-        m.filter_reset = true;
-        m.project();
-    }
-    pub fn markRead(m: *Model, it: Item) void {
-        if (it.updatedAt.len == 0 or it.updatedAt.len > max_stamp) return;
-        var buf: [max_key]u8 = undefined;
-        const key = seenKey(it, &buf);
-        if (key.len == 0) return;
-        var slot: ?*Seen = null;
-        for (m.seen[0..m.seen_len]) |*entry| {
-            if (std.ascii.eqlIgnoreCase(entry.key_buf[0..entry.key_len], key)) {
-                slot = entry;
-                break;
-            }
-        }
-        if (slot == null) {
-            if (m.seen_len >= max_entries) {
-                // Recycle the oldest slot instead of growing without bound.
-                slot = &m.seen[0];
-                for (m.seen[1..m.seen_len]) |*entry| {
-                    if (entry.stamp_len != 0 and (slot.?.stamp_len == 0 or std.mem.order(u8, entry.stamp_buf[0..entry.stamp_len], slot.?.stamp_buf[0..slot.?.stamp_len]) == .lt)) slot = entry;
-                }
-            } else {
-                slot = &m.seen[m.seen_len];
-                m.seen_len += 1;
-            }
-        }
-        const entry = slot.?;
-        for (key, 0..) |ch, i| entry.key_buf[i] = std.ascii.toLower(ch);
-        entry.key_len = key.len;
-        entry.stamp_len = it.updatedAt.len;
-        @memcpy(entry.stamp_buf[0..entry.stamp_len], it.updatedAt);
-    }
-    pub fn markAllRead(m: *Model) void {
-        const page = m.pageOf() orelse return;
-        for (page.items) |it| m.markRead(it);
-    }
-    pub fn load(m: *Model, input: Str, kind: Kind, page: u32, number: u64) void {
-        if (m.stopped) return;
-        m.invalidate();
-        const text = std.mem.trim(u8, input, " \t\r\n");
-        if (!validRepo(text)) {
-            m.clearList();
-            m.phase = .invalid;
-            return;
-        }
-        // Input may point into the previous response or repo_buf itself.
-        std.mem.copyForwards(u8, &m.repo_buf, text);
-        m.repo_len = text.len;
-        m.clearList();
-        m.kind = kind;
-        m.page = page;
-        m.parent = if (kind == .checks or kind == .files) number else 0;
-        m.request("github.list", .{ .repo = m.repo(), .kind = @tagName(kind), .state = @tagName(m.state), .page = page, .number = m.parent });
-    }
     // The tab owns the target, never an index or pointer into a sidebar page.
     pub fn bindEditor(m: *Model, title: Str) bool {
+        // The backend names the page in the language of the app. A tab restored
+        // after a language change still has the other name.
+        if (std.mem.eql(u8, title, "Pull Requests") or std.mem.eql(u8, title, "拉取请求")) {
+            m.page_mode = true;
+            return true;
+        }
         const pull = std.mem.startsWith(u8, title, "PR #");
         if (!pull and !std.mem.startsWith(u8, title, "Issue #")) return false;
         var fields = std.mem.splitSequence(u8, title[if (pull) @as(usize, 4) else 7..], " · ");
         const number = std.fmt.parseInt(u64, fields.first(), 10) catch return false;
         const name = fields.next() orelse return false;
-        if (fields.next() != null or number == 0 or number > 9007199254740991 or name.len == 0 or !validRepo(name)) return false;
+        if (fields.next() != null or number == 0 or number > max_number or name.len == 0 or !validRepo(name)) return false;
         @memcpy(m.repo_buf[0..name.len], name);
         m.repo_len = name.len;
         m.editor_number = number;
         m.kind = if (pull) .pulls else .issues;
         return true;
     }
+    /// activate opens a row of the list on the page.
     pub fn activate(m: *Model, index: usize) void {
-        if (m.editor_number != 0) return m.open(index);
         const page = m.pageOf() orelse return;
         if (index >= page.items.len) return;
         const it = page.items[index];
-        const name = if (it.repo.len != 0) it.repo else m.resolved();
-        const pull = m.kind == .pulls or (m.kind == .inbox and it.pull);
+        const pull = m.kind == .pulls or it.pull;
+        m.openEditor(.{ .onPage = true, .repo = m.itemRepo(it), .kind = if (pull) @as(Str, "pulls") else "issues", .number = it.number, .item = Seed.of(it) });
+        if (m.editor_failed) return;
+        m.opened = .init(m.itemRepo(it), it.title, pull, it.number);
+    }
+    fn openEditor(m: *Model, args: anytype) void {
         m.editor_failed = true;
-        const status = m.send("github.openEditor", .{ .repo = name, .kind = if (pull) @as(Str, "pulls") else "issues", .number = it.number }) orelse return;
+        const status = m.send("github.openEditor", args) orelse return;
         if (status != c.LITHE_NATIVE_OK) return;
         m.editor_request = m.seq;
         m.editor_failed = false;
-        m.markRead(it);
     }
-    pub fn open(m: *Model, index: usize) void {
-        if (m.editor_number == 0) return;
-        if (m.parent == 0) {
-            m.invalidate();
-            m.clearDetail();
-            m.selected = 0;
-            m.detail_seq +%= 1;
-            m.request("github.detail", .{ .repo = m.repo(), .kind = @tagName(m.kind), .number = m.editor_number, .pr = 0 });
+    /// openTab shows the pull request of the page in a tab of its own.
+    pub fn openTab(m: *Model) void {
+        m.openEditor(.{ .repo = m.repo(), .kind = @tagName(m.kind), .number = m.editor_number });
+    }
+    // The sidebar names a pull request while the page may already be open.
+    fn loadTarget(m: *Model) void {
+        if (m.page_request != null) {
+            m.page_stale = true;
             return;
         }
-        const page = m.pageOf() orelse return;
-        if (index >= page.items.len) return;
-        m.invalidate();
-        m.clearDetail();
-        m.selected = index;
-        m.detail_seq +%= 1;
-        const it = page.items[index];
-        m.markRead(it);
-        m.request("github.detail", .{ .repo = m.detailRepo(), .kind = @tagName(m.detailKind()), .number = it.number, .pr = m.parent });
+        m.page_stale = false;
+        if (m.send("github.page", struct {}{})) |status| if (status == c.LITHE_NATIVE_OK) {
+            m.page_request = m.seq;
+        };
     }
-    pub fn back(m: *Model) void {
-        if (m.selected == null) return;
-        m.invalidate();
-        m.clearDetail();
-        m.selected = null;
-        m.phase = .ready;
-        if (m.notice != .working) m.notice = .none;
+    fn receiveTarget(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
+        m.page_request = null;
+        defer if (m.page_stale) m.loadTarget();
+        if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > 16 * 1024) return;
+        const parsed = std.json.parseFromSlice(struct { repo: Str = "", kind: Str = "", number: u64, item: std.json.Value = .null }, alloc, result[0..len], .{}) catch return;
+        defer parsed.deinit();
+        const v = parsed.value;
+        if (Target.init(v.repo, "", std.mem.eql(u8, v.kind, "pulls"), v.number)) |target| {
+            m.target = target;
+            if (m.target_seed) |old| old.deinit();
+            m.target_seed = null;
+            // The page can do without, so what cannot be read is not shown.
+            const seed = std.json.parseFromValue(Seed, alloc, v.item, .{ .allocate = .alloc_always }) catch return;
+            if (seed.value.valid()) m.target_seed = seed else seed.deinit();
+        }
     }
-    // Leave the checks or files list and reopen the PR it belongs to.
-    pub fn reopenParent(m: *Model) void {
-        if (m.parent == 0) return;
-        m.parent = 0;
+    /// open loads the pull request or issue of this view. What was loaded stays until then.
+    /// `cached` also accepts what the backend kept, and reads the files ahead of their tab.
+    pub fn open(m: *Model, cached: bool) void {
+        if (m.editor_number == 0) return;
         m.invalidate();
-        m.clearList();
-        m.kind = .pulls;
-        m.open(0);
+        m.comment_target = null;
+        // What is checked out next is what the answer shows.
+        if (m.notice == .previewing) m.cancelAct();
+        m.preview = null;
+        m.request("github.detail", .{ .repo = m.repo(), .kind = @tagName(m.kind), .number = m.editor_number, .pr = 0, .cached = cached });
+        if (cached and m.kind == .pulls) m.pr.ahead(m);
+    }
+    /// refresh also reloads what the tabs of a pull request show.
+    pub fn refresh(m: *Model) void {
+        m.open(false);
+        m.pr.refresh(m);
     }
     pub fn openUrl(m: *Model, url: Str) void {
         if (m.stopped or !markdown.webUrl(url)) return;
@@ -1231,7 +1376,7 @@ pub const Model = struct {
     fn reviewedPull(m: *const Model) bool {
         const it = m.item() orelse return false;
         const d = m.detail orelse return false;
-        return m.detailKind() == .pulls and it.number != 0 and m.detailRepo().len != 0 and validHex(d.value.headSha, 40);
+        return m.kind == .pulls and it.number != 0 and m.repo().len != 0 and validHex(d.value.headSha, 40);
     }
     pub fn canMerge(m: *const Model) bool {
         if (!m.reviewedPull()) return false;
@@ -1239,7 +1384,7 @@ pub const Model = struct {
         return std.mem.eql(u8, d.state, "open") and std.mem.eql(u8, d.mergeable, "mergeable");
     }
     pub fn canCheckout(m: *const Model) bool {
-        if (m.view != .repository or m.selectedRepo().len != 0 or !m.reviewedPull() or blank(m.item().?.headRef)) return false;
+        if (!m.reviewedPull() or blank(m.item().?.headRef)) return false;
         const state = m.detail.?.value.state;
         return std.mem.eql(u8, state, "open") or std.mem.eql(u8, state, "draft");
     }
@@ -1250,7 +1395,7 @@ pub const Model = struct {
         m.action = .checkout;
         m.notice_number = it.number;
         m.message_len = 0;
-        m.beginAct(m.send("github.act", .{ .repo = m.detailRepo(), .action = "checkoutPreview", .number = it.number, .headRef = it.headRef, .headSha = m.detail.?.value.headSha }), .previewing);
+        m.beginAct(m.send("github.act", .{ .repo = m.repo(), .action = "checkoutPreview", .number = it.number, .headRef = it.headRef, .headSha = m.detail.?.value.headSha }), .previewing);
     }
     pub fn previewPublish(m: *Model) void {
         if (m.acting != null or m.sync_failed or m.account_pending != null or m.branch_len == 0 or m.resolved().len == 0) return;
@@ -1263,13 +1408,15 @@ pub const Model = struct {
     pub fn act(m: *Model, action: Action, body: Str, method: MergeMethod, form: *const Form) void {
         if (m.acting != null) return;
         const number = if (m.item()) |it| it.number else 0;
-        const target = if (action == .create or action == .publish) m.resolved() else m.detailRepo();
+        const target = if (action == .create or action == .publish) m.resolved() else m.repo();
         if (action != .create and action != .publish and number == 0) return;
         if (m.account_error or m.sync_failed or m.account_pending != null or m.login_len == 0) return;
+        if (action == .create) return m.createPull(target, form);
         if (action == .publish and (m.publication == null or !std.mem.eql(u8, form.head(), m.branchName()))) return;
         if (action == .merge and !m.canMerge()) return;
         if (action == .checkout and (m.preview == null or !m.canCheckout())) return;
         defer m.preview = null;
+        m.review_sending = false;
         m.action = action;
         m.message_len = 0;
         m.notice_number = number;
@@ -1278,11 +1425,245 @@ pub const Model = struct {
             .approve, .request_changes => m.send("github.act", .{ .repo = target, .action = "review", .number = number, .event = if (action == .approve) "APPROVE" else "REQUEST_CHANGES", .body = body }),
             .merge => m.send("github.act", .{ .repo = target, .action = "merge", .number = number, .method = @tagName(method), .headSha = m.detail.?.value.headSha }),
             .checkout => m.send("github.act", .{ .repo = target, .action = "checkout", .number = number, .headRef = m.item().?.headRef, .headSha = m.detail.?.value.headSha, .previewToken = m.preview.?.token[0..] }),
-            .create => m.send("github.act", .{ .repo = target, .action = "create", .title = form.title(), .head = form.head(), .base = form.base(), .body = form.body(), .draft = form.draft }),
+            .create => unreachable,
             .publish => m.send("github.act", .{ .repo = target, .action = "publish", .head = form.head(), .previewToken = m.publication.?.proof[0..] }),
+            .ready, .draft => m.send("github.act", .{ .repo = target, .action = @tagName(action), .number = number, .nodeId = if (m.detail) |d| d.value.id else "" }),
+            .close, .reopen => m.send("github.act", .{ .repo = target, .action = @tagName(action), .number = number }),
         };
         m.publication = null;
         m.beginAct(status, .working);
+    }
+    // The repository an item of the shown list belongs to.
+    fn createPull(m: *Model, target: Str, form: *const Form) void {
+        m.action = .create;
+        m.message_len = 0;
+        m.notice_number = 0;
+        m.publication = null;
+        var bufs: [3][max_chosen]Str = undefined;
+        var lists: [3][]const Str = @splat(&.{});
+        var milestone: u64 = 0;
+        if (m.choices()) |o| if (o.assign) {
+            for (&bufs, &lists, [_]*const Chosen{ &form.reviewers, &form.assignees, &form.labels }, [_][]const Str{ o.users, o.users, o.labels }) |*buf, *out, chosen, all| {
+                var n: usize = 0;
+                for (all, 0..) |name, i| if (n < buf.len and chosen.isSet(i)) {
+                    buf[n] = name;
+                    n += 1;
+                };
+                out.* = buf[0..n];
+            }
+            if (form.milestone) |i| if (i < o.milestones.len) {
+                milestone = o.milestones[i].number;
+            };
+        };
+        m.beginAct(m.send("github.act", .{ .repo = target, .action = "create", .title = form.title(), .head = form.head(), .base = form.base(), .body = form.body(), .draft = form.draft, .reviewers = lists[0], .assignees = lists[1], .labels = lists[2], .milestone = milestone }), .working);
+    }
+    pub fn itemRepo(m: *const Model, it: Item) Str {
+        return if (it.repo.len != 0) it.repo else m.resolved();
+    }
+    pub fn reviewable(m: *const Model, it: Item) bool {
+        const list = m.kind == .pulls or (m.kind == .inbox and it.pull);
+        return list and (std.mem.eql(u8, it.state, "open") or std.mem.eql(u8, it.state, "draft")) and m.itemRepo(it).len != 0;
+    }
+    /// reviewOf is the latest AI review of a pull request.
+    pub fn reviewOf(m: *const Model, name: Str, number: u64) ?ReviewRecord {
+        const parsed = m.reviews orelse return null;
+        for (parsed.value.records) |r| {
+            if (r.number == number and std.ascii.eqlIgnoreCase(r.repo, name)) return r;
+        }
+        return null;
+    }
+    pub fn loadReviews(m: *Model) void {
+        if (m.reviews_pending != null) {
+            m.reviews_stale = true;
+            return;
+        }
+        m.reviews_stale = false;
+        m.reviews_pending = m.sendReviews(.{ .action = "list" });
+    }
+    fn sendReviews(m: *Model, args: anytype) ?u64 {
+        if (m.stopped) return null;
+        if ((m.send("github.review", args) orelse c.LITHE_NATIVE_FAILED) == c.LITHE_NATIVE_OK) return m.seq;
+        m.review_note = .failed;
+        return null;
+    }
+    fn callReview(m: *Model, call: ReviewCall, args: anytype) void {
+        if (m.review_pending != null) return;
+        m.review_note = .none;
+        m.review_call = call;
+        m.review_pending = m.sendReviews(args);
+    }
+    pub fn loadAgents(m: *Model) void {
+        if (m.agents != null or m.agents_pending != null) return;
+        m.review_note = .none;
+        m.agents_pending = m.sendReviews(.{ .action = "agents" });
+    }
+    pub fn startReview(m: *Model, title: Str) void {
+        const it = m.item() orelse return;
+        m.callReview(.start, .{ .action = "start", .items = &[_]ReviewItem{.{ .repo = m.repo(), .number = it.number, .title = clip(title, 256) }} });
+    }
+    pub fn startPicked(m: *Model) void {
+        var items: [max_picks]ReviewItem = undefined;
+        for (m.picks[0..m.pick_count], 0..) |*p, i| items[i] = .{ .repo = p.repo_buf[0..p.repo_len], .number = p.number, .title = p.title_buf[0..p.title_len] };
+        if (m.pick_count != 0) m.callReview(.start, .{ .action = "start", .items = items[0..m.pick_count] });
+    }
+    pub fn saveReviewSettings(m: *Model, settings: ReviewSettings) void {
+        m.callReview(.save, .{ .action = "save", .prompt = settings.prompt, .format = settings.format, .agent = settings.agent, .ask = settings.ask, .auto = settings.auto });
+    }
+    pub fn removeReview(m: *Model, r: ReviewRecord) void {
+        m.callReview(.remove, .{ .action = "remove", .repo = r.repo, .number = r.number });
+    }
+    pub fn stopReview(m: *Model, r: ReviewRecord) void {
+        m.callReview(.cancel, .{ .action = "cancel", .id = r.id });
+    }
+    pub fn openReview(m: *Model, r: ReviewRecord) void {
+        m.callReview(.open, .{ .action = "open", .id = r.id });
+    }
+    /// converse opens a conversation about the pull request with an agent.
+    pub fn converse(m: *Model, call: ReviewCall) void {
+        const it = m.item() orelse return;
+        m.callReview(call, .{ .action = @tagName(call), .repo = m.repo(), .number = it.number });
+    }
+    pub fn cancelReviewCall(m: *Model) void {
+        const id = m.review_pending orelse return;
+        m.review_pending = null;
+        if (m.cancel) |cancel| _ = cancel(m.owner, id);
+    }
+    /// reviewText is what a finished review says, once it is here. Sending can change it.
+    pub fn reviewText(m: *Model, r: ReviewRecord) ?Str {
+        if (m.review_text) |t| {
+            if (std.mem.eql(u8, t.value.id, r.id) and m.review_text_state == r.state) return t.value.body;
+        }
+        if (m.review_text_pending == null and !m.review_text_failed) {
+            m.review_text_state = r.state;
+            m.review_text_pending = m.sendReviews(.{ .action = "get", .id = r.id });
+            m.review_text_failed = m.review_text_pending == null;
+        }
+        return null;
+    }
+    pub fn sendReview(m: *Model, r: ReviewRecord, action: Action, body: Str) void {
+        if (m.acting != null or m.account_error or m.sync_failed or m.account_pending != null or m.login_len == 0) return;
+        m.action = action;
+        m.message_len = 0;
+        m.notice_number = r.number;
+        m.review_sending = true;
+        m.beginAct(m.send("github.act", .{ .repo = r.repo, .action = "review", .number = r.number, .event = @as(Str, switch (action) {
+            .approve => "APPROVE",
+            .request_changes => "REQUEST_CHANGES",
+            else => "COMMENT",
+        }), .body = body, .headSha = r.headSha, .reviewId = r.id }), .working);
+    }
+    pub fn picked(m: *const Model, it: Item) bool {
+        for (m.picks[0..m.pick_count]) |*p| if (p.is(m.itemRepo(it), it.number)) return true;
+        return false;
+    }
+    pub fn togglePick(m: *Model, it: Item) void {
+        const name = m.itemRepo(it);
+        for (m.picks[0..m.pick_count], 0..) |*p, i| {
+            if (!p.is(name, it.number)) continue;
+            m.pick_count -= 1;
+            m.picks[i] = m.picks[m.pick_count];
+            return;
+        }
+        if (m.pick_count == max_picks or name.len > max_repo) return;
+        const title = clip(it.title, 256);
+        const p = &m.picks[m.pick_count];
+        p.* = .{ .repo_len = name.len, .number = it.number, .title_len = title.len };
+        @memcpy(p.repo_buf[0..name.len], name);
+        @memcpy(p.title_buf[0..title.len], title);
+        m.pick_count += 1;
+    }
+    pub fn endPicking(m: *Model) void {
+        m.picking = false;
+        m.pick_count = 0;
+    }
+    fn clearReviews(m: *Model) void {
+        for ([_]*?u64{ &m.reviews_pending, &m.review_pending, &m.review_text_pending, &m.agents_pending }) |slot| {
+            if (slot.*) |id| if (m.cancel) |cancel| {
+                _ = cancel(m.owner, id);
+            };
+            slot.* = null;
+        }
+        if (m.reviews) |old| old.deinit();
+        m.reviews = null;
+        if (m.review_text) |old| old.deinit();
+        m.review_text = null;
+        if (m.agents) |old| old.deinit();
+        m.agents = null;
+        m.reviews_stale = false;
+        m.review_text_failed = false;
+        m.review_note = .none;
+        m.endPicking();
+    }
+    // reviewReply is a successful answer about AI reviews. Otherwise it notes what went wrong.
+    fn reviewReply(m: *Model, status: u32, result: [*c]const u8, len: u32) ?Str {
+        m.review_note_len = 0;
+        if (status == c.LITHE_NATIVE_OK and result != null and len != 0 and len <= max_reply) {
+            if (std.json.parseFromSlice(struct { ok: bool = true, message: Str = "" }, alloc, result[0..len], .{ .ignore_unknown_fields = true })) |parsed| {
+                defer parsed.deinit();
+                if (parsed.value.ok) return result[0..len];
+                const text = clip(parsed.value.message, max_message);
+                @memcpy(m.review_note_buf[0..text.len], text);
+                m.review_note_len = text.len;
+            } else |_| {}
+        }
+        m.review_note = if (m.review_note_len == 0) .failed else .text;
+        return null;
+    }
+    fn setReviews(m: *Model, bytes: Str) void {
+        const parsed = std.json.parseFromSlice(Reviews, alloc, bytes, .{ .allocate = .alloc_always, .ignore_unknown_fields = true }) catch {
+            m.review_note = .failed;
+            return;
+        };
+        const v = parsed.value;
+        var ok = v.settings.prompt.len <= max_prompt and v.settings.format.len <= max_format and v.defaults.prompt.len <= max_prompt and v.defaults.format.len <= max_format;
+        for (v.records) |r| ok = ok and r.id.len != 0 and r.id.len <= 64 and r.repo.len != 0 and validRepo(r.repo) and r.headSha.len <= 40;
+        if (!ok) {
+            parsed.deinit();
+            m.review_note = .failed;
+            return;
+        }
+        if (m.reviews) |old| old.deinit();
+        m.reviews = parsed;
+        m.review_text_failed = false;
+    }
+    fn receiveReview(m: *Model, id: u64, status: u32, result: [*c]const u8, len: u32) bool {
+        if (m.reviews_pending == id) {
+            m.reviews_pending = null;
+            if (m.reviewReply(status, result, len)) |bytes| m.setReviews(bytes);
+            if (m.reviews_stale) m.loadReviews();
+        } else if (m.review_pending == id) {
+            m.review_pending = null;
+            const bytes = m.reviewReply(status, result, len) orelse return true;
+            switch (m.review_call) {
+                .open, .explain, .ask, .fix => return true,
+                .start => m.endPicking(),
+                .save => m.review_saved = true,
+                .remove, .cancel => {},
+            }
+            m.setReviews(bytes);
+        } else if (m.agents_pending == id) {
+            m.agents_pending = null;
+            const bytes = m.reviewReply(status, result, len) orelse return true;
+            m.agents = std.json.parseFromSlice(Agents, alloc, bytes, .{ .allocate = .alloc_always, .ignore_unknown_fields = true }) catch null;
+            if (m.agents == null) m.review_note = .failed;
+        } else if (m.review_text_pending == id) {
+            m.review_text_pending = null;
+            m.review_text_failed = true;
+            const bytes = m.reviewReply(status, result, len) orelse return true;
+            const parsed = std.json.parseFromSlice(ReviewText, alloc, bytes, .{ .allocate = .alloc_always, .ignore_unknown_fields = true }) catch {
+                m.review_note = .failed;
+                return true;
+            };
+            if (parsed.value.body.len > max_body) {
+                parsed.deinit();
+                m.review_note = .failed;
+                return true;
+            }
+            if (m.review_text) |old| old.deinit();
+            m.review_text = parsed;
+            m.review_text_failed = false;
+        } else return false;
+        return true;
     }
     fn beginAct(m: *Model, result: ?u32, progress: Notice) void {
         const status = result orelse {
@@ -1332,6 +1713,53 @@ pub const Model = struct {
         m.review_filter = value;
         m.project();
     }
+    /// avatar is the picture of an account, once it is here. Asking for it loads it.
+    pub fn avatar(m: *Model, name: Str) ?*Avatar {
+        if (name.len == 0 or name.len > 39) return null;
+        for (name) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-') return null;
+        for (m.avatars[0..m.avatar_count]) |*a| {
+            if (std.ascii.eqlIgnoreCase(a.login_buf[0..a.login_len], name)) return a;
+        }
+        if (m.avatar_count == max_avatars) return null;
+        const a = &m.avatars[m.avatar_count];
+        m.avatar_count += 1;
+        a.* = .{ .login_len = name.len };
+        @memcpy(a.login_buf[0..name.len], name);
+        m.loadAvatars();
+        return a;
+    }
+    fn loadAvatars(m: *Model) void {
+        for (m.avatars[0..m.avatar_count]) |*a| {
+            if (m.avatar_requests == max_avatar_requests) return;
+            if (a.state != .wanted) continue;
+            const status = m.send("github.avatar", .{ .login = a.login_buf[0..a.login_len] }) orelse return;
+            a.state = if (status == c.LITHE_NATIVE_OK) .loading else .failed;
+            if (a.state == .failed) continue;
+            a.request = m.seq;
+            m.avatar_requests += 1;
+        }
+    }
+    fn receiveAvatar(m: *Model, id: u64, bytes: ?Str) bool {
+        for (m.avatars[0..m.avatar_count]) |*a| {
+            if (a.state != .loading or a.request != id) continue;
+            m.avatar_requests -= 1;
+            a.state = .failed;
+            if (std.json.parseFromSlice(struct { ok: bool, data: Str = "" }, alloc, bytes orelse "", .{ .ignore_unknown_fields = true })) |parsed| {
+                defer parsed.deinit();
+                const decoder = std.base64.standard.Decoder;
+                const size = decoder.calcSizeForSlice(parsed.value.data) catch 0;
+                if (size != 0) if (alloc.alloc(u8, size)) |image| {
+                    a.bytes = image;
+                    if (decoder.decode(image, parsed.value.data)) {
+                        a.state = .ready;
+                    } else |_| {}
+                } else |_| {};
+            } else |_| {}
+            m.loadAvatars();
+            return true;
+        }
+        return false;
+    }
     pub fn setMine(m: *Model, value: bool) void {
         m.mine = value;
         m.project();
@@ -1347,13 +1775,13 @@ pub const Model = struct {
         if (m.f_reviewer_len != 0) count += 1;
         if (m.mine) count += 1;
         if (m.filter_len != 0) count += 1;
-        if (m.kind_filter != .all) count += 1;
+        if (m.kind_filter != .pr) count += 1;
         return count;
     }
     pub fn resetFilters(m: *Model) void {
         m.filter_len = 0;
         m.filter_too_long = false;
-        m.kind_filter = .all;
+        m.kind_filter = .pr;
         m.f_author_len = 0;
         m.f_repo_len = 0;
         m.f_label_len = 0;
@@ -1370,7 +1798,7 @@ pub const Model = struct {
         return false;
     }
     fn matchesInbox(m: *const Model, it: Item, viewer: Str) bool {
-        if (m.inboxStyle() and m.kind != .files and m.kind != .checks) {
+        if (m.inboxStyle()) {
             if (m.f_author_len != 0 and !std.ascii.eqlIgnoreCase(it.author, resolveUser(m.filterText(.author), viewer))) return false;
             if (m.review_filter != .any and it.review() != m.review_filter) return false;
             if (m.view == .inbox and m.f_repo_len != 0 and !repoMatches(it.repo, m.filterText(.repo))) return false;
@@ -1383,22 +1811,18 @@ pub const Model = struct {
     }
     fn project(m: *Model) void {
         m.count = 0;
+        m.own_count = 0;
         m.all_count = 0;
         m.issue_count = 0;
         m.pr_count = 0;
-        m.tree_count = 0;
         m.list_key = if (m.list_key == std.math.maxInt(u32)) 100 else m.list_key + 1;
         const page = m.pageOf() orelse return;
         if (m.filter_too_long) return;
-        if (m.kind == .files) {
-            m.projectFiles(page);
-            return;
-        }
         for (page.items, 0..) |it, i| {
             if (!matchesInbox(m, it, page.viewer)) continue;
             m.all_count += 1;
             if (it.pull) m.pr_count += 1 else m.issue_count += 1;
-            if (m.kind != .checks) {
+            if (m.kind == .inbox) {
                 if (m.kind_filter == .pr and !it.pull) continue;
                 if (m.kind_filter == .issues and it.pull) continue;
             }
@@ -1406,143 +1830,40 @@ pub const Model = struct {
             m.matches[m.count] = i;
             m.count += 1;
         }
+        // The answer already has the most recently updated first.
+        if (m.sort != .updated) std.mem.sort(usize, m.matches[0..m.count], Order{ .items = page.items, .by = m.sort }, Order.before);
+        m.groupOwn(page);
     }
-    // Files are shown as one scrollable, folded tree of directory chains.
-    fn projectFiles(m: *Model, page: *const Page) void {
-        var arena = std.heap.ArenaAllocator.init(alloc);
-        defer arena.deinit();
-        const a = arena.allocator();
-        var root = BuildNode{};
-        var matched: usize = 0;
-        for (page.items, 0..) |it, i| {
-            if (!matchesQuery(it, page.viewer, m.filter[0..m.filter_len])) continue;
-            matched += 1;
-            if (i > std.math.maxInt(u16)) continue;
-            insertFileNode(a, &root, it.title, @intCast(i)) catch return;
-        }
-        m.all_count = matched;
-        sortNodeChildren(&root);
-        m.tree_count = 0;
-        m.flattenTree(&root, 0, 0, m.filter_len != 0);
-        m.count = m.tree_count;
-    }
-    fn flattenTree(m: *Model, node: *const BuildNode, depth: u8, parent_dir_len: usize, expand_all: bool) void {
-        for (node.children.items) |child| {
-            if (m.tree_count >= m.tree_rows.len) return;
-            if (child.file) |index| {
-                m.tree_rows[m.tree_count] = .{ .item = index, .depth = depth, .label = child.name };
-                m.tree_count += 1;
-                continue;
-            }
-            // Single-child folder chains read as one path, like a Git file tree.
-            var end = child;
-            while (end.children.items.len == 1 and end.children.items[0].file == null) end = end.children.items[0];
-            const start = if (parent_dir_len == 0) 0 else parent_dir_len + 1;
-            const label = if (start < end.dir.len) end.dir[start..] else end.dir;
-            m.tree_rows[m.tree_count] = .{ .item = firstFileIndex(end), .folder = true, .depth = depth, .label = label, .dir = end.dir };
-            m.tree_count += 1;
-            if (!expand_all and m.isFolded(end.dir)) continue;
-            m.flattenTree(end, depth + 1, end.dir.len, expand_all);
-        }
-    }
-    pub fn isFolded(m: *const Model, dir: Str) bool {
-        for (m.folded[0..m.folded_len]) |entry| if (std.mem.eql(u8, entry, dir)) return true;
-        return false;
-    }
-    pub fn toggleFold(m: *Model, dir: Str) void {
-        for (m.folded[0..m.folded_len], 0..) |entry, i| {
-            if (std.mem.eql(u8, entry, dir)) {
-                m.folded[i] = m.folded[m.folded_len - 1];
-                m.folded_len -= 1;
-                m.project();
-                return;
-            }
-        }
-        if (m.folded_len < m.folded.len) {
-            m.folded[m.folded_len] = dir;
-            m.folded_len += 1;
-        }
-        m.project();
-    }
-    // Lay the commits out in lanes, newest at the top and parents below.
-    pub fn buildCommitGraph(m: *Model) void {
-        m.commit_graph_len = 0;
-        const detail = m.detail orelse return;
-        const commits = detail.value.commits;
-        var lanes: [max_lanes]Str = @splat("");
-        var lane_count: usize = 0;
-        for (commits, 0..) |commit, i| {
-            if (i >= m.commit_graph.len) break;
-            const oid = if (commit.oid.len != 0) commit.oid else commit.sha;
-            var top: u16 = 0;
-            for (0..lane_count) |l| if (lanes[l].len != 0) {
-                top |= @as(u16, 1) << @intCast(l);
+    const Order = struct {
+        items: []const Item,
+        by: Sort,
+        fn before(o: Order, x: usize, y: usize) bool {
+            const a = &o.items[x];
+            const b = &o.items[y];
+            return switch (o.by) {
+                .updated => false,
+                .newest => a.number > b.number,
+                .oldest => a.number < b.number,
+                .largest => a.additions + a.deletions > b.additions + b.deletions,
             };
-            var lane: usize = max_lanes;
-            for (0..lane_count) |l| {
-                if (lanes[l].len != 0 and std.mem.eql(u8, lanes[l], oid)) {
-                    lane = l;
-                    break;
-                }
-            }
-            if (lane == max_lanes) {
-                for (0..lane_count) |l| if (lanes[l].len == 0) {
-                    lane = l;
-                    break;
-                };
-                if (lane == max_lanes and lane_count < max_lanes) {
-                    lane = lane_count;
-                    lane_count += 1;
-                }
-                if (lane == max_lanes) lane = max_lanes - 1;
-            }
-            var row = CommitGraphRow{ .lane = @intCast(lane), .top_mask = top };
-            var next = lanes;
-            var parents: usize = 0;
-            if (commit.parents.len != 0 and commit.parents[0].len != 0) {
-                next[lane] = commit.parents[0];
-                row.parent_lanes[parents] = @intCast(lane);
-                parents += 1;
+        }
+    };
+    // What the viewer opened comes first. Both groups keep their order.
+    fn groupOwn(m: *Model, page: *const Page) void {
+        const me = if (page.viewer.len != 0) page.viewer else m.login();
+        if (me.len == 0) return;
+        var rest: [max_rows]usize = undefined;
+        var others: usize = 0;
+        for (m.matches[0..m.count]) |i| {
+            if (std.ascii.eqlIgnoreCase(page.items[i].author, me)) {
+                m.matches[m.own_count] = i;
+                m.own_count += 1;
             } else {
-                next[lane] = "";
+                rest[others] = i;
+                others += 1;
             }
-            if (commit.parents.len > 1) {
-                for (commit.parents[1..@min(commit.parents.len, row.parent_lanes.len + 1)]) |parent| {
-                    if (parent.len == 0 or parents >= row.parent_lanes.len) continue;
-                    var pl: usize = max_lanes;
-                    for (0..lane_count) |l| {
-                        if (l != lane and next[l].len != 0 and std.mem.eql(u8, next[l], parent)) {
-                            pl = l;
-                            break;
-                        }
-                    }
-                    if (pl == max_lanes) {
-                        for (0..lane_count) |l| if (next[l].len == 0) {
-                            pl = l;
-                            break;
-                        };
-                        if (pl == max_lanes and lane_count < max_lanes) {
-                            pl = lane_count;
-                            lane_count += 1;
-                        }
-                        if (pl == max_lanes) continue;
-                        next[pl] = parent;
-                    }
-                    row.parent_lanes[parents] = @intCast(pl);
-                    parents += 1;
-                }
-            }
-            row.parent_count = @intCast(parents);
-            row.lanes = @intCast(@max(lane_count, lane + 1));
-            var bottom: u16 = 0;
-            for (0..lane_count) |l| if (next[l].len != 0) {
-                bottom |= @as(u16, 1) << @intCast(l);
-            };
-            row.bottom_mask = bottom;
-            lanes = next;
-            m.commit_graph[i] = row;
-            m.commit_graph_len = i + 1;
         }
+        @memcpy(m.matches[m.own_count..m.count], rest[0..others]);
     }
     fn sameTargets(a: []const Str, b: []const Str) bool {
         if (a.len != b.len) return false;
@@ -1576,6 +1897,7 @@ pub const Model = struct {
         if (m.editor_number != 0) return;
         if (refresh_inbox) m.inboxRefresh();
         if (unchanged) return;
+        m.endPicking();
         const selected = parsed.value.selected;
         m.repo_len = selected.len;
         @memcpy(m.repo_buf[0..selected.len], selected);
@@ -1639,14 +1961,18 @@ pub const Model = struct {
         publish(m, data_event);
         if (out.number != 0) m.notice_number = out.number;
         switch (m.action) {
-            .comment, .approve, .request_changes, .merge => {
-                if (m.action != .merge) m.sent = true else m.toast = .merge;
-                // Show the new comment, review or merged state.
-                if (m.selected) |index| m.open(index);
+            .comment, .approve, .request_changes => {
+                m.sent = !m.review_sending;
+                m.refresh();
+            },
+            .merge, .ready, .draft, .close, .reopen => {
+                m.toast = m.action;
+                m.refresh();
             },
             .create => {
                 m.created = true;
-                m.toast = .create;
+                // It exists, but GitHub may have refused a reviewer or a label.
+                if (out.message.len != 0) m.notify("warning", clip(out.message, max_message)) else m.toast = .create;
                 if (out.number != 0) m.reopen_number = out.number;
                 m.loadRepoList(1);
             },
@@ -1663,7 +1989,8 @@ pub const Model = struct {
         m.branch_pending = null;
         if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) return;
         const parsed = std.json.parseFromSlice(BranchInfo, alloc, result[0..len], .{ .allocate = .alloc_always, .ignore_unknown_fields = true }) catch return;
-        defer parsed.deinit();
+        if (m.branches) |old| old.deinit();
+        m.branches = parsed;
         const info = parsed.value;
         if (info.branch.len == 0 or info.branch.len > m.branch_buf.len) return;
         @memcpy(m.branch_buf[0..info.branch.len], info.branch);
@@ -1673,6 +2000,7 @@ pub const Model = struct {
         @memcpy(m.branch_base_buf[0..base_len], info.base[0..base_len]);
         m.branch_base_len = base_len;
         m.branch_prefill = true;
+        m.suggest = true;
     }
     fn receiveMore(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
         m.phase = .ready;
@@ -1692,7 +2020,8 @@ pub const Model = struct {
     }
     fn receive(m: *Model, id: u64, status: u32, result: [*c]const u8, len: u32) void {
         if (m.stopped) return;
-        const current = m.pending == id or m.acting == id or m.compare_pending == id or m.thread_pending == id or std.mem.indexOfScalar(u64, &m.inbox_ids, id) != null;
+        if (m.receiveAvatar(id, if (status == c.LITHE_NATIVE_OK and result != null and len != 0 and len <= max_reply) result[0..len] else null)) return;
+        const current = m.pending == id or m.acting == id or m.compare_pending == id or m.options_pending == id or m.commits_pending == id or m.pr.expects(id) or std.mem.indexOfScalar(u64, &m.inbox_ids, id) != null;
         if (current and id != 0 and status == c.LITHE_NATIVE_OK and result != null and len <= 64) {
             const revoked = std.json.parseFromSlice(struct { signedOut: bool }, alloc, result[0..len], .{}) catch null;
             if (revoked) |msg| {
@@ -1716,28 +2045,22 @@ pub const Model = struct {
             m.compare_failed = false;
             return;
         }
-        if (m.thread_pending == id) {
-            m.thread_pending = null;
-            m.thread_failed = true;
-            if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) return;
-            const parsed = std.json.parseFromSlice(Detail, alloc, result[0..len], .{ .allocate = .alloc_always }) catch return;
-            if (parsed.value.threadsFailed or parsed.value.threads.len > max_comments) return parsed.deinit();
-            for (parsed.value.threads) |thread| if (thread.path.len > 512 or thread.author.len > 256 or thread.created.len > 64) return parsed.deinit();
-            if (m.thread_data) |old| old.deinit();
-            m.thread_data = parsed;
-            m.thread_page = m.thread_target;
-            m.thread_failed = false;
-            return;
-        }
+        if (m.pr.receive(m, id, if (status == c.LITHE_NATIVE_OK and result != null and len != 0 and len <= max_reply) result[0..len] else null)) return;
         if (m.editor_request == id) {
             m.editor_request = null;
             m.editor_failed = status != c.LITHE_NATIVE_OK;
             return;
         }
+        if (m.page_request == id) return m.receiveTarget(status, result, len);
+        if (m.receiveReview(id, status, result, len)) return;
         if (m.account_pending == id) return m.receiveAccount(status, result, len);
         if (m.acting == id) return m.receiveAct(status, result, len);
         if (m.repos_pending == id) return m.receiveRepos(status, result, len);
         if (m.branch_pending == id) return m.receiveBranch(status, result, len);
+        if (m.options_pending == id or m.commits_pending == id) {
+            const bytes: ?Str = if (status == c.LITHE_NATIVE_OK and result != null and len != 0 and len <= max_reply) result[0..len] else null;
+            return if (m.options_pending == id) m.receiveOptions(bytes) else m.receiveCommits(bytes);
+        }
         for (m.inbox_ids, 0..) |pid, index| {
             if (pid == id) return m.receiveInbox(index, status, result, len);
         }
@@ -1749,15 +2072,14 @@ pub const Model = struct {
         m.phase = .malformed;
         if (result == null or len == 0 or len > max_reply) return;
         const options = std.json.ParseOptions{ .allocate = .alloc_always };
-        if (m.selected != null) {
+        if (m.editor_number != 0) {
             const detail = std.json.parseFromSlice(Detail, alloc, result[0..len], options) catch return;
             const d = detail.value;
-            var ok = short(d) and d.headRef.len <= 255 and d.branch.len <= 600 and d.labels.len <= 50 and d.comments.len <= max_comments and d.threads.len <= max_comments;
+            var ok = short(d) and d.headRef.len <= 255 and d.branch.len <= 600 and d.labels.len <= 50 and d.comments.len <= max_comments;
             ok = ok and d.reviewers.len <= 100 and d.assignees.len <= 100 and d.milestone.len <= 512 and d.commits.len <= max_commits;
             if (d.linkedIssues) |issues| ok = ok and issues.len <= 10;
             for (d.labels) |label| ok = ok and label.len <= 100;
             for (d.comments) |comment| ok = ok and comment.author.len <= 256 and comment.created.len <= 64;
-            for (d.threads) |thread| ok = ok and thread.path.len <= 512 and thread.author.len <= 256 and thread.created.len <= 64;
             for (d.commits) |commit| {
                 ok = ok and commit.oid.len <= 64 and commit.sha.len <= 64 and commit.message.len <= 4096 and commit.parents.len <= 8;
                 for (commit.parents) |parent| ok = ok and parent.len <= 64;
@@ -1766,9 +2088,12 @@ pub const Model = struct {
                 detail.deinit();
                 return;
             }
+            const moved = m.detail != null and !std.mem.eql(u8, m.head(), d.headSha);
+            m.clearDetail();
             m.detail = detail;
             m.phase = .ready;
-            m.buildCommitGraph();
+            if (m.kind == .pulls) m.pr.arrived(m, moved);
+            if (d.stale) m.open(false);
         } else {
             const list = std.json.parseFromSlice(Page, alloc, result[0..len], options) catch return;
             if (!validPage(list.value)) {
@@ -1793,45 +2118,54 @@ pub const Model = struct {
     }
 };
 
-// One icon-only button's paint callback data: the host call pointer and the
-// vector path it draws inside the button bounds. Kept per instance so the
-// pointer stays valid for as long as the control can be painted.
-pub const PaintIcon = struct {
-    call: c.VivaCall,
-    cmds: []const c.VivaPathCommand,
-    view_box: f32,
-    stroke: f32,
-    size: f32,
-    accent: bool = false,
-};
-pub const max_paint_icons = 12;
-// Paint callback data for one commit graph row; stable for the instance lifetime.
-pub const CommitPaint = struct { instance: *Instance, row: usize };
-
+/// MenuRow is one row of a menu that can be searched, and its place in what it lists.
+pub const MenuRow = struct { name: Str, index: usize = 0, typed: bool = false };
 // Model is the first field of the enclosing instance; use a shared wrapper
 // rather than assuming Zig's automatic field layout matches a C structure.
 pub const Instance = struct {
     model: Model,
+    // What the controls of the last frame draw. Children use that of the page.
+    frame: std.heap.ArenaAllocator = .init(alloc),
+    page: ?*Instance = null,
     peer: ?*Instance = null,
     events: std.atomic.Value(u8) = .init(0),
     compare_open: bool = false,
     call: c.VivaCall,
     generation: u64,
-    paint_icons: [max_paint_icons]PaintIcon = undefined,
-    commit_paint: [max_commits]CommitPaint = undefined,
+    // The cell of the fixed-pitch face and the width of the surface, as last painted.
+    cell: f32 = 0.6,
+    widths: std.AutoHashMapUnmanaged(u64, f32) = .empty,
+    unmeasured: std.ArrayList(struct { key: u64, text: Str, font: f32, weight: f32, mono: bool }) = .empty,
+    width: f32 = 0,
+    // The library runs in a process of its own. Viva cannot measure text, lay
+    // out by callback or paint fixed-pitch text there.
+    apart: bool = false,
     zh: bool = false,
     clear_filter: bool = false,
-    // The search field stays hidden until Cmd+F opens it for the current list.
-    search_open: bool = false,
     focus_search: bool = false,
-    copy: enum { idle, copied, failed } = .idle,
-    body_start: usize = 0,
-    body_seq: u64 = 0,
-    wide_detail: bool = false,
-    metadata_open: bool = false,
-    commits_open: bool = false,
-    next_section: ?Kind = null,
-    markdown_budget: usize = 0,
+    // The header gives up its second half while the content is scrolled.
+    compact: bool = false,
+    // Where the content was scrolled to, whether a frame was drawn only to learn
+    // it, and how many were since the page last stood still.
+    offset: f32 = 0,
+    looked: bool = false,
+    looks: u8 = 0,
+    drawn_ms: i64 = 0,
+    // The first row the list showed in this frame, and whether to show the top again.
+    top_row: u32 = 0,
+    scroll_top: bool = false,
+    // What was pressed inside a list. It may change the rows, so it waits for the end of the list.
+    press_row: ?u32 = null,
+    press_viewed: ?u32 = null,
+    pick_commit: ?u32 = null,
+    show_sha: [40]u8 = undefined,
+    show_sha_len: usize = 0,
+    about_closed: bool = false,
+    write_open: bool = false,
+    checkout_open: bool = false,
+    commit_open: bool = false,
+    close_open: bool = false,
+    reset_search: bool = false,
     // Composer, merge dialog and new pull request form.
     clear_compose: bool = false,
     pressed: ?Action = null,
@@ -1846,19 +2180,66 @@ pub const Instance = struct {
     color_index: usize = 0,
     color_reset: bool = false,
     dark: bool = false,
+    // The surface of a control under the pointer.
+    hover: c.VivaColor = .{ .r = 245, .g = 245, .b = 245, .a = 255, .token = c.VIVA_COLOR_LITERAL },
     color_valid: bool = false,
     color_value: [7]u8 = undefined,
     next_checks: i64 = 0,
     checks_due: bool = false,
     create_reset: bool = false,
+    // Fields that take what the form says in the next frame.
+    fill_title: bool = false,
+    fill_body: bool = false,
+    draft_reset: bool = false,
+    // The open menu of the new pull request, and what was typed to search it.
+    create_menu: enum { none, head, base, title, template, reviewers, assignees, labels, milestone } = .none,
+    menu_reset: bool = false,
+    menu_query: [128]u8 = undefined,
+    menu_query_len: usize = 0,
+    menu_rows: []const MenuRow = &.{},
+    code_copied: bool = false,
     repo_open: bool = false,
-    clicked_review: ReviewFilter = .any,
-    fold_requested: bool = false,
-    fold_dir: Str = "",
-    add_open: bool = false,
+    sort_open: bool = false,
+    preset_open: bool = false,
+    // AI review settings dialog, and the review that is being edited.
+    review_settings_open: bool = false,
+    review_settings_reset: bool = false,
+    review_defaults: bool = false,
+    review_agent: usize = 0,
+    // Whether review_agent counts the agents, or was set before they were known.
+    review_agents: bool = false,
+    review_ask: bool = false,
+    review_auto: bool = false,
+    review_limit: bool = false,
+    prompt_buf: [max_prompt]u8 = undefined,
+    prompt_len: usize = 0,
+    format_buf: [max_format]u8 = undefined,
+    format_len: usize = 0,
+    review_shown: bool = false,
+    review_restore: bool = false,
+    review_edit_buf: [64]u8 = undefined,
+    review_edit_len: usize = 0,
+    review_body: [max_body]u8 = undefined,
+    review_body_len: usize = 0,
     add_reset: bool = false,
     add_error: bool = false,
     form: Form = .{},
+    // The page keeps one child for each pull request it showed, so that changing
+    // between them loses no draft and interrupts no request. Children share the
+    // owner of the page; the upper bits of a request ID name the child.
+    children: ?*Instance = null,
+    next: ?*Instance = null,
+    shown: ?*Instance = null,
+    // Detached, but the previous frame may still name them.
+    retired: ?*Instance = null,
+    tag: u64 = 0,
+    used: u64 = 0,
+    about: ?Target = null,
+    menu_open: bool = false,
+    /// root is the surface this view is drawn on.
+    pub fn root(s: *Instance) *Instance {
+        return s.page orelse s;
+    }
     pub fn from(raw: ?*anyopaque) *Instance {
         return @ptrCast(@alignCast(raw.?));
     }
@@ -1868,10 +2249,104 @@ pub const Instance = struct {
 const identity_event = 1;
 const prefs_event = 2;
 const data_event = 4;
+const reviews_event = 8;
+const page_event = 16;
 var peers: ?*Instance = null;
 var lock: std.atomic.Mutex = .unlocked;
 fn acquire() void {
     while (!lock.tryLock()) std.atomic.spinLoopHint();
+}
+const child_shift = 40;
+const max_children = 8;
+// Work that closing a child would lose.
+fn busy(s: *const Instance) bool {
+    const m = &s.model;
+    return m.acting != null or m.review_pending != null or s.review_edit_len != 0 or !blank(s.form.body());
+}
+fn retire(page: *Instance, child: *Instance) void {
+    var link = &page.children;
+    while (link.*) |other| : (link = &other.next) {
+        if (other != child) continue;
+        link.* = child.next;
+        break;
+    }
+    if (page.shown == child) page.shown = null;
+    detach(child);
+    // Cancels what is under way: unlike the page, the child ends before the bridge.
+    child.model.resetIdentity();
+    child.model.stop();
+    child.next = page.retired;
+    page.retired = child;
+}
+/// release frees the children the previous frame was the last to name.
+pub fn release(page: *Instance) void {
+    while (page.retired) |child| {
+        page.retired = child.next;
+        alloc.destroy(child);
+    }
+}
+pub fn retireAll(page: *Instance) void {
+    while (page.children) |child| retire(page, child);
+}
+/// stopAll ends the children with the page. The bridge is gone by then.
+pub fn stopAll(page: *Instance) void {
+    while (page.children) |child| {
+        page.children = child.next;
+        detach(child);
+        child.model.stop();
+        child.next = page.retired;
+        page.retired = child;
+    }
+    page.shown = null;
+}
+/// show makes a pull request the one on the page.
+pub fn show(page: *Instance, target: *const Target) void {
+    page.used += 1;
+    var count: usize = 0;
+    var oldest: ?*Instance = null;
+    var cursor = page.children;
+    while (cursor) |child| : (cursor = child.next) {
+        const about = &child.about.?;
+        if (about.number == target.number and about.pull == target.pull and std.ascii.eqlIgnoreCase(about.repo(), target.repo())) {
+            child.used = page.used;
+            if (page.shown != child) remount(child);
+            page.shown = child;
+            return;
+        }
+        count += 1;
+        if (!busy(child) and child != page.shown and (oldest == null or child.used < oldest.?.used)) oldest = child;
+    }
+    if (count >= max_children) if (oldest) |child| retire(page, child);
+    const child = alloc.create(Instance) catch return;
+    page.tag += 1;
+    child.* = .{ .page = page, .apart = page.apart, .cell = page.cell, .width = page.width, .call = page.call, .generation = page.generation, .zh = page.zh, .dark = page.dark, .about = target.*, .used = page.used, .tag = page.tag, .model = .{
+        .owner = page.model.owner,
+        .invoke = page.model.invoke,
+        .cancel = page.model.cancel,
+        .seq = page.tag << child_shift,
+        .embedded = true,
+        .editor_number = target.number,
+        .kind = if (target.pull) .pulls else .issues,
+        .account_known = true,
+        .login_buf = page.model.login_buf,
+        .login_len = page.model.login_len,
+    } };
+    const m = &child.model;
+    m.repo_len = target.repo_len;
+    @memcpy(m.repo_buf[0..m.repo_len], target.repo());
+    child.next = page.children;
+    page.children = child;
+    page.shown = child;
+    attach(child);
+    m.seed = page.model.target_seed;
+    page.model.target_seed = null;
+    if (target.pull) m.loadReviews();
+    m.open(true);
+}
+/// remount makes the fields of a child take back what was typed before it was hidden.
+pub fn remount(child: *Instance) void {
+    child.restore_draft = true;
+    child.review_restore = true;
 }
 pub fn attach(s: *Instance) void {
     acquire();
@@ -1907,8 +2382,13 @@ fn publish(m: *Model, flags: u8) void {
     for (handles.items) |h| _ = c.viva_request_redraw(h.call, h.owner, h.generation);
 }
 pub fn invalidate(s: *Instance, topic: Str) void {
-    const flags: u8 = if (std.mem.eql(u8, topic, "account")) identity_event else if (std.mem.eql(u8, topic, "preferences")) prefs_event else return;
+    const flags: u8 = if (std.mem.eql(u8, topic, "account")) identity_event else if (std.mem.eql(u8, topic, "preferences")) prefs_event else if (std.mem.eql(u8, topic, "reviews")) reviews_event else if (std.mem.eql(u8, topic, "page")) page_event else return;
     _ = s.events.fetchOr(flags, .release);
+    // The host knows only the page. An account change replaces its children,
+    // and they have no repository list of their own.
+    if (flags != reviews_event) return;
+    var child = s.children;
+    while (child) |other| : (child = other.next) _ = other.events.fetchOr(flags, .release);
 }
 pub fn sync(s: *Instance) void {
     const flags = s.events.swap(0, .acquire);
@@ -1921,23 +2401,31 @@ pub fn sync(s: *Instance) void {
         return;
     }
     if (m.login_len == 0) return;
-    if (flags & prefs_event != 0) {
+    if (flags & page_event != 0 and m.page_mode) m.loadTarget();
+    if (flags & prefs_event != 0 and !m.embedded and !m.page_mode) {
         // Never retarget an open PR draft or replace the previous value used by
         // an in-progress color edit. Apply the invalidation after the dialog.
         if (m.repos_pending != null or s.create_open or s.color_open or m.acting != null or m.account_pending != null) {
             _ = s.events.fetchOr(prefs_event, .release);
         } else m.loadRepos();
     }
+    if (flags & reviews_event != 0 and (m.editor_number == 0 or m.kind == .pulls)) m.loadReviews();
     if (flags & data_event != 0) {
         if (m.acting != null or s.create_open or m.merge_open or m.preview != null or m.account_pending != null or m.repos_pending != null) {
             _ = s.events.fetchOr(data_event, .release);
             return;
         }
-        if (m.selected) |index| m.open(index) else if (m.view == .inbox) m.inboxRefresh() else if (m.parent == 0) m.loadRepoList(m.page) else m.load(m.repo(), m.kind, m.page, m.parent);
+        if (m.page_mode) return;
+        if (m.editor_number != 0) m.refresh() else if (m.view == .inbox) m.inboxRefresh() else m.loadRepoList(m.page);
     }
 }
 fn complete(raw: ?*anyopaque, id: u64, status: u32, result: [*c]const u8, len: u32) callconv(.c) void {
-    const s = Instance.from(raw orelse return);
+    const page = Instance.from(raw orelse return);
+    const s = if (id >> child_shift == 0) page else child: {
+        var cursor = page.children;
+        while (cursor) |other| : (cursor = other.next) if (other.tag == id >> child_shift) break :child other;
+        return;
+    };
     // Completions may be delivered before the next draw. Retire the old IDs first.
     if (s.events.load(.acquire) & identity_event != 0) sync(s);
     s.model.receive(id, status, result, len);

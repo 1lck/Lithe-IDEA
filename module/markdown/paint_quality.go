@@ -24,7 +24,7 @@ func pixelBitmap(b gfx.Bitmap) gfx.Bitmap {
 
 // Only adjust commands emitted by this Markdown pane, before the frame is
 // submitted. Bounds, clips, hit testing and the source mapping stay in points.
-func finishMarkdownPaint(c *gfx.Canvas, firstImage, firstText int) {
+func finishMarkdownPaint(c *gfx.Canvas, firstImage, _ int) {
 	images := c.Images()[firstImage:]
 	for i := range images {
 		im := &images[i]
@@ -33,12 +33,5 @@ func finishMarkdownPaint(c *gfx.Canvas, firstImage, firstText int) {
 		}
 		im.Bitmap = pixelBitmap(im.Bitmap)
 		im.Source = gfx.Rect{Width: float32(im.Bitmap.Width), Height: float32(im.Bitmap.Height)}
-	}
-	texts := c.Texts()[firstText:]
-	for i := range texts {
-		// Viva emits semibold for Markdown strong emphasis on regular text.
-		if texts[i].Style.Weight == gfx.WeightSemibold && !texts[i].Style.Mono {
-			texts[i].Style.Weight = gfx.WeightBold
-		}
 	}
 }

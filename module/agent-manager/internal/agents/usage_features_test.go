@@ -149,6 +149,21 @@ func TestSetGatewayPayload(t *testing.T) {
 	}
 }
 
+func TestSetModelAliasPayload(t *testing.T) {
+	core := &fakeCore{answers: map[string]string{"agentUsage.setModelAlias": `{}`}}
+	client := NewClient(core)
+	if err := client.SetModelAlias(context.Background(), "group/astra", "gpt-6.3-astra"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SetModelAlias(context.Background(), "group/astra", ""); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`{"model":"gpt-6.3-astra","requested":"group/astra"}`, `{"model":null,"requested":"group/astra"}`}
+	if !slices.Equal(core.payloads, want) {
+		t.Fatalf("payloads = %v\nwant       %v", core.payloads, want)
+	}
+}
+
 // Asking for rates names the currencies and answers every rate Core keeps.
 func TestRefreshExchangeRatesAnswersTheKeptRates(t *testing.T) {
 	core := &fakeCore{answers: map[string]string{"agentUsage.refreshExchangeRates": `{"exchangeRates": [

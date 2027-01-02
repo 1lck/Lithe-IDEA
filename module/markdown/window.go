@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"strings"
@@ -72,6 +73,7 @@ type previewWindow struct {
 	page     *ui.Page
 	wakes    *app.Invalidator
 	around   surroundings
+	uiTheme  gfx.Theme
 
 	// Current document snapshot state.
 	docID       string
@@ -93,78 +95,104 @@ type previewWindow struct {
 	headings    []headingItem
 
 	// Native Viva Markdown layout state.
-	parsed        markdown.Document
-	doc           markdown.Document
-	view          components.MarkdownView
-	code          codeBlocksState
-	frontMatter   *frontMatterBlock
-	fmOffset      int
-	fmLines       int
-	fmExpanded    bool
-	fmUserToggled bool
-	fmEditKey     string
-	fmEditVal     ui.Field
-	fmAdding      bool
-	fmNewKey      ui.Field
-	fmNewVal      ui.Field
-	alerts        []alertBlock
-	alertGroups   []alertGroup
-	sourceMarkers []sourceLineMarker
-	laidWidth     float32
-	laidSeq       uint64
-	scroll        float32
-	height        float32
-	area          gfx.Rect
-	contentX      float32
-	contentW      float32
-	input         ui.Handlers
-	images        map[string]*gfx.Bitmap
-	technical     technicalCache
-	paintDark     bool
-	imageWidths   map[string]int
-	imageBytes    int
-	loadingImages int
-	videos        []videoBlock
-	videoPlayers  map[string]*videoPlayerSlot
-	videoRev      int
+	parsed          markdown.Document
+	doc             markdown.Document
+	view            components.MarkdownView
+	code            codeBlocksState
+	frontMatter     *frontMatterBlock
+	fmOffset        int
+	fmLines         int
+	fmExpanded      bool
+	fmUserToggled   bool
+	fmEditKey       string
+	fmEditVal       ui.Field
+	fmAdding        bool
+	fmNewKey        ui.Field
+	fmNewVal        ui.Field
+	alerts          []alertBlock
+	alertGroups     []alertGroup
+	sourceMarkers   []sourceLineMarker
+	laidWidth       float32
+	laidSeq         uint64
+	scroll          float32
+	height          float32
+	area            gfx.Rect
+	contentX        float32
+	contentW        float32
+	input           ui.Handlers
+	images          map[string]*gfx.Bitmap
+	imageStates     map[string]imageLoadState
+	remoteImgCtx    context.Context
+	remoteImgCancel context.CancelFunc
+	technical       technicalCache
+	codeHL          codeHighlightState
+	notes           footnoteIndex
+	drop            ui.FileDropState
+	emoji           *emojiMenu
+	equations       equationIndex
+	paintDark       bool
+	imageWidths     map[string]int
+	imageBytes      int
+	loadingImages   int
+	videos          []videoBlock
+	videoPlayers    map[string]*videoPlayerSlot
+	videoRev        int
 
 	mode             viewMode
 	splitH, splitV   splitPaneTrack
 	sourceView       *editorview.View
 	sourceArea       gfx.Rect
+	liveColors       palette
 	slash            *slashMenu
 	live             *liveEditor
 	previewDirty     bool
 	lastSourceScroll float32
 
 	// Notion-style block gutter, enhanced bubble bar, outline and stats.
-	gutter         blockGutterState
-	formatTurnOpen bool
-	formatLinkOpen bool
-	formatLinkURL  ui.Field
-	formatLinkSpan formatRange
-	outlinePinned  bool
-	outlineList    ui.ListState
-	toc            studioTOCState
-	widthMenuOpen  bool
-	stats          docStats
+	gutter                     blockGutterState
+	formatTurnOpen             bool
+	formatLinkOpen             bool
+	formatLinkURL              ui.Field
+	formatLinkSpan             formatRange
+	codeLangOpen               bool
+	tableSizeOpen              bool
+	tableGeometry              components.MarkdownTable // scratch
+	tableSizeRow, tableSizeCol int                      // pointed at, 0 for none
+	codeLangLine               int
+	codeLangInput              ui.Field
+	outlinePinned              bool
+	outlineList                ui.ListState
+	toc                        studioTOCState
+	widthMenuOpen              bool
+	stats                      docStats
+	statsJob                   statsWorker
+	statsOpen                  bool
+	statsInfoOpen              bool
 
-	contents       ui.ListState
-	contentsOpen   bool
-	toolsOpen      bool
-	loading        bool
-	refreshPending bool
-	closed         bool
-	loadError      string
-	saveError      string
+	contents     ui.ListState
+	contentsOpen bool
+	toolsOpen    bool
+	// Where the closed tools button is.
+	toolsButtonRect gfx.Rect
+	loading         bool
+	refreshPending  bool
+	closed          bool
+	loadError       string
+	saveError       string
 
 	// Optional hooks for deterministic unit and headless tests.
-	fetchSnapshot    func(lithe.WorkspaceContext, string) (*documentSnapshot, error)
-	postUI           func(func())
-	clipboardImage   func() ([]byte, error)
-	fetchRemoteImage func(string) ([]byte, string, error)
-	openVideo        func(videoBlock) (*video.Player, error)
-	nowFunc          func() time.Time
+	fetchSnapshot       func(lithe.WorkspaceContext, string) (*documentSnapshot, error)
+	postUI              func(func())
+	clipboardImage      func() ([]byte, error)
+	fetchRemoteImage    func(string) ([]byte, string, error)
+	fetchRemoteImageCtx func(context.Context, string) ([]byte, string, error)
+	openVideo           func(videoBlock) (*video.Player, error)
+	nowFunc             func() time.Time
+	statsDebounce       func(bytes int) time.Duration
+}
+
+func (w *previewWindow) isReadOnly() bool {
+	return w.readOnly || (w.sourceView != nil && w.sourceView.ReadOnly())
 }
 
 func (w *previewWindow) fileByte(local int) int { return w.fmOffset + local }
@@ -201,6 +229,7 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 			wasHidden := w.around.hidden
 			prev := w.around.theme
 			m.hearMessage(data, &w.around)
+			w.uiTheme = lookFromSurroundings(&w.around).Theme
 			if prev != w.around.theme {
 				w.technical.clear()
 				w.invalidateImageLayouts()
@@ -233,7 +262,13 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 
 func (w *previewWindow) config() app.Config {
 	var tree gfx.Tree
-	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Invalidator: w.wakes})
+	// The native appearance is unavailable until a driver is running.
+	// declareEditor applies the live palette on the first frame.
+	w.uiTheme = gfx.LightTheme()
+	if w.around.theme != nil {
+		w.uiTheme = lookFromSurroundings(&w.around).Theme
+	}
+	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Theme: &w.uiTheme, Invalidator: w.wakes})
 	return desktop.Configure(w.page, app.Config{Title: tr(w.lang, "settings.heading"), OnShortcut: w.sourceShortcut, Tree: &tree, Invalidator: w.wakes})
 }
 
@@ -348,6 +383,7 @@ func (w *previewWindow) clearDocument() {
 	w.fmAdding = false
 	w.alerts = nil
 	w.alertGroups = nil
+	w.codeHL.clear()
 	w.closeSource()
 	w.lastSourceScroll = 0
 	w.laidSeq = 0
@@ -357,7 +393,10 @@ func (w *previewWindow) clearDocument() {
 	w.outlinePinned = false
 	w.toc.reset()
 	w.widthMenuOpen = false
+	w.statsOpen = false
+	w.statsInfoOpen = false
 	w.closeWritingPopovers()
+	w.stopStats()
 	w.stats = docStats{}
 	w.loadError = ""
 }
@@ -388,6 +427,10 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.contentsOpen = false
 		w.fmUserToggled = false
 		w.toc.reset()
+		w.statsOpen = false
+		w.statsInfoOpen = false
+		w.stopStats()
+		w.stats = docStats{}
 		w.docID = snap.DocumentID
 		w.applyOpenViewMode()
 		w.focusSource = true
@@ -409,11 +452,15 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	}
 	if changed {
 		w.setSource(snap.Text)
+		w.scheduleStats(true)
+	} else if stats := w.pollStats(); !stats.ready && !stats.computing {
+		w.scheduleStats(true)
 	}
 }
 
 func (w *previewWindow) setSource(text string) {
 	w.technical.trimOnEdit()
+	w.codeHL.trimOnEdit()
 	w.previewDirty = false
 	w.docSeq++
 	w.rawSource = text
@@ -437,6 +484,7 @@ func (w *previewWindow) rebuildDocument() {
 	bindVideoDocBlocks(&w.doc, w.videos)
 	w.applyAlertBlocks()
 	w.indexCodeBlocks()
+	w.scheduleDocCodeHighlights(&w.doc)
 	procStarts := computeLineStarts(processed)
 	w.headings = w.headings[:0]
 	for i := range w.doc.Blocks {
@@ -515,6 +563,7 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 		w.refreshAsync()
 	}
 	look := lookFromSurroundings(&w.around)
+	w.uiTheme = look.Theme
 	if dark := w.around.dark(); dark != w.paintDark {
 		w.paintDark = dark
 		w.technical.clear()
@@ -605,6 +654,7 @@ func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction 
 }
 
 func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
+	w.toolsButtonRect = gfx.Rect{}
 	if region.Width < 52 || region.Height < 50 || w.slash != nil {
 		return
 	}
@@ -620,6 +670,7 @@ func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
 	if r.Bottom() > region.Bottom() {
 		return
 	}
+	w.toolsButtonRect = r
 	// A loaded document with no headings still offers the empty TOC.
 	showContents := w.loaded && width >= 180
 	if !showContents {
@@ -741,6 +792,8 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	w.contentW = width
 	gutterX := w.contentX - gutterSpace
 	w.ensureTOC()
+	w.syncCodeHighlights()
+	w.codeHL.palette.Use(look.Colors.Dark, nil)
 	relaid := false
 	if w.laidSeq != w.docSeq || w.laidWidth != width {
 		keep := -1
@@ -755,7 +808,9 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			CodeBlock:    w.codeStyleFor,
 			HeadingBlock: w.headingStyleFor,
 			BlockHidden:  w.blockHidden,
+			Highlight:    w.highlightPreviewCodeLine,
 			Image:        w.previewImage,
+			ImageDescent: w.imageDescent,
 			DecorateSpan: w.decorateInline,
 		}
 		w.height = w.view.Layout(dc.Canvas, style, &w.doc, width) + 2*previewPadding
@@ -783,9 +838,11 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	w.paintSourceLineGutter(dc, look, gutterX, gutterW, originY)
 	w.paintAlertFrames(dc, look, w.contentX, w.contentW, originY)
 	images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
+	mdLook := components.MarkdownLookFor(look.Theme)
+	mdLook.Code = w.codeHL.palette.Colors
 	w.view.Paint(dc.Canvas, components.MarkdownPaint{
 		CodeOffset: w.codeOffsetFor,
-		Look:       components.MarkdownLookFor(look.Theme),
+		Look:       mdLook,
 		X:          w.contentX,
 		Y:          originY,
 		Clip:       dc.Rect,

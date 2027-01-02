@@ -1,0 +1,74 @@
+name: Set up a desktop cross-build on Ubuntu
+description: Install the target packager and restore the matching Core for desktop jobs.
+inputs:
+  os:
+    description: Target OS
+    required: true
+  rust-target:
+    description: Target triple
+    required: true
+  rust-key:
+    description: Rust toolchain cache identity
+    required: true
+  revision:
+    description: Core revision shared with the remote server
+    required: true
+  preview:
+    description: The standalone preview has no separate Windows Core job or Linux build container
+    default: 'false'
+  sdk-url:
+    description: Private macOS SDK archive URL
+    default: ''
+  sdk-sha256:
+    description: Expected digest of the private archive
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-macos-cross
+      id: sdk
+      if: inputs.os == 'darwin'
+      with:
+        sdk-url: ${{ inputs.sdk-url }}
+        sdk-sha256: ${{ inputs.sdk-sha256 }}
+    - name: Install Mozilla's HFS+ and DMG tools
+      if: inputs.os == 'darwin'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get install -y --no-install-recommends hfsprogs cmake zlib1g-dev libbz2-dev
+        cd "$RUNNER_TEMP"
+        curl --retry 3 -fsSL https://codeload.github.com/mozilla/libdmg-hfsplus/tar.gz/d6287b5afc2406b398de42f74eba432f2123b937 -o dmg.tar.gz
+        echo 'fa7adfee2029acb511929f30839e7b8811d26ec4582193e794c5f5d4b7f06aa7  dmg.tar.gz' | sha256sum -c -
+        mkdir libdmg
+        tar -xzf dmg.tar.gz --strip-components=1 -C libdmg
+        cmake -S libdmg -B build-dmg -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE
+        cmake --build build-dmg --parallel --target hfsplus dmg-bin
+        install -m 755 build-dmg/hfs/hfsplus build-dmg/dmg/dmg mac-tools/
+
+    - name: Install MinGW-w64 and NSIS
+      if: inputs.os == 'windows'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix nsis osslsigncode
+
+    - uses: actions/cache@v6
+      if: inputs.preview == 'true' && inputs.os != 'darwin'
+      with:
+        path: .artifacts/desktop/lithe-core/${{ inputs.rust-target }}/release
+        key: desktop-cross-${{ inputs.rust-target }}-${{ inputs.rust-key }}-${{ inputs.revision }}-${{ steps.sdk.outputs.sdk-id }}-${{ hashFiles('scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh', 'scripts/ci/common/apple_sdk.py', '.github/actions/setup-macos-cross/action.yml', '.github/workflows/desktop-cross-build.yml') }}
+    - uses: ./.github/actions/stage-packaging-core
+      if: inputs.os == 'darwin'
+      with:
+        rust-target: ${{ inputs.rust-target }}
+        rust-key: ${{ inputs.rust-key }}
+        revision: ${{ inputs.revision }}
+        sdk-id: ${{ steps.sdk.outputs.sdk-id }}
+    # File association and plugin checks run on the Ubuntu host for all cross-targets.
+    - uses: ./.github/actions/stage-packaging-core
+      if: inputs.preview != 'true'
+      with:
+        rust-target: x86_64-unknown-linux-gnu
+        rust-key: ${{ inputs.rust-key }}
+        revision: ${{ inputs.revision }}

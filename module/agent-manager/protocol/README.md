@@ -111,9 +111,20 @@ Agent 插件在 `plugin.json` 里扩展 `lithe.agentAdapter`，Agent 的信息�
 
 ### 原生会话
 
+启动参数是 `{agentID, cwd, resume?, unattended?, permissions?}`，`native.function` 的参数和 `didStart` 里都有。`unattended: true` 表示这个会话不能停下来等授权，插件让自己的 CLI 不询问（用启动参数，或在第一条提示词之前切换模式），优先于 `permissions`。CLI 没有这种方式时照常启动；有但拒绝时，这一轮要以 `failed` 结束并说明原因，不要退回询问。
+
 模块靠一个存活的进程来维持会话。模块将 `native` 映射为 `agentAdapter.lease`，插件用原 launch 参数应答 `{"executable":{"kind":"tool","tool":"sample"},"arguments":[]}`。这只确认工具标识；模块用自己的程序持有会话，丢弃插件提供的启动参数、环境，不把输入传给实际 CLI。插件不需注册 `agentAdapter.resolveTool`。
 
 插件在 `didStart` 按 `agentID`、`cwd` 核验当前可信本地工作区，自行解析并启动真正的 CLI，按通道和 session 隔离。`didPrompt`、权限决定和取消由插件直接写子进程，输出翻译成 `lithe/host/agents/report` 事件。取消一轮不等于结束会话。工作区关闭、信任丢失、`didExit` 或通道断开后必须关闭管道、终止子进程及其后代并等待回收；异常退出要结束正在进行的轮次。不要把 CLI 凭据或环境回传模块。
+
+用户的默认权限和各取值的含义用下面两项传递：
+
+| 字段 | 含义 |
+| --- | --- |
+| `permissions` | 用户希望新会话怎样处理询问。`auto`：CLI 自己判断，只问有风险的；`full`：不询问。没有这一项时按 CLI 自己的配置。插件在第一条提示词之前切到自己 CLI 的对应模式；没有对应模式时照常启动，不报错 |
+| `settingAccess` | 只在 `didStart` 里，为 `true` 时 `configOptions` 事件的每个取值可以带 `access`。旧版模块没有这一项，会拒收带 `access` 的事件 |
+
+`access` 说明这个取值允许 Agent 做什么：`ask`（都询问）、`edit`（可以改文件）、`plan`（只做计划）、`auto`（自动判断）、`full`（不询问）、`deny`（不询问，没有允许的一律拒绝）。`mode` 类设置有 2 到 6 个取值、最多一个没有 `access` 时，选择器用图标显示它们；否则在输入框旁保留单独的按钮。名称和说明始终用插件给的。
 
 可运行样例见 [managed_sample_test.go](../managed_sample_test.go)，复用[旧样例](../sample_agent_test.go)的测试 CLI、帧转换和事件翻译；更新仅模拟版本切换。运行 `scripts/go.sh test -count=1 -run 'TestManagedCLI|TestAConversationInTheToolWindow' .` 验证两个路径。
 

@@ -8,27 +8,55 @@ The file tab has three modes. **Plain text** shows the Markdown source. **Previe
 
 Hover over or click **…** in the upper right to switch modes, open the outline, refresh or change settings. The controls float over the editor and collapse when the pointer leaves.
 
-In **Preview**, headings, paragraphs, quotes, tasks, simple list items and fenced code stay formatted while you type and select text. Move inside nested emphasis, strikethrough, inline code, a highlight (`==text==`) or a link to edit its delimiters. Move left into a heading or list prefix to edit it. Media and markup without an exact source mapping reveal their source when edited. Copy, paste and undo use the same source buffer in all three modes. Documents over 2 MiB or 50,000 lines open in editable source with a notice. Blocks over 32 KiB stay in source.
+**Preview** follows Typora's editing rules. Headings, paragraphs, nested quotes, lists, tasks, code, tables and formulas keep their rendered form and spacing while you type. Only the inline element at the caret (emphasis, code, highlight, link, image, inline formula) shows its Markdown. Block prefixes such as `## `, `> ` and `- ` stay hidden and are changed with the keyboard. A plain click places the caret in a link and `Cmd/Ctrl+Click` opens it (read-only files open on a plain click). Copy, paste and undo share one source buffer in all three modes. Documents over 2 MiB or 50,000 lines open in editable source with a notice. Blocks over 32 KiB stay in source.
 
-Click a cell in a regular pipe table to edit its contents. Tab and Shift+Tab select the next and previous cells. Enter moves down in the same column; Enter on the last row or Tab in the final cell adds a row. Use Plain text to change separators and alignment.
+**Keys in text.** `Enter` starts a paragraph, list item or quoted paragraph, and on an empty one leaves the list or one quote level. `Shift+Enter` breaks the line. `Backspace` at the start of a block first removes an empty paragraph above it, then turns a heading, quote or list item into a paragraph, then joins it to the block before. `Tab` and `Shift+Tab` nest and outdent list items, and `Tab` in a paragraph types a tab. Ordered lists renumber themselves. ```` ``` ````, `$$` and `|a|b|` followed by `Enter` start a code block, a formula and a table. `---` followed by `Enter` on the first line inserts front matter from the slash menu's template. `Tab` and `Shift+Tab` move all selected list items. A marker such as `#`, `-` or `1.` takes effect with the space after it, and unfinished links or tags stay text inside their formatted block. Deleting the last formatted character removes its markers, and the format shortcut at the end of formatted text steps out of it or back in.
 
-- Type `/` or `／` in prose, then filter by English or Chinese name. Choose with ↑ or ↓ and press Enter, click a choice, or use Tab to complete the first match. Enter alone preserves a path such as `/table`. Escape dismisses the suggestions and keeps the query. Use `Cmd/Ctrl + /` for the manual menu.
-- For a table, use ← and → for columns and Shift + ↑ or ↓ for rows. Typing replaces the selected first header. The math, Mermaid, footnote, image and table of contents commands insert Markdown templates.
-- Preview and Split render `$…$`, `$$…$$`, and `mermaid`, `math`, `tex` and `latex` fences locally. Move out of the block to see the result. Incomplete or oversized diagrams and equations can stay as text (8 KiB and 128 lines per expression). Rendering uses Untie with Noto Sans Math ([OFL](assets/NotoSansMath-OFL.txt)) and go-mermaid. Goldmark supplies source ranges for nested emphasis and links.
-- Select text to format it or paste an HTTP(S) URL over it to make a link. Use Cmd on macOS or Ctrl elsewhere with B (bold), I (italic), K (link), Shift + X (strikethrough) or backtick (inline code). Enter continues a list, task or quote, and closes an opening code fence automatically. `Tab` / `Shift+Tab` indents or outdents list items, typing `[] ` converts to a task item, and `(` / `[` / `"` wraps selected text.
-- Hover or focus a block in **Preview** to use the left block gutter (`+` insert below, `⋮⋮` click for Turn-into / Move / Duplicate / Delete or drag vertically to reorder). Task checkboxes, code block language/copy/fullscreen bars, GitHub Alert callout kind switchers, and YAML Front Matter properties are interactive in place.
+**Pairs.** `(`, `[`, `{`, `"` and `'` are typed in pairs by Typora's rules, and typing the closing half steps over it. Markdown marks and full-width brackets are only paired around a selection.
+
+**Tables.** Click a cell to edit it. `Tab` and `Shift+Tab` go through the cells, and `Tab` in the last one adds a row. `Enter` goes to the cell below and leaves the table from the last row. `Shift+Enter` inserts `<br />`, and `Cmd/Ctrl+Enter` adds a row. `Backspace` at the start of a cell goes back a cell and removes an empty table. A typed `|` is escaped. The bar above the table resizes it, aligns columns and deletes rows, columns or the table, each in one undoable edit.
+
+**Shortcuts** (Cmd on macOS, Ctrl elsewhere)
+
+| Keys | Action |
+| --- | --- |
+| `B` / `I` / `U` / `K` / backtick | Bold, italic, underline, link, inline code |
+| `1`–`6`, `0`, `=` / `-` | Heading level, paragraph, raise or lower the heading |
+| `[` / `]`, `\` | Outdent or indent an item, clear the format |
+| `D` / `L` / `E` | Select the word, the line or table row, the formatted text or cell |
+| `J` | Scroll to the caret |
+| `Shift+C` / `Shift+V` / `Shift+D` | Copy as Markdown, paste as plain text, delete the word |
+| `Shift+X` / `H` / `K` / `Q` / `M` / `T` | Strikethrough, highlight, code block, quote, formula, table |
+| `Shift+7` / `8` / `9` | Ordered, bullet or task list |
+| `Alt+↑` / `Alt+↓` | Move the table row, list item or block |
+| `/` | Command menu |
+
+macOS also has Typora's own keys: `Cmd+Alt` with `T`, `C`, `B`, `Q`, `O`, `U`, `X`, `-`, `R`, `L` or `P`, `Cmd+Alt+Shift` with `L`, `P` or `E` to delete a line, a paragraph or the formatted text, `Ctrl+X` to check a task, and `Cmd+Ctrl` with arrows to move table rows and columns. Windows and Linux use Typora's `Ctrl+T`, `Ctrl+Shift+[`, `Ctrl+Shift+]` and `Alt+Shift+5`.
+
+- Type `/` or `／` in prose, then filter by English or Chinese name. Choose with ↑ or ↓ and press Enter, click a choice, or use Tab to complete the first match. Enter alone preserves a path such as `/table`. Escape dismisses the suggestions and keeps the query. For a table, use ← and → for columns and Shift + ↑ or ↓ for rows.
+- Type `:` and part of a name to pick an emoji. `:smile:` is shown as the emoji until the caret enters it.
+- Footnotes show their text on hover. Cmd/Ctrl+Click goes to the definition and its `↩` goes back. `[toc]` shows a linked table of contents.
+- Pasting web content or rich text converts it to Markdown, and copying also puts HTML on the clipboard. An HTTP(S) URL pasted over a selection makes a link.
+- Files dropped on the page are inserted where they land: images as images, other files as links. Images from outside the workspace are copied to the folder set for pasted images. A Markdown or text file of the workspace opens instead.
+- Preview and Split render `$…$` (preserving `\$` escapes and currency like `$5`), `$$…$$`, and `mermaid`, `math`, `tex` and `latex` fences locally. Display formulas are numbered, which **Number formulas** in settings turns off. Entering a formula shows its LaTeX source with the rendering below. Invalid, incomplete or oversized expressions keep their source (8 KiB and 128 lines per expression). Code blocks are highlighted in the background with TextMate grammars (`desktop/internal/markdowncode`).
+- Images show in place, with their `![alt](dest)` source above while the caret is in it. A missing image shows its source with a mark. Disabling remote images immediately cancels downloads, evicts cached remote bitmaps while retaining local images, and makes no external requests.
+- Task checkboxes toggle only the target line's `[ ]`/`[x]` marker in one undoable edit and stay disabled in read-only files.
+- Hover or focus a block in **Preview** to use the left block gutter (`+` insert below, `⋮⋮` click for Turn-into / Move / Duplicate / Delete or drag vertically to reorder). Task checkboxes, code block language pickers and copy/fullscreen bars, GitHub Alert callout badges and kind switchers, floating table controls, and YAML Front Matter properties are interactive in place.
 - Right-edge Mini-TOC ticks and a pinnable Outline sidebar keep navigation close, while the quiet bottom status strip shows body word/line/read-time counts and a quick text-width picker.
 - Clipboard image paste (`Cmd/Ctrl+V`, toggleable in settings) defaults to Obsidian-style saving next to the note and also supports custom workspace/document relative directories (including `${filename}`) and `![](...)` vs `![[...]]` syntax.
 - Remote HTTP(S) images and README SVG badges (toggleable in settings, with size/timeout/cache bounds), basic HTML blocks with `<img width>` and safe relative/anchor `<a>` links, Obsidian `![[...]]` embeds, and inline mini video players (`<video>`, `.mp4`/`.mov`/`.webm`, and GitHub `user-attachments` videos with play/pause, seek scrubber, mute, playback speed, loop, and browser fallback) render directly inside Preview and Split modes.
 
 ## Architecture Decisions (`module/CREATING.md`)
 
-- **Why same-repo module**: Co-evolves with Viva's `components.MarkdownView` and Lithe's editor workbench while staying isolated from the host release branch (`defaultBundled: false`). Zero host special-casing.
+- **Why same-repo module**: Co-evolves with Viva's `components.MarkdownView` and Lithe's editor workbench and ships with the desktop client as an official plugin. Zero host special-casing.
 - A `ui.customEditors` process view occupies the file's editing area. The host provides its document ID, saves the file and owns undo and redo. The module subscribes with `documents/watch`, reads the live buffer in versioned parts and sends edits through `editor/applyEdits`. A rejected edit keeps the draft available for copying before reload.
 - **Backend & language**: The Go backend uses the official Go Plugin SDK and shares the desktop Viva, editor, and `themeslot` packages through `go.work` without linking Rust Core.
 - Preferences persist to `${stateDir}/settings.json`. Per-file mode memory uses the host's stable workspace root ID and the relative path.
 - Relative file links and local images use the host's workspace APIs. Remote HTTP(S) images and SVG badges can be toggled in settings (bounded by size, redirect, timeout and cache limits); unsupported or blocked images fall back to alternate text.
 - Live editing adapts the source locator, incremental block parsing, slash queries, commands and templates from [MarkStack](https://github.com/caichangqing1120/markstack/tree/b44d0b8c29b571ebcc4aed24609b1c34ea3a1e1c) for Viva, Lithe's text rope and the host edit queue. Copyright 2026 MarkStack Contributors. The [Apache 2.0 license](LICENSE.markstack) ships with the module.
+
+- Third-party content: formulas use Untie with New Computer Modern Math ([GUST Font License](assets/NewCMMath-LICENSE.txt)), diagrams use go-mermaid, source ranges come from Goldmark, pasted HTML is parsed with `golang.org/x/net/html`, and `assets/emoji.tsv` lists the names from GitHub's [emoji API](https://api.github.com/emojis).
+- Typora's behavior was checked against the installed app's own shortcuts, rules and page metrics. None of its code or artwork is included.
 
 ## Local Development
 
@@ -49,4 +77,4 @@ make package
 
 ## Platform Status
 
-Registered for `darwin-arm64`, `darwin-amd64`, `linux-amd64`, `linux-arm64`, and `windows-amd64` with `defaultBundled: false`.
+Registered for `darwin-arm64`, `darwin-amd64`, `linux-amd64`, `linux-arm64`, and `windows-amd64`, and preinstalled with the desktop client. Markdown files keep opening in the text editor until the user chooses Markdown Studio in **Open with**. `assets/listing.json` marks the plugin experimental.

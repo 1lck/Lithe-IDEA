@@ -18,3 +18,14 @@ func (a *App) editorPresentation() editorview.Presentation {
 	}
 	return presentation
 }
+
+// documentEditorPresentation adds Markdown-only writing modes to editable
+// Markdown source views without affecting code files, diffs, or read-only previews.
+func (a *App) documentEditorPresentation(d *document) editorview.Presentation {
+	presentation := a.editorPresentation()
+	if d != nil && !d.virtual && isMarkdownDocument(d) && d.pageMode != pageOnly {
+		presentation.FocusMode = a.settings.MarkdownFocusMode
+		presentation.TypewriterMode = a.settings.MarkdownTypewriterMode
+	}
+	return presentation
+}

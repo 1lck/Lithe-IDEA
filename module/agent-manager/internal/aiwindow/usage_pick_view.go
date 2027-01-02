@@ -183,6 +183,30 @@ func (w *window) basisControl() {
 	})
 }
 
+// modelNameControl switches actual model labels between official display names from models.dev and
+// canonical standard IDs.
+func (w *window) modelNameControl() {
+	p := &w.pal
+	u := &w.model.usage
+	ui.Row().Shrink(0).Gap(6).Items(ui.Center).Children(func() {
+		ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.modelNameLabel")).FontSize(11.5).Color(p.muted).Shrink(0)
+		options := []segment{
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.modelNameOfficial")},
+			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.modelNameID")},
+		}
+		chosen := 0
+		if u.showModelID {
+			chosen = 1
+		}
+		ui.Part("mode")
+		if i, ok := w.segmented(options, chosen); ok {
+			ui.After(func() { w.model.setShowModelID(i == 1) })
+		}
+		ui.Part("tip")
+		w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.modelNameTip"))
+	})
+}
+
 // focusLabel names the stretch the page was narrowed to: the day, or the day and the hours from
 // the first to the last.
 func (w *window) focusLabel(f usageFocus) string {
@@ -258,7 +282,7 @@ func (w *window) speedCard(o *overviewModel) {
 // fastest model's, and how many requests the median covers.
 func (w *window) speedRow(rank agents.SpeedRank, fastest float64, active bool, i int) {
 	p := &w.pal
-	name := rank.Model
+	name := w.displayModel(rank.Model)
 	if name == "" {
 		name = i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
 	}

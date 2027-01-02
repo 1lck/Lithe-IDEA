@@ -96,16 +96,18 @@ func lookFromSurroundings(s *surroundings) windowLook {
 		} {
 			*target = s.theme.Color(id, *target)
 		}
-		theme.Background = colors.Editor
-		theme.Foreground = colors.Text
-		theme.Card = colors.Panel
-		theme.CardForeground = colors.Text
-		theme.MutedForeground = colors.Subtle
-		theme.Hover = colors.Hover
-		theme.Border = colors.Line
-		theme.Accent = colors.Selection
-		theme.Selection = colors.Selection
 	}
+	theme.Background = colors.Editor
+	theme.Foreground = colors.Text
+	theme.Card = colors.Panel
+	theme.CardForeground = colors.Text
+	theme.Popover = colors.Panel
+	theme.PopoverForeground = colors.Text
+	theme.MutedForeground = colors.Subtle
+	theme.Hover = colors.Hover
+	theme.Border = colors.Line
+	theme.Accent = colors.Selection
+	theme.Selection = colors.Selection
 	return windowLook{Colors: colors, Theme: theme}
 }
 

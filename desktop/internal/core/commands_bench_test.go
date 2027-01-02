@@ -117,6 +117,7 @@ func BenchmarkCoreCommand(b *testing.B) {
 		})
 		fmt.Fprintf(&markdown, "## Section %d\n\nSome *text* with `code` and a [link](page.md).\n\n```go\nfunc f%d() {}\n```\n\n", i, i)
 	}
+	markdownSource := sliceTextSource(markdown.String())
 	completions := make([]CompletionMergeList, 2)
 	for i := range 4000 {
 		completions[i%2].Labels = append(completions[i%2].Labels, fmt.Sprintf("candidate%04d", i/3))
@@ -177,6 +178,10 @@ func BenchmarkCoreCommand(b *testing.B) {
 		{"MarkdownEditPlan", func(ctx context.Context) error {
 			items, err := client.MarkdownEditPlan(ctx, MarkdownEditRequest{Action: "slash", Source: "/table", SelectionStart: 6})
 			return want("templates", len(items), 1, err)
+		}},
+		{"MarkdownStats/500", func(ctx context.Context) error {
+			stats, err := client.MarkdownStatsChunks(ctx, markdownSource)
+			return want("code lines", stats.CodeLines, 1500, err)
 		}},
 		{"MarkdownOutline/500", func(ctx context.Context) error {
 			symbols, err := client.MarkdownOutline(ctx, markdown.String())

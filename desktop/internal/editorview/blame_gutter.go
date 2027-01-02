@@ -122,7 +122,7 @@ func (v *View) BlameGutterAt(x, y float32) (line, blockIndex int, ok bool) {
 	if !b.active || !v.painted || x < b.left || x >= b.right || y < v.area.Y || y >= v.area.Bottom() {
 		return 0, -1, false
 	}
-	row := int((y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	row := v.contentRowAt(y - v.area.Y + v.scroll)
 	if row < 0 || row >= v.rowCount() {
 		return 0, -1, false
 	}
@@ -421,7 +421,7 @@ func (v *View) blameGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bool
 				Y:           event.Y,
 				ColumnLeft:  b.left,
 				ColumnRight: b.right,
-				LineTop:     v.area.Y + float32(v.lineRow(line))*v.lineH - v.scroll,
+				LineTop:     v.area.Y + v.rowTop(v.lineRow(line)) - v.scroll,
 			}, true)
 		}
 		return gfx.EventResult{Repaint: changed}, false
@@ -441,7 +441,7 @@ func (v *View) blameGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bool
 				Y:           event.Y,
 				ColumnLeft:  b.left,
 				ColumnRight: b.right,
-				LineTop:     v.area.Y + float32(v.lineRow(line))*v.lineH - v.scroll,
+				LineTop:     v.area.Y + v.rowTop(v.lineRow(line)) - v.scroll,
 			})
 		}
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: v.cfg.HitID}, true

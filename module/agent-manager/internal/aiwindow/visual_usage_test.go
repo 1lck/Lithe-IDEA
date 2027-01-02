@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -331,5 +332,98 @@ func TestVisualUsage(t *testing.T) {
 				shoot(t, session, out, "after-usage-gateway-menu"+suffix)
 			})
 		}
+	}
+}
+
+func TestUsageModelNamesVisual(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("LITHE_VISUAL_OUTPUT_DIR is not set")
+	}
+	makeSource := func() *fakeSource {
+		source := newFakeSource()
+		source.pricingFake.settings.Catalog = []agents.CatalogModel{
+			{ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra"},
+			{ID: "claude-opus-4-6", Name: "Claude Opus 4.6"},
+			{ID: "gemini-4-neon", Name: "Gemini 4 Neon"},
+		}
+		source.pricingFake.settings.ModelAliases = []agents.ModelAlias{
+			{Requested: "group/astra", Model: "gpt-6.3-astra"},
+		}
+		source.calls = []agents.CallRow{
+			{
+				Agent: alphaKey, PromptPreview: "Optimize markdown live editing layout",
+				Call: agents.CallRecord{
+					Key: "c1", SessionID: "s1", StartedAtMs: testNow.Add(-2 * time.Minute).UnixMilli(),
+					RequestedModel: "group/astra", Model: "gpt-6.3-astra",
+					Tokens: agents.CallTokens{Input: tokens(634), CacheRead: tokens(146252), Output: tokens(41)},
+				},
+				Cost: &agents.CallCost{USD: 0.08},
+			},
+			{
+				Agent: betaKey, PromptPreview: "Review official model catalog normalization",
+				Call: agents.CallRecord{
+					Key: "c2", SessionID: "s2", StartedAtMs: testNow.Add(-4 * time.Minute).UnixMilli(),
+					RequestedModel: "claude-opus-4-6[1m]", Model: "claude-opus-4-6",
+					Tokens: agents.CallTokens{Input: tokens(2764), CacheRead: tokens(391497), Output: tokens(2309)},
+				},
+				Cost: &agents.CallCost{USD: 0.14},
+			},
+			{
+				Agent: alphaKey, PromptPreview: "Check custom relay fallback model",
+				Call: agents.CallRecord{
+					Key: "c3", SessionID: "s3", StartedAtMs: testNow.Add(-6 * time.Minute).UnixMilli(),
+					Model:  "custom/my-relay",
+					Tokens: agents.CallTokens{Input: tokens(580), CacheRead: tokens(143624), Output: tokens(250)},
+				},
+			},
+		}
+		return source
+	}
+	for _, tc := range []struct {
+		name string
+		lang i18n.Language
+		dark bool
+	}{
+		{"zh-light", i18n.Chinese, false},
+		{"en-dark", i18n.English, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _ := openScenarioOver(t, makeSource(), tc.lang, tc.dark, PageUsage)
+			session, err := headless.Open(w.config(), nil, headless.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+			w.model.showUsageTab(usageRequests)
+			settle(t, w.model)
+			shoot(t, session, out, "usage-requests-official-"+tc.name+".png")
+
+			w.model.setShowModelID(true)
+			shoot(t, session, out, "usage-requests-id-"+tc.name+".png")
+
+			w.model.setShowModelID(false)
+			w.model.openPrices()
+			settle(t, w.model)
+			// Populate a long model list to visually verify bounded virtualized scrolling & footer clearance.
+			longModels := []agents.Summary{
+				{Key: agents.GroupKey{Kind: "model", Model: "gemini-4-neon-medium"}, Calls: 501, Cost: &agents.CostTotal{USD: 295, PricedCalls: 500, UnpricedCalls: 1, NoTokenCalls: 1}},
+				{Key: agents.GroupKey{Kind: "model", Model: "gpt-6.3-astra"}, Calls: 420, Cost: &agents.CostTotal{USD: 184, PricedCalls: 420}},
+				{Key: agents.GroupKey{Kind: "model", Model: "deepseek-v4.1-flash"}, Calls: 300, Cost: &agents.CostTotal{USD: 13.65, PricedCalls: 50, UnpricedCalls: 250}},
+				{Key: agents.GroupKey{Kind: "model", Model: "custom/my-relay"}, Calls: 80, Cost: &agents.CostTotal{UnpricedCalls: 80}},
+			}
+			for i := range 18 {
+				longModels = append(longModels, agents.Summary{
+					Key:   agents.GroupKey{Kind: "model", Model: "custom/model-" + string(rune('a'+i))},
+					Calls: uint64(40 - i),
+					Cost:  &agents.CostTotal{USD: float64(20 - i), PricedCalls: uint64(40 - i)},
+				})
+			}
+			w.model.pricing.prices.models = longModels
+			shoot(t, session, out, "usage-prices-virtualized-"+tc.name+".png")
+
+			w.model.setPricesTab(pricesTabAliases)
+			shoot(t, session, out, "usage-model-mapping-"+tc.name+".png")
+		})
 	}
 }

@@ -139,7 +139,11 @@ jobs:
           bash -n scripts/desktop/build-desktop-core.sh
           bash -n scripts/desktop/build-remote-server.sh
           bash -n scripts/desktop/desktop-go.sh
+          bash -n scripts/desktop/zig-cc.sh
+          bash -n scripts/desktop/darwin-cc.sh
+          bash -n scripts/desktop/package-all.sh
           bash -n scripts/desktop/package-desktop.sh
+          bash -n scripts/desktop/package-mac-cross.sh
           bash -n scripts/desktop/generate-file-associations.sh
           bash -n scripts/desktop/build-viva-tool.sh
           bash -n scripts/desktop/perf/editor-bench.sh
@@ -162,7 +166,11 @@ jobs:
             scripts/desktop/build-desktop-core.sh \
             scripts/desktop/build-remote-server.sh \
             scripts/desktop/desktop-go.sh \
+            scripts/desktop/zig-cc.sh \
+            scripts/desktop/darwin-cc.sh \
+            scripts/desktop/package-all.sh \
             scripts/desktop/package-desktop.sh \
+            scripts/desktop/package-mac-cross.sh \
             scripts/desktop/generate-file-associations.sh \
             scripts/desktop/build-viva-tool.sh \
             scripts/desktop/perf/editor-bench.sh \
@@ -209,6 +217,7 @@ jobs:
         run: |
           node --test --test-timeout=60000 \
             scripts/desktop/perf/dependency-bench.test.mjs \
+            scripts/desktop/perf/ide-compare-java.test.mjs \
             scripts/ci/desktop-ci/verify-guides.test.mjs \
             scripts/desktop/check.test.mjs \
             scripts/desktop/core-features.test.mjs \

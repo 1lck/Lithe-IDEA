@@ -96,8 +96,8 @@ func (a *Chat) appendAgentContext(conversation *Conversation, path, ref string) 
 
 // AddContext attaches the file at path to a conversation's next prompt and writes ref, its
 // "@path#L3-7" reference unless empty, into it. The conversation is the one "Add to Agent" adds to
-// (targetAgentConversationForContext); without one the Agent tool window opens and the first agent
-// that can start does, and takes them (takePendingAgentContext).
+// (targetAgentConversationForContext); without one the first agent that can start does,
+// where new conversations open, and takes them (takePendingAgentContext).
 func (a *Chat) AddContext(p *Project, path, ref string) {
 	if conversation := a.targetAgentConversationForContext(); conversation != nil {
 		a.appendAgentContext(conversation, path, ref)
@@ -105,14 +105,16 @@ func (a *Chat) AddContext(p *Project, path, ref string) {
 		return
 	}
 	v := &a.agentsView
-	v.tab = agentsTabChat
-	a.host.OpenToolWindow()
+	if !a.host.StartsInEditor() {
+		v.tab = agentsTabChat
+		a.host.OpenToolWindow()
+	}
 	at := slices.IndexFunc(v.catalog, a.canStartConversation)
 	if at < 0 {
 		return
 	}
 	v.pendingContextPath, v.pendingContextRef = path, ref
-	a.startConversation(p, v.catalog[at], "")
+	a.startNew(p, v.catalog[at])
 }
 
 // takePendingAgentContext gives a conversation that just started the file and reference "Add to

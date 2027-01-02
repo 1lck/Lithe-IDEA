@@ -317,6 +317,13 @@ type WorkspaceNode struct {
 	Children []WorkspaceNode `json:"children,omitempty"`
 	// Leaf says the kernel sent an empty list of children: a directory that shows nothing.
 	Leaf bool `json:"-"`
+	// Hidden says this entry is metadata-hidden and returned only because IncludeHidden was set.
+	Hidden bool `json:"hidden,omitempty"`
+	// AutoExcluded says this directory is automatically excluded from workspace indexing
+	// (plugin-declared generated folder, .worktree/.worktrees, or a nested linked worktree).
+	AutoExcluded bool `json:"autoExcluded,omitempty"`
+	// NestedWorktree says this directory is a linked Git worktree inside its own repository.
+	NestedWorktree bool `json:"nestedWorktree,omitempty"`
 }
 
 // DirectoryListing is the visible children of one directory, directories first and then by
@@ -324,8 +331,17 @@ type WorkspaceNode struct {
 type DirectoryListing struct {
 	Linked bool `json:"linked"`
 	// Path is relative to the project root; empty for the root.
-	Path     string          `json:"path"`
-	Children []WorkspaceNode `json:"children"`
+	Path            string          `json:"path"`
+	Children        []WorkspaceNode `json:"children"`
+	NestedWorktrees []string        `json:"nestedWorktrees,omitempty"`
+}
+
+// DirectoryListingOptions controls which hidden and excluded entries ListDirectories returns.
+type DirectoryListingOptions struct {
+	// IncludeHidden includes metadata-hidden entries (.git, .lithe, .DS_Store, plugin VCS metadata).
+	IncludeHidden bool
+	// IncludeExcluded includes excluded, auto-excluded, and nested-worktree directories.
+	IncludeExcluded bool
 }
 
 // directoryListingRequest is the payload of workspace.listDirectories.
@@ -333,32 +349,52 @@ type directoryListingRequest struct {
 	DeferEmptyCheck bool     `json:"deferEmptyCheck"`
 	Root            string   `json:"root"`
 	Paths           []string `json:"paths"`
+	IncludeHidden   bool     `json:"includeHidden,omitempty"`
+	IncludeExcluded *bool    `json:"includeExcluded,omitempty"`
 }
 
 // rawWorkspaceNode tells a directory the kernel left unlisted, whose children it omits,
 // from one it knows is empty, whose children it sends as an empty list.
 type rawWorkspaceNode struct {
-	Path        string              `json:"path"`
-	Name        string              `json:"name"`
-	IsDirectory bool                `json:"isDirectory"`
-	Children    *[]rawWorkspaceNode `json:"children"`
+	Path           string              `json:"path"`
+	Name           string              `json:"name"`
+	IsDirectory    bool                `json:"isDirectory"`
+	Children       *[]rawWorkspaceNode `json:"children"`
+	Hidden         bool                `json:"hidden"`
+	AutoExcluded   bool                `json:"autoExcluded"`
+	NestedWorktree bool                `json:"nestedWorktree"`
 }
 
 // ListDirectories returns the visible children of each directory in paths, relative to
-// root and with "" for the root itself. A directory that no longer exists, or is hidden, is
-// left out of the result, which keeps the order of paths. The kernel hides what the project
-// hides from its tree.
+// root and with "" for the root itself, with default tree options (excluded folders shown,
+// metadata-hidden entries omitted).
 //
 // ListDirectories reads the file system and blocks; call it from a background goroutine.
 func (c *Client) ListDirectories(ctx context.Context, root string, paths []string) ([]DirectoryListing, error) {
+	return c.ListDirectoriesWithOptions(ctx, root, paths, DirectoryListingOptions{IncludeExcluded: true})
+}
+
+// ListDirectoriesWithOptions returns the children of each directory in paths according to opts.
+//
+// ListDirectoriesWithOptions reads the file system and blocks; call it from a background goroutine.
+func (c *Client) ListDirectoriesWithOptions(ctx context.Context, root string, paths []string, opts DirectoryListingOptions) ([]DirectoryListing, error) {
 	var response struct {
 		Directories []struct {
-			Path     string             `json:"path"`
-			Linked   bool               `json:"linked"`
-			Children []rawWorkspaceNode `json:"children"`
+			Path            string             `json:"path"`
+			Linked          bool               `json:"linked"`
+			Children        []rawWorkspaceNode `json:"children"`
+			NestedWorktrees []string           `json:"nestedWorktrees"`
 		} `json:"directories"`
 	}
-	if err := c.Execute(ctx, "workspace.listDirectories", directoryListingRequest{Root: root, Paths: paths, DeferEmptyCheck: true}, &response); err != nil {
+	includeExcluded := opts.IncludeExcluded
+	req := directoryListingRequest{
+		Root:            root,
+		Paths:           paths,
+		DeferEmptyCheck: true,
+		IncludeHidden:   opts.IncludeHidden,
+		IncludeExcluded: &includeExcluded,
+	}
+	if err := c.Execute(ctx, "workspace.listDirectories", req, &response); err != nil {
 		return nil, err
 	}
 	listings := make([]DirectoryListing, 0, len(response.Directories))
@@ -366,11 +402,25 @@ func (c *Client) ListDirectories(ctx context.Context, root string, paths []strin
 		children := make([]WorkspaceNode, 0, len(d.Children))
 		for _, child := range d.Children {
 			children = append(children, WorkspaceNode{
-				Path: child.Path, Name: child.Name, IsDirectory: child.IsDirectory,
-				Leaf: child.IsDirectory && child.Children != nil && len(*child.Children) == 0,
+				Path:           child.Path,
+				Name:           child.Name,
+				IsDirectory:    child.IsDirectory,
+				Leaf:           child.IsDirectory && child.Children != nil && len(*child.Children) == 0,
+				Hidden:         child.Hidden,
+				AutoExcluded:   child.AutoExcluded,
+				NestedWorktree: child.NestedWorktree,
 			})
 		}
-		listings = append(listings, DirectoryListing{Path: d.Path, Linked: d.Linked, Children: children})
+		var nestedWorktrees []string
+		if len(d.NestedWorktrees) > 0 {
+			nestedWorktrees = d.NestedWorktrees
+		}
+		listings = append(listings, DirectoryListing{
+			Path:            d.Path,
+			Linked:          d.Linked,
+			Children:        children,
+			NestedWorktrees: nestedWorktrees,
+		})
 	}
 	return listings, nil
 }

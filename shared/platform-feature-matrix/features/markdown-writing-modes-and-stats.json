@@ -1,0 +1,57 @@
+{
+  "id": "markdown-writing-modes-and-stats",
+  "area": "编辑器",
+  "group": "Markdown",
+  "capability": "提供独立开关的专注模式（淡化当前段落外内容）与打字机模式（输入居中、末行留白、手动滚动与导航暂停跟随），并在状态栏异步显示中文字数、英文单词数、字符数和段落数及统计口径说明",
+  "owner": "Editor",
+  "verification": "在可编辑 Markdown 文档中分别及组合切换专注模式与打字机模式，验证首尾行、手动滚动/搜索跳转暂停、重新输入恢复和中文输入法组字；打开含 Front Matter、代码块与中英混排的 Markdown 文档，验证状态栏异步统计、防抖不阻塞输入及点击详情与 ⓘ 口径说明。",
+  "notes": "统计规则由 Rust Core markdown.stats 统一实现并支持借用分块流式读取与中途取消；专注淡化与打字机滚动由 editorview 通用能力提供，Paint/Scroll 保持零分配。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/writing_modes.go",
+      "desktop/internal/editorview/writing_modes_test.go",
+      "desktop/internal/core/markdown.go",
+      "desktop/internal/core/editor_find_stream.go",
+      "desktop/internal/core/markdown_test.go",
+      "desktop/internal/settingswindow/markdown_preview_view.go",
+      "desktop/internal/settingswindow/markdown_preview_test.go",
+      "desktop/internal/workbench/markdown_stats.go",
+      "desktop/internal/workbench/markdown_writing_test.go",
+      "desktop/internal/workbench/editor_presentation.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/writing_modes.go",
+      "desktop/internal/editorview/writing_modes_test.go",
+      "desktop/internal/core/markdown.go",
+      "desktop/internal/core/editor_find_stream.go",
+      "desktop/internal/core/markdown_test.go",
+      "desktop/internal/settingswindow/markdown_preview_view.go",
+      "desktop/internal/settingswindow/markdown_preview_test.go",
+      "desktop/internal/workbench/markdown_stats.go",
+      "desktop/internal/workbench/markdown_writing_test.go",
+      "desktop/internal/workbench/editor_presentation.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/editorview/writing_modes.go",
+      "desktop/internal/editorview/writing_modes_test.go",
+      "desktop/internal/core/markdown.go",
+      "desktop/internal/core/editor_find_stream.go",
+      "desktop/internal/core/markdown_test.go",
+      "desktop/internal/settingswindow/markdown_preview_view.go",
+      "desktop/internal/settingswindow/markdown_preview_test.go",
+      "desktop/internal/workbench/markdown_stats.go",
+      "desktop/internal/workbench/markdown_writing_test.go",
+      "desktop/internal/workbench/editor_presentation.go"
+    ]
+  }
+}

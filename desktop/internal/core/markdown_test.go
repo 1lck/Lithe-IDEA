@@ -34,6 +34,54 @@ func TestMarkdownEditPlanSharedFixture(t *testing.T) {
 	}
 }
 
+type sliceTextSource []byte
+
+func (s sliceTextSource) Len() int { return len(s) }
+func (s sliceTextSource) ReadAt(offset int, buffer []byte) int {
+	if offset < 0 || offset >= len(s) {
+		return 0
+	}
+	return copy(buffer, s[offset:])
+}
+
+func TestChunkedCommandsRejectMissingSource(t *testing.T) {
+	client := NewClient()
+	_, err := client.MarkdownStatsChunks(testContext(t), nil)
+	requireCode(t, err, CodeInvalidRequest)
+	_, err = client.FindEditorTextChunks(testContext(t), nil, EditorFindRequest{})
+	requireCode(t, err, CodeInvalidRequest)
+}
+
+func TestMarkdownStatsSharedFixture(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("editor/markdown-stats-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name     string
+			Source   string
+			Expected MarkdownStats
+		}
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil || len(fixture.Cases) == 0 {
+		t.Fatalf("invalid fixture: %v", err)
+	}
+	client := NewClient()
+	for _, c := range fixture.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			got, err := client.MarkdownStats(testContext(t), c.Source)
+			if err != nil || got != c.Expected {
+				t.Fatalf("inline: got %+v, %v, want %+v", got, err, c.Expected)
+			}
+			chunked, err := client.MarkdownStatsChunks(testContext(t), sliceTextSource(c.Source))
+			if err != nil || chunked != c.Expected {
+				t.Fatalf("chunked: got %+v, %v, want %+v", chunked, err, c.Expected)
+			}
+		})
+	}
+}
+
 func TestMarkdownOutlineSharedFixture(t *testing.T) {
 	data, err := os.ReadFile(contractfixture.CoreFixture("editor/markdown-outline-v1.json"))
 	if err != nil {

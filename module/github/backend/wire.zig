@@ -124,31 +124,41 @@ pub fn send(msg: anytype) !void {
 }
 
 const Description = struct { code: Str, en: Str, zh: Str };
-fn describe(err: anyerror) Description {
+fn description(err: anyerror) Description {
     return switch (err) {
         error.Invalid => .{ .code = "github.invalid", .en = "Invalid GitHub request.", .zh = "GitHub 请求参数无效。" },
         error.Workspace => .{ .code = "github.workspace", .en = "Open an authorized workspace and check the repository.", .zh = "请打开已授权的工作区并检查仓库。" },
         error.Missing => .{ .code = "github.missing", .en = "Install Git and make it available on PATH.", .zh = "请安装 Git 并将其加入 PATH。" },
         error.Auth => .{ .code = "github.auth", .en = "Check your GitHub sign-in and permissions.", .zh = "请检查 GitHub 的登录状态和权限。" },
+        error.Scope => .{ .code = "github.scope", .en = "The GitHub sign-in does not allow this.", .zh = "当前的 GitHub 登录没有这项权限。" },
         error.Cancelled => .{ .code = "github.cancelled", .en = "Cancelled.", .zh = "已取消。" },
         error.Busy => .{ .code = "github.busy", .en = "A GitHub request is running. Try again shortly.", .zh = "GitHub 请求正在进行，请稍后再试。" },
+        error.Reviewing => .{ .code = "github.busy", .en = "These pull requests are already being reviewed.", .zh = "这些拉取请求已经在评审中。" },
         error.Limit => .{ .code = "github.limit", .en = "GitHub request or response exceeds the size limit.", .zh = "GitHub 请求或响应超过大小限制。" },
+        error.Agent => .{ .code = "github.agent", .en = "The agent could not finish.", .zh = "Agent 未能完成。" },
         error.Response => .{ .code = "github.response", .en = "Unexpected GitHub response.", .zh = "GitHub 响应格式异常。" },
         else => .{ .code = "github.unavailable", .en = "GitHub request failed. Check access and connectivity.", .zh = "GitHub 请求失败，请检查访问权限和网络。" },
     };
 }
+pub fn describe(err: anyerror, zh: bool) Str {
+    const d = description(err);
+    return if (zh) d.zh else d.en;
+}
 pub fn reject(id: Value, code: i32, err: anyerror, zh: bool) !void {
-    const d = describe(err);
+    const d = description(err);
     try send(.{ .jsonrpc = "2.0", .id = id, .@"error" = .{ .code = code, .message = if (zh) d.zh else d.en, .data = .{ .code = d.code } } });
 }
-pub fn failure(id: Value, function: Str, op: Str, ms: u64, err: anyerror, zh: bool) !void {
-    if (err == error.Cancelled) return reject(id, -32800, err, zh);
+pub fn logFailure(function: Str, op: Str, ms: u64, err: anyerror) !void {
     try send(.{ .jsonrpc = "2.0", .method = "lithe/log", .params = .{
         .kind = "operationFailed",
         .operation = function,
         .operationId = op,
         .durationMs = ms,
-        .code = describe(err).code,
+        .code = description(err).code,
     } });
+}
+pub fn failure(id: Value, function: Str, op: Str, ms: u64, err: anyerror, zh: bool) !void {
+    if (err == error.Cancelled) return reject(id, -32800, err, zh);
+    try logFailure(function, op, ms, err);
     try reject(id, if (err == error.Invalid) -32602 else -32000, err, zh);
 }

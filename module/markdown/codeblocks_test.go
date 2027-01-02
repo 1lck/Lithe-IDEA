@@ -186,6 +186,7 @@ func TestSettingsViewSurfacesSaveFailureAndRevertsNodeID(t *testing.T) {
 		{settingRememberMode, false, true, func(s moduleSettings) bool { return s.RememberFileMode }},
 		{settingSlashMenu, true, false, func(s moduleSettings) bool { return s.DisableSlashMenu }},
 		{settingToolbar, false, true, func(s moduleSettings) bool { return s.ShowFormattingToolbar }},
+		{settingEquationNumbers, true, false, func(s moduleSettings) bool { return s.HideEquationNumbers }},
 		{settingFloatingBar, true, false, func(s moduleSettings) bool { return s.HideFloatingBar }},
 		{settingSyncScroll, true, false, func(s moduleSettings) bool { return s.DisableSyncScroll }},
 		{settingSourceLineNums, false, true, func(s moduleSettings) bool { return s.ShowSourceLineNumbers }},

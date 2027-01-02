@@ -24,6 +24,11 @@
   ],
   "pluginFunctions": {
     "exports": [
+      { "id": "agent.run.agents", "version": 1, "context": "workspace" },
+      { "id": "agent.run.cancel", "version": 1, "context": "workspace" },
+      { "id": "agent.run.show", "version": 1, "context": "workspace" },
+      { "id": "agent.run.start", "version": 1, "context": "workspace" },
+      { "id": "agent.run.wait", "version": 1, "context": "workspace" },
       { "id": "ai.generate", "version": 1, "context": "workspace" },
       { "id": "ai.generate.cancel", "version": 1, "context": "workspace" },
       { "id": "ai.generate.next", "version": 1, "context": "workspace" },

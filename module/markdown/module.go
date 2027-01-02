@@ -85,6 +85,35 @@ func (m *module) invalidateAll() {
 	})
 }
 
+func (m *module) applyRemoteImagePolicy(disabled bool) {
+	m.mu.Lock()
+	wins := make([]*previewWindow, 0, len(m.windows))
+	for w := range m.windows {
+		wins = append(wins, w)
+	}
+	m.mu.Unlock()
+	apply := func() {
+		for _, w := range wins {
+			if !w.closed {
+				w.applyRemoteImagePolicy(disabled)
+			}
+		}
+	}
+	if m.guest != nil {
+		m.guest.Post(apply)
+		return
+	}
+	for _, w := range wins {
+		if !w.closed {
+			w.post(func() {
+				if !w.closed {
+					w.applyRemoteImagePolicy(disabled)
+				}
+			})
+		}
+	}
+}
+
 // A root ID is stable across workspace sessions. The document summary does
 // not disambiguate multiple roots, so only use a known root for file settings.
 func (m *module) workspaceRoot(ref lithe.WorkspaceContext) (rootID, rootPath string) {

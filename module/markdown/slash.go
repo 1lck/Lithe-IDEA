@@ -5,6 +5,7 @@
 package main
 
 import (
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -102,19 +103,63 @@ func (w *previewWindow) writingKey(e gfx.KeyEvent) bool {
 	if e.Release || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
 		return false
 	}
+	if w.emojiKey(e) {
+		return true
+	}
 	m := w.slash
 	if m == nil || !m.visible || !m.current(v) {
-		if w.tableKey(e) {
+		primary := gfx.ModifierControl
+		if runtime.GOOS == "darwin" {
+			primary = gfx.ModifierMeta
+		}
+		if _, _, _, _, _, _, inTable := w.activeTableCell(); inTable {
+			switch {
+			case e.Key == gfx.KeyEnter && e.Modifiers == primary:
+				return w.addTableRowBelow()
+			case e.Key == gfx.KeyBackspace && e.Modifiers == primary|gfx.ModifierShift:
+				return w.deleteActiveTableRow()
+			}
+		}
+		if e.Key == gfx.KeyEnter && e.Modifiers == primary {
+			return w.exitCurrentBlock()
+		}
+		if w.moveKey(e) || w.tableKey(e) {
 			return true
+		}
+		if (e.Key == gfx.KeyBackspace || e.Key == gfx.KeyDelete) && e.Modifiers == 0 {
+			if w.deleteExpandedLink() || w.deleteFormattedText(e.Key == gfx.KeyBackspace) || w.fencedKey(e.Key == gfx.KeyBackspace) {
+				return true
+			}
+			if e.Key == gfx.KeyBackspace && (w.deleteEmptyPair() || w.backspaceKey()) {
+				return true
+			}
+			if e.Key == gfx.KeyDelete && w.deleteKey() {
+				return true
+			}
 		}
 		if e.Key == gfx.KeyTab && (e.Modifiers == 0 || e.Modifiers == gfx.ModifierShift) {
 			return w.indentListItem(e.Modifiers == gfx.ModifierShift)
+		}
+		if e.Key == gfx.KeyDown && e.Modifiers == 0 && w.leaveLastBlock() {
+			return true
+		}
+		if e.Key == gfx.KeyEnter && e.Modifiers == gfx.ModifierShift {
+			return w.softLineBreak()
 		}
 		if e.Key == gfx.KeyEnter && e.Modifiers == 0 {
 			if w.completeCodeFence() {
 				return true
 			}
-			return w.continueList()
+			if w.completeMathBlock() {
+				return true
+			}
+			if w.enterKey() {
+				return true
+			}
+			if w.mode != modePreview && w.continueList() {
+				return true
+			}
+			return w.indentCodeNewline()
 		}
 		return false
 	}
@@ -150,7 +195,7 @@ func (w *previewWindow) slashKey(e gfx.KeyEvent) bool {
 		// A query may be a literal path. Only an explicit choice arms Enter.
 		if e.Key == gfx.KeyEnter && m.selected < 0 {
 			w.slash = nil
-			return w.continueList()
+			return w.enterKey() || w.mode != modePreview && w.continueList()
 		}
 		w.insertSlash(m.matches[max(m.selected, 0)])
 	case gfx.KeyUp, gfx.KeyDown:
@@ -231,7 +276,7 @@ func (w *previewWindow) slashTemplate(item *slashItem, m *slashMenu, nl string) 
 
 func (w *previewWindow) replaceSource(start, end int, text string, anchor, caret int) bool {
 	v := w.sourceView
-	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+	if v == nil || w.isReadOnly() || v.IsComposing() || v.HasExtraCarets() {
 		return false
 	}
 	change := editorview.TextEdit{Range: editorview.Range{Start: start, End: end}, Text: text}

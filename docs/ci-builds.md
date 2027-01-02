@@ -12,9 +12,10 @@
 | [Verify Agent Notes](../.github/workflows/verify-agent-notes.yml) | 仅对命中路径过滤的 PR 单独运行。Desktop CI 的格式与脚本作业也校验笔记 |
 | [Verify Platform Feature Matrix](../.github/workflows/verify-platform-feature-matrix.yml) | 有路径过滤，PR 标签变动也会触发。检查源记录、生成历史版本视图。见[矩阵维护](development/platform-parity.md) |
 | [Desktop Release](../.github/workflows/desktop-release.yml) | `desktop-v*.*.*` 标签或手动指定版本。验证并按参数发布稳定版和签名更新源 |
+| [Desktop cross-build](../.github/workflows/desktop-cross-build.yml) | 手动触发。Linux runner 并行构建五个预览目标，产物保留 3 天 |
 | [Desktop Release Performance](../.github/workflows/desktop-release-performance.yml) | 由 Desktop Release 启动，发版不等它。见[发版性能对比](#发版性能对比) |
 | [Desktop AutoBuild](../.github/workflows/desktop-autobuild.yml) | 每天 UTC 04:00（北京时间 12:00）或手动构建滚动预发布版 |
-| [Desktop Core cache](../.github/workflows/desktop-core-cache.yml) | `main` 上固定版本、环境或工作流等指定路径变更，或手动触发。补编 Intel Mac 和 Linux ARM64 需要的 Core |
+| [Desktop Core cache](../.github/workflows/desktop-core-cache.yml) | `main` 上固定版本、环境或工作流等指定路径变更，或手动触发。在 Ubuntu 预热两种 macOS 目标、Linux ARM64 和宿主工具的 Core |
 
 ### 依赖变更的同机双基线
 
@@ -96,9 +97,15 @@ AutoBuild 和稳定版不使用 `desktop/go.mod` 固定的 Viva，而是跟随 [
 
 ### 随包插件
 
+[Native module packages](../.github/workflows/native-modules.yml) 和 [Official Plugins](../.github/workflows/official-plugins.yml) 共用[模块构建步骤](../.github/actions/setup-module-build/action.yml)，在 GitHub 托管的 `ubuntu-24.04` 上并行构建五个目标。macOS 两种架构使用与桌面发版相同的 [Apple 下载源](#macos-sdk-与签名)。外部 PR 和 Dependabot 只用公开下载源。下载或摘要校验失败会中止对应任务。
+
+匹配宿主的任务跑模块原生测试，交叉目标逐包校验二进制格式、架构、权限和清单摘要。需要五个平台的原生加载测试时，手动运行 Native module packages 并勾选 `native`。单独复现见[模块打包命令](../module/README.md#linux-交叉编译)。
+
 `official-plugins.yml` 构建、签名并发布随桌面预装的插件，让桌面发版不用等插件构建。`module/official-plugins.json` 里的新版本合入 main 后自动构建。发布者点 “Run workflow” 才签名并把包追加到现有的 `official-plugins-N`，然后再运行桌面发版，见[随桌面打包](../module/README.md#随桌面打包)。
 
 ### 稳定版
+
+Desktop Release 和 AutoBuild 在 GitHub 托管的 Ubuntu 上并行打包。两种 macOS 目标和 Windows x64 使用 `ubuntu-24.04`，Linux x64 和 ARM64 分别在 `ubuntu-22.04` 和 `ubuntu-22.04-arm` 上进入 glibc 2.28 容器。Windows 任务在 Ubuntu 用 MinGW-w64 和 NSIS 生成程序、ZIP 和安装包。设置 `WINDOWS_SIGNING_CERTIFICATE_BASE64` 和 `WINDOWS_SIGNING_CERTIFICATE_PASSWORD` 可启用 Authenticode，时间戳地址由 `WINDOWS_TIMESTAMP_SERVER` 指定。
 
 `desktop-release.yml` 由 `desktop-v*.*.*` 标签或手动指定版本触发，**推送标签就会发布**。手动运行默认 `publish=true`，只想预检时显式设 `publish=false`、`feed_only=false`。版本必须与 `desktop/viva.toml` 相同，说明文件为 `docs/releases/v<version>.md`，随包插件必须都已发布。三平台产物通过校验后才发布。发版步骤见 [release-lithe](../.agents/skills/release-lithe/SKILL.md)。
 
@@ -132,6 +139,75 @@ Desktop Release 与 AutoBuild 共用 [desktop-packages.mjs](../scripts/ci/common
 | Linux x64、ARM64 | tar.gz |
 
 发布前按清单校验文件名、非空内容和 SHA-256，多包、少包或哈希不符都会停止。Linux 由 `scripts/install/linux.sh` 安装，不提供 deb 和 rpm。本地手动打 macOS 测试包用 `package-desktop.sh --ad-hoc-sign`，它不代替 Developer ID 签名和公证。
+
+### 在 Mac 上一次打齐五个目标
+
+使用带 Xcode 命令行工具的 Mac，准备仓库要求的 Go、Rust、Node.js、Python 3，并登录有权读取仓库变量和 Release 的 `gh`。首次补齐工具和 Rust 目标，以下组合用 Zig 0.17.1、Rust 1.100.0 和 Go 1.27.5 验证过。
+
+```bash
+brew install zig mingw-w64 makensis
+rustup target add aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-gnu \
+  x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
+  x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+```
+
+在要发版的检出中准备好 `desktop/viva.toml` 和 `docs/releases/v<版本>.md`，执行以下命令。
+
+```bash
+sh scripts/desktop/package-all.sh
+```
+
+[脚本](../scripts/desktop/package-all.sh)使用当前源码、仓库固定的 Core 和 Viva，记录 HEAD，读取 `LITHE_UPDATE_PUBLIC_KEYS` 和 `LITHE_PLUGIN_PUBLISHER_KEYS`（环境变量优先，其次为仓库变量）。每次联网锁定已发布的插件，复核本地缓存的 SHA-256，构建两份远端服务后按顺序打包。同一检出中的打包命令共用临时嵌入文件，须串行执行。
+
+最后一行是 `dist/desktop-local/lithe-<版本>-<随机串>/packages/` 的绝对路径，含上表 8 个包和各自的校验文件。上一级的 `official-plugins.lock.json` 用于随版本存档。每次成功都产生新目录，失败可直接重试。脚本到清单校验为止，标签、发布、签名更新源和公证由发布者另行处理。
+
+macOS 默认临时签名，Developer ID 签名需设置 `APPLE_CERTIFICATE` 和 `APPLE_CERTIFICATE_PASSWORD`。Windows 默认无签名，签名需安装 `osslsigncode` 并设置 `WINDOWS_CERTIFICATE` 和 `WINDOWS_CERTIFICATE_PASSWORD`。两种证书变量使用与 Desktop Release 相同的 base64 编码。
+
+Linux 主程序和 MCP 都检查 glibc 2.28 上限。Zig 0.17.1 无法转发 Rust 请求的 Cortex-A53 勘误 843419 链接器选项，涉及早期 Cortex-A53 的发行请使用原生 Linux ARM64 任务产物。
+
+### 在 Linux 上验证五目标交叉编译
+
+运行 Actions 的 [Desktop cross-build](../.github/workflows/desktop-cross-build.yml)。五个目标都在 Ubuntu 上构建，内嵌目标 MCP 和两种远端服务。每个目标上传一份 `SHA256SUMS`，共八个预览包，保留三天。macOS 两种架构各有 ZIP 和 DMG，Windows 有 NSIS 安装包和 ZIP，Linux 两种架构各有 tar.gz。预览包省去正式版的插件和更新源，发布由维护者另行操作。
+
+Mac 预览默认用临时签名。Desktop Release 发布者可勾选 `developer_id`，使用仓库的 `MACOS_SIGNING_CERTIFICATE`（仅含一个 Developer ID Application 身份的 base64 P12）和 `MACOS_SIGNING_PASSWORD`。缺值或签名失败会中止打包。持证签名请求时间戳，公证与装订需另行完成。
+
+### macOS SDK 与签名
+
+Ubuntu 从 Apple Software Update 并行下载 Command Line Tools 27.3 的两个包。仓库 Actions 变量 `LITHE_APPLE_SDK_URL` 对应 `CLTools_macOSLMOS_SDK.pkg`，`LITHE_APPLE_TOOLS_URL` 对应 `CLTools_Executables.pkg`。两项留空时用[脚本内的官方地址](../scripts/ci/common/apple_sdk.py)。两项一起设置时也要通过同一组 SHA-256 校验。升级时一起核对 Apple 软件更新目录、两个包的签名、摘要和解包路径。SDK 的使用环境按[该版本附带的 Apple 协议](https://swdist.apple.com/content/downloads/08/36/142-28105-A_F0FG4R1Z8A/izhlhjech0hbdntjjczgxtbxekul3hbw4l/142-28105.English.dist)第 2 条确认，普通非 Apple 硬件需另获授权。
+
+脚本仅提取 macOS 26.5 SDK 和 Clang 21 的 `libclang_rt.osx.a`，后者用于 Viva 的 Objective-C 系统版本判断。LLVM 19 读不了 27.3 SDK 的 `arm64e.x1` 标记。两个包只缓存在本机。Ubuntu 24.04 本地复现时在仓库根目录执行一次，后续复用该目录。
+
+```bash
+sudo apt-get install -y curl python3 libarchive-tools clang-19 lld-19 llvm-19
+export PATH="/usr/lib/llvm-19/bin:$PATH"
+export SDKROOT="$PWD/.artifacts/desktop/MacOSX26.5.sdk"
+python3 scripts/ci/common/apple_sdk.py "$SDKROOT"
+```
+
+Desktop Release 和 AutoBuild 在配置 `MACOS_SIGNING_CERTIFICATE` 与 `MACOS_SIGNING_PASSWORD` 后使用单身份 Developer ID Application P12。缺少证书时用临时签名，部分配置会报错。正式发布可另设 GitHub 密钥 `MACOS_NOTARY_API_KEY`，内容为 `rcodesign encode-app-store-connect-api-key` 生成的 JSON。发布时先对签好的 app 公证、装订，再写入 ZIP 和 DMG，最后签名、公证并装订 DMG。公证失败会中止发布。`publish=false` 的预检、AutoBuild 和手动预览只执行签名和打包校验。
+
+如果使用已有的私有 SDK 归档，可以在 Mac 上用 Command Line Tools 生成它。
+
+```bash
+mkdir -p .artifacts/desktop
+tools=/Library/Developer/CommandLineTools
+COPYFILE_DISABLE=1 tar -czf .artifacts/desktop/sdk.tar.gz \
+  -C "$tools/SDKs/MacOSX26.5.sdk" . \
+  -C "$tools/usr/lib/clang/21/lib/darwin" libclang_rt.osx.a
+shasum -a 256 .artifacts/desktop/sdk.tar.gz
+```
+
+把私有归档的 HTTPS 下载地址设为仓库密钥 `LITHE_MACOS_SDK_URL`，把 64 位小写 SHA-256 设为变量 `LITHE_MACOS_SDK_SHA256`。两项齐全时优先使用私有归档，只设一项会报错。
+
+Linux 本地复现时按工作流准备 LLVM 19、`mkfs.hfsplus`（Ubuntu 的 `hfsprogs`）、[rcodesign](https://github.com/indygreg/apple-platform-rs) 和 [Mozilla 的 hfsplus、dmg](https://github.com/mozilla/libdmg-hfsplus)，把工具目录加入 `PATH`。运行以下命令可在 `dist/desktop/darwin-arm64/` 生成 `.app`、ZIP 和 DMG。Intel 目标把 `arm64` 换成 `amd64`。
+
+```bash
+SDKROOT=/path/to/MacOSX.sdk scripts/desktop/package-desktop.sh --target darwin --arch arm64 --ad-hoc-sign
+```
+
+持证时去掉 `--ad-hoc-sign`，设置 `APPLE_CERTIFICATE` 和 `APPLE_CERTIFICATE_PASSWORD`。只需裸程序时把签名参数换为 `--format binary`。显式的 `--target linux` 选择 Zig，`--target windows --arch amd64 --no-sign` 选择 MinGW-w64 和 NSIS。
+
+Linux 复用 Viva 的资源、文件关联和 ZIP 写入逻辑。DMG 使用 HFS+ 和 `/Applications` 快捷方式，Finder 采用默认布局。工作流检查签名标记、资源封装、架构，解开两种包对照整个应用与执行权限。在 Mac 上用 `codesign --verify --deep --strict "Lithe Desktop.app"`、`codesign --verify --strict <映像路径>` 和 `hdiutil verify <映像路径>` 复核，再挂载检查启动。
 
 ### 独立工作树的本地编译
 

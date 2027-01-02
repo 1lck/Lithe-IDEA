@@ -534,6 +534,12 @@ type settings struct {
 	// directory view a row of its own; by default a folder that holds one folder and nothing
 	// else shares that folder's row (filetree_compact.go).
 	DisableCompactFolders bool `json:"disableCompactFolders,omitempty"`
+	// HideExcludedDirectories hides excluded, auto-excluded, and nested worktree directories
+	// from the project tree; by default they stay visible and browsable.
+	HideExcludedDirectories bool `json:"hideExcludedDirectories,omitempty"`
+	// ShowHiddenFiles includes metadata-hidden files and directories (such as .git, .lithe,
+	// .DS_Store, and plugin VCS metadata) in the project tree; off by default.
+	ShowHiddenFiles bool `json:"showHiddenFiles,omitempty"`
 	// HideParentReferences hides the option that records submodule commits in the parent
 	// repositories; while it is hidden every commit updates them. The option shows by default.
 	HideParentReferences bool `json:"hideParentReferences,omitempty"`
@@ -601,6 +607,8 @@ type settings struct {
 	MarkdownHeadingNumbers  bool `json:"markdownHeadingNumbers,omitempty"`
 	HideMarkdownFloatingBar bool `json:"hideMarkdownFloatingBar,omitempty"`
 	MarkdownToolbar         bool `json:"markdownToolbar,omitempty"`
+	MarkdownFocusMode       bool `json:"markdownFocusMode,omitempty"`
+	MarkdownTypewriterMode  bool `json:"markdownTypewriterMode,omitempty"`
 	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https
 	// images (markdown_images.go); network images load by default.
 	DisableMarkdownRemoteImages bool `json:"disableMarkdownRemoteImages,omitempty"`
@@ -856,6 +864,7 @@ type App struct {
 	// saved when the keyboard leaves it (document_autosave.go).
 	editorFocus     int
 	markdownEditing *markdownEditing
+	markdownStats   markdownStatsState
 	// statusPath is the navigation path at the leading end of the status bar (status_path.go).
 	statusPath statusPath
 	// network holds the proxy settings' secret store seam and policy update generation (network.go).
@@ -1772,6 +1781,7 @@ func (a *App) closed() {
 	a.closeNewProject()
 	a.closeSettingsWindow()
 	a.stopUpdates()
+	a.stopMarkdownStats()
 }
 
 // openLogs shows the log window.

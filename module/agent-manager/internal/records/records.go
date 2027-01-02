@@ -104,6 +104,8 @@ func (r *Records) Execute(ctx context.Context, command string, payload, result a
 		return agents.Handle(ctx, payload, result, r.setCurrency)
 	case "agentUsage.setGateway":
 		return agents.Handle(ctx, payload, result, r.setGateway)
+	case "agentUsage.setModelAlias":
+		return agents.Handle(ctx, payload, result, r.setModelAlias)
 	case "agentUsage.refreshRateLimits":
 		return agents.Handle(ctx, payload, result, r.refreshRateLimits)
 	case "agentUsage.refreshExchangeRates":
@@ -151,6 +153,7 @@ func (r *Records) configure(ctx context.Context, config agents.RecordsConfig) (a
 		r.limits = r.readLimits(next.cache)
 	}
 	next.store.SetGateways(r.kept.settings.Gateways)
+	next.store.SetModelAliases(r.kept.settings.ModelAliases)
 	r.listed = nil
 	if config.PricesFile != "" {
 		if table, err := readPriceFile(config.PricesFile); err == nil {

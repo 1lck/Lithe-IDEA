@@ -85,6 +85,7 @@ func (a *App) standaloneWorkbench() {
 			if d := a.selectedEditorDocument(); d != nil {
 				ui.Text(d.path).Ellipsis().Grow(1).MinWidth(0).Color(a.colors.Subtle)
 			}
+			a.markdownStatusBarItem()
 			for _, id := range []string{itemCaret, itemIndent, itemEOL, itemEncoding, itemLock} {
 				if i := slices.IndexFunc(a.chrome.catalog, func(it item) bool { return it.id == id }); i >= 0 && a.chromeStatusItem(i) {
 					index := i

@@ -30,6 +30,7 @@ func (w *previewWindow) declareWritingTools(look windowLook) {
 		w.formatLinkOpen = false
 	}
 	if !v.Owns(ui.Canvas().Focused()) {
+		w.emoji = nil
 		if w.slash == nil || !w.slash.awaitingFocus {
 			w.slash = nil
 			w.formatTurnOpen = false
@@ -37,6 +38,17 @@ func (w *previewWindow) declareWritingTools(look windowLook) {
 		}
 	} else if w.slash != nil {
 		w.slash.awaitingFocus = false
+	}
+	if m := w.emoji; m != nil {
+		m.visible = false
+		start, end := v.SelectionOffsets()
+		caret, ok := v.CaretRect()
+		if !ok || start != end || m.revision != v.Revision() || end <= m.start || end > m.end {
+			w.emoji = nil
+		} else if !v.IsComposing() {
+			w.declareEmojiMenu(look.Colors, caret)
+			return
+		}
 	}
 	if m := w.slash; m != nil {
 		m.visible = false

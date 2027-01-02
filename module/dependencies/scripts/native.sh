@@ -6,19 +6,7 @@ pkg_arg=${2:-}
 host=$(cd "${LITHE_HOST_DIR:-../..}" && pwd -P)
 
 export GOWORK=off GOTOOLCHAIN=local
-os=$(go env GOHOSTOS | tr -d '\r')
-arch=$(go env GOHOSTARCH | tr -d '\r')
-if [[ $(go env GOOS | tr -d '\r') != "$os" || $(go env GOARCH | tr -d '\r') != "$arch" ]]; then
-    echo "Expected native Go target $os-$arch; unset cross-build GOOS/GOARCH." >&2
-    exit 2
-fi
-
-case "$arch" in
-    arm64) cpu=aarch64; apple_arch=arm64 ;;
-    amd64) cpu=x86_64; apple_arch=x86_64 ;;
-    *) echo "Unsupported architecture: $arch" >&2; exit 2 ;;
-esac
-
+source ../../scripts/ci/common/module-target.sh
 tags=vivahead,dev
 export CGO_ENABLED=0
 case "$os" in
@@ -28,7 +16,7 @@ case "$os" in
         export CGO_ENABLED=1
         ;;
     linux)
-        triple=$cpu-linux-gnu
+        triple=$cpu-linux-gnu.2.28
         lib_name=dependencies.so
         ;;
     windows)
@@ -42,7 +30,7 @@ zig=${ZIG:-$(command -v zig || true)}
 [[ -n $zig && -x $zig ]] || { echo "Install Zig or set ZIG to its executable." >&2; exit 1; }
 
 root=$PWD
-if [[ $os == windows ]]; then root=$(cygpath -m "$PWD"); fi
+if [[ $host_os == windows ]]; then root=$(cygpath -m "$PWD"); fi
 export ZIG_LOCAL_CACHE_DIR="$root/.zig-cache/local" ZIG_GLOBAL_CACHE_DIR="$root/.zig-cache/global"
 
 mkdir -p .artifacts dist
@@ -106,8 +94,6 @@ fi
 
 viva=$(cd "$work" && go list -mod=readonly -find -f '{{.Dir}}' github.com/vivaui/viva/capi | tr -d '\r')
 # The desktop module graph comes from HEAD, not an uncommitted checkout.
-python=${PYTHON:-python3}
-if [[ $os == windows ]]; then python=${PYTHON:-python}; fi
 "$python" -c 'import hashlib,sys; sys.exit(0 if hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest() == sys.argv[2] else "Unexpected Viva header: require ABI build 2")' \
     "$viva/viva.h" 2d2aecb2bae0d71a8657feda4a51298832290fc41cacc7e893e793ed0fddfd13
 printf '#include "viva.h"\n#include "lithe_native.h"\n' > "$work/bindings.h"
@@ -117,10 +103,7 @@ lib="$work/$lib_name"
 if [[ $os == darwin ]]; then
     "$zig" build-obj -fPIC -target "$triple" -mcpu=baseline -lc -O ReleaseSafe -fcompiler-rt \
         -femit-bin="$work/panel.o" --dep c -Mroot=frontend/panel.zig -Mc="$work/c.zig"
-    xcrun clang -dynamiclib -arch "$apple_arch" -mmacosx-version-min=13.0 -Wl,-adhoc_codesign \
-        -Wl,-install_name,@rpath/dependencies.dylib "$work/panel.o" -o "$lib"
-    codesign --verify --strict "$lib"
-    [[ $(lipo -archs "$lib") == "$apple_arch" ]]
+    module_apple_link "$lib" -dynamiclib -Wl,-install_name,@rpath/dependencies.dylib "$work/panel.o"
 else
     # Keep Zig's Windows PDB and import library out of dist/.
     "$zig" build-lib -dynamic -target "$triple" -mcpu=baseline -lc -O ReleaseSafe \

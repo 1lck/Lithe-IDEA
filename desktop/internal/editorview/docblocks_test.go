@@ -1456,3 +1456,609 @@ func BenchmarkDocBlockScroll(b *testing.B) {
 		frame(v, canvas)
 	}
 }
+
+// syntheticEditableProjection exercises DocProjection, DocVisualStepper,
+// DocSelectionBalancer, and DocCompositionProjection without any concrete
+// plugin or Markdown parser dependency.
+// Source format is fixed as: "aa **bb** cc" (bold span at bytes [3..9), body [5..7)).
+type syntheticEditableProjection struct {
+	source       string
+	revealed     bool
+	compCaret    int
+	compText     string
+	compVisStart int
+	compVisEnd   int
+}
+
+func newSyntheticEditableProjection(src string) *syntheticEditableProjection {
+	return &syntheticEditableProjection{source: src, compCaret: -1}
+}
+
+func (p *syntheticEditableProjection) SetCaret(doc *markdown.Document, caret int) bool {
+	want := caret > 3 && caret < 9
+	if want == p.revealed && len(doc.Blocks) > 0 {
+		return false
+	}
+	p.revealed = want
+	p.rebuild(doc)
+	return true
+}
+
+func (p *syntheticEditableProjection) SetComposition(doc *markdown.Document, caret int, text string) bool {
+	if text == "" {
+		caret = -1
+	}
+	if caret == p.compCaret && text == p.compText {
+		return false
+	}
+	p.compCaret = caret
+	p.compText = text
+	p.rebuild(doc)
+	return true
+}
+
+func (p *syntheticEditableProjection) CompositionRange() (int, int, bool) {
+	if p.compText == "" || p.compVisEnd <= p.compVisStart {
+		return 0, 0, false
+	}
+	return p.compVisStart, p.compVisEnd, true
+}
+
+func (p *syntheticEditableProjection) rebuild(doc *markdown.Document) {
+	doc.Reset()
+	var spans []markdown.Span
+	vis := 0
+	p.compVisStart, p.compVisEnd = 0, 0
+	emit := func(s string, st markdown.Style) {
+		if s == "" {
+			return
+		}
+		spans = append(spans, markdown.Span{Text: s, Style: st})
+		vis += len(s)
+	}
+	if p.revealed {
+		if p.compText != "" && p.compCaret >= 0 && p.compCaret <= len(p.source) {
+			emit(p.source[:p.compCaret], 0)
+			p.compVisStart = vis
+			emit(strings.Repeat("\u2003", len([]rune(p.compText))), 0)
+			p.compVisEnd = vis
+			emit(p.source[p.compCaret:], 0)
+		} else {
+			emit(p.source, 0)
+		}
+	} else {
+		// Hidden delimiters: "aa " [0..3), "bb" [5..7), " cc" [9..12).
+		if p.compText != "" && p.compCaret >= 0 && p.compCaret <= 3 {
+			emit(p.source[:p.compCaret], 0)
+			p.compVisStart = vis
+			emit(strings.Repeat("\u2003", len([]rune(p.compText))), 0)
+			p.compVisEnd = vis
+			emit(p.source[p.compCaret:3], 0)
+		} else {
+			emit(p.source[:3], 0)
+		}
+		emit(p.source[5:7], markdown.Bold)
+		emit(p.source[9:], 0)
+	}
+	doc.AppendParagraph(0, 0, spans)
+}
+
+func (p *syntheticEditableProjection) VisibleOffset(src int) int {
+	if p.revealed {
+		return min(max(src, 0), len(p.source))
+	}
+	switch {
+	case src <= 3:
+		return max(src, 0)
+	case src < 5:
+		return 3
+	case src <= 7:
+		return 3 + (src - 5)
+	case src < 9:
+		return 5
+	default:
+		return 5 + min(src-9, len(p.source)-9)
+	}
+}
+
+func (p *syntheticEditableProjection) SourceOffset(vis int, upstream bool) int {
+	if p.revealed {
+		return min(max(vis, 0), len(p.source))
+	}
+	switch {
+	case vis < 3:
+		return max(vis, 0)
+	case vis == 3:
+		if upstream {
+			return 3
+		}
+		return 5
+	case vis < 5:
+		return 5 + (vis - 3)
+	case vis == 5:
+		if upstream {
+			return 7
+		}
+		return 9
+	default:
+		return 9 + min(vis-5, len(p.source)-9)
+	}
+}
+
+func (p *syntheticEditableProjection) StepSource(source int, dir int, extend bool) (int, bool) {
+	if !extend || p.revealed {
+		return 0, false
+	}
+	vis := p.VisibleOffset(source)
+	if dir < 0 {
+		if vis <= 0 {
+			return -1, true
+		}
+		return p.SourceOffset(vis-1, false), true
+	}
+	if vis >= 8 {
+		return len(p.source) + 1, true
+	}
+	return p.SourceOffset(vis+1, true), true
+}
+
+func (p *syntheticEditableProjection) BalanceSelection(anchor, focus int) (int, int) {
+	if p.revealed {
+		return anchor, focus
+	}
+	rev := focus < anchor
+	lo, hi := anchor, focus
+	if rev {
+		lo, hi = focus, anchor
+	}
+	if lo == 5 && hi >= 9 {
+		lo = 3
+	}
+	if lo <= 3 && hi == 7 {
+		hi = 9
+	}
+	if rev {
+		return hi, lo
+	}
+	return lo, hi
+}
+
+func TestDocBlockProjectionSelectionNoJumpStepperAndComposition(t *testing.T) {
+	const lineText = "aa **bb** cc"
+	const source = lineText + "\ntail"
+	proj := newSyntheticEditableProjection(lineText)
+	v := newTestView(t, source)
+	v.SetWrap(true)
+	v.SetDocRenderDefault(true)
+	v.SetDocBlockCallbacks(DocBlockCallbacks{
+		Inline: true,
+		SourceOffset: func(doc *markdown.Document, visible int, upstream bool) int {
+			return proj.SourceOffset(visible, upstream)
+		},
+		RequestParse: func(docGen uint64, rev int, blockID uint64, startLine, endLine int, contentHash uint64, _, _ string) {
+			var doc markdown.Document
+			proj.SetCaret(&doc, -1)
+			v.InstallPreparedDocBlock(PreparedDocBlock{
+				DocGeneration: docGen, Revision: rev, BlockID: blockID, ContentHash: contentHash,
+				Doc: doc, Projection: proj,
+			})
+		},
+	})
+	v.SetDocBlockCandidates(1, v.Revision(), []DocBlockCandidate{{StartLine: 0, EndLine: 0, ContentHash: 42}})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{X: 0, Y: 0, Width: 500, Height: 200}
+	paint := func() {
+		canvas.Reset()
+		v.Paint(canvas, area, Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111), Caret: gfx.RGB24(0xFFFFFF)})
+	}
+	v.focused = true
+	paint()
+
+	// 1. Entering formatted range reveals delimiters; starting intra-block Shift+Left must NOT collapse them.
+	v.SetSelection(6, 6)
+	paint()
+	if !proj.revealed {
+		t.Fatal("expected caret inside formatted span to reveal delimiters")
+	}
+	v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyLeft, Modifiers: gfx.ModifierShift})
+	paint()
+	if !proj.revealed {
+		t.Fatal("intra-block Shift+Left collapsed already-revealed delimiters")
+	}
+	if a, b := v.Selection(); source[a:b] != "b" {
+		t.Fatalf("intra-block Shift+Left selected %q, want %q", source[a:b], "b")
+	}
+
+	// 2. Multi-block selection collapses delimiters cleanly.
+	v.SetSelection(6, len(source))
+	paint()
+	if proj.revealed {
+		t.Fatal("multi-block selection did not collapse delimiters")
+	}
+
+	// 3. Keyboard Shift+Left across hidden delimiters steps by visible chars (no dead keypresses).
+	v.SetSelection(10, 10) // after "aa **bb** "
+	paint()
+	if proj.revealed {
+		t.Fatal("expected delimiters hidden outside formatted span")
+	}
+	// Step left once across space, then once across closing `**` directly into `b`.
+	v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyLeft, Modifiers: gfx.ModifierShift})
+	v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyLeft, Modifiers: gfx.ModifierShift})
+	paint()
+	if v.caret != 6 {
+		t.Fatalf("Shift+Left stalled on hidden delimiter: caret=%d want 6", v.caret)
+	}
+
+	// 4. Reverse mouse drag from past closing `**` to left edge of `bb` produces balanced "**bb** ".
+	v.SetSelection(0, 0)
+	paint()
+	view := v.docs.blocks[0].view
+	rStart, ok1 := view.CaretAt(6) // inside " cc" (after space)
+	rEnd, ok2 := view.CaretAt(3)   // left edge of "bb"
+	if !ok1 || !ok2 {
+		t.Fatal("missing caret geometry for reverse drag")
+	}
+	v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: rStart.X, Y: rStart.Y + rStart.Height/2})
+	v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerMove, Button: gfx.PointerButtonPrimary, X: rEnd.X, Y: rEnd.Y + rEnd.Height/2})
+	v.Pointer(gfx.PointerEvent{Target: v.cfg.HitID, Kind: gfx.PointerUp, Button: gfx.PointerButtonPrimary, X: rEnd.X, Y: rEnd.Y + rEnd.Height/2})
+	paint()
+	if a, b := v.Selection(); source[a:b] != "**bb** " {
+		t.Fatalf("reverse drag produced unbalanced selection %q, want %q", source[a:b], "**bb** ")
+	}
+
+	// 5. In-flow IME composition reserves layout space and clears cleanly on unmark.
+	v.SetSelection(2, 2)
+	paint()
+	ti := v.TextInput(app.TextInputContext{ID: v.cfg.HitID})
+	if ti == nil {
+		t.Fatal("missing TextInput")
+	}
+	if _, err := ti.OnEvent(app.TextEvent{Kind: app.TextSetMarked, Text: "中文"}); err != nil {
+		t.Fatal(err)
+	}
+	paint()
+	cs, ce, hasComp := proj.CompositionRange()
+	if !hasComp || ce <= cs {
+		t.Fatalf("expected active in-flow composition range, got (%d, %d, %v)", cs, ce, hasComp)
+	}
+	ti = v.TextInput(app.TextInputContext{ID: v.cfg.HitID})
+	if ti.Bounds.Width <= 0 || ti.Bounds.Height <= 0 {
+		t.Fatalf("invalid IME bounds during composition: %+v", ti.Bounds)
+	}
+	if _, err := ti.OnEvent(app.TextEvent{Kind: app.TextUnmark}); err != nil {
+		t.Fatal(err)
+	}
+	paint()
+	if _, _, hasComp := proj.CompositionRange(); hasComp {
+		t.Fatal("composition range persisted after TextUnmark")
+	}
+
+	// 6. Switching to read-only collapses already-revealed delimiters.
+	v.SetSelection(6, 6)
+	paint()
+	if !proj.revealed {
+		t.Fatal("expected caret inside formatted span to reveal delimiters before read-only")
+	}
+	v.SetReadOnly(true)
+	paint()
+	if proj.revealed {
+		t.Fatal("switching to read-only left delimiters revealed")
+	}
+	v.SetReadOnly(false)
+	paint()
+
+	// 7. Wrapped composition falls back to estimated preedit width instead of 1px caret width.
+	narrowArea := gfx.Rect{X: 0, Y: 0, Width: 70, Height: 200}
+	paintNarrow := func() {
+		canvas.Reset()
+		v.Paint(canvas, narrowArea, Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111), Caret: gfx.RGB24(0xFFFFFF)})
+	}
+	v.SetSelection(2, 2)
+	paintNarrow()
+	ti = v.TextInput(app.TextInputContext{ID: v.cfg.HitID})
+	if _, err := ti.OnEvent(app.TextEvent{Kind: app.TextSetMarked, Text: "中文输入测试预编辑超长字符串"}); err != nil {
+		t.Fatal(err)
+	}
+	paintNarrow()
+	ti = v.TextInput(app.TextInputContext{ID: v.cfg.HitID})
+	if ti.Bounds.Width <= v.cellW*2 {
+		t.Fatalf("wrapped IME bounds collapsed to %v (cellW=%v)", ti.Bounds.Width, v.cellW)
+	}
+	if _, err := ti.OnEvent(app.TextEvent{Kind: app.TextUnmark}); err != nil {
+		t.Fatal(err)
+	}
+	paint()
+}
+
+type syntheticCRLFStepperProjection struct {
+	source string
+}
+
+func (p *syntheticCRLFStepperProjection) SetCaret(doc *markdown.Document, _ int) bool {
+	if len(doc.Blocks) > 0 {
+		return false
+	}
+	doc.Reset()
+	doc.AppendParagraph(0, 0, []markdown.Span{{Text: strings.ReplaceAll(p.source, "\r\n", "\n")}})
+	return true
+}
+
+func (p *syntheticCRLFStepperProjection) VisibleOffset(src int) int {
+	if src > 5 {
+		return src - 1
+	}
+	return src
+}
+
+func (p *syntheticCRLFStepperProjection) SourceOffset(vis int, _ bool) int {
+	// Intentionally return the offset between '\r' (5) and '\n' (6) to verify
+	// editorview clamps projected offsets off the CRLF seam.
+	if vis == 5 {
+		return 6
+	}
+	if vis > 5 {
+		return vis + 1
+	}
+	return vis
+}
+
+func (p *syntheticCRLFStepperProjection) StepSource(source int, dir int, extend bool) (int, bool) {
+	if !extend || dir >= 0 {
+		return 0, false
+	}
+	if source == 7 {
+		return 6, true // raw '\n' offset right after '\r'
+	}
+	return source - 1, true
+}
+
+func TestDocBlockProjectedNavigationNeverSplitsCRLF(t *testing.T) {
+	const source = "line1\r\nline2"
+	proj := &syntheticCRLFStepperProjection{source: source}
+	v := newTestView(t, source)
+	v.SetWrap(true)
+	v.SetDocRenderDefault(true)
+	v.SetDocBlockCallbacks(DocBlockCallbacks{
+		Inline: true,
+		SourceOffset: func(_ *markdown.Document, visible int, upstream bool) int {
+			return proj.SourceOffset(visible, upstream)
+		},
+		RequestParse: func(docGen uint64, rev int, blockID uint64, startLine, endLine int, contentHash uint64, _, _ string) {
+			var doc markdown.Document
+			proj.SetCaret(&doc, -1)
+			v.InstallPreparedDocBlock(PreparedDocBlock{
+				DocGeneration: docGen, Revision: rev, BlockID: blockID, ContentHash: contentHash,
+				Doc: doc, Projection: proj,
+			})
+		},
+	})
+	v.SetDocBlockCandidates(1, v.Revision(), []DocBlockCandidate{{StartLine: 0, EndLine: 1, ContentHash: 99}})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{X: 0, Y: 0, Width: 500, Height: 200}
+	v.focused = true
+	v.Paint(canvas, area, Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111), Caret: gfx.RGB24(0xFFFFFF)})
+
+	// Shift+Left from start of line2 (byte 7) must land before '\r' (byte 5), never on '\n' (byte 6).
+	v.SetSelection(7, 7)
+	v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyLeft, Modifiers: gfx.ModifierShift})
+	if a, b := v.Selection(); a != 5 || b != 7 {
+		t.Fatalf("CRLF Shift+Left split CRLF: selection=(%d,%d) %q, want (5,7)", a, b, source[a:b])
+	}
+
+	// End on line1 must land before '\r' (byte 5), never on '\n' (byte 6).
+	v.SetSelection(0, 0)
+	v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyEnd})
+	if a, _ := v.Selection(); a != 5 {
+		t.Fatalf("CRLF End landed at %d, want 5", a)
+	}
+}
+
+type syntheticHeadingProjection struct {
+	source string
+	level  int
+	prefix int
+}
+
+func (p *syntheticHeadingProjection) SetCaret(doc *markdown.Document, _ int) bool {
+	if len(doc.Blocks) > 0 {
+		return false
+	}
+	doc.Reset()
+	if p.level > 0 {
+		doc.AppendHeading(0, p.level, []markdown.Span{{Text: p.source[p.prefix:]}})
+	} else {
+		doc.AppendParagraph(0, 0, []markdown.Span{{Text: p.source}})
+	}
+	return true
+}
+
+func (p *syntheticHeadingProjection) VisibleOffset(src int) int {
+	return max(0, src-p.prefix)
+}
+
+func (p *syntheticHeadingProjection) SourceOffset(vis int, _ bool) int {
+	return p.prefix + min(max(vis, 0), len(p.source)-p.prefix)
+}
+
+func TestDocBlockProjectedVerticalNavigationAndWrappedHeading(t *testing.T) {
+	const heading = "# A long wrapped heading line that certainly wraps across multiple visual rows inside a narrow column"
+	const body = "Paragraph below heading"
+	const source = heading + "\n\n" + body
+	hProj := &syntheticHeadingProjection{source: heading, level: 1, prefix: 2}
+	pProj := &syntheticHeadingProjection{source: body, level: 0, prefix: 0}
+	v := newTestView(t, source)
+	v.SetFont(Font{Size: 15, LineSpacing: 1.5})
+	v.SetWrap(true)
+	v.SetDocRenderDefault(true)
+	v.SetDocBlockCallbacks(DocBlockCallbacks{
+		Inline: true,
+		SourceOffset: func(_ *markdown.Document, visible int, _ bool) int {
+			return visible
+		},
+		RequestParse: func(docGen uint64, rev int, blockID uint64, startLine, endLine int, contentHash uint64, _, _ string) {
+			var doc markdown.Document
+			var proj DocProjection = pProj
+			if startLine == 0 {
+				proj = hProj
+			}
+			proj.SetCaret(&doc, -1)
+			v.InstallPreparedDocBlock(PreparedDocBlock{
+				DocGeneration: docGen, Revision: rev, BlockID: blockID, ContentHash: contentHash,
+				Doc: doc, Projection: proj,
+			})
+		},
+	})
+	v.SetDocBlockCandidates(1, v.Revision(), []DocBlockCandidate{
+		{StartLine: 0, EndLine: 0, ContentHash: 1},
+		{StartLine: 2, EndLine: 2, ContentHash: 2},
+	})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{X: 0, Y: 0, Width: 260, Height: 400}
+	look := Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111), Caret: gfx.RGB24(0xFFFFFF)}
+	v.focused = true
+	v.Paint(canvas, area, look)
+	v.Paint(canvas, area, look)
+
+	// Start near the beginning of the wrapped H1 and press Down repeatedly.
+	// Caret must advance on every press across wrapped heading rows and reach the body paragraph.
+	v.SetSelection(4, 4)
+	v.Paint(canvas, area, look)
+	prev := 4
+	reachedBody := false
+	bodyStart := strings.Index(source, body)
+	for step := 0; step < 12; step++ {
+		v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyDown})
+		v.Paint(canvas, area, look)
+		_, cur := v.Selection()
+		if cur <= prev {
+			t.Fatalf("Down stalled at step %d: offset stayed %d -> %d", step, prev, cur)
+		}
+		prev = cur
+		if cur >= bodyStart {
+			reachedBody = true
+			break
+		}
+	}
+	if !reachedBody {
+		t.Fatalf("Down never reached body paragraph; final offset=%d", prev)
+	}
+
+	// Pressing Up from body must walk back cleanly into the H1.
+	for step := 0; step < 12; step++ {
+		v.Key(gfx.KeyEvent{Target: v.cfg.HitID, Key: gfx.KeyUp})
+		v.Paint(canvas, area, look)
+		_, cur := v.Selection()
+		if cur < len(heading) {
+			return
+		}
+	}
+	_, cur := v.Selection()
+	t.Fatalf("Up never re-entered H1; final offset=%d", cur)
+}
+
+func TestDocBlockLinkClickModifierInEditableMode(t *testing.T) {
+	const source = "Intro\n\nVisit [Docs](https://example.org) now"
+	v := newTestView(t, source)
+	var tree gfx.Tree
+	parts := tree.Feature("editor")
+	v.Bind(tree.ID(parts, "hit"), parts)
+	v.SetWrap(true)
+	v.SetDocRenderDefault(true)
+	var opened []string
+	v.SetDocBlockCallbacks(DocBlockCallbacks{
+		Inline:                    true,
+		LinkClickRequiresModifier: true,
+		SourceOffset:              func(_ *markdown.Document, visible int, _ bool) int { return visible },
+		OnLinkClick:               func(dest string, _ uint64) { opened = append(opened, dest) },
+		RequestParse: func(docGen uint64, rev int, blockID uint64, startLine, endLine int, contentHash uint64, _, _ string) {
+			var doc markdown.Document
+			doc.Parse("Visit [Docs](https://example.org) now")
+			v.InstallPreparedDocBlock(PreparedDocBlock{
+				DocGeneration: docGen, Revision: rev, BlockID: blockID, ContentHash: contentHash,
+				Doc: doc,
+			})
+		},
+	})
+	v.SetDocBlockCandidates(1, v.Revision(), []DocBlockCandidate{{StartLine: 2, EndLine: 2, ContentHash: 7}})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{X: 0, Y: 0, Width: 500, Height: 200}
+	look := Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111), Caret: gfx.RGB24(0xFFFFFF)}
+	v.Paint(canvas, area, look)
+	v.Paint(canvas, area, look)
+
+	if len(v.docs.paintedLinks) == 0 {
+		t.Fatal("expected link hit region")
+	}
+	linkID := parts.At(v.docs.paintedLinks[0].base)
+	var linkRect gfx.Rect
+	for _, h := range canvas.Hits() {
+		if h.ID == linkID {
+			linkRect = h.Bounds
+			break
+		}
+	}
+	if linkRect.Width <= 0 {
+		t.Fatal("missing painted link bounds")
+	}
+	cx, cy := linkRect.X+linkRect.Width/2, linkRect.Y+linkRect.Height/2
+
+	// Plain click in editable mode places caret instead of opening link.
+	v.Pointer(gfx.PointerEvent{Target: linkID, Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: cx, Y: cy})
+	v.Pointer(gfx.PointerEvent{Target: linkID, Kind: gfx.PointerUp, Button: gfx.PointerButtonPrimary, X: cx, Y: cy})
+	if len(opened) != 0 {
+		t.Fatalf("plain click opened link in editable mode: %v", opened)
+	}
+	if _, caret := v.Selection(); caret < strings.Index(source, "Visit") {
+		t.Fatalf("plain click did not move caret into link line: caret=%d", caret)
+	}
+
+	// Move caret back to line 0 so the unprojected test block re-renders, then test Cmd/Ctrl+Click.
+	v.SetSelection(0, 0)
+	v.Paint(canvas, area, look)
+	linkID = parts.At(v.docs.paintedLinks[0].base)
+	v.Pointer(gfx.PointerEvent{Target: linkID, Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, Modifiers: commandKey(), X: cx, Y: cy})
+	if len(opened) != 1 || opened[0] != "https://example.org" {
+		t.Fatalf("modified click did not open link: %v", opened)
+	}
+
+	// Read-only mode opens on plain click too.
+	v.SetReadOnly(true)
+	v.Pointer(gfx.PointerEvent{Target: linkID, Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: cx, Y: cy})
+	if len(opened) != 2 {
+		t.Fatalf("read-only plain click did not open link: %v", opened)
+	}
+}
+
+func TestHiddenPrefixLinesAndContentPaddingScrollbar(t *testing.T) {
+	const source = "---\ntitle: Demo\n---\n\n# Heading\n\nBody"
+	v := newTestView(t, source)
+	at := strings.Index(source, "# Heading")
+	v.SetSelection(at, at)
+	v.SetHiddenPrefixLines(3)
+	v.SetPresentation(Presentation{
+		HideLineNumbers: true,
+		ContentPadLeft:  120,
+		ContentPadRight: 120,
+	})
+	canvas := new(gfx.Canvas)
+	area := gfx.Rect{X: 0, Y: 0, Width: 800, Height: 300}
+	v.Paint(canvas, area, Look{Foreground: gfx.RGB24(0xEEEEEE), Background: gfx.RGB24(0x111111)})
+
+	if v.HiddenPrefixLines() != 3 {
+		t.Fatalf("HiddenPrefixLines = %d, want 3", v.HiddenPrefixLines())
+	}
+	if len(v.fold.boxes) != 0 {
+		t.Fatalf("hidden prefix must not paint fold placeholder boxes: %+v", v.fold.boxes)
+	}
+	if v.TextLeft() < 120 || v.TextRight() > area.Width-120 {
+		t.Fatalf("content padding not applied: textLeft=%v textRight=%v", v.TextLeft(), v.TextRight())
+	}
+	if v.bars.vertical.X+v.bars.vertical.Width != area.Width {
+		t.Fatalf("vertical scrollbar not flush right: %+v vs width %v", v.bars.vertical, area.Width)
+	}
+	v.SetHiddenPrefixLines(0)
+	if v.HiddenPrefixLines() != 0 {
+		t.Fatal("clearing hidden prefix failed")
+	}
+}

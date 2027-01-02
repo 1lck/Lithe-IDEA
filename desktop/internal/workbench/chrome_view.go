@@ -567,6 +567,7 @@ func (a *App) statusBar() {
 		a.statusPathView()
 		a.backgroundTasksStatus()
 		a.pluginWorkflowStatus()
+		a.markdownStatusBarItem()
 		zone := ui.Row().Items(ui.Center).Gap(chromeStatusGap).Children(func() {
 			for _, i := range a.chrome.items[zoneStatus] {
 				if !a.vimStatusShown(i) {

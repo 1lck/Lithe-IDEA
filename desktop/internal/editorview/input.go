@@ -58,12 +58,14 @@ func (v *View) Shortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 			return gfx.EventResult{Handled: true}, true
 		}
 		v.insert("", editOther)
+		v.activateTypewriter()
 		return gfx.EventResult{Handled: true, Repaint: true, ClipboardText: text}, true
 	case "v":
 		if v.vim.on && v.vim.mode != vimInsert && v.vim.mode != vimReplace {
 			// In Normal and Visual modes the paste is a put (p), so the Vim commands see it.
 			if text, err := app.ClipboardText(); err == nil {
 				v.vimPasteAs(text)
+				v.activateTypewriter()
 			}
 			break
 		}
@@ -73,6 +75,7 @@ func (v *View) Shortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 			} else {
 				v.insert(text, editOther)
 			}
+			v.activateTypewriter()
 		}
 	case "z":
 		if shift {
@@ -180,64 +183,117 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	case gfx.KeyLeft:
 		switch {
 		case edge:
-			v.moveTo(v.homeOf(line), extend)
+			if target, ok := v.projectedLineEdge(false); ok {
+				v.moveTo(target, extend)
+			} else {
+				v.moveTo(v.homeOf(line), extend)
+			}
 		case word:
 			v.moveTo(v.wordLeft(v.caret), extend)
 		case start != end && !extend:
 			v.moveTo(start, false)
 		default:
-			v.moveTo(v.prevRune(v.caret), extend)
+			if target, ok := v.stepProjectedHorizontal(-1, extend); ok {
+				v.moveTo(target, extend)
+			} else {
+				v.moveTo(v.prevRune(v.caret), extend)
+			}
 		}
+		v.noteTypewriterCaretMove()
 	case gfx.KeyRight:
 		switch {
 		case edge:
-			v.moveTo(v.lineEnd(line), extend)
+			if target, ok := v.projectedLineEdge(true); ok {
+				v.moveTo(target, extend)
+			} else {
+				v.moveTo(v.lineEnd(line), extend)
+			}
 		case word:
 			v.moveTo(v.wordRight(v.caret), extend)
 		case start != end && !extend:
 			v.moveTo(end, false)
 		default:
-			v.moveTo(v.nextRune(v.caret), extend)
+			if target, ok := v.stepProjectedHorizontal(+1, extend); ok {
+				v.moveTo(target, extend)
+			} else {
+				v.moveTo(v.nextRune(v.caret), extend)
+			}
 		}
+		v.noteTypewriterCaretMove()
 	// Up and down go by rows, entering editable blocks and skipping comments.
 	case gfx.KeyUp:
 		if mods&gfx.ModifierAlt != 0 {
 			return gfx.EventResult{}, false
 		}
-		switch row := v.caretRow(); {
-		case edge:
-			v.moveTo(0, extend)
-		case row == 0:
-			if v.activeDocBlockAtLine(0) < 0 {
-				v.moveTo(0, extend)
+		if edge {
+			top := 0
+			if v.fold.hiddenPrefix > 0 && v.fold.hiddenPrefix < v.text.LineCount() {
+				top = v.text.LineStart(v.fold.hiddenPrefix)
 			}
-		default:
-			if target := v.stepRowAcrossDocBlocks(row-1, -1); target >= 0 {
-				v.vertical(target, extend)
+			v.moveTo(top, extend)
+		} else if !v.moveProjectedVertical(-1, extend) {
+			switch row := v.caretRow(); {
+			case row == 0:
+				topLine := 0
+				top := 0
+				if v.fold.hiddenPrefix > 0 && v.fold.hiddenPrefix < v.text.LineCount() {
+					topLine = v.fold.hiddenPrefix
+					top = v.text.LineStart(topLine)
+				}
+				if v.activeDocBlockAtLine(topLine) < 0 {
+					v.moveTo(top, extend)
+				}
+			default:
+				if target := v.stepRowAcrossDocBlocks(row-1, -1); target >= 0 {
+					v.vertical(target, extend)
+				}
 			}
 		}
+		v.noteTypewriterCaretMove()
 	case gfx.KeyDown:
 		if mods&gfx.ModifierAlt != 0 {
 			return gfx.EventResult{}, false
 		}
-		switch row := v.caretRow(); {
-		case edge:
+		if edge {
 			v.moveTo(v.text.Len(), extend)
-		case row >= v.rowCount()-1:
-			if v.activeDocBlockAtLine(v.text.LineCount()-1) < 0 {
-				v.moveTo(v.text.Len(), extend)
-			}
-		default:
-			if target := v.stepRowAcrossDocBlocks(row+1, +1); target >= 0 {
-				v.vertical(target, extend)
+		} else if !v.moveProjectedVertical(+1, extend) {
+			switch row := v.caretRow(); {
+			case row >= v.rowCount()-1:
+				if v.activeDocBlockAtLine(v.text.LineCount()-1) < 0 {
+					v.moveTo(v.text.Len(), extend)
+				}
+			default:
+				if target := v.stepRowAcrossDocBlocks(row+1, +1); target >= 0 {
+					v.vertical(target, extend)
+				}
 			}
 		}
+		v.noteTypewriterCaretMove()
 	case gfx.KeyHome:
-		v.moveTo(v.homeOf(line), extend)
+		if target, ok := v.projectedLineEdge(false); ok {
+			v.moveTo(target, extend)
+		} else {
+			v.moveTo(v.homeOf(line), extend)
+		}
+		v.noteTypewriterCaretMove()
 	case gfx.KeyEnd:
-		v.moveTo(v.lineEnd(line), extend)
+		if target, ok := v.projectedLineEdge(true); ok {
+			v.moveTo(target, extend)
+		} else {
+			v.moveTo(v.lineEnd(line), extend)
+		}
+		v.noteTypewriterCaretMove()
 	case gfx.KeyPageUp, gfx.KeyPageDown:
 		v.wheel = wheelMotion{}
+		v.pauseTypewriter()
+		if v.docs.cb.Flow {
+			if event.Key == gfx.KeyPageUp {
+				v.pageFlow(-1, extend)
+			} else {
+				v.pageFlow(1, extend)
+			}
+			break
+		}
 		rows := max(int(v.area.Height/max(v.lineH, 1))-1, 1)
 		dir := 1
 		if event.Key == gfx.KeyPageUp {
@@ -274,6 +330,7 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		default:
 			v.edit(v.backspaceFrom(line), v.caret, "", editDeleting)
 		}
+		v.activateTypewriter()
 	case gfx.KeyDelete:
 		switch {
 		case start != end:
@@ -285,16 +342,19 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		default:
 			v.edit(v.caret, v.nextRune(v.caret), "", editOther)
 		}
+		v.activateTypewriter()
 	case gfx.KeyEnter:
 		if mods&^gfx.ModifierShift != 0 {
 			return gfx.EventResult{}, false
 		}
 		v.newline()
+		v.activateTypewriter()
 	case gfx.KeyTab:
 		if mods&^gfx.ModifierShift != 0 {
 			return gfx.EventResult{}, false
 		}
 		v.tab(extend)
+		v.activateTypewriter()
 	case gfx.KeyEscape:
 		if start == end {
 			return gfx.EventResult{}, false
@@ -429,12 +489,25 @@ func (v *View) TextInput(ctx app.TextInputContext) *app.TextInput {
 			cells += runeCells(r, 0)
 		}
 	}
-	if x, y, ok := v.caretPoint(); ok {
+	if r, ok := v.projectedCompositionRect(); ok {
+		width := r.Width
+		if width <= 0 {
+			scale := max(r.Height/max(v.lineH, 1), 1)
+			width = float32(cells) * v.cellW * scale
+		}
+		v.input.Bounds = gfx.Rect{X: r.X, Y: r.Y, Width: max(width, v.cellW), Height: max(r.Height, v.cellH)}
+		v.input.FontSize = v.font.Size * max(r.Height/max(v.lineH, 1), 1)
+	} else if r, ok := v.projectedCaret(v.caret); ok {
+		scale := max(r.Height/max(v.lineH, 1), 1)
+		v.input.Bounds = gfx.Rect{X: r.X, Y: r.Y, Width: float32(cells) * v.cellW * scale, Height: max(r.Height, v.cellH)}
+		v.input.FontSize = v.font.Size * scale
+	} else if x, y, ok := v.caretPoint(); ok {
 		v.input.Bounds = gfx.Rect{X: x, Y: y + (v.lineH-v.cellH)/2, Width: float32(cells) * v.cellW, Height: v.cellH}
+		v.input.FontSize = v.font.Size
 	} else {
 		v.input.Bounds = gfx.Rect{}
+		v.input.FontSize = v.font.Size
 	}
-	v.input.FontSize = v.font.Size
 	v.input.MonoFace = v.font.Face
 	v.input.Color = v.themeFG
 	v.input.State = v.preedit
@@ -462,6 +535,7 @@ func (v *View) applyText(event app.TextEvent) app.TextState {
 		default:
 			v.insert(event.Text, editTyping)
 		}
+		v.activateTypewriter()
 		redraw = true
 	case app.TextPaste:
 		if v.vim.on && v.vim.mode != vimInsert && v.vim.mode != vimReplace {
@@ -471,10 +545,19 @@ func (v *View) applyText(event app.TextEvent) app.TextState {
 		} else {
 			v.insert(event.Text, editOther)
 		}
+		v.activateTypewriter()
 		redraw = true
 	case app.TextSetMarked:
+		wasComposing := v.preedit.Composing
 		if len(v.docs.active) > 0 || v.docs.activeDirty {
 			v.expandDocBlockAtLine(v.text.LineOf(v.caret))
+		}
+		if !wasComposing {
+			// Freeze the active focus range before preedit changes and center once if active.
+			if v.presentation.FocusMode {
+				v.resolveFocusLines()
+			}
+			v.noteTypewriterCaretMove()
 		}
 		runes := utf8.RuneCountInString(event.Text)
 		v.preedit = app.TextState{
@@ -530,12 +613,15 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	}
 	if v.painted {
 		if result, ok := v.docBodyPointer(event); ok {
+			if event.Kind == gfx.PointerDown {
+				v.pauseTypewriter()
+			}
 			result.Repaint = result.Repaint || blameRes.Repaint || iconHoverRepaint
 			return result, true
 		}
 	}
 	switch {
-	case event.Kind == gfx.PointerDown && event.Target == v.cfg.HitID:
+	case event.Kind == gfx.PointerDown && (event.Target == v.cfg.HitID || (v.docs.cb.LinkClickRequiresModifier && !v.readOnly && v.docBlockOwnsHit(event.Target))):
 	case v.dragging && (event.Kind == gfx.PointerMove || event.Kind == gfx.PointerUp):
 	default:
 		if blameRes.Repaint || iconHoverRepaint {
@@ -549,6 +635,7 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	offset := v.offsetAt(event.X, event.Y)
 	switch event.Kind {
 	case gfx.PointerDown:
+		v.pauseTypewriter()
 		if event.Button != gfx.PointerButtonPrimary {
 			// A press that opens a context menu puts the caret where it is, unless it is in
 			// the selection, so the menu's actions are about the text pointed at.
@@ -575,12 +662,16 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 		v.extra = nil
 		v.columnDrag = false
 		v.dragUnit = min(max(event.ClickCount, 1), 3)
+		v.docs.dragBlockID = 0
 		from, to := v.dragUnitAt(event.X, event.Y)
 		v.dragging = true
 		if event.Modifiers&gfx.ModifierShift != 0 && v.dragUnit == 1 {
 			v.dragFrom, v.dragTo = v.anchor, v.anchor
 		} else {
 			v.dragFrom, v.dragTo = from, to
+			if v.dragUnit == 1 {
+				v.captureProjectedDragAnchor(event.X, event.Y)
+			}
 		}
 		v.dragSelect(from, to)
 		v.moved()
@@ -599,6 +690,7 @@ func (v *View) Pointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 		return handled, true
 	}
 	v.dragging, v.columnDrag = false, false
+	v.docs.dragBlockID = 0
 	return handled, true
 }
 
@@ -627,15 +719,92 @@ func (v *View) dragUnitAt(x, y float32) (int, int) {
 // dragSelect selects from the unit the drag started on to the target unit (from, to)
 // and reports whether the selection changed.
 func (v *View) dragSelect(from, to int) bool {
-	if from < v.dragFrom {
-		from, to = v.dragTo, from
+	anchorFrom, anchorTo := v.dragFrom, v.dragTo
+	if v.dragUnit == 1 && v.docs.dragBlockID != 0 {
+		if from < v.docs.dragDownUpstream {
+			// Reverse drag from a hidden delimiter boundary anchors on the
+			// upstream side (before closing markers) so the reversed selection
+			// matches a forward drag symmetrically.
+			anchorFrom, anchorTo = v.docs.dragDownUpstream, v.docs.dragDownUpstream
+		} else if to > v.docs.dragDownDownstream {
+			anchorFrom, anchorTo = v.docs.dragDownDownstream, v.docs.dragDownDownstream
+		}
+	}
+	if from < anchorFrom {
+		from, to = anchorTo, from
 	} else {
-		from, to = v.dragFrom, max(to, v.dragTo)
+		from, to = anchorFrom, max(to, anchorTo)
+	}
+	if v.dragUnit == 1 && v.dragging && from != to {
+		from, to = v.balanceProjectedSelection(from, to)
 	}
 	changed := v.anchor != from || v.caret != to
 	v.anchor, v.caret = from, to
 	v.lastKind = editOther
 	return changed
+}
+
+// captureProjectedDragAnchor records both upstream and downstream source
+// offsets for a PointerDown on a projected doc block so a subsequent forward
+// or reverse drag chooses symmetric delimiter boundaries.
+func (v *View) captureProjectedDragAnchor(x, y float32) {
+	if !v.docs.cb.Inline || v.docs.cb.SourceOffset == nil || !v.hasActiveDocBlocks() {
+		return
+	}
+	row := min(max(v.contentRowAt(y-v.area.Y+v.scroll), 0), max(v.rowCount()-1, 0))
+	if v.docs.cb.Flow {
+		row = v.flowSpacerHit(row, y-v.area.Y+v.scroll)
+	}
+	dr := v.displayRowAt(row)
+	if dr.kind != displayDocBlock {
+		return
+	}
+	ab := v.docs.active[dr.block]
+	entry := &v.docs.blocks[ab.blockIdx]
+	if entry.projection == nil || entry.view == nil {
+		return
+	}
+	vis, ok := entry.view.OffsetAt(gfx.Point{X: x, Y: y})
+	if !ok {
+		return
+	}
+	start := v.text.LineStart(ab.startLine)
+	limit := v.lineEnd(ab.endLine) - start
+	clamp := func(local int) int {
+		off := start + min(max(local, 0), limit)
+		for off > start && inside(v.text, off) {
+			off--
+		}
+		if off > start && off < v.text.Len() && v.text.ByteAt(off) == '\n' && v.text.ByteAt(off-1) == '\r' {
+			off--
+		}
+		return off
+	}
+	v.docs.dragBlockID = ab.blockID
+	v.docs.dragDownUpstream = clamp(entry.projection.SourceOffset(vis, true))
+	v.docs.dragDownDownstream = clamp(entry.projection.SourceOffset(vis, false))
+}
+
+func (v *View) balanceProjectedSelection(anchor, focus int) (int, int) {
+	if !v.docs.cb.Inline || !v.hasActiveDocBlocks() {
+		return anchor, focus
+	}
+	abIdx := v.activeDocBlockAtLine(v.text.LineOf(anchor))
+	if abIdx < 0 || abIdx != v.activeDocBlockAtLine(v.text.LineOf(focus)) {
+		return anchor, focus
+	}
+	ab := v.docs.active[abIdx]
+	entry := &v.docs.blocks[ab.blockIdx]
+	balancer, ok := entry.projection.(DocSelectionBalancer)
+	if !ok {
+		return anchor, focus
+	}
+	start := v.text.LineStart(ab.startLine)
+	limit := v.lineEnd(ab.endLine) - start
+	a, f := balancer.BalanceSelection(anchor-start, focus-start)
+	a = start + min(max(a, 0), limit)
+	f = start + min(max(f, 0), limit)
+	return a, f
 }
 
 // offsetAt is the offset of the character edge nearest the point (x, y).
@@ -645,9 +814,10 @@ func (v *View) offsetAt(x, y float32) int {
 }
 
 func (v *View) offsetAtWithKind(x, y float32) (int, bool) {
-	lineH := max(v.lineH, 1)
-	row := int((y - v.area.Y + v.scroll) / lineH)
-	row = min(max(row, 0), v.rowCount()-1)
+	row := min(max(v.contentRowAt(y-v.area.Y+v.scroll), 0), v.rowCount()-1)
+	if v.docs.cb.Flow {
+		row = v.flowSpacerHit(row, y-v.area.Y+v.scroll)
+	}
 	dr := v.displayRowAt(row)
 	if dr.kind == displayDocBlock {
 		ab := v.docs.active[dr.block]
@@ -676,8 +846,8 @@ func (v *View) offsetAtWithKind(x, y float32) (int, bool) {
 			}
 			return off, false
 		}
-		blockTop := v.area.Y + float32(ab.displayStartRow)*lineH - v.scroll
-		blockMid := blockTop + float32(ab.rows)*lineH*0.5
+		blockTop := v.area.Y + v.rowTop(ab.displayStartRow) - v.scroll
+		blockMid := blockTop + ab.height*0.5
 		if y >= blockMid {
 			if ab.endLine+1 < v.text.LineCount() {
 				return v.text.LineStart(ab.endLine + 1), true
@@ -697,6 +867,7 @@ func (v *View) Scroll(event gfx.ScrollEvent) (gfx.EventResult, bool) {
 	if !v.Owns(event.Target) || !v.painted {
 		return gfx.EventResult{}, false
 	}
+	v.pauseTypewriter()
 	dx, dy := event.DeltaX, event.DeltaY
 	if dx == 0 && event.Modifiers&gfx.ModifierShift != 0 {
 		dx, dy = dy, 0

@@ -78,3 +78,26 @@ pub fn writeAtomic(path: Str, bytes: Str) !void {
     try file.file.writeStreamingAll(io, bytes);
     try file.replace(io);
 }
+
+/// lockFile takes the lock at path, or fails with error.Busy while another backend has it.
+pub fn lockFile(path: Str) !Io.File {
+    const dir = Io.Dir.cwd();
+    return dir.createFile(io, path, .{
+        .exclusive = true,
+        .lock = .exclusive,
+        .lock_nonblocking = true,
+        .permissions = if (windows) .default_file else .fromMode(0o600),
+    }) catch |err| switch (err) {
+        error.PathAlreadyExists => blk: {
+            if ((try dir.statFile(io, path, .{ .follow_symlinks = false })).kind != .file) return error.Invalid;
+            break :blk dir.openFile(io, path, .{
+                .mode = .read_write,
+                .follow_symlinks = false,
+                .lock = .exclusive,
+                .lock_nonblocking = true,
+            }) catch |open_err| return if (open_err == error.WouldBlock) error.Busy else open_err;
+        },
+        error.WouldBlock => return error.Busy,
+        else => return err,
+    };
+}

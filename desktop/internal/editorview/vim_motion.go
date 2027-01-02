@@ -314,7 +314,7 @@ func (v *View) vimMatchBracket(c int) (int, bool) {
 // top or bottom for H and L. Rows are the screen's, so a wrapped line counts as its rows.
 func (v *View) vimScreenMotion(s string, count int) (vimMove, bool) {
 	lineH := max(v.lineH, 1)
-	top := int(v.scroll / lineH)
+	top := v.contentRowAt(v.scroll)
 	visible := max(int(v.area.Height/lineH), 1)
 	bottom := min(top+visible-1, v.rowCount()-1)
 	row := (top + bottom) / 2

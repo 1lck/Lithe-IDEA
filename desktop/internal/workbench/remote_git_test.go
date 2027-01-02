@@ -572,6 +572,8 @@ type reconnectLogKernel struct {
 	*remoteHostKernel
 	connectStarted  chan struct{}
 	releaseConnect  <-chan struct{}
+	watchStarted    chan struct{}
+	statusGate      *blockingGate
 	firstSession    string
 	workspaceRoot   string
 	reconnectedRepo string
@@ -592,6 +594,29 @@ func (k *reconnectLogKernel) RemoteConnect(ctx context.Context, request core.Rem
 	case <-ctx.Done():
 		return core.RemoteConnectResult{}, ctx.Err()
 	}
+}
+
+func (k *reconnectLogKernel) RemoteRunWatch(ctx context.Context, session, root string, excludes []string, events core.RemoteWatchEvents) error {
+	if session != k.firstSession && root == remoteTestFolder+"/.git" {
+		if k.statusGate != nil {
+			// Keep the host watch offline until the first status request reaches it.
+			wait, cancel := context.WithTimeout(ctx, remoteWatchWaitLimit)
+			select {
+			case <-k.statusGate.started:
+				cancel()
+			case <-wait.Done():
+				cancel()
+				return wait.Err()
+			}
+		} else if k.watchStarted != nil {
+			started := events.Started
+			events.Started = func() {
+				started()
+				close(k.watchStarted)
+			}
+		}
+	}
+	return k.remoteHostKernel.RemoteRunWatch(ctx, session, root, excludes, events)
 }
 
 func (k *reconnectLogKernel) DiscoverWorkspaceRepositories(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
@@ -620,6 +645,9 @@ func (k *reconnectLogKernel) GitStatus(ctx context.Context, root string) (core.G
 		k.mu.Lock()
 		k.rootStatusReads++
 		k.mu.Unlock()
+		if err := k.statusGate.SignalAndWait(ctx); err != nil {
+			return core.GitStatus{}, err
+		}
 	}
 	return k.remoteHostKernel.GitStatus(ctx, root)
 }
@@ -686,9 +714,11 @@ func TestGitLogRestartsNestedHistoryAfterRemoteReconnect(t *testing.T) {
 		retryDiscovery        bool
 		retrySelection        bool
 		watchRepository       bool
+		watchDuringRead       bool
 	}{
 		{name: "current-trust", reconnectedRepo: "nested"},
-		{name: "watch-refreshes-current-trust", reconnectedRepo: "nested", watchRepository: true},
+		{name: "watch-refreshes-current-trust/during-debounce", reconnectedRepo: "nested", watchRepository: true},
+		{name: "watch-refreshes-current-trust/during-status-read", reconnectedRepo: "nested", watchRepository: true, watchDuringRead: true},
 		{name: "trust-edited-while-connecting", reconnectedRepo: "nested", recheckTrust: true},
 		{name: "repository-replaced", reconnectedRepo: "replacement"},
 		{name: "repository-removed"},
@@ -710,6 +740,11 @@ func TestGitLogRestartsNestedHistoryAfterRemoteReconnect(t *testing.T) {
 				remoteHostKernel: host, connectStarted: make(chan struct{}), releaseConnect: release.Done(),
 				firstSession: firstSession, workspaceRoot: p.root, reconnectedRepo: test.reconnectedRepo,
 				failDiscovery: test.retryDiscovery, failSelection: test.retrySelection,
+			}
+			if test.watchDuringRead {
+				k.statusGate = newBlockingGate(t)
+			} else if test.watchRepository {
+				k.watchStarted = make(chan struct{})
 			}
 			h.app.kernel = k
 			h.app.loadNestedRepos(p)
@@ -737,9 +772,28 @@ func TestGitLogRestartsNestedHistoryAfterRemoteReconnect(t *testing.T) {
 				h.app.reloadProjectTrust(p)
 			}
 			unblock()
+			if k.watchStarted != nil {
+				// Stop pumping as soon as the watch is installed. A debounce callback
+				// queued during this turn cannot consume the rescan until the next one.
+				dir := filepath.Join(p.root, ".git")
+				h.await("the second session's Git watch", func() bool {
+					return p.remote.session != firstSession && p.observe.remote[dir] != nil
+				})
+				if !p.observe.running || p.gitRead.generation != 0 {
+					t.Fatal("expected the initial rescan to be waiting for debounce")
+				}
+				awaitChannel(t, k.watchStarted, "the reconnected Git watch to start")
+				h.app.drainRemoteGitWatch(p, p.observe.remote[dir])
+			}
 			h.await("the trusted second session", func() bool {
 				return p.remote.session != "" && p.remote.session != firstSession && !p.safeMode()
 			})
+			if test.watchDuringRead {
+				h.await("the watch refresh queued during the first status read", func() bool {
+					return p.gitMetadataWatchHealthy() && p.gitRead.pending
+				})
+				k.statusGate.Release()
+			}
 			if test.watchRepository {
 				h.awaitRemoteGit(p)
 			}
@@ -750,9 +804,8 @@ func TestGitLogRestartsNestedHistoryAfterRemoteReconnect(t *testing.T) {
 			}
 			wantDiscoveries := 1
 			wantStatusReads := 1
-			if test.watchRepository {
-				// Resolving Git metadata requests a status read, and the watch startup triggers
-				// another status read; repository discovery runs once and is cached across both.
+			if test.watchDuringRead {
+				// A read already in flight cannot cover the gap before the watch started.
 				wantStatusReads = 2
 			}
 			if test.retryDiscovery || test.retrySelection {

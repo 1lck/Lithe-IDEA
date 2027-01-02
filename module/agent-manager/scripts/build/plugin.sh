@@ -17,20 +17,13 @@ case "$mode" in
     *) echo "usage: plugin.sh [package|test|check]" >&2; exit 2 ;;
 esac
 
-os=$(go env GOHOSTOS | tr -d '\r')
-arch=$(go env GOHOSTARCH | tr -d '\r')
-target=$os-$arch
-if [[ $(go env GOOS | tr -d '\r')-$(go env GOARCH | tr -d '\r') != "$target" || ${TARGET:-$target} != "$target" ]]; then
-    echo "Expected native Go target $target. Unset cross-build GOOS/GOARCH and check TARGET." >&2
-    exit 2
-fi
-python=${PYTHON:-python3}
+source ../../scripts/ci/common/module-target.sh
 platform=$os
 backend=bin/agent-manager
 case "$target" in
     darwin-arm64|darwin-amd64) platform=macos ;;
     linux-arm64|linux-amd64) ;;
-    windows-amd64) backend+=.exe; python=${PYTHON:-python} ;;
+    windows-amd64) backend+=.exe ;;
     *) echo "Unsupported module target: $target" >&2; exit 2 ;;
 esac
 mkdir -p .artifacts dist
@@ -40,7 +33,7 @@ mkdir -p "$work/package/bin"
 build=(bash scripts/go.sh build -trimpath -buildvcs=false -ldflags="-s -w" -o "$work/package/$backend" .)
 # The backend links Core and cgo code, so it needs at least the glibc it was built with. What CI
 # ships is built like the Linux client; a local build only has to run on this computer.
-if [[ $os == linux && -n ${CI:-} ]]; then
+if [[ $os == linux && -n ${CI:-} && -z ${LITHE_MODULE_TARGET:-} ]]; then
     build=(../../scripts/ci/common/linux-glibc228-env.sh exec "${build[@]}")
 fi
 LITHE_AGENT_MANAGER_PROFILE=release "${build[@]}"
@@ -49,8 +42,7 @@ if [[ ! -s "$work/package/$backend" ]]; then
     exit 1
 fi
 if [[ $os == darwin ]]; then
-    codesign --force --sign - --timestamp=none "$work/package/$backend"
-    codesign --verify --strict "$work/package/$backend"
+    module_sign_macos "$work/package/$backend"
 fi
 "$python" scripts/build/package.py manifest "$work/package" "$backend"
 version=$("$python" -c 'import json,sys; m = json.load(open(sys.argv[1])); print(m["id"] + "-" + m["version"])' "$work/package/plugin.json" | tr -d '\r')

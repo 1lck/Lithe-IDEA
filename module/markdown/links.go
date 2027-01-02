@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"image"
@@ -10,6 +11,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"path"
@@ -76,13 +78,23 @@ func (w *previewWindow) restoreWorkspaceLinks(doc *markdown.Document, source str
 // Keep only the destination of a parsed link. An optional title is not
 // part of the path or fragment. URL decoding belongs to relativePath.
 func workspaceLinkDestination(raw string) string {
+	dest := linkDestinationSource(raw)
+	if strings.HasPrefix(dest, "<") {
+		return dest[1 : len(dest)-1]
+	}
+	return dest
+}
+
+// Keep the angle brackets when selecting the source for editing. The title
+// belongs to the link and survives a change of destination.
+func linkDestinationSource(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if inner, ok := strings.CutPrefix(raw, "<"); ok {
 		dest, _, closed := strings.Cut(inner, ">")
 		if !closed {
 			return ""
 		}
-		return dest
+		return raw[:len(dest)+2]
 	}
 	if i := strings.IndexAny(raw, " \t"); i >= 0 {
 		title := strings.TrimSpace(raw[i:])
@@ -173,8 +185,68 @@ var (
 	}
 )
 
+type imageLoadState uint8
+
+const (
+	imgStateUnknown imageLoadState = iota
+	imgStateLoading
+	imgStateReady
+	imgStateFailed
+)
+
+func (w *previewWindow) setImageState(key string, state imageLoadState) {
+	if w.imageStates == nil {
+		w.imageStates = make(map[string]imageLoadState)
+	}
+	w.imageStates[key] = state
+}
+
+func (w *previewWindow) cancelRemoteImages() {
+	if w.remoteImgCancel != nil {
+		w.remoteImgCancel()
+		w.remoteImgCancel = nil
+	}
+	w.remoteImgCtx = nil
+}
+
+// applyRemoteImagePolicy updates an open window immediately when the remote
+// image setting changes: disabling cancels in-flight fetches, drops cached
+// remote bitmaps while keeping local images, and relayouts both preview and
+// live-editing views.
+func (w *previewWindow) applyRemoteImagePolicy(disabled bool) {
+	if disabled {
+		w.cancelRemoteImages()
+		for key, bmp := range w.images {
+			if isRemoteHTTPURL(key) {
+				if bmp != nil {
+					w.imageBytes = max(0, w.imageBytes-len(bmp.Pix))
+				}
+				delete(w.images, key)
+			}
+		}
+		for key := range w.imageStates {
+			if isRemoteHTTPURL(key) {
+				delete(w.imageStates, key)
+			}
+		}
+	} else {
+		for key, st := range w.imageStates {
+			if isRemoteHTTPURL(key) && st == imgStateFailed {
+				delete(w.imageStates, key)
+				delete(w.images, key)
+			}
+		}
+	}
+	w.invalidateImageLayouts()
+	if w.wakes != nil {
+		w.wakes.Invalidate()
+	}
+}
+
 func (w *previewWindow) resetImages() {
+	w.cancelRemoteImages()
 	w.images = nil
+	w.imageStates = nil
 	w.imageBytes = 0
 	w.invalidateImageLayouts()
 }
@@ -224,6 +296,7 @@ func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
 	}
 	file := w.relativePath(destination)
 	if file == "" {
+		// Only bounded image slots own state, not intermediate paths typed by the user.
 		return gfx.Bitmap{}, false
 	}
 	if cached := w.images[file]; cached != nil {
@@ -237,6 +310,7 @@ func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
 	}
 	slot := new(gfx.Bitmap)
 	w.images[file] = slot
+	w.setImageState(file, imgStateLoading)
 	w.loadingImages++
 	targetW := w.imageWidths[destination]
 	if targetW == 0 {
@@ -246,17 +320,31 @@ func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
 	go func() {
 		raw, err := w.m.host().Workspace().ReadFile(w.ref, map[string]any{"resource": resource})
 		var bitmap gfx.Bitmap
-		if err == nil {
+		reason := ""
+		if err != nil {
+			reason = "workspace_read_failed"
+		} else {
 			bitmap = decodeImage(raw, targetW)
+			if bitmap.Width == 0 {
+				reason = "decode_failed"
+			}
+		}
+		if reason != "" {
+			log.Printf("markdown: local image unavailable reason=%s", reason)
 		}
 		w.post(func() {
 			w.loadingImages--
 			if w.closed {
 				return
 			}
-			if w.images[file] == slot && w.imageBytes+len(bitmap.Pix) <= maxImageBytes {
-				*slot = bitmap
-				w.imageBytes += len(bitmap.Pix)
+			if w.images[file] == slot {
+				if bitmap.Width > 0 && w.imageBytes+len(bitmap.Pix) <= maxImageBytes {
+					*slot = bitmap
+					w.imageBytes += len(bitmap.Pix)
+					w.setImageState(file, imgStateReady)
+				} else {
+					w.setImageState(file, imgStateFailed)
+				}
 			}
 			w.invalidateImageLayouts()
 			w.wakes.Invalidate()
@@ -266,7 +354,7 @@ func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
 }
 
 func (w *previewWindow) previewRemoteImage(rawURL string) (gfx.Bitmap, bool) {
-	if w.m.settings.get().DisableRemoteImages {
+	if w.m != nil && w.m.settings != nil && w.m.settings.get().DisableRemoteImages {
 		return gfx.Bitmap{}, false
 	}
 	if cached := w.images[rawURL]; cached != nil {
@@ -278,32 +366,73 @@ func (w *previewWindow) previewRemoteImage(rawURL string) (gfx.Bitmap, bool) {
 	if w.images == nil {
 		w.images = make(map[string]*gfx.Bitmap)
 	}
+	if w.remoteImgCtx == nil {
+		w.remoteImgCtx, w.remoteImgCancel = context.WithCancel(context.Background())
+	}
+	ctx := w.remoteImgCtx
 	slot := new(gfx.Bitmap)
 	w.images[rawURL] = slot
+	w.setImageState(rawURL, imgStateLoading)
 	w.loadingImages++
 	targetW := w.imageWidths[rawURL]
-	fetch := w.fetchRemoteImage
-	if fetch == nil {
-		fetch = fetchRemoteImageHTTP
-	}
+	fetchCtx := w.fetchRemoteImageCtx
+	fetchLegacy := w.fetchRemoteImage
 	go func() {
-		data, contentType, err := fetch(rawURL)
-		var bitmap gfx.Bitmap
-		if err == nil && len(data) > 0 {
-			bitmap = decodeImageBytes(data, contentType, rawURL, targetW)
+		var (
+			data        []byte
+			contentType string
+			err         error
+		)
+		switch {
+		case fetchCtx != nil:
+			data, contentType, err = fetchCtx(ctx, rawURL)
+		case fetchLegacy != nil:
+			data, contentType, err = fetchLegacy(rawURL)
+		default:
+			data, contentType, err = fetchRemoteImageHTTP(ctx, rawURL)
 		}
-		if bitmap.Width == 0 {
-			// Fall back to deterministic shields.io badge synthesis if URL encodes a static badge.
-			bitmap = decodeSVGBadge(nil, rawURL, targetW)
+		var bitmap gfx.Bitmap
+		reason := ""
+		if ctx.Err() != nil {
+			reason = "canceled"
+		} else if err != nil {
+			reason = "fetch_failed"
+		} else if len(data) == 0 {
+			reason = "empty_response"
+		} else {
+			bitmap = decodeImageBytes(data, contentType, rawURL, targetW)
+			if bitmap.Width == 0 {
+				reason = "decode_failed"
+			}
+		}
+		if reason != "" && reason != "canceled" {
+			log.Printf("markdown: remote image unavailable reason=%s", reason)
 		}
 		w.post(func() {
 			w.loadingImages--
-			if w.closed {
+			if w.closed || ctx.Err() != nil || (w.m != nil && w.m.settings != nil && w.m.settings.get().DisableRemoteImages) {
+				if w.images[rawURL] == slot {
+					delete(w.images, rawURL)
+					delete(w.imageStates, rawURL)
+				}
+				// A quick off/on cycle can leave the new layout waiting for a
+				// slot still held by a canceled request. Retry when one opens.
+				if !w.closed && w.loadingImages == maxConcurrentImages-1 {
+					w.invalidateImageLayouts()
+					if w.wakes != nil {
+						w.wakes.Invalidate()
+					}
+				}
 				return
 			}
-			if w.images[rawURL] == slot && w.imageBytes+len(bitmap.Pix) <= maxImageBytes {
-				*slot = bitmap
-				w.imageBytes += len(bitmap.Pix)
+			if w.images[rawURL] == slot {
+				if bitmap.Width > 0 && w.imageBytes+len(bitmap.Pix) <= maxImageBytes {
+					*slot = bitmap
+					w.imageBytes += len(bitmap.Pix)
+					w.setImageState(rawURL, imgStateReady)
+				} else {
+					w.setImageState(rawURL, imgStateFailed)
+				}
 			}
 			w.invalidateImageLayouts()
 			w.wakes.Invalidate()
@@ -312,8 +441,8 @@ func (w *previewWindow) previewRemoteImage(rawURL string) (gfx.Bitmap, bool) {
 	return gfx.Bitmap{}, false
 }
 
-func fetchRemoteImageHTTP(rawURL string) ([]byte, string, error) {
-	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+func fetchRemoteImageHTTP(ctx context.Context, rawURL string) ([]byte, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, "", err
 	}

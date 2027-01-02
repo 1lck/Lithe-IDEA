@@ -97,6 +97,7 @@ func (v *View) SetSelection(anchor, active int) bool {
 	v.goal, v.lastKind, v.reveal = -1, editOther, true
 	v.clearCursorHistory()
 	v.moved()
+	v.pauseTypewriter()
 	return true
 }
 

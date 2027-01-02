@@ -44,9 +44,18 @@ TextMate 完整词法扫描 -> 后台提交单段注释字节给 Core editor.ren
 
 如果调用方还能从源码位置反查排版位置，就可以在 `PreparedDocBlock` 提供 `DocProjection` 并开启 `Inline`。此时光标、选区和输入法都跟随排版后的文字，输入帧也更新当前块。这样选中几个段落时不用同时改变这些段落的高度。代价是每次输入需要重新排版有变化的块，位置表也要计入缓存。没有可靠双向映射时保留以下源码编辑行为，避免把输入写到错误位置。
 
+`DocProjection` 还提供三组按需实现的可选接口，保持宿主 `editorview` 对具体语法和插件零依赖：`DocVisualStepper` 让键盘扩选（`Shift+←/→`）按可见字符跳过隐藏定界符或长链接地址，避免死键停顿；`DocSelectionBalancer` 配合拖拽起点双向锚点快照，使同块内正向与反向拖选在隐藏定界符边界保持成对平衡，且同块内开启选区不瞬间折叠已显露标记导致跳字；`DocCompositionProjection` 允许投影块在渲染流内按当前标题或行内字号为中文 IME 组字预留排版空间，供系统输入法精准定位候选框并避免遮盖邻字。
+
 复用文档块显示可编辑内容时，调用方通过 `DocBlockCallbacks.SourceOffset` 把排版文字的字节位置映射到块内源码。普通注释继续使用阅读视图的操作。提供映射后，单击和方向键会进入源码，拖选覆盖的块也会显示原文。向后拖选到格式边界时，选区终点停在前一段文字末尾，避开结束标记。光标和选区离开后，编辑器复用缓存的排版结果。
 
 滚动时，新进入视口的块可能还保留上一帧的屏幕坐标。拿这个坐标恢复视口会把刚滚过的内容拉回来。可编辑块按块标识和块内的相对高度定位，重新折行时允许块内位置有少量偏移。普通注释仍按文字位置保持阅读行。
+
+### 流式排版
+
+整篇都由可编辑文档块组成时（例如 Markdown 的实时预览），按整行取高会让段间距只能是行高的整数倍，标题和列表之间忽松忽紧。调用方开启 `DocBlockCallbacks.Flow` 后，每个块按自己的像素高度排列，只用来分隔段落的空行变成间隔，光标会跳过它。默认不开启，代码文件和文档注释仍然按行高计算位置。
+
+- **要这样做**：间距、缩进和块背景由调用方通过 `DocBlockFlow`、`LayoutBlock` 和 `PaintBlock` 提供。在 `editorview` 里换算行与纵坐标时用 `rowTop`、`contentRowAt` 和 `contentHeight`。
+- **不要这样做**：不要在 `editorview` 里写 Markdown 的间距或样式，也不要用 `行号 × lineH` 推算位置，开启流式排版后两者对不上。
 
 ## 考虑过的备选方案
 
@@ -54,6 +63,7 @@ TextMate 完整词法扫描 -> 后台提交单段注释字节给 Core editor.ren
 2. **在 Rust Core 中写简化正则/C 风格注释边界扫描器**：无法正确处理 JavaScript/TypeScript 正则字面量（如 `const r = /[/*]/;`）和各语言字符串规则，容易误把代码当注释吞掉，因此改为由桌面端已有的 TextMate 完整词法通道确认边界。
 3. **仅靠 `foldingRange`（`kind == "comment"`）识别文档注释**：语言服务器不区分普通注释与文档注释，且在未启动 LSP 或单文件模式下不可用。
 4. **用比例滚动锚点（`scroll / height`）在展开/收起时保持视口位置**：当阅读点下方内容高度大幅变化时，比例锚点会产生明显漂移；改用文本偏移锚点（源码 `sourceOffset` / 渲染文本 `renderedTextOffset`）可准确稳住当前阅读行。
+5. **用 Viva 的 `MarkdownView` 另写一个整篇编辑器，不经过 `editorview`**：排版最自由，但撤销、多光标、输入法、查找、Vim 和只读状态都要重做一遍，行为也会和文本编辑器分叉。改为只让 `editorview` 支持按块取高。
 
 ## 后果
 
@@ -72,6 +82,7 @@ TextMate 完整词法扫描 -> 后台提交单段注释字节给 Core editor.ren
 ## 验证
 
 - 可编辑文档块的点击、拖选和键盘导航用 `./scripts/desktop/desktop-go.sh test -tags dev -run '^TestDocBlockEditablePositionAndSelection$' ./internal/editorview` 验证。用 `BenchmarkDocBlockNavigate20` 对比进入和离开缓存块的整帧开销。
+- 流式排版用 `./scripts/desktop/desktop-go.sh test -tags dev -run '^TestDocFlow' ./internal/editorview` 验证。
 - Rust Core：`cargo test --manifest-path rust/Cargo.toml -p lithe-editor -p lithe-core`、`cargo clippy --manifest-path rust/Cargo.toml -p lithe-editor -p lithe-core --all-targets -- -D warnings`
 - Viva：`go test ./markdown/... ./components/...` 与 `BenchmarkMarkdownViewClippedPaintSteady`
 - 桌面端：`scripts/desktop/desktop-go.sh test ./internal/core/... ./internal/editor/... ./internal/editorview/... ./internal/settingswindow/... ./internal/workbench/...`
@@ -83,6 +94,7 @@ TextMate 完整词法扫描 -> 后台提交单段注释字节给 Core editor.ren
 - `desktop/internal/core/doc_render.go`
 - `desktop/internal/editor/syntax/doc_comments.go`
 - `desktop/internal/editorview/docblocks.go`
+- `desktop/internal/editorview/docflow.go`
 - `desktop/internal/editorview/input.go`
 - `desktop/internal/editorview/docblocks_test.go`
 - `desktop/internal/workbench/doc_markdown.go`

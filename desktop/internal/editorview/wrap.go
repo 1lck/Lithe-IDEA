@@ -72,7 +72,9 @@ func (v *View) wrapping() bool { return v.wrapCols > 0 }
 
 // mapped reports whether lines and rows differ: the text wraps or a fold hides lines. Without
 // either a line is one row.
-func (v *View) mapped() bool { return v.wrapCols > 0 || len(v.fold.collapsed) > 0 }
+func (v *View) mapped() bool {
+	return v.wrapCols > 0 || len(v.fold.collapsed) > 0 || len(v.fold.hidden) > 0
+}
 
 // wrapLine appends to dst the rows text breaks into to fit cols columns. A row breaks after a
 // space or a tab, and before and after a wide character, such as a Chinese one; a word longer
@@ -209,7 +211,7 @@ func (v *View) setWrapCols(cols int, wasLineH float32) {
 		part = (v.scroll - float32(row)*lineH) * (v.lineH / lineH)
 	}
 	v.setWrapColsNoScroll(cols)
-	v.scroll = float32(v.lineRow(top))*v.lineH + part
+	v.scroll = v.rowTop(v.lineRow(top)) + part
 }
 
 // setWrapColsNoScroll updates wrapCols, wraps, rowStart, and inlay rows without
@@ -399,6 +401,9 @@ func (v *View) settleRows(canvas *gfx.Canvas) {
 	}
 	row := int(v.scroll / v.lineH)
 	top, _ := v.baseRowLine(row)
+	if v.docs.cb.Flow {
+		top, _ = v.rowLine(v.contentRowAt(v.scroll))
+	}
 	was := x.rowsBefore(top)
 	// The lines in view: block after block from the top line's, until their rows fill the view.
 	need := int(v.area.Height/v.lineH) + 2
@@ -451,9 +456,9 @@ func (v *View) spliceRows(first, oldLast, newLast, oldCount int) {
 // row counts and bounded visible-row caches are installed on the window thread.
 func (v *View) splicePreparedRows(first, oldLast, newLast, oldCount int, prepared []lineWrap, rows map[int][]wrapRow) {
 	v.dropRowsJob()
-	collapsed := len(v.fold.collapsed)
+	collapsed, hiddenPrefix := len(v.fold.collapsed), v.fold.hiddenPrefix
 	v.shiftFolds(first, oldLast, newLast)
-	foldsChanged := len(v.fold.collapsed) != collapsed
+	foldsChanged := len(v.fold.collapsed) != collapsed || v.fold.hiddenPrefix != hiddenPrefix
 	// The rows of the lines the edit left alone are still right, unless the line numbers moved
 	// or a fold changed: then any line may have moved or hidden.
 	if foldsChanged || newLast != oldLast {
@@ -618,7 +623,7 @@ func (v *View) caretPlace() (lineRef, []wrapRow, int) {
 // caretRow is the row the caret is on.
 func (v *View) caretRow() int {
 	if r, ok := v.projectedCaret(v.caret); ok {
-		return int((r.Y - v.area.Y + v.scroll) / v.lineH)
+		return v.contentRowAt(r.Y - v.area.Y + v.scroll)
 	}
 	l, _, k := v.caretPlace()
 	return v.lineRow(l.line) + k

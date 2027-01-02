@@ -34,6 +34,9 @@ func (v *View) CharAt(x, y float32) (line, column int, ok bool) {
 		return 0, 0, false
 	}
 	row := int(math.Floor(float64((y - v.area.Y + v.scroll) / v.lineH)))
+	if v.docs.cb.Flow {
+		row = v.contentRowAt(y - v.area.Y + v.scroll)
+	}
 	if row < 0 || row >= v.rowCount() {
 		return 0, 0, false
 	}
@@ -163,8 +166,8 @@ func (v *View) SelectionBounds() (gfx.Rect, bool) {
 	if !ok {
 		return gfx.Rect{}, false
 	}
-	top := max(v.area.Y, v.area.Y+float32(v.lineRow(startLine.line)+rowIndex(startRows, start-startLine.start))*v.lineH-v.scroll)
-	bottom := min(v.area.Bottom(), v.area.Y+float32(v.lineRow(endLine.line)+rowIndex(endRows, end-endLine.start)+1)*v.lineH-v.scroll)
+	top := max(v.area.Y, v.area.Y+v.rowTop(v.lineRow(startLine.line)+rowIndex(startRows, start-startLine.start))-v.scroll)
+	bottom := min(v.area.Bottom(), v.area.Y+v.rowTop(v.lineRow(endLine.line)+rowIndex(endRows, end-endLine.start)+1)-v.scroll)
 	if r, ok := v.projectedCaret(start); ok {
 		top = max(v.area.Y, r.Y)
 	}

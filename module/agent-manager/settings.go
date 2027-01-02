@@ -20,6 +20,12 @@ const (
 	alertsIndicators = "indicators"
 	alertsToast      = "toast"
 
+	placeEditor  = "editor"
+	placeSidebar = "sidebar"
+
+	// permissionsAgent leaves a new conversation to what its CLI is set to.
+	permissionsAgent = "agent"
+
 	idleNever   = "off"
 	idleDefault = "15"
 
@@ -28,7 +34,7 @@ const (
 )
 
 // agentSettingKeys are the fields of the file the settings page changes.
-var agentSettingKeys = [...]string{"agentSessionsMcpSearch", "agentAlertsMode", "agentIdleMinutes", "agentVersionCheckOff", "providerKeyStorage"}
+var agentSettingKeys = [...]string{"agentSessionsMcpSearch", "agentAlertsMode", "agentIdleMinutes", "agentVersionCheckOff", "providerKeyStorage", "agentConversationPlace", "agentStartPermissions", "agentFavoriteModels", "agentLastAgent"}
 
 var errKeySwitchRunning = errors.New("the keys are still being moved")
 

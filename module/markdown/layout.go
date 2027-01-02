@@ -293,8 +293,11 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 			result, _ := v.Key(e)
-			if w.slash != nil && !e.Release && !v.IsComposing() && e.Key == gfx.KeyBackspace {
-				w.updateSlash(false)
+			if !e.Release && !v.IsComposing() && e.Key == gfx.KeyBackspace {
+				if w.slash != nil {
+					w.updateSlash(false)
+				}
+				w.updateEmojiMenu()
 			}
 			return result
 		},
@@ -305,6 +308,7 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 			}
 			if e.Kind == gfx.PointerDown {
 				w.slash = nil
+				w.emoji = nil
 				w.formatTurnOpen = false
 				w.formatLinkOpen = false
 				if e.Button == gfx.PointerButtonPrimary && w.mode == modePreview && w.tryToggleTaskAtPoint(pt) {
@@ -316,6 +320,7 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 		},
 		Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
 			w.slash = nil
+			w.emoji = nil
 			_, before := v.ScrollOffset()
 			result, _ := v.Scroll(e)
 			if _, after := v.ScrollOffset(); before != after {
@@ -374,7 +379,12 @@ func (w *previewWindow) declareModeSwitch(look windowLook) {
 
 func (w *previewWindow) declareSourcePane(look windowLook) {
 	v := w.ensureSourceEditor()
-	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
+	w.takeDroppedFiles()
+	page := ui.Column().Fill().Background(look.Colors.Editor).Clip()
+	if !w.isReadOnly() {
+		page.DropFiles(&w.drop)
+	}
+	page.Children(func() {
 		if w.m.settings.get().ShowFormattingToolbar && !v.ReadOnly() {
 			ui.Part("markdown-toolbar")
 			ui.Row().FillWidth().Height(34).Shrink(0).PadX(4).Gap(2).Items(ui.Center).Clip().Children(func() {
@@ -390,8 +400,10 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 				oldArea := w.sourceArea
 				w.sourceArea = dc.Rect
 				v.BindWithoutMinimap(hit, w.sourceInput.Parts())
-				v.SetFont(editorview.Font{Face: w.around.mono})
+				prefs := w.m.settings.get()
 				if w.mode == modePreview {
+					w.liveColors = look.Colors
+					v.SetFont(liveFont(dc.Canvas, w.around.mono))
 					w.prepareLiveEditing(v)
 					images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
 					v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
@@ -400,6 +412,11 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 						dc.Canvas.RequestFrame()
 					}
 				} else {
+					v.SetFont(editorview.Font{Face: w.around.mono})
+					v.SetPresentation(editorview.Presentation{
+						FocusMode:      prefs.FocusMode,
+						TypewriterMode: prefs.TypewriterMode,
+					})
 					v.Paint(dc.Canvas, dc.Rect, look.editorLook())
 				}
 				if l := w.live; l != nil {
@@ -423,16 +440,11 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	switch w.mode {
 	case modePreview:
 		layout := resolveLayout(w.m.settings.get(), float64(bounds.Width), float64(previewPadding), 0, "")
-		padLeft := float32(layout.OffsetX)
-		padRight := float32(layout.OffsetX)
-		if bounds.Width >= 420 && padLeft < blockGutterReserve {
-			padLeft = blockGutterReserve
-		}
 		ui.Column().Fill().Clip().Children(func() {
 			if w.frontMatter != nil {
 				w.declareFrontMatterCard(look, float32(layout.MaxWidth))
 			}
-			ui.Column().Fill().PadSides(12, padRight, 12, padLeft).Children(func() {
+			ui.Column().Fill().PadSides(8, 0, 8, 0).Children(func() {
 				w.declareSourcePane(look)
 			})
 		})
