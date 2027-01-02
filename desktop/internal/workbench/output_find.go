@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pacing"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/textview"
@@ -77,6 +78,8 @@ type outputFind struct {
 	timer      *time.Timer
 	// A negative debounce runs searches synchronously without a timer for deterministic tests.
 	debounce time.Duration
+	// pace is how long a search of the output takes, which is how long typing waits for it.
+	pace pacing.Pace
 }
 
 func (f *outputFind) hasMatches() bool {
@@ -416,7 +419,7 @@ func (a *App) refreshOutputFind(p *project, f *outputFind, output *outputBuffer,
 	}
 	delay := f.debounce
 	if delay == 0 {
-		delay = outputFindDefaultDebounce
+		delay = f.pace.Wait(outputFindDefaultDebounce)
 	}
 	f.timer = time.AfterFunc(delay, func() {
 		a.post(func(a *App) {
@@ -449,6 +452,7 @@ func (a *App) runOutputFind(p *project, f *outputFind, output *outputBuffer, vie
 	}
 	a.background(p, kernelCallTimeout, func(context.Context) func(*App) {
 		defer cancel()
+		began := time.Now()
 		joined, lineStarts := joinOutputSnapshot(snap)
 		if len(joined) == 0 {
 			return func(a *App) {
@@ -456,6 +460,7 @@ func (a *App) runOutputFind(p *project, f *outputFind, output *outputBuffer, vie
 			}
 		}
 		result, err := kernel.FindEditorText(ctx, joined, request)
+		f.pace.Took(time.Since(began), err == nil)
 		if err != nil {
 			return func(a *App) {
 				a.applyOutputFind(p, f, output, view, gen, snap.revision, queryChanged, hasAnchor, anchor, nil, nil, false, err)

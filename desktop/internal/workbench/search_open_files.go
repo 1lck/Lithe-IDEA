@@ -305,7 +305,7 @@ func (a *App) runOpenFilesSearch(p *project, query searchQuery, generation uint6
 	s.done = finished
 	delay := a.searchView.delay
 	if delay < 0 {
-		delay = searchDebounce
+		delay = s.openPace.Wait(searchDebounce)
 	}
 	kernel := a.kernel
 	maxFileBytes := a.searchPreferences.MaxFileBytes
@@ -333,7 +333,9 @@ func (a *App) runOpenFilesSearch(p *project, query searchQuery, generation uint6
 		}
 		operation, done := context.WithTimeout(ctx, searchTimeout)
 		defer done()
+		began := time.Now()
 		matches, counts, err := searchOpenFileSnapshots(operation, kernel, query, maxFileBytes, snapshots)
+		took := time.Since(began)
 		var presentation core.SearchPresentation
 		if err == nil {
 			identities := make([]string, len(matches))
@@ -343,6 +345,7 @@ func (a *App) runOpenFilesSearch(p *project, query searchQuery, generation uint6
 			presentation, err = core.NewClient().SearchPresentation(operation, identities, collapsed)
 		}
 		return func(a *App) {
+			s.openPace.Took(took, err == nil)
 			if generation == s.generation && excludeGen != s.excludeGen {
 				s.running, s.cancel = false, nil
 				s.loading = false

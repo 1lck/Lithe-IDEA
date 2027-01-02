@@ -31,6 +31,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logstore"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pacing"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/sysinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
@@ -282,7 +283,7 @@ type Options struct {
 	Store *store.Store
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
-	// Debounce is how long typing in the filter waits; zero is defaultDebounce, a negative
+	// Debounce is the longest typing in the filter waits; zero is defaultDebounce, a negative
 	// value does not wait.
 	Debounce time.Duration
 	// Environment describes the client for copied records; nil copies them without it.
@@ -369,10 +370,12 @@ type Model struct {
 	// generation tells the answer to the latest query from one that a clear or a newer query
 	// replaced. queryKey is the generation of the latest refresh and the key of the page's
 	// query effect: a clear invalidates the answer in flight without asking again.
-	generation      int
-	queryKey        int
-	job             atomic.Pointer[queryJob]
-	queryFx         *ui.EffectState[queryResult, int]
+	generation int
+	queryKey   int
+	job        atomic.Pointer[queryJob]
+	queryFx    *ui.EffectState[queryResult, int]
+	// pace is how long a query takes, which is how long typing waits for it.
+	pace            pacing.Pace
 	traceCancel     context.CancelFunc
 	traceOp         string
 	watermarks      map[string]uint64
@@ -613,7 +616,7 @@ func (m *Model) runQuery(ctx context.Context) (queryResult, error) {
 	job := m.job.Load()
 	result := queryResult{generation: job.generation, q: job.q}
 	if job.delay > 0 {
-		timer := time.NewTimer(job.delay)
+		timer := time.NewTimer(m.pace.Wait(job.delay))
 		select {
 		case <-timer.C:
 		case <-ctx.Done():
@@ -621,6 +624,7 @@ func (m *Model) runQuery(ctx context.Context) (queryResult, error) {
 			return result, ctx.Err()
 		}
 	}
+	began := time.Now()
 	parsed, err := m.opts.Kernel.ParseLogFilter(ctx, job.q.Expression)
 	if err != nil {
 		return result, err
@@ -630,6 +634,7 @@ func (m *Model) runQuery(ctx context.Context) (queryResult, error) {
 		return result, nil
 	}
 	result.collection, err = m.opts.Source.QueryWindow(ctx, job.q)
+	m.pace.Took(time.Since(began), err == nil)
 	return result, err
 }
 

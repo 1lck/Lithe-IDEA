@@ -35,7 +35,7 @@ func syncRepositories(t *testing.T) (dir, other string) {
 	return dir, other
 }
 
-func openGitLogFixture(t *testing.T, dir string) (*harness, *project) {
+func openGitLogFixture(t testing.TB, dir string) (*harness, *project) {
 	t.Helper()
 	h := newHarness(t, gitKernel{core.NewClient()})
 	h.app.delays = logDelays{}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pacing"
 )
 
 // The log tab of the Git tool window asks the kernel for everything it shows: the
@@ -27,9 +28,9 @@ const (
 	logLoadMoreMargin = 240
 )
 
-// logDelays are the pauses the log waits before it asks the kernel: the files of a
-// selected commit wait until the selection rests, and a filter until the typing stops.
-// Tests set them to zero.
+// logDelays are the longest pauses the log waits before it asks the kernel: the files of a
+// selected commit wait until the selection rests, and a filter until the typing stops. Both wait
+// less where the answer takes less (filesPace, filterPace). Tests set them to zero.
 type logDelays struct {
 	files  time.Duration
 	filter time.Duration
@@ -223,6 +224,10 @@ type gitLogState struct {
 
 	// sync is the fetch and update the menu runs, with the dialogs they open.
 	sync syncState
+
+	// filterPace and filesPace are how long the kernel takes to lay out the filtered commits and
+	// to read the files of a selected one.
+	filterPace, filesPace pacing.Pace
 }
 
 func newGitLogState() gitLogState {
@@ -1003,7 +1008,9 @@ func (a *App) reproject(p *project, delay time.Duration) {
 		} else {
 			in.remotes = remoteNames(sections)
 		}
+		began := time.Now()
 		graph, files, err := in.run(ctx, kernel, root, dated)
+		l.filterPace.Took(time.Since(began), err == nil)
 		var projectedRows []int32
 		var currentRows map[string]bool
 		if err == nil {
@@ -1316,7 +1323,7 @@ func (a *App) selectCommit(p *project, hash string) {
 	l.filesState = logFilesLoading
 	stop := make(chan struct{})
 	l.selStop = stop
-	delay := a.delays.files
+	delay := l.filesPace.Wait(a.delays.files)
 	kernel, root, key := a.kernel, p.logRoot(), hash
 	if l.origins != nil {
 		// The commit is read in its own repository, under its hash.
@@ -1334,7 +1341,9 @@ func (a *App) selectCommit(p *project, hash string) {
 		}
 		ctx, cancel := untilStopped(ctx, stop)
 		defer cancel()
+		began := time.Now()
 		files, err := kernel.GitCommitFiles(ctx, root, hash)
+		l.filesPace.Took(time.Since(began), err == nil)
 		var folders []logFolder
 		if err == nil {
 			folders, err = groupLogFiles(ctx, kernel, commitFilePaths(files))

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pacing"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -27,6 +28,8 @@ type navigationView struct {
 	cancel                   context.CancelFunc
 	// A negative delay lets tests exercise the async path without a clock wait.
 	delay time.Duration
+	// pace is how long Core takes to read the input, which is how long typing waits for it.
+	pace pacing.Pace
 }
 
 // The macOS product uses Command-L; the Windows default keymap uses Control-G.
@@ -87,7 +90,7 @@ func (a *App) syncNavigation(p *project) {
 	kernel := a.kernel
 	delay := v.delay
 	if delay == 0 {
-		delay = 75 * time.Millisecond
+		delay = v.pace.Wait(75 * time.Millisecond)
 	}
 	a.background(p, 0, func(context.Context) func(*App) {
 		defer cancel()
@@ -103,7 +106,9 @@ func (a *App) syncNavigation(p *project) {
 		}
 		operation, done := context.WithTimeout(ctx, kernelCallTimeout)
 		defer done()
+		began := time.Now()
 		target, err := kernel.ParseNavigationInput(operation, value)
+		v.pace.Took(time.Since(began), err == nil)
 		return func(a *App) {
 			v := &a.navigation
 			if !v.open || v.project != p || v.generation != gen || v.input.Text() != value {
