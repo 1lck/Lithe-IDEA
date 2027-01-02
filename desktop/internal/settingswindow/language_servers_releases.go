@@ -323,7 +323,10 @@ func (w *window) serverReleaseRows(language i18n.Language, row LanguageServerLan
 			label := func(key string) string {
 				if key == "latest" || key == "compatible" {
 					_, _, release := serverVersion(offer, key)
-					title := i18n.Shared(language, "desktop.languageServers."+key)
+					title := i18n.Shared(language, "desktop.languageServers.latest")
+					if key == "compatible" {
+						title = i18n.Shared(language, "desktop.languageServers.compatible")
+					}
 					if release.Version != "" {
 						title += " · " + release.Version
 					}
