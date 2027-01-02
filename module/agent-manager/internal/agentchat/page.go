@@ -43,6 +43,9 @@ func (a *Chat) Attach(config app.Config, look func() Look, done func()) app.Conf
 	}
 	config.OnScroll = func(event gfx.ScrollEvent) gfx.EventResult {
 		defer done()
+		if result := a.sidebarTabStripWheel(event); result.Handled {
+			return result
+		}
 		return scroll(event)
 	}
 	if drop != nil {
