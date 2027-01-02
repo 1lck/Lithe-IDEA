@@ -63,26 +63,47 @@ func (m *module) shutdown() {
 			w.shown.Close()
 		}
 	}
+	if m.settings != nil {
+		m.settings.flush()
+	}
 }
 
 func (m *module) invalidateAll() {
-	if m.guest == nil {
-		return
-	}
 	m.mu.Lock()
 	wins := make([]*previewWindow, 0, len(m.windows))
 	for w := range m.windows {
 		wins = append(wins, w)
 	}
 	m.mu.Unlock()
-	m.guest.Post(func() {
-		for _, w := range wins {
-			if !w.closed {
-				w.laidWidth = -1
-				w.wakes.Invalidate()
-			}
+	apply := func(w *previewWindow) {
+		if w.closed {
+			return
 		}
-	})
+		w.laidWidth = -1
+		w.invalidateTOC()
+		if w.live != nil {
+			w.live.installed = false
+		}
+		if w.wakes != nil {
+			w.wakes.Invalidate()
+		}
+	}
+	if m.guest != nil {
+		m.guest.Post(func() {
+			for _, w := range wins {
+				apply(w)
+			}
+		})
+		return
+	}
+	for _, w := range wins {
+		win := w
+		if win.postUI != nil {
+			win.post(func() { apply(win) })
+		} else {
+			apply(win)
+		}
+	}
 }
 
 func (m *module) applyRemoteImagePolicy(disabled bool) {

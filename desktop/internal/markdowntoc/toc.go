@@ -4,14 +4,17 @@
 package markdowntoc
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 )
 
-// MaxFoldStateKeys bounds persisted per-document fold maps so large windowed
-// files never grow fold state unboundedly across window shifts.
+// MaxFoldStateKeys bounds off-window retained fold keys so large windowed files
+// preserve fold state across window shifts without growing unboundedly. Live
+// keys present in the active document are never evicted by this cache cap.
 const MaxFoldStateKeys = 512
 
 // HeadingInput describes one parsed Markdown heading in document reading order.
@@ -27,6 +30,7 @@ type HeadingInput struct {
 type Request struct {
 	Headings     []HeadingInput `json:"headings"`
 	BlockCount   int            `json:"blockCount"`
+	Windowed     bool           `json:"windowed,omitempty"`
 	Numbering    bool           `json:"numbering"`
 	Query        string         `json:"query"`
 	TocCollapsed []string       `json:"tocCollapsed"`
@@ -79,12 +83,23 @@ func Project(req Request) Response {
 	}
 	stack := make([]openEntry, 0, 8)
 	siblingCounts := make(map[int]int)
-	type dupKey struct {
+	type docDupKey struct {
 		parent int
 		level  int
-		text   string
+		digest [sha256.Size]byte
 	}
-	seenKeys := make(map[dupKey]int)
+	type winDupKey struct {
+		line   int
+		level  int
+		digest [sha256.Size]byte
+	}
+	var seenDoc map[docDupKey]int
+	var seenWin map[winDupKey]int
+	if req.Windowed {
+		seenWin = make(map[winDupKey]int, len(req.Headings))
+	} else {
+		seenDoc = make(map[docDupKey]int, len(req.Headings))
+	}
 
 	blockCount := req.BlockCount
 	for _, h := range req.Headings {
@@ -122,12 +137,22 @@ func Project(req Request) Response {
 			number = nodes[parentIdx].Number + "." + number
 		}
 
-		dk := dupKey{parent: parentIdx, level: level, text: text}
-		occ := seenKeys[dk]
-		seenKeys[dk] = occ + 1
-		key := strconv.Itoa(level) + ":" + text + "#" + strconv.Itoa(occ)
-		if parentIdx >= 0 {
-			key = nodes[parentIdx].Key + "\n" + key
+		textDigest := sha256.Sum256([]byte(text))
+		var key string
+		if req.Windowed {
+			wk := winDupKey{line: h.Line, level: level, digest: textDigest}
+			occ := seenWin[wk]
+			seenWin[wk] = occ + 1
+			key = boundedWindowedKey(h.Line, level, occ, textDigest)
+		} else {
+			dk := docDupKey{parent: parentIdx, level: level, digest: textDigest}
+			occ := seenDoc[dk]
+			seenDoc[dk] = occ + 1
+			parentKey := ""
+			if parentIdx >= 0 {
+				parentKey = nodes[parentIdx].Key
+			}
+			key = boundedDocKey(parentKey, level, occ, textDigest)
 		}
 
 		idx := len(nodes)
@@ -170,6 +195,45 @@ func Project(req Request) Response {
 		HiddenBlocks: hidden,
 		UnfoldKeys:   unfold,
 	}
+}
+
+func boundedDocKey(parentKey string, level, occurrence int, textDigest [sha256.Size]byte) string {
+	h := sha256.New()
+	var numBuf [32]byte
+	h.Write([]byte("doc\x00"))
+	h.Write([]byte(parentKey))
+	h.Write([]byte{0})
+	h.Write(strconv.AppendInt(numBuf[:0], int64(level), 10))
+	h.Write([]byte{0})
+	h.Write(strconv.AppendInt(numBuf[:0], int64(occurrence), 10))
+	h.Write([]byte{0})
+	h.Write(textDigest[:])
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return formatBoundedKey("k1:", sum[:16])
+}
+
+func boundedWindowedKey(line, level, occurrence int, textDigest [sha256.Size]byte) string {
+	h := sha256.New()
+	var numBuf [32]byte
+	h.Write([]byte("win\x00"))
+	h.Write(strconv.AppendInt(numBuf[:0], int64(line), 10))
+	h.Write([]byte{0})
+	h.Write(strconv.AppendInt(numBuf[:0], int64(level), 10))
+	h.Write([]byte{0})
+	h.Write(strconv.AppendInt(numBuf[:0], int64(occurrence), 10))
+	h.Write([]byte{0})
+	h.Write(textDigest[:])
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return formatBoundedKey("w1:", sum[:16])
+}
+
+func formatBoundedKey(prefix string, digest []byte) string {
+	var buf [3 + 32]byte
+	copy(buf[:3], prefix)
+	hex.Encode(buf[3:], digest)
+	return string(buf[:])
 }
 
 func collapseWhitespace(raw string) string {
@@ -303,6 +367,50 @@ func unfoldKeys(nodes []Node, jumpIndex *int, bodySet map[string]struct{}) []str
 	return out
 }
 
+// UnfoldKeys returns the root-to-target keys currently in bodyFolded that must
+// unfold to reveal jumpIndex. O(depth) with depth <= 6.
+func UnfoldKeys(nodes []Node, jumpIndex int, bodyFolded map[string]bool) []string {
+	if jumpIndex < 0 || jumpIndex >= len(nodes) || len(bodyFolded) == 0 {
+		return nil
+	}
+	chain := make([]int, 0, 8)
+	cur := jumpIndex
+	for cur >= 0 && cur < len(nodes) {
+		chain = append(chain, cur)
+		if nodes[cur].Parent == nil {
+			break
+		}
+		cur = *nodes[cur].Parent
+	}
+	var out []string
+	for i := len(chain) - 1; i >= 0; i-- {
+		node := nodes[chain[i]]
+		if node.Foldable && bodyFolded[node.Key] {
+			out = append(out, node.Key)
+		}
+	}
+	return out
+}
+
+// HeadingFoldable reports in O(1) whether headings[index] owns at least one
+// body block before its section ends.
+func HeadingFoldable(headings []HeadingInput, blockCount, index int) bool {
+	if index < 0 || index >= len(headings) {
+		return false
+	}
+	cur := headings[index]
+	curLevel := min(max(cur.Level, 1), 6)
+	if index+1 < len(headings) {
+		next := headings[index+1]
+		nextLevel := min(max(next.Level, 1), 6)
+		if nextLevel > curLevel {
+			return true
+		}
+		return next.BlockIndex > cur.BlockIndex+1
+	}
+	return blockCount > cur.BlockIndex+1
+}
+
 // ActiveHeadingByOffset returns the index of the last heading whose Start byte
 // offset is <= offset, or -1 when nodes is empty. O(log H), 0 allocations.
 func ActiveHeadingByOffset(nodes []Node, offset int) int {
@@ -327,6 +435,64 @@ func ActiveHeadingByLine(nodes []Node, line int) int {
 		return 0
 	}
 	return i - 1
+}
+
+// ActiveHeadingByLayoutTop returns the index of the last laid-out heading whose
+// block top Y is <= y, using blockTop (e.g. MarkdownView.BlockAnchorTop).
+// Unlike ActiveHeadingByOffset, it stays accurate when multiple headings come
+// from a single HTML fragment and share the same Start byte offset.
+// Hidden headings (blockTop returns false) are skipped cleanly.
+func ActiveHeadingByLayoutTop(nodes []Node, y float32, blockTop func(blockIndex int) (float32, bool)) (int, bool) {
+	if len(nodes) == 0 || blockTop == nil {
+		return -1, false
+	}
+	// Binary search over visible headings by probing the nearest visible heading
+	// at or before mid; fall back to scanning only across contiguous hidden runs.
+	lo, hi := 0, len(nodes)-1
+	best := -1
+	firstVisible := -1
+	for lo <= hi {
+		mid := lo + (hi-lo)/2
+		vis := mid
+		top, ok := blockTop(nodes[vis].BlockIndex)
+		if !ok {
+			// Probe leftward then rightward within [lo, hi] for a visible heading.
+			found := false
+			for l := mid - 1; l >= lo; l-- {
+				if t, vok := blockTop(nodes[l].BlockIndex); vok {
+					vis, top, found = l, t, true
+					break
+				}
+			}
+			if !found {
+				for r := mid + 1; r <= hi; r++ {
+					if t, vok := blockTop(nodes[r].BlockIndex); vok {
+						vis, top, found = r, t, true
+						break
+					}
+				}
+			}
+			if !found {
+				break
+			}
+		}
+		if firstVisible < 0 || vis < firstVisible {
+			firstVisible = vis
+		}
+		if top <= y {
+			best = vis
+			lo = vis + 1
+		} else {
+			hi = vis - 1
+		}
+	}
+	if best >= 0 {
+		return best, true
+	}
+	if firstVisible >= 0 {
+		return firstVisible, true
+	}
+	return -1, false
 }
 
 // VisibleActiveRow maps activeIdx to the index in rows representing either
@@ -356,9 +522,10 @@ func VisibleActiveRow(nodes []Node, rows []Row, activeIdx int) (int, bool) {
 	return -1, false
 }
 
-// PruneFoldMap removes keys no longer present in nodes and enforces MaxFoldStateKeys.
-// It reports whether a live key was evicted. Removing absent keys alone
-// cannot change the projection and does not require another pass.
+// PruneFoldMap removes keys no longer present in nodes for a non-windowed
+// document. Live keys in nodes are never evicted, so documents with more than
+// MaxFoldStateKeys branches retain every active fold state.
+// Returns true only when an active key was evicted (always false here).
 func PruneFoldMap(m map[string]bool, nodes []Node) bool {
 	if len(m) == 0 {
 		return false
@@ -376,20 +543,77 @@ func PruneFoldMap(m map[string]bool, nodes []Node) bool {
 			delete(m, k)
 		}
 	}
-	if len(m) > MaxFoldStateKeys {
-		// Deterministic eviction in node order from the end.
-		kept := 0
-		for _, n := range nodes {
-			if m[n.Key] {
-				kept++
-				if kept > MaxFoldStateKeys {
-					delete(m, n.Key)
-				}
-			}
-		}
-		return true
-	}
 	return false
+}
+
+// RetainWindowedFoldMap preserves all live keys in nodes and retains off-window
+// keys up to maxOffWindow in LRU order (tracked in *recency, oldest first) so
+// scrolling across windows of a large file keeps folded sections intact without
+// growing memory unboundedly.
+func RetainWindowedFoldMap(m map[string]bool, recency *[]string, nodes []Node, maxOffWindow int) {
+	if len(m) == 0 {
+		if recency != nil {
+			*recency = (*recency)[:0]
+		}
+		return
+	}
+	if maxOffWindow < 0 {
+		maxOffWindow = 0
+	}
+	live := make(map[string]struct{}, len(nodes))
+	for _, n := range nodes {
+		live[n.Key] = struct{}{}
+	}
+	for k, on := range m {
+		if !on {
+			delete(m, k)
+		}
+	}
+
+	// Maintain a deduplicated recency list of off-window keys (oldest first).
+	var existing []string
+	if recency != nil {
+		existing = *recency
+	}
+	seenOff := make(map[string]struct{}, len(m))
+	off := make([]string, 0, len(m))
+	for _, k := range existing {
+		if !m[k] {
+			continue
+		}
+		if _, isLive := live[k]; isLive {
+			continue
+		}
+		if _, dup := seenOff[k]; dup {
+			continue
+		}
+		seenOff[k] = struct{}{}
+		off = append(off, k)
+	}
+	// Newly off-window keys (just scrolled out) are the most recent.
+	var newlyOff []string
+	for k := range m {
+		if _, isLive := live[k]; isLive {
+			continue
+		}
+		if _, already := seenOff[k]; already {
+			continue
+		}
+		newlyOff = append(newlyOff, k)
+	}
+	sort.Strings(newlyOff)
+	off = append(off, newlyOff...)
+
+	if len(off) > maxOffWindow {
+		evict := len(off) - maxOffWindow
+		for _, k := range off[:evict] {
+			delete(m, k)
+		}
+		off = off[evict:]
+	}
+	if recency != nil {
+		*recency = off
+	}
 }
 
 // SortedKeys returns sorted true keys from m.

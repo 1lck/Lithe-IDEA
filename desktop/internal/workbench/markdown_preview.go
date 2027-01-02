@@ -107,14 +107,16 @@ type markdownPreviewState struct {
 	pendingLine, keepOffset int
 	// parsed is Viva's parse of source, which keeps the byte range of each block; doc is what
 	// the page draws: parsed with the HTML of its common tags converted (markdownhtml).
-	parsed   markdown.Document
-	doc      markdown.Document
-	view     components.MarkdownView
-	headings []markdownHeading
-	toc      markdownTOCState
-	// laidWidth and laidRevision say what the view was laid out for.
-	laidWidth    float32
-	laidRevision int
+	parsed    markdown.Document
+	doc       markdown.Document
+	view      components.MarkdownView
+	headings  []markdownHeading
+	tocInputs []core.MarkdownTocHeadingInput
+	toc       markdownTOCState
+	// laidWidth, laidRevision, and laidHeadingNumbers say what the view was laid out for.
+	laidWidth          float32
+	laidRevision       int
+	laidHeadingNumbers bool
 	// scroll is how far down the page is, in the page's own pixels; height is the page's height
 	// and area where it was painted last. pageArea is the full preview pane before TOC docking.
 	scroll, height float32
@@ -164,6 +166,7 @@ func (a *App) markdownState(p *project, d *document) *markdownPreviewState {
 	}
 	s := &markdownPreviewState{revision: -1, laidRevision: -1, pendingLine: -1, keepOffset: -1}
 	s.toc.pendingJump = -1
+	s.toc.pendingFold = -1
 	s.win.revision = -1
 	d.markdown = s
 	s.input = ui.Handlers{
@@ -200,7 +203,7 @@ func (a *App) markdownState(p *project, d *document) *markdownPreviewState {
 		},
 	}
 	s.image = func(destination string) (gfx.Bitmap, bool) { return a.markdownImageBitmap(p, d, s, destination) }
-	s.draw = func(dc *ui.DrawContext) { a.paintMarkdown(dc, d, s) }
+	s.draw = func(dc *ui.DrawContext) { a.paintMarkdown(dc, p, d, s) }
 	return s
 }
 
@@ -247,9 +250,9 @@ func (s *markdownPreviewState) sync(d *document) {
 	}
 	s.too = window.to-window.from > markdownWindowMaxBytes
 	s.headings = s.headings[:0]
+	s.tocInputs = nil
 	s.lineStarts = s.lineStarts[:0]
 	s.laidRevision = -1
-	s.toc.valid = false
 	if s.too {
 		s.source = ""
 		markdownhtml.Parse(&s.parsed, "")
@@ -282,6 +285,19 @@ func (s *markdownPreviewState) sync(d *document) {
 		}
 		line := float64(sort.SearchInts(s.lineStarts, b.Start+1) + s.lineBase)
 		s.headings = append(s.headings, markdownHeading{level: b.Level, text: title.String(), blockIndex: i, start: b.Start, line: line})
+	}
+	if len(s.headings) > 0 {
+		inputs := make([]core.MarkdownTocHeadingInput, len(s.headings))
+		for i, h := range s.headings {
+			inputs[i] = core.MarkdownTocHeadingInput{
+				Level:      h.level,
+				Text:       h.text,
+				BlockIndex: h.blockIndex,
+				Start:      h.start,
+				Line:       int(h.line),
+			}
+		}
+		s.tocInputs = inputs
 	}
 }
 
@@ -379,19 +395,25 @@ func (a *App) markdownPage(p *project, d *document) {
 		a.panelMessage(i18n.Shared(language, "desktop.markdown.tooLarge"), a.colors.Subtle)
 		return
 	}
-	a.ensureMarkdownTOC(s)
+	a.scheduleMarkdownTOC(p, d, s)
 	dockTOC := s.contentsOpen && s.nativeTOCWide(d)
-	ui.Row().Fill().Background(a.colors.Editor).Clip().Children(func() {
+	ui.Row().Fill().Background(a.colors.Editor).Clip().Draw(func(dc *ui.DrawContext) {
+		wasWide := s.nativeTOCWide(d)
+		s.pageArea = dc.Rect
+		if s.contentsOpen && s.nativeTOCWide(d) != wasWide {
+			a.invalidator.Invalidate()
+		}
+	}).Children(func() {
 		ui.Stack().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
 			ui.Part("markdown" + strconv.Itoa(d.id))
 			ui.Control(i18n.Shared(language, "desktop.markdown.preview"), &s.input).Fill().Draw(s.draw)
-			a.declareSectionFoldOverlays(s)
+			a.declareSectionFoldOverlays(p, d, s)
 		})
 		if dockTOC {
 			ui.Row().Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
 			ui.Part("markdown-toc-sidebar")
 			ui.Column().Width(markdownTOCSidebarWidth).FillHeight().Shrink(0).Background(a.colors.Panel).Clip().Children(func() {
-				a.declareNativeTOCPanel(d, s, false, 0)
+				a.declareNativeTOCPanel(p, d, s, false, 0)
 			})
 		}
 	})
@@ -447,7 +469,7 @@ func (a *App) markdownContentsButton(p *project, d *document) {
 	}
 	spec := ui.PopoverSpec{Align: ui.End, Width: popW, ConsumeOutsidePress: true, Title: title}
 	ui.Popover(button, &s.contentsOpen, spec, func() {
-		a.declareNativeTOCPanel(d, s, true, markdownContentsMax)
+		a.declareNativeTOCPanel(p, d, s, true, markdownContentsMax)
 	})
 }
 
@@ -468,6 +490,11 @@ func (s *markdownPreviewState) jump(d *document, index int) {
 	if w := s.web; w != nil {
 		w.line = heading.line
 		w.entry.view.Send(markdownPageScroll{Type: "scroll", Line: heading.line})
+		s.leadEditor(d)
+		return
+	}
+	if y, ok := s.view.BlockAnchorTop(heading.blockIndex); ok {
+		s.scroll = s.clamp(y)
 		s.leadEditor(d)
 		return
 	}
@@ -492,20 +519,16 @@ func (s *markdownPreviewState) showLine(d *document, line int) {
 
 // paintMarkdown lays the page out for the width it has and draws it scrolled. Beside the source
 // it first follows the editor when the editor scrolled or the page was laid out again.
-func (a *App) paintMarkdown(dc *ui.DrawContext, d *document, s *markdownPreviewState) {
+func (a *App) paintMarkdown(dc *ui.DrawContext, p *project, d *document, s *markdownPreviewState) {
 	s.area = dc.Rect
-	if s.contentsOpen && s.nativeTOCWide(d) {
-		s.pageArea = gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y, Width: dc.Rect.Width + 1 + markdownTOCSidebarWidth, Height: dc.Rect.Height}
-	} else {
-		s.pageArea = dc.Rect
-	}
 	width := dc.Rect.Width - 2*markdownPadding
 	if width <= 0 {
 		return
 	}
-	a.ensureMarkdownTOC(s)
+	a.scheduleMarkdownTOC(p, d, s)
 	relaid := false
-	if s.laidRevision != s.revision || s.laidWidth != width {
+	numbering := a.settings.MarkdownHeadingNumbers
+	if s.laidRevision != s.revision || s.laidWidth != width || s.laidHeadingNumbers != numbering {
 		// Laid out again for another width, the page keeps the source at its top there.
 		keep := -1
 		if s.laidRevision == s.revision && s.laidWidth > 0 {
@@ -521,7 +544,7 @@ func (a *App) paintMarkdown(dc *ui.DrawContext, d *document, s *markdownPreviewS
 			BlockHidden:  s.blockHidden,
 		}
 		s.height = s.view.Layout(dc.Canvas, style, &s.doc, width) + 2*markdownPadding
-		s.laidWidth, s.laidRevision = width, s.revision
+		s.laidWidth, s.laidRevision, s.laidHeadingNumbers = width, s.revision, numbering
 		relaid = true
 		if keep >= 0 {
 			if y, ok := s.view.YAtSource(s.source, keep); ok {
@@ -535,12 +558,12 @@ func (a *App) paintMarkdown(dc *ui.DrawContext, d *document, s *markdownPreviewS
 		}
 		s.keepOffset = -1
 	}
-	if s.toc.pendingJump >= 0 && s.toc.pendingJump < len(s.headings) {
+	if s.toc.pendingJump >= 0 && s.toc.pendingJump < len(s.headings) && s.tocReadyForLayout(numbering) && !s.toc.inflight {
 		idx := s.toc.pendingJump
 		s.toc.pendingJump = -1
-		s.scrollTo(d, s.headings[idx].start)
+		s.jump(d, idx)
 	}
-	if s.pendingLine >= 0 && (!s.windowed || (s.win.picked && s.shown == s.win.window)) {
+	if s.pendingLine >= 0 && (!s.windowed || (s.win.picked && s.shown == s.win.window)) && s.tocReadyForLayout(numbering) && !s.toc.inflight {
 		if y, ok := s.view.YAtSource(s.source, s.lineStart(s.pendingLine-s.lineBase)); ok {
 			s.scroll = y
 		}
@@ -686,7 +709,7 @@ func (a *App) followMarkdownLink(p *project, d *document, s *markdownPreviewStat
 	a.followDocumentLink(p, d.path, destination, func(anchor string) {
 		if d.markdown == s {
 			if index := s.headingIndex(anchor); index >= 0 {
-				a.jumpMarkdownHeading(d, s, index)
+				a.jumpMarkdownHeading(p, d, s, index)
 			}
 		}
 	})

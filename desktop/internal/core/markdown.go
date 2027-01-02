@@ -67,6 +67,7 @@ type MarkdownTocHeadingInput struct {
 type MarkdownTocRequest struct {
 	Headings     []MarkdownTocHeadingInput `json:"headings"`
 	BlockCount   int                       `json:"blockCount"`
+	Windowed     bool                      `json:"windowed,omitempty"`
 	Numbering    bool                      `json:"numbering"`
 	Query        string                    `json:"query"`
 	TocCollapsed []string                  `json:"tocCollapsed"`

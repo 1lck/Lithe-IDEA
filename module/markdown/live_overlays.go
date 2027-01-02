@@ -48,6 +48,8 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 			continue
 		}
 		switch b.kind {
+		case markdown.Heading:
+			w.declareLiveHeadingFoldOverlay(b, top, textLeft, look)
 		case markdown.Item:
 			w.declareLiveTaskCheckbox(b, top, textLeft, src, look)
 		case markdown.Code:

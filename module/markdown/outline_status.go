@@ -14,11 +14,14 @@ import (
 )
 
 func (w *previewWindow) activeHeadingIndex() int {
-	w.ensureTOC()
+	w.pollTOC()
 	if len(w.toc.nodes) == 0 {
 		return -1
 	}
 	if w.mode == modeSplit && len(w.lineStarts) > 0 {
+		if idx, ok := markdowntoc.ActiveHeadingByLayoutTop(w.toc.nodes, w.scroll+24, w.view.BlockAnchorTop); ok {
+			return idx
+		}
 		if offset, ok := w.view.SourceAtY(w.source, w.scroll+24); ok {
 			return markdowntoc.ActiveHeadingByOffset(w.toc.nodes, offset)
 		}

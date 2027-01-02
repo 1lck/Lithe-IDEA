@@ -314,8 +314,14 @@ func (a *App) outlineGo(p *project, d *document, symbol *core.DocumentSymbol) {
 	a.openFileAtPosition(p, d.path, start.Line, start.UTF16Column)
 	a.focusDocument(d.id)
 	// The editor of a page shown alone is hidden, so the page is what has to move.
-	if s := d.markdown; s != nil && d.pageMode == pageOnly {
-		s.showLine(d, start.Line)
+	// In split view, still unfold any collapsed body section hiding the target line.
+	if s := d.markdown; s != nil {
+		switch d.pageMode {
+		case pageOnly:
+			a.showMarkdownLine(p, d, s, start.Line)
+		case pageSplit:
+			a.unfoldMarkdownLine(p, d, s, start.Line)
+		}
 	}
 }
 

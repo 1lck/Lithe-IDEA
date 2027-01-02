@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/markdownhtml"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/markdowntoc"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
@@ -95,48 +96,56 @@ type previewWindow struct {
 	headings    []headingItem
 
 	// Native Viva Markdown layout state.
-	parsed          markdown.Document
-	doc             markdown.Document
-	view            components.MarkdownView
-	code            codeBlocksState
-	frontMatter     *frontMatterBlock
-	fmOffset        int
-	fmLines         int
-	fmExpanded      bool
-	fmUserToggled   bool
-	fmEditKey       string
-	fmEditVal       ui.Field
-	fmAdding        bool
-	fmNewKey        ui.Field
-	fmNewVal        ui.Field
-	alerts          []alertBlock
-	alertGroups     []alertGroup
-	sourceMarkers   []sourceLineMarker
-	laidWidth       float32
-	laidSeq         uint64
-	scroll          float32
-	height          float32
-	area            gfx.Rect
-	contentX        float32
-	contentW        float32
-	input           ui.Handlers
-	images          map[string]*gfx.Bitmap
-	imageStates     map[string]imageLoadState
-	remoteImgCtx    context.Context
-	remoteImgCancel context.CancelFunc
-	technical       technicalCache
-	codeHL          codeHighlightState
-	notes           footnoteIndex
-	drop            ui.FileDropState
-	emoji           *emojiMenu
-	equations       equationIndex
-	paintDark       bool
-	imageWidths     map[string]int
-	imageBytes      int
-	loadingImages   int
-	videos          []videoBlock
-	videoPlayers    map[string]*videoPlayerSlot
-	videoRev        int
+	parsed             markdown.Document
+	doc                markdown.Document
+	view               components.MarkdownView
+	code               codeBlocksState
+	frontMatter        *frontMatterBlock
+	fmOffset           int
+	fmLines            int
+	fmExpanded         bool
+	fmUserToggled      bool
+	fmEditKey          string
+	fmEditVal          ui.Field
+	fmAdding           bool
+	fmNewKey           ui.Field
+	fmNewVal           ui.Field
+	alerts             []alertBlock
+	alertGroups        []alertGroup
+	sourceMarkers      []sourceLineMarker
+	laidWidth          float32
+	laidSeq            uint64
+	laidHeadingNumbers bool
+	splitBlockStart    int
+	splitFirstLaidLine int
+	splitLastLaidLine  int
+	splitLastLaidBlock int
+	splitCapped        bool
+	procStarts         []int
+	tocInputSnap       []markdowntoc.HeadingInput
+	scroll             float32
+	height             float32
+	area               gfx.Rect
+	contentX           float32
+	contentW           float32
+	input              ui.Handlers
+	images             map[string]*gfx.Bitmap
+	imageStates        map[string]imageLoadState
+	remoteImgCtx       context.Context
+	remoteImgCancel    context.CancelFunc
+	technical          technicalCache
+	codeHL             codeHighlightState
+	notes              footnoteIndex
+	drop               ui.FileDropState
+	emoji              *emojiMenu
+	equations          equationIndex
+	paintDark          bool
+	imageWidths        map[string]int
+	imageBytes         int
+	loadingImages      int
+	videos             []videoBlock
+	videoPlayers       map[string]*videoPlayerSlot
+	videoRev           int
 
 	mode             viewMode
 	splitH, splitV   splitPaneTrack
@@ -485,7 +494,7 @@ func (w *previewWindow) rebuildDocument() {
 	w.applyAlertBlocks()
 	w.indexCodeBlocks()
 	w.scheduleDocCodeHighlights(&w.doc)
-	procStarts := computeLineStarts(processed)
+	w.procStarts = computeLineStarts(processed)
 	w.headings = w.headings[:0]
 	for i := range w.doc.Blocks {
 		b := &w.doc.Blocks[i]
@@ -498,7 +507,7 @@ func (w *previewWindow) rebuildDocument() {
 				title.WriteString(sp.Text)
 			}
 		}
-		line := w.fileLine(lineOfOffset(procStarts, b.Start)) + 1
+		line := w.fileLine(lineOfOffset(w.procStarts, b.Start)) + 1
 		w.headings = append(w.headings, headingItem{
 			level:      b.Level,
 			text:       title.String(),
@@ -507,8 +516,77 @@ func (w *previewWindow) rebuildDocument() {
 			line:       line,
 		})
 	}
-	w.toc.valid = false
+	if len(w.headings) > 0 {
+		snap := make([]markdowntoc.HeadingInput, len(w.headings))
+		for i, h := range w.headings {
+			snap[i] = markdowntoc.HeadingInput{
+				Level:      h.level,
+				Text:       h.text,
+				BlockIndex: h.blockIndex,
+				Start:      h.start,
+				Line:       h.line,
+			}
+		}
+		w.tocInputSnap = snap
+	} else {
+		w.tocInputSnap = nil
+	}
+	w.splitBlockStart = 0
+	w.splitCapped = false
+	w.splitFirstLaidLine = 0
+	w.splitLastLaidLine = 0
+	w.splitLastLaidBlock = 0
+	w.toc.appliedValid = false
 	w.laidWidth = -1
+}
+
+func (w *previewWindow) updateSplitLayoutRange() {
+	w.splitCapped = false
+	w.splitFirstLaidLine = 0
+	w.splitLastLaidLine = 0
+	w.splitLastLaidBlock = 0
+	if len(w.doc.Blocks) == 0 {
+		return
+	}
+	firstLaid := -1
+	lastLaid := -1
+	hasUnlaidAfter := false
+	for i := range w.doc.Blocks {
+		if w.blockHidden(i) {
+			continue
+		}
+		if _, ok := w.view.BlockAnchorTop(i); ok {
+			if firstLaid < 0 {
+				firstLaid = i
+			}
+			lastLaid = i
+		} else if lastLaid >= 0 {
+			hasUnlaidAfter = true
+			break
+		}
+	}
+	if firstLaid < 0 {
+		return
+	}
+	w.splitLastLaidBlock = lastLaid
+	w.splitFirstLaidLine = w.fileLine(lineOfOffset(w.procStarts, w.doc.Blocks[firstLaid].Start)) + 1
+	endOff := max(w.doc.Blocks[lastLaid].End-1, w.doc.Blocks[lastLaid].Start)
+	w.splitLastLaidLine = w.fileLine(lineOfOffset(w.procStarts, endOff)) + 1
+	w.splitCapped = hasUnlaidAfter || w.splitBlockStart > 0
+}
+
+func (w *previewWindow) scrollSplitToHeading(idx int) {
+	if idx < 0 || idx >= len(w.headings) {
+		return
+	}
+	h := w.headings[idx]
+	if y, ok := w.view.BlockAnchorTop(h.blockIndex); ok {
+		w.scroll = w.clampScroll(y)
+		return
+	}
+	if y, ok := w.view.YAtSource(w.source, h.start); ok {
+		w.scroll = w.clampScroll(y)
+	}
 }
 
 func (w *previewWindow) clampScroll(y float32) float32 {
@@ -516,16 +594,40 @@ func (w *previewWindow) clampScroll(y float32) float32 {
 }
 
 func (w *previewWindow) jumpHeading(idx int) {
+	w.pollTOC()
+	if w.mode == modePreview && w.tocMatchesCurrentDoc() && idx >= 0 && idx < len(w.toc.nodes) {
+		unfolded := w.unfoldBodyForJump(idx)
+		if unfolded {
+			w.scheduleTOC()
+		}
+		line := w.toc.nodes[idx].Line
+		w.ensureSourceEditor().GoToLine(line)
+		w.focusSource = true
+		w.wakes.Invalidate()
+		return
+	}
 	if idx < 0 || idx >= len(w.headings) {
 		return
 	}
 	unfolded := w.unfoldBodyForJump(idx)
 	h := w.headings[idx]
 	if w.mode == modeSplit {
-		if unfolded {
+		outOfWindow := h.blockIndex < w.splitBlockStart || (w.splitCapped && h.blockIndex > w.splitLastLaidBlock)
+		if outOfWindow {
+			nextStart := max(h.blockIndex-4, 0)
+			if h.blockIndex < w.splitBlockStart && h.blockIndex <= 8 {
+				nextStart = 0
+			}
+			w.splitBlockStart = nextStart
+			w.laidWidth = -1
 			w.toc.pendingJump = idx
-		} else if y, ok := w.view.YAtSource(w.source, h.start); ok {
-			w.scroll = w.clampScroll(y)
+		} else if unfolded {
+			w.toc.pendingJump = idx
+		} else {
+			w.scrollSplitToHeading(idx)
+		}
+		if unfolded {
+			w.scheduleTOC()
 		}
 	}
 	w.ensureSourceEditor().GoToLine(h.line)
@@ -791,11 +893,12 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	w.contentX = dc.Rect.X + previewPadding + gutterSpace + float32(layout.OffsetX)
 	w.contentW = width
 	gutterX := w.contentX - gutterSpace
-	w.ensureTOC()
+	w.scheduleTOC()
 	w.syncCodeHighlights()
 	w.codeHL.palette.Use(look.Colors.Dark, nil)
 	relaid := false
-	if w.laidSeq != w.docSeq || w.laidWidth != width {
+	numbering := w.showHeadingNumbers()
+	if w.laidSeq != w.docSeq || w.laidWidth != width || w.laidHeadingNumbers != numbering {
 		keep := -1
 		if w.laidSeq == w.docSeq && w.laidWidth > 0 {
 			if offset, ok := w.view.SourceAtY(w.source, w.scroll); ok {
@@ -815,7 +918,8 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 		}
 		w.height = w.view.Layout(dc.Canvas, style, &w.doc, width) + 2*previewPadding
 		w.sourceMarkers = nil
-		w.laidWidth, w.laidSeq = width, w.docSeq
+		w.laidWidth, w.laidSeq, w.laidHeadingNumbers = width, w.docSeq, numbering
+		w.updateSplitLayoutRange()
 		relaid = true
 		if keep >= 0 {
 			if y, ok := w.view.YAtSource(w.source, keep); ok {
@@ -823,12 +927,10 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			}
 		}
 	}
-	if w.toc.pendingJump >= 0 && w.toc.pendingJump < len(w.headings) {
+	if w.toc.pendingJump >= 0 && w.toc.pendingJump < len(w.headings) && w.tocReadyForSplitLayout() {
 		idx := w.toc.pendingJump
 		w.toc.pendingJump = -1
-		if y, ok := w.view.YAtSource(w.source, w.headings[idx].start); ok {
-			w.scroll = y
-		}
+		w.scrollSplitToHeading(idx)
 	}
 	w.scroll = w.clampScroll(w.scroll)
 	if (len(w.code.blocks) > 0 || len(w.videos) > 0 || len(w.toc.nodes) > 0) && (relaid || oldArea != w.area || oldScroll != w.scroll) {

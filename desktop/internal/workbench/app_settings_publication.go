@@ -394,6 +394,9 @@ func (a *App) applyAppSettings(next settings) bool {
 	if a.settings.DisableMarkdownRemoteImages != prev.DisableMarkdownRemoteImages {
 		a.applyMarkdownRemoteImages()
 	}
+	if a.settings.MarkdownHeadingNumbers != prev.MarkdownHeadingNumbers {
+		a.invalidateMarkdownHeadingNumbers()
+	}
 	a.applyGitAutoFetch(prev)
 	a.applyProjectAppSettings(prev)
 	if a.settings.GitConsole != prev.GitConsole && a.gitConsole != nil {
