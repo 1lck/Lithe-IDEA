@@ -40,6 +40,7 @@ type processPage struct {
 
 	widgets []byte // what Viva reported last, without what the user did
 	number  uint32 // of the last message the process accounts for in its pages
+	edit    uint32 // newest value change or submit not yet acknowledged by a page
 	page    uint32 // the page of this process that is shown
 	shown   bool
 	held    map[uint64]uint32 // the widgets the user changed, with the number their page has to account for
@@ -151,6 +152,9 @@ func (p *processPage) unmount() error {
 // arrived takes what the process sent since the last time.
 func (p *processPage) arrived() (box pageInbox, err error) {
 	p.fault = p.link.collect(func(arrived *pageInbox) { box, *arrived = *arrived, pageInbox{} })
+	if p.edit <= box.seen {
+		p.edit = 0
+	}
 	return box, p.fault
 }
 
@@ -186,18 +190,22 @@ func (p *processPage) news() bool {
 	if p.link == nil {
 		return false
 	}
-	_, _, told := p.pass()
+	_, _, told := p.pass(processInputWait)
 	return told
 }
 
-func (p *processPage) pass() (answer processAnswer, answered, told bool) {
+func (p *processPage) pass(limit time.Duration) (answer processAnswer, answered, told bool) {
 	var sizes [4]uint32
 	var size C.size_t
-	news := C.proc_page_news(p.instance(), (*C.uint32_t)(&sizes[0]), &size)
+	var submitted C.bool
+	news := C.proc_page_news(p.instance(), (*C.uint32_t)(&sizes[0]), &size, &submitted)
 	if news == nil {
 		return answer, false, false
 	}
-	answer, answered = p.tell(processInputWait, p.page, sizes, unsafe.Slice((*byte)(news), int(size)), nil)
+	if submitted {
+		p.edit = p.number + 1
+	}
+	answer, answered = p.tell(limit, p.page, sizes, unsafe.Slice((*byte)(news), int(size)), nil)
 	return answer, answered, true
 }
 
@@ -210,7 +218,7 @@ func litheProcessPageAsk(handle C.uintptr_t) C.int32_t {
 	if !ok || p.link == nil {
 		return 0
 	}
-	answer, answered, _ := p.pass()
+	answer, answered, _ := p.pass(processInputWait)
 	if !answered {
 		return -1
 	}
@@ -220,9 +228,13 @@ func litheProcessPageAsk(handle C.uintptr_t) C.int32_t {
 // report passes on what Viva said about the controls, if any of it is new.
 func (p *processPage) report() bool {
 	var size C.size_t
-	seen := C.proc_page_widgets(p.instance(), &size)
+	var edited C.bool
+	seen := C.proc_page_widgets(p.instance(), &size, &edited)
 	if seen == nil {
 		return false // Viva had no reason to declare the page again
+	}
+	if edited {
+		p.edit = p.number + 1
 	}
 	return p.reportWidgets(unsafe.Slice((*byte)(seen), int(size)), bool(C.proc_page_moved(p.instance())))
 }

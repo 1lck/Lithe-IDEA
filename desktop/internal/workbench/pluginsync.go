@@ -321,7 +321,9 @@ func (a *App) finishReloadSync(p *project, d *document) {
 		return
 	}
 	d.sync.saveAfterReload = false
-	if !d.checkFailed && !d.conflicted && !d.dirty() && d.view.Revision() == d.savedRevision {
+	// A pending editor callback can block closing a clean tab, but it
+	// does not change the disk snapshot accepted by the server.
+	if !d.checkFailed && !d.conflicted && !d.dirtySnapshot() && d.view.Revision() == d.savedRevision {
 		a.sendDocumentSaved(p, d, d.view.SavedSnapshot().String)
 	}
 }

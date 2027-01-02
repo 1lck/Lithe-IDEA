@@ -95,6 +95,7 @@ func (a *App) sessionConfig() app.Config {
 	// text service still owns composition and all ordinary editing commands.
 	pageKey, pageShortcut, pageText := config.OnKey, config.OnShortcut, config.TextInput
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
+		a.nativeFind = nil
 		watch, tracked := a.splitterBeforeKey(event)
 		result := pageKey(event)
 		if result.Handled && tracked {
@@ -110,6 +111,7 @@ func (a *App) sessionConfig() app.Config {
 		return result
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
+		a.nativeFind = nil
 		if a.customEditorShortcut(event) {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -129,6 +131,9 @@ func (a *App) sessionConfig() app.Config {
 	// it does, so the pointer resting on the popup keeps it open (pluginsemantics_hover.go).
 	pointer := config.OnPointer
 	config.OnPointer = func(event gfx.PointerEvent) gfx.EventResult {
+		if event.Kind == gfx.PointerDown {
+			a.nativeFind = nil
+		}
 		if event.Kind == gfx.PointerUp || event.Kind == gfx.PointerMove {
 			a.clearGitGutterDismissed()
 		}

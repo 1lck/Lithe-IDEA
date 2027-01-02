@@ -303,17 +303,7 @@ func (a *App) finishDocumentCheck(p *project, d *document, path string, missing 
 			waiters := d.checkWaiters
 			d.checkWaiters = nil
 			for _, done := range waiters {
-				if d.conflicted {
-					done(false)
-				} else if d.dirty() || d.view.IsComposing() {
-					if d.checkFailed {
-						done(false)
-					} else {
-						a.saveBeforeClose(p, d, done)
-					}
-				} else {
-					done(true)
-				}
+				done(!d.conflicted)
 			}
 		}
 	}
@@ -369,7 +359,7 @@ func (a *App) applyDocumentCheck(p *project, d *document, baseline rope.Rope, co
 	if d.conflicted {
 		state.Status = core.DocumentConflict
 		state.SavedRevision = uint64(min(d.savedRevision, d.view.Revision()))
-	} else if d.dirty() || d.view.IsComposing() {
+	} else if d.hasUnsettledEdits() {
 		state.Status = core.DocumentDirty
 		state.SavedRevision = uint64(min(d.savedRevision, d.view.Revision()))
 	}
