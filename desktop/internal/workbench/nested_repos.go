@@ -1065,7 +1065,10 @@ func (p *project) trackingOf(id string) (ahead, behind int) {
 
 // titleTracking counts the outgoing and incoming commits of the branch titleBranch names.
 func (p *project) titleTracking() (ahead, behind int) {
-	if p.git.branch() != "" {
+	if branch := p.git.branch(); branch != "" {
+		if head := p.observe.head; head != nil && head.branch != branch {
+			return 0, 0
+		}
 		return p.trackingOf(p.ownID())
 	}
 	if repo := p.logRepo(); repo != nil && repo.hasSnapshot() {
@@ -1078,6 +1081,9 @@ func (p *project) titleTracking() (ahead, behind int) {
 // repository the log walks when the folder is no repository itself.
 func (p *project) titleBranch() string {
 	if branch := p.git.branch(); branch != "" {
+		if head := p.observe.head; head != nil {
+			return head.branch
+		}
 		return branch
 	}
 	if repo := p.logRepo(); repo != nil && repo.hasSnapshot() {

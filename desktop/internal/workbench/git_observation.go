@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/gitmetadata"
 	"github.com/vivaui/viva/app"
 )
 
@@ -92,6 +93,8 @@ type gitObservation struct {
 	gen      int
 	metadata *core.GitMetadataContext
 	watches  map[string]*documentWatch
+	// head is the latest title preview. A single read serves it or its predecessor.
+	head, readingHead *gitHeadPreview
 	// paths holds changed paths in the observed workspace's syntax (POSIX on a remote
 	// host). full asks for a rescan whatever the paths say.
 	paths        []string
@@ -354,6 +357,9 @@ func (a *App) drainGitWatch(p *project, target gitWatchTarget, slot *documentWat
 		} else {
 			for _, name := range changes.Names {
 				a.addGitPath(p, filepath.Join(target.dir, filepath.FromSlash(name)))
+				if name == "HEAD" && p.observe.metadata != nil && target.dir == p.observe.metadata.GitDirectory {
+					a.previewGitHead(p)
+				}
 				if !target.tree && name == "refs" && !p.observe.refsTooLarge && !p.observe.refsPending {
 					if common := gitCommonDirectory(p.observe.metadata); common != "" && target.dir == common {
 						refsDir := filepath.Join(common, "refs")
@@ -371,6 +377,53 @@ func (a *App) drainGitWatch(p *project, target gitWatchTarget, slot *documentWat
 		}
 	}
 	a.scheduleGitObservation(p)
+}
+
+// A status started before this notification may still publish its changes. Only
+// one started afterwards can settle the title, even if its answer beats the read.
+type gitHeadPreview struct {
+	statusGeneration uint64
+	branch           string
+}
+
+func (a *App) previewGitHead(p *project) {
+	if p.remote != nil || p.safeMode() || p.git.branch() == "" {
+		return
+	}
+	o := &p.observe
+	o.head = &gitHeadPreview{statusGeneration: p.gitStatusGeneration.Load(), branch: p.titleBranch()}
+	if o.readingHead == nil {
+		a.readGitHead(p)
+	}
+}
+
+// Overlapping notices replace the pending read. Only the latest one can paint.
+func (a *App) readGitHead(p *project) {
+	o := &p.observe
+	head, dir, kernel := o.head, o.metadata.GitDirectory, a.kernel
+	o.readingHead = head
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		branch, err := gitmetadata.ReadHead(ctx, kernel, dir)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			a.backgroundFailedIn(ctx, "git_metadata_watch", documentLogError(err))
+		}
+		return func(a *App) {
+			if o.readingHead != head {
+				return // observation stopped or restarted
+			}
+			o.readingHead = nil
+			switch {
+			case o.head == nil:
+				return // a newer status has settled the title
+			case o.head != head:
+				a.readGitHead(p)
+			case err != nil || branch == "":
+				o.head = nil
+			default:
+				head.branch = branch
+			}
+		}
+	})
 }
 
 // startGitRefFallbackWatches narrows watching to refs/heads (non-recursive) and refs/remotes
@@ -479,17 +532,18 @@ func (a *App) addGitPath(p *project, path string) {
 	o.paths = append(o.paths, path)
 }
 
-// scheduleGitObservation starts one debounced classification of the waiting paths, or, when
-// only the working tree changed, one status read once the tree is quiet. Changes that arrive
-// meanwhile wait for the next one; a metadata change ends the wait for a quiet working tree.
+// A metadata burst shares one fixed window from its first event. Take the
+// paths at the end of that window so an early lock and the final rename can
+// trigger a single status read. Sustained writes cannot postpone the deadline.
 func (a *App) scheduleGitObservation(p *project) {
 	o := &p.observe
 	kernel, ok := a.kernel.(gitObserveKernel)
 	if !ok || a.project != p || o.metadata == nil {
 		return
 	}
+	metadataPending := o.full || len(o.paths) > 0
 	if o.running {
-		if o.hurry != nil && (o.full || len(o.paths) > 0) {
+		if o.hurry != nil && metadataPending {
 			close(o.hurry)
 			o.hurry = nil
 		}
@@ -497,14 +551,13 @@ func (a *App) scheduleGitObservation(p *project) {
 	}
 	// A working-tree change waits for the status read that runs; its end schedules the change
 	// (gitReadFinished).
-	if !o.full && len(o.paths) == 0 && (!o.worktree || p.gitRead.generation != 0) {
+	if !metadataPending && (!o.worktree || p.gitRead.generation != 0) {
 		return
 	}
-	paths, full, worktree, nestedResync := o.paths, o.full, o.worktree, o.nestedResync
-	o.paths, o.full, o.nestedResync, o.running = nil, false, false, true
-	metadata := *o.metadata
+	o.running = true
+	gen := o.gen
 	var hurry chan struct{}
-	if !full && len(paths) == 0 {
+	if !metadataPending {
 		hurry = make(chan struct{})
 		o.hurry = hurry
 	}
@@ -514,28 +567,50 @@ func (a *App) scheduleGitObservation(p *project) {
 		earliest = o.readAt + int64(pace.interval)
 	}
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		cancelled := func(a *App) { p.observe.running, p.observe.hurry = false, nil }
-		if hurry != nil {
-			if !waitForQuietWorktree(ctx, pace, changed, earliest, hurry) {
-				if ctx.Err() != nil {
-					return cancelled
-				}
-				return func(a *App) { a.finishGitObservation(p, gitChangeScope{}) }
+		var ready bool
+		if metadataPending {
+			ready = waitVcsObservation(ctx, gitObserveDebounce, nil)
+		} else {
+			ready = waitForQuietWorktree(ctx, pace, changed, earliest, hurry)
+		}
+		cancelled := ctx.Err() != nil
+		return func(a *App) {
+			if o.gen != gen {
+				return
 			}
-			return func(a *App) { a.finishGitObservation(p, gitChangeScope{status: true}) }
+			if cancelled {
+				o.running, o.hurry = false, nil
+				return
+			}
+			if !metadataPending {
+				// Metadata can arrive after the quiet wait but before this callback.
+				a.finishGitObservation(p, gitChangeScope{status: ready && o.hurry != nil})
+				return
+			}
+			a.classifyGitObservation(p, kernel)
 		}
-		timer := time.NewTimer(gitObserveDebounce)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return cancelled
-		case <-timer.C:
-		}
-		if full {
-			return func(a *App) {
-				a.finishGitObservation(p, gitChangeScope{status: true, history: true, nestedStructural: nestedResync, ignoreRule: nestedResync})
+	})
+}
+
+func (a *App) classifyGitObservation(p *project, kernel gitObserveKernel) {
+	o := &p.observe
+	paths, full, worktree, nestedResync := o.paths, o.full, o.worktree, o.nestedResync
+	o.paths, o.full, o.nestedResync = nil, false, false
+	if len(paths) == 0 {
+		a.finishGitObservation(p, gitChangeScope{status: true, history: true, nestedStructural: nestedResync, ignoreRule: nestedResync})
+		return
+	}
+	// A newly installed watch may need a full read and also have reported
+	// paths that invalidate ignore rules or require restarting observation.
+	metadata, gen := *o.metadata, o.gen
+	finish := func(scope gitChangeScope) func(*App) {
+		return func(a *App) {
+			if o.gen == gen {
+				a.finishGitObservation(p, scope)
 			}
 		}
+	}
+	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		watched := core.GitMetadataEffectsContext{
 			GitDirectory:       metadata.GitDirectory,
 			GitCommonDirectory: metadata.GitCommonDirectory,
@@ -547,7 +622,7 @@ func (a *App) scheduleGitObservation(p *project) {
 			boundPaths, err = remoteGitMetadataPaths(binding, &watched, paths)
 			if err != nil {
 				a.backgroundFailedIn(ctx, "git_metadata_changes", err)
-				return func(a *App) { a.finishGitObservation(p, gitScopeOf(nil, err)) }
+				return finish(gitScopeOf(nil, err))
 			}
 		}
 		events, err := kernel.GitClassifyMetadataChanges(ctx, metadata, boundPaths)
@@ -555,7 +630,8 @@ func (a *App) scheduleGitObservation(p *project) {
 			a.backgroundFailedIn(ctx, "git_metadata_changes", err)
 		}
 		scope := gitScopeOf(events, err)
-		scope.status = scope.status || worktree
+		scope.status = scope.status || full || worktree
+		scope.history = scope.history || full
 		effects, effectsErr := kernel.GitClassifyMetadataEffects(ctx, watched, paths, workspacePathPlatform(binding == nil))
 		if effectsErr == nil && len(effects) != len(paths) {
 			effectsErr = fmt.Errorf("Core classified %d of %d Git metadata paths", len(effects), len(paths))
@@ -571,7 +647,7 @@ func (a *App) scheduleGitObservation(p *project) {
 		}
 		scope.nestedStructural = scope.nestedStructural || nestedResync || repositories
 		scope.ignoreRule = scope.ignoreRule || nestedResync || ignoreRules
-		return func(a *App) { a.finishGitObservation(p, scope) }
+		return finish(scope)
 	})
 }
 
@@ -782,6 +858,11 @@ func (a *App) closeGitObservation(p *project) {
 	}
 	stopRemoteGitWatches(p)
 	o.gen++
+	if o.hurry != nil {
+		close(o.hurry)
+	}
+	o.running, o.hurry = false, nil
+	o.head, o.readingHead = nil, nil
 	o.watches, o.metadata, o.paths, o.full, o.nestedResync = nil, nil, nil, false, false
 	o.worktree, o.refsTooLarge, o.refsPending = false, false, false
 	o.infoPending, o.infoRecheck, o.infoStat = false, false, nil

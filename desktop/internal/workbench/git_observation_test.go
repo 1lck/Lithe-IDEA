@@ -477,6 +477,75 @@ func (k *recordingClassifyKernel) recordedPaths() []string {
 	return out
 }
 
+func TestGitObservationBatchesPathsUntilClassification(t *testing.T) {
+	k := &recordingClassifyKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h, p, _, gitDir, _ := newObservationStubHarness(t, k)
+	paths := []string{filepath.Join(gitDir, "index.lock"), filepath.Join(gitDir, "HEAD")}
+	// Two separate wakes before the window drains the debounce completion.
+	for _, path := range paths {
+		h.app.addGitPath(p, path)
+		h.app.scheduleGitObservation(p)
+	}
+	h.settleUntil("metadata batch classified", func() bool { return !p.observe.running })
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.batches) != 1 || !slices.Equal(k.batches[0], paths) {
+		t.Fatalf("metadata batches = %v, want one batch containing %v", k.batches, paths)
+	}
+}
+
+func TestGitHeadUpdatesTitleWhileStatusIsBusy(t *testing.T) {
+	old := core.GitStatus{RepositoryRoot: ".", Branch: "main", Ahead: 2, Behind: 1}
+	k := &delayedCheckoutKernel{
+		testKernel: &testKernel{Client: core.NewClient(), status: old},
+		started:    make(chan struct{}), release: make(chan struct{}),
+	}
+	h, p, _, _, _ := newObservationStubHarness(t, k)
+	release := sync.OnceFunc(func() { close(k.release) })
+	t.Cleanup(release)
+	gate := &gitStatusGate{Kernel: k, requests: make(chan chan gitStatusAnswer, 2)}
+	h.app.kernel = struct {
+		*gitStatusGate
+		gitObserveKernel
+	}{gate, k}
+	t.Cleanup(p.cancel)
+	// A linked worktree's HEAD can be outside the project and the common directory.
+	dir := t.TempDir()
+	p.observe.metadata.GitDirectory = dir
+	watch := &stubGitDirWatch{}
+	slot := &documentWatch{watch: watch}
+	p.observe.watches[dir] = slot
+	h.app.loadGit(p)
+	running := gate.next(t)
+	switchBranch := func(branch string) {
+		t.Helper()
+		writeWorktreeFile(t, dir, "HEAD", "ref: refs/heads/"+branch+"\n")
+		watch.push(app.DirectoryChanges{Names: []string{"HEAD"}})
+		h.app.drainGitWatch(p, gitWatchTarget{dir: dir}, slot)
+	}
+	switchBranch("old-branch")
+	awaitSignal(t, "first HEAD read", k.started)
+	switchBranch("topic/two")
+	release()
+	h.await("new branch on screen with status held", func() bool {
+		button, ok := h.findPageHit(h.app.text.Title.BranchMenu)
+		return p.gitRead.pending && ok && button.Value == "topic/two"
+	})
+	if ahead, behind := p.titleTracking(); ahead != 0 || behind != 0 || p.git.branch() != "main" {
+		t.Fatalf("title reused old counts or changed the status: %d/%d, branch %q", ahead, behind, p.git.branch())
+	}
+	running <- gitStatusAnswer{status: old}
+	h.await("follow-up status read", func() bool { return !p.gitRead.pending })
+	if got := p.titleBranch(); got != "topic/two" {
+		t.Fatalf("earlier read reverted the title to %q", got)
+	}
+	gate.next(t) <- gitStatusAnswer{status: core.GitStatus{RepositoryRoot: ".", Branch: "latest", Behind: 3}}
+	h.await("authoritative status", func() bool { return p.titleBranch() == "latest" })
+	if ahead, behind := p.titleTracking(); ahead != 0 || behind != 3 {
+		t.Fatalf("latest tracking = %d/%d, want 0/3", ahead, behind)
+	}
+}
+
 type gitWatchCall struct {
 	dir  string
 	tree bool
