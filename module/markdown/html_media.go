@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	obsidianImgRe   = regexp.MustCompile(`!\[\[([^\]|]+?)(?:\|([0-9]{2,4}))?\]\]`)
+	obsidianImgRe   = regexp.MustCompile(`!\[\[([^\]|\r\n]+?)(?:\|([0-9]{2,4}))?\]\]`)
 	htmlImgAttrRe   = regexp.MustCompile(`(?i)<img\b[^>]*>`)
 	htmlSrcAttrRe   = regexp.MustCompile(`(?i)\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))`)
 	htmlWidthAttrRe = regexp.MustCompile(`(?i)\bwidth\s*=\s*(?:"([0-9]+)(?:px)?"|'([0-9]+)(?:px)?'|([0-9]+))`)
