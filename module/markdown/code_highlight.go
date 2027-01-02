@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,7 +14,7 @@ import (
 )
 
 const (
-	maxCodeHighlightLines = 512
+	maxCodeHighlightLines = 2048
 	maxCodeHighlightJobs  = 2
 )
 
@@ -22,6 +23,8 @@ var moduleSyntaxRegistry = sync.OnceValue(syntax.NewRegistry)
 type codeHighlightState struct {
 	mu          sync.RWMutex
 	tokens      markdowncode.Tokens
+	access      map[markdowncode.Key]uint64
+	clock       uint64
 	pending     map[markdowncode.Block]struct{}
 	queued      []markdowncode.Block
 	running     int
@@ -39,6 +42,8 @@ func (c *codeHighlightState) clear() {
 	c.cancel = nil
 	c.ctx = nil
 	c.tokens = nil
+	c.access = nil
+	c.clock = 0
 	c.pending = nil
 	c.queued = nil
 	c.running = 0
@@ -52,14 +57,35 @@ func (c *codeHighlightState) clear() {
 	}
 }
 
-// A full cache stays stable across repaints. Reclaim it on a source change
-// so new code can be highlighted without alternating between sets of lines.
+// evictOldestLocked trims the least-recently-used lines down to target so
+// large documents keep visible code highlighted instead of wiping the whole cache.
+func (c *codeHighlightState) evictOldestLocked(target int) {
+	if len(c.tokens) <= target {
+		return
+	}
+	type entry struct {
+		key  markdowncode.Key
+		used uint64
+	}
+	entries := make([]entry, 0, len(c.tokens))
+	for k := range c.tokens {
+		entries = append(entries, entry{key: k, used: c.access[k]})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].used < entries[j].used })
+	drop := len(entries) - target
+	for i := range drop {
+		delete(c.tokens, entries[i].key)
+		delete(c.access, entries[i].key)
+	}
+}
+
+// Reclaim the oldest quarter when the cache is near capacity so active code
+// blocks remain highlighted across edits.
 func (c *codeHighlightState) trimOnEdit() {
-	c.mu.RLock()
-	full := len(c.tokens) >= maxCodeHighlightLines
-	c.mu.RUnlock()
-	if full {
-		c.clear()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.tokens) >= maxCodeHighlightLines {
+		c.evictOldestLocked(maxCodeHighlightLines * 3 / 4)
 	}
 }
 
@@ -91,7 +117,7 @@ func (w *previewWindow) syncCodeHighlights() {
 		return
 	}
 	w.codeHL.seenVersion = cur
-	w.invalidateImageLayouts()
+	w.invalidateCodeBlockLayouts()
 }
 
 // scheduleCodeHighlight runs TextMate lexical highlighting off the window
@@ -122,10 +148,16 @@ func (w *previewWindow) scheduleCodeHighlight(info, text string) {
 		if line == "" {
 			continue
 		}
-		if _, ok := c.tokens[markdowncode.Key{Language: lang, Line: line}]; !ok {
+		key := markdowncode.Key{Language: lang, Line: line}
+		if _, ok := c.tokens[key]; !ok {
 			missing = true
 			break
 		}
+		c.clock++
+		if c.access == nil {
+			c.access = make(map[markdowncode.Key]uint64)
+		}
+		c.access[key] = c.clock
 	}
 	if !missing {
 		return
@@ -173,12 +205,17 @@ func (c *codeHighlightState) finish(ctx context.Context, block markdowncode.Bloc
 		if c.tokens == nil {
 			c.tokens = make(markdowncode.Tokens, min(len(found), maxCodeHighlightLines))
 		}
+		if c.access == nil {
+			c.access = make(map[markdowncode.Key]uint64, min(len(found), maxCodeHighlightLines))
+		}
 		for raw := range strings.SplitSeq(block.Text, "\n") {
 			if len(c.tokens) >= maxCodeHighlightLines {
 				break
 			}
 			key := markdowncode.Key{Language: block.Language, Line: strings.TrimSuffix(raw, "\r")}
 			if tokens, ok := found[key]; ok && key.Line != "" {
+				c.clock++
+				c.access[key] = c.clock
 				if _, exists := c.tokens[key]; !exists {
 					c.tokens[key] = tokens
 				}

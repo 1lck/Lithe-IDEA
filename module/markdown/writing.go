@@ -28,7 +28,7 @@ func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputConte
 		if direct && w.autoPair(event) {
 			return app.TextState{Redraw: true}, nil
 		}
-		if direct && (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.ContainsAny(event.Text, "|\n\r") && w.escapeTableTextInput(start, end, event.Text) {
+		if direct && (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.ContainsAny(event.Text, "|\n\r\t") && w.escapeTableTextInput(start, end, event.Text) {
 			return app.TextState{Redraw: true}, nil
 		}
 		if direct && event.Kind == app.TextPaste && event.Text == "" && w.tryPasteClipboardImage() {

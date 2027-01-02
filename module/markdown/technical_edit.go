@@ -245,9 +245,11 @@ func (p *fenceProjection) SourceOffset(at int, _ bool) int {
 }
 
 // mathBlockProjection keeps display math blocks (`$$...$$` and ```math / ```tex
-// / ```latex fences) rendered offline while inactive, reveals the editable
-// LaTeX source in place when the caret enters, and restores rendering on leave.
+// / ```latex fences) and Mermaid diagrams (```mermaid fences) rendered offline
+// while inactive, keeps the live rendered preview anchored underneath while the
+// source is edited in place, and restores the clean diagram/formula on leave.
 type mathBlockProjection struct {
+	kind   string // "math" or "mermaid"
 	source string
 	body   string
 	state  int8 // -1 uninitialized, 0 rendered, 1 editing source
@@ -262,17 +264,23 @@ func newMathBlockProjection(doc *markdown.Document, src string) *mathBlockProjec
 	if b.Quote != 0 {
 		return nil
 	}
-	var body string
+	var kind, body string
 	switch b.Kind {
 	case markdown.Paragraph:
 		if !isDisplayMathText(src) {
 			return nil
 		}
 		trimmed := strings.TrimSpace(src)
+		kind = "math"
 		body = strings.TrimSpace(trimmed[2 : len(trimmed)-2])
 	case markdown.Code:
 		lang := strings.ToLower(firstInfoWord(b.Info))
-		if lang != "math" && lang != "tex" && lang != "latex" {
+		switch lang {
+		case "math", "tex", "latex":
+			kind = "math"
+		case "mermaid":
+			kind = "mermaid"
+		default:
 			return nil
 		}
 		body = strings.TrimSpace(b.Text)
@@ -282,7 +290,7 @@ func newMathBlockProjection(doc *markdown.Document, src string) *mathBlockProjec
 	default:
 		return nil
 	}
-	p := &mathBlockProjection{source: src, body: body, state: -1}
+	p := &mathBlockProjection{kind: kind, source: src, body: body, state: -1}
 	p.SetCaret(doc, -1)
 	return p
 }
@@ -320,15 +328,23 @@ func (p *mathBlockProjection) SetCaret(doc *markdown.Document, at int) bool {
 	}
 	p.state = next
 	doc.Reset()
+	kind := p.kind
+	if kind == "" {
+		kind = "math"
+	}
+	codeLang := "latex"
+	if kind == "mermaid" {
+		codeLang = "mermaid"
+	}
 	if next == 1 {
-		doc.AppendCode(0, "latex", codeDisplayWithEmptyPlaceholders(p.source))
+		doc.AppendCode(0, codeLang, codeDisplayWithEmptyPlaceholders(p.source))
 		p.mapSourceLines()
 		if p.body != "" {
-			doc.AppendParagraph(0, 0, []markdown.Span{technicalSpan("math", p.body, " ")})
+			doc.AppendParagraph(0, 0, []markdown.Span{technicalSpan(kind, p.body, " ")})
 		}
 		return true
 	}
-	doc.AppendParagraph(0, 0, []markdown.Span{technicalSpan("math", p.body, p.source)})
+	doc.AppendParagraph(0, 0, []markdown.Span{technicalSpan(kind, p.body, p.source)})
 	p.parts = append(p.parts[:0], locatorPart{
 		source:  locatorSpan{0, len(p.source)},
 		visible: locatorSpan{0, len(p.source)},

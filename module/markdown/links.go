@@ -23,6 +23,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+	_ "golang.org/x/image/webp"
 )
 
 // Viva keeps the label but drops non-web destinations. Match spans in source
@@ -251,6 +252,44 @@ func (w *previewWindow) resetImages() {
 	w.invalidateImageLayouts()
 }
 
+func (w *previewWindow) recordImageDim(key string, width, height int) {
+	if key == "" || width <= 0 || height <= 0 {
+		return
+	}
+	if w.imageDims == nil {
+		w.imageDims = make(map[string]image.Point)
+	}
+	if len(w.imageDims) >= maxImages*2 {
+		if _, exists := w.imageDims[key]; !exists {
+			return
+		}
+	}
+	w.imageDims[key] = image.Point{X: width, Y: height}
+}
+
+func (w *previewWindow) loadingImagePlaceholder(key string, targetW int) (gfx.Bitmap, bool) {
+	dim := w.imageDims[key]
+	if dim.X <= 0 || dim.Y <= 0 {
+		if targetW <= 0 {
+			return gfx.Bitmap{}, false
+		}
+		dim = image.Point{X: targetW, Y: max(targetW*9/16, 1)}
+	}
+	return imagePlaceholderBitmap(dim.X, dim.Y, w.around.dark()), true
+}
+
+var placeholderIDs = [2]uint64{nextImageID.Add(1), nextImageID.Add(1)}
+
+// imagePlaceholderBitmap is one pixel laid out at the size of the picture it
+// stands for, so nothing moves when the picture arrives.
+func imagePlaceholderBitmap(width, height int, dark bool) gfx.Bitmap {
+	pix, id := []byte{0xee, 0xec, 0xea, 0xff}, placeholderIDs[0]
+	if dark {
+		pix, id = []byte{0x3a, 0x36, 0x33, 0xff}, placeholderIDs[1]
+	}
+	return gfx.Bitmap{ID: id, Width: width, Height: height, Stride: 4, Pix: pix}
+}
+
 func (w *previewWindow) cacheImageBitmap(key string, bmp gfx.Bitmap) {
 	if key == "" || bmp.Width <= 0 || len(bmp.Pix) == 0 {
 		return
@@ -265,14 +304,78 @@ func (w *previewWindow) cacheImageBitmap(key string, bmp gfx.Bitmap) {
 	*slot = bmp
 	w.images[key] = slot
 	w.imageBytes += len(bmp.Pix)
+	w.recordImageDim(key, bmp.Width, bmp.Height)
 }
 
 func (w *previewWindow) invalidateImageLayouts() {
 	w.laidWidth = -1
-	if w.live != nil {
-		w.sourceView.ClearDocBlocks()
-		w.live.installed = false
+	if w.live != nil && w.sourceView != nil {
+		w.sourceView.InvalidateDocBlockLayouts(nil)
 	}
+}
+
+func (w *previewWindow) invalidateCodeBlockLayouts() {
+	w.laidWidth = -1
+	if w.live == nil || w.sourceView == nil {
+		return
+	}
+	w.sourceView.InvalidateDocBlockLayouts(func(startLine, _ int) bool {
+		b := w.flowBlock(startLine)
+		return b != nil && b.kind == markdown.Code
+	})
+}
+
+func (w *previewWindow) invalidateImageBlockLayouts(dest string) {
+	w.laidWidth = -1
+	if w.live == nil || w.sourceView == nil {
+		return
+	}
+	src := w.sourceView.TextSnapshot()
+	w.sourceView.InvalidateDocBlockLayouts(func(startLine, endLine int) bool {
+		if startLine < 0 || endLine >= src.LineCount() || startLine > endLine {
+			return true
+		}
+		from, to := src.LineStart(startLine), src.LineEnd(endLine)
+		if to-from > maxLiveBlockBytes {
+			return false
+		}
+		text, _ := src.Substring(from, to)
+		if dest != "" && strings.Contains(text, dest) {
+			return true
+		}
+		return strings.Contains(text, "![") || strings.Contains(text, "<img") || strings.Contains(text, "<IMG")
+	})
+}
+
+func (w *previewWindow) invalidateTechnicalBlockLayouts(kind string) {
+	w.laidWidth = -1
+	if w.live == nil || w.sourceView == nil {
+		return
+	}
+	src := w.sourceView.TextSnapshot()
+	w.sourceView.InvalidateDocBlockLayouts(func(startLine, endLine int) bool {
+		b := w.flowBlock(startLine)
+		if b == nil {
+			return true
+		}
+		switch kind {
+		case "mermaid":
+			return b.kind == markdown.Code
+		case "math":
+			if b.kind == markdown.Code {
+				return true
+			}
+		}
+		if startLine < 0 || endLine >= src.LineCount() || startLine > endLine {
+			return true
+		}
+		from, to := src.LineStart(startLine), src.LineEnd(endLine)
+		if to-from > maxLiveBlockBytes {
+			return false
+		}
+		text, _ := src.Substring(from, to)
+		return strings.Contains(text, "$")
+	})
 }
 
 func isRemoteHTTPURL(dest string) bool {
@@ -299,8 +402,18 @@ func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
 		// Only bounded image slots own state, not intermediate paths typed by the user.
 		return gfx.Bitmap{}, false
 	}
+	targetW := w.imageWidths[destination]
+	if targetW == 0 {
+		targetW = w.imageWidths[file]
+	}
 	if cached := w.images[file]; cached != nil {
-		return *cached, cached.Width > 0
+		if cached.Width > 0 {
+			return *cached, true
+		}
+		if w.imageStates[file] == imgStateLoading {
+			return w.loadingImagePlaceholder(file, targetW)
+		}
+		return gfx.Bitmap{}, false
 	}
 	if len(w.images) >= maxImages || w.imageBytes >= maxImageBytes || w.loadingImages >= maxConcurrentImages {
 		return gfx.Bitmap{}, false
@@ -312,10 +425,6 @@ func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
 	w.images[file] = slot
 	w.setImageState(file, imgStateLoading)
 	w.loadingImages++
-	targetW := w.imageWidths[destination]
-	if targetW == 0 {
-		targetW = w.imageWidths[file]
-	}
 	resource := map[string]string{"rootID": w.rootID, "path": file}
 	go func() {
 		raw, err := w.m.host().Workspace().ReadFile(w.ref, map[string]any{"resource": resource})
@@ -341,24 +450,32 @@ func (w *previewWindow) previewImage(destination string) (gfx.Bitmap, bool) {
 				if bitmap.Width > 0 && w.imageBytes+len(bitmap.Pix) <= maxImageBytes {
 					*slot = bitmap
 					w.imageBytes += len(bitmap.Pix)
+					w.recordImageDim(file, bitmap.Width, bitmap.Height)
 					w.setImageState(file, imgStateReady)
 				} else {
 					w.setImageState(file, imgStateFailed)
 				}
 			}
-			w.invalidateImageLayouts()
+			w.invalidateImageBlockLayouts(destination)
 			w.wakes.Invalidate()
 		})
 	}()
-	return gfx.Bitmap{}, false
+	return w.loadingImagePlaceholder(file, targetW)
 }
 
 func (w *previewWindow) previewRemoteImage(rawURL string) (gfx.Bitmap, bool) {
 	if w.m != nil && w.m.settings != nil && w.m.settings.get().DisableRemoteImages {
 		return gfx.Bitmap{}, false
 	}
+	targetW := w.imageWidths[rawURL]
 	if cached := w.images[rawURL]; cached != nil {
-		return *cached, cached.Width > 0
+		if cached.Width > 0 {
+			return *cached, true
+		}
+		if w.imageStates[rawURL] == imgStateLoading {
+			return w.loadingImagePlaceholder(rawURL, targetW)
+		}
+		return gfx.Bitmap{}, false
 	}
 	if len(w.images) >= maxImages || w.imageBytes >= maxImageBytes || w.loadingImages >= maxConcurrentImages {
 		return gfx.Bitmap{}, false
@@ -374,7 +491,6 @@ func (w *previewWindow) previewRemoteImage(rawURL string) (gfx.Bitmap, bool) {
 	w.images[rawURL] = slot
 	w.setImageState(rawURL, imgStateLoading)
 	w.loadingImages++
-	targetW := w.imageWidths[rawURL]
 	fetchCtx := w.fetchRemoteImageCtx
 	fetchLegacy := w.fetchRemoteImage
 	go func() {
@@ -418,7 +534,7 @@ func (w *previewWindow) previewRemoteImage(rawURL string) (gfx.Bitmap, bool) {
 				// A quick off/on cycle can leave the new layout waiting for a
 				// slot still held by a canceled request. Retry when one opens.
 				if !w.closed && w.loadingImages == maxConcurrentImages-1 {
-					w.invalidateImageLayouts()
+					w.invalidateImageBlockLayouts(rawURL)
 					if w.wakes != nil {
 						w.wakes.Invalidate()
 					}
@@ -429,16 +545,17 @@ func (w *previewWindow) previewRemoteImage(rawURL string) (gfx.Bitmap, bool) {
 				if bitmap.Width > 0 && w.imageBytes+len(bitmap.Pix) <= maxImageBytes {
 					*slot = bitmap
 					w.imageBytes += len(bitmap.Pix)
+					w.recordImageDim(rawURL, bitmap.Width, bitmap.Height)
 					w.setImageState(rawURL, imgStateReady)
 				} else {
 					w.setImageState(rawURL, imgStateFailed)
 				}
 			}
-			w.invalidateImageLayouts()
+			w.invalidateImageBlockLayouts(rawURL)
 			w.wakes.Invalidate()
 		})
 	}()
-	return gfx.Bitmap{}, false
+	return w.loadingImagePlaceholder(rawURL, targetW)
 }
 
 func fetchRemoteImageHTTP(ctx context.Context, rawURL string) ([]byte, string, error) {
@@ -447,7 +564,7 @@ func fetchRemoteImageHTTP(ctx context.Context, rawURL string) ([]byte, string, e
 		return nil, "", err
 	}
 	req.Header.Set("User-Agent", "Lithe-Markdown-Studio/0.1")
-	req.Header.Set("Accept", "image/png,image/jpeg,image/gif,image/svg+xml,*/*;q=0.5")
+	req.Header.Set("Accept", "image/webp,image/png,image/jpeg,image/gif,image/svg+xml,*/*;q=0.5")
 	resp, err := remoteImageClient.Do(req)
 	if err != nil {
 		return nil, "", err
