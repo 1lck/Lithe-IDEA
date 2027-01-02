@@ -759,10 +759,6 @@ func (w *previewWindow) paintAlertFrames(dc *ui.DrawContext, look windowLook, co
 	if len(w.alertGroups) == 0 {
 		return
 	}
-	anchors := w.view.Anchors()
-	if len(anchors) == 0 {
-		return
-	}
 	dc.Canvas.Clip(dc.Rect)
 	defer dc.Canvas.Unclip()
 	borderMix := float32(0.22)
@@ -770,12 +766,19 @@ func (w *previewWindow) paintAlertFrames(dc *ui.DrawContext, look windowLook, co
 		borderMix = 0.28
 	}
 	for _, g := range w.alertGroups {
-		if g.firstBlock >= len(anchors) {
+		firstTop, firstBottom, ok := w.view.BlockAnchorBounds(g.firstBlock)
+		if !ok {
 			continue
 		}
-		last := min(g.lastBlock, len(anchors)-1)
-		top := originY + anchors[g.firstBlock].Top - 6
-		bottom := originY + anchors[last].Bottom + 6
+		lastBottom := firstBottom
+		for b := g.lastBlock; b >= g.firstBlock; b-- {
+			if _, bot, ok := w.view.BlockAnchorBounds(b); ok {
+				lastBottom = bot
+				break
+			}
+		}
+		top := originY + firstTop - 6
+		bottom := originY + lastBottom + 6
 		if bottom <= dc.Rect.Y || top >= dc.Rect.Y+dc.Rect.Height {
 			continue
 		}
@@ -791,17 +794,14 @@ func (w *previewWindow) paintAlertIcons(dc *ui.DrawContext, look windowLook, con
 	if len(w.alertGroups) == 0 {
 		return
 	}
-	anchors := w.view.Anchors()
-	if len(anchors) == 0 {
-		return
-	}
 	dc.Canvas.Clip(dc.Rect)
 	defer dc.Canvas.Unclip()
 	for _, g := range w.alertGroups {
-		if g.firstBlock >= len(anchors) {
+		firstTop, ok := w.view.BlockAnchorTop(g.firstBlock)
+		if !ok {
 			continue
 		}
-		y := originY + anchors[g.firstBlock].Top + 2
+		y := originY + firstTop + 2
 		if y+16 <= dc.Rect.Y || y >= dc.Rect.Y+dc.Rect.Height {
 			continue
 		}

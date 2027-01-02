@@ -57,6 +57,11 @@ type liveEditor struct {
 	candidates  []editorview.DocBlockCandidate
 	first, last int
 	installed   bool
+	numbering   bool
+	foldSynced  bool
+	foldSeq     uint64
+	foldRev     int
+	foldGen     uint64
 }
 
 var bareMarkerRe = regexp.MustCompile(`^(?:#{1,6}|[-+*]|[0-9]{1,9}[.)])$`)
@@ -245,7 +250,14 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 	})
 	w.syncCodeHighlights()
 	w.codeHL.palette.Use(w.liveColors.Dark, nil)
+	w.scheduleTOC()
 	l := w.live
+	numbering := w.showHeadingNumbers()
+	if l.numbering != numbering {
+		l.numbering = numbering
+		l.installed = false
+	}
+	w.syncLiveSectionFolds(v)
 	first, last, ok := v.VisibleLineRange()
 	if !ok {
 		first, last = 0, liveMargin

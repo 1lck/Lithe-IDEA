@@ -175,6 +175,43 @@ func TestMarkdownNativePreviewRestoreDefaults(t *testing.T) {
 	}
 }
 
+func TestMarkdownHeadingNumbersRestoreDefaults(t *testing.T) {
+	var changes []bool
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:       func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English,
+		SetMarkdownHeadingNumbers: func(on bool) {
+			changes = append(changes, on)
+		},
+	}), Values{Language: "en"})
+	w.sess.page = pageGeneral
+	d := openWindow(t, w, func(c *app.Config) { c.Height = 900 })
+	d.selectTab(tabLabel("desktop.settings.tabs.markdown"))
+
+	label := i18n.Shared(i18n.English, "settings.editor.markdownHeadingNumbers")
+	help := i18n.Shared(i18n.English, "settings.editor.markdownHeadingNumbersHelp")
+	if d.hit(label).Checked {
+		t.Fatal("heading numbers should default to disabled")
+	}
+	d.click(label)
+	d.pump()
+	if info := d.hintHit(help); info.Label != i18n.Shared(i18n.English, "native.moreInformation") {
+		t.Fatalf("heading numbers info accessibility = %+v", info)
+	}
+	if !d.hit(label).Checked || !w.sess.values.MarkdownHeadingNumbers {
+		t.Fatalf("toggling heading numbers on failed: checked=%v val=%v", d.hit(label).Checked, w.sess.values.MarkdownHeadingNumbers)
+	}
+	d.click(i18n.For(i18n.English).Settings.RestoreDefaults)
+	d.pump()
+	if d.hit(label).Checked || w.sess.values.MarkdownHeadingNumbers {
+		t.Fatalf("Restore Defaults did not reset heading numbers: checked=%v val=%v", d.hit(label).Checked, w.sess.values.MarkdownHeadingNumbers)
+	}
+	if len(changes) != 2 || !changes[0] || changes[1] {
+		t.Fatalf("expected callbacks [true false], got %v", changes)
+	}
+}
+
 func TestMarkdownWritingModesIndependentAndRestoreDefaults(t *testing.T) {
 	var got [2]bool
 	var calls [][2]bool

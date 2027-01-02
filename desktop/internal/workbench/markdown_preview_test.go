@@ -142,6 +142,7 @@ func TestMarkdownContentsJumpsToHeading(t *testing.T) {
 func chooseMarkdownHeading(t *testing.T, h *harness, s *markdownPreviewState, heading string) {
 	t.Helper()
 	h.sendNamed(i18n.Shared(h.app.language(), "desktop.markdown.contents"))
+	h.settleChain()
 	if !s.contentsOpen {
 		t.Fatal("Contents did not open the list of headings")
 	}
@@ -156,6 +157,7 @@ func chooseMarkdownHeading(t *testing.T, h *harness, s *markdownPreviewState, he
 		t.Fatalf("the list does not show %q: %v", heading, h.driver.Snapshot().Labels)
 	}
 	h.sendClick(center(entry))
+	h.settleChain()
 	if s.contentsOpen {
 		t.Fatal("choosing a heading left the list open")
 	}
@@ -204,9 +206,11 @@ func TestMarkdownContentsIndentsHeadingsByLevel(t *testing.T) {
 	if setup-intro != markdownContentsIndent || keys-setup != markdownContentsIndent || usage != intro {
 		t.Fatalf("the headings start at %v, %v, %v and %v, want each level %d further in", intro, setup, keys, usage, markdownContentsIndent)
 	}
-	// The shallowest headings are not indented: the page's headings start at the second level.
-	if list.Width == 0 || intro-list.X != markdownContentsInset {
-		t.Fatalf("the shallowest heading starts at %v in the list at %v, want %d in", intro, list, markdownContentsInset)
+	// The shallowest headings are not indented past the leading disclosure column: the page's
+	// headings start at the second level.
+	wantInset := float32(markdownContentsInset) + markdownTOCChevronSlot + 2
+	if list.Width == 0 || math.Abs(float64((intro-list.X)-wantInset)) > 2 {
+		t.Fatalf("the shallowest heading starts at %v in the list at %v, want ~%v in", intro, list, wantInset)
 	}
 }
 

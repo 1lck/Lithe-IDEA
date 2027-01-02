@@ -168,6 +168,7 @@ type Values struct {
 	// MarkdownNativePreview draws Markdown files natively rather than in the web page; the
 	// web page is the default.
 	MarkdownNativePreview   bool
+	MarkdownHeadingNumbers  bool
 	HideMarkdownFloatingBar bool
 	MarkdownToolbar         bool
 	MarkdownFocusMode       bool
@@ -777,8 +778,10 @@ type Options struct {
 	SetDisableAutoSave func(bool)
 	// SetMarkdownNativePreview hands a change of Values.MarkdownNativePreview to the settings owner.
 	SetMarkdownNativePreview func(bool)
-	SetMarkdownBars          func(hideFloating, top bool)
-	SetMarkdownWritingModes  func(focus, typewriter bool)
+	// SetMarkdownHeadingNumbers hands a change of Values.MarkdownHeadingNumbers to the settings owner.
+	SetMarkdownHeadingNumbers func(bool)
+	SetMarkdownBars           func(hideFloating, top bool)
+	SetMarkdownWritingModes   func(focus, typewriter bool)
 	// SetDisableMarkdownRemoteImages hands a change of Values.DisableMarkdownRemoteImages to the
 	// settings owner.
 	SetDisableMarkdownRemoteImages func(bool)

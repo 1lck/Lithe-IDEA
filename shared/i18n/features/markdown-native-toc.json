@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "settings.editor.markdownHeadingNumbers",
+      "description": "Switch label: show consistent hierarchical section numbers on Markdown headings and TOC",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownHeadingNumbersHelp",
+      "description": "Information explaining hierarchical heading numbering, skipped-level compaction, and that source text and anchors are unchanged",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.tocSearch",
+      "description": "Placeholder and accessible label for searching headings in the native Markdown TOC",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.tocEmpty",
+      "description": "Empty state shown in the native Markdown TOC when the document has no headings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.tocNoMatches",
+      "description": "Empty state shown when no heading matches the TOC search query",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.tocMatchCount",
+      "description": "Count of matched headings over total headings in the native Markdown TOC search bar",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "matched": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.markdown.tocExpandAll",
+      "description": "Tooltip and accessible name for expanding all TOC tree branches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.tocCollapseAll",
+      "description": "Tooltip and accessible name for collapsing all TOC tree branches",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.tocClose",
+      "description": "Tooltip and accessible name for closing the floating native Markdown TOC",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.tocExpandBranch",
+      "description": "Accessible name for expanding sub-headings under a TOC item",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.tocCollapseBranch",
+      "description": "Accessible name for collapsing sub-headings under a TOC item",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.tocWindowRange",
+      "description": "Compact range label shown in the TOC header when a large Markdown file is rendered one window at a time",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "start": "string",
+        "end": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.markdown.tocWindowRangeHelp",
+      "description": "Tooltip explaining why large Markdown files display headings and numbering for the currently loaded window only",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sectionFold",
+      "description": "Tooltip and accessible name for collapsing a section under a Markdown heading in the preview body",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sectionUnfold",
+      "description": "Tooltip and accessible name for expanding a collapsed Markdown section in the preview body",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sectionFoldedHint",
+      "description": "Tooltip on the TOC badge indicating that this heading's section is folded in the preview body",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.tocNumberingToggle",
+      "description": "Tooltip and accessible name for toggling hierarchical heading numbering from the TOC header",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "settings.editor.markdownHeadingNumbers": "Show heading numbers in native preview",
+      "settings.editor.markdownHeadingNumbersHelp": "Displays consistent hierarchical numbers (such as 1, 1.1, 1.1.1) on headings in the native preview and table of contents. Skipped heading levels compact automatically without zeros. Display only; source files and anchor links are never modified.",
+      "desktop.markdown.tocSearch": "Filter headings…",
+      "desktop.markdown.tocEmpty": "No headings in this document",
+      "desktop.markdown.tocNoMatches": "No matching headings",
+      "desktop.markdown.tocMatchCount": "{matched}/{total}",
+      "desktop.markdown.tocExpandAll": "Expand all",
+      "desktop.markdown.tocCollapseAll": "Collapse all",
+      "desktop.markdown.tocClose": "Close contents",
+      "desktop.markdown.tocExpandBranch": "Expand sub-headings",
+      "desktop.markdown.tocCollapseBranch": "Collapse sub-headings",
+      "desktop.markdown.tocWindowRange": "Window: lines {start}–{end} of {total}",
+      "desktop.markdown.tocWindowRangeHelp": "Files over 1 MiB render one window at a time to keep scrolling responsive. Headings and numbering reflect the loaded window and update automatically when scrolling to another window.",
+      "desktop.markdown.sectionFold": "Collapse section",
+      "desktop.markdown.sectionUnfold": "Expand section",
+      "desktop.markdown.sectionFoldedHint": "Section collapsed in preview",
+      "desktop.markdown.tocNumberingToggle": "Toggle heading numbers"
+    },
+    "zh-CN": {
+      "settings.editor.markdownHeadingNumbers": "在原生预览中显示标题层级编号",
+      "settings.editor.markdownHeadingNumbersHelp": "为原生预览正文标题与目录显示一致的层级编号（如 1、1.1、1.1.1），跳级标题按实际层级连续编号、不补零。仅用于视觉显示，不会修改源文件或锚点链接。",
+      "desktop.markdown.tocSearch": "搜索标题…",
+      "desktop.markdown.tocEmpty": "当前文档没有标题",
+      "desktop.markdown.tocNoMatches": "没有匹配的标题",
+      "desktop.markdown.tocMatchCount": "{matched}/{total}",
+      "desktop.markdown.tocExpandAll": "全部展开",
+      "desktop.markdown.tocCollapseAll": "全部折叠",
+      "desktop.markdown.tocClose": "关闭目录",
+      "desktop.markdown.tocExpandBranch": "展开子标题",
+      "desktop.markdown.tocCollapseBranch": "折叠子标题",
+      "desktop.markdown.tocWindowRange": "当前窗口：第 {start}–{end} 行 / 共 {total} 行",
+      "desktop.markdown.tocWindowRangeHelp": "超过 1 MiB 的大文件按窗口分段渲染以保持流畅滚动。目录与编号仅反映当前已加载窗口，滚动换窗后自动更新。",
+      "desktop.markdown.sectionFold": "折叠章节",
+      "desktop.markdown.sectionUnfold": "展开章节",
+      "desktop.markdown.sectionFoldedHint": "该章节在正文中已折叠",
+      "desktop.markdown.tocNumberingToggle": "切换标题层级编号"
+    }
+  }
+}

@@ -526,10 +526,14 @@ func (s *markdownPreviewState) layout(canvas *gfx.Canvas, style components.Markd
 		end := len(s.doc.Blocks)
 		s.doc.Blocks = append(s.doc.Blocks, markdown.Block{})
 		probe := style
+		prevHidden := style.BlockHidden
 		complete := false
 		probe.BlockHidden = func(i int) bool {
-			complete = i == end
-			return complete
+			if i == end {
+				complete = true
+				return true
+			}
+			return prevHidden != nil && prevHidden(i)
 		}
 		height := s.view.Layout(canvas, probe, &s.doc, width)
 		s.doc.Blocks = s.doc.Blocks[:end]

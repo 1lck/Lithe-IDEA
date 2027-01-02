@@ -147,6 +147,24 @@ function collect(side, dir) {
   writeFileSync(manifest, JSON.stringify({ ...side.meta, files: hashes }, null, 2));
 }
 
+const lineBandScenarios = [
+  'BenchmarkEditorViewPaint/line-bands/100KiB',
+  'BenchmarkEditorViewPaint/line-bands/10MiB',
+  'BenchmarkEditorViewType/line-bands/100KiB',
+  'BenchmarkEditorViewType/line-bands/10MiB',
+];
+
+// PR #3710 added line-bands paint/type benchmarks to editorview/perf_bench_test.go
+// before registering them in dependency-scenarios.mjs. Require them on any base
+// checkout that already defines them, without relaxing validation when absent.
+export function reconcileBaseScenarios(baseRoot, baseScenarios) {
+  const editor = baseScenarios.editor ?? [];
+  if (editor.includes(lineBandScenarios[0])) return baseScenarios;
+  const benchFile = join(baseRoot, 'desktop/internal/editorview/perf_bench_test.go');
+  if (!existsSync(benchFile) || !read(benchFile).includes('name: "line-bands"')) return baseScenarios;
+  return { ...baseScenarios, editor: [...editor, ...lineBandScenarios] };
+}
+
 async function run(options) {
   const out = resolve(options.out);
   mkdirSync(out, { recursive: false }); // Never mix with a previous attempt.
@@ -155,7 +173,8 @@ async function run(options) {
     const head = revision(resolve(options.head), options['head-sha']);
     // A PR may introduce a command and its benchmark together. The clean base
     // checkout defines what must have run there, independently of the samples.
-    const { scenarios: baseScenarios } = await import(pathToFileURL(join(base.root, 'scripts/desktop/perf/dependency-scenarios.mjs')));
+    const { scenarios: rawBaseScenarios } = await import(pathToFileURL(join(base.root, 'scripts/desktop/perf/dependency-scenarios.mjs')));
+    const baseScenarios = reconcileBaseScenarios(base.root, rawBaseScenarios);
     for (const [suite, names] of Object.entries(baseScenarios)) {
       for (const name of names) {
         if (!scenarios[suite]?.includes(name)) throw new Error(`removed benchmark: ${name}`);

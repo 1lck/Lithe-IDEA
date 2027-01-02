@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -304,7 +305,7 @@ func TestMarkdownOutlineDropsTheAnswerForAnotherFile(t *testing.T) {
 }
 
 // TestMarkdownOutlineMovesThePageShownAlone: going to a heading while the page is shown without
-// its source scrolls the page to the heading.
+// its source scrolls the page to the heading, including unfolding a collapsed ancestor section.
 func TestMarkdownOutlineMovesThePageShownAlone(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	d := openMarkdown(t, h, longMarkdown())
@@ -321,5 +322,51 @@ func TestMarkdownOutlineMovesThePageShownAlone(t *testing.T) {
 	h.settle()
 	if line := pageTopLine(d.markdown); line != 55 {
 		t.Fatalf("the page has line %d at its top, want Part 12's line 55", line)
+	}
+
+	// Fold a parent section containing a child heading and verify Structure outlineGo unfolds
+	// the parent before scrolling to the child's laid-out top.
+	var nested strings.Builder
+	nested.WriteString("# Parent Chapter\n\n")
+	for i := range 25 {
+		fmt.Fprintf(&nested, "Parent filler line %d.\n\n", i)
+	}
+	nested.WriteString("## Hidden Child\n\nChild paragraph.\n\n")
+	for i := range 25 {
+		fmt.Fprintf(&nested, "Tail filler line %d.\n\n", i)
+	}
+	h2 := newHarness(t, &testKernel{Client: core.NewClient()})
+	d2 := openMarkdown(t, h2, nested.String())
+	h2.click(center(h2.hitLabeled(i18n.Shared(h2.app.language(), "editor.markdownPreviewView"))))
+	if d2.pageMode != pageOnly {
+		t.Fatalf("d2 page mode = %d, want pageOnly (%d)", d2.pageMode, pageOnly)
+	}
+	h2.click(center(h2.hitLabeled(i18n.Shared(h2.app.language(), "desktop.markdown.contents"))))
+	if len(d2.markdown.toc.nodes) != 2 {
+		t.Fatalf("nested nodes = %d, want 2", len(d2.markdown.toc.nodes))
+	}
+	h2.app.post(func(a *App) { a.toggleBodySectionFold(a.project, d2, d2.markdown, 0) })
+	h2.settleChain()
+	if len(d2.markdown.toc.hidden) == 0 {
+		t.Fatal("parent section did not hide child blocks")
+	}
+	showStructure(t, h2, d2)
+	var childSym *core.DocumentSymbol
+	for _, r := range h2.app.editor.outline.rows {
+		if r.symbol != nil && r.symbol.Name == "Hidden Child" {
+			childSym = r.symbol
+			break
+		}
+	}
+	if childSym == nil {
+		t.Fatalf("Structure panel did not list Hidden Child: %q", outlineNames(&h2.app.editor.outline))
+	}
+	h2.app.post(func(a *App) { a.outlineGo(a.project, d2, childSym) })
+	h2.settleChain()
+	if len(d2.markdown.toc.bodyFolded) != 0 || len(d2.markdown.toc.hidden) != 0 {
+		t.Fatalf("outlineGo did not unfold parent section: bodyFolded=%v hidden=%v", d2.markdown.toc.bodyFolded, d2.markdown.toc.hidden)
+	}
+	if line := pageTopLine(d2.markdown); line != childSym.SelectionRange.Start.Line {
+		t.Fatalf("page top line after outlineGo to folded child = %d, want %d", line, childSym.SelectionRange.Start.Line)
 	}
 }

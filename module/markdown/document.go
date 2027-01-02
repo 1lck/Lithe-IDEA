@@ -37,6 +37,7 @@ func (w *previewWindow) close() {
 	w.codeHL.clear()
 	w.refreshPending = false
 	w.closeStats()
+	w.closeTOC()
 	w.closeSource()
 	w.closeVideoPlayers()
 	w.code.closeFullscreen()

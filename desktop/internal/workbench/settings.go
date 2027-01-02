@@ -326,6 +326,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetMarkdownNativePreview: func(value bool) {
 			a.post(func(a *App) { a.setMarkdownNativePreview(value) })
 		},
+		SetMarkdownHeadingNumbers: func(value bool) {
+			a.post(func(a *App) { a.setMarkdownHeadingNumbers(value) })
+		},
 		SetDisableMarkdownRemoteImages: func(value bool) {
 			a.post(func(a *App) { a.setDisableMarkdownRemoteImages(value) })
 		},
@@ -809,6 +812,7 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 		MarkdownNativePreview:         a.settings.MarkdownNativePreview,
 		HideMarkdownFloatingBar:       a.settings.HideMarkdownFloatingBar,
 		MarkdownToolbar:               a.settings.MarkdownToolbar,
+		MarkdownHeadingNumbers:        a.settings.MarkdownHeadingNumbers,
 		MarkdownFocusMode:             a.settings.MarkdownFocusMode,
 		MarkdownTypewriterMode:        a.settings.MarkdownTypewriterMode,
 		DisableMarkdownRemoteImages:   a.settings.DisableMarkdownRemoteImages,

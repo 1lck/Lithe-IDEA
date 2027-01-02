@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attempt, commands, dependencyChanged, effectiveModule, effectiveViva } from './dependency-bench.mjs';
+import { attempt, commands, dependencyChanged, effectiveModule, effectiveViva, reconcileBaseScenarios } from './dependency-bench.mjs';
 import { checks, historyRSS, historyTest, readSuite, scenarios, validateChecks } from './dependency-scenarios.mjs';
 import { digest, files, report } from './dependency-report.mjs';
 
@@ -143,7 +143,7 @@ test('a failed suite is reported and the rest still run', () => {
 });
 
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 50, 9, 102, 6, 3, 34]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [193, 36, 50, 9, 103, 6, 3, 34]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);
@@ -182,6 +182,19 @@ test('an older checkout already has live editing but lacks the new thumbnail ben
   delete baseScenarios.markdown;
   const { markdown } = report(dir, { ...expected, baseScenarios });
   assert.match(markdown, /MarkdownImageThumbnail\|— → 6\|.*新增场景/);
+});
+
+test('reconcileBaseScenarios requires line-bands only when the base checkout defines them', t => {
+  const dir = mkdtempSync(join(root, '.dependency-base-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const withoutBands = { ...scenarios, editor: scenarios.editor.filter(name => !name.includes('/line-bands/')) };
+  assert.equal(reconcileBaseScenarios(dir, withoutBands).editor.length, withoutBands.editor.length);
+  mkdirSync(join(dir, 'desktop/internal/editorview'), { recursive: true });
+  writeFileSync(join(dir, 'desktop/internal/editorview/perf_bench_test.go'), '{name: "line-bands", kind: editorperf.Go}\n');
+  const reconciled = reconcileBaseScenarios(dir, withoutBands);
+  assert.equal(reconciled.editor.length, withoutBands.editor.length + 4);
+  assert.ok(reconciled.editor.includes('BenchmarkEditorViewPaint/line-bands/100KiB'));
+  assert.ok(reconciled.editor.includes('BenchmarkEditorViewType/line-bands/10MiB'));
 });
 
 test('reports current revisions and long-term drift under budget; stale evidence and missing raw files fail closed', t => {

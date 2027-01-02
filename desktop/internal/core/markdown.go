@@ -53,6 +53,79 @@ func (c *Client) MarkdownOutline(ctx context.Context, source string) ([]Document
 	return response.Symbols, err
 }
 
+// MarkdownTocHeadingInput is one parsed heading in reading order for markdown.toc.
+type MarkdownTocHeadingInput struct {
+	Level      int    `json:"level"`
+	Text       string `json:"text"`
+	BlockIndex int    `json:"blockIndex"`
+	Start      int    `json:"start"`
+	Line       int    `json:"line"`
+}
+
+// MarkdownTocRequest asks Core to project native Markdown TOC hierarchy, numbering,
+// search filtering, hidden body blocks, and jump-unfold keys.
+type MarkdownTocRequest struct {
+	Headings     []MarkdownTocHeadingInput `json:"headings"`
+	BlockCount   int                       `json:"blockCount"`
+	Windowed     bool                      `json:"windowed,omitempty"`
+	Numbering    bool                      `json:"numbering"`
+	Query        string                    `json:"query"`
+	TocCollapsed []string                  `json:"tocCollapsed"`
+	BodyFolded   []string                  `json:"bodyFolded"`
+	JumpIndex    *int                      `json:"jumpIndex,omitempty"`
+}
+
+// MarkdownTocNode is one normalized heading node returned by markdown.toc.
+type MarkdownTocNode struct {
+	Index           int    `json:"index"`
+	Key             string `json:"key"`
+	Level           int    `json:"level"`
+	Text            string `json:"text"`
+	Number          string `json:"number"`
+	Depth           int    `json:"depth"`
+	Parent          *int   `json:"parent"`
+	HasChildren     bool   `json:"hasChildren"`
+	BlockIndex      int    `json:"blockIndex"`
+	SectionEndBlock int    `json:"sectionEndBlock"`
+	Foldable        bool   `json:"foldable"`
+	Start           int    `json:"start"`
+	Line            int    `json:"line"`
+}
+
+// MarkdownTocRow is one visible TOC row after applying query or tocCollapsed.
+type MarkdownTocRow struct {
+	Index        int  `json:"index"`
+	DirectMatch  bool `json:"directMatch"`
+	TocCollapsed bool `json:"tocCollapsed"`
+	BodyFolded   bool `json:"bodyFolded"`
+}
+
+// MarkdownTocResponse is the projected TOC returned by markdown.toc.
+type MarkdownTocResponse struct {
+	Nodes        []MarkdownTocNode `json:"nodes"`
+	VisibleRows  []MarkdownTocRow  `json:"visibleRows"`
+	MatchCount   int               `json:"matchCount"`
+	HiddenBlocks []int             `json:"hiddenBlocks"`
+	UnfoldKeys   []string          `json:"unfoldKeys"`
+}
+
+// MarkdownToc projects native Markdown TOC hierarchy, numbering, search filter,
+// hidden body blocks, and jump-unfold keys using Core's shared rules.
+func (c *Client) MarkdownToc(ctx context.Context, in MarkdownTocRequest) (MarkdownTocResponse, error) {
+	if in.Headings == nil {
+		in.Headings = []MarkdownTocHeadingInput{}
+	}
+	if in.TocCollapsed == nil {
+		in.TocCollapsed = []string{}
+	}
+	if in.BodyFolded == nil {
+		in.BodyFolded = []string{}
+	}
+	var response MarkdownTocResponse
+	err := c.Execute(ctx, "markdown.toc", in, &response)
+	return response, err
+}
+
 // MarkdownStats holds deterministic prose and structure counts computed by Core's
 // markdown.stats command.
 type MarkdownStats struct {

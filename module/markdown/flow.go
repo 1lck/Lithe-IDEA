@@ -5,6 +5,7 @@
 package main
 
 import (
+	"hash/maphash"
 	"regexp"
 	"strconv"
 	"strings"
@@ -249,9 +250,16 @@ func (w *previewWindow) buildFlowCandidates(src rope.Rope) {
 		hash := next.hash ^ uint64(next.align)<<60
 		if next.toc {
 			hash = l.tocHash(src)
-		} else if next.alertHead {
-			// Editing the preceding line can turn a literal marker into a title.
-			hash ^= 1 << 63
+		} else {
+			if next.kind == markdown.Heading {
+				if hs := w.liveHeadingStyleForLine(next.first); hs != (components.MarkdownHeadingStyle{}) {
+					hash ^= maphash.String(l.seed, hs.Prefix+"\x00"+hs.FoldedBadge)
+				}
+			}
+			if next.alertHead {
+				// Editing the preceding line can turn a literal marker into a title.
+				hash ^= 1 << 63
+			}
 		}
 		l.candidates = append(l.candidates, editorview.DocBlockCandidate{
 			StartLine: next.first, EndLine: next.last, ContentHash: hash,
@@ -404,6 +412,9 @@ func (w *previewWindow) layoutFlowBlock(_ *gfx.Canvas, l editorview.DocBlockLayo
 		style.LineHeight = size * t.line / vivaHeadingScale
 		style.CodeSize = size
 		b.Level, b.Quote = 1, 0
+		if hs := w.liveHeadingStyleForLine(l.StartLine); hs != (components.MarkdownHeadingStyle{}) {
+			style.HeadingBlock = func(int) components.MarkdownHeadingStyle { return hs }
+		}
 	case markdown.Item, markdown.Paragraph:
 		if toc, ok := l.Projection.(*tocProjection); ok && !toc.editing {
 			style.Size = codeSize
@@ -653,7 +664,11 @@ func (w *previewWindow) paintHeadingBadge(canvas *gfx.Canvas, b *liveBlock, area
 		return
 	}
 	t := headingType[min(b.level, 6)]
-	r := gfx.Rect{X: area.X - 24, Y: area.Y + (w.around.bodyFontSize()*t.size*t.line-14)/2, Width: 17, Height: 14}
+	badgeX := area.X - 24
+	if w.liveBlockFoldable(*b) {
+		badgeX = area.X - 44
+	}
+	r := gfx.Rect{X: badgeX, Y: area.Y + (w.around.bodyFontSize()*t.size*t.line-14)/2, Width: 17, Height: 14}
 	canvas.RoundedBorder(r, 2, 1, c.border, gfx.Color{})
 	label := "h" + strconv.Itoa(b.level)
 	style := gfx.TextStyle{Size: 9, Color: c.marker}

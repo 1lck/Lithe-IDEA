@@ -1030,6 +1030,10 @@ func (w *window) footer() {
 			if w.ctrl.opts.SetMarkdownNativePreview != nil {
 				w.ctrl.opts.SetMarkdownNativePreview(false)
 			}
+			w.sess.values.MarkdownHeadingNumbers = false
+			if w.ctrl.opts.SetMarkdownHeadingNumbers != nil {
+				w.ctrl.opts.SetMarkdownHeadingNumbers(false)
+			}
 			w.sess.values.DisableMarkdownRemoteImages = false
 			if w.ctrl.opts.SetDisableMarkdownRemoteImages != nil {
 				w.ctrl.opts.SetDisableMarkdownRemoteImages(false)

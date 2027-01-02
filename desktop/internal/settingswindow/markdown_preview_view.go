@@ -58,6 +58,7 @@ func (w *window) markdownEditingCard() {
 func (w *window) markdownPreviewCard() {
 	language := w.marketLanguage()
 	native := w.sess.values.MarkdownNativePreview
+	headingNumbers := w.sess.values.MarkdownHeadingNumbers
 	loadRemote := !w.sess.values.DisableMarkdownRemoteImages
 	w.card(i18n.Shared(language, "settings.editor.markdownPreview"), i18n.Shared(language, "settings.editor.markdownPreviewDescription"), func() {
 		ui.Part("markdown-native-preview-row")
@@ -73,6 +74,20 @@ func (w *window) markdownPreviewCard() {
 			}
 			ui.Part("markdown-native-preview-info")
 			w.infoButton(i18n.Shared(language, "settings.editor.markdownNativePreviewHelp"))
+		})
+		ui.Part("markdown-heading-numbers-row")
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
+			ui.Part("markdown-heading-numbers")
+			if ui.Switch(&headingNumbers, i18n.Shared(language, "settings.editor.markdownHeadingNumbers")).Changed() {
+				if !w.sess.finished.Load() && w.sess.values.MarkdownHeadingNumbers != headingNumbers {
+					w.sess.values.MarkdownHeadingNumbers = headingNumbers
+					if w.ctrl.opts.SetMarkdownHeadingNumbers != nil {
+						w.ctrl.opts.SetMarkdownHeadingNumbers(headingNumbers)
+					}
+				}
+			}
+			ui.Part("markdown-heading-numbers-info")
+			w.infoButton(i18n.Shared(language, "settings.editor.markdownHeadingNumbersHelp"))
 		})
 		ui.Part("markdown-remote-images-row")
 		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
