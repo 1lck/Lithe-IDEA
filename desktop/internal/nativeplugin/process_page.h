@@ -152,9 +152,11 @@ bool proc_page_moved(uintptr_t page);
 /* Forgets what another process was told. The page stays as it is. */
 void proc_page_renew(uintptr_t page);
 /* What Viva reported while the page was declared. NULL if it was not since the last call. */
-const uint8_t *proc_page_widgets(uintptr_t page, size_t *n);
+const uint8_t *proc_page_widgets(uintptr_t page, size_t *n, bool *edited);
+/* A submit received after the last frame, without taking it from the page. */
+bool proc_page_has_submit(uintptr_t page);
 /* What was painted and typed since the last call and the process does not know: the sizes
  * of ProcSeen and what they are of. NULL if there is nothing. */
-const uint8_t *proc_page_news(uintptr_t page, uint32_t sizes[4], size_t *n);
+const uint8_t *proc_page_news(uintptr_t page, uint32_t sizes[4], size_t *n, bool *submitted);
 
 #endif

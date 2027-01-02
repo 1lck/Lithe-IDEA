@@ -303,17 +303,7 @@ func (a *App) finishDocumentCheck(p *project, d *document, path string, missing 
 			waiters := d.checkWaiters
 			d.checkWaiters = nil
 			for _, done := range waiters {
-				if d.conflicted {
-					done(false)
-				} else if d.dirty() || d.view.IsComposing() {
-					if d.checkFailed {
-						done(false)
-					} else {
-						a.saveBeforeClose(p, d, done)
-					}
-				} else {
-					done(true)
-				}
+				done(!d.conflicted)
 			}
 		}
 	}
@@ -333,6 +323,11 @@ func (a *App) applyDocumentCheck(p *project, d *document, baseline rope.Rope, co
 	if d.saving || !d.view.HasSavedSnapshot(baseline) {
 		d.checkPending = true
 		return
+	}
+	// A retry clears checkFailed before it reads the file. Only a successful
+	// reload can establish a new snapshot to report after this one is invalid.
+	if err != nil || changed {
+		d.sync.saveAfterReload = false
 	}
 	if errors.Is(err, errRemoteDisconnected) {
 		// The host is checked again once the connection opens (reconnectRemote); a close waits
@@ -356,6 +351,7 @@ func (a *App) applyDocumentCheck(p *project, d *document, baseline rope.Rope, co
 		if !d.recoveredConflict {
 			a.clearDocumentConflict(d)
 		}
+		a.finishReloadSync(p, d)
 		return
 	}
 	revision := uint64(d.view.Revision())
@@ -363,7 +359,7 @@ func (a *App) applyDocumentCheck(p *project, d *document, baseline rope.Rope, co
 	if d.conflicted {
 		state.Status = core.DocumentConflict
 		state.SavedRevision = uint64(min(d.savedRevision, d.view.Revision()))
-	} else if d.dirty() || d.view.IsComposing() {
+	} else if d.hasUnsettledEdits() {
 		state.Status = core.DocumentDirty
 		state.SavedRevision = uint64(min(d.savedRevision, d.view.Revision()))
 	}
@@ -400,6 +396,10 @@ func (a *App) applyDocumentCheck(p *project, d *document, baseline rope.Rope, co
 			a.clearDocumentConflict(d)
 			a.refreshOpenFilesSearchIfActive(p)
 			if !d.large {
+				// The watcher skips open files. A server still starting will
+				// receive this revision in its first Open instead of a Change.
+				d.sync.saveAfterReload = d.sync.running || d.sync.opened || a.languageServerStarting(d.languageID)
+				a.finishReloadSync(p, d)
 				a.recordExternalChange(p, d.path, observed, historyTexts{beforeText: previous, afterText: d.view.TextSnapshot()})
 			}
 		} else {

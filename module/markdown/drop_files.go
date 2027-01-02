@@ -1,16 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
 )
 
 const maxDroppedImage = 64 << 20
@@ -44,27 +40,31 @@ func (w *previewWindow) takeDroppedFiles() {
 	settings, root, doc, nl := w.m.settings.get(), w.rootPath, w.path, w.newline()
 	revision, docID := v.Revision(), w.docID
 	go func() {
-		links := make([]string, 0, len(paths))
-		var failed error
-		for _, path := range paths {
-			link, err := droppedLink(settings, root, doc, path)
-			if err != nil {
-				failed = err
-				continue
-			}
-			links = append(links, link)
-		}
+		text, failed := droppedLinks(settings, root, doc, paths, nl)
 		w.post(func() {
 			if failed != nil {
 				w.m.notifyError(w.ref, tr(w.lang, "drop.failed"))
 			}
-			if w.closed || w.docID != docID || w.sourceView == nil || w.sourceView.Revision() != revision || len(links) == 0 {
+			if w.closed || w.docID != docID || w.sourceView == nil || w.sourceView.Revision() != revision || text == "" {
 				return
 			}
-			text := strings.Join(links, nl+nl)
 			w.replaceSource(at, at, text, at+len(text), at+len(text))
 		})
 	}()
+}
+
+func droppedLinks(settings moduleSettings, root, doc string, paths []string, nl string) (string, error) {
+	links := make([]string, 0, len(paths))
+	var failed error
+	for _, path := range paths {
+		link, err := droppedLink(settings, root, doc, path)
+		if err != nil {
+			failed = err
+			continue
+		}
+		links = append(links, link)
+	}
+	return strings.Join(links, nl+nl), failed
 }
 
 // openDroppedDocument opens a Markdown or text file of the workspace.
@@ -105,11 +105,10 @@ func droppedLink(s moduleSettings, root, doc, path string) (string, error) {
 	label := strings.NewReplacer("[", `\[`, "]", `\]`).Replace(strings.TrimSuffix(name, filepath.Ext(name)))
 	image := slices.Contains(droppedImageExts, strings.ToLower(filepath.Ext(name)))
 	if rel, ok := insideFolder(root, path); ok {
-		dest := relativeLink(doc, rel)
 		if image {
-			return "![" + label + "](" + dest + ")", nil
+			return imageLink(s, doc, rel, label), nil
 		}
-		return "[" + label + "](" + dest + ")", nil
+		return "[" + label + "](" + relativeLink(doc, rel) + ")", nil
 	}
 	if !image {
 		file := filepath.ToSlash(path)
@@ -129,30 +128,10 @@ func droppedLink(s moduleSettings, root, doc, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	stem, ext := strings.TrimSuffix(name, filepath.Ext(name)), filepath.Ext(name)
-	for i := range 100 {
-		if i > 0 {
-			name = fmt.Sprintf("%s-%d%s", stem, i, ext)
-		}
-		target, err := resolveImageTarget(s, root, doc, name, label)
-		if err != nil {
-			return "", err
-		}
-		existing, err := os.Lstat(target.absPath)
-		if errors.Is(err, os.ErrNotExist) {
-			if err := os.MkdirAll(filepath.Dir(target.absPath), 0o755); err != nil {
-				return "", err
-			}
-			return target.markdownLink, atomicfile.Write(target.absPath, data, 0o644)
-		}
-		if err != nil {
-			return "", err
-		}
-		if existing.Mode().IsRegular() && existing.Size() == int64(len(data)) {
-			if same, err := os.ReadFile(target.absPath); err == nil && bytes.Equal(same, data) {
-				return target.markdownLink, nil
-			}
-		}
+	target, err := resolveImageTarget(s, root, doc, name, label)
+	if err != nil {
+		return "", err
 	}
-	return "", errors.New("too many files with this name")
+	target, err = saveImage(s, root, doc, target, label, data, true)
+	return target.markdownLink, err
 }

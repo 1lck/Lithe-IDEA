@@ -24,6 +24,9 @@ typedef struct Panel {
     LitheNativeInvoke invoke;
     LitheNativeCancel cancel;
     int selected, dialog, focus, jump, clear, spin, submitted, chords, narrow, watch, late, follow;
+#ifdef EDITOR_INPUT
+    int queued;
+#endif
     int64_t next;
     uint32_t color, answers, notices, drawn_notices;
     char title[128], answer[160], notice[160], filter[64], link[64];
@@ -110,10 +113,21 @@ static VivaStatus painted(Panel *p, VivaCtx ctx, VivaStatus (*paint)(VivaCtx, ui
     return viva_draw(p->call, ctx, &a);
 }
 
+static void call(Panel *p, uint64_t id, const char *function, const char *params);
+
 static void done(void *instance, uint64_t id, uint32_t status, const uint8_t *result, uint32_t n) {
     Panel *p = instance;
     if (id == p->request) p->request = 0;
     snprintf(p->answer, sizeof p->answer, "answer %u to %u: %u %.*s", (unsigned)++p->answers, (unsigned)id, (unsigned)status, (int)n, result ? (const char *)result : "");
+#ifdef EDITOR_RETRY
+    if (id == 100 && status == LITHE_NATIVE_FAILED) call(p, 102, "slow", "[2]");
+#endif
+#ifdef EDITOR_INPUT
+    if (id == 100 && p->queued) {
+        p->queued = 0;
+        call(p, 102, "slow", "[2]");
+    }
+#endif
     redraw(p);
 }
 
@@ -127,6 +141,10 @@ static void edited(uint64_t owner, uint64_t generation, const VivaEditEvent *eve
     Panel *p = user;
     if (event->action == VIVA_EDIT_CANCEL) p->clear = 1;
     else p->submitted++, snprintf(p->answer, sizeof p->answer, "submitted %.*s", (int)event->value.len, event->value.data);
+#ifdef EDITOR_SUBMIT
+    if (event->action == VIVA_EDIT_SUBMIT && event->value.len == 4 && !memcmp(event->value.data, "edit", 4))
+        call(p, 100, "slow", "[]");
+#endif
     redraw(p);
 }
 
@@ -210,6 +228,16 @@ PART(search) {
     VivaLayoutArgs layout = {.size = sizeof layout, .mask = VIVA_LAYOUT_WIDTH, .width = 150};
     TRY(viva_layout(p->call, ctx, &layout));
     TRY(viva_text_field(p->call, ctx, &a, &s));
+#ifdef EDITOR_INPUT
+    if ((s.flags & VIVA_INPUT_CHANGED) && !(s.flags & VIVA_INPUT_COMPOSING)) {
+#ifdef CRASH_BEFORE_INVOKE
+        if (s.value.len == 1) *(volatile char *)1 = 0;
+#endif
+        if (s.value.len == 1) call(p, 100, "slow", "[]");
+        if (s.value.len == 2) p->queued = 1;
+        if (s.value.len == 3) call(p, 101, "fail", "[]");
+    }
+#endif
     snprintf(p->filter, sizeof p->filter, "%.*s%s", (int)s.value.len, s.value.data ? s.value.data : "", s.flags & VIVA_INPUT_FOCUSED ? "|" : "");
     TRY(say(p, ctx, p->filter));
     VivaLayoutArgs bar = {.size = sizeof bar, .mask = VIVA_LAYOUT_GROW | VIVA_LAYOUT_HEIGHT, .grow = 1, .height = 12};
@@ -314,6 +342,9 @@ static VivaStatus measure(VivaCtx ctx, uint64_t owner, uint64_t generation, cons
 
 static VivaStatus draw(VivaCtx ctx, void *instance) {
     Panel *p = instance;
+#ifdef FAIL_DRAW_ON_NOTIFY
+    if (p->notices) return VIVA_ERR_INTERNAL;
+#endif
     p->drawn_notices = p->notices;
     TRY(painted(p, ctx, measure, p));
     VivaLayoutArgs layout = {.size = sizeof layout, .mask = VIVA_LAYOUT_GROW | VIVA_LAYOUT_PAD_TOP | VIVA_LAYOUT_PAD_LEFT, .grow = 1, .pad_top = 6, .pad_left = 6};

@@ -44,15 +44,18 @@ type documentSync struct {
 	full bool
 	// running says a background synchronization is in flight.
 	running bool
+	// saveAfterReload belongs only to the latest accepted disk revision.
+	saveAfterReload bool
+	// An Open or Change can publish before Core returns its document version.
+	pendingDiagnostics *core.PluginDiagnosticsEvent
+	// Only versioned reports are tied to the exact buffer that was edited.
+	versionedDiagnostics bool
 }
 
 // reset forgets the session state and invalidates in-flight work. It leaves the
 // document itself untouched.
 func (s *documentSync) reset() {
-	s.generation++
-	s.uri, s.pluginID = "", ""
-	s.opened, s.full, s.running = false, false, false
-	s.pending = nil
+	*s = documentSync{generation: s.generation + 1}
 }
 
 // documentSyncServer is the language server that serves a document, if it is
@@ -109,6 +112,12 @@ func (a *App) documentEdited(p *project, d *document, edit editorview.Edit) {
 	a.scheduleAutoCompletion(p, d, edit)
 	a.scheduleAutoSignatureHelp(p, d, edit)
 	s := &d.sync
+	s.saveAfterReload = false
+	s.pendingDiagnostics = nil
+	if s.versionedDiagnostics {
+		s.versionedDiagnostics = false
+		a.clearPluginFileDiagnostics(s.pluginID, d.path)
+	}
 	if s.full || len(s.pending) >= maxPendingDocumentChanges {
 		s.full, s.pending = true, nil
 	} else {
@@ -220,10 +229,7 @@ func (a *App) finishDocumentOpen(p *project, d *document, server *pluginServer, 
 		s.full = true
 		a.startDocumentSync(p, d)
 	}
-	a.resumeDeferredSemantics()
-	if a.semanticDocumentReady(d) {
-		a.resumePreCommitSync(d)
-	}
+	a.resumeAfterDocumentSync(p, d)
 }
 
 // closeLateDocument closes a document whose Open finished after the editor or
@@ -265,8 +271,18 @@ func (a *App) finishDocumentChange(p *project, d *document, generation uint64, r
 	if d.view.Revision() != revision || s.full || len(s.pending) > 0 {
 		a.startDocumentSync(p, d)
 	}
+	a.resumeAfterDocumentSync(p, d)
+}
+
+func (a *App) resumeAfterDocumentSync(p *project, d *document) {
+	// Deferred code actions need the diagnostics for the accepted version.
+	if event := d.sync.pendingDiagnostics; event != nil && a.semanticDocumentReady(d) {
+		d.sync.pendingDiagnostics = nil
+		a.applyPluginDiagnostics(d.sync.pluginID, *event)
+	}
 	a.resumeDeferredSemantics()
 	if a.semanticDocumentReady(d) {
+		a.finishReloadSync(p, d)
 		a.resumePreCommitSync(d)
 	}
 }
@@ -294,18 +310,43 @@ func (a *App) openDocumentsForPlugin(p *project, server *pluginServer, languageI
 	}
 }
 
-// syncDocumentSaved tells the session that an exact buffer was written to disk.
+// Core can accept text before the server is ready to receive didSave. Either
+// completion can arrive first, and a later disk check can supersede the text.
+func (a *App) finishReloadSync(p *project, d *document) {
+	if !d.sync.saveAfterReload || !a.semanticDocumentReady(d) || d.checking || d.checkPending {
+		return
+	}
+	server, owner := a.documentSyncServer(d)
+	if server == nil || server.project != p || owner != d.sync.pluginID || !server.isReady() {
+		return
+	}
+	d.sync.saveAfterReload = false
+	// A pending editor callback can block closing a clean tab, but it
+	// does not change the disk snapshot accepted by the server.
+	if !d.checkFailed && !d.conflicted && !d.dirtySnapshot() && d.view.Revision() == d.savedRevision {
+		a.sendDocumentSaved(p, d, d.view.SavedSnapshot().String)
+	}
+}
+
+// text is the immutable output of the completed write. A newer edit may
+// already be visible by the time this callback runs.
+func (a *App) syncDocumentSaved(p *project, d *document, text []byte) {
+	d.sync.saveAfterReload = false
+	a.sendDocumentSaved(p, d, func() string { return string(text) })
+}
+
+// sendDocumentSaved tells the session that an exact buffer was written to disk.
 // It is best effort: the server may not support didSave, and a failure is
 // logged rather than reported as a save failure.
-func (a *App) syncDocumentSaved(p *project, d *document, text []byte) {
+func (a *App) sendDocumentSaved(p *project, d *document, saved func() string) {
 	s := &d.sync
 	server, pluginID := a.documentSyncServer(d)
 	if server == nil || !s.opened || s.pluginID != pluginID || s.uri == "" {
 		return
 	}
-	uri, saved := s.uri, string(text)
+	uri := s.uri
 	a.background(p, documentSyncTimeout, func(ctx context.Context) func(*App) {
-		_, err := server.session.Documents.Save(ctx, uri, saved)
+		_, err := server.session.Documents.Save(ctx, uri, saved())
 		ctxErr := ctx.Err()
 		return func(a *App) {
 			if err != nil {

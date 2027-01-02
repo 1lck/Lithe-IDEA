@@ -220,7 +220,7 @@ func (a *App) pluginViewTabBody(p *project, tab *pluginViewTab) {
 	}
 	ui.KeyInt(tab.id)
 	ui.Column().Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		a.pluginViewStateBody(tab.view)
+		a.pluginViewStateBody(tab.view, nil)
 	})
 }
 

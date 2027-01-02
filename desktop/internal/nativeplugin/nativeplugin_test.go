@@ -528,6 +528,60 @@ func TestBridgeQueuedReplies(t *testing.T) {
 	}
 }
 
+func TestBridgeEditorSaveWaitsForQueuedReply(t *testing.T) {
+	b := newBridge(t.Context(), Options{
+		Invoke: func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+			return json.RawMessage("true"), nil
+		},
+	}, true)
+	defer b.retire()
+	c, status := b.reserve(1, 1)
+	if status != ok {
+		t.Fatal(status)
+	}
+	b.run(c, "edit", json.RawMessage("[]")) // returned before Save, not yet delivered
+	ready, release := b.beginEditorSave(nil, nil)
+	defer release()
+	select {
+	case err := <-ready:
+		t.Fatalf("save overtook the queued callback: %v", err)
+	default:
+	}
+	if b.cancelCall(1) != ok || b.take() != nil {
+		t.Fatal("queued reply was not cancelled")
+	}
+	if err := receive(t, ready); err == nil {
+		t.Fatal("save ignored the cancelled edit")
+	}
+}
+
+func TestBridgeEditorFailureDoesNotMaskCancellation(t *testing.T) {
+	var observed error
+	b := newBridge(t.Context(), Options{
+		Invoke: func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+			return nil, context.DeadlineExceeded
+		},
+		EditorFailed: func(err error) { observed = err },
+	}, true)
+	defer b.retire()
+	c, status := b.reserve(1, 1)
+	if status != ok {
+		t.Fatal(status)
+	}
+	b.run(c, "edit", json.RawMessage("[]"))
+	if observed != context.DeadlineExceeded {
+		t.Fatalf("missing timeout before save: %v", observed)
+	}
+	ready, release := b.beginEditorSave(nil, nil)
+	defer release()
+	if b.cancelCall(1) != ok {
+		t.Fatal("could not cancel the queued completion")
+	}
+	if err := receive(t, ready); err != errEditorCall {
+		t.Fatalf("expected cancellation independently of the observed timeout, got %v", err)
+	}
+}
+
 func TestBridgeRejectsInvalidOrRetiredRequests(t *testing.T) {
 	const owner = ^uint64(0)
 	failure := errors.New("backend error")

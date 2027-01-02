@@ -92,7 +92,7 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
   const plan = commands('out', 'linux');
   for (const suite of Object.keys(scenarios)) {
     const command = plan.find(item => item.name === suite);
-    if (['modules', 'agentManager', 'terminal'].includes(suite)) {
+    if (['modules', 'agentManager', 'markdown', 'terminal'].includes(suite)) {
       assert.match(command.cmd, /desktop-go\.sh$/);
       const regex = new RegExp(command.args[command.args.indexOf('-bench') + 1]);
       for (const name of scenarios[suite]) assert.match(name.split('/')[0], regex);
@@ -143,7 +143,7 @@ test('a failed suite is reported and the rest still run', () => {
 });
 
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 40, 9, 102, 6, 34]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 40, 9, 102, 6, 3, 34]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);
@@ -174,6 +174,14 @@ test('a new benchmark needs six head samples and no invented base result', t => 
   assert.match(markdown, /MarkdownEditPlan\|— → 6\|.*新增场景/);
   const missing = fixture(t, { base: added, head: added });
   assert.throws(() => report(missing.dir, { ...missing.expected, baseScenarios }), /missing scenarios/);
+});
+
+test('an older checkout already has live editing but lacks the new thumbnail benchmark', t => {
+  const { dir, expected } = fixture(t, { base: 'BenchmarkMarkdownImageThumbnail' });
+  const baseScenarios = { ...scenarios };
+  delete baseScenarios.markdown;
+  const { markdown } = report(dir, { ...expected, baseScenarios });
+  assert.match(markdown, /MarkdownImageThumbnail\|— → 6\|.*新增场景/);
 });
 
 test('reports current revisions and long-term drift under budget; stale evidence and missing raw files fail closed', t => {

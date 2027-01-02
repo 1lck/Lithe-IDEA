@@ -240,6 +240,7 @@ type Runner struct {
 		mu       sync.Mutex
 		sessions map[string]*eventGate
 	}
+	editorWrites editorWrites
 	// hostAPIFailed receives Core host-API catalog or authorization failures.
 	hostAPIFailed atomic.Pointer[HostAPIFailed]
 	// trace is the detailed-diagnostics switch of the sessions this runner started.
@@ -899,6 +900,13 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 	// pending requests, and cancelled when the backend cancels it.
 	answers := newAnswerGroup(ctx)
 	defer answers.wait()
+	var writes map[int]*editorWrite
+	defer func() {
+		// A malformed event can end the batch before every worker starts.
+		for _, write := range writes {
+			r.editorWrites.finish(write, errHostResponseAborted)
+		}
+	}()
 	// Once nothing serves the session it has ended or is being stopped: a trace switch
 	// would only be refused.
 	defer r.untrackTrace(session.ID)
@@ -917,18 +925,26 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 			return err
 		}
 		terminalState := ""
-		for _, event := range events {
+		writes = r.editorWrites.register(session.PluginID, events)
+		for i, event := range events {
 			switch event.Type {
 			case EventHostRequest:
-				id, err := hostRequestID(event)
-				if err != nil {
-					return err
-				}
-				if id == "" {
-					return errors.New("pluginbackend: a host request carries no identifier")
+				write := writes[i]
+				var id string
+				if write != nil {
+					id = write.requestID
+					delete(writes, i)
+				} else {
+					id, err = hostRequestID(event)
+					if err != nil {
+						return err
+					}
+					if id == "" {
+						return errors.New("pluginbackend: a host request carries no identifier")
+					}
 				}
 				answers.start(id, func(answerCtx context.Context) error {
-					return r.answer(answerCtx, session, event)
+					return r.answer(answerCtx, session, write, event)
 				})
 			case EventHostRequestCancelled:
 				id, err := hostRequestID(event)
@@ -1053,7 +1069,12 @@ func (g *answerGroup) wait() {
 }
 
 // answer relays one forwarded host request through the registered handlers.
-func (r *Runner) answer(ctx context.Context, session Session, event core.BackendEvent) error {
+func (r *Runner) answer(ctx context.Context, session Session, write *editorWrite, event core.BackendEvent) error {
+	receiptErr := errHostResponseAborted
+	if write != nil {
+		ctx = context.WithValue(ctx, editorWriteKey{}, write)
+		defer func() { r.editorWrites.finish(write, receiptErr) }()
+	}
 	var payload struct {
 		HostRequestID string          `json:"hostRequestID"`
 		Service       string          `json:"service"`
@@ -1071,7 +1092,6 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 	service := payload.Service
 	ctx, settle := pluginhost.TrackResponse(ctx)
 	// Release dependent calls even if dispatch or the wire reply panics.
-	receiptErr := errHostResponseAborted
 	defer func() { settle(receiptErr) }()
 	authCtx := ctx
 	if _, bounded := ctx.Deadline(); !bounded {
@@ -1105,7 +1125,14 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 		result, failure = r.services.Respond(pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: session.PluginID, SessionID: session.ID}), method, payload.Params)
 	}
 	var hostFailure *core.PluginHostFailure
+	var refusal error
 	if failure != nil {
+		refusal = errors.New(failure.Code)
+		if write != nil {
+			r.editorWrites.mu.Lock()
+			r.editorWrites.rejectLocked(write, refusal)
+			r.editorWrites.mu.Unlock()
+		}
 		hostFailure = &core.PluginHostFailure{
 			Code:    failure.Code,
 			Message: failure.Message,
@@ -1114,8 +1141,11 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 	}
 	err := r.kernel.RespondPluginHostRequest(ctx, session.ID, payload.HostRequestID, result, hostFailure)
 	receiptErr = err
-	if receiptErr == nil && failure != nil {
-		receiptErr = errors.New(failure.Code)
+	if receiptErr == nil {
+		receiptErr = refusal
+	}
+	if write != nil && receiptErr == nil {
+		receiptErr = ctx.Err()
 	}
 	return err
 }

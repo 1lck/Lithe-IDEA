@@ -23,6 +23,7 @@ typedef struct Page {
     uintptr_t asks;
     uint32_t process, shown; /* counts the processes: that which is heard, and that of the calls */
     bool drawn, other_theme, other, moved;
+    bool edited, submitted;
 } Page;
 
 /* The calls come from a process in which anything may have gone wrong. */

@@ -30,7 +30,7 @@ func minimalLosslessWebP() []byte {
 }
 
 func TestMilestone3WebPDecodeAndCachedDimensionPlaceholder(t *testing.T) {
-	bmp := decodeImageBytes(minimalLosslessWebP(), "image/webp", "pic.webp", 0)
+	bmp := decodeImageBytes(minimalLosslessWebP(), 0)
 	if bmp.Width != 1 || bmp.Height != 1 {
 		t.Fatalf("WebP decode = %dx%d, want 1x1", bmp.Width, bmp.Height)
 	}

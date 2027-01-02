@@ -161,8 +161,19 @@ var emojiNames = sync.OnceValue(func() map[string]string {
 	return names
 })
 
-// shorthandSpan reads an emoji name or a footnote reference at the start of s.
+// shorthandSpan reads a wiki image, emoji name or footnote reference at the start of s.
 func shorthandSpan(s string, style markdown.Style) (markdown.Span, int) {
+	if s[0] == '!' {
+		if !strings.HasPrefix(s, "![[") {
+			return markdown.Span{}, 0
+		}
+		m := obsidianPrefix.FindStringSubmatch(s)
+		if m == nil || isVideoExtension(m[1]) {
+			return markdown.Span{}, 0
+		}
+		dest := encodeMarkdownPath(strings.TrimSpace(m[1]))
+		return markdown.Span{Text: m[0], Image: dest, Style: style | markdown.Mono | imageSourceStyle}, len(m[0])
+	}
 	if s[0] == ':' {
 		end := strings.IndexByte(s[1:min(len(s), 48)], ':')
 		if end <= 0 {

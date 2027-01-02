@@ -22,6 +22,11 @@ func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputConte
 	onEvent := func(event app.TextEvent) (app.TextState, error) {
 		start, end := v.SelectionOffsets()
 		direct := !v.IsComposing() && !w.isReadOnly() && !v.HasExtraCarets()
+		// A hosted editor can receive the platform event directly, including
+		// a paste from the system menu. Empty TextPaste is also used for cut.
+		if direct && (event.Kind == app.TextPasteNoText || event.Kind == app.TextPaste && event.Text != "" && looksLikeImageFile(event.Text)) && w.tryPasteClipboardImage() {
+			return app.TextState{Redraw: true}, nil
+		}
 		if direct && start != end && w.wrapInput(event) {
 			return app.TextState{Redraw: true}, nil
 		}
@@ -29,9 +34,6 @@ func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputConte
 			return app.TextState{Redraw: true}, nil
 		}
 		if direct && (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.ContainsAny(event.Text, "|\n\r\t") && w.escapeTableTextInput(start, end, event.Text) {
-			return app.TextState{Redraw: true}, nil
-		}
-		if direct && event.Kind == app.TextPaste && event.Text == "" && w.tryPasteClipboardImage() {
 			return app.TextState{Redraw: true}, nil
 		}
 		startQuery := start == end && (event.Text == "/" || event.Text == "／") && !w.m.settings.get().DisableSlashMenu
@@ -301,24 +303,18 @@ func (w *previewWindow) writingShortcut(e gfx.KeyEvent) bool {
 	case "`":
 		return w.formatSelection("`", "")
 	case "v":
-		if start, end := v.Selection(); start != end {
-			if value, err := app.ClipboardText(); err == nil && w.pasteLink(value) {
-				return true
-			}
+		value, err := app.ClipboardText()
+		if (err != nil || value == "" || looksLikeImageFile(value)) && w.tryPasteClipboardImage() {
+			return true
+		}
+		start, end := v.Selection()
+		if start != end && w.pasteLink(value) {
+			return true
 		}
 		if w.pasteHTML() {
 			return true
 		}
-		if value, err := app.ClipboardText(); err == nil && value != "" {
-			if strings.ContainsAny(value, "|\n\r") {
-				start, end := v.Selection()
-				if w.escapeTableTextInput(start, end, value) {
-					return true
-				}
-			}
-		} else {
-			return w.tryPasteClipboardImage()
-		}
+		return strings.ContainsAny(value, "|\n\r") && w.escapeTableTextInput(start, end, value)
 	}
 	return false
 }

@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/vivaui/viva/app"
 )
 
 // Keep in sync with lithe_native.h.
@@ -49,9 +50,12 @@ type bridge struct {
 
 	// Admission includes queued replies. Never hold mu across a backend,
 	// wake, or C callback: complete can immediately submit another request.
-	mu      sync.Mutex
-	pending map[uint64]*call
-	ready   []*call // completion order, not submission order
+	mu         sync.Mutex
+	pending    map[uint64]*call
+	unacked    int     // isolated replies awaiting completion or cancellation in the helper
+	ready      []*call // completion order, not submission order
+	save       *editorSave
+	saveNumber uint32
 }
 
 type call struct {
@@ -61,6 +65,8 @@ type call struct {
 	cancel context.CancelFunc
 	status uintptr
 	data   []byte
+	after  <-chan struct{} // an earlier editor save must take its snapshot first
+	err    error           // failure category still owed to the save
 }
 
 func newBridge(parent context.Context, o Options, multi bool) *bridge {
@@ -75,10 +81,38 @@ func newBridge(parent context.Context, o Options, multi bool) *bridge {
 	return &bridge{ctx: ctx, cancel: cancel, opts: o, multi: multi}
 }
 
+// EditorInputPending samples admission without entering a library or
+// waiting for a callback. A busy bridge cannot certify an empty queue.
+func (s *Session) EditorInputPending() bool {
+	if !s.mu.TryLock() {
+		return true
+	}
+	defer s.mu.Unlock()
+	return s.bridge.editorInputPending()
+}
+
+func (b *bridge) editorInputPending() bool {
+	if b == nil {
+		return false
+	}
+	if !b.mu.TryLock() {
+		return true
+	}
+	defer b.mu.Unlock()
+	return len(b.pending) != 0 || b.unacked != 0
+}
+
 func (b *bridge) retire() {
 	b.cancel()
 	b.mu.Lock()
+	if s := b.save; s != nil {
+		if !s.sealed || s.left > 0 {
+			s.ready <- context.Canceled
+		}
+		b.save = nil
+	}
 	b.pending = nil
+	b.unacked = 0
 	b.ready = nil
 	b.mu.Unlock()
 }
@@ -113,6 +147,10 @@ func (b *bridge) bind(fn, instance uintptr, owner uint64) error {
 
 // Reserve before copying any borrowed memory, even for concurrent C callers.
 func (b *bridge) reserve(id uint64, fn uintptr) (*call, uintptr) {
+	return b.reserveAfter(id, fn, 0)
+}
+
+func (b *bridge) reserveAfter(id uint64, fn uintptr, after uint32) (*call, uintptr) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.ctx.Err() != nil {
@@ -129,6 +167,15 @@ func (b *bridge) reserve(id uint64, fn uintptr) (*call, uintptr) {
 	}
 	ctx, cancel := context.WithCancel(b.ctx)
 	c := &call{id: id, fn: fn, ctx: ctx, cancel: cancel}
+	if s := b.save; s != nil {
+		// A completion may submit the editor's next queued change. Only
+		// that thread inherits its place, never a concurrent plugin worker.
+		if (!s.sealed && after != s.number) || (s.thread != 0 && s.thread == app.ThreadID()) {
+			s.left++
+		} else {
+			c.after = s.release
+		}
+	}
 	b.pending[id] = c
 	return c, ok
 }
@@ -155,6 +202,8 @@ func request(owner, id uint64, function *byte, n uint32, params *byte, size uint
 	data := bytes.Clone(unsafe.Slice(params, size))
 	if !validCall(name, data) {
 		b.mu.Lock()
+		c.status, c.err = failed, errEditorCall
+		b.editorCallEnded(c)
 		delete(b.pending, id)
 		b.mu.Unlock()
 		c.cancel()
@@ -188,6 +237,7 @@ func (b *bridge) cancelCall(id uint64) uintptr {
 	// Otherwise cancel/resubmit could spawn unbounded backend work.
 	if i := slices.Index(b.ready, c); i >= 0 {
 		b.ready = slices.Delete(b.ready, i, i+1)
+		b.editorCallEnded(c)
 		delete(b.pending, id)
 	}
 	return ok
@@ -198,6 +248,7 @@ func (b *bridge) run(c *call, name string, data json.RawMessage) {
 	b.perform(c, name, data)
 	b.mu.Lock()
 	if c.ctx.Err() != nil {
+		b.editorCallEnded(c)
 		delete(b.pending, c.id)
 		b.mu.Unlock()
 		return
@@ -206,11 +257,18 @@ func (b *bridge) run(c *call, name string, data json.RawMessage) {
 	b.ready = append(b.ready, c)
 	b.mu.Unlock()
 	if first {
+		b.postEditorReply()
 		b.wake()
 	}
 }
 
 func (b *bridge) perform(c *call, name string, data json.RawMessage) {
+	if c.after != nil {
+		select {
+		case <-c.after:
+		case <-c.ctx.Done():
+		}
+	}
 	var result json.RawMessage
 	err := c.ctx.Err()
 	if err == nil {
@@ -220,12 +278,28 @@ func (b *bridge) perform(c *call, name string, data json.RawMessage) {
 		err = errors.New("nativeplugin: backend returned invalid or oversized JSON")
 	}
 	if err != nil {
-		c.status = failed
-		if c.ctx.Err() == nil && b.opts.Failed != nil {
-			b.opts.Failed(err)
-		}
+		b.failCall(c, err)
 	} else if c.ctx.Err() == nil {
 		c.data = bytes.Clone(result)
+	}
+}
+
+// The worker owns c until it publishes the reply. A completion may retry
+// synchronously, so the editor must see the failure before that publication.
+func (b *bridge) failCall(c *call, err error) {
+	c.status, c.err = failed, errEditorCall
+	if errors.Is(err, context.DeadlineExceeded) {
+		c.err = context.DeadlineExceeded
+	}
+	if c.ctx.Err() != nil {
+		return
+	}
+	if b.opts.EditorFailed != nil {
+		b.opts.EditorFailed(c.err)
+		c.err = nil
+	}
+	if b.opts.Failed != nil {
+		b.opts.Failed(err)
 	}
 }
 
@@ -233,13 +307,19 @@ func (b *bridge) perform(c *call, name string, data json.RawMessage) {
 func (b *bridge) take() *call {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.takeLocked()
+}
+
+func (b *bridge) takeLocked() *call {
 	if len(b.ready) == 0 || b.ctx.Err() != nil {
 		return nil
 	}
 	c := b.ready[0]
 	b.ready = slices.Delete(b.ready, 0, 1)
 	delete(b.pending, c.id)
-	c.cancel()
+	if s := b.save; s != nil && c.after != s.release {
+		s.thread = app.ThreadID()
+	}
 	return c
 }
 
@@ -256,6 +336,7 @@ func (b *bridge) wakePending() {
 }
 
 func (b *bridge) complete(instance uintptr, reply *call) {
+	defer reply.cancel()
 	if b.ctx.Err() != nil {
 		return
 	}
@@ -265,4 +346,10 @@ func (b *bridge) complete(instance uintptr, reply *call) {
 		pins.Pin(&reply.data[0])
 	}
 	purego.SyscallN(reply.fn, instance, uintptr(reply.id), reply.status, uintptr(unsafe.Pointer(unsafe.SliceData(reply.data))), uintptr(len(reply.data)))
+	b.mu.Lock()
+	if s := b.save; s != nil {
+		s.thread = 0
+		b.editorCallEnded(reply)
+	}
+	b.mu.Unlock()
 }
