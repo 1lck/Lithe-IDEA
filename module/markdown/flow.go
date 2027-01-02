@@ -249,6 +249,9 @@ func (w *previewWindow) buildFlowCandidates(src rope.Rope) {
 		hash := next.hash
 		if next.toc {
 			hash = l.tocHash(src)
+		} else if next.alertHead {
+			// Editing the preceding line can turn a literal marker into a title.
+			hash ^= 1 << 63
 		}
 		l.candidates = append(l.candidates, editorview.DocBlockCandidate{
 			StartLine: next.first, EndLine: next.last, ContentHash: hash,
@@ -262,6 +265,10 @@ func (w *previewWindow) buildFlowCandidates(src rope.Rope) {
 // linkFlowBlocks derives what a block inherits from the ones before it: the
 // list a fenced block or table sits in, and the alert a quote belongs to.
 func (l *liveEditor) linkFlowBlocks(src rope.Rope, from int) {
+	l.linkFlowRange(src, from, len(l.blocks))
+}
+
+func (l *liveEditor) linkFlowRange(src rope.Rope, from, end int) {
 	for i := max(from, 0); i < len(l.blocks); i++ {
 		b := &l.blocks[i]
 		was := *b
@@ -281,17 +288,22 @@ func (l *liveEditor) linkFlowBlocks(src rope.Rope, from int) {
 		default:
 			b.indent = 0
 		}
-		b.alert = ""
+		b.alert, b.alertHead = "", false
 		if b.quote > 0 {
-			if src.LineEnd(b.first)-src.LineStart(b.first) < 256 {
-				b.alert, _ = parseAlertTag(strings.TrimSuffix(src.Line(b.first), "\r"))
-			}
-			if b.alert == "" && i > 0 && l.blocks[i-1].alert != "" && sameQuote(src, &l.blocks[i-1], b) {
+			if i > 0 && l.blocks[i-1].quote > 0 && sameQuote(src, &l.blocks[i-1], b) {
 				b.alert = l.blocks[i-1].alert
+			} else if src.LineEnd(b.first)-src.LineStart(b.first) < 256 {
+				b.alert, b.alertHead = parseAlertTag(strings.TrimSuffix(src.Line(b.first), "\r"))
+				if b.alertHead && continuesQuote(b.first, src.Line, func(line int) bool {
+					k := l.lowerBound(line)
+					return k < len(l.blocks) && l.blocks[k].first <= line && l.blocks[k].kind == markdown.Code
+				}) {
+					b.alert, b.alertHead = "", false
+				}
 			}
 		}
-		// The rest only depends on this block, so stop once nothing changes.
-		if i > from+8 && was == *b && i < len(l.blocks)-1 && b.quote == 0 && b.indent == 0 {
+		// Only an unchanged block beyond the newly parsed range has a linked tail.
+		if i >= end && was == *b && b.quote == 0 && b.indent == 0 {
 			return
 		}
 	}

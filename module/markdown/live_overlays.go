@@ -56,9 +56,8 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 		case markdown.Item:
 			w.declareLiveTaskCheckbox(b, top, textLeft, src, look)
 		default:
-			rawFirst := strings.TrimSuffix(src.Line(b.first), "\r")
-			if kind, isAlert := parseAlertTag(rawFirst); isAlert && !w.isReadOnly() && w.gutter.hoverValid && w.gutter.hoverLine >= b.first && w.gutter.hoverLine <= b.last {
-				w.declareLiveAlertBadge(b.first, kind, top, c)
+			if b.alertHead && !w.isReadOnly() && w.gutter.hoverValid && w.gutter.hoverLine >= b.first && w.gutter.hoverLine <= b.last {
+				w.declareLiveAlertBadge(b.first, b.alert, top, c)
 			}
 		}
 	}

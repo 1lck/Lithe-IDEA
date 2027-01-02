@@ -37,6 +37,7 @@ type liveBlock struct {
 	toc         bool
 	definition  bool // one link or footnote definition
 	literal     bool // a marker without its space, still plain text
+	alertHead   bool // only the opening paragraph replaces its marker with a title
 	alert       string
 	hash        uint64
 }
@@ -287,22 +288,12 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 		}
 		w.restoreWorkspaceLinks(&doc, text)
 	}
-	// Format GitHub Alert marker lines cleanly in live preview blocks too.
-	if len(doc.Blocks) > 0 && doc.Blocks[0].Quote > 0 {
-		firstLine, _, _ := strings.Cut(text, "\n")
-		if kind, ok := parseAlertTag(strings.TrimSuffix(firstLine, "\r")); ok {
-			if spans := doc.Spans(&doc.Blocks[0]); len(spans) > 0 {
-				marker := "[!" + strings.ToUpper(kind) + "]"
-				if strings.EqualFold(strings.TrimSpace(spans[0].Text), marker) {
-					spans[0].Text = alertDisplayLabel(w.lang, kind)
-					spans[0].Style |= markdown.Bold
-				}
-			}
-		}
+	if b != nil && b.alertHead && len(doc.Blocks) > 0 {
+		w.formatAlertTitle(doc.Spans(&doc.Blocks[0]), b.alert)
 	}
 	// Parsing a single item out of its list loses its parent's indentation.
-	if i := w.live.lowerBound(first); i < len(w.live.blocks) && len(doc.Blocks) == 1 {
-		doc.Blocks[0].Level = w.live.blocks[i].level
+	if b != nil && len(doc.Blocks) == 1 {
+		doc.Blocks[0].Level = b.level
 	}
 	prepared := editorview.PreparedDocBlock{
 		DocGeneration: gen, Revision: rev, BlockID: id, ContentHash: hash, Doc: doc,
@@ -316,7 +307,9 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	}
 	projection := newInlineProjection(&doc, text, refDefs)
 	if projection != nil {
-		if projection.alertKind != "" {
+		if b == nil || !b.alertHead {
+			projection.alertKind = ""
+		} else {
 			projection.setAlertLabel(alertDisplayLabel(w.lang, projection.alertKind))
 		}
 		projection.noteHint = tr(w.lang, "footnote.hint")
@@ -618,7 +611,7 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	}
 	l.headings += countLiveHeadings(next) - countLiveHeadings(l.blocks[lo:hi])
 	l.blocks = slices.Replace(l.blocks, lo, hi, next...)
-	l.linkFlowBlocks(src, lo)
+	l.linkFlowRange(src, lo, lo+len(next))
 	l.installed = false
 	return true
 }
