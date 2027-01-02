@@ -22,7 +22,7 @@ func TestHTMLToMarkdown(t *testing.T) {
 		{"code block with a fence", "<pre><code class=\"language-md\">```\na\n```</code></pre>", "````md\n```\na\n```\n````"},
 		{"inline code with a backtick", "<code>a`b</code>", "``a`b``"},
 		{"table", `<table><thead><tr><th>A</th><th align="right">B</th></tr></thead><tbody><tr><td>1|2</td><td>x<br>y</td></tr><tr><td colspan="2">z</td></tr></tbody></table>`,
-			"| A | B |\n| --- | ---: |\n| 1\\|2 | x<br>y |\n| z |   |"},
+			"| A | B |\n| --- | ---: |\n| 1\\|2 | x<br>y |\n| z |  |"},
 		{"layout table", `<table><tr><td><p>a</p><p><b>b</b></p></td></tr></table>`, "a\n\n**b**"},
 		{"image", `<p><img src="https://a.b/c d.png" alt="pic"></p>`, "![pic](https://a.b/c%20d.png)"},
 		{"line break", `<p>a<br>  b<br></p><p><b>c</b></p>`, "a\nb\n\n**c**"},

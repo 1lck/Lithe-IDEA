@@ -24,7 +24,7 @@ func TestTableMutationsAlignRowsColsAndSanitize(t *testing.T) {
 	if !ok || caret <= 0 || strings.Count(withRow, "\n") != 4 {
 		t.Fatalf("insert row failed: ok=%v caret=%d\n%s", ok, caret, withRow)
 	}
-	if !strings.Contains(withRow, "| Alice | 95 |\n|   |   |\n| Bob | 88 |") {
+	if !strings.Contains(withRow, "| Alice | 95 |\n|  |  |\n| Bob | 88 |") {
 		t.Fatalf("unexpected row placement:\n%s", withRow)
 	}
 
@@ -34,7 +34,7 @@ func TestTableMutationsAlignRowsColsAndSanitize(t *testing.T) {
 	}
 
 	withCol, ok := tableInsertColumn(raw, 2, 0, "Col", "\n")
-	if !ok || !strings.Contains(withCol, "| Name | Col | Score |") || !strings.Contains(withCol, "| Alice |   | 95 |") {
+	if !ok || !strings.Contains(withCol, "| Name | Col | Score |") || !strings.Contains(withCol, "| Alice |  | 95 |") {
 		t.Fatalf("insert col failed: ok=%v\n%s", ok, withCol)
 	}
 

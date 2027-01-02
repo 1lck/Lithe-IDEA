@@ -844,11 +844,19 @@ func (w *previewWindow) leaveList(p *editPoint, it itemLine) bool {
 // out. Going in needs an item above to go into.
 func (w *previewWindow) indentListItem(outdent bool) bool {
 	p, ok := w.editPoint()
-	if !ok || p.start != p.end {
+	if !ok {
 		return w.mode != modePreview && w.indentSourceItem(outdent)
 	}
+	endLine := p.src.LineOf(p.end)
+	if p.end > p.start && p.end == p.src.LineStart(endLine) {
+		endLine-- // nothing of the last line is selected
+	}
 	if p.block == nil {
-		return false
+		return endLine > p.line
+	}
+	if endLine > p.line && p.block.kind != markdown.Item {
+		// Spaces in front of paragraphs would turn them into code.
+		return true
 	}
 	if p.block.kind != markdown.Item {
 		return w.indentParagraph(&p, outdent)
@@ -887,16 +895,27 @@ func (w *previewWindow) indentListItem(outdent bool) bool {
 		}
 	}
 	if target < 0 || target == own {
+		if endLine > p.line {
+			return true
+		}
 		if outdent {
 			return p.block.level > 0 || w.leaveList(&p, it)
 		}
 		return w.insertTab(&p)
 	}
-	// Blocks nested under the item move with it.
+	// Blocks nested under the item move with it, and so do the other selected
+	// items.
 	lastBlock := p.blockIndex
+	for lastBlock+1 < len(w.live.blocks) && w.live.blocks[lastBlock+1].first <= endLine {
+		lastBlock++
+		if !w.live.blocks[lastBlock].inList() {
+			return true
+		}
+	}
+	depth := w.live.blocks[lastBlock].level
 	for lastBlock+1 < len(w.live.blocks) {
 		b := &w.live.blocks[lastBlock+1]
-		if !b.inList() || b.kind == markdown.Item && b.level <= p.block.level || b.kind != markdown.Item && b.indent <= p.block.level {
+		if !b.inList() || b.kind == markdown.Item && b.level <= depth || b.kind != markdown.Item && b.indent <= depth {
 			break
 		}
 		lastBlock++
@@ -933,5 +952,16 @@ func (w *previewWindow) indentListItem(outdent bool) bool {
 		out.WriteString(moved)
 	}
 	from := p.src.LineStart(first)
-	return w.replaceLines(p.src, from, p.contentEnd(last), out.String(), from+caret)
+	anchor, active := w.sourceView.SelectionOffsets()
+	if !w.replaceLines(p.src, from, p.contentEnd(last), out.String(), from+caret) || anchor == active {
+		return true
+	}
+	// The lines are the same ones, so the selection keeps its distance from
+	// their ends.
+	now := w.sourceView.TextSnapshot()
+	moved := func(at int) int {
+		line := p.src.LineOf(at)
+		return max(now.LineEnd(line)-(p.src.LineEnd(line)-at), now.LineStart(line))
+	}
+	return w.sourceView.SetSelection(moved(anchor), moved(active))
 }

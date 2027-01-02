@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/markdown"
 	"github.com/yuin/goldmark/ast"
+	"golang.org/x/net/html/atom"
 )
 
 // Inline syntax beyond CommonMark that Typora shows typeset: simple HTML tags,
@@ -52,6 +53,69 @@ func parseInlineTag(raw string) inlineTag {
 	}
 	t.name, t.style = name, style
 	return t
+}
+
+// tagName is the element an HTML tag names, in lower case.
+func tagName(raw string) string {
+	body := strings.TrimLeft(raw, "</")
+	end := strings.IndexAny(body, " \t\r\n/>")
+	if end < 0 {
+		end = len(body)
+	}
+	return strings.ToLower(body[:end])
+}
+
+// literalTag reports whether a tag is ordinary text: a name HTML does not
+// have, as in List<String>, or one half of a pair.
+func literalTag(node ast.Node, tag inlineTag, closesOpen bool, plain string) bool {
+	if tag.lineBreak || tag.comment {
+		return false
+	}
+	raw := node.(*ast.RawHTML)
+	seg := raw.Segments.At(0)
+	text := plain[seg.Start:seg.Stop]
+	name := tagName(text)
+	if name == "" || strings.HasPrefix(text, "<!") || strings.HasPrefix(text, "<?") {
+		return false
+	}
+	if atom.Lookup([]byte(name)) == 0 {
+		return true
+	}
+	if strings.HasPrefix(text, "</") {
+		return tag.name != "" && !closesOpen
+	}
+	return tag.name != "" && !closesInlineTag(node, name, plain)
+}
+
+// loneInlineTag reports whether the text is nothing but one opening inline tag.
+func loneInlineTag(text string) bool {
+	text = strings.TrimSpace(text)
+	if len(text) < 3 || text[0] != '<' || strings.IndexByte(text, '>') != len(text)-1 {
+		return false
+	}
+	tag := parseInlineTag(text)
+	return tag.name != "" && !tag.closing
+}
+
+// linkTail is the length of what closes a link's label: `](url)`, `][ref]` or
+// `]`. It is negative when s starts with none of them.
+func linkTail(s string) int {
+	switch {
+	case strings.HasPrefix(s, "]("):
+		if end := linkEnd(s[2:]); end >= 0 {
+			return end + 3
+		}
+		return -1
+	case strings.HasPrefix(s, "]["):
+		end := strings.IndexByte(s[2:], ']')
+		if end < 0 || strings.ContainsAny(s[2:2+end], "[\n\r") {
+			return -1
+		}
+		return end + 3
+	case strings.HasPrefix(s, "]"):
+		return 1
+	}
+	return -1
 }
 
 // closesInlineTag reports whether a later sibling closes the tag at node.

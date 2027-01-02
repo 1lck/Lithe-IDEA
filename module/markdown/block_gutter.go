@@ -302,12 +302,17 @@ func (w *previewWindow) tryToggleTaskAtPoint(pt gfx.Point) bool {
 	if v == nil || v.ReadOnly() || v.IsComposing() || w.liveTooLarge() {
 		return false
 	}
-	textLeft := v.TextLeft()
-	if textLeft <= 0 || pt.X < textLeft-6 || pt.X > textLeft+34 {
-		return false
-	}
 	line, ok := v.LineAt(pt.Y)
 	if !ok || line < w.fmLines || !w.proseLine(line) {
+		return false
+	}
+	b := w.flowBlock(line)
+	if b == nil || b.first != line || !b.task {
+		return false
+	}
+	// A little around the box, but not the text: a press there is for the caret.
+	text := v.TextLeft() + b.insetLeft()
+	if v.TextLeft() <= 0 || pt.X < text-flowListStep || pt.X > text-2 {
 		return false
 	}
 	return w.toggleTaskOnLine(line)

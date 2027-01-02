@@ -21,7 +21,9 @@ const (
 	liveFontSize   float32 = 15
 	liveLineHeight float32 = liveFontSize * 1.6
 
-	flowPadTop    float32 = 30
+	// Includes a paragraph's margin, so an empty document starts where its
+	// first paragraph will.
+	flowPadTop    float32 = 30 + liveFontSize*0.8
 	flowPadBottom float32 = 100
 	flowListStep  float32 = 30
 	flowQuoteBar  float32 = 4
@@ -147,45 +149,49 @@ func (w *previewWindow) appendFlowGap(out []editorview.DocBlockCandidate, src ro
 	if n <= 0 {
 		return out
 	}
-	depth := -1
 	for line := first; line <= last; line++ {
 		if src.LineEnd(line)-src.LineStart(line) > 256 {
 			return out
 		}
-		q, ok := quoteOnly(src.Line(line))
-		if !ok {
+		if _, ok := quoteOnly(src.Line(line)); !ok {
 			// Text the block parser skipped stays visible as source.
 			return out
 		}
-		if depth < 0 || q < depth {
-			depth = q
-		}
 	}
-	gap := flowParagraphGap
-	if prev != nil && next != nil {
-		gap = flowGap(prev, next)
-	}
-	inQuote := depth > 0
-	opened := false
+	// above is what the next spacer is measured from: the block before the gap
+	// or the last empty paragraph in it.
+	above, opened := prev, false
 	for i := range n {
 		line := first + i
-		if flowBlankIsParagraph(i, n, prev == nil, next == nil) && !inQuote {
+		if flowBlankIsParagraph(i, n, prev == nil, next == nil) || softQuoteLine(src, line, prev, next, n) {
 			opened = false
+			q, _ := quoteOnly(src.Line(line))
+			above = &liveBlock{kind: markdown.Paragraph, quote: q}
+			if q > 0 {
+				// An empty paragraph of a quote looks like one from the start.
+				out = append(out, editorview.DocBlockCandidate{
+					StartLine: line, EndLine: line, ContentHash: uint64(q) + 1,
+					Flow: editorview.DocBlockFlow{InsetLeft: float32(q) * flowQuoteStep, InsetRight: flowQuoteStep - flowQuoteBar},
+				})
+			}
 			continue
 		}
 		height := float32(0)
 		if !opened {
-			height = gap
-			if n > 2 && !inQuote {
-				height = max(height, flowParagraphGap)
+			below := next
+			for k := i + 1; k < n; k++ {
+				if flowBlankIsParagraph(k, n, prev == nil, next == nil) {
+					below = &liveBlock{kind: markdown.Paragraph}
+					break
+				}
 			}
-			if prev == nil || next == nil && i == 0 {
-				height = flowParagraphGap
+			switch {
+			case above != nil && below != nil:
+				height = flowGap(above, below)
+			case above != nil:
+				height = max(above.margin(), flowParagraphGap)
 			}
 			opened = true
-		}
-		if prev == nil && i == 0 && n == 1 {
-			height = 0
 		}
 		out = append(out, editorview.DocBlockCandidate{
 			StartLine: line, EndLine: line, ContentHash: 1,
@@ -193,6 +199,13 @@ func (w *previewWindow) appendFlowGap(out []editorview.DocBlockCandidate, src ro
 		})
 	}
 	return out
+}
+
+// softQuoteLine reports whether a line is the one Shift+Enter just opened at
+// the end of a quoted paragraph.
+func softQuoteLine(src rope.Rope, line int, prev, next *liveBlock, n int) bool {
+	return n == 1 && next == nil && prev != nil && prev.quote > 0 &&
+		strings.HasSuffix(strings.TrimSuffix(src.Line(line), "\r"), "> ")
 }
 
 // buildFlowCandidates lists the blocks and the room between them for the lines
@@ -229,7 +242,7 @@ func (w *previewWindow) buildFlowCandidates(src rope.Rope) {
 		}
 		before := float32(0)
 		if prev == nil && from > to {
-			before = next.margin()
+			before = max(next.margin()-flowParagraphGap, 0)
 		} else if prev != nil && from > to {
 			before = flowGap(prev, next)
 		}
@@ -501,22 +514,42 @@ func (w *previewWindow) paintQuoteBars(canvas *gfx.Canvas, p editorview.DocBlock
 	depth, alert := 0, ""
 	shared := 0
 	if p.Spacer {
-		if i == 0 || i >= len(l.blocks) {
+		if i == 0 {
 			return
 		}
-		prev, next := &l.blocks[i-1], &l.blocks[i]
-		if next.first-prev.last > 64 {
+		prev := &l.blocks[i-1]
+		if p.StartLine-prev.last > 64 {
 			return
 		}
+		src := w.sourceView.TextSnapshot()
+		q, ok := quoteOnly(src.Line(p.StartLine))
+		if !ok {
+			return
+		}
+		below := 0
+		if i < len(l.blocks) {
+			below = l.blocks[i].quote
+		}
+		if p.StartLine+1 < src.LineCount() {
+			// The quote may go on with an empty paragraph.
+			if d, ok := quoteOnly(src.Line(p.StartLine + 1)); ok {
+				below = d
+			}
+		}
+		depth, alert = min(q, prev.quote, below), prev.alert
+	} else if i >= len(l.blocks) || l.blocks[i].first > p.StartLine {
 		q, ok := quoteOnly(w.sourceView.TextSnapshot().Line(p.StartLine))
 		if !ok {
 			return
 		}
-		depth, alert = min(q, prev.quote, next.quote), prev.alert
-	} else {
-		if i >= len(l.blocks) || l.blocks[i].first > p.StartLine {
-			return
+		depth = q
+		if i > 0 && sameQuote(w.sourceView.TextSnapshot(), &l.blocks[i-1], &liveBlock{first: p.StartLine}) {
+			alert = l.blocks[i-1].alert
 		}
+		if i > 0 && l.blocks[i-1].last+1 == p.StartLine {
+			shared = min(depth, l.blocks[i-1].quote)
+		}
+	} else {
 		depth, alert = l.blocks[i].quote, l.blocks[i].alert
 		if i > 0 && l.blocks[i-1].last+1 == l.blocks[i].first {
 			shared = min(depth, l.blocks[i-1].quote)
