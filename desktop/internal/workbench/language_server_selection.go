@@ -78,6 +78,30 @@ func (a *App) languageServersChanged(languageIDs []string) {
 	}
 }
 
+// refreshServerTrust cancels launches that captured the old trust decision and reevaluates
+// running servers whose project files may now be effective or must be withdrawn.
+func (a *App) refreshServerTrust(p *project, trusted bool) {
+	if a.project != p || a.plugins == nil || p.remote != nil {
+		return
+	}
+	a.pluginServerMu.Lock()
+	languages := make(map[string]bool)
+	for language, attempt := range a.pluginServerPreparations {
+		if attempt.project == p {
+			languages[language] = true
+		}
+	}
+	for _, server := range a.pluginServers {
+		if server.project == p && server.session != nil && (trusted || server.session.Configured) {
+			languages[server.session.LanguageID] = true
+		}
+	}
+	a.pluginServerMu.Unlock()
+	for language := range languages {
+		a.restartLanguage(language)
+	}
+}
+
 // restartLanguage ends the server that serves languageID, if one runs or starts, and starts the
 // one the configuration now chooses when the project has a document of the language.
 func (a *App) restartLanguage(languageID string) {

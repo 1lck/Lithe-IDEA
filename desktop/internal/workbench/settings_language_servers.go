@@ -51,7 +51,7 @@ func (s settingsLanguageServers) installed(ctx context.Context) (pluginservice.I
 	names := make(map[string]string)
 	for _, item := range facts {
 		for _, capability := range item.Capabilities {
-			if capability.Kind == settingswindow.CapabilityLanguageServer && capability.Title != "" {
+			if capability.Kind == settingswindow.CapabilityLanguageServer && capability.ID != "" {
 				names[capability.ID] = capability.Title
 			}
 		}
@@ -65,7 +65,6 @@ func (s settingsLanguageServers) Load(ctx context.Context, previous *settingswin
 	if err != nil {
 		return files, err
 	}
-	files.Languages = settingswindow.ServerLanguages(s.languages, names)
 	files.AgentReady = len(snapshot.WorkspaceExporters("agent.run.start", 1)) > 0
 	layers := []string{core.ServerLayerGlobal}
 	if root := s.app.toolchainRoot.Load(); root != nil && *root != "" {
@@ -75,6 +74,21 @@ func (s settingsLanguageServers) Load(ctx context.Context, previous *settingswin
 			layers = append(layers, core.ServerLayerProject, core.ServerLayerLocal)
 		}
 	}
+	for _, layer := range layers {
+		if layer == core.ServerLayerLocal {
+			continue
+		}
+		configured, err := s.app.plugins.ConfiguredServerLanguages(layer, files.Workspace)
+		if err != nil {
+			return files, err
+		}
+		for _, id := range configured {
+			if _, known := s.languages.Language(id); known && names[id] == "" {
+				names[id] = syntax.BundledLanguageName(id)
+			}
+		}
+	}
+	files.Languages = settingswindow.ServerLanguages(s.languages, names)
 	for _, layer := range layers {
 		var scripts []string
 		for _, each := range files.Languages {
@@ -156,10 +170,18 @@ func (s settingsLanguageServers) Preview(ctx context.Context, request settingswi
 		row.Fallback, row.FallbackChosen = fallback.Server, fallback.ChosenBy != ""
 		preview.Rows = append(preview.Rows, row)
 	}
+	if request.Files.Trusted && !s.trusted(request.Files.Workspace) {
+		return preview, pluginservice.ErrContextExpired
+	}
 	for _, script := range request.Scripts {
 		preview.Scripts = append(preview.Scripts, s.scripts(ctx, request.Files.Workspace, script.Layer, []string{script.Path})...)
 	}
 	return preview, ctx.Err()
+}
+
+func (s settingsLanguageServers) trusted(root string) bool {
+	workspace, ok := s.app.plugins.Contexts.ByPath(root)
+	return ok && workspace.Trusted
 }
 
 func (s settingsLanguageServers) Edit(ctx context.Context, text string, edits []core.ServerConfigurationEdit) (string, error) {
@@ -172,6 +194,10 @@ func (s settingsLanguageServers) Save(ctx context.Context, files settingswindow.
 	after := files
 	after.Documents = slices.Clone(files.Documents)
 	for _, draft := range drafts {
+		if draft.Document.Layer != core.ServerLayerGlobal && !s.trusted(files.Workspace) {
+			err = pluginservice.ErrContextExpired
+			break
+		}
 		var document pluginservice.ServerDocument
 		if document, err = s.app.plugins.SaveServerDocument(ctx, draft.Document, files.Workspace, draft.Text); err != nil {
 			break
@@ -238,11 +264,20 @@ func (s settingsLanguageServers) restartChanged(ctx context.Context, snapshot pl
 		}
 		return false
 	}
-	var project, global []string
+	// Removing the last file of an uncommon language can also remove its row.
+	// Include those languages so their old servers are stopped on reload.
+	languages := make(map[string]bool)
+	for _, each := range before.Languages {
+		languages[each.ID] = true
+	}
 	for _, each := range after.Languages {
-		id := each.ID
+		languages[each.ID] = true
+	}
+	scriptsChanged := !maps.Equal(oldScripts, newScripts)
+	var project, global []string
+	for _, id := range slices.Sorted(maps.Keys(languages)) {
 		old, next := oldTexts[id], newTexts[id]
-		if maps.Equal(old, next) && maps.Equal(oldScripts, newScripts) && before.Trusted == after.Trusted {
+		if !scriptsChanged && before.Trusted == after.Trusted && maps.Equal(old, next) {
 			continue
 		}
 		if changed(id, old, next, before.Trusted, after.Trusted) {
@@ -280,7 +315,7 @@ func (s settingsLanguageServers) AskAgent(ctx context.Context, files settingswin
 	if err != nil {
 		return err
 	}
-	if workspace, ok := s.app.plugins.Contexts.ByPath(files.Workspace); !ok || !workspace.Trusted {
+	if !s.trusted(files.Workspace) {
 		return errAgentUnavailable
 	}
 	providers := slices.Sorted(maps.Keys(snapshot.WorkspaceExporters("agent.run.start", 1)))

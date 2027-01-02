@@ -54,23 +54,26 @@ type LanguageServerFiles struct {
 // which picks its icon.
 type LanguageServerLanguage struct{ ID, Name, FileName string }
 
-// ServerLanguages fills missing display names in names from the editor's registry and
-// lists the languages in display order, with a representative file for each icon.
+// ServerLanguages adds the common languages to those with a plugin or a configuration
+// file and picks a representative file name for each icon.
 func ServerLanguages(registry *syntax.Registry, names map[string]string) []LanguageServerLanguage {
-	for _, id := range registry.KnownLanguageIDs() {
-		if names[id] == "" {
-			names[id] = syntax.BundledLanguageName(id)
+	for _, id := range syntax.CommonLanguageIDs() {
+		if _, present := names[id]; !present {
+			names[id] = ""
 		}
 	}
 	languages := make([]LanguageServerLanguage, 0, len(names))
 	for id, name := range names {
+		if name == "" {
+			name = syntax.BundledLanguageName(id)
+		}
 		listed := LanguageServerLanguage{ID: id, Name: name}
 		if language, ok := registry.Language(id); ok {
 			switch {
-			case len(language.FileNames) > 0:
-				listed.FileName = language.FileNames[0]
 			case len(language.Extensions) > 0:
 				listed.FileName = "sample" + language.Extensions[0]
+			case len(language.FileNames) > 0:
+				listed.FileName = language.FileNames[0]
 			}
 		}
 		languages = append(languages, listed)
@@ -298,12 +301,14 @@ const (
 // a list and a form are edits of the language's text in the shown scope, so the editor always
 // shows what Apply writes.
 type languageServersState struct {
-	source LanguageServerSource
+	source    LanguageServerSource
+	downloads serverDownloads
 
-	files      LanguageServerFiles
-	texts      map[serverFile]*serverText
-	loaded     bool
-	readFailed error
+	files            LanguageServerFiles
+	texts            map[serverFile]*serverText
+	loaded           bool
+	providersChanged bool
+	readFailed       error
 	// layer is the shown scope, language the chosen language and script the shown file, empty for
 	// the language's own.
 	layer, language, script string
@@ -405,6 +410,7 @@ func (l *languageServersState) ensureLoaded() {
 func (l *languageServersState) beginLoad(reload bool) {
 	l.loadPrevious = nil
 	if reload && l.loaded {
+		l.downloads.status = marketIdle
 		previous := l.current()
 		l.loadPrevious = &previous
 	}
@@ -576,6 +582,7 @@ func (l *languageServersState) show(language string) {
 		return
 	}
 	l.language, l.script, l.add = language, "", serverAdd{}
+	l.downloads.open = false
 }
 
 // writing says typed fields are on their way into the text, which takes a moment.
@@ -656,7 +663,7 @@ func (l *languageServersState) submitServer(language i18n.Language) {
 		return
 	}
 	_, taken := draft.Servers[name]
-	taken = taken || slices.ContainsFunc(l.rows[l.language].Servers, func(server core.ListedServer) bool { return server.Key == name })
+	taken = taken || slices.ContainsFunc(l.rows[l.language].Form.Servers, func(server core.ListedServer) bool { return server.Key == name })
 	switch {
 	case name == "" || strings.Contains(name, ":") || taken:
 		l.add.problem = i18n.Shared(language, "desktop.languageServers.nameInvalid")
@@ -964,6 +971,15 @@ func (l *languageServersState) take(language i18n.Language) {
 		}
 	}
 	l.writeFields(language)
+	if l.providersChanged && l.loaded && !l.busy() {
+		l.providersChanged = false
+		l.downloads.open = false
+		if l.hasChanges() || l.add.open {
+			l.previewAll()
+		} else {
+			l.beginLoad(false)
+		}
+	}
 }
 
 func (l *languageServersState) keep(document pluginservice.ServerDocument) {

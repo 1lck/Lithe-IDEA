@@ -196,6 +196,15 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		},
 		PluginReleases:  a.pluginReleases,
 		CommandInstalls: settingsCommandInstalls{app: a},
+		LanguageServerInstalled: func(languageID string) {
+			a.post(func(a *App) {
+				for _, tab := range a.openTabs() {
+					if tab.project != nil && tab.project.hasDocumentOf(languageID) {
+						tab.startPluginServerExplicit(languageID)
+					}
+				}
+			})
+		},
 		Language: func() i18n.Language {
 			if a.shared.text.Load() == i18n.For(i18n.Chinese) {
 				return i18n.Chinese
@@ -662,6 +671,7 @@ const (
 	settingsBuild
 	settingsDebuggers
 	settingsLanguages
+	settingsLanguageServersPage
 	// settingsToolchainsPage is the Toolchains page, where a build's options dialog leads to the
 	// runtime its builds and launches use.
 	settingsToolchainsPage
@@ -852,6 +862,8 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			err = a.settingsWindow.OpenDebuggers(a.application, current)
 		case settingsLanguages:
 			err = a.settingsWindow.OpenLanguages(a.application, current)
+		case settingsLanguageServersPage:
+			err = a.settingsWindow.OpenLanguageServers(a.application, current)
 		case settingsProjectStructure:
 			err = a.settingsWindow.OpenProjectStructure(a.application, current)
 		case settingsToolchainsPage:

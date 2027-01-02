@@ -51,12 +51,31 @@ func TestSettingsLanguageServersFollowTheProjectsFiles(t *testing.T) {
 
 	source := settingsLanguageServers{app: h.app, languages: h.app.syntaxRegistry()}
 	ctx := t.Context()
+	// A language outside the initial list appears while its own file exists.
+	other := filepath.Join(root, ".lithe", "lsp", "css.local.json")
+	if err := os.MkdirAll(filepath.Dir(other), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	files, err := source.Load(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if files.Workspace == "" || !files.Trusted || len(files.Documents) != 3*len(files.Languages) || files.AgentReady {
 		t.Fatalf("files = %+v", files)
+	}
+	isOther := func(language settingswindow.LanguageServerLanguage) bool { return language.ID == "css" }
+	if !slices.ContainsFunc(files.Languages, isOther) {
+		t.Fatal("a configured language was hidden")
+	}
+	if err := os.Remove(other); err != nil {
+		t.Fatal(err)
+	}
+	files, err = source.Load(ctx, &files)
+	if err != nil || slices.ContainsFunc(files.Languages, isOther) {
+		t.Fatalf("removed configuration still shown: %v, %v", files.Languages, err)
 	}
 	row := func(texts map[string]string, layer string) settingswindow.LanguageServerRow {
 		t.Helper()

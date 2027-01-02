@@ -3,6 +3,7 @@
 package settingswindow
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -49,8 +51,11 @@ func TestVisualLanguageServersPage(t *testing.T) {
 		{"language-servers-narrow", "dark", i18n.English, nil},
 		{"language-servers-file-light", "light", i18n.Chinese, func(l *languageServersState) { l.tab = serverTabFile }},
 		{"language-servers-script-dark", "dark", i18n.Chinese, func(l *languageServersState) { l.tab, l.script = serverTabFile, "scripts/tune.py" }},
+		{"language-servers-download-light", "light", i18n.Chinese, func(l *languageServersState) { l.show("typescript") }},
+		{"language-servers-progress-light", "light", i18n.Chinese, func(l *languageServersState) { l.show("typescript") }},
+		{"language-servers-install-dark", "dark", i18n.Chinese, func(l *languageServersState) { l.show("go") }},
 		{"language-servers-add-dark", "dark", i18n.Chinese, func(l *languageServersState) {
-			l.show("css")
+			l.show("typescript")
 			l.add.open = true
 		}},
 		{"language-servers-problem-dark", "dark", i18n.Chinese, func(l *languageServersState) {
@@ -74,8 +79,20 @@ func TestVisualLanguageServersPage(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			listing := serverListing("dev.example.typescript", "TypeScript & JavaScript")
+			listing.Description = "Language support for TypeScript and JavaScript."
+			listing.LocalizedDescriptions = map[string]string{"zh-Hans": "为 TypeScript 和 JavaScript 提供补全、跳转和诊断。"}
+			listing.Availability.Version = "0.1.0"
+			listing.Versions[0].Version = "0.1.0"
 			w := newWindow(NewController(Options{
-				Text: func() *i18n.Messages { return i18n.For(look.language) }, Language: func() i18n.Language { return look.language },
+				Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+					return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{listing}}}, nil
+				},
+				InstallPlugin: func(_ core.MarketplacePlugin, feedback PluginInstallFeedback) {
+					feedback.Progress(marketplace.ArchiveProgress{Received: 24 << 20, Total: 64 << 20})
+				},
+				CommandInstalls: visualServerCommands{newFakeCommandInstaller()},
+				Text:            func() *i18n.Messages { return i18n.For(look.language) }, Language: func() i18n.Language { return look.language },
 				SystemLanguage: look.language, SystemDark: func() bool { return look.theme == "dark" }, LanguageServers: source,
 			}), Values{Theme: look.theme, Language: look.language.Code()})
 			w.sess.page = pageLanguageServers
@@ -99,13 +116,39 @@ func TestVisualLanguageServersPage(t *testing.T) {
 			if look.prepare != nil {
 				look.prepare(l)
 				d.until("the prepared page", func() bool {
-					return look.name != "language-servers-problem-dark" || len(l.rows["python"].Problems) == 1
+					switch look.name {
+					case "language-servers-download-light", "language-servers-progress-light":
+						return l.downloads.status == marketReady
+					case "language-servers-install-dark":
+						return len(w.commands.results["dev.example.go"].missing) != 0
+					case "language-servers-problem-dark":
+						return len(l.rows["python"].Problems) == 1
+					}
+					return true
 				})
 			}
 			d.pump()
+			if look.name == "language-servers-progress-light" {
+				download := i18n.Shared(look.language, "native.download")
+				d.click(download)
+				d.until("download confirmation", func() bool { return d.text(i18n.Shared(look.language, "desktop.marketplace.downloadTitle")) })
+				d.click(download)
+				progress := i18n.SharedFormat(look.language, "desktop.marketplace.downloadProgress", map[string]string{"received": "24.0", "total": "64.0"})
+				d.until("download progress", func() bool { return d.text(progress) })
+				settleVisualTransitions(t, d)
+			}
 			if err := session.Screenshot(filepath.Join(out, look.name+".png")); err != nil {
 				t.Fatal(err)
 			}
 		})
 	}
+}
+
+type visualServerCommands struct{ *fakeCommandInstaller }
+
+func (visualServerCommands) Missing(_ context.Context, pluginID string) ([]MissingCommand, error) {
+	if pluginID != "dev.example.go" {
+		return nil, nil
+	}
+	return []MissingCommand{{Kind: CapabilityLanguageServer, ID: "go", Commands: []string{"gopls"}, Installer: "gopls"}}, nil
 }

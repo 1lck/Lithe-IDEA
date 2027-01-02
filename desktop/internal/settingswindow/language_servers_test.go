@@ -2,6 +2,7 @@ package settingswindow
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
@@ -357,4 +360,116 @@ func TestLanguageServersSearchAndEdit(t *testing.T) {
 	if value := l.fields.values[serverArguments].Text(); value != "--debug" {
 		t.Fatalf("form arguments = %q", value)
 	}
+}
+
+func TestLanguageServersDefaultListKeepsKnownProviders(t *testing.T) {
+	registry := syntax.NewRegistry()
+	common := syntax.CommonLanguageIDs()
+	names := map[string]string{"example": "Example", "more": "More"}
+	languages := ServerLanguages(registry, names)
+	if len(languages) != len(common)+2 || len(common) != 8 {
+		t.Fatalf("initial languages = %v", languages)
+	}
+	for _, language := range languages {
+		if language.Name == "" || (slices.Contains(common, language.ID) && language.FileName == "") {
+			t.Fatalf("incomplete display data for %+v", language)
+		}
+	}
+}
+
+func serverListing(id, name string) core.MarketplacePlugin {
+	return core.MarketplacePlugin{
+		ID: id, Name: name,
+		Availability: core.MarketplaceAvailability{Status: "available", Version: "1.0.0"},
+		Versions:     []core.MarketplaceVersion{{Version: "1.0.0", Requires: map[string]int{"languageServers": 0}}},
+	}
+}
+
+func TestLanguageServersSuggestOnlyReviewedCompatibleProviders(t *testing.T) {
+	listed := serverListing("example.a", "Alpha/Alpha++ & Beta")
+	listed.Tags = []string{"alpha", "another"}
+	disabled, unreviewed, mismatched := listed, listed, listed
+	disabled.Availability.Status = "unsupported"
+	unreviewed.Unreviewed = true
+	mismatched.Availability.Version = "2.0.0"
+	unrelated := serverListing("example.b", "Alpha")
+	unrelated.Versions[0].Requires = nil
+	catalog := indexServerOffers([]core.MarketplacePlugin{listed, disabled, unreviewed, mismatched, unrelated})
+	for _, token := range []string{"alpha", "alpha++", "beta", "another"} {
+		if got := catalog[token]; len(got) != 1 || got[0].ID != listed.ID {
+			t.Fatalf("%s offers = %v", token, got)
+		}
+	}
+}
+
+func TestLanguageServersDownloadSupport(t *testing.T) {
+	source := newServerSource(t)
+	listing := serverListing("example.text", "Text Support")
+	var downloaded string
+	var retry bool
+	w := newWindow(NewController(Options{
+		LanguageServers: source,
+		Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+			if !retry {
+				return marketplace.Snapshot{}, errors.New("offline")
+			}
+			return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{listing}}}, nil
+		},
+		InstallPlugin: func(plugin core.MarketplacePlugin, feedback PluginInstallFeedback) {
+			downloaded = plugin.ID
+			source.candidates["text"] = plugin.Name
+			feedback.Finish(false)
+		},
+	}), Values{})
+	w.sess.page = pageLanguageServers
+	d := openWindow(t, w, func(config *app.Config) { config.Height = 900 })
+	l := w.languageServers
+	d.until("the language list", func() bool { return l.viewed })
+	l.choose("alpha", l.rows["alpha"].Server.Key)
+	d.until("a pending draft", func() bool { return !l.editing && len(l.stale) == 0 && len(l.dirty) == 1 })
+	l.show("text")
+	words := func(key string) string { return i18n.Shared(i18n.English, key) }
+	d.until("the unavailable catalog", func() bool { return d.text(words("ui.retry")) })
+	retry = true
+	d.click(words("ui.retry"))
+	d.until("the suggested package", func() bool { return d.text(listing.Name) })
+	d.click(words("native.download"))
+	d.until("download confirmation", func() bool { return d.text(words("desktop.marketplace.downloadTitle")) })
+	if downloaded != "" {
+		t.Fatal("downloaded without confirmation")
+	}
+	d.click(words("native.download"))
+	d.until("the installed package", func() bool { return downloaded == listing.ID && d.text(words("ui.done")) })
+	w.pluginRegistryChanged.Store(true)
+	d.click(words("ui.done"))
+	d.until("the new provider", func() bool { return l.rows["text"].Server != nil })
+	if len(l.dirty) != 1 || l.language != "text" {
+		t.Fatal("install lost the draft or selection")
+	}
+}
+
+func TestLanguageServersInstallMissingCommand(t *testing.T) {
+	source := newServerSource(t)
+	source.files.Languages = []LanguageServerLanguage{{ID: "fixture", Name: "Fixture"}}
+	source.candidates["fixture"] = "Fixture Server"
+	installer := newFakeCommandInstaller()
+	installer.download = true
+	var retry string
+	w := newWindow(NewController(Options{
+		LanguageServers: source, CommandInstalls: installer,
+		LanguageServerInstalled: func(languageID string) { retry = languageID },
+	}), Values{})
+	w.sess.page = pageLanguageServers
+	d := openWindow(t, w, func(config *app.Config) { config.Height = 900 })
+	words := func(key string) string { return i18n.Shared(i18n.English, key) }
+	missing := i18n.SharedFormat(i18n.English, "desktop.plugins.commandMissing", map[string]string{"commands": "fixture-ls"})
+	d.until("a missing command on the selected server", func() bool { return d.text(missing) })
+	d.click(words("desktop.marketplace.install"))
+	d.until("the archive digest", func() bool { return d.text(fixtureDigest) })
+	d.click(words("desktop.marketplace.install"))
+	waitClosed(t, "the download", installer.printed)
+	close(installer.release)
+	d.until("a fresh command lookup", func() bool { return retry == "fixture" && !d.text(missing) })
+	d.click(words("ui.done"))
+	d.until("the command to be available", func() bool { return w.commands.dialog == nil && !d.text(missing) })
 }

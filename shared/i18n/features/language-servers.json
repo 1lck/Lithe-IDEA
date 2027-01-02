@@ -549,6 +549,20 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.languageServers.downloads",
+      "description": "Language Servers toolbar: show downloadable support packages for the selected language",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.noDownloads",
+      "description": "Language Servers page: no more packages match this platform and language",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -622,7 +636,9 @@
       "desktop.languageServers.configuredOnly": "Only show configured languages",
       "desktop.languageServers.allLanguages": "Show all languages",
       "desktop.languageServers.browse": "Choose an executable",
-      "desktop.languageServers.workspaceHelp": "The server receives these settings for this workspace. Apply restarts the affected server."
+      "desktop.languageServers.workspaceHelp": "The server receives these settings for this workspace. Apply restarts the affected server.",
+      "desktop.languageServers.downloads": "Find language support packages",
+      "desktop.languageServers.noDownloads": "No other language support packages are available for this platform."
     },
     "zh-CN": {
       "desktop.languageServers.title": "语言服务器",
@@ -694,7 +710,9 @@
       "desktop.languageServers.configuredOnly": "只显示已配置的语言",
       "desktop.languageServers.allLanguages": "显示全部语言",
       "desktop.languageServers.browse": "选择可执行文件",
-      "desktop.languageServers.workspaceHelp": "这些设置会发给当前工作区的语言服务器。应用后会重启受影响的服务器。"
+      "desktop.languageServers.workspaceHelp": "这些设置会发给当前工作区的语言服务器。应用后会重启受影响的服务器。",
+      "desktop.languageServers.downloads": "查找可下载的语言支持包",
+      "desktop.languageServers.noDownloads": "当前平台暂无其他可下载的语言支持包。"
     }
   }
 }

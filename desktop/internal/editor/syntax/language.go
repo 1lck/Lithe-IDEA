@@ -486,6 +486,12 @@ func (r *Registry) KnownLanguageIDs() []string {
 	return ids
 }
 
+// CommonLanguageIDs is the short list shown before the user has installed any
+// language support. It does not restrict the grammars available to the editor.
+func CommonLanguageIDs() []string {
+	return []string{"c", "cpp", "go", "java", "javascript", "python", "rust", "typescript"}
+}
+
 // bundledLanguageNames are the names of bundled languages whose ID is not their name in
 // lower case.
 var bundledLanguageNames = map[string]string{

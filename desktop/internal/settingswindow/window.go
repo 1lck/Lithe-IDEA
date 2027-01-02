@@ -348,6 +348,9 @@ func newWindow(c *Controller, current Values) *window {
 	w.dynamic.bind()
 	w.pluginSettings.report = func(err error) { reportSettingsError(c.opts, pluginSettingsOperation, err) }
 	w.languageServers = newLanguageServersState(c.opts.LanguageServers)
+	if c.opts.LanguageServers != nil && c.opts.InstallPlugin != nil && c.opts.Marketplace != nil {
+		w.languageServers.downloads.bind(c.opts.Marketplace)
+	}
 	w.toolchains = newToolchainState(c.opts.Toolchains)
 	w.toolchains.invalidate = func() { w.inv.Invalidate() }
 	w.commands = newCommandInstalls(c.opts.CommandInstalls, func(operation string, err error) { reportSettingsError(c.opts, operation, err) }, func() { w.inv.Invalidate() })
@@ -518,6 +521,9 @@ func (w *window) wake() {
 		w.closeTerminalSettings()
 		w.dynamic.invalidate()
 		w.commands.invalidate()
+		if l := w.languageServers; l.loaded || l.loading {
+			l.providersChanged = true
+		}
 		w.rowsValid = false
 		w.settingsChanged.Store(true)
 		if w.market.source == 2 {
@@ -677,6 +683,7 @@ func (w *window) collect() {
 	}
 	w.marketIcons.take()
 	w.languageServers.take(w.marketLanguage())
+	w.languageServers.downloads.take(w.ctrl.opts.MarketplaceError)
 	toolchainFailed := w.toolchains.take()
 	saved, err, done := w.stepping.take()
 	if done && err == nil {
@@ -694,7 +701,11 @@ func (w *window) collect() {
 	w.takeGitExecution()
 	w.takeFileTypeMappings()
 	w.takeDirectoryMarks()
-	w.commands.take()
+	for _, languageID := range w.commands.take() {
+		if w.ctrl.opts.LanguageServerInstalled != nil {
+			w.ctrl.opts.LanguageServerInstalled(languageID)
+		}
+	}
 	if w.dynamic.take() {
 		w.rowsValid = false
 	}
@@ -787,6 +798,7 @@ func (w *window) declareWork() {
 		ui.Effect(d.effect, d.work)
 	}
 	w.languageServers.declare()
+	w.languageServers.downloads.declare()
 	w.toolchains.declare()
 	w.stepping.declare()
 	w.buildNativeConfig.declare()

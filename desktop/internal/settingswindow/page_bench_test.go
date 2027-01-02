@@ -138,8 +138,11 @@ func BenchmarkLanguageServers(b *testing.B) {
 			source.files.Languages = append(source.files.Languages, LanguageServerLanguage{ID: id, Name: id, FileName: "sample.txt"})
 		}
 		source.candidates["sample0000"] = "Sample Support"
-		_, d := languageServersWindow(b, source)
+		w, d := languageServersWindow(b, source)
 		d.pump()
+		if len(w.languageServers.order) != 1000 || !d.has("sample0010") || !d.has("Sample Support") {
+			b.Fatal("the populated list and server form must both be visible")
+		}
 		return d
 	}
 	b.Run("Paint/1000languages", func(b *testing.B) {

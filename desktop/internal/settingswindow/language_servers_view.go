@@ -100,6 +100,13 @@ func (w *window) serverToolbar(language i18n.Language, l *languageServersState) 
 		if w.iconButton(icons.RefreshCw, i18n.Shared(language, "desktop.languageServers.reloadHelp"), l.busy()) {
 			l.beginLoad(true)
 		}
+		if l.downloads.fetch != nil {
+			ui.Part("downloads")
+			if w.iconButton(icons.Download, i18n.Shared(language, "desktop.languageServers.downloads"), l.busy() || l.locked()) {
+				l.downloads.open = !l.downloads.open
+				l.tab, l.script, l.add = serverTabForm, "", serverAdd{}
+			}
+		}
 		ui.Part("filter")
 		filter := i18n.Shared(language, "desktop.languageServers.configuredOnly")
 		if l.configuredOnly {
@@ -414,9 +421,11 @@ func (w *window) serverChoices(language i18n.Language, l *languageServersState, 
 	}
 	w.serverSection(titleOf(&w.text.Settings, pageLanguageServers), i18n.Shared(language, "desktop.languageServers.serversHelp"), nil, func() {
 		ui.Column().FillWidth().MinWidth(0).PadX(4).Children(func() {
-			ui.Part("automatic")
-			if w.serverOption(automatic, draft.Server == "", l.locked() || l.busy(), nil) {
-				l.choose(row.ID, "")
+			if len(row.Form.Servers) > 0 {
+				ui.Part("automatic")
+				if w.serverOption(automatic, draft.Server == "", l.locked() || l.busy(), nil) {
+					l.choose(row.ID, "")
+				}
 			}
 			listed := draft.Server == ""
 			for _, server := range row.Form.Servers {
@@ -425,6 +434,9 @@ func (w *window) serverChoices(language i18n.Language, l *languageServersState, 
 				if w.serverOption(server.DisplayName, server.Key == draft.Server, l.locked() || l.busy(), func() {
 					used(server.Key)
 					if server.Kind != core.ServerKindCustom {
+						if server.Key == l.target() && row.Form.Overrides.Command == "" {
+							w.serverCommandStatus(language, row.ID, server)
+						}
 						return
 					}
 					w.tag(tagPlain, i18n.Shared(language, "desktop.languageServers.custom"))
@@ -437,9 +449,14 @@ func (w *window) serverChoices(language i18n.Language, l *languageServersState, 
 				w.serverOption(i18n.SharedFormat(language, "desktop.languageServers.unavailable", map[string]string{"server": draft.Server}), true, true, nil)
 			}
 		})
+		hasProvider := slices.ContainsFunc(row.Form.Servers, func(s core.ListedServer) bool { return s.PluginID != "" })
+		if !l.add.open && (!hasProvider || l.downloads.open) {
+			ui.Part("language-support")
+			w.serverSupport(language, row.LanguageServerLanguage)
+		}
 		if len(row.Form.Servers) == 0 && !l.add.open {
 			ui.Part("add-server")
-			if w.button(buttonSmall, i18n.Shared(language, "desktop.languageServers.add"), l.locked() || l.busy()) {
+			if ui.Button(i18n.Shared(language, "desktop.languageServers.add")).Icon(icons.Plus).Ghost().Small().Disabled(l.locked() || l.busy()).Clicked() {
 				l.add = serverAdd{open: true}
 			}
 		}

@@ -135,10 +135,10 @@ func (s *commandInstalls) invalidate() {
 	}
 }
 
-// take keeps the results the effects finished with.
-func (s *commandInstalls) take() {
+// take returns every language that was missing the command just installed.
+func (s *commandInstalls) take() []string {
 	if s == nil || s.check == nil {
-		return
+		return nil
 	}
 	if result, err, ok := s.check.Take(); ok {
 		if err != nil {
@@ -166,7 +166,17 @@ func (s *commandInstalls) take() {
 		dialog.directory, dialog.installErr = directory, err
 		// What was installed, or half installed, changes what the plugin is missing.
 		s.invalidate()
+		if err == nil {
+			var languages []string
+			for _, missing := range s.results[dialog.pluginID].missing {
+				if missing.Kind == CapabilityLanguageServer && missing.Installer == dialog.missing.Installer {
+					languages = append(languages, missing.ID)
+				}
+			}
+			return languages
+		}
 	}
+	return nil
 }
 
 // declare declares the work the tab asked for.

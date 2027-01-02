@@ -57,6 +57,8 @@ type LanguageSession struct {
 	// script that changed its start, empty without one.
 	ServerKey string
 	Script    string
+	// Configured marks sessions whose choice or launch came from a user configuration.
+	Configured bool
 	// ConfigurationIssue is what of the user's configuration could not apply, for a notification.
 	ConfigurationIssue error
 	overrides          core.ServerOverrides
@@ -104,8 +106,7 @@ func LanguageServerProviderIDForWorkspace(pluginID, workspaceID string) string {
 	return pluginID + "/language-server/" + workspaceID
 }
 
-// StartLanguageServer starts the language server of the plugin that serves
-// languageID, if an enabled plugin declares one.
+// StartLanguageServer starts the configured custom or plugin server for languageID.
 //
 // It returns a nil session and no error when nothing serves the language: that is
 // the ordinary case for most files, not a failure.

@@ -215,6 +215,9 @@ func TestFailedServerScriptStartsTheServerUntuned(t *testing.T) {
 			if !errors.As(session.ConfigurationIssue, &failure) || !strings.Contains(failure.Detail, tc.detail) || session.Script != "" {
 				t.Fatalf("issue = %v, script = %q", session.ConfigurationIssue, session.Script)
 			}
+			if tc.detail != "" && strings.Contains(failure.Error(), tc.detail) {
+				t.Fatal("raw script stderr reached the log message")
+			}
 			if tc.is != nil && !errors.Is(failure, tc.is) {
 				t.Fatalf("issue = %v, want %v", failure, tc.is)
 			}
@@ -234,6 +237,16 @@ func TestUntrustedProjectStartsNoConfiguredProgram(t *testing.T) {
 		f.write(core.ServerLayerProject, "", f.custom(f.program, nil))
 		if session, err := f.start(nil, untrusted); err != nil || session != nil {
 			t.Fatalf("the project chose a server without trust: %+v, %v", session, err)
+		}
+	})
+	t.Run("revoked during startup", func(t *testing.T) {
+		f := newServerFixture(t)
+		f.write(core.ServerLayerProject, "", f.custom(f.program, nil))
+		session, err := f.start(nil, func(request *BackendRequest) {
+			request.ProviderSelected = func(string, string) { f.service.Contexts.SetTrusted(f.workspace, false) }
+		})
+		if session != nil || !core.IsLaunchUntrustedWorkspace(err) || len(f.kernel.languageStarts) > 0 {
+			t.Fatalf("started after trust was revoked: session = %+v, err = %v", session, err)
 		}
 	})
 	t.Run("global", func(t *testing.T) {
@@ -279,58 +292,72 @@ func TestSavingServerDocuments(t *testing.T) {
 	if !installedpackagetest.Run(t) {
 		return
 	}
-	f := newServerFixture(t)
-	installedpackagetest.Outside(t, f.workspace)
-	global, err := f.service.ServerDocument(t.Context(), core.ServerLayerGlobal, "", "example")
+	preferences, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := Open(core.NewClient(), preferences, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(service.Contexts.CloseAll)
+	workspace := t.TempDir()
+	global, err := service.ServerDocument(t.Context(), core.ServerLayerGlobal, "", "example")
 	if err != nil {
 		t.Fatal(err)
 	}
 	installedpackagetest.Outside(t, global.Path())
-	if _, err := f.service.SaveServerDocument(t.Context(), global, "", "{}"); err != nil {
+	if _, err := service.SaveServerDocument(t.Context(), global, "", "{}"); err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	ignore := filepath.Join(f.workspace, filepath.FromSlash(projectIgnoreFile))
+	ignore := filepath.Join(workspace, filepath.FromSlash(projectIgnoreFile))
 	if err := os.MkdirAll(filepath.Dir(ignore), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(ignore, []byte("/run"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	document, err := f.service.ServerDocument(ctx, core.ServerLayerLocal, f.workspace, "java")
+	document, err := service.ServerDocument(ctx, core.ServerLayerLocal, workspace, "java")
 	if err != nil || document.Exists() {
 		t.Fatalf("document = %+v, %v", document, err)
 	}
-	if _, err := f.service.SaveServerDocument(ctx, document, f.workspace, `{"servers":{"mine":{"comand":"x"}}}`); err == nil {
+	if _, err := service.SaveServerDocument(ctx, document, workspace, `{"servers":{"mine":{"comand":"x"}}}`); err == nil {
 		t.Fatal("an invalid document was written")
 	}
 	for _, text := range []string{`{"server":"mine"}`, `{}`} {
-		if document, err = f.service.SaveServerDocument(ctx, document, f.workspace, text); err != nil {
+		if document, err = service.SaveServerDocument(ctx, document, workspace, text); err != nil {
 			t.Fatal(err)
+		}
+	}
+	for layer, want := range map[string]string{core.ServerLayerProject: "java", core.ServerLayerGlobal: "example"} {
+		ids, err := service.ConfiguredServerLanguages(layer, workspace)
+		if err != nil || len(ids) != 1 || ids[0] != want {
+			t.Fatalf("%s languages = %v, %v", layer, ids, err)
 		}
 	}
 	if data, err := os.ReadFile(ignore); err != nil || string(data) != "/run\n/lsp/*.local.json\n" {
 		t.Fatalf("ignore file = %q, %v", data, err)
 	}
-	script, err := f.service.ServerScript(ctx, core.ServerLayerLocal, f.workspace, "scripts/tune")
+	script, err := service.ServerScript(ctx, core.ServerLayerLocal, workspace, "scripts/tune")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if script, err = f.service.SaveServerDocument(ctx, script, f.workspace, "not { JSON"); err != nil || script.Text != "not { JSON" {
+	if script, err = service.SaveServerDocument(ctx, script, workspace, "not { JSON"); err != nil || script.Text != "not { JSON" {
 		t.Fatalf("script = %+v, %v", script, err)
 	}
 	if err := os.WriteFile(script.Path(), []byte("edited elsewhere"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.SaveServerDocument(ctx, script, f.workspace, "mine"); !errors.Is(err, configfile.ErrConflict) {
+	if _, err := service.SaveServerDocument(ctx, script, workspace, "mine"); !errors.Is(err, configfile.ErrConflict) {
 		t.Fatalf("a later change was overwritten: %v", err)
 	}
 	for _, invalid := range []string{"../../outside", "scripts/../example.json", "example.json"} {
-		if _, err := f.service.ServerScript(ctx, core.ServerLayerLocal, f.workspace, invalid); err == nil {
+		if _, err := service.ServerScript(ctx, core.ServerLayerLocal, workspace, invalid); err == nil {
 			t.Fatalf("a script outside .lithe/lsp/scripts was read: %s", invalid)
 		}
 	}
-	if _, err := f.service.ServerDocument(ctx, core.ServerLayerProject, f.workspace, "../java"); err == nil {
+	if _, err := service.ServerDocument(ctx, core.ServerLayerProject, workspace, "../java"); err == nil {
 		t.Fatal("a document outside .lithe/lsp was read")
 	}
 }

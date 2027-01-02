@@ -514,6 +514,9 @@ func (a *App) lspStatusMenu(anchor ui.Box) {
 			}
 		}
 		menu.Separator()
+		if menu.Item(i18n.Shared(language, "desktop.languageServers.title")).Icon(icons.Settings).Clicked() {
+			ui.After(func() { a.openSettingsPage(surfaceMenu, settingsLanguageServersPage) })
+		}
 		if menu.Item(i18n.Shared(language, "desktop.lsp.managePlugins")).Icon(icons.Settings).Clicked() {
 			ui.After(func() { a.openPluginSettings(surfaceMenu) })
 		}

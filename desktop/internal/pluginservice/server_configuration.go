@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	pathpkg "path"
@@ -105,6 +106,42 @@ func (s *Service) serverDirectory(layer, workspace string) (root, directory stri
 		return workspace, projectServerDirectory, nil
 	}
 	return "", "", fmt.Errorf("unknown language server configuration layer %q", layer)
+}
+
+// ConfiguredServerLanguages finds the existing files that should also appear in
+// settings. A trusted project's local and shared files occupy the same directory.
+func (s *Service) ConfiguredServerLanguages(layer, workspace string) ([]string, error) {
+	root, directory, err := s.serverDirectory(layer, workspace)
+	if err != nil {
+		return nil, err
+	}
+	base, err := os.OpenRoot(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer base.Close()
+	entries, err := fs.ReadDir(base.FS(), directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, entry := range entries {
+		id, ok := strings.CutSuffix(entry.Name(), ".json")
+		if !ok || entry.IsDir() {
+			continue
+		}
+		if layer == core.ServerLayerProject {
+			id = strings.TrimSuffix(id, ".local")
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 // ServerDocument reads one layer's document of a language without creating anything.
@@ -253,8 +290,13 @@ type LanguageServerChoice struct {
 // LanguageServers resolves which server runs for languageID in workspace, which may be empty.
 func (s *Service) LanguageServers(ctx context.Context, entries []pluginmanager.Entry, languageID, workspace string, trusted bool) (LanguageServerChoice, error) {
 	snapshot, err := s.ReadInstalled(ctx, entries)
-	if err != nil && len(snapshot.manifests) == 0 {
-		return LanguageServerChoice{}, err
+	if s.serverKernel == nil {
+		provider, ok := snapshot.languageServerProvider(languageID, "")
+		var choice LanguageServerChoice
+		if ok {
+			choice.Server = &core.ListedServer{PluginID: provider.entry.Installed.ID}
+		}
+		return choice, err
 	}
 	choice, resolveErr := s.resolveServers(ctx, snapshot, languageID, workspace, trusted)
 	choice.Issues = errors.Join(err, choice.Issues)
@@ -332,8 +374,14 @@ func customServerID(key, languageID string) string {
 // user's own server when plan is nil. A failed script is returned beside the plan it did not
 // change; any other failure ends the start.
 func (s *Service) tune(ctx context.Context, plan *core.PluginBackendPlan, choice LanguageServerChoice, languageID string, request BackendRequest) (core.PluginBackendPlan, *ScriptError, error) {
-	if plan != nil && choice.Overrides.Empty() && choice.Script == nil {
-		return *plan, nil, nil
+	if choice.RequiresTrust && request.WorkingDirectory != "" {
+		workspace, err := s.workspaceForBackend(ctx, request)
+		if err != nil {
+			return core.PluginBackendPlan{}, nil, err
+		}
+		if !workspace.Trusted {
+			return core.PluginBackendPlan{}, nil, untrustedLaunch()
+		}
 	}
 	tuned, err := s.serverKernel.ApplyServerOverrides(ctx, plan, choice.Overrides)
 	if err != nil || choice.Script == nil {
@@ -566,6 +614,7 @@ func (s *Service) startCustomServer(ctx context.Context, languageID string, choi
 // finishTuning records what the configuration did to a session and what it could not do.
 func (s *Service) finishTuning(session *LanguageSession, choice LanguageServerChoice, scriptErr *ScriptError) {
 	session.ServerKey = choice.Server.Key
+	session.Configured = choice.RequiresTrust || choice.ChosenBy != "" || !choice.Overrides.Empty()
 	session.overrides = choice.Overrides
 	var issues []error
 	if choice.Issues != nil {
