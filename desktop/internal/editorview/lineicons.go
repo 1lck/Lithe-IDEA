@@ -100,7 +100,7 @@ func (v *View) paintLineIcons(canvas *gfx.Canvas, area gfx.Rect, look Look, firs
 		if color.Alpha == 0 {
 			color = look.Subtle
 		}
-		top := area.Y + float32(v.lineRow(icon.Line))*v.lineH - v.scroll
+		top := area.Y + v.rowTop(v.lineRow(icon.Line)) - v.scroll
 		slotX := v.iconX + float32(icon.Slot)*lineIconWidth
 		if g.hoverIcon && icon.Line == g.hoverIconLine && icon.Slot == g.hoverIconSlot {
 			hover := look.Subtle
@@ -131,7 +131,7 @@ func (v *View) LineIconAt(x, y float32) (line, slot int, cell gfx.Rect, ok bool)
 	if rows <= 0 {
 		return 0, 0, gfx.Rect{}, false
 	}
-	row := int((y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	row := v.contentRowAt(y - v.area.Y + v.scroll)
 	row = min(max(row, 0), rows-1)
 	line, _ = v.rowLine(row)
 	// paintLineIcons draws each icon only on a wrapped line's first visual row.
@@ -143,7 +143,7 @@ func (v *View) LineIconAt(x, y float32) (line, slot int, cell gfx.Rect, ok bool)
 			break
 		}
 		if icon.Slot == slot {
-			top := v.area.Y + float32(row)*v.lineH - v.scroll
+			top := v.area.Y + v.rowTop(row) - v.scroll
 			cell = gfx.Rect{X: v.iconX + float32(slot)*lineIconWidth, Y: top, Width: lineIconWidth, Height: v.lineH}
 			return line, slot, cell, true
 		}

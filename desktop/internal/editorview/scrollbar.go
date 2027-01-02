@@ -69,7 +69,7 @@ func (v *View) layoutParts(gutter float32) {
 // maxScroll is how far the text scrolls down: until its last row is at the bottom of the rows in
 // view (plus optional typewriter overscroll), and not at all while the text fits.
 func (v *View) maxScroll() float32 {
-	return max(float32(v.rowCount())*v.lineH+v.typewriterOverscroll()-v.rowsHeight(), 0)
+	return max(v.contentHeight()+v.typewriterOverscroll()-v.rowsHeight(), 0)
 }
 
 // rowsHeight is how high the rows in view are: the view's height, less the horizontal bar's
