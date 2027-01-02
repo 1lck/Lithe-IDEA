@@ -698,6 +698,7 @@ func (a *App) reloadPluginLanguages() {
 				readIcon(menu.PluginID, menu.Package, icon)
 			}
 		}
+		snippets, snippetsErr := snapshot.Snippets()
 		commands, commandsErr := snapshot.ToolCommands()
 		terminalPlugins := snapshot.TerminalProviders()
 		vcsPlugins, vcsErr := snapshot.VcsPlugins()
@@ -729,6 +730,7 @@ func (a *App) reloadPluginLanguages() {
 				a.backgroundFailed("plugin_tool_commands", commandsErr)
 			}
 			a.pluginCommands = commands
+			a.plugins.SetSnippets(snippets)
 			a.pluginCommitActions = commitActions
 			a.pluginNewItems = newItems
 			a.setPluginFiles(editors, fileMenus)
@@ -751,6 +753,9 @@ func (a *App) reloadPluginLanguages() {
 			}
 			if backendErr != nil {
 				a.backgroundFailed("plugin_backend_refresh", backendErr)
+			}
+			if snippetsErr != nil {
+				a.backgroundFailed("plugin_snippets", snippetsErr)
 			}
 			if windowsErr != nil {
 				a.backgroundFailed("plugin_tool_windows", windowsErr)

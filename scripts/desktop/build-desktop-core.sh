@@ -557,9 +557,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #453: opt-in IDE MCP diagnostics, definitions, and references (Refs #3662).
 # Core main #456: generic workspace services and removal of built-in IDE MCP (Refs #3662).
 # Core main #457: generic lithe/host/workspace/retain keepalive lease (Refs #3662).
-# Core main #458: workspace diagnostics for unopened files and explicit withdrawals (#3688).
-# Core main #461: workspace output paging and execution projections required by desktop #3705.
-PINNED_CORE_REVISION="f6f7a9c65f71a46a19f6a39c262ee5514e23a5f6"
+# Core #463: line decorations, snippets, runtime themes, network/download and debug for declared run types.
+PINNED_CORE_REVISION="d0c4ffd97d9cfbb046ff4568aeca8cd0b313abbc"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

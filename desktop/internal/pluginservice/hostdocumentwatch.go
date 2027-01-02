@@ -104,7 +104,7 @@ func (s *Service) handleDocumentWatch(ctx context.Context, host DocumentWatchHos
 			if event == nil {
 				continue
 			}
-			if !s.sendDocumentChange(lifetime, caller, id, sequence, event) || last {
+			if !s.sendSubscriptionEvent(lifetime, caller, id, sequence, event) || last {
 				return
 			}
 			sequence++
@@ -113,7 +113,8 @@ func (s *Service) handleDocumentWatch(ctx context.Context, host DocumentWatchHos
 	return marshalResult(map[string]string{"subscriptionID": id})
 }
 
-func (s *Service) sendDocumentChange(lifetime context.Context, caller pluginhost.Caller, id string, sequence uint64, event map[string]any) bool {
+// sendSubscriptionEvent sends one event of subscription id and reports whether the backend got it.
+func (s *Service) sendSubscriptionEvent(lifetime context.Context, caller pluginhost.Caller, id string, sequence uint64, event map[string]any) bool {
 	ctx, cancel := context.WithTimeout(lifetime, 5*time.Second)
 	defer cancel()
 	sent, err := s.kernel.SendPluginHostNotification(ctx, caller.SessionID, notifySubscription,

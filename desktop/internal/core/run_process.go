@@ -24,7 +24,21 @@ type RunConfigurationType struct {
 	Execution    string               `json:"execution,omitempty"`
 	Description  string               `json:"description,omitempty"`
 	Icon         *RunTypeIcon         `json:"icon,omitempty"`
+	Debug        *RunTypeDebug        `json:"debug,omitempty"`
 }
+
+// RunTypeDebug is how debug starts a configuration of a declared kind: Adapter, a
+// `pluginID/adapterID`, launches the program, or the one registered adapter of
+// ConfigurationType attaches to the program its build tool started.
+type RunTypeDebug struct {
+	Adapter           string `json:"adapter,omitempty"`
+	ConfigurationType string `json:"configurationType,omitempty"`
+	// Configuration is the DAP launch arguments for Adapter, in a plan only.
+	Configuration map[string]any `json:"configuration,omitempty"`
+}
+
+// Offered reports whether the kind can be debugged at all.
+func (d RunTypeDebug) Offered() bool { return d.Adapter != "" || d.ConfigurationType != "" }
 
 // RunTypeProvider is the provider of every configuration of a plugin-declared kind.
 const RunTypeProvider = "build.run-type"

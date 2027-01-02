@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -111,6 +112,7 @@ type Runtime struct {
 	refresh        atomic.Bool
 	mu             sync.Mutex
 	plugins        []core.ThemePlugin
+	registered     []*core.ThemePlugin
 	pluginSource   func(context.Context) []core.ThemePlugin
 	pluginRevision uint64
 	preview        *core.ThemeConfig
@@ -181,7 +183,36 @@ func (r *Runtime) SetPlugins(plugins []core.ThemePlugin) {
 func (r *Runtime) Plugins() []core.ThemePlugin {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.plugins
+	return r.pluginsLocked()
+}
+
+// pluginsLocked is the declared themes followed by the ones running plugins registered, so that a
+// registered theme stands in for a declared one with its ID. r.mu is held.
+func (r *Runtime) pluginsLocked() []core.ThemePlugin {
+	if len(r.registered) == 0 {
+		return r.plugins
+	}
+	plugins := slices.Clone(r.plugins)
+	for _, themes := range r.registered {
+		plugins = append(plugins, *themes)
+	}
+	return plugins
+}
+
+// Register offers themes next to the declared ones until withdraw is called. Every window of the
+// preferences directory shares them.
+func (r *Runtime) Register(themes core.ThemePlugin) (withdraw func()) {
+	entry := &themes
+	r.mu.Lock()
+	r.registered = append(r.registered, entry)
+	r.mu.Unlock()
+	r.Reload(false)
+	return func() {
+		r.mu.Lock()
+		r.registered = slices.DeleteFunc(r.registered, func(held *core.ThemePlugin) bool { return held == entry })
+		r.mu.Unlock()
+		r.Reload(false)
+	}
 }
 
 func (r *Runtime) Preview(config *core.ThemeConfig, mode string) {
@@ -295,7 +326,7 @@ func (r *Runtime) run(ctx context.Context) {
 				}
 			}
 			r.mu.Lock()
-			plugins, preview, previewMode := r.plugins, r.preview, r.previewMode
+			plugins, preview, previewMode := r.pluginsLocked(), r.preview, r.previewMode
 			r.mu.Unlock()
 			sources, err := Read(task, r.dir, plugins, NativeANSI(), false)
 			last := r.Load()

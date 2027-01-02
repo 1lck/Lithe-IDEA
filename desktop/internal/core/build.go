@@ -182,6 +182,7 @@ type BuildPlan struct {
 	Launcher            *ApplicationLauncher  `json:"launcher,omitempty"`
 	RunType             *RunTypeKey           `json:"runType,omitempty"`
 	Values              json.RawMessage       `json:"values,omitempty"`
+	Debug               *RunTypeDebug         `json:"debug,omitempty"`
 	BuildSystemID       string                `json:"buildSystemID"`
 	Root                string                `json:"root"`
 	Arguments           []string              `json:"arguments"`
@@ -557,6 +558,14 @@ type RunConfigurationPlanRequest struct {
 	WorkspaceStateDirectory string            `json:"workspaceStateDirectory,omitempty"`
 	// ProjectCodeAllowed is the workspace's trust, as in BuildPlanRequest.
 	ProjectCodeAllowed bool `json:"projectCodeAllowed,omitempty"`
+	// Debug plans a debug start instead of a run.
+	Debug *RunConfigurationDebugRequest `json:"debug,omitempty"`
+}
+
+// RunConfigurationDebugRequest asks for a debug plan. Port is the loopback port the program
+// listens on, for a kind an adapter attaches to, and 0 for one its adapter launches.
+type RunConfigurationDebugRequest struct {
+	Port int `json:"port,omitempty"`
 }
 
 // PlanRunConfiguration plans a saved configuration of a plugin-declared run kind

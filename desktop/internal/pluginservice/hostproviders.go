@@ -20,7 +20,7 @@ import (
 // nothing is registered that the host would never call. Each routed type fills one function in the
 // binding (providerFunctionFields), and its answer is shown through the same presentation as a
 // language server's, only when no language server serves the document, since the server comes first.
-// Foreground color decorations are an independent presentation layer and compose with both sources.
+// Color and line decorations are independent presentation layers and compose with both sources.
 const (
 	methodRegisterEditorProviders = pluginhost.MethodPrefix + "editor/registerProviders"
 
@@ -29,7 +29,7 @@ const (
 	// maxEditorProviderBindings is the most registrations one plugin keeps across contexts.
 	maxEditorProviderBindings = 32
 	// Decorations run alongside language services; bound their process fan-out and latency.
-	colorProviderConcurrency = 8
+	decorationConcurrency = 8
 )
 
 // routedProviderTypes are the provider types this host routes, in the order Core is told them.
@@ -46,6 +46,7 @@ var providerFunctionFields = map[string]func(*editorProviderBinding) *string{
 	"codeLens":         func(b *editorProviderBinding) *string { return &b.codeLens },
 	"semanticTokens":   func(b *editorProviderBinding) *string { return &b.semanticTokens },
 	"colorDecorations": func(b *editorProviderBinding) *string { return &b.colorDecorations },
+	"lineDecorations":  func(b *editorProviderBinding) *string { return &b.lineDecorations },
 	"documentLink":     func(b *editorProviderBinding) *string { return &b.documentLink },
 }
 
@@ -76,8 +77,9 @@ type editorProviderBinding struct {
 	tokenTypes       []string
 	tokenModifiers   []string
 	colorDecorations string
-	colorLegend      []core.PluginColorLegendEntry
-	colorTimeout     time.Duration
+	lineDecorations  string
+	// decorations holds the legend and budget of each decorationKind this registration answers.
+	decorations map[string]decorationBinding
 	// triggers are the characters that ask for completion as they are typed.
 	triggers []string
 	// codeLens is the function that answers code lens requests.
@@ -118,7 +120,8 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 				TokenTypes     []string `json:"tokenTypes"`
 				TokenModifiers []string `json:"tokenModifiers"`
 			} `json:"legend"`
-			ColorLegend []core.PluginColorLegendEntry `json:"colorLegend"`
+			ColorLegend json.RawMessage `json:"colorLegend"`
+			StyleLegend json.RawMessage `json:"styleLegend"`
 		} `json:"providers"`
 	}
 	if err := decodeStrict(params, &request); err != nil {
@@ -157,11 +160,11 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 		return nil, invalidParams(err)
 	}
 	foldBudget := time.Duration(normalized.Registration.Providers["foldingRange"].BudgetMs) * time.Millisecond
-	colorBudget := time.Duration(normalized.Registration.Providers["colorDecorations"].BudgetMs) * time.Millisecond
 	binding := &editorProviderBinding{
 		pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: workspace.ContextID,
 		reference: mustMarshal(workspace.ContextRef), id: request.ID,
 		languages: map[string]bool{}, extensions: map[string]bool{}, names: map[string]bool{},
+		decorations: map[string]decorationBinding{},
 	}
 	for kind, provider := range request.Providers {
 		// Core already checked kind against routedProviderTypes, which matches providerFunctionFields.
@@ -182,12 +185,16 @@ func (s *Service) handleRegisterEditorProviders(ctx context.Context, params json
 				return nil, failure(CodePreconditionFailed, "Core did not provide the folding range budget.")
 			}
 			binding.foldTimeout = foldBudget
-		case "colorDecorations":
-			if colorBudget <= 0 {
-				return nil, failure(CodePreconditionFailed, "Core did not provide the color decorations budget.")
+		case colorDecorationKind.name, lineDecorationKind.name:
+			budget := time.Duration(normalized.Registration.Providers[kind].BudgetMs) * time.Millisecond
+			if budget <= 0 {
+				return nil, failure(CodePreconditionFailed, "Core did not provide the "+kind+" budget.")
 			}
-			binding.colorLegend = append([]core.PluginColorLegendEntry(nil), provider.ColorLegend...)
-			binding.colorTimeout = colorBudget
+			legend := provider.ColorLegend
+			if kind == lineDecorationKind.name {
+				legend = provider.StyleLegend
+			}
+			binding.decorations[kind] = decorationBinding{legend: legend, timeout: budget}
 		case "completion":
 			binding.triggers = provider.TriggerCharacters
 		}
@@ -328,11 +335,15 @@ func (s *Service) editorProvidersChanged(root string, binding *editorProviderBin
 			window.EditorLanguageProvidersChanged(root, binding.matchesDocument, binding.foldingRange != "", binding.semanticTokens != "")
 		}
 	}
-	if binding.colorDecorations == "" {
-		return
+	if binding.colorDecorations != "" {
+		if window, ok := s.workbench.(interface{ EditorColorDecorationsChanged(string) }); ok {
+			window.EditorColorDecorationsChanged(root)
+		}
 	}
-	if window, ok := s.workbench.(interface{ EditorColorDecorationsChanged(string) }); ok {
-		window.EditorColorDecorationsChanged(root)
+	if binding.lineDecorations != "" {
+		if window, ok := s.workbench.(interface{ EditorLineDecorationsChanged(string) }); ok {
+			window.EditorLineDecorationsChanged(root)
+		}
 	}
 }
 
@@ -507,14 +518,28 @@ func (s *Service) completionBinding(root, path, languageID string) *editorProvid
 	return nil
 }
 
-// HasCompletionProvider reports whether a plugin's completion provider serves the document.
+// HasCompletionProvider reports whether a plugin completes the document: a registered provider, or
+// snippets declared for its language.
 func (s *Service) HasCompletionProvider(root, path, languageID string) bool {
+	return s.HasRunningCompletionProvider(root, path, languageID) || s.hasSnippets(languageID)
+}
+
+// HasRunningCompletionProvider reports whether a backend registered a completion provider for the
+// document.
+func (s *Service) HasRunningCompletionProvider(root, path, languageID string) bool {
 	return s.completionBinding(root, path, languageID) != nil
 }
 
-// PluginCompletions asks the completion provider for the items at a zero-based UTF-16 position. The
-// answer is normalised by Core into the same items a language server's completion answer gives.
-func (s *Service) PluginCompletions(ctx context.Context, root, path, languageID, documentID string, version, line, column int) ([]core.PluginSemanticCompletionItem, error) {
+// PluginCompletions asks the completion provider for the items at a zero-based UTF-16 position and
+// adds the declared snippets that fit linePrefix, the text of the line before it. Core normalises
+// both. Snippets come without a backend, so they may accompany the error of a provider.
+func (s *Service) PluginCompletions(ctx context.Context, root, path, languageID, documentID string, version, line, column int, linePrefix string) ([]core.PluginSemanticCompletionItem, error) {
+	items, providerErr := s.providerCompletions(ctx, root, path, languageID, documentID, version, line, column)
+	snippets, err := s.snippetCompletions(ctx, languageID, line, column, linePrefix)
+	return append(items, snippets...), errors.Join(providerErr, err)
+}
+
+func (s *Service) providerCompletions(ctx context.Context, root, path, languageID, documentID string, version, line, column int) ([]core.PluginSemanticCompletionItem, error) {
 	binding := s.completionBinding(root, path, languageID)
 	if binding == nil {
 		return nil, nil
@@ -540,14 +565,12 @@ func (s *Service) PluginCompletions(ctx context.Context, root, path, languageID,
 		return nil, err
 	}
 	var result struct {
-		Result struct {
-			Items []core.PluginSemanticCompletionItem `json:"items"`
-		} `json:"result"`
+		Result completionItems `json:"result"`
 	}
 	if err := json.Unmarshal(decoded, &result); err != nil {
 		return nil, err
 	}
-	return result.Result.Items, nil
+	return result.Result.items()
 }
 
 // MergeDefinitions has Core keep the server's and the plugins' definition locations that belong to the
@@ -680,8 +703,28 @@ func (s *Service) PluginDefinitions(ctx context.Context, root, path, languageID,
 	return locations, nil
 }
 
-// colorDecorationsBindings returns every registration that can decorate this document.
-func (s *Service) colorDecorationsBindings(root, path, languageID string) []*editorProviderBinding {
+// decorationKind is a provider type whose answers of every matching plugin are drawn together,
+// rather than the first one that serves the document.
+type decorationKind struct {
+	name string
+	// legendField is the field Core reads the registered legend from, and merge its merge command.
+	legendField string
+	merge       string
+}
+
+var (
+	colorDecorationKind = decorationKind{name: "colorDecorations", legendField: "colorLegend", merge: "mergeColorDecorations"}
+	lineDecorationKind  = decorationKind{name: "lineDecorations", legendField: "styleLegend", merge: "mergeLineDecorations"}
+)
+
+// decorationBinding is how one registration answers a decorationKind.
+type decorationBinding struct {
+	legend  json.RawMessage
+	timeout time.Duration
+}
+
+// decorationBindings returns every registration that can decorate this document.
+func (s *Service) decorationBindings(kind decorationKind, root, path, languageID string) []*editorProviderBinding {
 	if s == nil || s.providers2 == nil {
 		return nil
 	}
@@ -689,33 +732,57 @@ func (s *Service) colorDecorationsBindings(root, path, languageID string) []*edi
 	if !ok {
 		return nil
 	}
-	name := filepath.Base(path)
+	name, function := filepath.Base(path), providerFunctionFields[kind.name]
 	s.providers2.mu.Lock()
 	defer s.providers2.mu.Unlock()
 	var bindings []*editorProviderBinding
 	for _, binding := range s.providers2.list {
-		if binding.contextID == workspace.ContextID && binding.colorDecorations != "" && binding.matchesDocument(languageID, name) {
+		if binding.contextID == workspace.ContextID && *function(binding) != "" && binding.matchesDocument(languageID, name) {
 			bindings = append(bindings, binding)
 		}
 	}
 	return bindings
 }
 
-// HasColorDecorationsProvider reports whether any registered provider serves this document.
+// HasColorDecorationsProvider reports whether any registered provider colors this document.
 func (s *Service) HasColorDecorationsProvider(root, path, languageID string) bool {
-	return len(s.colorDecorationsBindings(root, path, languageID)) > 0
+	return len(s.decorationBindings(colorDecorationKind, root, path, languageID)) > 0
 }
 
-// PluginColorDecorations asks all matching providers, validates each result with Core, then lets
-// Core resolve overlap precedence and attach each color legend's light/dark values.
+// HasLineDecorationsProvider reports whether any registered provider decorates lines of this document.
+func (s *Service) HasLineDecorationsProvider(root, path, languageID string) bool {
+	return len(s.decorationBindings(lineDecorationKind, root, path, languageID)) > 0
+}
+
+// PluginColorDecorations asks all matching providers for foreground colors and lets Core resolve
+// overlap precedence and attach each color legend's light and dark values.
 func (s *Service) PluginColorDecorations(ctx context.Context, root, path, languageID, documentID string, version int) ([]core.PluginColorDecoration, error) {
-	bindings := s.colorDecorationsBindings(root, path, languageID)
+	var payload struct {
+		Decorations []core.PluginColorDecoration `json:"decorations"`
+	}
+	err := s.mergedDecorations(ctx, colorDecorationKind, root, path, languageID, documentID, version, &payload)
+	return payload.Decorations, err
+}
+
+// PluginLineDecorations asks all matching providers for line backgrounds and gutter bars and lets
+// Core pick the color of each line.
+func (s *Service) PluginLineDecorations(ctx context.Context, root, path, languageID, documentID string, version int) (core.PluginLineDecorations, error) {
+	var payload core.PluginLineDecorations
+	err := s.mergedDecorations(ctx, lineDecorationKind, root, path, languageID, documentID, version, &payload)
+	return payload, err
+}
+
+// mergedDecorations asks the matching providers of kind concurrently, validates each answer with
+// Core and decodes Core's merge of them into merged. A provider that fails leaves the others in
+// place, so merged and the returned error can both be set.
+func (s *Service) mergedDecorations(ctx context.Context, kind decorationKind, root, path, languageID, documentID string, version int, merged any) error {
+	bindings := s.decorationBindings(kind, root, path, languageID)
 	if len(bindings) == 0 {
-		return nil, nil
+		return nil
 	}
 	decoder, ok := s.kernel.(editorProviderDecoder)
 	if !ok {
-		return nil, errors.New("editor providers need the Core that normalises their answers")
+		return errors.New("editor providers need the Core that normalises their answers")
 	}
 	type sourceResult struct {
 		value map[string]any
@@ -725,7 +792,8 @@ func (s *Service) PluginColorDecorations(ctx context.Context, root, path, langua
 	var wait sync.WaitGroup
 	call := func(index int) {
 		binding := bindings[index]
-		callCtx, cancel := context.WithTimeout(ctx, binding.colorTimeout)
+		decoration := binding.decorations[kind.name]
+		callCtx, cancel := context.WithTimeout(ctx, decoration.timeout)
 		defer cancel()
 		session := s.Host.Running(binding.pluginID)
 		if session == nil || session.Session.ID != binding.sessionID {
@@ -733,13 +801,13 @@ func (s *Service) PluginColorDecorations(ctx context.Context, root, path, langua
 			return
 		}
 		argument := mustMarshal(map[string]any{"document": map[string]any{"documentID": documentID, "version": version}})
-		answer, err := session.Call(callCtx, binding.colorDecorations, argument, binding.reference, binding.colorTimeout)
+		answer, err := session.Call(callCtx, *providerFunctionFields[kind.name](binding), argument, binding.reference, decoration.timeout)
 		if err != nil {
 			results[index].err = err
 			return
 		}
 		normalized, err := decoder.DecodeEditorProviders(ctx, map[string]any{
-			"kind": "result", "type": "colorDecorations", "value": answer, "colorLegend": binding.colorLegend,
+			"kind": "result", "type": kind.name, "value": answer, kind.legendField: decoration.legend,
 		})
 		if err != nil {
 			results[index].err = err
@@ -753,17 +821,17 @@ func (s *Service) PluginColorDecorations(ctx context.Context, root, path, langua
 			return
 		}
 		if len(payload.Result) == 0 {
-			results[index].err = errors.New("Core returned an empty color decorations result")
+			results[index].err = errors.New("Core returned an empty " + kind.name + " result")
 			return
 		}
 		results[index].value = map[string]any{
-			"sourceId":    binding.pluginID + "/" + binding.id,
-			"colorLegend": binding.colorLegend,
-			"value":       payload.Result,
+			"sourceId":       binding.pluginID + "/" + binding.id,
+			kind.legendField: decoration.legend,
+			"value":          payload.Result,
 		}
 	}
 	jobs := make(chan int)
-	for range min(colorProviderConcurrency, len(bindings)) {
+	for range min(decorationConcurrency, len(bindings)) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
@@ -787,21 +855,18 @@ func (s *Service) PluginColorDecorations(ctx context.Context, root, path, langua
 		sources = append(sources, result.value)
 	}
 	if len(sources) == 0 {
-		return nil, errors.Join(failures...)
+		return errors.Join(failures...)
 	}
-	merged, err := decoder.DecodeEditorProviders(ctx, map[string]any{
-		"kind": "mergeColorDecorations", "value": map[string]any{"sources": sources},
+	answer, err := decoder.DecodeEditorProviders(ctx, map[string]any{
+		"kind": kind.merge, "value": map[string]any{"sources": sources},
 	})
 	if err != nil {
-		return nil, errors.Join(append(failures, err)...)
+		return errors.Join(append(failures, err)...)
 	}
-	var payload struct {
-		Decorations []core.PluginColorDecoration `json:"decorations"`
+	if err := json.Unmarshal(answer, merged); err != nil {
+		return errors.Join(append(failures, err)...)
 	}
-	if err := json.Unmarshal(merged, &payload); err != nil {
-		return nil, errors.Join(append(failures, err)...)
-	}
-	return payload.Decorations, errors.Join(failures...)
+	return errors.Join(failures...)
 }
 
 // HasSemanticTokensProvider reports whether a plugin's semantic tokens provider serves the document.

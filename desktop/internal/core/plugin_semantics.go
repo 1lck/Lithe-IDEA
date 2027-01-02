@@ -143,18 +143,23 @@ func (c *Client) ApplyPluginTextEdits(ctx context.Context, text string, edits []
 	return response.Text, nil
 }
 
-// PlainPluginSnippet removes LSP snippet placeholders through Core, which owns
-// the snippet syntax. The host applies only the resulting plain text.
-func (c *Client) PlainPluginSnippet(ctx context.Context, value string) (string, error) {
-	var response struct {
-		Text string `json:"text"`
-	}
-	if err := c.Execute(ctx, "lsp.plainSnippet", struct {
+// PluginSnippet is a snippet as the text to insert and the UTF-8 byte ranges of its tab stops in
+// that text, in the order Tab visits them.
+type PluginSnippet struct {
+	Text  string `json:"text"`
+	Stops []struct {
+		Start int `json:"start"`
+		End   int `json:"end"`
+	} `json:"stops"`
+}
+
+// PlainPluginSnippet removes LSP snippet placeholders through Core, which owns the snippet syntax.
+func (c *Client) PlainPluginSnippet(ctx context.Context, value string) (PluginSnippet, error) {
+	var snippet PluginSnippet
+	err := c.Execute(ctx, "lsp.plainSnippet", struct {
 		Value string `json:"value"`
-	}{value}, &response); err != nil {
-		return "", err
-	}
-	return response.Text, nil
+	}{value}, &snippet)
+	return snippet, err
 }
 
 // PluginSemanticTextEdits decodes a completed formatting event into Core's

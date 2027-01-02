@@ -2,10 +2,10 @@
   "id": "run-plugin-declared-types",
   "area": "运行与调试",
   "group": "运行配置",
-  "capability": "运行配置对话框展示插件声明的类型、图标和表单，保存后可从统一入口启动。",
+  "capability": "运行配置对话框展示插件声明的类型、图标和表单，保存后可从统一入口运行，声明了调试方式的类型还可以调试。",
   "owner": "Run",
-  "verification": "用合成插件声明两种运行类型及文本、选择、复选、路径和参数字段，检查类型菜单、明暗图标、字段条件与校验；保存后从标题栏和配置列表运行。",
-  "notes": "类型及字段语义由插件与核心提供；未启用或不兼容的插件配置不能运行。",
+  "verification": "用合成插件声明两种运行类型及文本、选择、复选、路径和参数字段，检查类型菜单、明暗图标、字段条件与校验；保存后从标题栏和配置列表运行。对声明 debug 的类型点调试，分别核对由插件自己的适配器启动，以及由构建工具启动后连接；停止调试或停止运行都会同时结束两者。",
+  "notes": "类型及字段语义由插件与核心提供；未启用或不兼容的插件配置不能运行。没有声明 debug 的类型只能运行。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -17,7 +17,9 @@
       "desktop/internal/workbench/runconfig.go",
       "desktop/internal/core/run_config.go",
       "desktop/internal/pluginicons/pluginicons.go",
-      "desktop/internal/workbench/runconfig_types_test.go"
+      "desktop/internal/workbench/runconfig_types_test.go",
+      "desktop/internal/workbench/runconfig_debug.go",
+      "desktop/internal/workbench/runconfig_debug_test.go"
     ]
   },
   "windows": {
@@ -31,7 +33,9 @@
       "desktop/internal/workbench/runconfig.go",
       "desktop/internal/core/run_config.go",
       "desktop/internal/pluginicons/pluginicons.go",
-      "desktop/internal/workbench/runconfig_types_test.go"
+      "desktop/internal/workbench/runconfig_types_test.go",
+      "desktop/internal/workbench/runconfig_debug.go",
+      "desktop/internal/workbench/runconfig_debug_test.go"
     ]
   },
   "linux": {
@@ -45,7 +49,9 @@
       "desktop/internal/workbench/runconfig.go",
       "desktop/internal/core/run_config.go",
       "desktop/internal/pluginicons/pluginicons.go",
-      "desktop/internal/workbench/runconfig_types_test.go"
+      "desktop/internal/workbench/runconfig_types_test.go",
+      "desktop/internal/workbench/runconfig_debug.go",
+      "desktop/internal/workbench/runconfig_debug_test.go"
     ]
   }
 }
