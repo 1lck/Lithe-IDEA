@@ -174,10 +174,13 @@ func (a *Chat) refreshPickerProviders(p *Project, force bool) {
 					return
 				}
 				v.providersLoading = false
-				v.providersLoaded = true
 				if err != nil {
+					for _, c := range v.conversations {
+						c.models.initialized = false
+					}
 					return
 				}
+				v.providersLoaded = true
 				if v.providerModels == nil {
 					v.providerModels = map[string]agents.ProvidersAgent{}
 				}
@@ -185,9 +188,15 @@ func (a *Chat) refreshPickerProviders(p *Project, force bool) {
 					if entry.Agent != "" {
 						v.providerModels[entry.Agent] = entry
 					}
+					if entry.PluginID != "" && entry.AgentID != "" {
+						v.providerModels[entry.PluginID+"/"+entry.AgentID] = entry
+					}
 				}
 				for _, c := range v.conversations {
 					c.models.initialized = false
+					if c.settingsOpen {
+						a.ensurePickerTabModels(p, c)
+					}
 				}
 			}
 		})
@@ -209,6 +218,149 @@ func (v *agentsState) cacheLiveConfigOptions(agentKey string, options []agents.C
 		cloned[i] = opt
 	}
 	v.liveOptions[agentKey] = cloned
+	delete(v.liveModelProbed, agentKey)
+	for _, c := range v.conversations {
+		c.models.initialized = false
+	}
+}
+
+// agentHasModels reports whether agentKey currently has at least one selectable model from live
+// session configOptions, cached live options, or agentProviders.read.
+func (a *Chat) agentHasModels(conversation *Conversation, agentKey string) bool {
+	model := agentSettingFrom(a.agentOptionsFor(conversation, agentKey), "model")
+	return model != nil && len(model.Options) > 0
+}
+
+// pickerTabLoading reports whether the currently viewed picker tab is actively waiting for model
+// metadata (either from agentProviders.read or from a live CLI start / initial configOptions).
+func (a *Chat) pickerTabLoading(conversation *Conversation, tab string) bool {
+	v := &a.agentsView
+	if v.providersLoading {
+		return true
+	}
+	if conversation == nil || tab == "" || tab == pickerTabFavorites {
+		return false
+	}
+	if tab != conversation.agent.Key() {
+		return false
+	}
+	if a.agentHasModels(conversation, tab) {
+		return false
+	}
+	if v.isStarting(agentResumeKey(conversation.agent.PluginID, conversation.agent.AgentID, "")) {
+		return true
+	}
+	return conversation.transcript.Live() && len(conversation.transcript.ConfigOptions) == 0 && !conversation.transcript.CanPrompt
+}
+
+// ensurePickerTabModels populates the real model list for the picker's active tab when the
+// agent does not declare a static model catalog in agentProviders.read (for example ACP or
+// built-in dynamic providers). On an untouched conversation it switches/starts the agent in
+// place while keeping the picker open so live configOptions stream directly into the list.
+func (a *Chat) ensurePickerTabModels(p *Project, conversation *Conversation) {
+	if conversation == nil || !conversation.settingsOpen || p == nil || p.Remote || p.SafeMode() || a.agentKernel == nil {
+		return
+	}
+	tab := conversation.models.tab
+	if tab == "" {
+		tab = conversation.agent.Key()
+	}
+	if tab == pickerTabFavorites {
+		return
+	}
+	var target agents.CatalogAgent
+	found := false
+	for _, ag := range a.runnableAgents() {
+		if ag.Key() == tab {
+			target, found = ag, true
+			break
+		}
+	}
+	if !found && conversation.agent.Key() == tab {
+		target, found = conversation.agent, true
+	}
+	if !found {
+		return
+	}
+	if a.agentHasModels(conversation, target.Key()) {
+		return
+	}
+	v := &a.agentsView
+	if v.providersLoading {
+		return
+	}
+	if !v.providersLoaded {
+		a.refreshPickerProviders(p, false)
+		return
+	}
+	if v.liveModelProbed[target.Key()] {
+		return
+	}
+	if v.isStarting(agentResumeKey(target.PluginID, target.AgentID, "")) {
+		return
+	}
+	if !a.canStartConversation(target) {
+		return
+	}
+	if target.Key() == conversation.agent.Key() {
+		if !conversation.draft {
+			return
+		}
+		if v.liveModelProbed == nil {
+			v.liveModelProbed = map[string]bool{}
+		}
+		v.liveModelProbed[target.Key()] = true
+		a.startDraftInPlace(p, conversation, false, SurfaceButton)
+		conversation.models.initialized = false
+		return
+	}
+	if !conversation.untouched() {
+		return
+	}
+	if v.liveModelProbed == nil {
+		v.liveModelProbed = map[string]bool{}
+	}
+	v.liveModelProbed[target.Key()] = true
+	a.switchDraftAgentInPlace(p, conversation, target)
+	a.startDraftInPlace(p, conversation, false, SurfaceButton)
+	conversation.models.initialized = false
+}
+
+// switchDraftAgentInPlace switches an untouched conversation to target on the same page
+// (closing any unused previous live session quietly in the background) without closing the
+// picker or losing draft text/attachments.
+func (a *Chat) switchDraftAgentInPlace(p *Project, conversation *Conversation, target agents.CatalogAgent) {
+	oldSession := ""
+	if conversation.transcript.Live() {
+		oldSession = conversation.transcript.Session
+	}
+	conversation.agent = target
+	conversation.transcript = agents.NewTranscript("", target.PluginID, target.AgentID)
+	conversation.draft = true
+	conversation.picks = nil
+	conversation.rest = nil
+	conversation.rested = nil
+	conversation.draftRestore = nil
+	conversation.draftPicks = nil
+	conversation.draftCategories = nil
+	conversation.permissionsOpen = false
+	// What the previous agent offered for / and $ does not apply to another agent.
+	conversation.references = nil
+	conversation.models.tab = target.Key()
+	conversation.models.initialized = false
+
+	if oldSession != "" && a.agentKernel != nil {
+		kernel := a.agentKernel
+		a.releaseAgentView(oldSession)
+		a.within(Operation{}, func(a *Chat) {
+			a.background(nil, agentCallTimeout, func(ctx context.Context) func(*Chat) {
+				if err := kernel.Close(ctx, oldSession); err != nil && !agentSessionGone(err) {
+					a.backgroundFailedIn(ctx, "agents_close", err)
+				}
+				return nil
+			})
+		})
+	}
 }
 
 // agentOptionsFor returns the known configOptions for agentKey: the conversation's live options
@@ -612,6 +764,9 @@ func (a *Chat) pickerItemsForTab(conversation *Conversation, tab, query string) 
 		if !searching && tab == pickerTabFavorites {
 			continue
 		}
+		if !searching && a.pickerTabLoading(conversation, agent.Key()) {
+			continue
+		}
 		items = append(items, pickerModelItem{
 			agent:    agent,
 			name:     i18n.SharedFormat(lang, "desktop.agents.picker.agentDefault", map[string]string{"agent": agent.DisplayName}),
@@ -736,6 +891,10 @@ func (a *Chat) pickAgentModel(p *Project, conversation *Conversation, item picke
 			} else {
 				a.setAgentOption(p, conversation, cmp.Or(item.optionID, "model"), item.value)
 			}
+		} else if conversation.draft && p != nil && !p.Remote && !p.SafeMode() && a.canStartConversation(item.agent) {
+			delete(a.agentsView.liveModelProbed, item.agent.Key())
+			a.startDraftInPlace(p, conversation, false, SurfaceButton)
+			conversation.models.initialized = false
 		}
 		if closeAfter {
 			conversation.settingsOpen = false
@@ -745,48 +904,19 @@ func (a *Chat) pickAgentModel(p *Project, conversation *Conversation, item picke
 	}
 
 	// Switch agent in-place on the SAME conversation (no new window or tab).
-	oldSession := ""
-	if conversation.transcript.Live() {
-		oldSession = conversation.transcript.Session
-	}
-	conversation.agent = item.agent
-	conversation.transcript = agents.NewTranscript("", item.agent.PluginID, item.agent.AgentID)
-	conversation.draft = true
-	conversation.picks = nil
-	conversation.rest = nil
-	conversation.rested = nil
-	conversation.draftRestore = nil
-	conversation.draftPicks = nil
-	conversation.draftCategories = nil
-	conversation.permissionsOpen = false
-	// What the previous agent offered for / and $ does not apply to another agent.
-	conversation.references = nil
+	a.switchDraftAgentInPlace(p, conversation, item.agent)
 	if !item.fallback {
 		conversation.setDraftPick("model", cmp.Or(item.optionID, "model"), item.value)
 		conversation.transcript.Model = item.value
 	}
-	conversation.models.tab = item.agent.Key()
-	conversation.models.initialized = false
 	if closeAfter {
 		conversation.settingsOpen = false
-	}
-
-	if oldSession != "" && a.agentKernel != nil {
-		kernel := a.agentKernel
-		a.releaseAgentView(oldSession)
-		a.within(Operation{}, func(a *Chat) {
-			a.background(nil, agentCallTimeout, func(ctx context.Context) func(*Chat) {
-				if err := kernel.Close(ctx, oldSession); err != nil && !agentSessionGone(err) {
-					a.backgroundFailedIn(ctx, "agents_close", err)
-				}
-				return nil
-			})
-		})
 	}
 
 	// If the chosen agent has no static or cached model catalog yet, start its CLI in-place so
 	// its live configOptions populate directly into this conversation and picker.
 	if item.fallback && p != nil && !p.Remote && !p.SafeMode() && a.canStartConversation(item.agent) {
+		delete(a.agentsView.liveModelProbed, item.agent.Key())
 		a.startDraftInPlace(p, conversation, false, SurfaceButton)
 	}
 }
@@ -907,6 +1037,7 @@ func (a *Chat) startDraftInPlace(p *Project, conversation *Conversation, sendAft
 				conversation.continuing = false
 				conversation.sendWhenReady = false
 				conversation.sentAt = time.Time{}
+				conversation.models.initialized = false
 				if errors.Is(err, context.Canceled) {
 					return
 				}
@@ -932,6 +1063,7 @@ func (a *Chat) startDraftInPlace(p *Project, conversation *Conversation, sendAft
 			conversation.usedAt = a.now()
 			conversation.draftPicks = nil
 			conversation.draftCategories = nil
+			conversation.models.initialized = false
 			if !restore.Empty() {
 				conversation.draftRestore = &agentDraftRestore{
 					restore:  restore,

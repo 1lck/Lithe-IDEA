@@ -1763,6 +1763,7 @@ func (a *Chat) agentSettingsPills(p *Project, conversation *Conversation, wide b
 				conversation.models.tab = conversation.agent.Key()
 			}
 			a.refreshPickerProviders(p, false)
+			a.ensurePickerTabModels(p, conversation)
 		})
 	}
 	anchor = box

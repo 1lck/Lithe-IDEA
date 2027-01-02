@@ -3,6 +3,7 @@ package agentchat
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -261,4 +262,144 @@ func TestNewAgentConversationsOpenWhereTheUserWantsThem(t *testing.T) {
 			t.Fatalf("creating a draft started %d CLIs prematurely", kernel.Count("agents.start"))
 		}
 	}
+}
+
+func waitSessionShown(t *testing.T, h *harness, session *agentstest.Session) {
+	t.Helper()
+	shown := session.Shown()
+	deadline := time.NewTimer(settleTimeout)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-shown:
+			h.pump()
+			return
+		case <-h.driver.Wakes():
+			h.pump()
+		case <-deadline.C:
+			t.Fatal("timed out waiting for live session configOptions")
+		}
+	}
+}
+
+// Dynamic-model agents (whose agentProviders.read lists no static models) automatically start
+// their CLI in-place when the user opens the model picker on a draft, keep the picker open,
+// stream their live configOptions straight into the list, and cache them for subsequent drafts.
+func TestAgentPickerLoadsLiveModelsForDynamicAgentOnOpen(t *testing.T) {
+	liveView := agents.NewTranscript("live-dynamic-1", startableAgent().PluginID, startableAgent().AgentID)
+	liveView.CanPrompt = true
+	liveView.ConfigOptions = []agents.ConfigOption{
+		{
+			ID: "model", Name: "Model", Category: "model", CurrentValue: "live-alpha",
+			Options: []agents.ConfigValue{
+				{Value: "live-alpha", Name: "Live Alpha", Description: "Dynamic model A"},
+				{Value: "live-beta", Name: "Live Beta", Description: "Dynamic model B"},
+			},
+		},
+		{
+			ID: "thoughtLevel", Name: "Effort", Category: "thoughtLevel", CurrentValue: "high",
+			Options: []agents.ConfigValue{
+				{Value: "low", Name: "Low"},
+				{Value: "high", Name: "High"},
+			},
+		},
+	}
+	session := agentstest.NewSession(liveView)
+	h := newHarness(t, windowOptions{core: session, width: 1200, height: 900})
+	h.open(t.TempDir())
+	h.window.tool = foundTool
+	h.window.startPermissions = agents.StartAuto
+	h.app.SetCatalog([]agents.CatalogAgent{startableAgent()}, true)
+	h.window.setToolOpen(true)
+	h.settleUntil("initial draft created", func() bool { return len(h.app.agentsView.conversations) == 1 })
+
+	conversation := h.app.agentsView.conversations[0]
+	if !conversation.draft {
+		t.Fatal("initial conversation should start as a draft")
+	}
+	if session.Count("agents.start") != 0 {
+		t.Fatalf("opening panel started %d CLIs before picker opened, want 0", session.Count("agents.start"))
+	}
+
+	// Clicking the model pill opens the picker and automatically starts the dynamic agent
+	// in-place to fetch its live model catalog.
+	h.sendClick(center(h.pageHit("Sample").Bounds))
+	waitSessionShown(t, h, session)
+	h.window.Invalidate()
+	h.pump()
+
+	if !conversation.settingsOpen {
+		t.Fatal("picker closed while loading live models")
+	}
+	if len(h.app.agentsView.conversations) != 1 {
+		t.Fatalf("conversations = %d, want 1 (in-place load)", len(h.app.agentsView.conversations))
+	}
+	h.shownText("Live Alpha")
+	h.shownText("Live Beta")
+	h.shownText("High")
+
+	// A subsequent draft reuses the cached liveOptions without starting another CLI.
+	startsBefore := session.Count("agents.start")
+	second := h.app.newDraftConversation(h.app.project(), true)
+	if second == nil {
+		t.Fatal("expected second draft")
+	}
+	if !h.app.agentHasModels(second, startableAgent().Key()) {
+		t.Fatal("second draft did not inherit cached live models")
+	}
+	if session.Count("agents.start") != startsBefore {
+		t.Fatalf("second draft started %d extra CLIs, want 0", session.Count("agents.start")-startsBefore)
+	}
+}
+
+// Clicking another dynamic-model agent (with no static catalog in agentProviders.read) in the
+// left rail switches the untouched conversation in-place on the same page, keeps the picker
+// open, and loads that agent's real models from its live session configOptions.
+func TestAgentPickerRailClickLoadsLiveModelsForDynamicAgentInPlace(t *testing.T) {
+	other := otherAgent()
+	otherView := agents.NewTranscript("live-other-1", other.PluginID, other.AgentID)
+	otherView.CanPrompt = true
+	otherView.ConfigOptions = []agents.ConfigOption{
+		{
+			ID: "model", Name: "Model", Category: "model", CurrentValue: "other-live-1",
+			Options: []agents.ConfigValue{
+				{Value: "other-live-1", Name: "Other Live One"},
+				{Value: "other-live-2", Name: "Other Live Two"},
+			},
+		},
+	}
+	session := agentstest.NewSession(otherView)
+	h := newHarness(t, windowOptions{core: session, width: 1200, height: 900})
+	h.open(t.TempDir())
+	h.window.tool = foundTool
+	h.window.startPermissions = agents.StartAuto
+
+	conversation := sampleAgentConversation()
+	agentstest.Event(conversation.transcript, agents.Event{Kind: "configOptions", ConfigOptions: accessSettings("auto")})
+	conversation.prompt = "Keep my draft"
+	v := &h.app.agentsView
+	v.catalog, v.configured = []agents.CatalogAgent{startableAgent(), other}, true
+	v.providersLoaded = true
+	v.conversations = []*Conversation{conversation}
+	h.window.setToolOpen(true)
+	h.redraw()
+
+	h.clickNamed("Model A · Medium")
+	h.settle()
+	h.sendClick(center(h.pageHit("Other Agent").Bounds))
+	waitSessionShown(t, h, session)
+	h.window.Invalidate()
+	h.pump()
+
+	if !conversation.settingsOpen {
+		t.Fatal("picker closed while loading other agent's live models")
+	}
+	if len(v.conversations) != 1 {
+		t.Fatalf("conversations = %d, want 1 (same page)", len(v.conversations))
+	}
+	if conversation.prompt != "Keep my draft" {
+		t.Fatalf("prompt = %q, want preserved", conversation.prompt)
+	}
+	h.shownText("Other Live One")
+	h.shownText("Other Live Two")
 }
