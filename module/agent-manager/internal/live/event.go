@@ -67,6 +67,7 @@ var (
 	turnEnds        = []string{"completed", "cancelled", "maxTokens", "maxTurns", "refused", "failed"}
 	noticeLevels    = []string{"info", "warning", "error"}
 	settingKinds    = []string{"", "model", "thoughtLevel", "mode"}
+	settingAccess   = []string{"", agents.AccessAsk, agents.AccessEdit, agents.AccessPlan, agents.AccessAuto, agents.AccessFull, agents.AccessDeny}
 	resolutionCodes = []string{"", "plugin_error", "internal_error", "panic", "cancelled"}
 )
 
@@ -279,6 +280,9 @@ func checkSettings(settings []agents.ConfigOption) *adapter.Failure {
 		for _, value := range setting.Options {
 			if !validLabel(value.Name) || !validExtra(value.Description) {
 				return malformed("has a setting value with an empty or overlong label")
+			}
+			if !slices.Contains(settingAccess, value.Access) {
+				return malformed("has a setting value with an unknown access")
 			}
 		}
 		if setting.Current() < 0 {

@@ -63,10 +63,13 @@ type window struct {
 
 	// alerts and idle are the user's settings, others the conversations of the window's other
 	// project tabs, and backends what starts the plugins' backends.
-	alerts   Alerts
-	idle     time.Duration
-	others   []*Chat
-	backends Backends
+	alerts Alerts
+	idle   time.Duration
+	// startsInEditor and startPermissions are where new conversations open and what they may do.
+	startsInEditor   bool
+	startPermissions string
+	others           []*Chat
+	backends         Backends
 	// tool resolves an agent's CLI; without it none is installed.
 	tool func(ctx context.Context, root, pluginID, tool string) (Tool, error)
 	// writable says a file is open that code can be inserted into, and inserted is that code.
@@ -502,6 +505,8 @@ func (w *window) ResumeElsewhere(resume aiwindow.Resume) { w.resumed = append(w.
 
 func (w *window) Alerts() Alerts           { return w.alerts }
 func (w *window) IdleAfter() time.Duration { return w.idle }
+func (w *window) StartsInEditor() bool     { return w.startsInEditor }
+func (w *window) StartPermissions() string { return w.startPermissions }
 
 func (w *window) Icon(agents.CatalogAgent) (light, dark gfx.Icon) { return icons.Bot, icons.Bot }
 

@@ -97,6 +97,9 @@ type StartRequest struct {
 	// Unattended has the agent work without asking for permission, when its plugin can start it so.
 	Unattended       bool `json:"unattended,omitempty"`
 	WorkspaceTrusted bool `json:"workspaceTrusted"`
+	// Permissions is what the session starts out allowed to do without asking: StartAuto,
+	// StartFull, or empty for what the CLI itself is set to. Unattended wins over it.
+	Permissions string `json:"permissions,omitempty"`
 	// Environment is the CLI's whole environment.
 	Environment map[string]string `json:"environment"`
 }
@@ -257,7 +260,32 @@ type ConfigValue struct {
 	Value       string `json:"value"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	// Access is what a permission mode lets the agent do, one of the Access words, or empty when
+	// its plugin does not say. Each CLI names its modes its own way, so this is all that is known
+	// of one besides its text.
+	Access string `json:"access,omitempty"`
 }
+
+// The words of ConfigValue.Access.
+const (
+	// AccessAsk asks before edits and commands, AccessEdit only before commands.
+	AccessAsk  = "ask"
+	AccessEdit = "edit"
+	// AccessPlan only reads and plans.
+	AccessPlan = "plan"
+	// AccessAuto has the agent judge what is safe and asks about the rest.
+	AccessAuto = "auto"
+	// AccessFull never asks and allows everything, AccessDeny never asks and refuses what is not
+	// already allowed.
+	AccessFull = "full"
+	AccessDeny = "deny"
+)
+
+// The values of StartRequest.Permissions.
+const (
+	StartAuto = AccessAuto
+	StartFull = AccessFull
+)
 
 // Current is the index of the setting's current value among its values, -1 when it lists none
 // such.

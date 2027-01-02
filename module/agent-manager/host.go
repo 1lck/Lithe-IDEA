@@ -502,6 +502,19 @@ func (w *workspace) IdleAfter() time.Duration {
 	return idleAfter
 }
 
+func (w *workspace) StartsInEditor() bool { return w.m.settings.get().Place != placeSidebar }
+
+// StartPermissions may run on any goroutine.
+func (w *workspace) StartPermissions() string {
+	switch choice := w.m.settings.get().Permissions; choice {
+	case agents.StartFull:
+		return choice
+	case permissionsAgent:
+		return ""
+	}
+	return agents.StartAuto
+}
+
 func (w *workspace) Icon(agent agents.CatalogAgent) (light, dark gfx.Icon) {
 	if icon := w.m.plugins.Load().icons[agent.Key()]; icon != nil {
 		return icon.light, icon.dark

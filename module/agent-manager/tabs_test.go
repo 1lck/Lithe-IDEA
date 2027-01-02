@@ -54,6 +54,26 @@ func TestConversationsInEditorTabs(t *testing.T) {
 	window.until("second conversation back in the tool window", func() bool { return window.shows("You asked: beta") })
 }
 
+// Without a choice of the user a new conversation opens in an editor tab, and starts out automatic.
+func TestANewConversationOpensInAnEditorTab(t *testing.T) {
+	lithe, root, _ := startAgentChat(t, sampleAgentManifest())
+	window := lithe.conversations(root)
+	window.click("New Sample Agent conversation")
+	select {
+	case request := <-lithe.window.tabs:
+		tab := lithe.open(conversationsFunction, pluginservice.ProcessViewSurface{ToolWindowID: request.ViewID, EditorTab: &pluginservice.ProcessViewTab{Key: request.Key}}, root, 1100, 760)
+		tab.prompt("alpha")
+		tab.until("the question", func() bool { return tab.shows("✓ Allow") })
+	case message := <-lithe.window.messages:
+		t.Fatal(message)
+	case <-lithe.ctx.Done():
+		t.Fatalf("no tab; the tool window shows %q", window.labels())
+	}
+	if got := (&workspace{m: &module{}}).StartPermissions(); got != "auto" {
+		t.Fatalf("new conversations start with %q", got)
+	}
+}
+
 func TestConversationSurroundings(t *testing.T) {
 	m := &module{run: "run"}
 	w := &workspace{m: m, tabs: map[int]*chatTab{}}

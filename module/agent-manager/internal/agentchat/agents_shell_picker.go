@@ -18,7 +18,7 @@ func (a *Chat) agentShellPicker(p *Project, anchor ui.Box, owner *Conversation) 
 	lang := a.language()
 	open := true
 	query := &v.switcherQuery
-	targetEditor := owner != nil
+	targetEditor := owner != nil || a.host.StartsInEditor()
 	title := i18n.Shared(lang, "desktop.agents.picker.title")
 	if targetEditor {
 		title = i18n.Shared(lang, "desktop.agents.picker.titleTab")

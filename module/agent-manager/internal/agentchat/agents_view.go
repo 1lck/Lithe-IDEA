@@ -121,7 +121,7 @@ func (a *Chat) Actions(p *Project) {
 		if hit {
 			ui.After(func() {
 				if catalog := a.agentsView.catalog; len(catalog) == 1 {
-					a.startConversation(p, catalog[0], "")
+					a.startNew(p, catalog[0])
 					return
 				}
 				v.menu, v.newMenuInSidebarList = agentsMenuNew, false
@@ -165,7 +165,7 @@ func (a *Chat) Actions(p *Project) {
 }
 
 // agentsNewMenu declares the agents a new conversation can start with under anchor, while it
-// is open: the tool window header's button, which starts it in the tool window, or, for owner,
+// is open: the tool window header's button, which starts it where new ones open, or, for owner,
 // the button of its editor tab's header, which starts it in an editor tab of its own.
 func (a *Chat) agentsNewMenu(p *Project, anchor ui.Box, owner *Conversation) {
 	v := &a.agentsView
@@ -401,6 +401,9 @@ func (a *Chat) agentsEditorSessionsOverview(p *Project, sessions []*Conversation
 				return
 			}
 			label := i18n.Shared(lang, "desktop.agents.editorList.newInSidebar")
+			if a.host.StartsInEditor() {
+				label = i18n.Shared(lang, "desktop.agents.editorList.newInEditor")
+			}
 			ui.Part("start")
 			anchor, clicked := a.agentButtonBox(agentButtonSecondary, label, agentButtonStyle{
 				fillWidth: true, marginTop: 4, disabled: !slices.ContainsFunc(v.catalog, a.canStartConversation),
