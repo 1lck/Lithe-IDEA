@@ -87,7 +87,7 @@ export const scenarios = {
     ...['EverywhereSearchIndex', 'WorkspaceSearchIndex'].flatMap(op => cases(op, ['warm', 'rebuild'])),
     ...cases('CoreCommand', ['GitStatus/2000files', 'GitDiff/2000lines', 'GitHistoryPage/100', 'GitCommitFiles', 'GitReferences/100',
       'GitBlame/2000lines', 'GitGraph/5000', 'ListDirectories/2000files', 'ReadFile/2000lines', 'ProjectTreeRows/20000',
-      'MarkdownOutline/500', 'MarkdownStats/500', 'MarkdownEditPlan', 'MarkdownToc/500', 'ClassifyNavigationTarget', 'HoverDoc', 'MergeCompletions/4000']),
+      'MarkdownOutline/500', 'MarkdownStats/500', 'MarkdownEditPlan', 'MarkdownToc/500', 'ClassifyNavigationTarget', 'HoverDoc', 'MergeCompletions/4000', 'WorkspaceOutputPage/32KiB']),
     ...cases('SettingsPagePaint', ['general', 'editor', 'fonts', 'keymap', 'plugins']),
     ...cases('ProjectStructure', ['Paint', 'Scroll'], ['1000modules']),
     'BenchmarkSettingsInstalledIconReopen',

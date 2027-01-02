@@ -1408,8 +1408,28 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionWorkspaceSearchProviders")
 	case "build.options.read":
 		return i18n.Shared(language, "desktop.marketplace.permissionBuildOptionsRead")
+	case "build.options.write":
+		return i18n.Shared(language, "desktop.marketplace.permissionBuildOptionsWrite")
+	case "build.model.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionBuildModelRead")
+	case "build.execute":
+		return i18n.Shared(language, "desktop.marketplace.permissionBuildExecute")
 	case "build.configuration.watch":
 		return i18n.Shared(language, "desktop.marketplace.permissionBuildConfigurationWatch")
+	case "diagnostics.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionDiagnosticsRead")
+	case "diagnostics.check":
+		return i18n.Shared(language, "desktop.marketplace.permissionDiagnosticsCheck")
+	case "symbols.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionSymbolsRead")
+	case "run.configurations.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionRunConfigurationsRead")
+	case "run.configurations.execute":
+		return i18n.Shared(language, "desktop.marketplace.permissionRunConfigurationsExecute")
+	case "operations.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionOperationsRead")
+	case "operations.stop":
+		return i18n.Shared(language, "desktop.marketplace.permissionOperationsStop")
 	case "documents.read":
 		return i18n.Shared(language, "desktop.marketplace.permissionDocumentsRead")
 	case "documents.save":

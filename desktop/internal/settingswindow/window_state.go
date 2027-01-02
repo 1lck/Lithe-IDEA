@@ -56,7 +56,6 @@ var pageNames = map[pageID]string{
 	pageTrustedLocations:   "trustedLocations",
 	pageRemoteWorkspace:    "remoteWorkspace",
 	pageAIGeneration:       "aiGeneration",
-	pageIDEAPI:             "ideAPI",
 	pageAbout:              "about",
 }
 

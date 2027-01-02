@@ -163,11 +163,11 @@ sh scripts/desktop/package-all.sh
 
 macOS 默认临时签名，Developer ID 签名需设置 `APPLE_CERTIFICATE` 和 `APPLE_CERTIFICATE_PASSWORD`。Windows 默认无签名，签名需安装 `osslsigncode` 并设置 `WINDOWS_CERTIFICATE` 和 `WINDOWS_CERTIFICATE_PASSWORD`。两种证书变量使用与 Desktop Release 相同的 base64 编码。
 
-Linux 主程序和 MCP 都检查 glibc 2.28 上限。Zig 0.17.1 无法转发 Rust 请求的 Cortex-A53 勘误 843419 链接器选项，涉及早期 Cortex-A53 的发行请使用原生 Linux ARM64 任务产物。
+Linux 桌面主程序检查 glibc 2.28 上限。Zig 0.17.1 无法转发 Rust 请求的 Cortex-A53 勘误 843419 链接器选项，涉及早期 Cortex-A53 的发行请使用原生 Linux ARM64 任务产物。
 
 ### 在 Linux 上验证五目标交叉编译
 
-运行 Actions 的 [Desktop cross-build](../.github/workflows/desktop-cross-build.yml)。五个目标都在 Ubuntu 上构建，内嵌目标 MCP 和两种远端服务。每个目标上传一份 `SHA256SUMS`，共八个预览包，保留三天。macOS 两种架构各有 ZIP 和 DMG，Windows 有 NSIS 安装包和 ZIP，Linux 两种架构各有 tar.gz。预览包省去正式版的插件和更新源，发布由维护者另行操作。
+运行 Actions 的 [Desktop cross-build](../.github/workflows/desktop-cross-build.yml)。五个目标都在 Ubuntu 上构建，内嵌两种架构的远端服务。每个目标上传一份 `SHA256SUMS`，共八个预览包，保留三天。macOS 两种架构各有 ZIP 和 DMG，Windows 有 NSIS 安装包和 ZIP，Linux 两种架构各有 tar.gz。预览包省去正式版的插件和更新源，发布由维护者另行操作。
 
 Mac 预览默认用临时签名。Desktop Release 发布者可勾选 `developer_id`，使用仓库的 `MACOS_SIGNING_CERTIFICATE`（仅含一个 Developer ID Application 身份的 base64 P12）和 `MACOS_SIGNING_PASSWORD`。缺值或签名失败会中止打包。持证签名请求时间戳，公证与装订需另行完成。
 
@@ -210,5 +210,7 @@ SDKROOT=/path/to/MacOSX.sdk scripts/desktop/package-desktop.sh --target darwin -
 Linux 复用 Viva 的资源、文件关联和 ZIP 写入逻辑。DMG 使用 HFS+ 和 `/Applications` 快捷方式，Finder 采用默认布局。工作流检查签名标记、资源封装、架构，解开两种包对照整个应用与执行权限。在 Mac 上用 `codesign --verify --deep --strict "Lithe Desktop.app"`、`codesign --verify --strict <映像路径>` 和 `hdiutil verify <映像路径>` 复核，再挂载检查启动。
 
 ### 独立工作树的本地编译
+
+可选模块 IDE MCP 的 `module/ide-mcp/dist/` 由模块独立生成，只有源码版本、目标系统与架构、Go 工具链和签名身份一致时才可复制。构建临时目录和插件私有 `connections/` 不跨工作树复制。
 
 编译目录只有留在同一个检出里才能增量复用。选检出和复制缓存的方法见[检出与缓存](../.agents/skills/develop-lithe/references/checkout-and-cache.md)，每种构建产物、缓存和用户数据归谁、能不能复制见[本地编译与运行资源](development/local-build-resources.md)。新增这类资源时在后者登记。

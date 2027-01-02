@@ -716,7 +716,7 @@ func (a *App) runStatusText(run *runEntry) string {
 // runConsole declares the selected execution's console: the CPU and memory of a plugin's run
 // above its output, which shows the colors and links it printed and keeps to its end while
 // lines arrive, then the console's own actions on its right: scroll to the end and clear. A
-// clear drops the lines the console holds, as trimming does, so a reader of the IDE API that
+// clear drops the lines the console holds, as trimming does, so a reader of the execution output that
 // asks past them is told of the gap.
 func (a *App) runConsole(p *project, run *runEntry) {
 	a.runConsoleView(p, run, &run.runConsoleState, "runconsole/", &p.build.focusConsole)

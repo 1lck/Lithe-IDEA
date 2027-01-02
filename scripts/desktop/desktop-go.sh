@@ -163,8 +163,6 @@ if [[ "${1:-}" == "--print-core-stage" ]]; then
     printf '%s\n' "$STAGE_DIR"
     exit 0
 fi
-# Packaging reads the staged helper to embed it; development runs use it directly so the IDE
-# Connection page is testable without a packaged build.
 export LITHE_CORE_STAGE_DIR="$STAGE_DIR"
 # The plugin contract and the application fixtures have one copy each, in the core checkout that
 # was just built: tests read them through internal/contractfixture. This mirrors the checkout
@@ -178,14 +176,6 @@ LITHE_PLUGIN_CONTRACT_DIR="$(native_path "$CORE_CHECKOUT/shared/plugins/contract
 export LITHE_PLUGIN_CONTRACT_DIR
 LITHE_CORE_FIXTURE_DIR="$(native_path "$CORE_CHECKOUT/rust/fixtures")"
 export LITHE_CORE_FIXTURE_DIR
-HELPER="$STAGE_DIR/bin/lithe-mcp"
-if [[ "$GOOS" == "windows" ]]; then
-    HELPER+=".exe"
-fi
-if [[ -x "$HELPER" ]]; then
-    LITHE_IDE_HELPER="$(native_path "$HELPER")"
-    export LITHE_IDE_HELPER
-fi
 # A development run connects to hosts with the server scripts/desktop/build-remote-server.sh staged,
 # when it staged one; nothing here builds it. A packaged client ignores the variable and uses the
 # builds it embeds (internal/remoteserver). A value the caller exported is kept.

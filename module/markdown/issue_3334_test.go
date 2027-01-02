@@ -19,7 +19,7 @@ import (
 )
 
 func TestInlineProjectionImagesAndUnsafeFallback(t *testing.T) {
-	t.Run("standalone and inline image reveal source on caret entry", func(t *testing.T) {
+	t.Run("standalone and inline image stay rendered on caret entry and expose inspector target", func(t *testing.T) {
 		const src = "Before ![demo](./logo.png) after"
 		var doc markdown.Document
 		doc.Parse(src)
@@ -32,25 +32,20 @@ func TestInlineProjectionImagesAndUnsafeFallback(t *testing.T) {
 		if len(spans) != 3 || spans[1].Image != "./logo.png" || spans[1].Text != "![demo](./logo.png)" {
 			t.Fatalf("inactive image spans = %+v", spans)
 		}
-		// Entering image byte range reveals editable source with no Image destination.
+		// Entering image byte range keeps the image rendered (zero-jump) and exposes
+		// an inline target for the anchored inspector popover.
 		at := strings.Index(src, "demo")
-		if !p.SetCaret(&doc, at) {
-			t.Fatal("entering image should update projection")
-		}
+		p.SetCaret(&doc, at)
 		spans = doc.Spans(&doc.Blocks[0])
-		if spans[1].Image != "" || spans[1].Text != "![demo](./logo.png)" || spans[1].Style&markdown.Mono == 0 {
-			t.Fatalf("active image spans = %+v", spans)
+		if spans[1].Image != "./logo.png" {
+			t.Fatalf("active image should stay rendered without layout jump: %+v", spans)
 		}
-		if got := p.VisibleOffset(at); got != at {
-			t.Fatalf("active image VisibleOffset(%d) = %d, want %d", at, got, at)
+		target, ok := p.targetAt(at)
+		if !ok || target.kind != "image" || target.label != "demo" || target.dest != "./logo.png" {
+			t.Fatalf("targetAt(%d) = %+v, ok=%v; want image target", at, target, ok)
 		}
-		if got := p.SourceOffset(at, false); got != at {
-			t.Fatalf("active image SourceOffset(%d) = %d, want %d", at, got, at)
-		}
-		// Leaving restores rendered image destination.
-		if !p.SetCaret(&doc, 0) {
-			t.Fatal("leaving image should restore rendered span")
-		}
+		// Leaving keeps rendered image destination intact.
+		p.SetCaret(&doc, 0)
 		if got := doc.Spans(&doc.Blocks[0])[1].Image; got != "./logo.png" {
 			t.Fatalf("restored image destination = %q, want ./logo.png", got)
 		}
@@ -172,17 +167,22 @@ func TestInlineMathHandlesEscapesCurrencySubscriptsAndErrors(t *testing.T) {
 	if len(mathBodies) != 2 || mathBodies[0] != "a_1 + b_2" || mathBodies[1] != `\{x\}` {
 		t.Fatalf("inline math bodies = %v, want [a_1 + b_2 \\{x\\}]", mathBodies)
 	}
-	// Entering first formula reveals exact LaTeX source with 1:1 offsets.
+	// Entering first formula keeps rendered math anchored (zero-jump) and exposes
+	// an inline math target for the anchored inspector popover.
 	at := strings.Index(src, "a_1")
 	p.SetCaret(&doc, at)
-	foundSource := false
+	stillRendered := false
 	for _, sp := range doc.Spans(&doc.Blocks[0]) {
-		if sp.Text == "$a_1 + b_2$" && sp.Image == "" {
-			foundSource = true
+		if sp.Text == "$a_1 + b_2$" && sp.Image == technicalScheme+"inline:a_1 + b_2" {
+			stillRendered = true
 		}
 	}
-	if !foundSource {
-		t.Fatalf("active formula did not reveal raw source: %+v", doc.Spans(&doc.Blocks[0]))
+	if !stillRendered {
+		t.Fatalf("active formula should stay rendered without layout jump: %+v", doc.Spans(&doc.Blocks[0]))
+	}
+	target, ok := p.targetAt(at)
+	if !ok || target.kind != "math" || target.dest != "a_1 + b_2" {
+		t.Fatalf("targetAt(%d) = %+v, ok=%v; want inline math target", at, target, ok)
 	}
 	// Invalid LaTeX produces empty bitmap so raw source remains visible without panic.
 	var labels []diagramLabel

@@ -49,7 +49,9 @@ type fullscreenCodeReader struct {
 }
 
 type codeBlocksState struct {
-	options    map[codeBlockKey]codeBlockOptions
+	options map[codeBlockKey]codeBlockOptions
+	// optionsAt is the text the option keys are offsets into.
+	optionsAt  rope.Rope
 	blocks     map[int]codeBlockInfo
 	openMenu   *codeBlockKey
 	fullscreen fullscreenCodeReader
@@ -57,8 +59,36 @@ type codeBlocksState struct {
 	quotedRev  int
 }
 
-func (c *codeBlocksState) resetForRevision() {
+func (c *codeBlocksState) resetForDocument() {
 	c.options = nil
+	c.optionsAt = rope.Rope{}
+	c.resetForRevision()
+}
+
+// moveOptions keeps each block's wrap, line number and fold choices with its
+// opening fence as the text around it changes.
+func (c *codeBlocksState) moveOptions(next rope.Rope) {
+	if len(c.options) == 0 {
+		return
+	}
+	start, oldEnd, newEnd := rope.Diff(c.optionsAt, next)
+	c.optionsAt = next
+	if start == oldEnd && start == newEnd {
+		return
+	}
+	moved := make(map[codeBlockKey]codeBlockOptions, len(c.options))
+	for key, opt := range c.options {
+		if key.start >= oldEnd {
+			key.start += newEnd - oldEnd
+		} else if key.start >= start {
+			continue
+		}
+		moved[key] = opt
+	}
+	c.options = moved
+}
+
+func (c *codeBlocksState) resetForRevision() {
 	c.blocks = nil
 	c.openMenu = nil
 	c.liveQuoted = nil
@@ -93,6 +123,9 @@ func (w *previewWindow) codeOptions(key codeBlockKey) codeBlockOptions {
 func (w *previewWindow) setCodeOptions(key codeBlockKey, opt codeBlockOptions) {
 	if w.code.options == nil {
 		w.code.options = make(map[codeBlockKey]codeBlockOptions)
+	}
+	if len(w.code.options) == 0 {
+		w.code.optionsAt = rope.New([]byte(w.draftText()))
 	}
 	prev := w.codeOptions(key)
 	w.code.options[key] = opt
@@ -155,22 +188,31 @@ func (w *previewWindow) codeOffsetFor(index int) float32 {
 	return w.codeOptions(info.key).scrollX
 }
 
-func (w *previewWindow) liveCodeInfo(b liveBlock) (codeBlockInfo, bool) {
-	v := w.sourceView
-	src := v.TextSnapshot()
-	start := src.LineStart(b.first)
-	cached := w.code.liveQuoted
-	if b.quote > 0 && cached != nil && cached.key.start == start && w.code.quotedRev == v.Revision() {
-		return *cached, true
-	}
+// liveCodeHeader identifies a fenced block without reading its body.
+func (w *previewWindow) liveCodeHeader(b liveBlock) (codeBlockInfo, bool) {
+	src := w.sourceView.TextSnapshot()
 	open, _ := stripBlockquotePrefixes(src.Line(b.first))
 	_, _, info, ok := parseFenceMarker(open)
 	if !ok {
 		return codeBlockInfo{}, false
 	}
-	block := codeBlockInfo{key: codeBlockKey{start: start}, language: firstInfoWord(info)}
+	block := codeBlockInfo{key: codeBlockKey{start: src.LineStart(b.first)}, language: firstInfoWord(info)}
 	switch strings.ToLower(block.language) {
 	case "mermaid", "math", "tex", "latex":
+		return codeBlockInfo{}, false
+	}
+	return block, true
+}
+
+func (w *previewWindow) liveCodeInfo(b liveBlock) (codeBlockInfo, bool) {
+	v := w.sourceView
+	src := v.TextSnapshot()
+	cached := w.code.liveQuoted
+	if b.quote > 0 && cached != nil && cached.key.start == src.LineStart(b.first) && w.code.quotedRev == v.Revision() {
+		return *cached, true
+	}
+	block, ok := w.liveCodeHeader(b)
+	if !ok {
 		return codeBlockInfo{}, false
 	}
 	if b.quote > 0 {

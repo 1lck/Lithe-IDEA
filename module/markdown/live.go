@@ -70,6 +70,7 @@ func (w *previewWindow) draftText() string {
 }
 
 func (w *previewWindow) syncPreview() {
+	w.cancelSplitRebuild()
 	if w.previewDirty {
 		w.setSource(w.draftText())
 	}
@@ -226,7 +227,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		ContentPadLeft:  padLeft,
 		ContentPadRight: padRight,
 		// Typora's page margins. A short pane keeps them too.
-		ContentPadTop:    flowPadTop,
+		ContentPadTop:    flowPadTop + w.flowFrontMatterHeight(),
 		ContentPadBottom: flowPadBottom,
 	})
 	w.syncCodeHighlights()

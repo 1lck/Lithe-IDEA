@@ -122,6 +122,8 @@ func BenchmarkCoreCommand(b *testing.B) {
 	for i := range 4000 {
 		completions[i%2].Labels = append(completions[i%2].Labels, fmt.Sprintf("candidate%04d", i/3))
 	}
+	outputWindow := strings.Repeat("build complete!\n", 2048)
+	outputPage := map[string]any{"operation": "workspaceOutputPage", "operationID": "build-1", "first": 0, "length": len(outputWindow), "offset": 0, "text": outputWindow}
 	want := func(what string, got, atLeast int, err error) error {
 		if err == nil && got < atLeast {
 			err = fmt.Errorf("%d %s, want at least %d", got, what, atLeast)
@@ -132,6 +134,11 @@ func BenchmarkCoreCommand(b *testing.B) {
 		name string
 		run  func(ctx context.Context) error
 	}{
+		{"WorkspaceOutputPage/32KiB", func(ctx context.Context) error {
+			var result struct{ Output string }
+			err := client.PluginWorkflow(ctx, outputPage, &result)
+			return want("output bytes", len(result.Output), 32<<10, err)
+		}},
 		{"GitStatus/2000files", func(ctx context.Context) error {
 			status, err := client.GitStatus(ctx, root)
 			return want("changes", len(status.Changes), benchChanges, err)

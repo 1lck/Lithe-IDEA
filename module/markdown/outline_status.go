@@ -15,22 +15,44 @@ import (
 
 func (w *previewWindow) activeHeadingIndex() int {
 	w.pollTOC()
-	if len(w.toc.nodes) == 0 {
+	if len(w.toc.nodes) > 0 {
+		if w.mode == modeSplit && len(w.lineStarts) > 0 {
+			if idx, ok := markdowntoc.ActiveHeadingByLayoutTop(w.toc.nodes, w.scroll+24, w.view.BlockAnchorTop); ok {
+				return idx
+			}
+			if offset, ok := w.view.SourceAtY(w.source, w.scroll+24); ok {
+				return markdowntoc.ActiveHeadingByOffset(w.toc.nodes, offset)
+			}
+		} else if v := w.sourceView; v != nil {
+			if first, _, ok := v.VisibleLineRange(); ok {
+				return markdowntoc.ActiveHeadingByLine(w.toc.nodes, first+2)
+			}
+		}
+		return 0
+	}
+	headings := w.currentHeadings()
+	if len(headings) == 0 {
 		return -1
 	}
+	curLine := 1
 	if w.mode == modeSplit && len(w.lineStarts) > 0 {
-		if idx, ok := markdowntoc.ActiveHeadingByLayoutTop(w.toc.nodes, w.scroll+24, w.view.BlockAnchorTop); ok {
-			return idx
-		}
 		if offset, ok := w.view.SourceAtY(w.source, w.scroll+24); ok {
-			return markdowntoc.ActiveHeadingByOffset(w.toc.nodes, offset)
+			curLine = w.fileLine(lineOfOffset(w.lineStarts, offset)) + 1
 		}
 	} else if v := w.sourceView; v != nil {
 		if first, _, ok := v.VisibleLineRange(); ok {
-			return markdowntoc.ActiveHeadingByLine(w.toc.nodes, first+2)
+			curLine = first + 2
 		}
 	}
-	return 0
+	active := 0
+	for i, h := range headings {
+		if h.line <= curLine {
+			active = i
+		} else {
+			break
+		}
+	}
+	return active
 }
 
 func (w *previewWindow) declareOutlineSidebar(look windowLook) {
@@ -43,7 +65,8 @@ func (w *previewWindow) declareOutlineSidebar(look windowLook) {
 }
 
 func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
-	if len(w.headings) < 2 || w.contentsOpen {
+	headings := w.currentHeadings()
+	if len(headings) < 2 || w.contentsOpen {
 		return
 	}
 	area := w.sourceArea
@@ -53,7 +76,7 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 	if area.Width < 360 || area.Height < 180 {
 		return
 	}
-	maxTicks := min(len(w.headings), 16)
+	maxTicks := min(len(headings), 16)
 	height := float32(maxTicks*9 + 12)
 	x := region.Right() - 26
 	if w.mode == modeSplit {
@@ -66,8 +89,8 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 		Height: min(height, area.Height-68),
 	}
 	active := w.activeHeadingIndex()
-	topLevel := w.headings[0].level
-	for _, h := range w.headings[:maxTicks] {
+	topLevel := headings[0].level
+	for _, h := range headings[:maxTicks] {
 		topLevel = min(topLevel, h.level)
 	}
 	c := look.Colors
@@ -82,7 +105,7 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 		btn.Children(func() {
 			ui.Column().Fill().PadSides(6, 3, 6, 3).Gap(6).Items(ui.End).Children(func() {
 				for i := range maxTicks {
-					h := w.headings[i]
+					h := headings[i]
 					tickW := float32(14)
 					if d := h.level - topLevel; d == 1 {
 						tickW = 10
@@ -99,7 +122,6 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 			})
 		})
 		if btn.Clicked() {
-			w.syncPreview()
 			w.outlinePinned = true
 			w.wakes.Invalidate()
 		}

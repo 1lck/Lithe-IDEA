@@ -43,6 +43,7 @@ type catalog struct {
 		ID             string `json:"id"`
 		Version        string `json:"version"`
 		DefaultBundled bool   `json:"defaultBundled"`
+		Optional       bool   `json:"optional,omitempty"`
 		UpdateOnly     bool   `json:"updateOnly,omitempty"`
 		Target         string `json:"target,omitempty"`
 		LocalArchive   string `json:"localArchive"`
@@ -120,16 +121,29 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 	seen := make(map[string]bool)
 	versions := make(map[[2]string]bool)
 	for _, entry := range list.Plugins {
-		if (!entry.DefaultBundled && !entry.UpdateOnly) || (entry.Target != "" && entry.Target != target) {
+		modes := 0
+		if entry.DefaultBundled {
+			modes++
+		}
+		if entry.Optional {
+			modes++
+		}
+		if entry.UpdateOnly {
+			modes++
+		}
+		if modes > 1 {
+			return fmt.Errorf("conflicting distribution flags for %q", entry.ID)
+		}
+		if modes == 0 || (entry.Target != "" && entry.Target != target) {
 			continue
 		}
 		key := strings.ToLower(entry.ID)
 		identity := [2]string{key, entry.Version}
-		if entry.ID == "" || entry.Version == "" || versions[identity] || (entry.DefaultBundled && (seen[key] || entry.UpdateOnly)) {
+		if entry.ID == "" || entry.Version == "" || versions[identity] || (!entry.UpdateOnly && seen[key]) {
 			return fmt.Errorf("missing or duplicate bundled identity: %q", entry.ID)
 		}
 		versions[identity] = true
-		if entry.DefaultBundled {
+		if !entry.UpdateOnly {
 			seen[key] = true
 		}
 		if _, err := pluginpkg.ValidatePath(entry.LocalArchive); err != nil {
@@ -162,6 +176,7 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 			}
 			bundle.DisplayName, bundle.Vendor = state.Metadata.DisplayName, state.Metadata.Vendor
 			bundle.Archive = name
+			bundle.Optional = entry.Optional
 			if entry.Icon != "" {
 				if bundle.Icon, err = readIcon(iconFiles, entry.Icon); err != nil {
 					return fmt.Errorf("icon of %s: %w", entry.ID, err)

@@ -532,3 +532,56 @@ func TestBundledNativeInstallationLifetime(t *testing.T) {
 		})
 	}
 }
+
+func TestOptionalBundleListedWithoutAutoInstall(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const id = "dev.lithe.test.optional"
+	files := bundleFixture(t, id, "1.0.0")
+	var entries []plugininstall.Bundle
+	if err := json.Unmarshal(files.index, &entries); err != nil {
+		t.Fatal(err)
+	}
+	entries[0].Optional = true
+	var err error
+	files.index, err = json.Marshal(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root := t.TempDir()
+	s := openBundleService(t, root)
+	if err := files.install(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	// Optional modules must never be pre-installed on startup.
+	if installed, err := s.CurrentInstalled(ctx); err != nil || len(installed) != 0 {
+		t.Fatalf("optional bundle auto-installed: %+v, %v", installed, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".bundled", id)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("optional bundle created bundled marker before install: %v", err)
+	}
+	// Yet they appear in the offline official catalog as installable optional modules.
+	catalog := s.BundledCatalog()
+	if len(catalog) != 1 || catalog[0].ID != id || !catalog[0].Bundled || !catalog[0].Optional || catalog[0].Availability.Version != "1.0.0" {
+		t.Fatalf("optional catalog = %+v", catalog)
+	}
+	// User-initiated install via PrepareBundledRestore succeeds cleanly, and uninstall + reinstall recovers.
+	plan, err := s.PrepareBundledRestore(ctx, id, "1.0.0")
+	if err != nil {
+		t.Fatalf("PrepareBundledRestore: %v", err)
+	}
+	if out := s.CommitInstall(ctx, nil, plan, nil); !out.Installed || !out.Enabled {
+		t.Fatalf("CommitInstall optional: %+v", out)
+	}
+	if err := s.Uninstall(ctx, id, nil); err != nil {
+		t.Fatalf("Uninstall optional: %v", err)
+	}
+	reinstall, err := s.PrepareBundledRestore(ctx, id, "1.0.0")
+	if err != nil {
+		t.Fatalf("PrepareBundledRestore after uninstall: %v", err)
+	}
+	if out := s.CommitInstall(ctx, nil, reinstall, nil); !out.Installed || !out.Enabled {
+		t.Fatalf("reinstall optional: %+v", out)
+	}
+}

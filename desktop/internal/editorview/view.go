@@ -1141,6 +1141,10 @@ func (v *View) restore(s snapshot) {
 	v.reflowShiftedInlayRows()
 	v.anchor, v.caret = s.anchor, s.caret
 	v.extra = slices.Clone(s.extra)
+	if v.docs.cb.Flow && v.anchor == v.caret {
+		v.caret = v.snapHiddenMarker(v.caret)
+		v.anchor = v.caret
+	}
 	if v.vim.on && !v.vimBlockKeepsCarets() {
 		v.extra = nil
 		if v.vim.mode == vimNormal {
@@ -1175,7 +1179,11 @@ func (v *View) insert(text string, kind editKind) {
 // SelectAll selects the whole text.
 func (v *View) SelectAll() {
 	v.extra = nil
-	v.anchor, v.caret = 0, v.text.Len()
+	start := 0
+	if v.fold.hiddenPrefix > 0 && v.fold.hiddenPrefix < v.text.LineCount() {
+		start = v.text.LineStart(v.fold.hiddenPrefix)
+	}
+	v.anchor, v.caret = start, v.text.Len()
 	v.moved()
 }
 

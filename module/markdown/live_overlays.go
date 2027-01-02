@@ -23,6 +23,8 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 	}
 	w.declareEmptyDocPlaceholder(look)
 	w.declareLiveTableBar(look)
+	w.declareInlineInspector(look)
+	w.declareTechnicalErrorOverlay(look)
 	firstVis, lastVis, ok := v.VisibleLineRange()
 	if !ok {
 		return
@@ -43,7 +45,7 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 		if b.first < w.fmLines || b.first >= lines || !v.DocBlockRendered(b.first) {
 			continue
 		}
-		// Code actions are anchored to the bottom, which can be visible long after the top scrolls away.
+		// Code actions stay reachable long after the top of the block scrolls away.
 		if b.kind == markdown.Code {
 			w.declareLiveCodeOverlay(b, look)
 			continue
@@ -58,7 +60,9 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 		case markdown.Item:
 			w.declareLiveTaskCheckbox(b, top, textLeft, src, look)
 		default:
-			if b.alertHead && !w.isReadOnly() && w.gutter.hoverValid && w.gutter.hoverLine >= b.first && w.gutter.hoverLine <= b.last {
+			alertActive := (w.alertPickerOpen && w.alertPickerLine == b.first) ||
+				(w.gutter.hoverValid && w.gutter.hoverLine >= b.first && w.gutter.hoverLine <= b.last)
+			if b.alertHead && !w.isReadOnly() && alertActive {
 				w.declareLiveAlertBadge(b.first, b.alert, top, c)
 			}
 		}
@@ -78,7 +82,7 @@ func (w *previewWindow) declareLiveTaskCheckbox(b liveBlock, top, textLeft float
 	c := look.Colors
 	// Centered where the bullet of a plain item would be.
 	x := textLeft + b.insetLeft() - flowMarkerGap - 11
-	y := top + (liveLineHeight-20)/2
+	y := top + (w.bodyLineHeight()-20)/2
 	if x+22 > w.sourceArea.Right() {
 		return
 	}
@@ -133,17 +137,38 @@ func (w *previewWindow) codeBlockActive(b liveBlock) bool {
 
 func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, look windowLook) {
 	bounds, ok := w.sourceView.DocBlockBounds(b.first)
-	if !ok || bounds.Width < 120 || !w.codeBlockActive(b) {
+	if !ok || bounds.Width < 120 {
 		return
 	}
-	// Like Typora's language field, the bar hangs from the lower right corner
-	// of the block being edited, so it never covers code.
-	const barW, barH float32 = 196, 24
-	headerRect := ui.Rect{X: bounds.Right() - barW, Y: bounds.Bottom() - 3, Width: barW, Height: barH}
-	if headerRect.Bottom() > w.sourceArea.Bottom() || headerRect.Y < w.sourceArea.Y {
+	active := w.codeBlockActive(b)
+	// The header strip above the code is reserved for these controls, so they
+	// never cover the code or the next block.
+	headerRect := ui.Rect{
+		X:      bounds.X + 4,
+		Y:      bounds.Y + 2,
+		Width:  max(bounds.Width-8, 120),
+		Height: flowCodeHeaderH - 4,
+	}
+	pinned := headerRect.Y < w.sourceArea.Y
+	if pinned {
+		// Once the strip scrolls away, keep the controls of the block in use in
+		// the top right corner of the editor.
+		width := min(headerRect.Width, 220)
+		headerRect.X, headerRect.Width = headerRect.Right()-width, width
+		headerRect.Y = w.sourceArea.Y + 2
+		if !active || headerRect.Bottom() > bounds.Bottom() {
+			return
+		}
+	}
+	if headerRect.Bottom() > w.sourceArea.Bottom() {
 		return
 	}
-	infoBlock, ok := w.liveCodeInfo(b)
+	// Only the block in use offers Copy, so the others need not read their code.
+	describe := w.liveCodeHeader
+	if active {
+		describe = w.liveCodeInfo
+	}
+	infoBlock, ok := describe(b)
 	if !ok {
 		return
 	}
@@ -151,9 +176,13 @@ func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, look windowLook) {
 	lang := trimCodeDisplayLanguage(rawLang, tr(w.lang, "code.plain"))
 	c := look.Colors
 	ui.Key("live-code-" + strconv.Itoa(b.first))
-	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: headerRect}).
-		Radius(4).Background(c.Panel).Border(1, c.Line).PadSides(0, 4, 0, 4).Children(func() {
-		ui.Row().Fill().Gap(4).Items(ui.Center).Children(func() {
+	header := ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: headerRect}).
+		Radius(4).PadSides(0, 4, 0, 4)
+	if pinned {
+		header.Background(c.Panel).Border(1, c.Line)
+	}
+	header.Children(func() {
+		ui.Row().Fill().Gap(3).Items(ui.Center).Children(func() {
 			if w.isReadOnly() {
 				ui.Text(lang).Mono().FontSize(11.5).Weight(gfx.WeightMedium).Color(c.Subtle).Ellipsis().Shrink(1)
 			} else {
@@ -189,11 +218,27 @@ func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, look windowLook) {
 				}
 			}
 			ui.Spacer()
-			if w.codeButton("live-copy", tr(w.lang, "code.copy"), icons.Copy, false, infoBlock.text == "", look).Clicked() {
-				w.copyCodeBlock(infoBlock)
-			}
-			if w.codeButton("live-full", tr(w.lang, "code.fullscreen"), icons.ExternalLink, false, false, look).Clicked() {
-				w.openCodeFullscreen(infoBlock)
+			if active {
+				codeKey := infoBlock.key
+				opt := w.codeOptions(codeKey)
+				if w.codeButton("live-wrap", tr(w.lang, "code.wrap"), icons.WrapText, !opt.nowrap, false, look).Clicked() {
+					opt.nowrap = !opt.nowrap
+					w.setCodeOptions(codeKey, opt)
+					w.invalidateCodeBlockLayouts()
+					w.wakes.Invalidate()
+				}
+				if w.codeButton("live-numbers", tr(w.lang, "code.lineNumbers"), icons.ScrollText, opt.numbers, false, look).Clicked() {
+					opt.numbers = !opt.numbers
+					w.setCodeOptions(codeKey, opt)
+					w.invalidateCodeBlockLayouts()
+					w.wakes.Invalidate()
+				}
+				if w.codeButton("live-copy", tr(w.lang, "code.copy"), icons.Copy, false, infoBlock.text == "", look).Clicked() {
+					w.copyCodeBlock(infoBlock)
+				}
+				if w.codeButton("live-full", tr(w.lang, "code.fullscreen"), icons.ExternalLink, false, false, look).Clicked() {
+					w.openCodeFullscreen(infoBlock)
+				}
 			}
 		})
 	})
@@ -504,12 +549,49 @@ func (w *previewWindow) declareLiveAlertBadge(line int, kind string, top float32
 			})
 		})
 		if btn.Clicked() {
-			w.cycleAlertKindOnLine(line, kind)
+			if w.alertPickerOpen && w.alertPickerLine == line {
+				w.alertPickerOpen = false
+			} else {
+				w.alertPickerOpen = true
+				w.alertPickerLine = line
+			}
+			w.wakes.Invalidate()
+		}
+		if w.alertPickerOpen && w.alertPickerLine == line {
+			open := true
+			ui.Popover(btn, &open, ui.PopoverSpec{Align: ui.End, Width: 152, ConsumeOutsidePress: true, Title: label}, func() {
+				ui.Column().FillWidth().Pad(4).Gap(2).Children(func() {
+					for _, k := range alertKindsOrder {
+						kAccent, kFill := alertPalette(k, c.Dark)
+						active := k == kind
+						ui.Key("alert-kind-" + k)
+						rowLabel := alertDisplayLabel(w.lang, k)
+						item := ui.ButtonBase(rowLabel).FillWidth().Height(26).PadX(8).Radius(4).
+							Hover(ui.Look{}.Background(c.Hover))
+						if active {
+							item = item.Background(kFill)
+						}
+						item.Children(func() {
+							ui.Row().Fill().Gap(6).Items(ui.Center).Children(func() {
+								ui.Icon(alertIcon(k)).Size(12, 12).Color(kAccent)
+								ui.Text(rowLabel).FontSize(12).Weight(gfx.WeightMedium).Color(kAccent).Grow(1).Shrink(1)
+							})
+						})
+						if item.Clicked() {
+							open = false
+							w.setAlertKindOnLine(line, k)
+						}
+					}
+				})
+			})
+			if !open {
+				w.alertPickerOpen = false
+			}
 		}
 	})
 }
 
-func (w *previewWindow) cycleAlertKindOnLine(line int, currentKind string) bool {
+func (w *previewWindow) setAlertKindOnLine(line int, targetKind string) bool {
 	v := w.sourceView
 	if v == nil || w.isReadOnly() {
 		return false
@@ -517,13 +599,6 @@ func (w *previewWindow) cycleAlertKindOnLine(line int, currentKind string) bool 
 	src := v.TextSnapshot()
 	if line < 0 || line >= src.LineCount() {
 		return false
-	}
-	nextKind := alertKindsOrder[0]
-	for i, k := range alertKindsOrder {
-		if k == currentKind {
-			nextKind = alertKindsOrder[(i+1)%len(alertKindsOrder)]
-			break
-		}
 	}
 	raw := strings.TrimSuffix(src.Line(line), "\r")
 	open := strings.Index(raw, "[!")
@@ -533,6 +608,286 @@ func (w *previewWindow) cycleAlertKindOnLine(line int, currentKind string) bool 
 	}
 	from := src.LineStart(line) + open + 2
 	to := src.LineStart(line) + closeIdx
-	upper := strings.ToUpper(nextKind)
-	return w.replaceSource(from, to, upper, from+len(upper), from+len(upper))
+	upper := strings.ToUpper(targetKind)
+	anchor, caret := v.SelectionOffsets()
+	delta := len(upper) - (to - from)
+	if anchor >= to {
+		anchor += delta
+	}
+	if caret >= to {
+		caret += delta
+	}
+	return w.replaceSource(from, to, upper, max(0, anchor), max(0, caret))
+}
+
+func (w *previewWindow) cycleAlertKindOnLine(line int, currentKind string) bool {
+	nextKind := alertKindsOrder[0]
+	for i, k := range alertKindsOrder {
+		if k == currentKind {
+			nextKind = alertKindsOrder[(i+1)%len(alertKindsOrder)]
+			break
+		}
+	}
+	return w.setAlertKindOnLine(line, nextKind)
+}
+
+// declareInlineInspector renders a stable anchored pill/popover when the caret
+// rests on a link, image, or inline math formula so users can edit long URLs,
+// paths, widths, or LaTeX expressions without expanding raw syntax inline.
+func (w *previewWindow) declareInlineInspector(look windowLook) {
+	v := w.sourceView
+	if w.mode != modePreview || v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() ||
+		w.slash != nil || w.emoji != nil || w.contentsOpen || w.gutter.dragging {
+		w.inspectorOpen = false
+		return
+	}
+	a, b := v.Selection()
+	if a != b {
+		w.inspectorOpen = false
+		return
+	}
+	src := v.TextSnapshot()
+	line := src.LineOf(b)
+	blk := w.flowBlock(line)
+	if blk == nil {
+		w.inspectorOpen = false
+		return
+	}
+	var ip *inlineProjection
+	switch proj := v.DocProjectionAt(blk.first).(type) {
+	case *inlineProjection:
+		ip = proj
+	case *tableProjection:
+		ip = &proj.inline
+	default:
+		w.inspectorOpen = false
+		return
+	}
+	blockStart := src.LineStart(blk.first)
+	target, ok := ip.targetAt(b - blockStart)
+	if !ok {
+		w.inspectorOpen = false
+		return
+	}
+	absStart := blockStart + target.start
+	absEnd := blockStart + target.end
+	if w.inspectorOpen && (w.inspectorKind != target.kind || w.inspectorLine != blk.first || w.inspectorStart != absStart || w.inspectorEnd != absEnd) {
+		w.inspectorOpen = false
+	}
+	c := look.Colors
+	const pillH float32 = 26
+	pillW := min(float32(280), max(float32(160), w.sourceArea.Width-24))
+	var x, y float32
+	if w.inspectorOpen {
+		// Keep the inspector pill and popover visually anchored while open so
+		// focus moving into the popover or async math/image relayouts never
+		// dismiss or shift the popover under the pointer.
+		x = min(max(w.inspectorAnchorX, w.sourceArea.X+8), w.sourceArea.Right()-pillW-8)
+		y = min(max(w.inspectorAnchorY, w.sourceArea.Y+4), w.sourceArea.Bottom()-pillH-4)
+	} else {
+		caretRect, ok := v.CaretRect()
+		if !ok {
+			// Rendered image/math spans may not report an inline glyph caret;
+			// anchor calmly above the block's visual top line.
+			topY := v.LineTop(blk.first)
+			if bounds, bok := v.DocBlockBounds(blk.first); bok {
+				topY = bounds.Y
+			}
+			caretRect = gfx.Rect{X: w.sourceArea.X + 24, Y: topY, Width: 2, Height: v.LineHeight()}
+		}
+		x = min(max(caretRect.X, w.sourceArea.X+8), w.sourceArea.Right()-pillW-8)
+		y = caretRect.Bottom() + 4
+		if y+pillH > w.sourceArea.Bottom()-4 {
+			y = caretRect.Y - pillH - 4
+		}
+		if y < w.sourceArea.Y+4 {
+			return
+		}
+	}
+	previewText := target.dest
+	if target.kind == "math" {
+		previewText = "$" + target.dest + "$"
+	} else if previewText == "" {
+		previewText = target.label
+	}
+	ui.Key("live-inline-inspector")
+	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.Rect{X: x, Y: y, Width: pillW, Height: pillH}}).
+		Radius(6).Background(c.Panel).Border(1, c.Line).Shadow(gfx.ShadowSM).PadSides(0, 6, 0, 8).Children(func() {
+		ui.Row().Fill().Gap(6).Items(ui.Center).Children(func() {
+			icon := icons.Link2
+			switch target.kind {
+			case "image":
+				icon = icons.Image
+			case "math":
+				icon = icons.Sparkles
+			}
+			ui.Icon(icon).Size(12, 12).Color(c.Subtle)
+			ui.Text(previewText).Mono().FontSize(11).Color(c.Subtle).Ellipsis().Grow(1).Shrink(1)
+			editLabel := tr(w.lang, "inspector.edit")
+			ui.Part("inspector-edit")
+			editBtn := ui.ButtonBase(editLabel).Height(20).PadX(6).Shrink(0).Radius(4).
+				Hover(ui.Look{}.Background(c.Hover)).
+				Focus(ui.Look{}.Ring(2, c.Accent))
+			editBtn.Children(func() {
+				ui.Text(editLabel).FontSize(11).Weight(gfx.WeightMedium).Color(c.Text)
+			})
+			if editBtn.Clicked() {
+				if w.inspectorOpen {
+					w.inspectorOpen = false
+				} else {
+					w.inspectorOpen = true
+					w.inspectorKind = target.kind
+					w.inspectorLine = blk.first
+					w.inspectorStart = absStart
+					w.inspectorEnd = absEnd
+					w.inspectorAnchorX = x
+					w.inspectorAnchorY = y
+					w.inspectorLabel.SetText(target.label)
+					w.inspectorDest.SetText(target.dest)
+					w.inspectorWidth.SetText("")
+				}
+				w.wakes.Invalidate()
+			}
+			if target.kind == "link" && target.dest != "" {
+				openLabel := tr(w.lang, "inspector.open")
+				if w.codeButton("inspector-open", openLabel, icons.ExternalLink, false, false, look).Clicked() {
+					w.followLink(target.dest)
+				}
+			}
+			if w.inspectorOpen {
+				w.declareInlineInspectorPopover(editBtn, target, absStart, absEnd, look)
+			}
+		})
+	})
+}
+
+func (w *previewWindow) declareInlineInspectorPopover(anchor ui.Box, target inlineTarget, absStart, absEnd int, look windowLook) {
+	c := look.Colors
+	open := w.inspectorOpen
+	apply := func() {
+		replacement, ok := target.rewrite(w.inspectorLabel.Text(), w.inspectorDest.Text(), w.inspectorWidth.Text())
+		if !ok {
+			return // leave the fields open for a correction
+		}
+		if b := w.flowBlock(w.inspectorLine); b != nil && b.kind == markdown.Table && replacement != target.raw {
+			replacement = sanitizeTableCellText(replacement)
+		}
+		open = false
+		w.inspectorOpen = false
+		caret := absStart + len(replacement)
+		w.replaceSource(absStart, absEnd, replacement, caret, caret)
+	}
+	ui.Popover(anchor, &open, ui.PopoverSpec{Align: ui.End, Width: 300, ConsumeOutsidePress: true, Title: tr(w.lang, "inspector.edit")}, func() {
+		ui.Column().FillWidth().Pad(8).Gap(6).Children(func() {
+			if target.kind == "link" || target.kind == "image" {
+				lbl := tr(w.lang, "inspector.label")
+				if target.kind == "image" {
+					lbl = tr(w.lang, "inspector.alt")
+				}
+				ui.Text(lbl).FontSize(11).Color(c.Subtle)
+				if ui.TextField(&w.inspectorLabel, lbl, lbl).FillWidth().Height(26).Submitted() {
+					apply()
+				}
+			}
+			destLbl := tr(w.lang, "inspector.url")
+			if target.kind == "image" {
+				destLbl = tr(w.lang, "inspector.imageSrc")
+			} else if target.kind == "math" {
+				destLbl = tr(w.lang, "inspector.formula")
+			}
+			ui.Text(destLbl).FontSize(11).Color(c.Subtle)
+			if ui.TextField(&w.inspectorDest, destLbl, destLbl).FillWidth().Height(26).AutoFocus().Submitted() {
+				apply()
+			}
+			if target.kind == "image" {
+				wLbl := tr(w.lang, "inspector.width")
+				ui.Text(wLbl).FontSize(11).Color(c.Subtle)
+				if ui.TextField(&w.inspectorWidth, wLbl, "e.g. 480").FillWidth().Height(26).Submitted() {
+					apply()
+				}
+			}
+			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+				if target.kind == "link" {
+					unlinkLbl := tr(w.lang, "inspector.unlink")
+					btn := ui.ButtonBase(unlinkLbl).Height(24).PadX(8).Radius(4).Hover(ui.Look{}.Background(c.Hover))
+					btn.Children(func() { ui.Text(unlinkLbl).FontSize(11.5).Color(c.Subtle) })
+					if btn.Clicked() {
+						open = false
+						w.inspectorOpen = false
+						w.replaceSource(absStart, absEnd, target.label, absStart+len(target.label), absStart+len(target.label))
+					}
+				} else {
+					delLbl := tr(w.lang, "inspector.delete")
+					btn := ui.ButtonBase(delLbl).Height(24).PadX(8).Radius(4).Hover(ui.Look{}.Background(c.Hover))
+					btn.Children(func() { ui.Text(delLbl).FontSize(11.5).Color(c.Subtle) })
+					if btn.Clicked() {
+						open = false
+						w.inspectorOpen = false
+						w.replaceSource(absStart, absEnd, "", absStart, absStart)
+					}
+				}
+				ui.Spacer()
+				applyLbl := tr(w.lang, "inspector.apply")
+				applyBtn := ui.ButtonBase(applyLbl).Height(24).PadX(10).Radius(4).Background(c.Accent)
+				applyBtn.Children(func() { ui.Text(applyLbl).FontSize(11.5).Weight(gfx.WeightMedium).Color(c.Editor) })
+				if applyBtn.Clicked() {
+					apply()
+				}
+			})
+		})
+	})
+	if !open {
+		w.inspectorOpen = false
+	}
+}
+
+// declareTechnicalErrorOverlay surfaces concise LaTeX or Mermaid syntax errors
+// in a calm inline strip anchored below the active math/mermaid block.
+func (w *previewWindow) declareTechnicalErrorOverlay(look windowLook) {
+	v := w.sourceView
+	if w.mode != modePreview || v == nil {
+		return
+	}
+	_, caret := v.Selection()
+	src := v.TextSnapshot()
+	blk := w.flowBlock(src.LineOf(caret))
+	if blk == nil {
+		return
+	}
+	mp, ok := v.DocProjectionAt(blk.first).(*mathBlockProjection)
+	if !ok || mp.body == "" {
+		return
+	}
+	kind := mp.kind
+	if kind == "" {
+		kind = "math"
+	}
+	errMsg := w.technicalError(kind, mp.body)
+	if errMsg == "" {
+		return
+	}
+	bounds, bok := v.DocBlockBounds(blk.first)
+	if !bok {
+		return
+	}
+	const barH float32 = 24
+	x := max(bounds.X, w.sourceArea.X+8)
+	barW := min(max(bounds.Width, 180), w.sourceArea.Right()-x-8)
+	y := bounds.Bottom() + 4
+	if y+barH > w.sourceArea.Bottom()-4 {
+		y = bounds.Y - barH - 4
+	}
+	if y < w.sourceArea.Y+4 {
+		return
+	}
+	accent, fill := alertPalette("caution", look.Colors.Dark)
+	ui.Key("live-technical-error")
+	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.Rect{X: x, Y: y, Width: barW, Height: barH}}).
+		Radius(5).Background(look.Colors.Editor.Mix(fill, 0.85)).Border(1, accent.WithAlpha(0.45)).
+		PadSides(0, 8, 0, 8).Children(func() {
+		ui.Row().Fill().Gap(6).Items(ui.Center).Children(func() {
+			ui.Icon(icons.CircleAlert).Size(12, 12).Color(accent).Shrink(0)
+			ui.Text(errMsg).FontSize(11).Color(look.Colors.Text).Ellipsis().Grow(1).Shrink(1)
+		})
+	})
 }

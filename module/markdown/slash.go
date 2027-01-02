@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 )
@@ -23,6 +24,13 @@ type slashMenu struct {
 	hovered              int
 	visible, reveal      bool
 	awaitingFocus        bool
+
+	// Cached live example preview so hovering does not reparse/relayout each frame.
+	exampleSample string
+	exampleWidth  float32
+	exampleDark   bool
+	exampleDoc    markdown.Document
+	exampleView   components.MarkdownView
 }
 
 // The editing modes share a single source view. Use the live index when the

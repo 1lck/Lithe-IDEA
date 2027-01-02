@@ -449,6 +449,45 @@ func (w *previewWindow) formatAlertTitle(spans []markdown.Span, kind string) {
 	}
 }
 
+// A collapsed card and the space around it, until the card is measured.
+const frontMatterHeight = 50
+
+func (w *previewWindow) frontMatterInFlow() bool {
+	return w.mode == modePreview && w.frontMatter != nil && w.sourceView != nil && !w.liveTooLarge()
+}
+
+func (w *previewWindow) flowFrontMatterHeight() float32 {
+	if !w.frontMatterInFlow() {
+		return 0
+	}
+	if w.fmHeight == 0 {
+		return frontMatterHeight
+	}
+	return w.fmHeight
+}
+
+// declareFlowFrontMatter puts the card in the space reserved above the first
+// block, where it scrolls away with the text.
+func (w *previewWindow) declareFlowFrontMatter(look windowLook) {
+	if !w.frontMatterInFlow() {
+		return
+	}
+	_, scroll := w.sourceView.ScrollOffset()
+	if scroll > w.flowFrontMatterHeight() && w.fmEditKey == "" && !w.fmAdding {
+		return
+	}
+	layout := resolveLayout(w.m.settings.get(), float64(w.sourceArea.Width), float64(previewPadding), 0, "")
+	ui.Part("flow-front-matter")
+	ui.Column().Absolute().Left(0).Top(-scroll).Width(w.sourceArea.Width).Draw(func(dc *ui.DrawContext) {
+		if dc.Rect.Height > 0 && dc.Rect.Height != w.fmHeight {
+			w.fmHeight = dc.Rect.Height
+			dc.Canvas.RequestFrame()
+		}
+	}).Children(func() {
+		w.declareFrontMatterCard(look, float32(layout.MaxWidth))
+	})
+}
+
 func (w *previewWindow) declareFrontMatterCard(look windowLook, maxWidth float32) {
 	fm := w.frontMatter
 	if fm == nil {
@@ -662,13 +701,38 @@ func (w *previewWindow) updateFrontMatterProperty(key, value string) bool {
 			continue
 		}
 		if strings.EqualFold(strings.TrimSpace(raw[:colon]), key) {
+			// Guard multi-line YAML lists/maps (indented child lines below `key:`)
+			// from being flattened into a single line: open raw YAML source instead.
+			if strings.TrimSpace(raw[colon+1:]) == "" && ln+1 < w.fmLines {
+				nextRaw := strings.TrimSuffix(src.Line(ln+1), "\r")
+				if strings.HasPrefix(nextRaw, " ") || strings.HasPrefix(nextRaw, "\t") || strings.HasPrefix(strings.TrimSpace(nextRaw), "-") {
+					v.SetHiddenPrefixLines(0)
+					v.SetSelection(src.LineStart(ln), src.LineEnd(ln))
+					w.focusSource = true
+					return false
+				}
+			}
 			from := src.LineStart(ln)
 			to := trimCR(src, src.LineEnd(ln))
 			nextLine := key + ": " + value
 			if value == "" {
 				nextLine = key + ":"
 			}
-			ok := w.replaceSource(from, to, nextLine, from+len(nextLine), from+len(nextLine))
+			// Preserve caret in the visible document body instead of moving into hidden lines.
+			anchor, caret := v.SelectionOffsets()
+			delta := len(nextLine) - (to - from)
+			newAnchor, newCaret := anchor, caret
+			if newAnchor >= to {
+				newAnchor += delta
+			} else if newAnchor >= from {
+				newAnchor = src.LineStart(min(w.fmLines, src.LineCount()-1)) + delta
+			}
+			if newCaret >= to {
+				newCaret += delta
+			} else if newCaret >= from {
+				newCaret = src.LineStart(min(w.fmLines, src.LineCount()-1)) + delta
+			}
+			ok := w.replaceSource(from, to, nextLine, max(0, newAnchor), max(0, newCaret))
 			if ok {
 				w.syncPreview()
 			}

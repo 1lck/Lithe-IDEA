@@ -483,8 +483,6 @@ func (w *window) content() {
 			w.keymapPage()
 		case w.sess.page == pageProcessTermination:
 			w.processTerminationPage()
-		case w.sess.page == pageIDEAPI && w.ctrl.opts.IDEAPI != nil:
-			w.ideAPIPage()
 		case w.sess.page == pageAbout:
 			w.aboutPage()
 		default:

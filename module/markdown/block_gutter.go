@@ -6,10 +6,12 @@ package main
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -48,6 +50,8 @@ func (w *previewWindow) closeWritingPopovers() {
 	w.formatTurnOpen = false
 	w.formatLinkOpen = false
 	w.codeLangOpen = false
+	w.alertPickerOpen = false
+	w.inspectorOpen = false
 }
 
 func (w *previewWindow) ensureGutterDragHandlers() {
@@ -86,6 +90,16 @@ func (w *previewWindow) ensureGutterDragHandlers() {
 					w.gutter.menuOpen = false
 				}
 				if w.gutter.dragMoved {
+					if v := w.sourceView; v != nil && w.sourceArea.Height > 80 {
+						const edgeZone float32 = 40
+						const scrollStep float32 = 16
+						sx, sy := v.ScrollOffset()
+						if e.Y < w.sourceArea.Y+edgeZone {
+							v.SetScrollOffset(sx, max(0, sy-scrollStep))
+						} else if e.Y > w.sourceArea.Bottom()-edgeZone {
+							v.SetScrollOffset(sx, sy+scrollStep)
+						}
+					}
 					w.updateDragTarget(e.Y)
 				}
 				return gfx.EventResult{Handled: true, Repaint: true}
@@ -128,7 +142,44 @@ func (w *previewWindow) currentGutterBlockSpan() (int, int, bool) {
 		// Writing stays free of controls. They wait for the pointer.
 		return 0, 0, false
 	}
-	return w.activeBlockSpan(targetLine)
+	return w.dragBlockSpan(targetLine)
+}
+
+// dragBlockSpan returns the inclusive line range to drag/act on for targetLine.
+// For list items, it automatically includes any nested child list items and
+// indented continuation paragraphs so a parent bullet moves with its subtree.
+func (w *previewWindow) dragBlockSpan(line int) (int, int, bool) {
+	first, last, ok := w.activeBlockSpan(line)
+	if !ok {
+		return 0, 0, false
+	}
+	l := w.live
+	if l == nil || len(l.blocks) == 0 {
+		return first, last, true
+	}
+	idx := l.lowerBound(first)
+	if idx >= len(l.blocks) || l.blocks[idx].first != first || l.blocks[idx].kind != markdown.Item {
+		return first, last, true
+	}
+	baseLevel := l.blocks[idx].level
+	baseIndent := l.blocks[idx].indent
+	baseQuote := l.blocks[idx].quote
+	for j := idx + 1; j < len(l.blocks); j++ {
+		next := l.blocks[j]
+		if next.quote != baseQuote {
+			break
+		}
+		if next.kind == markdown.Item && next.level > baseLevel {
+			last = next.last
+			continue
+		}
+		if next.indent > baseIndent && next.kind != markdown.Heading {
+			last = next.last
+			continue
+		}
+		break
+	}
+	return first, last, true
 }
 
 func (w *previewWindow) blockPreviewLabel(startLine int) string {
@@ -195,7 +246,21 @@ func (w *previewWindow) reorderBlockToLiveIndex(fromStart, fromEnd, targetIdx in
 		return false
 	}
 	nl := w.newline()
+	// Preserve tight single-newline spacing when reordering items within a tight list.
 	sep := nl + nl
+	fromBlk := w.flowBlock(fromStart)
+	if fromBlk != nil && fromBlk.kind == markdown.Item && target.kind == markdown.Item && fromBlk.quote == target.quote {
+		tight := false
+		if target.last+1 < src.LineCount() && strings.TrimSpace(src.Line(target.last+1)) != "" {
+			tight = true
+		} else if target.first > w.fmLines && strings.TrimSpace(src.Line(target.first-1)) != "" {
+			tight = true
+		}
+		if tight {
+			sep = nl
+		}
+	}
+	renumber := l.sameOrderedList(fromBlk, &target)
 	movingDown := target.first > fromEnd || (target.first == fromStart && after)
 	if movingDown {
 		// Move block after (or before) a lower target block in one atomic edit.
@@ -219,6 +284,10 @@ func (w *previewWindow) reorderBlockToLiveIndex(fromStart, fromEnd, targetIdx in
 		} else {
 			replaced = strings.TrimRight(middle, "\r\n") + sep + blockText + sep
 			caret = fromA + len(strings.TrimRight(middle, "\r\n")) + len(sep)
+		}
+		if renumber {
+			before, _ := src.Substring(fromA, insertAt)
+			replaced = renumberOrderedSpan(before, replaced, src.Line(fromStart), nl)
 		}
 		w.gutter.hoverValid = false
 		return w.replaceSource(fromA, insertAt, replaced, caret, caret)
@@ -245,8 +314,66 @@ func (w *previewWindow) reorderBlockToLiveIndex(fromStart, fromEnd, targetIdx in
 		replaced = blockText + sep + strings.TrimLeft(middle, "\r\n")
 		caret = insertAt
 	}
+	if renumber {
+		before, _ := src.Substring(insertAt, toA)
+		replaced = renumberOrderedSpan(before, replaced, src.Line(fromStart), nl)
+	}
 	w.gutter.hoverValid = false
 	return w.replaceSource(insertAt, toA, replaced, caret, caret)
+}
+
+// sameOrderedList reports whether two items belong to one numbered list.
+func (l *liveEditor) sameOrderedList(a, b *liveBlock) bool {
+	if a == nil || a.kind != markdown.Item || b.kind != markdown.Item || !a.ordered || !b.ordered || a.level != b.level || a.quote != b.quote {
+		return false
+	}
+	for i := l.lowerBound(min(a.first, b.first)); i < len(l.blocks) && l.blocks[i].first < max(a.first, b.first); i++ {
+		between := &l.blocks[i]
+		if !between.inList() || between.quote != a.quote ||
+			between.kind == markdown.Item && (between.level < a.level || between.level == a.level && !between.ordered) {
+			return false
+		}
+	}
+	return true
+}
+
+// splitOrderedMarker cuts an ordered item's line around its number.
+func splitOrderedMarker(line string) (prefix string, number int, rest string, ok bool) {
+	body := strings.TrimLeft(line, " \t>")
+	digits := len(body) - len(strings.TrimLeft(body, "0123456789"))
+	if digits == 0 || digits > 9 || digits+1 >= len(body) || body[digits] != '.' && body[digits] != ')' ||
+		body[digits+1] != ' ' && body[digits+1] != '\t' {
+		return "", 0, "", false
+	}
+	number, _ = strconv.Atoi(body[:digits])
+	return line[:len(line)-len(body)], number, body[digits:], true
+}
+
+// renumberOrderedSpan gives the items of a reordered stretch of a list the
+// numbers that stretch had before. A list that repeats one number keeps it.
+func renumberOrderedSpan(before, after, item, nl string) string {
+	prefix, _, _, ok := splitOrderedMarker(item)
+	if !ok {
+		return after
+	}
+	var numbers []int
+	for line := range strings.SplitSeq(before, nl) {
+		if at, number, _, ok := splitOrderedMarker(line); ok && at == prefix {
+			numbers = append(numbers, number)
+		}
+	}
+	if len(numbers) < 2 || numbers[0] == numbers[1] {
+		return after
+	}
+	lines := strings.Split(after, nl)
+	next := numbers[0]
+	for i, line := range lines {
+		if at, _, rest, ok := splitOrderedMarker(line); ok && at == prefix {
+			lines[i] = at + strconv.Itoa(next) + rest
+			next++
+		}
+	}
+	return strings.Join(lines, nl)
 }
 
 func (w *previewWindow) updateBlockGutterHover(pt gfx.Point) {
@@ -364,6 +491,14 @@ func (w *previewWindow) declareBlockGutter(look windowLook) {
 		startLine, endLine = w.gutter.dragStartLine, w.gutter.dragEndLine
 	}
 	y := v.LineTop(startLine)
+	if bounds, ok := v.DocBlockBounds(startLine); ok && bounds.Height > 0 {
+		firstLineH := w.bodyLineHeight()
+		if blk := w.flowBlock(startLine); blk != nil && blk.kind == markdown.Heading {
+			t := headingType[min(max(blk.level, 1), 6)]
+			firstLineH = w.around.bodyFontSize() * t.size * t.line
+		}
+		y = bounds.Y + max(0, (firstLineH-22)*0.5)
+	}
 	if y < w.sourceArea.Y-4 || y > w.sourceArea.Bottom()-24 {
 		return
 	}
