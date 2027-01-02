@@ -85,6 +85,10 @@ name = "Lithe Desktop .code-workspace"
 extensions = ["code-workspace"]
 
 [[app.file_types]]
+name = "Lithe Desktop .comp"
+extensions = ["comp"]
+
+[[app.file_types]]
 name = "Lithe Desktop .conf"
 extensions = ["conf"]
 
@@ -161,12 +165,24 @@ name = "Lithe Desktop .exs"
 extensions = ["exs"]
 
 [[app.file_types]]
+name = "Lithe Desktop .frag"
+extensions = ["frag"]
+
+[[app.file_types]]
 name = "Lithe Desktop .gemspec"
 extensions = ["gemspec"]
 
 [[app.file_types]]
+name = "Lithe Desktop .geom"
+extensions = ["geom"]
+
+[[app.file_types]]
 name = "Lithe Desktop .gitconfig"
 extensions = ["gitconfig"]
+
+[[app.file_types]]
+name = "Lithe Desktop .glsl"
+extensions = ["glsl"]
 
 [[app.file_types]]
 name = "Lithe Desktop .go"
@@ -517,6 +533,10 @@ name = "Lithe Desktop .ss"
 extensions = ["ss"]
 
 [[app.file_types]]
+name = "Lithe Desktop .svelte"
+extensions = ["svelte"]
+
+[[app.file_types]]
 name = "Lithe Desktop .svg"
 extensions = ["svg"]
 
@@ -527,6 +547,14 @@ extensions = ["swift"]
 [[app.file_types]]
 name = "Lithe Desktop .targets"
 extensions = ["targets"]
+
+[[app.file_types]]
+name = "Lithe Desktop .tesc"
+extensions = ["tesc"]
+
+[[app.file_types]]
+name = "Lithe Desktop .tese"
+extensions = ["tese"]
 
 [[app.file_types]]
 name = "Lithe Desktop .tf"
@@ -551,6 +579,14 @@ extensions = ["tsx"]
 [[app.file_types]]
 name = "Lithe Desktop .txt"
 extensions = ["txt"]
+
+[[app.file_types]]
+name = "Lithe Desktop .vert"
+extensions = ["vert"]
+
+[[app.file_types]]
+name = "Lithe Desktop .vue"
+extensions = ["vue"]
 
 [[app.file_types]]
 name = "Lithe Desktop .wxi"
