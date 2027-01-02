@@ -687,7 +687,9 @@ fn smallEvent(u: *Ui, event: reader.Event) void {
         }
         return;
     }
-    const template = tr.eventText(event.kind, u.s.zh);
+    // The sign-in may not read the name of a team.
+    const team = event.text.len == 0 and eq(event.kind, "ReviewRequestedEvent");
+    const template = tr.eventText(if (team) "team" else event.kind, u.s.zh);
     const value = if (event.text.len != 0) event.text else event.sha[0..@min(7, event.sha.len)];
     const text = if (std.mem.indexOf(u8, template, "%s")) |i| u.fmt("{s}{s}{s}", .{ template[0..i], value, template[i + 2 ..] }) else template;
     const line = u.fmt("{s} {s}", .{ event.actor, text });

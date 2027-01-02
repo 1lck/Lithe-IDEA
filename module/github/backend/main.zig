@@ -241,7 +241,7 @@ const Session = struct {
         j.host_id = null;
         if (j.host_op != .none) {
             if (get(message, "error") != .null or !message.object.contains("result")) {
-                if (j.host_op == .api and (j.query.stage == .review_info or j.query.stage == .statuses)) return s.consume(j, "", true, false);
+                if (j.host_op == .api and (j.query.stage == .review_info or j.query.stage == .statuses or j.query.stage == .extras)) return s.consume(j, "", true, false);
                 const code = text(get(get(get(message, "error"), "data"), "code"));
                 if (j.host_op == .api and eq(code, "plugin.host.limitExceeded")) {
                     if (j.query.shrink()) return s.api(j);
@@ -450,7 +450,7 @@ const Session = struct {
             // Public, so it goes without the sign-in.
             return s.ask(j, device.network, .{
                 .context = j.context,
-                .url = try std.fmt.allocPrint(j.arena.allocator(), "https://avatars.githubusercontent.com/{s}?s=64", .{login}),
+                .url = try std.fmt.allocPrint(j.arena.allocator(), "https://avatars.githubusercontent.com/{s}?s=96", .{login}),
                 .method = "GET",
                 .headers = .{ .Accept = "image/png, image/jpeg", .@"User-Agent" = "Lithe-GitHub" },
                 .body = "",
@@ -472,7 +472,7 @@ const Session = struct {
             const on_page = get(params, "onPage");
             if (mode == .openEditor and on_page == .bool and on_page.bool) {
                 if (get(params, "number") != .null) {
-                    const q = gh.Query.parse(params, .detail) catch return s.fail(j, error.Invalid);
+                    const q = gh.Query.parse(j.arena.allocator(), params, .detail) catch return s.fail(j, error.Invalid);
                     if (q.repo.len == 0 or (q.kind != .issues and q.kind != .pulls)) return s.fail(j, error.Invalid);
                     var target = PageTarget{ .context_len = ctx_id.len, .repo_len = q.repo.len, .pull = q.kind == .pulls, .number = q.n };
                     @memcpy(target.context[0..ctx_id.len], ctx_id);
@@ -483,7 +483,7 @@ const Session = struct {
                 return s.ask(j, "lithe/host/editor/openView", .{ .context = ctx_ref, .viewID = "dev.lithe.github.window", .title = if (s.zh) @as(Str, "拉取请求") else "Pull Requests" });
             }
             if (mode == .openEditor) {
-                const q = gh.Query.parse(params, .detail) catch return s.fail(j, error.Invalid);
+                const q = gh.Query.parse(j.arena.allocator(), params, .detail) catch return s.fail(j, error.Invalid);
                 if (q.repo.len == 0 or (q.kind != .issues and q.kind != .pulls)) return s.fail(j, error.Invalid);
                 var repo: [140]u8 = undefined;
                 var buf: [192]u8 = undefined;
@@ -534,7 +534,7 @@ const Session = struct {
                 return s.ask(j, method, .{ .context = ctx_ref, .text = msg });
             }
         }
-        j.query = gh.Query.parse(get(p, "params"), mode) catch |e| return s.fail(j, e);
+        j.query = gh.Query.parse(j.arena.allocator(), get(p, "params"), mode) catch |e| return s.fail(j, e);
         j.query.zh = s.zh;
         if (mode == .account and eq(action, "status")) {
             const previous = get(get(p, "params"), "previousLogin");
@@ -619,6 +619,8 @@ const Session = struct {
                         .{ .id = "github.showDiff" },
                         .{ .id = "github.review" },
                         .{ .id = "github.avatar" },
+                        .{ .id = "github.options" },
+                        .{ .id = "github.commits" },
                     } },
                 } } } });
                 s.phase = .ready;

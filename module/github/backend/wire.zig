@@ -130,6 +130,7 @@ fn description(err: anyerror) Description {
         error.Workspace => .{ .code = "github.workspace", .en = "Open an authorized workspace and check the repository.", .zh = "请打开已授权的工作区并检查仓库。" },
         error.Missing => .{ .code = "github.missing", .en = "Install Git and make it available on PATH.", .zh = "请安装 Git 并将其加入 PATH。" },
         error.Auth => .{ .code = "github.auth", .en = "Check your GitHub sign-in and permissions.", .zh = "请检查 GitHub 的登录状态和权限。" },
+        error.Scope => .{ .code = "github.scope", .en = "The GitHub sign-in does not allow this.", .zh = "当前的 GitHub 登录没有这项权限。" },
         error.Cancelled => .{ .code = "github.cancelled", .en = "Cancelled.", .zh = "已取消。" },
         error.Busy => .{ .code = "github.busy", .en = "A GitHub request is running. Try again shortly.", .zh = "GitHub 请求正在进行，请稍后再试。" },
         error.Reviewing => .{ .code = "github.busy", .en = "These pull requests are already being reviewed.", .zh = "这些拉取请求已经在评审中。" },

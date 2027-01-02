@@ -128,9 +128,9 @@ func TestReviewSaysWhatIsMissing(t *testing.T) {
 }
 
 func TestReviewSettings(t *testing.T) {
-	for _, tc := range []struct{ locale, review, settings, prompt, auto, save, summary string }{
-		{"en-US", "AI review", "AI review settings", "Review instructions", "Send it to GitHub automatically", "Save", "Automatic (Codex)  ·  Send it to GitHub automatically"},
-		{"zh-CN", "AI 评审", "AI 评审设置", "评审提示词", "自动发送到 GitHub", "保存", "自动 (Codex)  ·  自动发送到 GitHub"},
+	for _, tc := range []struct{ locale, review, settings, asking, prompt, auto, save, summary string }{
+		{"en-US", "AI review", "AI review settings", "Run without asking for permission", "Review instructions", "Send it to GitHub automatically", "Save", "Automatic (Codex)  ·  Send it to GitHub automatically"},
+		{"zh-CN", "AI 评审", "AI 评审设置", "不询问权限，直接执行", "评审提示词", "自动发送到 GitHub", "保存", "自动 (Codex)  ·  自动发送到 GitHub"},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			p := openList(t, tc.locale, tc.locale == "zh-CN")
@@ -146,8 +146,9 @@ func TestReviewSettings(t *testing.T) {
 			check(t, p.Frame())
 			p.press(t, tc.auto)
 			p.shotHeight(t, tc.locale+"-review-settings", 640)
+			p.press(t, tc.asking)
 			p.press(t, tc.save)
-			saved := p.request(t, "github.review", map[string]any{"action": "save", "prompt": "Be strict.", "format": "**Conclusion**", "agent": "", "auto": true})
+			saved := p.request(t, "github.review", map[string]any{"action": "save", "prompt": "Be strict.", "format": "**Conclusion**", "agent": "", "ask": true, "auto": true})
 			p.answer(t, saved, reviewState(true), tc.summary)
 			if p.hasButton(tc.save) {
 				t.Fatal("the dialog stays")

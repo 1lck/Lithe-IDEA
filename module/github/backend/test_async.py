@@ -466,6 +466,45 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.requests[-1], ('POST', 'repos/demo/repo/pulls',
                                              dict(title='Add inbox', head='inbox', base='main', body='', draft=True)))
 
+    async def test_create_sets_what_was_chosen(self):
+        made = ['repos/demo/repo/pulls', '{"number":9,"html_url":"https://github.com/demo/repo/pull/9"}', 0]
+        create = dict(repo='demo/repo', action='create', title='Add inbox', head='inbox', base='main')
+        chosen = dict(labels=['bug', 'good first issue'], assignees=['maya'], milestone=4, reviewers=['lee'])
+        self.can(['pulls/9/requested_reviewers', 'HTTP/2 422 Unprocessable\r\n\r\n{"message":"Reviews may only be requested from collaborators."}', 1],
+                 ['issues/9/labels', '[]', 0], ['issues/9', '{}', 0], made)
+        result = (await self.call('act', **create, **chosen))['result']
+        self.assertEqual(self.requests[1:], [
+            ('POST', 'repos/demo/repo/issues/9/labels', {'labels': chosen['labels']}),
+            ('PATCH', 'repos/demo/repo/issues/9', {'assignees': ['maya'], 'milestone': 4}),
+            ('POST', 'repos/demo/repo/pulls/9/requested_reviewers', {'reviewers': ['lee']})])
+        # The pull request exists, so it is no failure, and the user learns what is missing.
+        self.assertEqual((result['ok'], result['number'], result['url']), (True, 9, 'https://github.com/demo/repo/pull/9'))
+        self.assertIn('reviewers: Reviews may only be requested from collaborators', result['message'])
+        self.can(made)
+        self.assertEqual((await self.call('act', **create))['result']['message'], '')
+        self.assertEqual(len(self.requests), 5)  # nothing was chosen, so one request more
+
+    async def test_choices_for_a_new_pull_request(self):
+        nodes = lambda *rows: {'nodes': list(rows)}
+        repo = {'viewerPermission': 'WRITE', 'defaultBranchRef': {'name': 'main'}, 'labels': nodes({'name': 'bug', 'color': 'd73a4a'}),
+                'assignableUsers': nodes({'login': 'maya'}), 'milestones': nodes({'number': 4, 'title': '1.0'}),
+                'pullRequestTemplates': [{'filename': 'template.md', 'body': '## Why'}, {'filename': 'empty.md', 'body': ''}]}
+        self.can(['POST graphql', json.dumps({'data': {'repository': repo}}), 0])
+        self.assertEqual((await self.call('options', repo='demo/repo'))['result'], {
+            'base': 'main', 'assign': True, 'labels': ['bug'], 'labelColors': ['d73a4a'], 'users': ['maya'],
+            'milestones': [{'number': 4, 'title': '1.0'}], 'templates': [{'name': 'template.md', 'body': '## Why'}]})
+        self.can(['POST graphql', json.dumps({'data': {'repository': {**repo, 'viewerPermission': 'READ'}}}), 0])
+        self.assertFalse((await self.call('options', repo='demo/repo'))['result']['assign'])
+        found = {'aheadBy': 1, 'behindBy': 2, 'commits': nodes({'message': 'Fix it\n\nBecause.\n'})}
+        self.can(['POST graphql', json.dumps({'data': {'repository': {'ref': {'compare': found}}}}), 0])
+        self.assertEqual((await self.call('commits', repo='demo/repo', head='fix', base='main'))['result'],
+                         {'ahead': 1, 'behind': 2, 'commits': [{'title': 'Fix it', 'body': 'Because.'}]})
+        self.assertEqual({k: self.requests[-1][2]['variables'][k] for k in ('base', 'head')}, {'base': 'refs/heads/main', 'head': 'fix'})
+        self.can(['POST graphql', json.dumps({'data': {'repository': {'ref': {'compare': None}}}, 'errors': [{'type': 'NOT_FOUND'}]}), 0])
+        self.assertIn('error', await self.call('commits', 2, repo='demo/repo', head='gone', base='main'))
+        for bad in (dict(head='main', base='main'), dict(head='fix', base=''), dict(head='../x', base='main')):
+            self.assertEqual((await self.call('commits', 3, repo='demo/repo', **bad))['error']['code'], -32602)
+
     async def test_invalid_writes_never_reach_host(self):
         self.can()
         cases = [dict(action='comment', number=7, body=' \n'),
@@ -478,6 +517,8 @@ class Backend(unittest.IsolatedAsyncioTestCase):
                  dict(action='checkoutPreview', number=7, headRef='bad\0ref', headSha='a' * 40),
                  dict(action='create', title='t', head='main', base='main'),
                  dict(action='create', title='t', head='bad..ref'),
+                 dict(action='create', title='t', head='x', reviewers=['a b']),
+                 dict(action='create', title='t', head='x', labels='bug'),
                  dict(action='delete', number=7)]
         for i, case in enumerate(cases):
             msg = await self.call('act', request_id=10 + i, repo='demo/repo', **case)
@@ -565,6 +606,18 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(review['notes'], [{'path': 'a.zig', 'line': 4, 'author': 'maya', 'body': 'nit', 'created': 't3', 'reply': True}])
         self.assertEqual((comment['actor'], comment['body']), ('', 'Hi'))
 
+    async def test_timeline_asks_for_nothing_the_sign_in_may_not_read(self):
+        # The sign-in has repo and read:user. GitHub refuses a whole query over one field of a team.
+        nodes = [{'__typename': 'ReviewRequestedEvent', 'actor': {'login': 'maya'}, 'createdAt': 't1', 'requestedReviewer': asked}
+                 for asked in ({'login': 'lee'}, {})]
+        self.can(['POST graphql', self.graph(timelineItems={'pageInfo': {}, 'nodes': nodes}), 0])
+        events = (await self.call('list', kind='timeline', repo='demo/repo', number=7))['result']['events']
+        self.assertEqual([e['text'] for e in events], ['lee', ''])
+        self.assertNotIn('Team', self.requests[-1][2]['query'])
+        self.can(['POST graphql', '{"errors":[{"type":"INSUFFICIENT_SCOPES","message":"read:org"}]}', 0])
+        refused = await self.call('list', 2, kind='timeline', repo='demo/repo', number=7)
+        self.assertEqual(refused['error']['data']['code'], 'github.scope')
+
     async def test_artifacts_of_the_head_commit(self):
         runs = [dict(id=1, name='CI', conclusion='failure'), dict(id=2, name='Nightly', conclusion='skipped'),
                 dict(id=3, name='Docs', conclusion=None)]
@@ -606,7 +659,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
             self.send('lithe/function/invoke', 2, functionID='github.avatar', operationID='t', context=self.context,
                       params={'login': 'maya-1'})
             req = await self.receive()
-            self.assertEqual(req['params']['url'], 'https://avatars.githubusercontent.com/maya-1?s=64')
+            self.assertEqual(req['params']['url'], 'https://avatars.githubusercontent.com/maya-1?s=96')
             self.assertNotIn('Authorization', req['params']['headers'])
             self.respond(req, {'status': status, 'headers': {}, 'encoding': encoding, 'body': 'iVBO'})
             self.assertEqual((await self.reply(2))['result'], {'ok': ok, 'data': 'iVBO' if ok else ''})
@@ -1276,6 +1329,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
             ['symbolic-ref --quiet --short HEAD', 'feat/new-ui\n', 0],
             ['rev-parse --verify refs/remotes/origin/feat/new-ui', '', 128],
             ['symbolic-ref --short refs/remotes/origin/HEAD', 'origin/main\n', 0],
+            ['for-each-ref --sort=-committerdate', 'HEAD\nfix/b\nmain\n', 0],
             ['remote get-url --push --all origin', 'git@github.com:demo/repo.git\n', 0],
             ['symbolic-ref --quiet HEAD', 'refs/heads/feat/new-ui\n', 0],
             ['rev-parse --verify HEAD^{commit}', 'a' * 40 + '\n', 0],
@@ -1290,7 +1344,8 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.reply(2))['method'], method)
         self.write({'jsonrpc': '2.0', 'id': 2, 'result': {**context, 'authority': {'kind': 'local'},
                     'folders': [{'path': str(self.root)}]}})
-        self.assertEqual((await self.reply(2))['result'], {'branch': 'feat/new-ui', 'published': False, 'base': 'main'})
+        self.assertEqual((await self.reply(2))['result'], {'branch': 'feat/new-ui', 'published': False, 'base': 'main',
+                                                              'branches': ['fix/b', 'main']})
 
         params = {'repo': 'demo/repo', 'head': 'feat/new-ui'}
         self.assertIn('error', await self.call('act', action='publish', context=context, **params))
@@ -1408,7 +1463,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertFalse([r for r in self.requests if r[0] == 'POST'])
         self.assertEqual([p['state'] for n, p in self.relayed if n == 'wait'], ['', 'starting', 'running', 'waiting', 'running'])
         start = dict(self.relayed)['start']
-        self.assertEqual(start['title'], 'Review demo/repo#7 · Fix it')
+        self.assertEqual((start['title'], start['unattended']), ('Review demo/repo#7 · Fix it', True))
         for part in ('Because "x"', '+new', 'a.go (modified, +1 −2)', '- logo.png', 'a' * 40, '## AI review'):
             self.assertIn(part, start['prompt'])
         self.assertEqual([n for n, _ in self.progress][::len(self.progress) - 1], ['create', 'end'])
@@ -1423,26 +1478,26 @@ class Backend(unittest.IsolatedAsyncioTestCase):
 
     async def test_review_is_sent_by_itself_only_as_a_comment(self):
         self.review_setup()
-        saved = (await self.review('save', prompt='Be strict.', format='One line.', agent='a/b', auto=True))['result']
-        self.assertEqual(saved['settings'], {'prompt': 'Be strict.', 'format': 'One line.', 'agent': 'a/b', 'auto': True})
+        saved = (await self.review('save', prompt='Be strict.', format='One line.', agent='a/b', ask=True, auto=True))['result']
+        self.assertEqual(saved['settings'], {'prompt': 'Be strict.', 'format': 'One line.', 'agent': 'a/b', 'ask': True, 'auto': True})
         await self.start_review()
         await self.serve(lambda: self.shown)
         self.assertEqual(self.requests[-1], ('POST', 'repos/demo/repo/pulls/7/reviews',
                                              {'event': 'COMMENT', 'body': 'Looks wrong.', 'commit_id': 'a' * 40}))
         self.assertEqual((await self.records())[0]['state'], 'posted')
         start = dict(self.relayed)['start']
-        self.assertEqual(start['agent'], 'a/b')
+        self.assertEqual((start['agent'], start['unattended']), ('a/b', False))
         self.assertTrue(start['prompt'].startswith('Be strict.'))
         self.assertIn('One line.', start['prompt'])
         # What equals the default is not stored, so it follows the default.
         defaults = saved['defaults']
-        self.assertEqual((await self.review('save', **defaults, agent='', auto=False))['result']['settings'],
-                         {'prompt': '', 'format': '', 'agent': '', 'auto': False})
+        self.assertEqual((await self.review('save', **defaults, agent='', ask=False, auto=False))['result']['settings'],
+                         {'prompt': '', 'format': '', 'agent': '', 'ask': False, 'auto': False})
 
     async def test_review_github_refuses_stays_to_read(self):
         self.review_setup()
         self.responses = [['POST repos/demo/repo/pulls/7/reviews', '422 {"message":"Commit is gone"}', 1], *self.responses]
-        await self.review('save', prompt='', format='', agent='', auto=True)
+        await self.review('save', prompt='', format='', agent='', ask=False, auto=True)
         await self.start_review()
         await self.serve(lambda: self.shown)
         record, = await self.records()
@@ -1522,6 +1577,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.review('explain', repo='demo/repo', number=7))['result'], {'ok': True})
         self.assertEqual([n for n, _ in self.relayed], ['start', 'show'])
         self.assertIn('do not change or commit files', self.relayed[0][1]['prompt'])
+        self.assertFalse(self.relayed[0][1]['unattended'])
         self.assertEqual(self.relayed[0][1]['title'], 'Explain demo/repo#7 · Fix it')
         self.assertNotIn('Format of the reply', self.relayed[0][1]['prompt'])
         self.assertEqual(await self.records(), [])

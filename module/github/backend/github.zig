@@ -21,9 +21,11 @@ const max_runs = 20;
 const max_files = 1500;
 const max_commits = 100;
 const max_body = 65536;
+const max_chosen = 50;
+const max_branches = 1000;
 const max_diff_side = 128 * 1024;
 const max_id = 9007199254740991;
-pub const Mode = enum { list, detail, act, compare, account, repos, branch, openEditor, page, openUrl, openFile, notify, showDiff, review, avatar };
+pub const Mode = enum { list, detail, act, compare, account, repos, branch, openEditor, page, openUrl, openFile, notify, showDiff, review, avatar, options, commits };
 const Kind = enum { pulls, issues, notifications, checks, files, inbox, timeline, artifacts };
 const Action = enum {
     comment,
@@ -123,7 +125,13 @@ const Detail = struct {
 };
 const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
-const Branch = struct { branch: Str, published: bool, base: Str };
+const Branch = struct { branch: Str, published: bool, base: Str, branches: []const Str = &.{} };
+// What may be chosen for a new pull request. `assign` is whether the account may set more than its text.
+const Options = struct { base: Str, assign: bool, labels: []const Str, labelColors: []const Str, users: []const Str, milestones: []const Milestone, templates: []const Template };
+const Milestone = struct { number: i64, title: Str };
+const Template = struct { name: Str, body: Str };
+const Commits = struct { ahead: i64, behind: i64, commits: []const Message };
+const Message = struct { title: Str, body: Str };
 const Result = union(enum) {
     list: List,
     compare: Comparison,
@@ -133,6 +141,8 @@ const Result = union(enum) {
     publication: struct { ok: bool = true, branch: Str, headSha: Str, previewToken: Str },
     branch: Branch,
     timeline: Timeline,
+    options: Options,
+    commits: Commits,
 
     pub fn jsonStringify(self: Result, stream: *std.json.Stringify) !void {
         switch (self) {
@@ -271,6 +281,16 @@ fn strParam(p: Value, key: Str, limit: usize) !Str {
     if (value != .string or !validText(value.string, limit)) return error.Invalid;
     return value.string;
 }
+fn chosen(a: Allocator, p: Value, key: Str, limit: usize) ![]const Str {
+    const rows = p.object.get(key) orelse return &.{};
+    if (rows != .array or rows.array.items.len > max_chosen) return error.Invalid;
+    const out = try a.alloc(Str, rows.array.items.len);
+    for (out, rows.array.items) |*to, row| {
+        if (row != .string or row.string.len == 0 or !validText(row.string, limit)) return error.Invalid;
+        to.* = row.string;
+    }
+    return out;
+}
 fn string(v: Value, key: Str) !Str {
     const value = get(v, key);
     return switch (value) {
@@ -323,8 +343,12 @@ pub const Act = struct {
     draft: bool = false,
     node_id: Str = "",
     path: Str = "",
+    labels: []const Str = &.{},
+    assignees: []const Str = &.{},
+    reviewers: []const Str = &.{},
+    milestone: i64 = 0,
 
-    fn parse(p: Value, n: i64) !Act {
+    fn parse(a: Allocator, p: Value, n: i64) !Act {
         const action = std.meta.stringToEnum(Action, text(get(p, "action"))) orelse return error.Invalid;
         var act = Act{ .action = action, .body = try strParam(p, "body", max_body) };
         if (action != .create and action != .publish and action != .publishPreview and n == 0) return error.Invalid;
@@ -355,6 +379,12 @@ pub const Act = struct {
                 const draft = p.object.get("draft") orelse Value{ .bool = false };
                 if (draft != .bool) return error.Invalid;
                 act.draft = draft.bool;
+                act.labels = try chosen(a, p, "labels", 100);
+                act.assignees = try chosen(a, p, "assignees", 39);
+                act.reviewers = try chosen(a, p, "reviewers", 39);
+                for ([_][]const Str{ act.assignees, act.reviewers }) |logins| for (logins) |login| if (!validLogin(login)) return error.Invalid;
+                act.milestone = try intParam(p, "milestone", 0);
+                if (act.milestone < 0 or act.milestone > max_id) return error.Invalid;
                 if (act.title.len == 0 or !validRef(act.head) or (act.base.len != 0 and !validRef(act.base)) or eq(act.head, act.base)) return error.Invalid;
             },
             .checkoutPreview, .checkout => {
@@ -497,7 +527,9 @@ fn restNames(a: Allocator, v: Value, key: Str, leaf: Str) ![]const Str {
 // message and keep its first line. parents lets the UI draw the commit graph.
 const review_query = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { headRefOid head: commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:1) { totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } } closingIssuesReferences(first:10) { nodes { number title repository { nameWithOwner } } } commits(last:100) { pageInfo { hasPreviousPage } nodes { commit { oid abbreviatedOid message parents(first:8) { nodes { oid } } } } } } } }";
 
-// Ends at the newest entry; `before` walks back from there.
+// Ends at the newest entry; `before` walks back from there. The sign-in asks for
+// repo and read:user only. A field of Team needs read:org, and GitHub refuses the
+// whole query over it even when no team was asked, so a team stays without a name.
 const timeline_query =
     \\query($owner: String!, $name: String!, $number: Int!, $size: Int!, $before: String) {
     \\  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
@@ -516,7 +548,7 @@ const timeline_query =
     \\        ... on ReopenedEvent { actor { login } createdAt }
     \\        ... on MergedEvent { actor { login } createdAt mergeRefName }
     \\        ... on HeadRefForcePushedEvent { actor { login } createdAt afterCommit { oid } }
-    \\        ... on ReviewRequestedEvent { actor { login } createdAt requestedReviewer { ... on User { login } ... on Team { name } } }
+    \\        ... on ReviewRequestedEvent { actor { login } createdAt requestedReviewer { ... on User { login } } }
     \\        ... on AssignedEvent { actor { login } createdAt assignee { ... on User { login } } }
     \\        ... on RenamedTitleEvent { actor { login } createdAt currentTitle }
     \\      }
@@ -576,7 +608,7 @@ fn event(a: Allocator, node: Value) !?Event {
     if (kind.len == 0) return null;
     const asked = get(node, "requestedReviewer");
     var about = text(get(get(node, "label"), "name"));
-    for ([_]Str{ actorOf(node, "assignee"), text(get(asked, "login")), text(get(asked, "name")), text(get(node, "currentTitle")), text(get(node, "mergeRefName")) }) |value| about = first(about, value);
+    for ([_]Str{ actorOf(node, "assignee"), text(get(asked, "login")), text(get(node, "currentTitle")), text(get(node, "mergeRefName")) }) |value| about = first(about, value);
     return .{ .kind = kind, .actor = actorOf(node, "actor"), .created = text(get(node, "createdAt")), .text = about, .sha = text(get(get(node, "afterCommit"), "oid")) };
 }
 
@@ -653,7 +685,7 @@ fn addReviewInfo(a: Allocator, d: *Detail, repo: Str, response_data: Value) !voi
 
 const Run = struct { id: i64, name: Str };
 pub const Query = struct {
-    stage: enum { capabilities, context, identity, detect_git, head, base, fetch, statuses, comments, review_info, runs, artifacts, checkout, publish_remote, publish_head, publish_oid, branch_head, branch_tracking, branch_base },
+    stage: enum { capabilities, context, identity, detect_git, head, base, fetch, statuses, comments, review_info, runs, artifacts, checkout, publish_remote, publish_head, publish_oid, branch_head, branch_tracking, branch_base, branch_list, extras },
     mode: Mode,
     repo: Str,
     kind: Kind,
@@ -684,6 +716,10 @@ pub const Query = struct {
     size: usize = timeline_size,
     runs: []const Run = &.{},
     branch_name: Str = "",
+    branch_default: Str = "",
+    // What a new pull request still gets after it was created, and what of it failed.
+    extra: usize = 0,
+    created: Outcome = .{ .ok = true },
     branch_published: bool = false,
 
     pub fn beginPublish(q: *Query, a: Allocator, key: *const [32]u8, context: Value, path: Str) !void {
@@ -713,7 +749,7 @@ pub const Query = struct {
         });
         q.stage = .checkout;
     }
-    pub fn parse(p: Value, mode: Mode) !Query {
+    pub fn parse(a: Allocator, p: Value, mode: Mode) !Query {
         if (mode == .account) {
             const action = text(get(p, "action"));
             var q = Query{ .stage = .identity, .mode = mode, .repo = "", .kind = .pulls, .page = 1, .n = 0 };
@@ -735,6 +771,12 @@ pub const Query = struct {
             if (repo.len == 0 or !validRef(head) or (base.len != 0 and !validRef(base)) or eq(head, base)) return error.Invalid;
             return .{ .stage = if (base.len == 0) .base else .fetch, .mode = mode, .repo = repo, .kind = .pulls, .page = 1, .n = 0, .compare_head = head, .compare_base = base };
         }
+        if (mode == .options or mode == .commits) {
+            const head = try strParam(p, "head", 255);
+            const base = try strParam(p, "base", 255);
+            if (repo.len == 0 or (mode == .commits and (!validRef(head) or !validRef(base) or eq(head, base)))) return error.Invalid;
+            return .{ .stage = .fetch, .mode = mode, .repo = repo, .kind = .pulls, .page = 1, .n = 0, .graphql = true, .compare_head = head, .compare_base = base };
+        }
         const kind = if (mode == .act) Kind.pulls else std.meta.stringToEnum(Kind, text(get(p, "kind"))) orelse return error.Invalid;
         const state_text = try strParam(p, "state", 8);
         const state: State = if (state_text.len == 0) .open else std.meta.stringToEnum(State, state_text) orelse return error.Invalid;
@@ -755,7 +797,7 @@ pub const Query = struct {
             if (page != 1) return error.Invalid;
             q.graphql = true;
         }
-        if (mode == .act) q.act = try Act.parse(p, n);
+        if (mode == .act) q.act = try Act.parse(a, p, n);
         if (q.act) |act| {
             if (act.action == .checkoutPreview or act.action == .checkout or act.action == .merge) {
                 if (repo.len == 0) return error.Invalid;
@@ -844,6 +886,8 @@ pub const Query = struct {
             .branch_head => return .{ .args = &.{ "symbolic-ref", "--quiet", "--short", "HEAD" } },
             .branch_tracking => return .{ .args = try a.dupe(Str, &.{ "rev-parse", "--verify", try fmt(a, "refs/remotes/origin/{s}", .{q.branch_name}) }) },
             .branch_base => return .{ .args = &.{ "symbolic-ref", "--short", "refs/remotes/origin/HEAD" } },
+            // GitHub cannot order branches by age, and the newest are the likely ones.
+            .branch_list => return .{ .args = &.{ "for-each-ref", "--sort=-committerdate", std.fmt.comptimePrint("--count={d}", .{max_branches}), "--format=%(refname:lstrip=3)", "refs/remotes/origin" } },
             else => {},
         }
         if (q.stage == .fetch and q.act != null and q.act.?.action == .publish) {
@@ -859,7 +903,11 @@ pub const Query = struct {
             const owner = q.repo[0..slash];
             const name = q.repo[slash + 1 ..];
             const cursor: ?Str = if (q.cursor.len == 0) null else q.cursor;
-            const body = if (q.stage == .review_info)
+            const body = if (q.mode == .options)
+                try json(a, .{ .query = options_query, .variables = .{ .owner = owner, .name = name } }, .{})
+            else if (q.mode == .commits)
+                try json(a, .{ .query = commits_query, .variables = .{ .owner = owner, .name = name, .base = try fmt(a, "refs/heads/{s}", .{q.compare_base}), .head = q.compare_head } }, .{})
+            else if (q.stage == .review_info)
                 try json(a, .{ .query = review_query, .variables = .{ .owner = owner, .name = name, .number = q.n } }, .{})
             else if (q.kind == .files)
                 try json(a, .{ .query = files_query, .variables = .{ .owner = owner, .name = name, .number = q.n, .after = cursor } }, .{})
@@ -869,6 +917,7 @@ pub const Query = struct {
                 try json(a, .{ .query = inbox_query, .variables = .{ .owner = owner, .name = name, .pullCursor = q.pull_cursor, .issueCursor = q.issue_cursor, .pulls = q.page == 1 or q.pull_cursor != null, .issues = q.page == 1 or q.issue_cursor != null } }, .{});
             return .{ .path = "graphql", .method = "POST", .body = body };
         }
+        if (q.stage == .extras) return q.extraRequest(a);
         const path = try q.endpoint(a);
         if (q.stage != .fetch or q.act == null) return .{ .path = path };
         const act = q.act.?;
@@ -967,8 +1016,17 @@ pub const Query = struct {
                     const trimmed = if (std.mem.startsWith(u8, raw, "origin/")) raw["origin/".len..] else raw;
                     if (validRef(trimmed)) base_name = trimmed;
                 }
-                return .{ .branch = .{ .branch = q.branch_name, .published = q.branch_published, .base = base_name } };
+                q.branch_default = base_name;
+                q.stage = .branch_list;
+                return null;
             },
+            .branch_list => {
+                var names_found: std.ArrayList(Str) = .empty;
+                var lines = std.mem.tokenizeAny(u8, if (failed) "" else bytes, "\r\n");
+                while (lines.next()) |name| if (!eq(name, "HEAD") and validRef(name)) try names_found.append(a, name);
+                return .{ .branch = .{ .branch = q.branch_name, .published = q.branch_published, .base = q.branch_default, .branches = names_found.items } };
+            },
+            .extras => return q.extraDone(a, bytes, failed),
             .detect_git => {
                 if (!failed) {
                     if (parseGitHubRemote(bytes)) |repo| {
@@ -988,11 +1046,18 @@ pub const Query = struct {
             else => {},
         }
         if (q.stage == .fetch) if (q.act) |act| {
-            return try q.finish(a, act, bytes, failed);
+            const result = try q.finish(a, act, bytes, failed);
+            if (act.action != .create or !result.act.ok) return result;
+            q.created = .{ .ok = true, .number = result.act.number, .url = try a.dupe(u8, result.act.url) };
+            q.stage = .extras;
+            return q.nextExtra();
         };
         if (q.stage == .fetch and q.graphql) {
             if (failed) return error.Upstream;
             const v = rpc.parse(a, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
+            if (scopesMissing(v)) return error.Scope;
+            if (q.mode == .options) return try options(a, v);
+            if (q.mode == .commits) return try commitsBetween(a, v);
             return switch (q.kind) {
                 .files => q.changed(a, v),
                 .timeline => q.history(a, v),
@@ -1259,6 +1324,42 @@ pub const Query = struct {
     }
     fn rejected(q: *const Query, en: Str, zh: Str) Result {
         return .{ .act = .{ .ok = false, .number = q.n, .message = if (q.zh) zh else en } };
+    }
+    const extras = [_]struct { en: Str, zh: Str }{ .{ .en = "labels", .zh = "标签" }, .{ .en = "assignees and milestone", .zh = "指派和里程碑" }, .{ .en = "reviewers", .zh = "评审人" } };
+    // The pull request exists by now, so what fails here is reported with it and never retried.
+    fn nextExtra(q: *Query) ?Result {
+        const act = q.act.?;
+        while (q.extra < extras.len) : (q.extra += 1) if (switch (q.extra) {
+            0 => act.labels.len,
+            1 => act.assignees.len + @intFromBool(act.milestone != 0),
+            else => act.reviewers.len,
+        } != 0) return null;
+        return .{ .act = q.created };
+    }
+    fn extraRequest(q: Query, a: Allocator) !Http {
+        const json = std.json.Stringify.valueAlloc;
+        const act = q.act.?;
+        return switch (q.extra) {
+            0 => .{ .method = "POST", .path = try fmt(a, "repos/{s}/issues/{d}/labels", .{ q.repo, q.created.number }), .body = try json(a, .{ .labels = act.labels }, .{}) },
+            1 => .{ .method = "PATCH", .path = try fmt(a, "repos/{s}/issues/{d}", .{ q.repo, q.created.number }), .body = try json(a, .{
+                .assignees = if (act.assignees.len == 0) null else act.assignees,
+                .milestone = if (act.milestone == 0) null else act.milestone,
+            }, .{ .emit_null_optional_fields = false }) },
+            else => .{ .method = "POST", .path = try fmt(a, "repos/{s}/pulls/{d}/requested_reviewers", .{ q.repo, q.created.number }), .body = try json(a, .{ .reviewers = act.reviewers }, .{}) },
+        };
+    }
+    fn extraDone(q: *Query, a: Allocator, bytes: Str, failed: bool) !?Result {
+        if (failed) {
+            const what = if (q.zh) extras[q.extra].zh else extras[q.extra].en;
+            const why = std.mem.trimEnd(u8, clipped(text(get(rpc.parse(a, bytes) catch Value.null, "message")), 120), " .");
+            const before = q.created.message;
+            q.created.message = if (q.zh)
+                try fmt(a, "{s}{s}没有设置成功{s}{s}。", .{ before, what, if (why.len == 0) "" else "：", why })
+            else
+                try fmt(a, "{s}{s}Could not set the {s}{s}{s}.", .{ before, if (before.len == 0) "" else " ", what, if (why.len == 0) "" else ": ", why });
+        }
+        q.extra += 1;
+        return q.nextExtra();
     }
     fn finish(q: *Query, a: Allocator, act: Act, bytes: Str, failed: bool) !Result {
         if (act.action == .publish) return .{ .act = .{ .ok = !failed, .number = q.n } };
@@ -1569,6 +1670,52 @@ fn graphqlIssue(a: Allocator, node: Value, viewer: Str, repo: Str) !Item {
         .assignees = try names(a, node, "assignees", "login"),
         .partial = partial,
     };
+}
+fn clipped(value: Str, limit: usize) Str {
+    var end = @min(value.len, limit);
+    while (end < value.len and end > 0 and value[end] & 0xc0 == 0x80) end -= 1;
+    return value[0..end];
+}
+const options_query = "query($owner:String!, $name:String!) { repository(owner:$owner,name:$name) { viewerPermission defaultBranchRef { name } labels(first:100,orderBy:{field:NAME,direction:ASC}) { nodes { name color } } assignableUsers(first:100) { nodes { login } } milestones(first:50,states:OPEN,orderBy:{field:DUE_DATE,direction:ASC}) { nodes { number title } } pullRequestTemplates { filename body } } }";
+fn options(a: Allocator, v: Value) !Result {
+    const repo = get(get(v, "data"), "repository");
+    if (repo != .object) return error.Upstream;
+    var milestones: std.ArrayList(Milestone) = .empty;
+    for (nodesOf(get(repo, "milestones"), "nodes") orelse &.{}) |row| try milestones.append(a, .{ .number = try number(get(row, "number")), .title = text(get(row, "title")) });
+    var templates: std.ArrayList(Template) = .empty;
+    for (nodesOf(repo, "pullRequestTemplates") orelse &.{}) |row| {
+        const body = text(get(row, "body"));
+        if (body.len != 0 and body.len <= max_body and templates.items.len < 20) try templates.append(a, .{ .name = text(get(row, "filename")), .body = body });
+    }
+    const permission = text(get(repo, "viewerPermission"));
+    return .{ .options = .{
+        .base = text(get(get(repo, "defaultBranchRef"), "name")),
+        .assign = permission.len != 0 and !eq(permission, "READ"),
+        .labels = try names(a, repo, "labels", "name"),
+        .labelColors = try names(a, repo, "labels", "color"),
+        .users = try names(a, repo, "assignableUsers", "login"),
+        .milestones = milestones.items,
+        .templates = templates.items,
+    } };
+}
+// Without the patches, which make the comparison of a large branch too large for one response.
+const commits_query = "query($owner:String!, $name:String!, $base:String!, $head:String!) { repository(owner:$owner,name:$name) { ref(qualifiedName:$base) { compare(headRef:$head) { aheadBy behindBy commits(first:20) { nodes { message } } } } } }";
+fn commitsBetween(a: Allocator, v: Value) !Result {
+    const found = get(get(get(get(v, "data"), "repository"), "ref"), "compare");
+    const rows = nodesOf(get(found, "commits"), "nodes") orelse return error.Upstream;
+    const out = try a.alloc(Message, @min(rows.len, 20));
+    for (out, rows[0..out.len]) |*to, row| {
+        const message = text(get(row, "message"));
+        const title = firstLine(message);
+        to.* = .{ .title = title, .body = clipped(std.mem.trim(u8, message[title.len..], " \r\n"), 4096) };
+    }
+    return .{ .commits = .{ .ahead = try countField(found, "aheadBy"), .behind = try countField(found, "behindBy"), .commits = out } };
+}
+// The sign-in lacks a scope the query needs.
+fn scopesMissing(v: Value) bool {
+    const errors = get(v, "errors");
+    if (errors == .array) for (errors.array.items) |e| if (eq(text(get(e, "type")), "INSUFFICIENT_SCOPES")) return true;
+    return false;
 }
 fn graphqlInbox(q: *Query, a: Allocator, v: Value) !?Result {
     const errors = get(v, "errors");

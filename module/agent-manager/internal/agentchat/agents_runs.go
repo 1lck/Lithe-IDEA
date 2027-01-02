@@ -47,6 +47,8 @@ type RunRequest struct {
 	Agent string
 	// Title names the conversation until the agent names it.
 	Title, Prompt string
+	// Unattended has the agent work without asking for permission, when its plugin can start it so.
+	Unattended bool
 	// Changed is told every new state, on the window thread.
 	Changed func(RunState)
 }
@@ -107,7 +109,7 @@ func (a *Chat) StartRun(p *Project, request RunRequest) (*Run, error) {
 	kernel, service, root := a.agentKernel, a.host.Backends(), p.Root
 	base := append(loginenv.Environ(), a.host.TerminalEnvironment()...)
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*Chat) {
-		session, probe, path, err := a.startAgentSession(ctx, kernel, service, agent, root, "", "", base)
+		session, probe, path, err := a.startAgentSession(ctx, kernel, service, agent, root, "", "", request.Unattended, base)
 		var transfer func() bool
 		if err == nil {
 			transfer = context.AfterFunc(p.Context, func() { a.closeUnclaimedAgentSession(kernel, session) })
@@ -127,7 +129,7 @@ func (a *Chat) StartRun(p *Project, request RunRequest) (*Run, error) {
 			}
 			conversation := &Conversation{
 				agent: agent, transcript: agents.NewTranscript(session, agent.PluginID, agent.AgentID),
-				seen: probe, usedAt: a.now(), cliPath: path, recordTicket: 1, firstLine: agentFirstLine(request.Title), run: run,
+				seen: probe, usedAt: a.now(), cliPath: path, recordTicket: 1, firstLine: agentFirstLine(request.Title), run: run, unattended: request.Unattended,
 			}
 			run.conversation = conversation
 			v := &a.agentsView

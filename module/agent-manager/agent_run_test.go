@@ -163,6 +163,29 @@ func TestAnotherPluginRunsAnAgent(t *testing.T) {
 	}
 }
 
+// An unattended run ends without asking.
+func TestAnUnattendedRunDoesNotAsk(t *testing.T) {
+	lithe, root, _ := startChat(t)
+	plugin := lithe.caller("io.github.lithe-idea.sample-caller", root)
+	reply := plugin.call("start", map[string]any{"title": "Review #7", "prompt": "is it correct", "language": "en", "unattended": true})
+	if reply.RunID == "" {
+		t.Fatalf("the run did not start: %+v", reply)
+	}
+	known := ""
+	for !agentRunEnded(known) {
+		next := plugin.call("wait", map[string]any{"runId": reply.RunID, "state": known})
+		if known = next.State; known == "waiting" || next.Refused != "" {
+			t.Fatalf("the run is %+v", next)
+		}
+		if known == "completed" && next.Text != "You asked: is it correct. The tests pass." {
+			t.Fatalf("the reply is %+v", next)
+		}
+	}
+	if known != "completed" {
+		t.Fatalf("the run ended %s", known)
+	}
+}
+
 // A run without any window of the module goes on until the plugin stops it.
 func TestAPluginStopsItsRun(t *testing.T) {
 	lithe, root, _ := startChat(t)
