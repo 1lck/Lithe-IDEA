@@ -284,20 +284,25 @@ func (c *chatWindow) tabView() {
 // toolView declares the conversations of the tool window.
 func (c *chatWindow) toolView() {
 	chat, p := c.of.chat, c.of.project
+	if chat.HeaderShown(p) && ui.Shortcut(ui.Primary, "w") {
+		if chat.CloseSidebarTabShortcut(p) {
+			c.wakes.Invalidate()
+		}
+	}
 	c.inRegion(func() {
 		height := float32(headerHeight)
 		if chat.WideHeader() {
 			height = agentchat.TabHeaderHeight
 		}
 		ui.Part("header")
-		ui.Row().FillWidth().Height(height).Shrink(0).Items(ui.Center).Gap(8).PadSides(0, headerTrailing, 0, 12).Children(func() {
+		ui.Row().FillWidth().Height(height).Shrink(0).Items(ui.Center).Gap(6).PadSides(0, headerTrailing, 0, 10).Children(func() {
 			if chat.SwitcherShown(p) {
 				ui.Part("switcher")
 				chat.Switcher(p, chat.SidebarConversation())
 			} else {
 				ui.Text(c.title).Color(c.look.Colors.Text).Weight(gfx.WeightBold).Ellipsis()
+				ui.Spacer()
 			}
-			ui.Spacer()
 			if chat.HeaderShown(p) {
 				chat.Actions(p)
 			}

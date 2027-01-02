@@ -305,18 +305,11 @@ func TestAgentConversationMovesBetweenTheToolWindowAndAnEditorTab(t *testing.T) 
 
 	h.clickNamed(i18n.Shared(lang, "desktop.agents.openInEditor"))
 	h.settle()
-	h.app.CloseTab(p, conversation)
-	h.settle()
-	if conversation.tab != 0 || !conversation.transcript.Live() || kernel.Count("agents.close") != 0 {
-		t.Fatal("closing the tab must move the conversation back and keep its session")
-	}
-
-	h.app.openAgentTab(p, conversation)
 	id := conversation.tab
-	h.app.closeConversation(p, conversation)
+	h.app.CloseTab(p, conversation)
 	h.settleUntil("the session closed", func() bool { return kernel.Count("agents.close") == 1 })
-	if h.window.HasTab(p, id) {
-		t.Fatal("closing the conversation left its editor tab open")
+	if h.window.HasTab(p, id) || len(h.app.agentsView.conversations) != 0 {
+		t.Fatal("closing the editor tab must end the session and remove the conversation")
 	}
 }
 
@@ -627,11 +620,12 @@ func TestAgentSwitcherShowsTheConversationPicked(t *testing.T) {
 	v.conversations = append(v.conversations, second)
 	h.settle()
 
-	h.clickNamed("Fix the cart total")
+	trigger := h.pageHit(i18n.Shared(h.window.lang, "desktop.agents.sessions"))
+	h.click(center(trigger.Bounds))
 	h.settle()
 	hasConversationList := false
 	for _, hit := range h.driver.Snapshot().Hits {
-		if hit.Label == i18n.Shared(h.window.lang, "desktop.agents.sessions") {
+		if hit.Label == i18n.Shared(h.window.lang, "desktop.agents.sessions") && hit.Bounds.Height > agentHeaderButtonSize {
 			hasConversationList = true
 			break
 		}
@@ -639,7 +633,11 @@ func TestAgentSwitcherShowsTheConversationPicked(t *testing.T) {
 	if v.menu != agentsMenuSwitch || !hasConversationList || !h.shows("Fix the cart total") {
 		t.Fatal("the switcher does not list the conversations")
 	}
-	h.clickNamed("Explain the build")
+	row, ok := findPopoverHitBelow(h, "Explain the build", trigger.Bounds.Bottom())
+	if !ok {
+		t.Fatal("the switcher popover does not list the second conversation")
+	}
+	h.click(center(row.Bounds))
 	h.settle()
 	if h.app.SidebarConversation() != second || v.menu != agentsMenuNone {
 		t.Fatal("picking a conversation in the switcher does not show it")
@@ -705,7 +703,7 @@ func TestAgentSwitcherScrollsOverflowingConversations(t *testing.T) {
 	h.redraw()
 	h.settle()
 
-	anchor := h.pageHit("Conversation 01")
+	anchor := h.pageHit(i18n.Shared(h.window.lang, "desktop.agents.sessions"))
 	h.click(center(anchor.Bounds))
 	h.settle()
 	if v.menu != agentsMenuSwitch {
@@ -1372,7 +1370,7 @@ func TestAgentSwitcherAndPickerCountSingularAndPlural(t *testing.T) {
 			h.settle()
 
 			// 1 open conversation -> switcher singular placeholder.
-			switcher := h.pageHit("Conversation 01")
+			switcher := h.pageHit(i18n.Shared(h.window.lang, "desktop.agents.sessions"))
 			h.click(center(switcher.Bounds))
 			h.settle()
 			if v.menu != agentsMenuSwitch {
@@ -1392,7 +1390,7 @@ func TestAgentSwitcherAndPickerCountSingularAndPlural(t *testing.T) {
 			})
 			h.redraw()
 			h.settle()
-			switcher = h.pageHit("Conversation 01")
+			switcher = h.pageHit(i18n.Shared(h.window.lang, "desktop.agents.sessions"))
 			h.click(center(switcher.Bounds))
 			h.settle()
 			if v.menu != agentsMenuSwitch {

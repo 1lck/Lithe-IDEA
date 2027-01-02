@@ -7,15 +7,18 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
 )
 
 func TestConversationsInEditorTabs(t *testing.T) {
 	lithe, root, _ := startChat(t)
 	window := lithe.conversations(root)
 	keys := map[string]bool{}
-	move := func(prompt string) *view {
+	move := func(prompt string, needNew bool) *view {
 		t.Helper()
-		window.click("New Sample Agent conversation")
+		if needNew {
+			window.click("New Sample Agent conversation")
+		}
 		window.prompt(prompt)
 		window.click("✓ Allow")
 		answer := "You asked: " + prompt + ". The tests pass."
@@ -37,9 +40,9 @@ func TestConversationsInEditorTabs(t *testing.T) {
 		}
 		return nil
 	}
-	first := move("alpha")
+	first := move("alpha", false)
 	window.until("sidebar after moving alpha", func() bool { return window.shows(text("desktop.agents.editorList.heading")) })
-	second := move("beta")
+	second := move("beta", true)
 	window.until("both conversations in tabs", func() bool {
 		return window.shows(text("desktop.agents.editorList.heading")) && window.shows("beta") && !window.shows("You asked: beta")
 	})
@@ -51,19 +54,34 @@ func TestConversationsInEditorTabs(t *testing.T) {
 		t.Fatal("two tabs share a transcript")
 	}
 	second.body.Close()
-	window.until("second conversation back in the tool window", func() bool { return window.shows("You asked: beta") })
+	window.until("second conversation closed and removed from overview", func() bool {
+		return window.shows("alpha") && !window.shows("beta") && !window.shows("You asked: beta")
+	})
 }
 
-// Without a choice of the user a new conversation opens in an editor tab, and starts out automatic.
+// Sidebar + opens a new sidebar tab directly; editor tab + opens a new editor tab; and new
+// conversations still start with automatic permissions by default.
 func TestANewConversationOpensInAnEditorTab(t *testing.T) {
 	lithe, root, _ := startAgentChat(t, sampleAgentManifest())
 	window := lithe.conversations(root)
 	window.click("New Sample Agent conversation")
+	window.click(text("desktop.agents.openInEditor"))
 	select {
 	case request := <-lithe.window.tabs:
 		tab := lithe.open(conversationsFunction, pluginservice.ProcessViewSurface{ToolWindowID: request.ViewID, EditorTab: &pluginservice.ProcessViewTab{Key: request.Key}}, root, 1100, 760)
 		tab.prompt("alpha")
 		tab.until("the question", func() bool { return tab.shows("✓ Allow") })
+		tab.click(text("desktop.agents.new"))
+		select {
+		case second := <-lithe.window.tabs:
+			if second.Key == request.Key {
+				t.Fatalf("editor + reused existing tab key %q", second.Key)
+			}
+		case message := <-lithe.window.messages:
+			t.Fatal(message)
+		case <-lithe.ctx.Done():
+			t.Fatalf("no second editor tab; tab shows %q", tab.labels())
+		}
 	case message := <-lithe.window.messages:
 		t.Fatal(message)
 	case <-lithe.ctx.Done():
@@ -72,6 +90,32 @@ func TestANewConversationOpensInAnEditorTab(t *testing.T) {
 	if got := (&workspace{m: &module{}}).StartPermissions(); got != "auto" {
 		t.Fatalf("new conversations start with %q", got)
 	}
+}
+
+// Pressing Command+W while focused in the remote Agent tool window closes the active sidebar tab.
+func TestCommandWClosesActiveSidebarTabInRemoteWindow(t *testing.T) {
+	lithe, root, _ := startChat(t)
+	window := lithe.conversations(root)
+	window.prompt("alpha")
+	window.click("✓ Allow")
+	window.until("alpha answer", func() bool { return window.shows("You asked: alpha. The tests pass.") })
+
+	window.click("New Sample Agent conversation")
+	window.prompt("beta")
+	window.click("✓ Allow")
+	window.until("beta answer", func() bool { return window.shows("You asked: beta. The tests pass.") })
+
+	window.click(text("desktop.agents.promptLabel"))
+	handled, err := window.driver.ShortcutChord(ui.Primary, 'w')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !handled {
+		t.Fatal("primary+W was not handled by the focused Agent tool window")
+	}
+	window.until("switched back to alpha after primary+W", func() bool {
+		return window.shows("You asked: alpha. The tests pass.") && !window.shows("You asked: beta")
+	})
 }
 
 func TestConversationSurroundings(t *testing.T) {

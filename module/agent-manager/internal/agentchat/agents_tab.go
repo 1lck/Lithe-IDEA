@@ -4,9 +4,9 @@ package agentchat
 // ways: ↗ in the tool window's bar opens it in a tab, ↙ in the tab's bar takes it back. The tab
 // is a member of a tab group named agentMember of the conversation's tab number, which numbers
 // the tabs a project opened, so a conversation moved back and out again gets a new tab. Closing
-// the tab only moves the conversation back: its session keeps running until the conversation is
-// closed, which closes its tab too. Tabs are not saved with the editor session, whose sessions
-// end with the window.
+// the editor tab closes the conversation and ends its session directly; use ↙ (dockAgentTab) to
+// move a conversation back to the tool window without ending it. Tabs are not saved with the
+// editor session, whose sessions end with the window.
 
 // tabConversation is the conversation editor tab number id shows, nil when none does.
 func (v *agentsState) tabConversation(id int) *Conversation {
@@ -68,17 +68,13 @@ func (a *Chat) dockAgentTab(p *Project, conversation *Conversation) {
 }
 
 // CloseTab handles closing a conversation's editor tab from the workbench tab strip:
-// a dormant recorded history tab has no live CLI process so it closes directly; a live or ended
-// session tab moves back to the Agent tool window without ending its session.
+// it closes the conversation and ends its session directly. To move a conversation back to the
+// Agent tool window without ending it, use dockAgentTab.
 func (a *Chat) CloseTab(p *Project, conversation *Conversation) {
 	if conversation == nil {
 		return
 	}
-	if conversation.isDormantHistory() {
-		a.closeConversation(p, conversation)
-		return
-	}
-	a.closeAgentTab(p, conversation)
+	a.closeConversation(p, conversation)
 }
 
 // SidebarConversation is the conversation the Agent tool window shows: the current one unless
