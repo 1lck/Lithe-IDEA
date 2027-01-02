@@ -37,9 +37,11 @@ type agentSettings struct {
 	VersionCheckOff bool   `json:"agentVersionCheckOff,omitempty"`
 	KeyStorage      string `json:"providerKeyStorage,omitempty"`
 	// Place is where a new conversation opens and Permissions what it may do without asking.
-	Place       string `json:"agentConversationPlace,omitempty"`
-	Permissions string `json:"agentStartPermissions,omitempty"`
-	Generation  struct {
+	Place          string   `json:"agentConversationPlace,omitempty"`
+	Permissions    string   `json:"agentStartPermissions,omitempty"`
+	FavoriteModels []string `json:"agentFavoriteModels,omitempty"`
+	LastAgent      string   `json:"agentLastAgent,omitempty"`
+	Generation     struct {
 		Provider string `json:"provider,omitempty"`
 		Model    string `json:"model,omitempty"`
 	} `json:"aiGeneration"`

@@ -147,7 +147,7 @@ func (a *Chat) ComposerKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Key == gfx.KeyEnter && event.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl) != 0 {
 		a.dismissAgentComposer(conversation)
 		switch {
-		case (conversation.transcript.Live() || conversation.rest != nil) && conversation.canSendPrompt():
+		case (conversation.draft || conversation.transcript.Live() || conversation.rest != nil) && conversation.canSendPrompt():
 			a.sendPrompt(a.project(), conversation, SurfaceShortcut)
 		case conversation.transcript.Live() && conversation.canInput("steer"):
 			a.sendAgentInput(a.project(), conversation, "steer", SurfaceShortcut)

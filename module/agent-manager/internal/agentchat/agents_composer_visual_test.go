@@ -95,7 +95,7 @@ func TestVisualAgentComposer(t *testing.T) {
 			if err := h.driver.Type("Model B"); err != nil {
 				t.Fatal(err)
 			}
-			h.await("filtered models", func() bool { return len(c.models.indices) == 1 })
+			h.await("filtered models", func() bool { return len(c.models.items) == 1 })
 			shot("model-search")
 			composerKey(t, h, gfx.KeyEscape, 0)
 			h.clickNamed("Mode")
