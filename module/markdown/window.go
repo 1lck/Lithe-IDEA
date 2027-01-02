@@ -57,6 +57,7 @@ func (o *opening) dial() (*net.UnixConn, error) {
 }
 
 type headingItem struct {
+	next  int // first heading outside this section
 	level int
 	text  string
 	start int
@@ -103,6 +104,7 @@ type previewWindow struct {
 	liveHeadings      []headingItem
 	liveHeadingsRev   int
 	liveHeadingsSet   bool
+	topHeadingLevel   int
 
 	// Native Viva Markdown layout state.
 	parsed          markdown.Document
@@ -167,37 +169,42 @@ type previewWindow struct {
 	lastSourceScroll float32
 
 	// Notion-style block gutter, enhanced bubble bar, outline and stats.
-	gutter                     blockGutterState
-	formatTurnOpen             bool
-	formatLinkOpen             bool
-	formatLinkURL              ui.Field
-	formatLinkSpan             formatRange
-	codeLangOpen               bool
-	alertPickerOpen            bool
-	alertPickerLine            int
-	inspectorOpen              bool
-	inspectorKind              string
-	inspectorLine              int
-	inspectorStart             int
-	inspectorEnd               int
-	inspectorAnchorX           float32
-	inspectorAnchorY           float32
-	inspectorLabel             ui.Field
-	inspectorDest              ui.Field
-	inspectorWidth             ui.Field
-	tableSizeOpen              bool
-	tableGeometry              components.MarkdownTable // scratch
-	tableSizeRow, tableSizeCol int                      // pointed at, 0 for none
-	codeLangLine               int
-	codeLangInput              ui.Field
-	outlinePinned              bool
-	outlineList                ui.ListState
-	widthMenuOpen              bool
-	find                       findBarState
-	stats                      docStats
-	statsJob                   statsWorker
-	statsOpen                  bool
-	statsInfoOpen              bool
+	gutter                            blockGutterState
+	formatTurnOpen                    bool
+	formatLinkOpen                    bool
+	formatLinkURL                     ui.Field
+	formatLinkSpan                    formatRange
+	codeLangOpen                      bool
+	alertPickerOpen                   bool
+	alertPickerLine                   int
+	inspectorOpen                     bool
+	inspectorKind                     string
+	inspectorLine                     int
+	inspectorStart                    int
+	inspectorEnd                      int
+	inspectorAnchorX                  float32
+	inspectorAnchorY                  float32
+	inspectorLabel                    ui.Field
+	inspectorDest                     ui.Field
+	inspectorWidth                    ui.Field
+	tableSizeOpen                     bool
+	tableGeometry                     components.MarkdownTable // scratch
+	tableSizeRow, tableSizeCol        int                      // pointed at, 0 for none
+	codeLangLine                      int
+	codeLangInput                     ui.Field
+	outlinePinned                     bool
+	outlineList                       ui.ListState
+	widthMenuOpen                     bool
+	find                              findBarState
+	stats                             docStats
+	statsJob                          statsWorker
+	statsOpen                         bool
+	statsInfoOpen                     bool
+	drag                              structureDrag
+	move                              *moveSnapshot
+	moveError                         string
+	editSelections                    bool
+	outlineGeometry, contentsGeometry outlineGeometry
 
 	contents     ui.ListState
 	contentsOpen bool
@@ -267,6 +274,9 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 				return
 			}
 			m.hearMessage(data, &w.around)
+			if w.around.hidden {
+				w.cancelStructureDrag(false)
+			}
 			w.uiTheme = lookFromSurroundings(&w.around).Theme
 			if prev != w.around.theme {
 				w.technical.clear()
@@ -307,7 +317,9 @@ func (w *previewWindow) config() app.Config {
 		w.uiTheme = lookFromSurroundings(&w.around).Theme
 	}
 	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Theme: &w.uiTheme, Invalidator: w.wakes})
-	return desktop.Configure(w.page, app.Config{Title: tr(w.lang, "settings.heading"), OnShortcut: w.sourceShortcut, OnScroll: w.scrollUnderCard, Tree: &tree, Invalidator: w.wakes})
+	cfg := desktop.Configure(w.page, app.Config{Title: tr(w.lang, "settings.heading"), OnShortcut: w.sourceShortcut, OnScroll: w.scrollUnderCard, Tree: &tree, Invalidator: w.wakes})
+	w.bindStructureInput(&cfg)
+	return cfg
 }
 
 // scrollUnderCard gives the text the wheel that a card or a video lying in it
@@ -355,7 +367,7 @@ func (w *previewWindow) refreshAsync() {
 	if w.closed || w.docID == "" || w.editFailed {
 		return
 	}
-	if w.loading || len(w.edits) > 0 || (w.sourceView != nil && w.sourceView.IsComposing()) {
+	if w.move != nil || w.loading || len(w.edits) > 0 || (w.sourceView != nil && w.sourceView.IsComposing()) {
 		w.refreshPending = true
 		return
 	}
@@ -367,6 +379,12 @@ func (w *previewWindow) startRefresh() {
 	w.refreshPending = false
 	ref := w.ref
 	target := w.docID
+	view := w.sourceView
+	var anchor, caret, revision int
+	if view != nil {
+		anchor, caret = view.SelectionOffsets()
+		revision = view.Revision()
+	}
 	fetch := w.fetchSnapshot
 	if fetch == nil {
 		fetch = w.m.readMarkdownSnapshot
@@ -374,6 +392,12 @@ func (w *previewWindow) startRefresh() {
 	go func() {
 		snap, err := fetch(ref, target)
 		w.post(func() {
+			if snap != nil && view != nil && view == w.sourceView {
+				a, c := view.SelectionOffsets()
+				if a != anchor || c != caret || view.Revision() != revision {
+					snap.selection = nil
+				}
+			}
 			w.finishRefresh(snap, err)
 		})
 	}()
@@ -407,6 +431,8 @@ func (w *previewWindow) finishRefresh(snap *documentSnapshot, err error) {
 
 func (w *previewWindow) clearDocument() {
 	w.loaded = false
+	w.move = nil
+	w.moveError = ""
 	w.editFailed = false
 	w.resolvingConflict = false
 	w.conflictRemote = nil
@@ -480,6 +506,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.imageWidths = nil
 	}
 	w.path = snap.Path
+	w.moveError = ""
 	if opened {
 		w.closeSource()
 		w.code.resetForDocument()
@@ -495,6 +522,10 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.applyOpenViewMode()
 		w.focusSource = true
 	}
+	if snap.Version != w.version || snap.ReadOnly {
+		w.cancelStructureDrag(true)
+	}
+	w.editSelections = snap.editSelections
 	w.version = snap.Version
 	w.readOnly = snap.ReadOnly
 	w.loadError = ""
@@ -510,11 +541,17 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		if changed {
 			if !opened {
 				w.replaceDraft(snap.Text)
+				if snap.selection != nil {
+					snap.selection.restore(v)
+				}
 				w.scheduleStats(true)
 				return
 			}
 			w.stopLiveEditing()
 			v.ShowContent(sourceContent(snap.Text))
+			if snap.selection != nil {
+				snap.selection.restore(v)
+			}
 		}
 	}
 	if changed {
@@ -594,25 +631,10 @@ func (w *previewWindow) rebuildDocument() {
 	w.applyAlertBlocks()
 	w.indexCodeBlocks()
 	w.scheduleDocCodeHighlights(&w.doc)
-	w.headings = w.headings[:0]
-	for i := range w.doc.Blocks {
-		b := &w.doc.Blocks[i]
-		if b.Kind != markdown.Heading {
-			continue
-		}
-		var title strings.Builder
-		for _, sp := range w.doc.Spans(b) {
-			if sp.Text != markdown.Newline {
-				title.WriteString(sp.Text)
-			}
-		}
-		line := w.fileLine(lineOfOffset(w.lineStarts, b.Start)) + 1
-		w.headings = append(w.headings, headingItem{
-			level: b.Level,
-			text:  title.String(),
-			start: b.Start,
-			line:  line,
-		})
+	w.headings = sourceHeadings(w.headings[:0], &w.parsed, w.lineStarts, w.fmLines)
+	w.topHeadingLevel = 6
+	for _, h := range w.headings {
+		w.topHeadingLevel = min(w.topHeadingLevel, h.level)
 	}
 	w.laidWidth = -1
 }
@@ -633,7 +655,7 @@ func (w *previewWindow) currentHeadings() []headingItem {
 	w.liveHeadings = w.liveHeadings[:0]
 	for i := range w.live.blocks {
 		b := &w.live.blocks[i]
-		if b.kind != markdown.Heading || b.first < 0 || b.first >= src.LineCount() {
+		if b.kind != markdown.Heading || b.quote != 0 || b.first < 0 || b.first >= src.LineCount() {
 			continue
 		}
 		line := strings.TrimSuffix(src.Line(b.first), "\r")
@@ -719,7 +741,7 @@ func (w *previewWindow) declare() {
 
 func (w *previewWindow) declareEditor(region gfx.Rect) {
 	// A cancelled IME composition ends without an edit callback.
-	if w.refreshPending && !w.loading && len(w.edits) == 0 {
+	if w.refreshPending && !w.loading && w.move == nil && len(w.edits) == 0 {
 		w.refreshAsync()
 	}
 	look := lookFromSurroundings(&w.around)
@@ -767,11 +789,15 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 			w.declareStatusStrip(look, region.Width)
 		}
 		w.declareWritingTools(look)
+		if w.drag.list == &w.outlineList && region.Width < 560 {
+			w.cancelStructureDrag(false)
+		}
 		if !w.outlinePinned && w.m.settings.get().ShowMiniTOC && region.Width >= 600 && w.mode != modeSource {
 			w.declareMiniTOC(look, region)
 		}
 		region.Width = body.Width
 		w.declareToolbar(look, region)
+		w.declareStructureDrag(look)
 		w.declareFindBar(look, region)
 	})
 }
@@ -782,6 +808,12 @@ func (w *previewWindow) declareNoticeBanners(look windowLook) float32 {
 		w.declareBanner("live-large", tr(w.lang, "live.large"), "", nil, look)
 	}
 	var height float32
+	if w.moveError != "" {
+		height += w.declareBanner("move-error", tr(w.lang, w.moveError), tr(w.lang, "preview.dismiss"), func() {
+			w.moveError = ""
+			w.wakes.Invalidate()
+		}, look)
+	}
 	if w.editFailed {
 		if w.conflictRemote != nil {
 			height += w.declareConflictBanner(look)
@@ -876,26 +908,29 @@ func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction 
 func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
 	w.toolsButtonRect = gfx.Rect{}
 	if region.Width < 52 || region.Height < 50 || w.slash != nil {
+		w.contentsOpen = false
 		return
 	}
 	c := look.Colors
 	width := region.Width - 20
 	r := gfx.Rect{X: region.Right() - 44, Y: region.Y + 8, Width: 32, Height: 32}
-	if w.editFailed || w.watchFailed || w.loadError != "" || w.saveError != "" || w.mode == modePreview && w.liveTooLarge() {
+	if w.moveError != "" || w.editFailed || w.watchFailed || w.loadError != "" || w.saveError != "" || w.mode == modePreview && w.liveTooLarge() {
 		r.Y = max(r.Y, w.sourceArea.Y+4)
 	}
 	if w.m.settings.get().ShowFormattingToolbar && !w.readOnly {
 		r.Y = max(r.Y, w.sourceArea.Y+4)
 	}
 	if r.Bottom() > region.Bottom() {
+		w.contentsOpen = false
 		return
 	}
 	w.toolsButtonRect = r
 	headings := len(w.headings)
 	if w.previewDirty && w.live != nil {
-		headings = w.live.headings
+		headings = max(w.live.headings, len(w.headings))
 	}
-	if headings == 0 {
+	showContents := headings > 0 && width >= 180
+	if !showContents {
 		w.contentsOpen = false
 	}
 	if w.toolsOpen || w.contentsOpen {
@@ -903,7 +938,7 @@ func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
 		if width >= 210 {
 			buttons++
 		}
-		if width >= 180 && headings > 0 {
+		if showContents {
 			buttons++
 		}
 		if width >= 240 && w.mode != modeSource {
@@ -928,7 +963,7 @@ func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
 						w.declareModeSwitch(look)
 					}
 				}
-				if headings > 0 && width >= 180 {
+				if showContents {
 					w.declareContentsButton(look)
 				}
 				if width >= 210 && w.codeButton("refresh", tr(w.lang, "preview.refresh"), icons.RefreshCw, false, w.editFailed, look).Clicked() {
@@ -980,27 +1015,42 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 	for _, h := range headings {
 		topLevel = min(topLevel, h.level)
 	}
-	ui.Popover(btn, &w.contentsOpen, ui.PopoverSpec{Align: ui.End, Width: 260, ConsumeOutsidePress: true, Title: label}, func() {
+	ui.Popover(btn, &w.contentsOpen, ui.PopoverSpec{
+		Align: ui.End, Width: 260, ConsumeOutsidePress: true,
+		Fill: look.Colors.Panel, Border: look.Colors.Line,
+	}, func() {
 		height := min(float32(len(headings))*26, 360)
 		ui.Column().FillWidth().Gap(2).Children(func() {
-			if w.mode != modeSource {
+			// The process view may use a different theme than the system.
+			// Keep the title and pin on a single row in the same palette.
+			ui.Row().FillWidth().Height(28).PadSides(0, 6, 0, 10).Items(ui.Center).Children(func() {
+				ui.Text(label).FontSize(12.5).Weight(gfx.WeightMedium).Color(look.Colors.Text).Grow(1).Shrink(1)
+				if w.mode == modeSource {
+					return
+				}
 				pinLabel := tr(w.lang, "outline.pin")
 				if w.outlinePinned {
 					pinLabel = tr(w.lang, "outline.unpin")
 				}
-				ui.Row().FillWidth().Height(28).PadSides(0, 6, 0, 10).Items(ui.Center).Children(func() {
-					ui.Text(tr(w.lang, "outline.title")).FontSize(11).Weight(gfx.WeightMedium).Color(look.Colors.Subtle).Grow(1).Shrink(1)
-					if w.codeButton("contents-pin", pinLabel, icons.Pin, w.outlinePinned, false, look).Clicked() {
-						w.outlinePinned = !w.outlinePinned
-						w.contentsOpen = false
-						w.wakes.Invalidate()
-					}
-				})
-				ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
+				if w.codeButton("contents-pin", pinLabel, icons.Pin, w.outlinePinned, false, look).Clicked() {
+					w.outlinePinned = !w.outlinePinned
+					w.contentsOpen = false
+					w.wakes.Invalidate()
+				}
+			})
+			ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
+			drop, validDrop := w.contentsDrop()
+			if validDrop {
+				w.updateDropLabel(drop)
 			}
 			ui.List(&w.contents, len(headings), func(row ui.ListRow) {
+				w.trackHeading(&w.contentsGeometry, row)
 				h := headings[row.Index]
 				indent := 8 + float32(h.level-topLevel)*12
+				if validDrop && row.Index == drop.row && w.drag.label != "" {
+					h.text = w.drag.label
+					indent = 8
+				}
 				row.Element.FillWidth().Height(26).PadSides(0, 8, 0, indent).Items(ui.Center).
 					Radius(4).Hover(ui.Look{}.Background(look.Colors.Hover)).Children(func() {
 					ui.Text(h.text).FontSize(12.5).Color(look.Colors.Text).Ellipsis().Shrink(1)
@@ -1008,7 +1058,12 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 				if row.Element.Clicked() {
 					jump = row.Index
 				}
-			}).Scrollbars().Label(label).FillWidth().Height(height)
+			}).Scrollbars().Label(label).FillWidth().Height(height).DrawOver(func(dc *ui.DrawContext) {
+				w.contentsGeometry.measure(dc)
+				if target, ok := w.contentsDrop(); ok {
+					drawDropMarker(dc, dropMarkerBounds(dc.Rect, target.lineY), look.Colors.Subtle)
+				}
+			})
 		})
 		if row, ok := w.contents.Submitted(); ok {
 			jump = row

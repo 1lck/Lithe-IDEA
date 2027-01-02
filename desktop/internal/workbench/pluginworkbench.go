@@ -351,9 +351,10 @@ func (w pluginWorkbench) Selections(ctx context.Context, root, id string) (plugi
 		}
 		anchor, active := d.view.SelectionOffsets()
 		return pluginservice.SelectionsResult{
-			DocumentID: documentPublicID(d),
-			Version:    d.view.Revision(),
-			Selections: []pluginservice.Selection{{Anchor: position(d, anchor), Active: position(d, active)}},
+			DocumentID:             documentPublicID(d),
+			Version:                d.view.Revision(),
+			SupportsEditSelections: true,
+			Selections:             []pluginservice.Selection{{Anchor: position(d, anchor), Active: position(d, active)}},
 		}, nil
 	})
 }
@@ -364,6 +365,9 @@ func (w pluginWorkbench) Selections(ctx context.Context, root, id string) (plugi
 // composition on the window thread before applying the batch as one undoable
 // step. Documents marked large are rejected before taking a full text copy.
 func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginservice.EditRequest) (pluginservice.EditResult, error) {
+	if (request.SelectionBefore == nil) != (request.SelectionAfter == nil) || request.SelectionBefore != nil && len(request.Edits) == 0 {
+		return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "Supply both selections with a non-empty edit batch.")
+	}
 	plugin := pluginCaller(ctx)
 	coreEdits := make([]core.EditorTextEdit, 0, len(request.Edits))
 	for _, edit := range request.Edits {
@@ -435,10 +439,14 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		return pluginservice.EditResult{DocumentID: snapshot.documentID, Version: snapshot.version, Applied: true}, nil
 	}
 	text := snapshot.rope.String()
-	plan, err := snapshot.kernel.PlanEditorTextEdits(ctx, core.EditorTextEditPlanRequest{
-		Text:  text,
-		Edits: coreEdits,
-	})
+	input := core.EditorTextEditPlanRequest{Text: text, Edits: coreEdits}
+	if s := request.SelectionBefore; s != nil {
+		input.Positions = []core.EditorTextPosition{
+			{Line: s.Anchor.Line, Column: s.Anchor.Column},
+			{Line: s.Active.Line, Column: s.Active.Column},
+		}
+	}
+	plan, err := snapshot.kernel.PlanEditorTextEdits(ctx, input)
 	if err != nil {
 		// log-exempt: 用户取消：请求上下文已取消，未修改文档。
 		if !errors.Is(err, context.Canceled) {
@@ -491,15 +499,35 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 			wasFull, wasPending = d.sync.full, d.sync.pending
 			d.sync.full, d.sync.pending = true, nil
 		}
-		if err := d.view.ApplyEdits(byteEdits); err != nil {
+		var applyErr error
+		if before, after := request.SelectionBefore, request.SelectionAfter; before != nil {
+			applyErr = d.view.ApplyEditsWithSelection(byteEdits, editSelection(*before), editSelection(*after))
+		} else {
+			applyErr = d.view.ApplyEdits(byteEdits)
+		}
+		if applyErr != nil {
 			if needsFullSync {
 				d.sync.full, d.sync.pending = wasFull, wasPending
 			}
-			return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "The edits overlap or split a character.")
+			// Core validated the original positions and edit ranges against this snapshot.
+			if request.SelectionAfter != nil && errors.Is(applyErr, editorview.ErrPosition) {
+				return pluginservice.EditResult{}, &pluginservice.HostError{
+					Code: pluginservice.CodeInvalidParams, Message: "Invalid selection in the edited document.",
+					Details: map[string]any{"field": "selectionAfter", "reason": "invalidPosition"},
+				}
+			}
+			return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "An edit or selection has invalid positions.")
 		}
 		a.nativeEditorEdit(ctx, d, plugin, current, true)
 		return pluginservice.EditResult{DocumentID: documentPublicID(d), Version: d.view.Revision(), Applied: true}, nil
 	})
+}
+
+func editSelection(s pluginservice.Selection) editorview.EditSelection {
+	return editorview.EditSelection{
+		AnchorLine: s.Anchor.Line - 1, AnchorColumn: s.Anchor.Column - 1,
+		ActiveLine: s.Active.Line - 1, ActiveColumn: s.Active.Column - 1,
+	}
 }
 
 func editorEditRejectionError(rejection *core.EditorTextEditRejection) error {
@@ -525,6 +553,7 @@ func editorEditRejectionError(rejection *core.EditorTextEditRejection) error {
 	}
 	if rejection.PositionIndex != nil {
 		details["positionIndex"] = *rejection.PositionIndex
+		details["field"] = "selectionBefore"
 	}
 	return &pluginservice.HostError{
 		Code:    pluginservice.CodeInvalidParams,

@@ -161,6 +161,8 @@ func TestEditorReadsOneDocumentAcrossSnapshotParts(t *testing.T) {
 		t.Fatal(params)
 	}
 	h.reply(id, object{"document": doc, "text": rest, "byteCount": size, "nextOffset": nil})
+	id, _ = h.request("editor/getSelections")
+	h.reply(id, object{"documentID": "doc", "version": 9})
 	h.dispatch()
 	if w.rawSource != first+rest || w.path != doc["path"] || w.rootID != "root2" || !w.ensureSourceEditor().ReadOnly() {
 		t.Fatal("live snapshot or metadata missing")
@@ -171,9 +173,16 @@ func TestEditorReadsOneDocumentAcrossSnapshotParts(t *testing.T) {
 	h.dispatch()
 	id, _ = h.request("documents/getSnapshot")
 	h.reply(id, object{"document": doc, "text": "# undo", "byteCount": 6})
+	id, _ = h.request("editor/getSelections")
+	h.reply(id, object{"documentID": "doc", "version": 10, "supportsEditSelections": true,
+		"selections": []object{{"anchor": object{"line": 1, "column": 7}, "active": object{"line": 1, "column": 3}}}})
+
 	h.dispatch()
 	if w.version != 10 || w.sourceView.ReadOnly() || w.sourceView.TextSnapshot().String() != "# undo" || w.headings[0].text != "undo" {
 		t.Fatal("host change missed")
+	}
+	if a, b := w.sourceView.SelectionOffsets(); a != 6 || b != 2 {
+		t.Fatalf("restored selection = %d..%d", a, b)
 	}
 	w.close()
 	id, params = h.request("subscriptions/dispose")

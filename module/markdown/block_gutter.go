@@ -24,17 +24,7 @@ type blockGutterState struct {
 	menuStartLine int
 	menuEndLine   int
 
-	// Real pointer drag-to-reorder on the ⋮⋮ handle (adapted from MarkStack gutter_move.go).
-	dragging      bool
-	dragMoved     bool
-	dragStartY    float32
-	dragPoint     gfx.Point
-	dragStartLine int
-	dragEndLine   int
-	dragTarget    int // 0-based live block index
-	dragAfter     bool
-	dragLabel     string
-	handleInput   ui.Handlers
+	handleInput ui.Handlers
 }
 
 var (
@@ -45,8 +35,7 @@ var (
 
 func (w *previewWindow) closeWritingPopovers() {
 	w.gutter.menuOpen = false
-	w.gutter.dragging = false
-	w.gutter.dragMoved = false
+	w.cancelStructureDrag(false)
 	w.formatTurnOpen = false
 	w.formatLinkOpen = false
 	w.codeLangOpen = false
@@ -62,68 +51,15 @@ func (w *previewWindow) ensureGutterDragHandlers() {
 		Role:   gfx.RoleButton,
 		Cursor: gfx.PointerCursorHand,
 		Pointer: func(e gfx.PointerEvent) gfx.EventResult {
-			switch e.Kind {
-			case gfx.PointerDown:
-				if e.Button != gfx.PointerButtonPrimary {
-					return gfx.EventResult{}
-				}
-				startLine, endLine, ok := w.currentGutterBlockSpan()
-				if !ok {
-					return gfx.EventResult{}
-				}
-				w.gutter.dragging = true
-				w.gutter.dragMoved = false
-				w.gutter.dragStartY = e.Y
-				w.gutter.dragPoint = gfx.Point{X: e.X, Y: e.Y}
-				w.gutter.dragStartLine = startLine
-				w.gutter.dragEndLine = endLine
-				w.gutter.dragTarget = -1
-				w.gutter.dragLabel = w.blockPreviewLabel(startLine)
-				return gfx.EventResult{Handled: true, Repaint: true}
-			case gfx.PointerMove:
-				if !w.gutter.dragging {
-					return gfx.EventResult{}
-				}
-				w.gutter.dragPoint = gfx.Point{X: e.X, Y: e.Y}
-				if !w.gutter.dragMoved && (e.Y-w.gutter.dragStartY > 5 || w.gutter.dragStartY-e.Y > 5) {
-					w.gutter.dragMoved = true
-					w.gutter.menuOpen = false
-				}
-				if w.gutter.dragMoved {
-					if v := w.sourceView; v != nil && w.sourceArea.Height > 80 {
-						const edgeZone float32 = 40
-						const scrollStep float32 = 16
-						sx, sy := v.ScrollOffset()
-						if e.Y < w.sourceArea.Y+edgeZone {
-							v.SetScrollOffset(sx, max(0, sy-scrollStep))
-						} else if e.Y > w.sourceArea.Bottom()-edgeZone {
-							v.SetScrollOffset(sx, sy+scrollStep)
-						}
-					}
-					w.updateDragTarget(e.Y)
-				}
-				return gfx.EventResult{Handled: true, Repaint: true}
-			case gfx.PointerUp:
-				if !w.gutter.dragging {
-					return gfx.EventResult{}
-				}
-				moved := w.gutter.dragMoved
-				fromStart, fromEnd := w.gutter.dragStartLine, w.gutter.dragEndLine
-				targetIdx, after := w.gutter.dragTarget, w.gutter.dragAfter
-				w.gutter.dragging = false
-				w.gutter.dragMoved = false
-				w.gutter.dragTarget = -1
-				if !moved {
-					w.gutter.menuOpen = !w.gutter.menuOpen
-					w.gutter.menuStartLine = fromStart
-					w.gutter.menuEndLine = fromEnd
-				} else if targetIdx >= 0 {
-					w.reorderBlockToLiveIndex(fromStart, fromEnd, targetIdx, after)
-				}
-				w.wakes.Invalidate()
-				return gfx.EventResult{Handled: true, Repaint: true}
+			if e.Kind != gfx.PointerDown || e.Button != gfx.PointerButtonPrimary {
+				return gfx.EventResult{}
 			}
-			return gfx.EventResult{}
+			start, end, ok := w.currentGutterBlockSpan()
+			if !ok {
+				return gfx.EventResult{}
+			}
+			w.startBlockDrag(start, end, e)
+			return gfx.EventResult{Handled: true, Repaint: true}
 		},
 	}
 }
@@ -191,39 +127,14 @@ func (w *previewWindow) blockPreviewLabel(startLine int) string {
 	if startLine < 0 || startLine >= src.LineCount() {
 		return ""
 	}
-	line := strings.TrimSpace(strings.TrimSuffix(src.Line(startLine), "\r"))
+	start := src.LineStart(startLine)
+	line, _ := src.Substring(start, min(start+dragLabelBytes, src.LineEnd(startLine)))
+	line = strings.TrimSpace(shortDragLabel(line))
 	cleaned := strings.TrimSpace(stripBlockRe.ReplaceAllString(line, ""))
 	if cleaned == "" {
 		cleaned = line
 	}
 	return cleaned
-}
-
-func (w *previewWindow) updateDragTarget(y float32) {
-	v, l := w.sourceView, w.live
-	if v == nil || l == nil || len(l.blocks) == 0 {
-		w.gutter.dragTarget = -1
-		return
-	}
-	best := -1
-	bestAfter := false
-	for i, b := range l.blocks {
-		if b.first < w.fmLines {
-			continue
-		}
-		top := v.LineTop(b.first)
-		bottom := v.LineTop(b.last + 1)
-		mid := (top + bottom) * 0.5
-		if y <= mid {
-			best = i
-			bestAfter = false
-			break
-		}
-		best = i
-		bestAfter = true
-	}
-	w.gutter.dragTarget = best
-	w.gutter.dragAfter = bestAfter
 }
 
 func (w *previewWindow) reorderBlockToLiveIndex(fromStart, fromEnd, targetIdx int, after bool) bool {
@@ -232,6 +143,11 @@ func (w *previewWindow) reorderBlockToLiveIndex(fromStart, fromEnd, targetIdx in
 		return false
 	}
 	target := l.blocks[targetIdx]
+	if after && target.kind == markdown.Item {
+		if _, last, ok := w.dragBlockSpan(target.first); ok {
+			target.last = last
+		}
+	}
 	if target.first >= fromStart && target.last <= fromEnd {
 		return false
 	}
@@ -487,8 +403,8 @@ func (w *previewWindow) declareBlockGutter(look windowLook) {
 		w.gutter.menuOpen = false
 		return
 	}
-	if w.gutter.dragging {
-		startLine, endLine = w.gutter.dragStartLine, w.gutter.dragEndLine
+	if w.drag.active && w.drag.list == nil {
+		startLine, endLine = w.drag.menu.first, w.drag.menu.last
 	}
 	y := v.LineTop(startLine)
 	if bounds, ok := v.DocBlockBounds(startLine); ok && bounds.Height > 0 {
@@ -525,13 +441,17 @@ func (w *previewWindow) declareBlockGutter(look windowLook) {
 				w.insertBlockBelow(endLine)
 			}
 
+			if w.m.settings.get().HideBlockHandle {
+				w.gutter.menuOpen = false
+				return
+			}
 			actLabel := tr(w.lang, "block.actions")
 			ui.Part("block-handle")
 			handleCtrl := ui.Control(actLabel, &w.gutter.handleInput).Size(18, 22).Shrink(0).Radius(4).
 				Hover(ui.Look{}.Background(c.Hover)).
-				Tooltip(actLabel).
+				Tooltip(tr(w.lang, "move.block")).
 				Draw(func(dc *ui.DrawContext) {
-					if w.gutter.menuOpen || w.gutter.dragging {
+					if w.gutter.menuOpen || w.drag.active && w.drag.list == nil {
 						dc.Canvas.Rounded(dc.Rect, 4, c.Active)
 					}
 					iconRect := gfx.Rect{
@@ -546,44 +466,6 @@ func (w *previewWindow) declareBlockGutter(look windowLook) {
 				w.declareBlockMenuPopover(handleCtrl, look)
 			}
 		})
-	})
-	if w.gutter.dragging && w.gutter.dragMoved {
-		w.declareBlockDragFeedback(look)
-	}
-}
-
-func (w *previewWindow) declareBlockDragFeedback(look windowLook) {
-	v, l := w.sourceView, w.live
-	if v == nil || l == nil {
-		return
-	}
-	c := look.Colors
-	if idx := w.gutter.dragTarget; idx >= 0 && idx < len(l.blocks) {
-		b := l.blocks[idx]
-		lineY := v.LineTop(b.first) - 2
-		if w.gutter.dragAfter {
-			lineY = v.LineTop(b.last+1) - 1
-		}
-		if lineY >= w.sourceArea.Y && lineY <= w.sourceArea.Bottom() {
-			lineX := max(w.sourceArea.X, v.TextLeft())
-			lineW := max(v.TextRight()-lineX, 40)
-			ui.Key("markdown-drag-line")
-			ui.Overlay(ui.OverlaySpec{Band: ui.LayerDrag, Bounds: ui.Rect{
-				X: lineX, Y: lineY, Width: lineW, Height: 2,
-			}}).Radius(1).Background(c.Accent)
-		}
-	}
-	ghostW := min(float32(240), max(120, w.sourceArea.Width-24))
-	gx := min(max(w.sourceArea.X+8, w.gutter.dragPoint.X+14), w.sourceArea.Right()-ghostW-8)
-	gy := min(max(w.sourceArea.Y+8, w.gutter.dragPoint.Y+12), w.sourceArea.Bottom()-34)
-	label := w.gutter.dragLabel
-	if label == "" {
-		label = tr(w.lang, "block.actions")
-	}
-	ui.Key("markdown-drag-ghost")
-	ui.Overlay(ui.OverlaySpec{Band: ui.LayerDrag, Bounds: ui.Rect{X: gx, Y: gy, Width: ghostW, Height: 28}}).
-		Radius(6).Background(c.Panel).Border(1, c.Accent).Shadow(gfx.ShadowMD).PadX(10).Items(ui.Center).Children(func() {
-		ui.Text(label).FontSize(12).Color(c.Text).Ellipsis()
 	})
 }
 
@@ -823,79 +705,18 @@ func (w *previewWindow) convertBlockKind(startLine, endLine int, kind string) bo
 	return w.replaceSource(from, to, replacement, caret, caret)
 }
 
-func (w *previewWindow) siblingBlockRange(startLine, endLine, delta int) (int, int, bool) {
-	v := w.sourceView
-	if v == nil || delta == 0 {
-		return 0, 0, false
-	}
-	src := v.TextSnapshot()
-	lines := src.LineCount()
-	if l := w.live; l != nil && len(l.blocks) > 0 {
-		idx := l.lowerBound(startLine)
-		if idx < len(l.blocks) && l.blocks[idx].first <= startLine && startLine <= l.blocks[idx].last {
-			next := idx + delta
-			if next >= 0 && next < len(l.blocks) {
-				a, b := l.blocks[next].first, l.blocks[next].last
-				if a >= w.fmLines && b < lines {
-					return a, b, true
-				}
-			}
-		}
-	}
-	// Fallback: scan adjacent non-blank line range.
-	if delta < 0 {
-		cur := startLine - 1
-		for cur >= w.fmLines && strings.TrimSpace(src.Line(cur)) == "" {
-			cur--
-		}
-		if cur < w.fmLines {
-			return 0, 0, false
-		}
-		return cur, cur, true
-	}
-	cur := endLine + 1
-	for cur < lines && strings.TrimSpace(src.Line(cur)) == "" {
-		cur++
-	}
-	if cur >= lines {
-		return 0, 0, false
-	}
-	return cur, cur, true
-}
-
 func (w *previewWindow) moveBlock(startLine, endLine, delta int) bool {
-	v := w.sourceView
-	if v == nil || v.ReadOnly() || delta == 0 {
+	if !w.canMove() || delta == 0 {
 		return false
 	}
-	otherStart, otherEnd, ok := w.siblingBlockRange(startLine, endLine, delta)
-	if !ok {
+	units := w.movableBlocks()
+	i := unitAt(units, startLine)
+	j := i + delta
+	if i < 0 || units[i].first > startLine || units[i].last < endLine || j < 0 || j >= len(units) {
 		return false
 	}
-	src := v.TextSnapshot()
-	aStart, aEnd := startLine, endLine
-	bStart, bEnd := otherStart, otherEnd
-	movingUp := delta < 0
-	if movingUp {
-		aStart, aEnd, bStart, bEnd = otherStart, otherEnd, startLine, endLine
-	}
-	fromA := src.LineStart(aStart)
-	toA := trimCR(src, src.LineEnd(aEnd))
-	fromB := src.LineStart(bStart)
-	toB := trimCR(src, src.LineEnd(bEnd))
-	if toA >= fromB {
-		return false
-	}
-	textA, _ := src.Substring(fromA, toA)
-	sep, _ := src.Substring(toA, fromB)
-	textB, _ := src.Substring(fromB, toB)
-	swapped := textB + sep + textA
-	caret := fromA
-	if !movingUp {
-		caret = fromA + len(textB) + len(sep)
-	}
-	w.gutter.hoverValid = false
-	return w.replaceSource(fromA, toB, swapped, caret, caret)
+	w.submitMove(w.captureMove(units[i]), units[j], delta > 0)
+	return true
 }
 
 func (w *previewWindow) duplicateBlock(startLine, endLine int) bool {

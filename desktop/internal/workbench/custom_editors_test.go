@@ -192,7 +192,13 @@ func TestUndoAndSaveStayTheWindowsInAPluginEditor(t *testing.T) {
 	h.click(center(h.pageHit("Sort").Bounds))
 	h.awaitWithin(10*time.Second, "the keyboard in the plugin's editor", func() bool { return h.app.focusedCustomEditor(h.driver.Snapshot().Focused) == d })
 
-	insertFirst(t, d, "Edited ")
+	// The custom editor has a backwards selection which the hidden host
+	// view did not see. Exercise the actual window shortcuts below.
+	before := editorview.EditSelection{AnchorColumn: 7, ActiveColumn: 2}
+	after := editorview.EditSelection{AnchorColumn: 14, ActiveColumn: 9}
+	if err := d.view.ApplyEditsWithSelection([]editorview.TextEdit{{Text: "Edited "}}, before, after); err != nil {
+		t.Fatal(err)
+	}
 	primary := primaryModifier()
 	chord := func(modifiers gfx.Modifiers, key rune) {
 		t.Helper()
@@ -205,6 +211,9 @@ func TestUndoAndSaveStayTheWindowsInAPluginEditor(t *testing.T) {
 	if got := d.view.TextSnapshot().String(); got != "# Title\n" {
 		t.Fatalf("after undo: %q", got)
 	}
+	if a, c := d.view.SelectionOffsets(); a != 7 || c != 2 {
+		t.Fatalf("selection after undo: %d..%d", a, c)
+	}
 	if runtime.GOOS == "darwin" {
 		chord(primary|gfx.ModifierShift, 'z')
 	} else {
@@ -212,6 +221,9 @@ func TestUndoAndSaveStayTheWindowsInAPluginEditor(t *testing.T) {
 	}
 	if got := d.view.TextSnapshot().String(); !strings.Contains(got, "Edited") {
 		t.Fatalf("after redo: %q", got)
+	}
+	if a, c := d.view.SelectionOffsets(); a != 14 || c != 9 {
+		t.Fatalf("selection after redo: %d..%d", a, c)
 	}
 	chord(primary, 's')
 	h.await("the save", func() bool { return !d.dirty() && !d.saving })

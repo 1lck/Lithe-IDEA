@@ -107,6 +107,30 @@ func (v *View) SetSelection(anchor, active int) bool {
 // caret ends after the last replacement. Nothing is changed when any edit is
 // refused.
 func (v *View) ApplyEdits(edits []TextEdit) error {
+	return v.applyEdits(edits, nil, nil)
+}
+
+// EditSelection is directed, with zero-based lines and UTF-16 columns.
+type EditSelection struct {
+	AnchorLine, AnchorColumn, ActiveLine, ActiveColumn int
+}
+
+func (s EditSelection) offsets(text rope.Rope) (int, int, error) {
+	a, err := OffsetOfSnapshot(text, s.AnchorLine, s.AnchorColumn)
+	if err != nil {
+		return 0, 0, err
+	}
+	b, err := OffsetOfSnapshot(text, s.ActiveLine, s.ActiveColumn)
+	return a, b, err
+}
+
+// ApplyEditsWithSelection records the custom editor's selection in the same
+// undo step as the text. Neither endpoint is applied until both ranges pass.
+func (v *View) ApplyEditsWithSelection(edits []TextEdit, before, after EditSelection) error {
+	return v.applyEdits(edits, &before, &after)
+}
+
+func (v *View) applyEdits(edits []TextEdit, original, result *EditSelection) error {
 	switch {
 	case v.readOnly:
 		return ErrReadOnly
@@ -139,13 +163,26 @@ func (v *View) ApplyEdits(edits []TextEdit) error {
 		tail := edits[len(edits)-1]
 		caret = tail.Start + shift + len(tail.Text)
 	}
+	anchor := caret
+	var oldAnchor, oldCaret int
+	if original != nil {
+		var err error
+		oldAnchor, oldCaret, err = original.offsets(v.text)
+		if err != nil {
+			return err
+		}
+		anchor, caret, err = result.offsets(after)
+		if err != nil {
+			return err
+		}
+	}
 	start, oldEnd, newEnd := rope.Diff(v.text, after)
 	if start == oldEnd && start == newEnd {
 		return nil
 	}
 	text, _ := after.Substring(start, newEnd)
 	kind := editOther
-	if len(edits) == 1 {
+	if original == nil && len(edits) == 1 {
 		switch {
 		case start == oldEnd && len(text) > 0 && !strings.ContainsRune(text, '\n') && utf8.RuneCountInString(text) == 1:
 			kind = editTyping
@@ -155,8 +192,15 @@ func (v *View) ApplyEdits(edits []TextEdit) error {
 			}
 		}
 	}
+	if original != nil {
+		v.anchor, v.caret = oldAnchor, oldCaret
+	}
 	v.edit(start, oldEnd, text, kind)
-	v.anchor, v.caret = min(caret, v.text.Len()), min(caret, v.text.Len())
+	if original != nil {
+		v.SetSelection(anchor, caret)
+		return nil
+	}
+	v.anchor, v.caret = min(anchor, v.text.Len()), min(caret, v.text.Len())
 	v.moved()
 	return nil
 }

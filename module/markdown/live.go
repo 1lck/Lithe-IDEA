@@ -26,30 +26,32 @@ const (
 
 // Only line ranges and fingerprints survive outside the editor layout cache.
 type liveBlock struct {
-	first, last int
-	kind        markdown.Kind
-	level       int
-	quote       int
-	number      int
-	indent      int // list levels the block is indented by
-	ordered     bool
-	task        bool
-	toc         bool
-	definition  bool // one link or footnote definition
-	literal     bool // a marker without its space, still plain text
-	alertHead   bool // only the opening paragraph replaces its marker with a title
-	html        bool
-	structure   bool
-	hasImage    bool
-	align       markdown.Align
-	containers  string
-	alert       string
-	hash        uint64
+	first, last       int
+	kind              markdown.Kind
+	level             int
+	quote             int
+	number            int
+	indent            int // list levels the block is indented by
+	ordered           bool
+	task              bool
+	toc               bool
+	definition        bool // one link or footnote definition
+	literal           bool // a marker without its space, still plain text
+	alertHead         bool // only the opening paragraph replaces its marker with a title
+	html              bool
+	structure         bool
+	hasImage          bool
+	align             markdown.Align
+	containers        string
+	alert             string
+	hash              uint64
+	quoted, underline bool
 }
 
 type liveEditor struct {
 	seed        maphash.Seed
 	blocks      []liveBlock
+	units       []sourceUnit
 	headings    int
 	refDefs     string
 	refLines    []int
@@ -133,6 +135,9 @@ func (w *previewWindow) stopLiveEditing() {
 func (w *previewWindow) placeBodyCaret(v *editorview.View, line int) {
 	src := v.TextSnapshot()
 	at := src.LineStart(line)
+	if line == 0 && w.fmLines == 0 {
+		at += w.fmOffset
+	}
 	// Opening a README at the start of a raw HTML image block would
 	// immediately expand it to source. Use its following blank line instead.
 	if len(w.parsed.Blocks) > 0 {
@@ -155,7 +160,8 @@ func (w *previewWindow) placeBodyCaret(v *editorview.View, line int) {
 		}
 	}
 	if src.LineEnd(line)-at <= maxLiveBlockBytes {
-		prefix := stripBlockRe.FindString(src.Line(line))
+		text, _ := src.Substring(at, src.LineEnd(line))
+		prefix := stripBlockRe.FindString(text)
 		at += len(prefix)
 	}
 	v.SetSelection(at, at)
@@ -263,6 +269,9 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	v := w.sourceView
 	src := v.TextSnapshot()
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
+	if first == 0 {
+		text = strings.TrimPrefix(text, utf8BOM)
+	}
 	var doc markdown.Document
 	quoted, quoteLine := quoteOnly(text)
 	b := w.flowBlock(first)
@@ -423,6 +432,9 @@ func (l *liveEditor) indexSource(doc *markdown.Document, source string, starts [
 			block.task = taskLineRe.MatchString(strings.TrimSuffix(line, "\r"))
 			block.ordered = b.Number > 0 || orderedItemRe.MatchString(line)
 		}
+		raw := doc.Source()[b.Start:b.End]
+		block.quoted = b.Quote > 0
+		block.underline = b.Kind == markdown.Rule && setextLevel(raw) == 2
 		if b.End-b.Start <= maxLiveBlockBytes {
 			text := source[b.Start:b.End]
 			block.hasImage = strings.Contains(text, "![") || strings.Contains(text, "<") && htmlImgAttrRe.MatchString(text)
@@ -615,6 +627,9 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 		last = max(last, l.blocks[hi-1].last+delta)
 	}
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
+	if first == 0 {
+		text = strings.TrimPrefix(text, utf8BOM)
+	}
 	markdownhtml.Parse(&l.fragment, text)
 	next := l.index(&l.fragment, computeLineStarts(text), first)
 	// Breaking a table can expose a fence in an untouched row. Its end
@@ -639,6 +654,7 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 		}
 	}
 	l.headings += countLiveHeadings(next) - countLiveHeadings(l.blocks[lo:hi])
+	l.units = nil
 	l.blocks = slices.Replace(l.blocks, lo, hi, next...)
 	l.linkFlowRange(src, lo, lo+len(next))
 	l.installed = false

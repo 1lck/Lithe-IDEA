@@ -25,7 +25,7 @@ func openLiveEditor(t testing.TB, source string) (*testHost, *headless.Session) 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "notes.md", Version: 1, Text: source})
+	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: "notes.md", Version: 1, Text: source, editSelections: true})
 	cfg := w.config()
 	cfg.Width, cfg.Height = 1000, 640
 	session, err := headless.Open(cfg, nil, headless.Options{})

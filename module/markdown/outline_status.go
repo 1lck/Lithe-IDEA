@@ -4,6 +4,7 @@
 package main
 
 import (
+	"sort"
 	"strconv"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -27,15 +28,7 @@ func (w *previewWindow) activeHeadingIndex() int {
 			curLine = first + 2
 		}
 	}
-	active := 0
-	for i, h := range headings {
-		if h.line <= curLine {
-			active = i
-		} else {
-			break
-		}
-	}
-	return active
+	return max(0, sort.Search(len(headings), func(i int) bool { return headings[i].line > curLine })-1)
 }
 
 const outlinePanelWidth = 220
@@ -68,6 +61,7 @@ func (w *previewWindow) declareOutlineSidebar(look windowLook) {
 		active := w.activeHeadingIndex()
 		jump := -1
 		ui.List(&w.outlineList, len(headings), func(row ui.ListRow) {
+			w.trackHeading(&w.outlineGeometry, row)
 			h := headings[row.Index]
 			indent := 12 + float32(h.level-topLevel)*12
 			isActive := row.Index == active
@@ -88,7 +82,7 @@ func (w *previewWindow) declareOutlineSidebar(look windowLook) {
 			if row.Element.Clicked() {
 				jump = row.Index
 			}
-		}).Scrollbars().Label(tr(w.lang, "outline.title")).Fill()
+		}).Scrollbars().Label(tr(w.lang, "outline.title")).Fill().DrawOver(w.outlineGeometry.measure)
 		if row, ok := w.outlineList.Submitted(); ok {
 			jump = row
 		}

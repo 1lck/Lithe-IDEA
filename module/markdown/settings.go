@@ -28,6 +28,7 @@ type moduleSettings struct {
 	ShowFormattingToolbar    bool            `json:"showFormattingToolbar,omitempty"`
 	ShowMiniTOC              bool            `json:"showMiniTOC,omitempty"`
 	HideFloatingBar          bool            `json:"hideFloatingBar,omitempty"`
+	HideBlockHandle          bool            `json:"hideBlockHandle,omitempty"`
 	HideEquationNumbers      bool            `json:"hideEquationNumbers,omitempty"`
 	DisableSlashMenu         bool            `json:"disableSlashMenu,omitempty"`
 	FocusMode                bool            `json:"focusMode,omitempty"`

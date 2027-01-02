@@ -3,6 +3,8 @@ package editorview
 import (
 	"errors"
 	"testing"
+
+	"github.com/vivaui/viva/markdown"
 )
 
 func TestApplyEditsIsOneUndoStepAndReportsOneChange(t *testing.T) {
@@ -22,6 +24,58 @@ func TestApplyEditsIsOneUndoStepAndReportsOneChange(t *testing.T) {
 	}
 	if !v.Undo() || v.contents() != "alpha\nbeta\ngamma\n" {
 		t.Fatalf("undo = %q", v.contents())
+	}
+}
+
+func TestApplyEditsRestoresCustomEditorSelection(t *testing.T) {
+	const original = "甲🙂\r\nb"
+	v := newTestView(t, original)
+	end := len("甲🙂")
+	edits := []TextEdit{{Range{0, end + 2}, ""}, {Range{len(original), len(original)}, "\r\n甲🙂"}}
+	before := EditSelection{AnchorColumn: 3}
+	after := EditSelection{AnchorLine: 1, AnchorColumn: 3, ActiveLine: 1}
+	bad := after
+	bad.AnchorColumn = 2 // splits the emoji
+	if err := v.ApplyEditsWithSelection(edits, before, bad); !errors.Is(err, ErrPosition) || v.contents() != original || len(v.undo) != 0 {
+		t.Fatalf("invalid result selection: %v, %q", err, v.contents())
+	}
+	if err := v.ApplyEditsWithSelection(edits, before, after); err != nil {
+		t.Fatal(err)
+	}
+	check := func(text string, start int) {
+		t.Helper()
+		a, c := v.SelectionOffsets()
+		if v.contents() != text || a != start+end || c != start {
+			t.Fatalf("got %q with selection %d..%d", v.contents(), a, c)
+		}
+	}
+	check("b\r\n甲🙂", 3)
+	if !v.Undo() {
+		t.Fatal("missing undo")
+	}
+	check(original, 0)
+	if !v.Redo() {
+		t.Fatal("missing redo")
+	}
+	check("b\r\n甲🙂", 3)
+}
+
+func TestApplyEditsRevealsCustomEditorSelection(t *testing.T) {
+	v, _ := setupSimpleDocView(t, "start\n# Value\nend", []DocBlockCandidate{
+		{StartLine: 1, EndLine: 1, ContentHash: 1},
+	}, map[uint64]markdown.Document{1: makeTestMarkdownDoc("# Value")}, nil)
+	if !v.DocBlockRendered(1) {
+		t.Fatal("expected a rendered heading")
+	}
+	selection := EditSelection{AnchorLine: 1, ActiveLine: 1, ActiveColumn: 4}
+	if err := v.ApplyEditsWithSelection([]TextEdit{{Range{0, 1}, "s"}}, EditSelection{}, selection); err != nil || len(v.undo) != 0 || !v.DocBlockRendered(1) {
+		t.Fatalf("unchanged edit affected selection or history: %v", err)
+	}
+	if err := v.ApplyEditsWithSelection([]TextEdit{{Text: "!"}}, EditSelection{}, selection); err != nil {
+		t.Fatal(err)
+	}
+	if v.DocBlockRendered(1) {
+		t.Fatal("selection is hidden inside the rendered heading")
 	}
 }
 

@@ -317,6 +317,18 @@ func TestPluginWorkbenchEditEmptyBatchAndPreconditionsSkipPlanner(t *testing.T) 
 		t.Fatalf("empty batch = %+v, err=%v, calls=%d", emptyRes, err, spy.calls.Load())
 	}
 
+	start := pluginservice.Position{Line: 1, Column: 1}
+	selection := &pluginservice.Selection{Anchor: start, Active: start}
+	_, err = callOnWindow(h, "empty selection edit", func(ctx context.Context) (pluginservice.EditResult, error) {
+		return w.Edit(ctx, root, pluginservice.EditRequest{
+			DocumentID: documentPublicID(d), ExpectedVersion: rev,
+			SelectionBefore: selection, SelectionAfter: selection,
+		})
+	})
+	if hostErrorCode(err) != pluginservice.CodeInvalidParams || spy.calls.Load() != 0 {
+		t.Fatalf("empty batch with selections: %v", err)
+	}
+
 	_, err = callOnWindow(h, "stale edit", func(ctx context.Context) (pluginservice.EditResult, error) {
 		return w.Edit(ctx, root, pluginservice.EditRequest{
 			DocumentID:      documentPublicID(d),
@@ -406,6 +418,57 @@ func TestPluginWorkbenchEditViaPluginServiceRPC(t *testing.T) {
 		}
 		return out.raw, out.failure
 	}
+
+	pos := func(line, column int) pluginservice.Position {
+		return pluginservice.Position{Line: line, Column: column}
+	}
+	before := pluginservice.Selection{Anchor: pos(2, 2), Active: pos(1, 1)}
+	after := pluginservice.Selection{Anchor: pos(3, 3), Active: pos(3, 1)}
+	change := map[string]any{
+		"documentID": docID, "expectedVersion": d.view.Revision(),
+		"selectionBefore": before, "selectionAfter": after,
+		"edits": []map[string]any{{"range": pluginservice.Range{Start: pos(2, 1), End: pos(2, 2)}, "text": "B1\nB2"}},
+	}
+	checkSelection := func(want pluginservice.Selection) {
+		t.Helper()
+		raw, refusal := callRPC("editor/getSelections", map[string]any{"documentID": docID})
+		var got pluginservice.SelectionsResult
+		if refusal != nil || json.Unmarshal(raw, &got) != nil || !got.SupportsEditSelections ||
+			len(got.Selections) != 1 || got.Selections[0] != want {
+			t.Fatalf("selection = %s (%v), want %+v", raw, refusal, want)
+		}
+	}
+	revision := d.view.Revision()
+	for _, field := range []string{"selectionBefore", "selectionAfter"} {
+		saved := change[field]
+		for _, invalid := range []any{nil, pluginservice.Selection{Anchor: pos(3, 4), Active: pos(1, 1)}} {
+			change[field] = invalid
+			_, refusal := callRPC("editor/applyEdits", change)
+			if refusal == nil || refusal.Code != pluginservice.CodeInvalidParams || d.view.Revision() != revision {
+				t.Fatalf("accepted invalid %s: %v", field, invalid)
+			}
+			if invalid != nil {
+				var details struct{ Field string }
+				if json.Unmarshal(refusal.Details, &details) != nil || details.Field != field {
+					t.Fatalf("missing %s detail: %s", field, refusal.Details)
+				}
+			}
+		}
+		change[field] = saved
+	}
+	if _, refusal := callRPC("editor/applyEdits", change); refusal != nil {
+		t.Fatal(refusal)
+	}
+	checkSelection(after)
+	if !d.view.Undo() || d.view.TextSnapshot().String() != "a\r\nb\r\nc" {
+		t.Fatal("one undo did not restore the document")
+	}
+	checkSelection(before)
+	if !d.view.Redo() {
+		t.Fatal("missing redo")
+	}
+	checkSelection(after)
+	d.view.Undo()
 
 	_, failure := callRPC("editor/applyEdits", map[string]any{
 		"documentID":      docID,

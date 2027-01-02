@@ -127,10 +127,13 @@ func TestMilestone2NestedListDragTightSpacingAndRenumber(t *testing.T) {
 			t.Fatalf("dragBlockSpan(0) = (%d, %d, %v), want (0, 2, true)", first, last, ok)
 		}
 		// Move item 1 (lines 0..2) after item 2 (line 3): tight list preserved & ordered renumbered.
-		targetIdx := w.live.lowerBound(3)
-		if !w.reorderBlockToLiveIndex(0, 2, targetIdx, true) {
-			t.Fatal("reorderBlockToLiveIndex failed")
-		}
+		hoverLine(t, h, s, 0)
+		hit, err := s.Locate(tr(w.lang, "block.actions"))
+		check(err)
+		x, y := hit.Bounds.X+6, w.sourceView.LineTop(4)-2
+		check(s.Press(x, hit.Bounds.Y+8))
+		check(s.Move(x, y))
+		check(s.Release(x, y))
 		h.acceptEdit()
 		check(s.Frame())
 		got := w.draftText()

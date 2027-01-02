@@ -635,7 +635,7 @@ func (w *previewWindow) cycleAlertKindOnLine(line int, currentKind string) bool 
 func (w *previewWindow) declareInlineInspector(look windowLook) {
 	v := w.sourceView
 	if w.mode != modePreview || v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() ||
-		w.slash != nil || w.emoji != nil || w.contentsOpen || w.gutter.dragging {
+		w.slash != nil || w.emoji != nil || w.contentsOpen || w.drag.active {
 		w.inspectorOpen = false
 		return
 	}
