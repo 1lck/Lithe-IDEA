@@ -1,7 +1,6 @@
 package main
 
 import (
-	"sort"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
@@ -27,7 +26,6 @@ type codeBlockKey struct {
 
 type codeBlockInfo struct {
 	key      codeBlockKey
-	fence    fenceBlock
 	language string
 	text     string
 	first    int
@@ -55,12 +53,15 @@ type codeBlocksState struct {
 	blocks     map[int]codeBlockInfo
 	openMenu   *codeBlockKey
 	fullscreen fullscreenCodeReader
+	liveQuoted *codeBlockInfo
+	quotedRev  int
 }
 
 func (c *codeBlocksState) resetForRevision() {
 	c.options = nil
 	c.blocks = nil
 	c.openMenu = nil
+	c.liveQuoted = nil
 	c.closeFullscreen()
 }
 
@@ -107,8 +108,8 @@ func (w *previewWindow) indexCodeBlocks() {
 	} else {
 		clear(w.code.blocks)
 	}
-	fences := scanFenceBlocks(w.source)
 	var prev codeBlockKey
+	var quotedEnd int
 	for i, b := range w.doc.Blocks {
 		if b.Kind != markdown.Code {
 			continue
@@ -120,11 +121,11 @@ func (w *previewWindow) indexCodeBlocks() {
 			text:     b.Text,
 			first:    1,
 		}
-		idx := sort.Search(len(fences), func(j int) bool { return fences[j].Start >= b.Start })
-		if idx < len(fences) && fences[idx].Start == b.Start {
-			info.fence = fences[idx]
-			if info.language == "" {
-				info.language = fences[idx].Lang
+		if b.Quote > 0 && b.Start >= quotedEnd {
+			var body strings.Builder
+			if size := readQuotedFence(strings.Lines(w.source[b.Start:]), b.Quote, &body); size > 0 {
+				quotedEnd = b.Start + size
+				info.text = body.String()
 			}
 		}
 		if len(w.code.blocks) > 0 && prev.start == info.key.start {
@@ -152,6 +153,51 @@ func (w *previewWindow) codeStyleFor(index int) components.MarkdownCodeStyle {
 func (w *previewWindow) codeOffsetFor(index int) float32 {
 	info := w.code.blocks[index]
 	return w.codeOptions(info.key).scrollX
+}
+
+func (w *previewWindow) liveCodeInfo(b liveBlock) (codeBlockInfo, bool) {
+	v := w.sourceView
+	src := v.TextSnapshot()
+	start := src.LineStart(b.first)
+	cached := w.code.liveQuoted
+	if b.quote > 0 && cached != nil && cached.key.start == start && w.code.quotedRev == v.Revision() {
+		return *cached, true
+	}
+	open, _ := stripBlockquotePrefixes(src.Line(b.first))
+	_, _, info, ok := parseFenceMarker(open)
+	if !ok {
+		return codeBlockInfo{}, false
+	}
+	block := codeBlockInfo{key: codeBlockKey{start: start}, language: firstInfoWord(info)}
+	switch strings.ToLower(block.language) {
+	case "mermaid", "math", "tex", "latex":
+		return codeBlockInfo{}, false
+	}
+	if b.quote > 0 {
+		// Read only through the matching close, even when Viva ended at a
+		// deeper quote. Keep one result across repaints of the active block.
+		lines := func(yield func(string) bool) {
+			for i := b.first; i < src.LineCount(); i++ {
+				if !yield(src.Line(i)) {
+					return
+				}
+			}
+		}
+		var body strings.Builder
+		readQuotedFence(lines, b.quote, &body)
+		quoted := block
+		quoted.text = body.String()
+		w.code.liveQuoted, w.code.quotedRev = &quoted, v.Revision()
+		return quoted, true
+	}
+	if p, projected := v.DocProjectionAt(b.first).(*fenceProjection); projected {
+		// The projection keeps the parsed body before caret placeholders and fence reveal.
+		block.text = p.body
+		return block, true
+	}
+	// Unclosed fences have no editable projection.
+	block.text, ok = v.RenderedDocBlockText(b.first)
+	return block, ok
 }
 
 func (w *previewWindow) copyCodeBlock(info codeBlockInfo) {
@@ -189,16 +235,26 @@ func (w *previewWindow) openCodeFullscreen(info codeBlockInfo) {
 		savedScroll: w.scroll,
 		view:        v,
 		input: ui.Handlers{
+			Role: gfx.RoleTerminal,
+			Pointer: func(e gfx.PointerEvent) gfx.EventResult {
+				result, _ := v.Pointer(e)
+				return result
+			},
 			Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
 				result, _ := v.Scroll(e)
 				return result
 			},
 			Key: func(e gfx.KeyEvent) gfx.EventResult {
+				if e.Key == gfx.KeyTab && e.Modifiers&^gfx.ModifierShift == 0 {
+					// Leave focus traversal to Viva before the editor handles indentation.
+					return gfx.EventResult{}
+				}
 				if !e.Release && e.Key == gfx.KeyEscape {
 					w.exitCodeFullscreen()
 					return gfx.EventResult{Handled: true, Repaint: true}
 				}
-				return gfx.EventResult{}
+				result, _ := v.Key(e)
+				return result
 			},
 		},
 	}
@@ -211,7 +267,11 @@ func (w *previewWindow) exitCodeFullscreen() {
 	}
 	saved := w.code.fullscreen.savedScroll
 	w.code.closeFullscreen()
+	// An explicit return position takes precedence over the usual anchor
+	// compensation when the reader changed wrapping or line numbers.
+	w.laidSeq = 0
 	w.scroll = w.clampScroll(saved)
+	w.focusSource = true
 	w.wakes.Invalidate()
 }
 

@@ -95,6 +95,7 @@ type previewWindow struct {
 
 	// Native Viva Markdown layout state.
 	parsed          markdown.Document
+	correctedFences []fenceBlock
 	doc             markdown.Document
 	view            components.MarkdownView
 	code            codeBlocksState
@@ -135,7 +136,7 @@ type previewWindow struct {
 	loadingImages   int
 	videos          []videoBlock
 	videoPlayers    map[string]*videoPlayerSlot
-	videoRev        int
+	videosDirty     bool
 
 	mode             viewMode
 	splitH, splitV   splitPaneTrack
@@ -365,6 +366,7 @@ func (w *previewWindow) clearDocument() {
 	w.lineStarts = nil
 	w.headings = w.headings[:0]
 	w.parsed = markdown.Document{}
+	w.correctedFences = nil
 	w.doc = markdown.Document{}
 	w.view = components.MarkdownView{}
 	w.resetImages()
@@ -414,6 +416,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.resetImages()
 		w.closeVideoPlayers()
 		w.videos = nil
+		w.videosDirty = true
 		w.imageWidths = nil
 	}
 	w.path = snap.Path
@@ -467,13 +470,32 @@ func (w *previewWindow) setSource(text string) {
 func (w *previewWindow) rebuildDocument() {
 	w.applyFrontMatterAndAlerts()
 	w.collectImageWidths(w.source)
-	w.videos = scanVideoBlocks(w.source, w.fmLines)
-	w.videoRev = -1
+	w.videos = nil
+	w.videosDirty = false
 	w.lineStarts = computeLineStarts(w.source)
 	markdownhtml.Parse(&w.parsed, w.source)
-	processed := preprocessRichMarkdown(w.source)
+	w.correctedFences = nil
+	processed := w.source
+	videos := containsVideoSyntax(w.source)
+	media := videos || strings.Contains(w.source, "![[")
+	if media || strings.Contains(w.source, ">") && (strings.Contains(w.source, "```") || strings.Contains(w.source, "~~~")) {
+		// Both media passes must skip the same literal examples. Reuse
+		// the source parse instead of parsing the entire document twice more.
+		fences, corrected := mediaFences(w.source, &w.parsed)
+		w.correctedFences = corrected
+		if videos {
+			w.videos = videosOutsideFences(w.source, w.fmLines, fences)
+		}
+		if media {
+			processed = expandMediaOutsideFences(w.source, videos, fences)
+		}
+	}
 	var richParsed markdown.Document
-	markdownhtml.Parse(&richParsed, processed)
+	if w.correctedFences != nil {
+		parseAroundQuotedFences(&richParsed, processed, computeLineStarts(processed), w.correctedFences)
+	} else {
+		markdownhtml.Parse(&richParsed, processed)
+	}
 	w.restoreWorkspaceLinks(&richParsed, processed)
 	applyStudioHTML(&w.doc, &richParsed, processed)
 	technicalBlocks(&w.doc, processed, true)
@@ -732,6 +754,7 @@ func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
 					w.technical.clear()
 					w.closeVideoPlayers()
 					w.videos = nil
+					w.videosDirty = true
 					w.imageWidths = nil
 					w.refreshAsync()
 				}
