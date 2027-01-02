@@ -338,6 +338,9 @@ func (a *App) setGit(p *project, g gitState, generation uint64) bool {
 	}
 	g.tree = newTreeStatusWithAliases(p.root, g.aliases, g.status)
 	g.revision = p.git.revision + 1
+	if head := p.observe.head; head != nil && (generation > head.statusGeneration || !p.watchesGitRoot(g)) {
+		p.observe.head = nil
+	}
 	p.git = g
 	if g.err == nil && p.commit.stagingActive() {
 		p.reapplyPendingStaging()
