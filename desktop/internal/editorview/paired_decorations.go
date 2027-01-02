@@ -7,7 +7,7 @@ import (
 )
 
 // CopyDocumentDecorationsFrom initializes a second view of the same immutable text. Foreground
-// spans are copied because edits move them in place; the palette, bracket index and scope geometry
+// spans and line bands are copied because edits move them in place; the palette, bracket index and scope geometry
 // are immutable and can be shared. It does no document scan and is not called from painting.
 func (v *View) CopyDocumentDecorationsFrom(source *View) bool {
 	if source == nil || !v.text.Same(source.text) {
@@ -18,6 +18,9 @@ func (v *View) CopyDocumentDecorationsFrom(source *View) bool {
 	}
 	v.decor.colors = append(v.decor.colors[:0], source.decor.colors...)
 	v.decor.colorPalette, v.decor.colorLine = source.decor.colorPalette, nil
+	v.decor.lineBacks = append(v.decor.lineBacks[:0], source.decor.lineBacks...)
+	v.decor.lineBars = append(v.decor.lineBars[:0], source.decor.lineBars...)
+	v.decor.linePalette = source.decor.linePalette
 	matches := source.bracketMatches
 	if source.bracketRevision != source.revision {
 		matches = nil

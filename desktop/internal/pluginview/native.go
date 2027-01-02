@@ -28,12 +28,15 @@ type NativeOptions struct {
 	EditorTitle string
 	// EditorDocument names the document of a custom editor, as JSON; empty for any other view.
 	EditorDocument string
-	Source         pluginservice.NativeSource
-	Host           NativeHost
-	Language       i18n.Language
-	Context        context.Context
-	Wake           func()
-	Failed         func(error)
+	// EditorFailed reports an unconfirmed native call before delivering its reply.
+	EditorFailed func(error)
+	Source       pluginservice.NativeSource
+	Host         NativeHost
+	Language     i18n.Language
+	Context      context.Context
+	Wake         func()
+	Post         func(func())
+	Failed       func(error)
 	// Refused runs while painting, with why, after the view could not open at its first frame. The
 	// owner then shows something else in its place; without it the view says why itself.
 	Refused func(reason string)
@@ -159,8 +162,8 @@ func (v *Native) start(mode pluginservice.NativeConsent, first func() error) {
 			session, err = v.open(ctx, nativeplugin.Options{
 				PluginID: o.Source.PluginID, Version: o.Source.Version, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle, EditorDocument: o.EditorDocument,
 				Library: o.Source.View.Library, SHA256: o.Source.View.SHA256, MaxPending: o.Source.View.MaxPending, Locale: o.Language.Code(),
-				Dependencies: nativeDependencies(o.Source.View),
-				Wake:         o.Wake, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
+				Dependencies: nativeDependencies(o.Source.View), EditorFailed: o.EditorFailed,
+				Wake: o.Wake, Post: o.Post, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
 			})
 		}
 		load.mu.Lock()
@@ -368,6 +371,20 @@ func (v *Native) Find() bool {
 		return false
 	}
 	return v.session.Find()
+}
+
+// EditorInputPending checks a mounted view before replacement without starting a save.
+func (v *Native) EditorInputPending() bool {
+	editor, ok := v.session.(interface{ EditorInputPending() bool })
+	return ok && editor.EditorInputPending()
+}
+
+// BeginEditorSave orders a document snapshot with this showing's backend calls.
+func (v *Native) BeginEditorSave() (<-chan error, func()) {
+	if editor, ok := v.session.(nativeplugin.EditorView); ok {
+		return editor.BeginEditorSave()
+	}
+	return nil, nil // no library mounted (for example, the consent prompt)
 }
 
 // Draw tries reusable admission at most once per showing. Failed attempts

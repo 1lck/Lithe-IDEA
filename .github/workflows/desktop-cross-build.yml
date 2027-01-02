@@ -1,0 +1,132 @@
+name: Desktop cross-build
+
+# A manually requested preview. Only Linux workers, no release writes.
+on:
+  workflow_dispatch:
+    inputs:
+      developer_id:
+        description: Sign the Mac previews with the release Developer ID instead of ad hoc
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  LITHE_APPLE_SDK_URL: ${{ vars.LITHE_APPLE_SDK_URL }}
+  LITHE_APPLE_TOOLS_URL: ${{ vars.LITHE_APPLE_TOOLS_URL }}
+
+jobs:
+  targets:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - name: Check the Desktop Release actor for Developer ID signing
+        if: inputs.developer_id && github.actor != github.repository_owner && !contains(format(',{0},', vars.LITHE_RELEASE_ACTOR), format(',{0},', github.actor))
+        run: |
+          echo 'Developer ID signing requires a Desktop Release actor.' >&2
+          exit 1
+      - uses: actions/checkout@v7
+      - id: targets
+        run: |
+          matrix="$(node scripts/ci/common/desktop-packages.mjs matrix)"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  remote-server:
+    uses: ./.github/workflows/desktop-remote-server.yml
+    with:
+      core-revision: pinned
+
+  build:
+    name: Linux to ${{ matrix.os }}-${{ matrix.arch }}
+    needs: [targets, remote-server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    env:
+      TARGET_OS: ${{ matrix.os }}
+      ARCH: ${{ matrix.arch }}
+      DEVELOPER_ID: ${{ inputs.developer_id && matrix.os == 'darwin' }}
+      LITHE_CORE_REVISION: ${{ needs.remote-server.outputs.revision }}
+      LITHE_REMOTE_SERVER_STAGE: ${{ github.workspace }}/.artifacts/desktop/remote-server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache: false
+      - uses: dtolnay/rust-toolchain@1.100.0
+        id: rust
+        with:
+          targets: ${{ matrix.rust-target }}
+
+      - uses: ./.github/actions/setup-desktop-cross
+        with:
+          os: ${{ matrix.os }}
+          rust-target: ${{ matrix.rust-target }}
+          rust-key: ${{ steps.rust.outputs.cachekey }}
+          revision: ${{ env.LITHE_CORE_REVISION }}
+          sdk-url: ${{ matrix.os == 'darwin' && secrets.LITHE_MACOS_SDK_URL || '' }}
+          sdk-sha256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
+          preview: 'true'
+
+      - name: Install Zig for glibc 2.28
+        if: matrix.os == 'linux'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz -o zig.tar.xz
+          echo '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  zig.tar.xz' | sha256sum -c -
+          tar -xf zig.tar.xz
+          echo "$PWD/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: remote-server-linux-musl
+          path: ${{ env.LITHE_REMOTE_SERVER_STAGE }}
+      - name: Build the preview with both remote servers
+        env:
+          APPLE_CERTIFICATE: ${{ env.DEVELOPER_ID == 'true' && secrets.MACOS_SIGNING_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ env.DEVELOPER_ID == 'true' && secrets.MACOS_SIGNING_PASSWORD || '' }}
+        run: |
+          chmod 0755 "$LITHE_REMOTE_SERVER_STAGE"/*/lithe-remote-server
+          args=(--target "$TARGET_OS" --arch "$ARCH" --skip-file-associations-check)
+          case "$TARGET_OS" in
+            darwin)
+              if [[ "$DEVELOPER_ID" == true ]]; then
+                : "${APPLE_CERTIFICATE:?Missing MACOS_SIGNING_CERTIFICATE}" "${APPLE_CERTIFICATE_PASSWORD:?Missing MACOS_SIGNING_PASSWORD}"
+              else
+                args+=(--ad-hoc-sign)
+              fi
+              ;;
+            windows) args+=(--no-sign) ;;
+          esac
+          scripts/desktop/package-desktop.sh "${args[@]}"
+      - name: Verify and collect the target files
+        run: |
+          cd "dist/desktop/$TARGET_OS-$ARCH"
+          case "$TARGET_OS" in
+            darwin)
+              signed=0
+              if [[ "$DEVELOPER_ID" == true ]]; then signed=1; fi
+              version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' "$GITHUB_WORKSPACE/desktop/viva.toml")
+              bash "$GITHUB_WORKSPACE/scripts/ci/common/verify-mac-cross.sh" "$PWD" "$ARCH" "$version" "$signed"
+              mv 'Lithe Desktop.app' "$RUNNER_TEMP/"
+              ;;
+            windows)
+              unzip -p ./*.zip lithe.exe > "$RUNNER_TEMP/lithe.exe"
+              file "$RUNNER_TEMP/lithe.exe" | grep -E 'PE32\+.*x86-64'
+              file ./*-setup.exe | grep -F 'Nullsoft Installer'
+              ;;
+            linux) tar -tzf ./*.tar.gz | grep '/lithe$' ;;
+          esac
+          sha256sum ./* > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cross-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 3

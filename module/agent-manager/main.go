@@ -56,6 +56,7 @@ func run(state string) error {
 		backend.Function(openFunction, m.openWindow),
 		backend.Function(conversationsFunction, m.openConversations),
 		m.registerGeneration(),
+		m.registerRuns(),
 		backend.Function(commitGenerateFunction, m.generateCommitMessage),
 		backend.View(settingsFunction, m.settingsView),
 	); err != nil {

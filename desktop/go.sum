@@ -1,5 +1,5 @@
-github.com/Lithe-IDEA/viva v0.7.2-0.20261231113126-1738604c467c h1:HgThFpfU7s4L12J/Gj/KlkWKOIl2ws0lkWBBjr1rfo0=
-github.com/Lithe-IDEA/viva v0.7.2-0.20261231113126-1738604c467c/go.mod h1:kWr6KvF6k/VqRjqxLchgE+tJU1kB3WBQrlRxIUIldTg=
+github.com/Lithe-IDEA/viva v0.7.2-0.20270102061916-9da0c783fe7f h1:BRdpvRbSX6AwQ/mIa6UcqXkeR+K3Url1YtuNKsOUllw=
+github.com/Lithe-IDEA/viva v0.7.2-0.20270102061916-9da0c783fe7f/go.mod h1:kWr6KvF6k/VqRjqxLchgE+tJU1kB3WBQrlRxIUIldTg=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
 github.com/creack/pty v1.1.24 h1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=
@@ -30,6 +30,8 @@ github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
 github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af h1:htT9+iL7sgBeq/sBJbSQMHwtnRIBRqIEz5xaP03Dna4=
 github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af/go.mod h1:8/zr1Tv0+cKpVtGCEB/7YfRXr2TszsMxMXLaT8YuBgU=
+github.com/ulikunitz/xz v0.5.18 h1:N5hrSL8tezzRkkJpxFtrPuyyHI18rRDtjN/lbDhuKT0=
+github.com/ulikunitz/xz v0.5.18/go.mod h1:H9Rt/W6/Qj27PGauhQc6nfCDy7vHpzsOThBSaYDoEhw=
 github.com/zalando/go-keyring v0.2.9 h1:HbBXusirc32tlu/jqAP4fO/oUVsAkNu/CnlPLyoXyrg=
 github.com/zalando/go-keyring v0.2.9/go.mod h1:tsMo+VpRq5NGyKfxoBVjCuMrG47yj8cmakZDO5QGii0=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=

@@ -36,7 +36,12 @@ type agentSettings struct {
 	IdleMinutes     string `json:"agentIdleMinutes,omitempty"`
 	VersionCheckOff bool   `json:"agentVersionCheckOff,omitempty"`
 	KeyStorage      string `json:"providerKeyStorage,omitempty"`
-	Generation      struct {
+	// Place is where a new conversation opens and Permissions what it may do without asking.
+	Place          string   `json:"agentConversationPlace,omitempty"`
+	Permissions    string   `json:"agentStartPermissions,omitempty"`
+	FavoriteModels []string `json:"agentFavoriteModels,omitempty"`
+	LastAgent      string   `json:"agentLastAgent,omitempty"`
+	Generation     struct {
 		Provider string `json:"provider,omitempty"`
 		Model    string `json:"model,omitempty"`
 	} `json:"aiGeneration"`

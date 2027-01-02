@@ -120,6 +120,12 @@ type directoryMetaKernel interface {
 	ResolveDirectoryPresentation(ctx context.Context, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitExcluded []string, caseInsensitive bool, paths []string) (core.DirectoryPresentationResult, error)
 }
 
+// directoryTreeMetaKernel is implemented by Core clients that accept auto-excluded and nested
+// worktree paths when resolving directory presentation.
+type directoryTreeMetaKernel interface {
+	ResolveDirectoryPresentationWithTree(ctx context.Context, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitExcluded, autoExcluded, nestedWorktrees []string, caseInsensitive bool, paths []string) (core.DirectoryPresentationResult, error)
+}
+
 // directoryColorSwatch is one preset color offered in the quick color menu and settings.
 type directoryColorSwatch struct {
 	label string
@@ -279,6 +285,9 @@ func (a *App) installIndexing(p *project, refresh bool) {
 				a.maybeWarmSearchIndex(p)
 			}
 			a.refreshDirectoryPresentation(p)
+			if !a.showExcludedDirectories() && p.tree.root != nil && p.tree.failed == "" {
+				a.resyncTreeListings(p)
+			}
 			if a.project == p && p.remote == nil && !p.safeMode() {
 				a.loadNestedRepos(p)
 			}
@@ -363,6 +372,9 @@ func (a *App) refreshGitIndexing(p *project) bool {
 				a.maybeWarmSearchIndex(p)
 			}
 			a.refreshDirectoryPresentation(p)
+			if !a.showExcludedDirectories() && p.tree.root != nil && p.tree.failed == "" {
+				a.resyncTreeListings(p)
+			}
 			if a.project == p && p.remote == nil && !p.safeMode() {
 				a.loadNestedRepos(p)
 			}
@@ -503,6 +515,7 @@ func (a *App) refreshRowPresentation(p *project, changed []*treeNode) {
 		gitExcluded = append(gitExcluded, dir)
 	}
 	slices.Sort(gitExcluded)
+	autoExcluded, nestedWorktrees := p.tree.collectAutoExcludedAndWorktrees()
 	rules := ix.rules
 	var shared json.RawMessage
 	if ix.sharedConfigEnabled {
@@ -510,7 +523,7 @@ func (a *App) refreshRowPresentation(p *project, changed []*treeNode) {
 	}
 	pluginTypes := p.pluginDirectoryTypes()
 	pluginMarks := p.pluginDirectoryMarks()
-	inputs := directoryPresentationInputs(rules, shared, pluginTypes, pluginMarks, gitExcluded)
+	inputs := directoryPresentationInputs(rules, shared, pluginTypes, pluginMarks, gitExcluded, autoExcluded, nestedWorktrees)
 	// The root has no presentation, but each folder in a compact row has one.
 	total := max(0, len(p.tree.rows)-1) + p.tree.chainExtras
 	afresh := inputs == "" || inputs != ix.presentationInputs || len(ix.presentationRequested) > total+presentationSlack
@@ -548,7 +561,7 @@ func (a *App) refreshRowPresentation(p *project, changed []*treeNode) {
 	}
 	gen := ix.presGeneration
 	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
-		res, pluginErr, err := resolveDirectoryLayers(ctx, meta, rules, shared, pluginTypes, pluginMarks, gitExcluded, paths)
+		res, pluginErr, err := resolveDirectoryLayers(ctx, meta, rules, shared, pluginTypes, pluginMarks, gitExcluded, autoExcluded, nestedWorktrees, paths)
 		return func(a *App) {
 			if ix.presGeneration != gen {
 				return
@@ -601,18 +614,46 @@ func (a *App) refreshRowPresentation(p *project, changed []*treeNode) {
 // directoryPresentationInputs identifies what a directory presentation is resolved with, apart
 // from the paths: equal inputs give a path the same entry. It is empty when the inputs cannot
 // be told apart, and the presentation is then resolved afresh every time.
-func directoryPresentationInputs(rules, shared json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitExcluded []string) string {
+func directoryPresentationInputs(rules, shared json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitExcluded, autoExcluded, nestedWorktrees []string) string {
 	encoded, err := json.Marshal(struct {
-		Rules, Shared json.RawMessage
-		Types         []core.PluginDirectoryType
-		Marks         []core.PluginDirectoryMark
-		GitExcluded   []string
-	}{rules, shared, pluginTypes, pluginMarks, gitExcluded})
+		Rules, Shared   json.RawMessage
+		Types           []core.PluginDirectoryType
+		Marks           []core.PluginDirectoryMark
+		GitExcluded     []string
+		AutoExcluded    []string
+		NestedWorktrees []string
+	}{rules, shared, pluginTypes, pluginMarks, gitExcluded, autoExcluded, nestedWorktrees})
 	if err != nil {
 		return ""
 	}
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
+}
+
+// collectAutoExcludedAndWorktrees returns the sorted relative paths of loaded directories that
+// Core flagged as auto-excluded or as nested linked Git worktrees.
+func (t *fileTree) collectAutoExcludedAndWorktrees() (autoExcluded, nestedWorktrees []string) {
+	if t.root == nil {
+		return nil, nil
+	}
+	var walk func(*treeNode)
+	walk = func(n *treeNode) {
+		if n.dir && n.path != "" {
+			if n.autoExcluded {
+				autoExcluded = append(autoExcluded, n.path)
+			}
+			if n.nestedWorktree {
+				nestedWorktrees = append(nestedWorktrees, n.path)
+			}
+		}
+		for _, child := range n.children {
+			walk(child)
+		}
+	}
+	walk(t.root)
+	slices.Sort(autoExcluded)
+	slices.Sort(nestedWorktrees)
+	return autoExcluded, nestedWorktrees
 }
 
 // releaseIndexing gives up the project's lease as it closes. It runs past the project's end.
@@ -641,6 +682,9 @@ func (a *App) releaseIndexing(p *project) {
 func (p *project) directoryExcluded(rel string) bool {
 	cleaned := path.Clean(rel)
 	if entry, ok := p.indexing.presentation[cleaned]; ok && entry.Excluded {
+		return true
+	}
+	if n := p.tree.find(cleaned); n != nil && (n.autoExcluded || n.nestedWorktree) {
 		return true
 	}
 	_, ok := p.indexing.status.ExcludedDirectories[cleaned]
@@ -712,20 +756,28 @@ func (p *project) pluginDirectoryMarks() []core.PluginDirectoryMark {
 // contribute, once more without the plugin layers, so what plugins registered can never take
 // the user's and the team's rules away. pluginErr is the failure the plugin layers caused and
 // err the failure of the answer returned.
-func resolveDirectoryLayers(ctx context.Context, meta directoryMetaKernel, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitExcluded, paths []string) (res core.DirectoryPresentationResult, pluginErr, err error) {
-	res, err = meta.ResolveDirectoryPresentation(ctx, rules, sharedRules, pluginTypes, pluginMarks, gitExcluded, false, paths)
+func resolveDirectoryLayers(ctx context.Context, meta directoryMetaKernel, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitExcluded, autoExcluded, nestedWorktrees, paths []string) (res core.DirectoryPresentationResult, pluginErr, err error) {
+	resolve := func(pt []core.PluginDirectoryType, pm []core.PluginDirectoryMark) (core.DirectoryPresentationResult, error) {
+		if len(autoExcluded) > 0 || len(nestedWorktrees) > 0 {
+			if treeMeta, ok := meta.(directoryTreeMetaKernel); ok {
+				return treeMeta.ResolveDirectoryPresentationWithTree(ctx, rules, sharedRules, pt, pm, gitExcluded, autoExcluded, nestedWorktrees, false, paths)
+			}
+		}
+		return meta.ResolveDirectoryPresentation(ctx, rules, sharedRules, pt, pm, gitExcluded, false, paths)
+	}
+	res, err = resolve(pluginTypes, pluginMarks)
 	if err == nil || (len(pluginTypes) == 0 && len(pluginMarks) == 0) {
 		return res, nil, err
 	}
 	pluginErr = err
-	res, err = meta.ResolveDirectoryPresentation(ctx, rules, sharedRules, nil, nil, gitExcluded, false, paths)
+	res, err = resolve(nil, nil)
 	return res, pluginErr, err
 }
 
 // Resolve the reusable policy without enumerating the workspace. A failed resolve must
 // not replace the last policy Core successfully installed.
 func resolveEffectiveIndexingPolicy(ctx context.Context, meta directoryMetaKernel, rules, sharedRules json.RawMessage, pluginTypes []core.PluginDirectoryType, pluginMarks []core.PluginDirectoryMark, gitIgnore bool) (core.IndexingPolicy, error, error) {
-	res, pluginErr, err := resolveDirectoryLayers(ctx, meta, rules, sharedRules, pluginTypes, pluginMarks, nil, nil)
+	res, pluginErr, err := resolveDirectoryLayers(ctx, meta, rules, sharedRules, pluginTypes, pluginMarks, nil, nil, nil, nil)
 	if err != nil {
 		return core.IndexingPolicy{}, pluginErr, err
 	}

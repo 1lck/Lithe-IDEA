@@ -72,15 +72,15 @@ func TestTechnicalRender(t *testing.T) {
 		if body, ok := mermaidTemplate(item.id, "\n"); ok {
 			t.Run(item.id, func(t *testing.T) {
 				var labels []diagramLabel
-				if bmp := renderTechnical(t.Context(), technicalKey{"mermaid", body, false}, &labels); bmp.Width == 0 {
+				if bmp := renderTechnical(t.Context(), technicalKey{kind: "mermaid", body: body}, &labels, new(float32)); bmp.Width == 0 {
 					t.Fatal("missing template")
 				}
 			})
 		}
 	}
-	for _, tc := range []technicalKey{{"math", `\frac{a^2+b^2}{\sqrt{c}}`, false}, {"inline", `E=mc^2`, true}, {"mermaid", "flowchart LR\n A[Start] --> B[End]", false}, {"mermaid", "sequenceDiagram\n Alice->>Bob: Hello", true}} {
+	for _, tc := range []technicalKey{{kind: "math", body: `\frac{a^2+b^2}{\sqrt{c}}`}, {kind: "inline", body: `E=mc^2`, dark: true}, {kind: "mermaid", body: "flowchart LR\n A[Start] --> B[End]"}, {kind: "mermaid", body: "sequenceDiagram\n Alice->>Bob: Hello", dark: true}} {
 		var labels []diagramLabel
-		bmp := renderTechnical(t.Context(), tc, &labels)
+		bmp := renderTechnical(t.Context(), tc, &labels, new(float32))
 		if bmp.Width == 0 || bmp.Height == 0 {
 			t.Errorf("missing %s %s", tc.kind, tc.body)
 		}
@@ -97,6 +97,7 @@ func TestTechnicalVisual(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The two formulas and the diagram (equation numbers render natively as text).
 	if len(w.technical.items) != 3 {
 		t.Fatalf("render count %d", len(w.technical.items))
 	}
@@ -143,7 +144,7 @@ func TestTechnicalLiveEditing(t *testing.T) {
 		for _, tc := range []struct {
 			line       int
 			word, want string
-		}{{2, "inside", "outer *inside* end and link"}, {2, "link", "outer inside end and **link**"}, {4, "println", "var x = 1\n\tprintln(x)"}} {
+		}{{2, "inside", "**outer *inside* end** and link"}, {2, "link", "outer inside end and **link**"}, {4, "println", "var x = 1\n\tprintln(x)"}} {
 			at := strings.Index(src, tc.word) + 1
 			v.SetSelection(at, at)
 			if err := s.Frame(); err != nil {

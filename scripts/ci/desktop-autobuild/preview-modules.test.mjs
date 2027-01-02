@@ -5,8 +5,9 @@ import { select, resolveBash } from './preview-modules.mjs';
 
 test('preview selects only native bundled sources without a release lock', () => {
   const p = { id: 'dev.lithe.test.preview', version: '1.0.0', defaultBundled: true, target: 'darwin-arm64', localArchive: 'fixture/dist/package' };
-  const catalog = { schemaVersion: 1, plugins: [p, { ...p, target: 'darwin-amd64' }, { ...p, updateOnly: true, defaultBundled: false }] };
-  assert.deepEqual(select(catalog, p.target).plugins, [p]);
+  const optional = { ...p, id: 'dev.lithe.test.optional', defaultBundled: false, optional: true, localArchive: 'extra/dist/package' };
+  const catalog = { schemaVersion: 1, plugins: [p, optional, { ...optional, target: 'darwin-amd64' }, { ...p, target: 'darwin-amd64' }, { ...p, updateOnly: true, defaultBundled: false }] };
+  assert.deepEqual(select(catalog, p.target).plugins, [p, optional]);
   assert.throws(() => select(catalog, 'linux-amd64'), /Missing bundled/);
   assert.throws(() => select({ schemaVersion: 1, plugins: [{ ...p, localArchive: '../dist/package' }] }, p.target), /Invalid/);
 });
@@ -47,7 +48,9 @@ test('AutoBuild uses local packaging without release download or publisher crede
 test('native-modules workflow does not invoke bare bash via Python subprocess', () => {
   const workflow = readFileSync(new URL('../../../.github/workflows/native-modules.yml', import.meta.url), 'utf8');
   assert.doesNotMatch(workflow, /subprocess\.run\(\s*\[\s*'bash'/);
-  assert.match(workflow, /"\$BASH"\s+scripts\/build\/ci\.sh/);
+  assert.match(workflow, /uses: \.\/\.github\/actions\/setup-module-build/);
+  const setup = readFileSync(new URL('../../../.github/actions/setup-module-build/action.yml', import.meta.url), 'utf8');
+  assert.match(setup, /BASH_EXE="\$\(cygpath -w "\$BASH"\)"/);
 });
 
 test('.gitattributes keeps module Zig and shell scripts LF on Windows checkouts', () => {

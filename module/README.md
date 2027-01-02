@@ -8,6 +8,8 @@
 | [dependencies](dependencies/) | 依赖浏览器 | `nativeView`，Zig 界面 + Go 后端 | 随桌面预装 |
 | [terminal-motty](terminal-motty/) | Motty 终端 | `ui.terminalProviders`，Go 动态库 | 随桌面预装 |
 | [agent-manager](agent-manager/) | AI 管理与对话 | `processView`，Go + Viva + Rust | 随桌面预装 |
+| [markdown](markdown/) | Markdown 编辑器 | `processView`，Go + Viva | 随桌面预装，实验性 |
+| [ide-mcp](ide-mcp/) | 外部编程助手连接项目 | 设置页视图，Go 后端 | 按需安装，实验性 |
 
 ## 新增同仓模块的标准模板（必遵）
 
@@ -26,6 +28,7 @@
      | `localizedDescriptions` | 按语言标签的译文，至少提供 `zh-Hans` |
      | `overview`、`localizedOverviews` | Markdown 介绍的文件名，相对 `listing.json` 所在目录，按 `overview.md` 和 `overview.zh-Hans.md` 命名 |
      | `tags`、`license`、`homepage` | 标签、SPDX 许可证标识、模块主页 |
+     | `experimental` | 整个模块仍在测试时写 `true`，插件市场和「已安装」页会显示「实验性」标签。稳定后删掉这一行，随下一个桌面版本生效。只有个别功能在测试时不要写，见[标注实验性功能](CREATING.md#标注实验性功能) |
 
 2. **清单模板 `plugin.json.in` 不得写死平台后缀**
    - 原生动态库与后端可执行文件路径必须使用 `@LIBRARY@`、`@BACKEND@` 与 `@SHA256@` 占位符，由打包脚本按目标平台替换：
@@ -35,9 +38,9 @@
 
 3. **统一构建与 CI 脚本布局**
    - `Makefile`：薄封装，统一转发到 `bash scripts/build/plugin.sh $@`，至少支持 `package`、`frontend`、`test`、`check`。
-   - `scripts/build/plugin.sh`：按本机 `go env GOHOSTOS / GOHOSTARCH` 构建原生动态库（macOS 经 `xcrun clang -dynamiclib` 临时签名，Linux / Windows 经 `zig build-lib -dynamic` 输出）与后端二进制，渲染 `plugin.json`，运行跨平台原生导出探针测试（加载验证 `lithe_native_bind_v2` 握手），最终产出 `dist/package/` 和 `dist/<id>-<version>-<platform>-<arch>.zip`。
+   - `scripts/build/plugin.sh` 从模块根目录加载 [module-target.sh](../scripts/ci/common/module-target.sh)，默认按 `go env GOHOSTOS / GOHOSTARCH` 打包。Linux 上支持用 `LITHE_MODULE_TARGET` 选择目标。构建后端和动态库，完成平台签名后再渲染 `plugin.json`，产出 `dist/package/` 和 `dist/<id>-<version>-<platform>-<arch>.zip`。
    - `scripts/build/package.py`：渲染清单与打 ZIP；打包时必须显式写入 Unix 文件权限位（`create_system = 3`，库与后端 `0100755`，清单 `0100644`），避免 Windows 构建出的 ZIP 在 Unix 解压后丢失可执行权限。
-   - `scripts/build/ci.sh`：供 `native-modules.yml` 在 5 个平台 runner 上直接调用的统一 CI 入口，执行格式检查、单元测试、原生探针与打包；如果模块依赖固定 commit 的 `Lithe-core-rust` SDK，脚本必须在无本地 checkout 时能自动获取该 commit。
+   - `scripts/build/ci.sh` 在目标与宿主一致时执行格式检查、单元测试、原生探针与打包。交叉编译时 CI 直接调用 `scripts/build/plugin.sh package`，通过 ZIP 中的文件头、执行位、清单和原生库摘要验收。两条路径都应能在干净检出里获取固定版本的 SDK。
    - `.gitignore`：至少忽略 `dist/`、`.zig-cache/`、`.artifacts/`，避免构建产物污染工作区。
 
 由后端进程绘制界面（`processView`）的模块没有动态库，不需要 `@LIBRARY@`、`frontend`、Zig 和原生导出探针，其余要求相同，见 [agent-manager](agent-manager/)。
@@ -58,6 +61,21 @@ make -C module/github check
 ```
 
 `module/github/dist/package` 和同目录下的 ZIP 是未签名开发产物。单独构建不会安装模块，也不能直接用于桌面预装。
+
+### Linux 交叉编译
+
+用 Linux CI 维护五个目标。在 Linux 上按 [CI 工具链](../.github/actions/setup-module-build/action.yml) 准备 Go、Zig、目标 Rust 标准库和链接器。Windows 使用 MinGW-w64，Linux 使用 Zig 和 glibc 2.28 基线。macOS 使用 LLVM、rcodesign 和 [Apple 官方 SDK 与运行库](../docs/ci-builds.md#macos-sdk-与签名)，日常 CI 在 Ubuntu 直接下载并校验。
+
+```bash
+# 在仓库根目录为 Windows 构建单个模块
+LITHE_MODULE_TARGET=windows-amd64 bash module/github/scripts/build/plugin.sh package
+
+# 在一个全新检出中按 CI 清单构建并校验同一目标的所有模块
+TARGET=windows-amd64 LITHE_MODULE_TARGET=windows-amd64 LITHE_CORE_PIN=1 \
+  python3 -B scripts/ci/common/official_plugins.py build-modules
+```
+
+每个目标使用独立检出，CI 要求每个模块的 `dist/` 中只有一个 ZIP。只给目标编译命令设置 `GOOS`、`GOARCH` 和 `CC`，让测试、清单生成和探针工具使用宿主工具链。提交前需要验证各系统实际加载行为时，在 [Native module packages](../.github/workflows/native-modules.yml) 手动勾选 `native`，在五个匹配的宿主上运行 `ci.sh`。日常调试继续用 `make run`。
 
 ## 本地运行时注入
 
@@ -83,7 +101,7 @@ make -C module/github check
 
 正式版按 `official-plugins` 前缀查主仓库的分卷 Release（`official-plugins-1`、`official-plugins-2` 等）。正整数仅表示存储分卷，不表示兼容版本。按卷号从大到小查找精确文件名，仅在 404 时换卷，校验失败直接中止。资产名为 `<id>-<version>-<GOOS>-<GOARCH>.zip`，发布后不覆盖，也不清理历史版本。修改模块须同步升版。
 
-新版本合入 main 后，[Official Plugins 工作流](../.github/workflows/official-plugins.yml)提前构建，但不公开。发布者在 GitHub Actions 里打开它，点 “Run workflow”，才签名并追加到编号最大的现有分卷。以前的运行构建成功的包直接使用，即使那次运行整体失败；只补缺少的包，和模块在构建后又改过（Markdown 除外）的包。发布后再改代码必须升版。工作流不创建分卷：一卷最多 1000 个文件，放不下时会停止，由维护者手动建好下一卷再重跑。某个任务失败时用 “Re-run failed jobs” 重跑。
+新版本合入 main 后，[Official Plugins 工作流](../.github/workflows/official-plugins.yml)提前构建，发布者在 GitHub Actions 点 “Run workflow” 才签名并追加到编号最大的现有分卷。以前的运行构建成功的包可以复用，即使那次运行整体失败。缺包、模块源文件（`.md` 除外）或共用构建输入发生变化时会重建。发布后再改代码必须升版。一卷最多 1000 个文件，放不下时由维护者手动建好下一卷再重跑。某个任务失败时用 “Re-run failed jobs” 重跑。
 
 桌面发版（包括预检）不构建插件，只使用已发布的包：开始时核对本版登记的包都已发布，与上一稳定版锁过的摘要一致，否则列出缺少的包并停止。每次桌面 Release 附带 `official-plugins.lock.json`，记录本版全部 ZIP 摘要。AutoBuild 仅使用本次固定提交的源码在各平台原生构建，以临时密钥签名并随客户端交付；不读取正式版锁、不下载或发布官方插件 ZIP。预览版官方列表仅提供随包恢复，社区市场不受影响。每个桌面版本按自己的检出选择包，不读 Latest。构建需配置 `LITHE_PLUGIN_PUBLISHER_KEYS`，缺摘要、下载失败或签名不匹配时停止打包。校验清单和签名 ZIP 都编入程序本体，应用内更新和各种安装方式都会带上。锁文件里没变的插件字节相同，增量补丁不会重复携带，启动时也不会重新安装。卸载只删除安装副本，断网时仍可从「插件市场 → 官方」恢复；恢复须重新审批，不继承首次预装的原生权限。
 

@@ -234,14 +234,14 @@ func (v *View) replaceInlayHints(prepared PreparedInlayHints) {
 		v.restoreDocScrollAnchor(anchor)
 		return
 	}
-	row := int(v.scroll / v.lineH)
+	row := v.contentRowAt(v.scroll)
 	line, sub := v.rowLine(row)
-	part := v.scroll - float32(row)*v.lineH
+	part := v.scroll - v.rowTop(row)
 
 	v.inlay = inlayState{prepared: prepared}
 	v.reflowInlayRows()
 	sub = min(sub, max(len(v.rowsOf(v.ref(line)))-1, 0))
-	v.scroll = float32(v.lineRow(line)+sub)*v.lineH + part
+	v.scroll = v.rowTop(v.lineRow(line)+sub) + part
 }
 
 // shiftInlayHints moves the displayed anchors through a local edit. The
@@ -454,8 +454,12 @@ func (v *View) viewportRows(marginRows int) (firstRow, lastRow int, ok bool) {
 	if rows <= 0 {
 		return 0, 0, false
 	}
-	firstRow = min(max(int(v.scroll/v.lineH), 0), rows-1)
-	lastRow = min(max(int(math.Ceil(float64((v.scroll+v.area.Height)/v.lineH)))-1, firstRow), rows-1)
+	firstRow = min(max(v.contentRowAt(v.scroll), 0), rows-1)
+	if v.docs.cb.Flow {
+		lastRow = min(max(v.contentRowAt(v.scroll+v.area.Height-0.5), firstRow), rows-1)
+	} else {
+		lastRow = min(max(int(math.Ceil(float64((v.scroll+v.area.Height)/v.lineH)))-1, firstRow), rows-1)
+	}
 	marginRows = max(marginRows, 0)
 	return max(firstRow-marginRows, 0), lastRow + min(marginRows, rows-1-lastRow), true
 }
@@ -479,7 +483,7 @@ func (v *View) InlayHintAt(x, y float32) (int, gfx.Rect, bool) {
 	if !v.painted || !v.HasInlayHints() || x < v.textLeft-textPad || x >= v.textRight || y < v.area.Y || y >= v.area.Y+v.area.Height {
 		return 0, gfx.Rect{}, false
 	}
-	rowIndex := int((y - v.area.Y + v.scroll) / v.lineH)
+	rowIndex := v.contentRowAt(y - v.area.Y + v.scroll)
 	if rowIndex < 0 || rowIndex >= v.rowCount() {
 		return 0, gfx.Rect{}, false
 	}
@@ -499,7 +503,7 @@ func (v *View) InlayHintAt(x, y float32) (int, gfx.Rect, bool) {
 	}
 	row := rows[sub]
 	start := v.textLeft - v.scrollX
-	y0 := v.area.Y + float32(rowIndex)*v.lineH - v.scroll
+	y0 := v.area.Y + v.rowTop(rowIndex) - v.scroll
 	composeRow, composeAt, composeCells := v.compositionRoom()
 	for _, hint := range hints {
 		if !hint.interactive || hint.byteCol < row.at || sub+1 < len(rows) && hint.byteCol >= rows[sub+1].at {

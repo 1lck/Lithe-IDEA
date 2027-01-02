@@ -9,21 +9,8 @@ case "$mode" in
     *) echo "usage: plugin.sh [package|frontend|test|check]" >&2; exit 2 ;;
 esac
 
-python=${PYTHON:-python3}
-case "$(uname -s)" in MINGW*|MSYS*) python=${PYTHON:-python} ;; esac
-
 export GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0 GOTELEMETRY=off
-os=$(go env GOHOSTOS | tr -d '\r')
-arch=$(go env GOHOSTARCH | tr -d '\r')
-if [[ $(go env GOOS | tr -d '\r') != "$os" || $(go env GOARCH | tr -d '\r') != "$arch" ]]; then
-    echo "Expected native Go target $os-$arch; unset cross-build GOOS/GOARCH." >&2
-    exit 2
-fi
-case "$arch" in
-    arm64|amd64) ;;
-    *) echo "Unsupported architecture: $arch" >&2; exit 2 ;;
-esac
-
+source ../../scripts/ci/common/module-target.sh
 platform=$os
 backend=bin/dependencies
 case "$os" in
@@ -105,12 +92,13 @@ if [[ $mode != test ]]; then
     pkg="$work/package"
     mkdir -p "$pkg/bin" "$pkg/lib" "$pkg/icons"
     cp icons/dependencies.svg "$pkg/icons/dependencies.svg"
-    go build -mod=readonly -modfile="$work/build.mod" -buildvcs=false -trimpath -o "$pkg/$backend" .
+    GOOS=$os GOARCH=$arch go build -mod=readonly -modfile="$work/build.mod" -buildvcs=false -trimpath -o "$pkg/$backend" .
+    if [[ $os == darwin ]]; then module_sign_macos "$pkg/$backend"; fi
     cp "dist/$lib_name" "$pkg/$library"
     "$python" scripts/build/package.py manifest "$pkg" "$library" "$backend"
     if [[ $mode == check ]]; then
         bash scripts/native.sh check "$pkg"
-    else
+    elif [[ $target == "$host_target" ]]; then
         bash scripts/native.sh probe "$pkg"
     fi
     "$python" scripts/build/package.py zip "$pkg" "$library" "$backend" "$work/$archive"

@@ -1690,7 +1690,7 @@ func TestBuildReloadBuildModelWhileAppliedReloadInFlightWithPendingOptionsDoesNo
 		t.Fatal("expected modelLoading == true while applied reload is blocked")
 	}
 
-	// Invoke reloadBuildModel (as IDE API lithe_build_reload does) while the fpOld reload is still in flight.
+	// Invoke reloadBuildModel (as workspace service build/reload does) while the fpOld reload is still in flight.
 	h.app.reloadBuildModel(p, 0)
 	if p.build.instances[0].pendingOptions != nil {
 		t.Fatal("reloadBuildModel should commit pendingOptions")

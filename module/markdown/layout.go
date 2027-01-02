@@ -20,8 +20,9 @@ const (
 	widthCustomMinPx           = 360
 	widthCustomMaxPx           = 2400
 	splitMinPanePx     float32 = 180
+	splitBarPx                 = 8
 	splitMinRatio              = 0.15
-	splitMaxRatio              = 0.85
+	splitMaxRatio              = 1 - splitMinRatio
 	maxRememberedFiles         = 256
 )
 
@@ -39,10 +40,31 @@ type fileModeEntry struct {
 }
 
 type splitPaneTrack struct {
-	state        ui.SplitterState
-	dragging     bool
-	initialized  bool
-	previewFirst bool
+	state          ui.SplitterState
+	dragStartRatio float32
+	dragStartPos   float32
+	initialized    bool
+	previewFirst   bool
+}
+
+// Viva recalculates Ratio even when a pane minimum prevents the splitter from moving.
+func (t *splitPaneTrack) dragChanged() bool {
+	if t.state.Dragging() {
+		if t.dragStartRatio == 0 {
+			t.dragStartRatio = t.state.Ratio
+			t.dragStartPos = t.state.Pos
+		}
+		return false
+	}
+	start := t.dragStartRatio
+	t.dragStartRatio = 0
+	// A clamped position can round by a fraction of a pixel when Viva
+	// recalculates the ratio and converts it back to a screen position.
+	if start > 0 && math.Abs(float64(t.state.Pos-t.dragStartPos)) < 0.01 {
+		t.state.Ratio = start
+		return false
+	}
+	return start > 0 && start != t.state.Ratio
 }
 
 type resolvedLayout struct {
@@ -264,6 +286,7 @@ func (w *previewWindow) closeSource() {
 	w.live = nil
 	w.previewDirty = false
 	if w.sourceView != nil {
+		w.imagePastes = nil
 		w.sourceView.Close()
 		w.sourceView = nil
 		w.sourceInput = ui.Handlers{}
@@ -289,12 +312,18 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 		Role: gfx.RoleTerminal,
 		Text: w.writingInput(v),
 		Key: func(e gfx.KeyEvent) gfx.EventResult {
+			if w.findShortcut(e) {
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 			if w.writingKey(e) {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 			result, _ := v.Key(e)
-			if w.slash != nil && !e.Release && !v.IsComposing() && e.Key == gfx.KeyBackspace {
-				w.updateSlash(false)
+			if !e.Release && !v.IsComposing() && e.Key == gfx.KeyBackspace {
+				if w.slash != nil {
+					w.updateSlash(false)
+				}
+				w.updateEmojiMenu()
 			}
 			return result
 		},
@@ -305,6 +334,7 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 			}
 			if e.Kind == gfx.PointerDown {
 				w.slash = nil
+				w.emoji = nil
 				w.formatTurnOpen = false
 				w.formatLinkOpen = false
 				if e.Button == gfx.PointerButtonPrimary && w.mode == modePreview && w.tryToggleTaskAtPoint(pt) {
@@ -316,6 +346,7 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 		},
 		Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
 			w.slash = nil
+			w.emoji = nil
 			_, before := v.ScrollOffset()
 			result, _ := v.Scroll(e)
 			if _, after := v.ScrollOffset(); before != after {
@@ -330,6 +361,9 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 func (w *previewWindow) sourceShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if w.sourceView == nil || w.code.fullscreen.open {
 		return gfx.EventResult{}
+	}
+	if w.findShortcut(event) {
+		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if w.writingShortcut(event) {
 		return gfx.EventResult{Handled: true, Repaint: true}
@@ -374,7 +408,12 @@ func (w *previewWindow) declareModeSwitch(look windowLook) {
 
 func (w *previewWindow) declareSourcePane(look windowLook) {
 	v := w.ensureSourceEditor()
-	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
+	w.takeDroppedFiles()
+	page := ui.Column().Fill().Background(look.Colors.Editor).Clip()
+	if !w.isReadOnly() {
+		page.DropFiles(&w.drop)
+	}
+	page.Children(func() {
 		if w.m.settings.get().ShowFormattingToolbar && !v.ReadOnly() {
 			ui.Part("markdown-toolbar")
 			ui.Row().FillWidth().Height(34).Shrink(0).PadX(4).Gap(2).Items(ui.Center).Clip().Children(func() {
@@ -382,40 +421,57 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 			})
 			ui.Divider().Height(1)
 		}
-		ui.Stack().Fill().Clip().Children(func() {
-			ui.Part("markdown-source")
-			hit := ui.ID()
-			ui.Part("markdown-source")
-			box := ui.Control(w.sourceLabel(), &w.sourceInput).Fill().Draw(func(dc *ui.DrawContext) {
-				oldArea := w.sourceArea
-				w.sourceArea = dc.Rect
-				v.BindWithoutMinimap(hit, w.sourceInput.Parts())
-				v.SetFont(editorview.Font{Face: w.around.mono})
-				if w.mode == modePreview {
-					w.prepareLiveEditing(v)
-					images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
-					v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
-					finishMarkdownPaint(dc.Canvas, images, texts)
-					if len(w.videos) > 0 && oldArea != w.sourceArea {
-						dc.Canvas.RequestFrame()
-					}
-				} else {
-					v.Paint(dc.Canvas, dc.Rect, look.editorLook())
-				}
-				if l := w.live; l != nil {
-					if first, last, ok := v.VisibleLineRange(); ok && (first < l.first || last > l.last) {
-						dc.Canvas.RequestFrame()
-					}
-				}
-			})
-			if w.focusSource {
-				box.RequestFocus()
-				w.focusSource = false
-			}
+		w.declareSourceLayers(look, v)
+	})
+}
+
+func (w *previewWindow) declareSourceLayers(look windowLook, v *editorview.View) {
+	ui.Stack().Fill().Clip().Children(func() {
+		ui.Part("markdown-source")
+		hit := ui.ID()
+		ui.Part("markdown-source")
+		box := ui.Control(w.sourceLabel(), &w.sourceInput).Fill().Draw(func(dc *ui.DrawContext) {
+			oldArea := w.sourceArea
+			w.sourceArea, w.sourceHit = dc.Rect, hit
+			v.BindWithoutMinimap(hit, w.sourceInput.Parts())
+			prefs := w.m.settings.get()
 			if w.mode == modePreview {
-				w.declareLiveVideoPlayers(look)
+				w.liveColors = look.Colors
+				bodySize := w.around.bodyFontSize()
+				if w.lastFontSize != 0 && w.lastFontSize != bodySize {
+					v.InvalidateDocBlockLayouts(nil)
+				}
+				w.lastFontSize = bodySize
+				v.SetFont(liveFont(dc.Canvas, w.around.mono, bodySize))
+				w.prepareLiveEditing(v)
+				images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
+				v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
+				finishMarkdownPaint(dc.Canvas, images, texts)
+				if len(w.videos) > 0 && oldArea != w.sourceArea {
+					dc.Canvas.RequestFrame()
+				}
+			} else {
+				v.SetFont(editorview.Font{Face: w.around.mono, Size: w.around.fontSize})
+				v.SetPresentation(editorview.Presentation{
+					FocusMode:      prefs.FocusMode,
+					TypewriterMode: prefs.TypewriterMode,
+				})
+				v.Paint(dc.Canvas, dc.Rect, look.editorLook())
+			}
+			if l := w.live; l != nil {
+				if first, last, ok := v.VisibleLineRange(); ok && (first < l.first || last > l.last) {
+					dc.Canvas.RequestFrame()
+				}
 			}
 		})
+		if w.focusSource {
+			box.RequestFocus()
+			w.focusSource = false
+		}
+		if w.mode == modePreview {
+			w.declareFlowFrontMatter(look)
+			w.declareLiveVideoPlayers(look)
+		}
 	})
 }
 
@@ -423,16 +479,12 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	switch w.mode {
 	case modePreview:
 		layout := resolveLayout(w.m.settings.get(), float64(bounds.Width), float64(previewPadding), 0, "")
-		padLeft := float32(layout.OffsetX)
-		padRight := float32(layout.OffsetX)
-		if bounds.Width >= 420 && padLeft < blockGutterReserve {
-			padLeft = blockGutterReserve
-		}
+		// In a live document the card scrolls with the text; see declareSourcePane.
 		ui.Column().Fill().Clip().Children(func() {
-			if w.frontMatter != nil {
+			if w.frontMatter != nil && !w.frontMatterInFlow() {
 				w.declareFrontMatterCard(look, float32(layout.MaxWidth))
 			}
-			ui.Column().Fill().PadSides(12, padRight, 12, padLeft).Children(func() {
+			ui.Column().Fill().PadSides(8, 0, 8, 0).Children(func() {
 				w.declareSourcePane(look)
 			})
 		})
@@ -443,28 +495,28 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	}
 
 	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, "")
-	if bounds.Width < 2*splitMinPanePx+8 {
+	if bounds.Width < 2*splitMinPanePx+splitBarPx {
 		layout.Vertical = true
 	}
-	paneMin := splitMinPanePx
-	if layout.Vertical {
-		paneMin = min(paneMin, max(0, (bounds.Height-34-1-8)/2))
-	}
+	span := bounds.Width - splitBarPx
 	track := &w.splitH
 	storedRatio := float32(layout.HorizontalRatio)
 	if layout.Vertical {
+		span = max(0, bounds.Height-splitBarPx)
 		track = &w.splitV
 		storedRatio = float32(layout.VerticalRatio)
 	}
+	// The drag limits must match the ratio restored on reopen, even on wide displays.
+	paneMin := min(max(splitMinPanePx, span*splitMinRatio), span/2)
+	// A forced equal split must leave the preferred ratio intact for a taller or wider window.
+	canResize := span > 2*paneMin
 	split := &track.state
 	firstRatio := storedRatio
 	if layout.PreviewFirst {
 		firstRatio = 1 - storedRatio
 	}
-	// Persist ratio only once after drag finishes — never per frame while dragging.
-	// Use track.previewFirst (the pane order active during the drag) before applying any
-	// placement flip below so an orientation change cannot invert the saved source share.
-	if track.dragging && !split.Dragging() && split.Ratio > 0 && split.Ratio < 1 {
+	// Save once on release, using the pane order active during the drag.
+	if track.dragChanged() && canResize && split.Ratio > 0 && split.Ratio < 1 {
 		sourceRatio := float64(split.Ratio)
 		if track.previewFirst {
 			sourceRatio = 1 - sourceRatio
@@ -497,7 +549,6 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 		split.Pos = 0
 		track.previewFirst = layout.PreviewFirst
 	}
-	track.dragging = split.Dragging()
 
 	renderSource := func() ui.Box {
 		ui.Part("source")
@@ -506,6 +557,9 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	renderPreview := func() ui.Box {
 		ui.Part("preview")
 		return ui.Column().Clip().Children(func() { w.declarePreviewCanvas(look) })
+	}
+	renderSplitter := func() {
+		ui.Splitter(split).Mins(paneMin, paneMin).Disabled(!canResize).Label(tr(w.lang, "layout.resize"))
 	}
 
 	var first, second ui.Box
@@ -516,7 +570,7 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 			} else {
 				first = renderSource()
 			}
-			ui.Splitter(split).Mins(paneMin, paneMin).Label(tr(w.lang, "layout.resize"))
+			renderSplitter()
 			if layout.PreviewFirst {
 				second = renderSource()
 			} else {
@@ -533,13 +587,13 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 		} else {
 			first = renderSource()
 		}
-		ui.Splitter(split).Mins(paneMin, paneMin).Label(tr(w.lang, "layout.resize"))
+		renderSplitter()
 		if layout.PreviewFirst {
 			second = renderSource()
 		} else {
 			second = renderPreview()
 		}
 	})
-	first.FillHeight().MinWidth(splitMinPanePx).Shrink(1)
-	second.Fill().MinWidth(splitMinPanePx)
+	first.FillHeight().MinWidth(paneMin).Shrink(1)
+	second.Fill().MinWidth(paneMin)
 }

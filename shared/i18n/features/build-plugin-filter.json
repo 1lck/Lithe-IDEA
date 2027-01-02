@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.build.filterPlugins",
+      "description": "Build tool window header: tooltip and accessible name of the button that opens the build plugin filter menu when every plugin is shown",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.filterPluginsActive",
+      "description": "Build tool window header: tooltip and accessible name of the plugin filter button while one or more build plugins are hidden",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "shown": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.build.filterPluginsHeading",
+      "description": "Build tool window plugin filter menu: section heading above the detected build plugins",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.filterPluginsItem",
+      "description": "Build tool window plugin filter menu: label of one build plugin item with its detected root count",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string",
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.build.filterPluginsShowAll",
+      "description": "Build tool window plugin filter menu and active-filter strip: action that clears the plugin filter and shows every detected build plugin again",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.build.filterPluginsSummary",
+      "description": "Build tool window active-filter strip: compact summary while one or more build plugins are hidden",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "shown": "string",
+        "total": "string"
+      }
+    },
+    {
+      "id": "desktop.build.filterPluginsNoneVisible",
+      "description": "Build tool window empty notice when the user hides every detected build plugin in the plugin filter",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.build.filterPlugins": "Filter by Plugin",
+      "desktop.build.filterPluginsActive": "Filter by Plugin ({shown}/{total})",
+      "desktop.build.filterPluginsHeading": "Build Plugins",
+      "desktop.build.filterPluginsItem": "{name} ({count})",
+      "desktop.build.filterPluginsShowAll": "Show All",
+      "desktop.build.filterPluginsSummary": "Filtered ({shown}/{total})",
+      "desktop.build.filterPluginsNoneVisible": "All build plugins are hidden by the plugin filter."
+    },
+    "zh-CN": {
+      "desktop.build.filterPlugins": "按插件过滤",
+      "desktop.build.filterPluginsActive": "按插件过滤（{shown}/{total}）",
+      "desktop.build.filterPluginsHeading": "构建插件",
+      "desktop.build.filterPluginsItem": "{name} ({count})",
+      "desktop.build.filterPluginsShowAll": "全部展示",
+      "desktop.build.filterPluginsSummary": "已过滤插件（{shown}/{total}）",
+      "desktop.build.filterPluginsNoneVisible": "所有构建插件均已被过滤器隐藏。"
+    }
+  }
+}

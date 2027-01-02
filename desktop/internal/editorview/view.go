@@ -175,6 +175,7 @@ type View struct {
 	// selected. goal is the column, in cells, that up and down keep to; -1 is the caret's.
 	anchor, caret                                      int
 	goal                                               int
+	goalX                                              float32
 	caretUTF16Text                                     rope.Rope
 	caretUTF16Offset, caretUTF16Line, caretUTF16Column int
 	caretUTF16Valid                                    bool
@@ -251,6 +252,7 @@ type View struct {
 	hlLines             changedLines
 	words               Messages
 	presentation        Presentation
+	writing             writingState
 	whitespaceColor     gfx.Color
 	searchRanges        []Range
 	searchRevision      int
@@ -335,6 +337,8 @@ type View struct {
 	// decor is the line highlights and labels a diff viewer sets, and the line it asked to
 	// center. See diffdecor.go.
 	decor decorState
+	// snippet is the inserted snippet whose tab stops Tab visits, or nil (snippet_stops.go).
+	snippet *snippetStops
 	// vim is the Vim mode (vim.go); it is off until SetVimMode turns it on.
 	vim vimState
 }
@@ -346,7 +350,7 @@ func New(cfg Config) *View {
 	// alive once edits have replaced it.
 	cfg.Content = Content{}
 	text := content.text
-	v := &View{cfg: cfg, text: text, saved: text, stateID: 1, nextStateID: 1, goal: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
+	v := &View{cfg: cfg, text: text, saved: text, stateID: 1, nextStateID: 1, goal: -1, goalX: -1, indentUnit: content.indent, widest: content.widest, font: DefaultFont()}
 	v.history.limit = historyByteLimit
 	v.history.Move(rope.Rope{}, text)
 	v.history.Move(rope.Rope{}, text)
@@ -442,6 +446,8 @@ func (v *View) Close() {
 	v.clearHistory()
 	v.wheelCanvas = nil
 	v.dropRowsJob()
+	dropMinimapPicture(v.mm.picture)
+	v.mm.picture = nil
 	v.hl.Close()
 }
 
@@ -680,6 +686,8 @@ func (v *View) replaceContent(content Content, fromDisk bool) bool {
 	v.textChanged()
 	v.hl.SetText(v.text)
 	v.clearColors()
+	v.forgetLineDecorations()
+	v.snippet = nil
 	v.forgetRows()
 	boundary := func(at int) int {
 		at = min(max(at, 0), v.text.Len())
@@ -735,6 +743,7 @@ func (v *View) GoToLine(line int) bool {
 	v.caret = v.anchor
 	v.clickedBracket = bracketClick{}
 	v.goal, v.lastKind, v.reveal = -1, editOther, true
+	v.pauseTypewriter()
 	return true
 }
 
@@ -757,6 +766,7 @@ func (v *View) GoToNavigation(line, column int, wholeLine bool) bool {
 	}
 	v.clickedBracket = bracketClick{}
 	v.goal, v.lastKind, v.reveal = -1, editOther, true
+	v.pauseTypewriter()
 	return true
 }
 
@@ -1024,11 +1034,14 @@ func (v *View) edit(start, end int, text string, kind editKind) {
 		v.vimShiftMarks(start, end, len(text))
 	}
 	v.textChanged()
+	v.activateTypewriter()
 	newLast := v.text.LineOf(start + len(text))
 	v.measureEdited(firstLine, newLast, adjusted, adjustedCells)
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
 	v.hl.Edit(v.text, start, end, start+len(text))
 	v.shiftColors(start, end, start+len(text))
+	v.shiftLineDecorations(firstLine, oldLast, newLast)
+	v.shiftSnippet(start, end, start+len(text))
 	v.shiftInlayHints(before, start, end, start+len(text))
 	v.spliceRows(firstLine, oldLast, newLast, oldCount)
 	v.reflowShiftedInlayRows()
@@ -1131,11 +1144,17 @@ func (v *View) restore(s snapshot) {
 	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
 	v.hl.Edit(v.text, start, oldEnd, newEnd)
 	v.shiftColors(start, oldEnd, newEnd)
+	v.shiftLineDecorations(firstLine, oldLast, newLast)
+	v.shiftSnippet(start, oldEnd, newEnd)
 	v.shiftInlayHints(before, start, oldEnd, newEnd)
 	v.spliceRows(firstLine, oldLast, newLast, oldCount)
 	v.reflowShiftedInlayRows()
 	v.anchor, v.caret = s.anchor, s.caret
 	v.extra = slices.Clone(s.extra)
+	if v.docs.cb.Flow && v.anchor == v.caret {
+		v.caret = v.snapHiddenMarker(v.caret)
+		v.anchor = v.caret
+	}
 	if v.vim.on && !v.vimBlockKeepsCarets() {
 		v.extra = nil
 		if v.vim.mode == vimNormal {
@@ -1147,6 +1166,7 @@ func (v *View) restore(s snapshot) {
 	v.compare()
 	v.moved()
 	if changed {
+		v.activateTypewriter()
 		v.reportEdit(change)
 	}
 }
@@ -1169,7 +1189,11 @@ func (v *View) insert(text string, kind editKind) {
 // SelectAll selects the whole text.
 func (v *View) SelectAll() {
 	v.extra = nil
-	v.anchor, v.caret = 0, v.text.Len()
+	start := 0
+	if v.fold.hiddenPrefix > 0 && v.fold.hiddenPrefix < v.text.LineCount() {
+		start = v.text.LineStart(v.fold.hiddenPrefix)
+	}
+	v.anchor, v.caret = start, v.text.Len()
 	v.moved()
 }
 
@@ -1182,7 +1206,11 @@ func (v *View) SelectedText() string {
 // moveTo puts the caret at offset; extend keeps the anchor where it is, so the selection
 // grows or shrinks, and otherwise the selection collapses to the caret.
 func (v *View) moveTo(offset int, extend bool) {
-	v.caret = min(max(offset, 0), v.text.Len())
+	offset = min(max(offset, 0), v.text.Len())
+	if v.docs.cb.Flow {
+		offset = v.snapHiddenMarker(v.skipSpacers(v.caret, offset))
+	}
+	v.caret = offset
 	if !extend {
 		v.anchor = v.caret
 	}
@@ -1200,6 +1228,7 @@ func (v *View) moved() {
 	v.reveal = true
 	v.blinkFrom = v.clock
 	v.goal = -1
+	v.goalX = -1
 }
 
 // prevRune and nextRune are the offsets of the character before and after offset.
@@ -1383,7 +1412,7 @@ func (v *View) verticalTarget(row int) int {
 	dr := v.displayRowAt(row)
 	if dr.kind == displayDocBlock {
 		if v.docs.blocks[v.docs.active[dr.block].blockIdx].projection != nil {
-			return v.offsetAt(v.textLeft+float32(v.goal)*v.cellW, v.area.Y+(float32(row)+0.5)*v.lineH-v.scroll)
+			return v.offsetAt(v.textLeft+float32(v.goal)*v.cellW, v.area.Y+v.rowTop(row)+0.5*v.lineH-v.scroll)
 		}
 		return v.text.LineStart(dr.line)
 	}

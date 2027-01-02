@@ -6,7 +6,9 @@ import (
 	"encoding/xml"
 	"fmt"
 	"image/color"
+	"log"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -22,9 +24,11 @@ import (
 	"github.com/zkrebbekx/go-mermaid/raster"
 )
 
-// Google Fonts ofl/notosansmath, blob 7e505c9bad286732f4d6daf0165e6b6cbbe57079.
+// New Computer Modern, the family MathJax and LaTeX set formulas in. From CTAN
+// fonts/newcomputermodern, sha256
+// d66ac1cc91c55c24d3636ae2df1238076debdff51841f9893fc5419cc2df3df7.
 //
-//go:embed assets/NotoSansMath-Regular.ttf
+//go:embed assets/NewCMMath-Regular.otf
 var mathFont []byte
 
 var mathRenderer = sync.OnceValues(func() (*untie.Renderer, error) {
@@ -40,7 +44,7 @@ const (
 	maxTechnicalLines  = 128
 	maxTechnicalSide   = 2048
 	maxTechnicalJobs   = 2
-	maxTechnicalItems  = 64
+	maxTechnicalItems  = 128
 	maxTechnicalBytes  = 24 << 20
 	technicalScheme    = "lithe-technical:"
 )
@@ -48,20 +52,50 @@ const (
 type technicalKey struct {
 	kind, body string
 	dark       bool
+	size       float32 // of the text around a formula, 0 for the default
 }
 type technicalCache struct {
 	labels         map[*gfx.Bitmap][]diagramLabel
 	items          map[technicalKey]*gfx.Bitmap
+	errors         map[technicalKey]string
+	lastUsed       map[technicalKey]uint64
+	clock          uint64
+	descents       map[*gfx.Bitmap]float32 // how far inline formulas reach below the baseline
 	bytes, running int
 	cancel         context.CancelFunc
 	ctx            context.Context
 }
 
-// Do not evict during layout: a page with more formulas than the budget
-// would otherwise continuously replace entries and request new frames.
+// Reclaim least-recently-used entries down to 75% of budget on edit instead of
+// wiping the whole cache and forcing every visible formula/diagram to re-render.
 func (c *technicalCache) trimOnEdit() {
-	if len(c.items) >= maxTechnicalItems || c.bytes >= maxTechnicalBytes/2 {
-		c.clear()
+	if len(c.items) < maxTechnicalItems && c.bytes < maxTechnicalBytes*3/4 {
+		return
+	}
+	targetItems := maxTechnicalItems * 3 / 4
+	targetBytes := maxTechnicalBytes * 3 / 4
+	type entry struct {
+		key  technicalKey
+		used uint64
+	}
+	entries := make([]entry, 0, len(c.items))
+	for k := range c.items {
+		entries = append(entries, entry{key: k, used: c.lastUsed[k]})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].used < entries[j].used })
+	for _, e := range entries {
+		if len(c.items) <= targetItems && c.bytes <= targetBytes {
+			break
+		}
+		slot := c.items[e.key]
+		if slot != nil {
+			c.bytes = max(0, c.bytes-len(slot.Pix))
+			delete(c.labels, slot)
+			delete(c.descents, slot)
+		}
+		delete(c.items, e.key)
+		delete(c.errors, e.key)
+		delete(c.lastUsed, e.key)
 	}
 }
 
@@ -70,10 +104,29 @@ func (c *technicalCache) clear() {
 		c.cancel()
 	}
 	c.items = nil
+	c.errors = nil
+	c.lastUsed = nil
+	c.clock = 0
 	c.labels = nil
+	c.descents = nil
 	c.bytes = 0
 	c.ctx = nil
 	c.cancel = nil
+}
+
+func (w *previewWindow) technicalKey(kind, body string) technicalKey {
+	key := technicalKey{kind: kind, body: body, dark: w.around.dark()}
+	if kind != "mermaid" {
+		key.size = w.around.bodyFontSize()
+	}
+	return key
+}
+
+func (w *previewWindow) technicalError(kind, body string) string {
+	if kind == "" || body == "" || w.technical.errors == nil {
+		return ""
+	}
+	return w.technical.errors[w.technicalKey(kind, body)]
 }
 
 // Rendering is requested by layout, never by parsing the entire file. Cache
@@ -83,9 +136,14 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 	if !ok || len(body) == 0 || len(body) > maxTechnicalSource || w.closed {
 		return gfx.Bitmap{}, false
 	}
-	key := technicalKey{kind, body, w.around.dark()}
+	key := w.technicalKey(kind, body)
 	c := &w.technical
 	if slot := c.items[key]; slot != nil {
+		c.clock++
+		if c.lastUsed == nil {
+			c.lastUsed = make(map[technicalKey]uint64)
+		}
+		c.lastUsed[key] = c.clock
 		if labels := c.labels[slot]; len(labels) > 0 {
 			full := pixelBitmap(*slot)
 			paintDiagramLabels(ui.Canvas(), &full, labels)
@@ -101,17 +159,21 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 	}
 	if c.items == nil {
 		c.items = make(map[technicalKey]*gfx.Bitmap)
+		c.lastUsed = make(map[technicalKey]uint64)
 		c.ctx, c.cancel = context.WithCancel(context.Background())
 	}
 	key.body = strings.Clone(body)
 	key.kind = strings.Clone(kind)
 	slot := new(gfx.Bitmap)
 	c.items[key] = slot
+	c.clock++
+	c.lastUsed[key] = c.clock
 	c.running++
 	ctx := c.ctx
 	go func() {
 		var labels []diagramLabel
-		bmp := renderTechnical(ctx, key, &labels)
+		descent := float32(0)
+		bmp, errMsg := renderTechnicalWithError(ctx, key, &labels, &descent)
 		w.post(func() {
 			c.running--
 			if w.closed {
@@ -119,6 +181,20 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 			}
 			if c.items[key] == slot && c.bytes+len(bmp.Pix) <= maxTechnicalBytes {
 				*slot = bmp
+				if errMsg != "" {
+					if c.errors == nil {
+						c.errors = make(map[technicalKey]string)
+					}
+					c.errors[key] = errMsg
+				} else {
+					delete(c.errors, key)
+				}
+				if key.kind == "inline" && bmp.Width > 0 {
+					if c.descents == nil {
+						c.descents = make(map[*gfx.Bitmap]float32)
+					}
+					c.descents[slot] = descent
+				}
 				if len(labels) > 0 && bmp.Width > 0 {
 					if c.labels == nil {
 						c.labels = make(map[*gfx.Bitmap][]diagramLabel)
@@ -127,17 +203,30 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 				}
 				c.bytes += len(bmp.Pix)
 			}
-			w.invalidateImageLayouts()
+			w.invalidateTechnicalBlockLayouts(key.kind)
 			w.wakes.Invalidate()
 		})
 	}()
 	return gfx.Bitmap{}, false
 }
 
+func trimTechnicalError(msg string) string {
+	msg = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(msg, "\r\n", " "), "\n", " "))
+	if len(msg) > 160 {
+		msg = strings.ToValidUTF8(msg[:157], "") + "..."
+	}
+	return msg
+}
+
 // Invalid or incomplete input keeps the original Markdown as alternate text.
-func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLabel) gfx.Bitmap {
+func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLabel, descent *float32) gfx.Bitmap {
+	bmp, _ := renderTechnicalWithError(parent, k, labels, descent)
+	return bmp
+}
+
+func renderTechnicalWithError(parent context.Context, k technicalKey, labels *[]diagramLabel, descent *float32) (gfx.Bitmap, string) {
 	if len(k.body) > maxTechnicalSource || strings.Count(k.body, "\n") >= maxTechnicalLines || parent.Err() != nil {
-		return gfx.Bitmap{}
+		return gfx.Bitmap{}, ""
 	}
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
@@ -145,43 +234,58 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 	case "math", "inline":
 		renderer, err := mathRenderer()
 		if err != nil {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, trimTechnicalError(err.Error())
 		}
-		req := untie.RenderRequest{Mode: untie.Display, Style: untie.Style{Size: 22}}
+		// Typora's formulas are as tall as the text around them, by x-height.
+		size := k.size
+		if size == 0 {
+			size = liveFontSize
+		}
+		req := untie.RenderRequest{Mode: untie.Display, Style: untie.Style{Size: size * 1.16}}
 		options := mathdraw.DefaultOptions()
+		options.Padding = 8 // scaled with the formula
 		if k.kind == "inline" {
 			req.Mode = untie.Inline
-			req.Style.Size = 16
-			options.Padding = 2
+			options.Padding = 0.5
 		}
 		if k.dark {
 			options.Palette.Ink = color.NRGBA{R: 233, G: 236, B: 241, A: 255}
 		}
 		result, err := renderer.Render(ctx, k.body, req)
 		if err != nil || result.Box == nil {
-			return gfx.Bitmap{}
+			log.Printf("markdown: math render failed kind=%s reason=render_error", k.kind)
+			if err != nil {
+				return gfx.Bitmap{}, trimTechnicalError(err.Error())
+			}
+			return gfx.Bitmap{}, "LaTeX render error"
 		}
 		for _, d := range result.Diagnostics {
 			if d.Severity == source.SeverityError {
-				return gfx.Bitmap{}
+				log.Printf("markdown: math render failed kind=%s reason=syntax_error", k.kind)
+				msg := trimTechnicalError(d.Message)
+				if msg == "" {
+					msg = "LaTeX syntax error"
+				}
+				return gfx.Bitmap{}, msg
 			}
 		}
 		b := result.Box.Bounds()
 		if b.Width > maxTechnicalSide || b.Height > maxTechnicalSide {
-			return gfx.Bitmap{}
+			log.Printf("markdown: math render failed kind=%s reason=oversized", k.kind)
+			return gfx.Bitmap{}, "Formula exceeds maximum render size"
 		}
+		*descent = b.Y + b.Height + options.Padding
 		if max(b.Width, b.Height)+2*options.Padding <= maxTechnicalSide/imageDensity {
 			options.Scale = imageDensity
-			options.Padding *= imageDensity
 		}
 		img, err := mathdraw.Encode(result.Box, &options)
 		if err != nil {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, trimTechnicalError(err.Error())
 		}
 		bitmap := bgra.Bitmap(img, nextImageID.Add(1))
 		bitmap.Width = int(math.Ceil(float64(bitmap.Width) / float64(options.Scale)))
 		bitmap.Height = int(math.Ceil(float64(bitmap.Height) / float64(options.Scale)))
-		return bitmap
+		return bitmap, ""
 	case "mermaid":
 		theme := mermaid.Default
 		if k.dark {
@@ -189,42 +293,59 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 		}
 		svg, err := mermaid.Render(k.body, mermaid.WithTheme(theme), mermaid.WithTransparentBackground())
 		if err != nil || ctx.Err() != nil {
-			return gfx.Bitmap{}
+			if err != nil {
+				return gfx.Bitmap{}, trimTechnicalError(err.Error())
+			}
+			return gfx.Bitmap{}, ""
 		}
 		var root struct {
 			ViewBox string `xml:"viewBox,attr"`
 		}
 		if err := xml.Unmarshal(svg, &root); err != nil {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, trimTechnicalError(err.Error())
 		}
 		box := strings.Fields(root.ViewBox)
 		if len(box) != 4 {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, "Invalid Mermaid SVG viewBox"
 		}
 		var width, height float64
 		if _, err := fmt.Sscan(box[2], &width); err != nil {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, ""
 		}
 		if _, err := fmt.Sscan(box[3], &height); err != nil {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, ""
 		}
 		if !(width > 0 && height > 0 && width < 1e6 && height < 1e6) {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, ""
 		}
 		scale := min(imageDensity, maxTechnicalSide/math.Max(width, height))
 		svg = extractDiagramLabels(svg, float32(scale), labels)
 		png, err := raster.RasterizeSVG(svg, scale)
 		if err != nil || ctx.Err() != nil {
-			return gfx.Bitmap{}
+			if err != nil {
+				return gfx.Bitmap{}, trimTechnicalError(err.Error())
+			}
+			return gfx.Bitmap{}, ""
 		}
-		bitmap := decodeImageBytes(png, "image/png", "", 0)
+		bitmap := decodeImageBytes(png, maxTechnicalSide)
 		if bitmap.Width > 0 && scale > 1 {
 			bitmap.Width = max(1, int(width))
 			bitmap.Height = max(1, int(height))
 		}
-		return bitmap
+		return bitmap, ""
 	}
-	return gfx.Bitmap{}
+	return gfx.Bitmap{}, ""
+}
+
+// imageDescent stands inline formulas on the baseline of the text around them.
+func (w *previewWindow) imageDescent(dest string) (float32, bool) {
+	kind, body, ok := strings.Cut(strings.TrimPrefix(dest, technicalScheme), ":")
+	if !ok || kind != "inline" || !strings.HasPrefix(dest, technicalScheme) {
+		return 0, false
+	}
+	slot := w.technical.items[w.technicalKey(kind, body)]
+	descent, ok := w.technical.descents[slot]
+	return descent, ok
 }
 
 func technicalSpan(kind, body, raw string) markdown.Span {
@@ -255,13 +376,11 @@ func technicalBlocks(doc *markdown.Document, src string, splitPreview bool) bool
 			if !highlight && !strings.Contains(raw, "$") {
 				continue
 			}
-			trimmed := strings.TrimSpace(raw)
-			if len(trimmed) > 4 && strings.HasPrefix(trimmed, "$$") && strings.HasSuffix(trimmed, "$$") && !strings.Contains(trimmed[2:len(trimmed)-2], "$$") {
+			if isDisplayMathText(raw) {
+				trimmed := strings.TrimSpace(raw)
 				body := strings.TrimSpace(trimmed[2 : len(trimmed)-2])
-				if len(body) > 0 && len(body) <= maxTechnicalSource {
-					spans = []markdown.Span{technicalSpan("math", body, raw)}
-				}
-			} else if strings.Contains(raw, "$") && !strings.Contains(raw, `\$`) {
+				spans = []markdown.Span{technicalSpan("math", body, raw)}
+			} else if strings.Contains(raw, "$") {
 				spans = inlineMath(doc.Spans(&b))
 			}
 			if highlight {
@@ -291,60 +410,38 @@ func technicalBlocks(doc *markdown.Document, src string, splitPreview bool) bool
 	return changed
 }
 
-func (p *inlineProjection) addInlineMath() {
-	var runs []inlineRun
-	for i, r := range p.runs {
-		if r.start == r.body && strings.Contains(r.span.Text, "$") {
-			if parts := inlineMath([]markdown.Span{r.span}); len(parts) > 0 {
-				if runs == nil {
-					runs = append(make([]inlineRun, 0, len(p.runs)+2), p.runs[:i]...)
+func inlineMath(input []markdown.Span) []markdown.Span {
+	var out []markdown.Span
+	for i, s := range input {
+		if s.Image == "" && s.Link == "" && s.Style&markdown.Mono == 0 && strings.ContainsRune(s.Text, '$') {
+			ranges := findInlineMathRanges(s.Text)
+			if len(ranges) > 0 {
+				if out == nil {
+					out = append(make([]markdown.Span, 0, len(input)+len(ranges)*2), input[:i]...)
 				}
-				at := r.start
-				for _, s := range parts {
-					runs = append(runs, inlineRun{at, at, at + len(s.Text), s})
-					at += len(s.Text)
+				cur := 0
+				for _, r := range ranges {
+					if len(out) >= maxInlineRuns {
+						break
+					}
+					if r.start > cur {
+						part := s
+						part.Text = s.Text[cur:r.start]
+						out = append(out, part)
+					}
+					raw := s.Text[r.start:r.end]
+					out = append(out, technicalSpan("inline", raw[1:len(raw)-1], raw))
+					cur = r.end
 				}
-				if at != r.end || len(runs) > maxInlineRuns {
-					return
+				if cur < len(s.Text) {
+					part := s
+					part.Text = s.Text[cur:]
+					out = append(out, part)
 				}
 				continue
 			}
 		}
-		if runs != nil {
-			runs = append(runs, r)
-		}
-	}
-	if runs != nil && len(runs) <= maxInlineRuns {
-		p.runs = runs
-	}
-}
-
-func inlineMath(input []markdown.Span) []markdown.Span {
-	var out []markdown.Span
-	for i, s := range input {
-		if s.Image == "" && s.Link == "" && s.Style&markdown.Mono == 0 {
-			for len(out) < maxInlineRuns {
-				before, tail, found := strings.Cut(s.Text, "$")
-				if !found {
-					break
-				}
-				body, after, closed := strings.Cut(tail, "$")
-				if !closed || body == "" || len(body) > maxTechnicalSource || strings.TrimSpace(body) != body || strings.ContainsAny(body, "\n\r") || len(after) > 0 && after[0] >= '0' && after[0] <= '9' {
-					break
-				}
-				if out == nil {
-					out = append(make([]markdown.Span, 0, len(input)+2), input[:i]...)
-				}
-				if before != "" {
-					part := s
-					part.Text = before
-					out = append(out, part)
-				}
-				out = append(out, technicalSpan("inline", body, "$"+body+"$"))
-				s.Text = after
-			}
-		}
-		if out != nil && s.Text != "" {
+		if out != nil {
 			out = append(out, s)
 		}
 	}

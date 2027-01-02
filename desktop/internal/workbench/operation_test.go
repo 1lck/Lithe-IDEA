@@ -257,7 +257,7 @@ func TestOperationIsOnlyUsedOnTheWindowThread(t *testing.T) {
 }
 
 // windowRunners are the App methods that run the functions they are given on the window thread.
-var windowRunners = map[string]bool{"post": true, "ideAPIOnProject": true, "ideAPIOnProjectLater": true, "ideAPIAwaitLaunch": true}
+var windowRunners = map[string]bool{"post": true, "onWorkspaceProject": true, "onWorkspaceProjectLater": true, "awaitWorkspaceLaunch": true}
 
 func isAppMethod(fn *ast.FuncDecl) bool {
 	if fn.Recv == nil || len(fn.Recv.List) != 1 {

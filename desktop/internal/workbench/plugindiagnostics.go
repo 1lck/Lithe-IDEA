@@ -78,11 +78,44 @@ func (a *App) applyPluginDiagnostics(pluginID string, event core.PluginDiagnosti
 	if !ok {
 		return
 	}
+	// A versioned publication can be queued on the window thread when its tab
+	// closes. Only an unversioned report can describe an unopened file.
+	d := a.project.docs.byPath(fileKey)
+	if event.Version != nil {
+		if d == nil || d.sync.pluginID != pluginID {
+			return
+		}
+		server, owner := a.documentSyncServer(d)
+		if server == nil || owner != pluginID {
+			return
+		}
+		// Until the call returns, the tracker may still hold the previous
+		// version. Keep one complete batch and validate it after success.
+		if d.sync.running {
+			if len(event.Diagnostics) > plugindiag.MaxDiagnosticsPerFile {
+				a.backgroundFailed("plugin_diagnostics", plugindiag.ErrTooMany)
+				return
+			}
+			if pending := d.sync.pendingDiagnostics; pending == nil || *pending.Version <= *event.Version {
+				d.sync.pendingDiagnostics = &event
+			}
+			return
+		}
+		current, tracked := server.session.Documents.Version(event.URI)
+		if !a.semanticDocumentReady(d) || !tracked || current != *event.Version {
+			return
+		}
+	}
 	records := pluginservice.DiagnosticsFromEvent(event, resolve)
 	set := a.pluginDiagnosticSet(pluginID)
 	if err := set.Replace(fileKey, records); err != nil {
 		a.backgroundFailed("plugin_diagnostics", err)
 		return
+	}
+	if d != nil && d.sync.pluginID == pluginID {
+		// An unversioned replacement or withdrawal also supersedes a queued batch.
+		d.sync.pendingDiagnostics = nil
+		d.sync.versionedDiagnostics = event.Version != nil && len(records) > 0
 	}
 	a.storeRawPluginDiagnostics(pluginID, fileKey, event.Diagnostics)
 	a.refreshDocumentMarkers(fileKey)
@@ -116,10 +149,7 @@ func (a *App) documentMarkers(path string) []editorview.Marker {
 	}
 	var markers []editorview.Marker
 	for _, set := range a.pluginDiagnosticSets() {
-		for _, record := range set.All() {
-			if record.FileKey != path {
-				continue
-			}
+		for _, record := range set.ForFile(path) {
 			end := record.Column + 1
 			if record.EndLine == record.Line && record.EndColumn > record.Column {
 				end = record.EndColumn

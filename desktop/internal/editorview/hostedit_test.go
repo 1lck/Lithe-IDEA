@@ -122,3 +122,43 @@ func TestReadOnlyViewRefusesEdits(t *testing.T) {
 		t.Fatalf("typing changed a read-only view: %q", v.contents())
 	}
 }
+
+func TestApplyEditsCoalescesContinuousTypingUndo(t *testing.T) {
+	v := newTestView(t, "")
+	for i, ch := range "hello" {
+		if err := v.ApplyEdits([]TextEdit{{Range{i, i}, string(ch)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v.contents() != "hello" {
+		t.Fatalf("contents = %q, want hello", v.contents())
+	}
+	if len(v.undo) != 1 {
+		t.Fatalf("continuous typing created %d undo steps, want 1", len(v.undo))
+	}
+	if !v.Undo() || v.contents() != "" {
+		t.Fatalf("single undo after typing = %q, want empty", v.contents())
+	}
+}
+
+func TestApplyExternalTextPreservesScrollAndSkipsOnEdit(t *testing.T) {
+	v := newTestView(t, "line0\nline1\nline2\nline3\n")
+	v.scroll = 42
+	v.SetSelection(len("line0\nline1\n"), len("line0\nline1\n"))
+	called := 0
+	v.cfg.OnEdit = func(Edit) { called++ }
+
+	edit, ok := v.ApplyExternalText("line0\nline1\nline2 updated\nline3\n")
+	if !ok {
+		t.Fatal("expected external edit to apply")
+	}
+	if called != 0 {
+		t.Fatalf("ApplyExternalText emitted %d OnEdit callbacks, want 0", called)
+	}
+	if v.scroll != 42 {
+		t.Fatalf("scroll changed to %v, want 42", v.scroll)
+	}
+	if edit.StartLine != 2 || edit.Text != " updated" {
+		t.Fatalf("unexpected diff edit: %+v", edit)
+	}
+}

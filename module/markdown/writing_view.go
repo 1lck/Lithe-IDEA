@@ -7,7 +7,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -30,6 +29,7 @@ func (w *previewWindow) declareWritingTools(look windowLook) {
 		w.formatLinkOpen = false
 	}
 	if !v.Owns(ui.Canvas().Focused()) {
+		w.emoji = nil
 		if w.slash == nil || !w.slash.awaitingFocus {
 			w.slash = nil
 			w.formatTurnOpen = false
@@ -37,6 +37,17 @@ func (w *previewWindow) declareWritingTools(look windowLook) {
 		}
 	} else if w.slash != nil {
 		w.slash.awaitingFocus = false
+	}
+	if m := w.emoji; m != nil {
+		m.visible = false
+		start, end := v.SelectionOffsets()
+		caret, ok := v.CaretRect()
+		if !ok || start != end || m.revision != v.Revision() || end <= m.start || end > m.end {
+			w.emoji = nil
+		} else if !v.IsComposing() {
+			w.declareEmojiMenu(look.Colors, caret)
+			return
+		}
 	}
 	if m := w.slash; m != nil {
 		m.visible = false
@@ -192,11 +203,22 @@ func (w *previewWindow) declareSlashExample(look windowLook, menu ui.Rect, item 
 		ui.Column().Fill().Pad(6).Gap(5).Children(func() {
 			ui.Text(tr(w.lang, "slash.example")).FontSize(11).Color(look.Colors.Subtle)
 			ui.Column().Fill().Clip().Draw(func(dc *ui.DrawContext) {
-				var doc markdown.Document
-				doc.Parse(sample)
-				var view components.MarkdownView
-				view.Layout(dc.Canvas, components.MarkdownStyle{Size: 13, LineHeight: 18}, &doc, dc.Rect.Width)
-				view.Paint(dc.Canvas, components.MarkdownPaint{Look: components.MarkdownLookFor(look.Theme), X: dc.Rect.X, Y: dc.Rect.Y, Clip: dc.Rect})
+				m := w.slash
+				if m == nil {
+					return
+				}
+				dark := w.around.dark()
+				if m.exampleSample != sample {
+					m.exampleSample = sample
+					m.exampleDoc.Parse(sample)
+					m.exampleWidth = -1
+				}
+				if m.exampleWidth != dc.Rect.Width || m.exampleDark != dark {
+					m.exampleWidth = dc.Rect.Width
+					m.exampleDark = dark
+					m.exampleView.Layout(dc.Canvas, components.MarkdownStyle{Size: 13, LineHeight: 18}, &m.exampleDoc, dc.Rect.Width)
+				}
+				m.exampleView.Paint(dc.Canvas, components.MarkdownPaint{Look: components.MarkdownLookFor(look.Theme), X: dc.Rect.X, Y: dc.Rect.Y, Clip: dc.Rect})
 			})
 			if item.id == "table" {
 				ui.Text(tr(w.lang, "slash.tableSize")).FontSize(11).Color(look.Colors.Subtle).Ellipsis()

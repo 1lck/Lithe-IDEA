@@ -281,7 +281,7 @@ func (v *View) columnSelect(fromX, fromY, toX, toY float32) {
 
 // rowAt is the row under y.
 func (v *View) rowAt(y float32) int {
-	row := int((y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	row := v.contentRowAt(y - v.area.Y + v.scroll)
 	return min(max(row, 0), v.rowCount()-1)
 }
 

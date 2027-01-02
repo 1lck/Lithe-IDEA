@@ -15,6 +15,10 @@ func TestCountNoticesUseNumberNeutralEnglish(t *testing.T) {
 		values    map[string]string
 		want      string
 	}{
+		{"markdown one character", "desktop.markdown.statsSummary", map[string]string{"cjk": "1", "en": "0", "chars": "1", "paras": "1"}, "ZH 1 · EN 0 · Chars 1 · ¶ 1"},
+		{"markdown multiple characters", "desktop.markdown.statsSummary", map[string]string{"cjk": "2", "en": "3", "chars": "17", "paras": "2"}, "ZH 2 · EN 3 · Chars 17 · ¶ 2"},
+		{"one language", "desktop.languageServers.count", map[string]string{"count": "1"}, "Languages: 1"},
+		{"multiple languages", "desktop.languageServers.count", map[string]string{"count": "3"}, "Languages: 3"},
 		// New project
 		{"one remote option", "desktop.newProject.optionLoaded", map[string]string{"count": "1", "server": "example.org"}, "1 available from example.org"},
 		{"multiple remote options", "desktop.newProject.optionLoaded", map[string]string{"count": "3", "server": "example.org"}, "3 available from example.org"},

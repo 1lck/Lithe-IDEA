@@ -123,45 +123,6 @@ type LifecycleTicket struct {
 	released   bool
 }
 
-// LifecycleObservation captures the generation assigned to a displaced plugin
-// when another plugin turned it off, without holding a lane turn.
-type LifecycleObservation struct {
-	key        runtimePreparationKey
-	generation uint64
-}
-
-// ObserveDisplaced bumps and captures the latest generation for a plugin that
-// another plugin's activation displaced, invalidating any earlier enable or
-// install callbacks for the displaced plugin and letting the displacer detect
-// subsequent user actions on it.
-func (s *Service) ObserveDisplaced(id string) LifecycleObservation {
-	key := s.preparationKey(id)
-	lifecycleCoordinator.mu.Lock()
-	lifecycleCoordinator.gen++
-	gen := lifecycleCoordinator.gen
-	lifecycleCoordinator.latest[key] = gen
-	delete(lifecycleCoordinator.native, key)
-	lifecycleCoordinator.suppressed[key] = gen
-	if pending, ok := lifecycleCoordinator.pending[key]; ok {
-		pending.allow = false
-		lifecycleCoordinator.pending[key] = pending
-	}
-	trimLifecycleLatestLocked()
-	lifecycleCoordinator.mu.Unlock()
-	return LifecycleObservation{key: key, generation: gen}
-}
-
-// IsCurrent reports whether no newer lifecycle transaction or displacement has
-// occurred for the observed plugin since this observation.
-func (o LifecycleObservation) IsCurrent() bool {
-	if o.generation == 0 {
-		return true
-	}
-	lifecycleCoordinator.mu.Lock()
-	defer lifecycleCoordinator.mu.Unlock()
-	return lifecycleCoordinator.latest[o.key] == o.generation
-}
-
 // ReserveLifecycle synchronously claims the next FIFO turn and generation for
 // plugin id under s.Root. Calling it on the UI thread before spawning background
 // work preserves exact user action order across tabs and windows.

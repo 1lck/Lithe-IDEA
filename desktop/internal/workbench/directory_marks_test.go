@@ -591,7 +591,7 @@ func TestPluginLayersCoreRefusesLeaveUserRulesInForce(t *testing.T) {
 		t.Fatalf("policy exclusions = %v, want only the user's %v", policy.ManualExcludedDirectories, want)
 	}
 
-	res, pluginErr, err := resolveDirectoryLayers(ctx, client, rules, nil, pluginTypes, pluginMarks, nil, []string{"build", "out"})
+	res, pluginErr, err := resolveDirectoryLayers(ctx, client, rules, nil, pluginTypes, pluginMarks, nil, nil, nil, []string{"build", "out"})
 	if pluginErr == nil || err != nil {
 		t.Fatalf("resolveDirectoryLayers: pluginErr=%v err=%v", pluginErr, err)
 	}

@@ -33,7 +33,7 @@ export function resolveBash(env = process.env, platform = process.platform, exis
 
 export function select(catalog, target) {
   if (catalog.schemaVersion !== 1) throw Error('Unsupported module catalog');
-  const plugins = catalog.plugins.filter(p => p.defaultBundled && !p.updateOnly && (!p.target || p.target === target));
+  const plugins = catalog.plugins.filter(p => (p.defaultBundled || p.optional) && !p.updateOnly && (!p.target || p.target === target));
   if (!plugins.length) throw Error(`Missing bundled modules for ${target}`);
   for (const p of plugins) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*\/dist\/package$/.test(p.localArchive)) throw Error('Invalid module directory');
@@ -44,7 +44,9 @@ export function select(catalog, target) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const target = process.argv[2];
   const [os, arch] = execFileSync('go', ['env', 'GOHOSTOS', 'GOHOSTARCH'], { encoding: 'utf8' }).trim().split(/\s+/);
-  if (`${os}-${arch}` !== target) throw Error(`AutoBuild modules need a native ${target} runner`);
+  if (`${os}-${arch}` !== target && (os !== 'linux' || process.env.LITHE_MODULE_TARGET !== target)) {
+    throw Error(`Expected a native ${target} runner or an explicit Linux cross-build`);
+  }
   const catalog = select(JSON.parse(readFileSync('module/official-plugins.json', 'utf8')), target);
   const root = `.artifacts/preview-modules/${target}`;
   mkdirSync(path.dirname(root), { recursive: true });

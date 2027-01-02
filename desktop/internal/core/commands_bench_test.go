@@ -113,10 +113,19 @@ func BenchmarkCoreCommand(b *testing.B) {
 	for i := range 500 {
 		fmt.Fprintf(&markdown, "## Section %d\n\nSome *text* with `code` and a [link](page.md).\n\n```go\nfunc f%d() {}\n```\n\n", i, i)
 	}
+	markdownSource := sliceTextSource(markdown.String())
 	completions := make([]CompletionMergeList, 2)
 	for i := range 4000 {
 		completions[i%2].Labels = append(completions[i%2].Labels, fmt.Sprintf("candidate%04d", i/3))
 	}
+	global := `{"server":"example.plugin:sample","servers":{"example.plugin:sample":{"arguments":["--stdio"],"environment":{"MODE":"fast"}}}}`
+	project := `{"servers":{"example.plugin:sample":{"workspaceConfiguration":{"check":true},"script":{"path":"scripts/tune.sh"}}}}`
+	serverRequest := ServerConfigurationRequest{
+		Candidates: []ServerCandidate{{PluginID: "example.plugin", ServerID: "sample", DisplayName: "Sample"}},
+		Layers:     ServerLayers{Global: &global, Project: &project}, ProjectCodeAllowed: true,
+	}
+	outputWindow := strings.Repeat("build complete!\n", 2048)
+	outputPage := map[string]any{"operation": "workspaceOutputPage", "operationID": "build-1", "first": 0, "length": len(outputWindow), "offset": 0, "text": outputWindow}
 	want := func(what string, got, atLeast int, err error) error {
 		if err == nil && got < atLeast {
 			err = fmt.Errorf("%d %s, want at least %d", got, what, atLeast)
@@ -127,6 +136,11 @@ func BenchmarkCoreCommand(b *testing.B) {
 		name string
 		run  func(ctx context.Context) error
 	}{
+		{"WorkspaceOutputPage/32KiB", func(ctx context.Context) error {
+			var result struct{ Output string }
+			err := client.PluginWorkflow(ctx, outputPage, &result)
+			return want("output bytes", len(result.Output), 32<<10, err)
+		}},
 		{"GitStatus/2000files", func(ctx context.Context) error {
 			status, err := client.GitStatus(ctx, root)
 			return want("changes", len(status.Changes), benchChanges, err)
@@ -170,9 +184,21 @@ func BenchmarkCoreCommand(b *testing.B) {
 			rows, err := client.ProjectTreeRows(ctx, tree)
 			return want("rows", len(rows.Rows), 20000, err)
 		}},
+		{"ServerConfigurationResolve", func(ctx context.Context) error {
+			result, err := client.ResolveServerConfiguration(ctx, serverRequest)
+			return want("servers", len(result.Servers), 1, err)
+		}},
+		{"ServerConfigurationEdit", func(ctx context.Context) error {
+			text, err := client.EditServerConfiguration(ctx, &project, []ServerConfigurationEdit{{Kind: "select", Server: "example.plugin:sample"}})
+			return want("bytes", len(text), len(project), err)
+		}},
 		{"MarkdownEditPlan", func(ctx context.Context) error {
 			items, err := client.MarkdownEditPlan(ctx, MarkdownEditRequest{Action: "slash", Source: "/table", SelectionStart: 6})
 			return want("templates", len(items), 1, err)
+		}},
+		{"MarkdownStats/500", func(ctx context.Context) error {
+			stats, err := client.MarkdownStatsChunks(ctx, markdownSource)
+			return want("code lines", stats.CodeLines, 1500, err)
 		}},
 		{"MarkdownOutline/500", func(ctx context.Context) error {
 			symbols, err := client.MarkdownOutline(ctx, markdown.String())

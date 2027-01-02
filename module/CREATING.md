@@ -218,6 +218,14 @@ macOS 上比较内存用 `footprint`，不用 RSS，后者会把共享页重复�
 - **平台**：`darwin-arm64`、`darwin-amd64`、`linux-amd64`、`linux-arm64`、`windows-amd64`。提前确认第三方库在五个平台上都能构建，尤其是 Windows。
 - **路径和进程**：Windows 的可执行文件后缀、盘符、UNC 路径和控制台闪窗要单独处理。
 
+### 标注实验性功能
+
+- **整个模块在测试**：在 `assets/listing.json` 写 `"experimental": true`，宿主会在插件市场和「已安装」页显示标签。
+- **只有个别功能在测试**：在该功能的标题旁调用 `uistyle.ExperimentalTag`，颜色传窗口的警告色。文字、样式和悬停说明都由它提供，不要另写一份。整行可点击时，`tip` 传 `false`，否则标签会挡住点击。
+- **适用范围**：`uistyle` 只有用 Go + Viva 画界面、经 `go.work` 共用桌面包的模块能用。Zig 界面和声明式设置页目前没有对应的标签。
+
+标签只用来说明状态，不改变默认开关。功能稳定后删掉标签。
+
 ## 九、从零到能运行
 
 1. **选一个最接近的模块作为起点。**
@@ -231,7 +239,7 @@ macOS 上比较内存用 `footprint`，不用 RSS，后者会把共享页重复�
 
 2. **先写清单，再写代码。** 在 `plugin.json.in` 里确定 ID、界面形态、权限和激活事件。库和后端路径使用占位符，见[清单要求](README.md#新增同仓模块的标准模板必遵)。
 3. **先打通最小闭环。** 打开窗口 → 请求后端 → 显示一行结果 → 关闭窗口。打包并在 Lithe 里跑通，再加功能。
-4. **登记到 [official-plugins.json](official-plugins.json)。** 不登记，`make run`、桌面打包和 CI 都找不到它。
+4. **登记到 [official-plugins.json](official-plugins.json)。** 不登记，`make run`、桌面打包和 CI 都找不到它。按[Linux 交叉编译](README.md#linux-交叉编译)接入五个目标，先验证包内程序和库的架构，再在对应平台验收实际加载。
 5. **运行。** 在仓库的 `desktop/` 目录执行：
 
    ```sh

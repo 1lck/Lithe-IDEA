@@ -1,0 +1,1118 @@
+{
+  "machine": {
+    "model": "Mac16,13",
+    "cpu": "Apple M4",
+    "cores": 10,
+    "memoryBytes": 25769803776,
+    "os": "macOS 27.4 (26D5036g)"
+  },
+  "revision": "0663cd1ea4a89409c8facfc2f28f4b9cbedcb00f",
+  "binaries": {
+    "full": "516e90c3554cb938a744edf6b4d8f01ec73e2bc941dbc8dad7e1802b667e3ae1",
+    "zed": "09fe495d7c950e55f9344032075b21c20c30dd76301ccb87f460808fbae0dfc3",
+    "openidea": "c56377b505b56cbed3c36e0ee83396d698bf871d3779d9c4be892caa1fd84b95",
+    "lite": "516e90c3554cb938a744edf6b4d8f01ec73e2bc941dbc8dad7e1802b667e3ae1",
+    "idea": "55784569d028407c2bdeb925920dc49e8d2438f79679031bdb2c88f34c081bf8",
+    "winc": "74696d61a9da83784db784325ceab77598cf269b40c85bdbd916f5e7e2445722"
+  },
+  "seconds": 45,
+  "pilot": false,
+  "matched": true,
+  "records": [
+    {
+      "id": "full",
+      "round": 0,
+      "load": [
+        2.6708984375,
+        4.09375,
+        4.74853515625
+      ],
+      "version": {
+        "short": "0.9.2",
+        "build": "0.9.2"
+      },
+      "start": "2026-12-31T17:13:34.483Z",
+      "launch": {
+        "samples": 265,
+        "endMs": 45000.9,
+        "projectWindowMs": 517.9,
+        "tailFootprint": 733402656,
+        "peakFootprint": 746870280,
+        "tailCpuPercent": 38.96596632632993,
+        "cpuSeconds": 29.951503,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "com.apple.SafariPlatformSupport",
+          "git",
+          "java",
+          "jspawnhelper",
+          "lithe",
+          "lithe-java-backend",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        537,
+        421,
+        429,
+        457,
+        430
+      ],
+      "reload": [
+        165,
+        166,
+        158,
+        165,
+        174
+      ],
+      "forcedExit": 1,
+      "swept": 0,
+      "lspInitializedMs": 8159
+    },
+    {
+      "id": "zed",
+      "round": 0,
+      "load": [
+        4.076171875,
+        4.216796875,
+        4.73876953125
+      ],
+      "version": {
+        "short": "1.31.0",
+        "build": "20261202.153132"
+      },
+      "start": "2026-12-31T17:14:49.722Z",
+      "launch": {
+        "samples": 270,
+        "endMs": 44551.6,
+        "projectWindowMs": 498.2,
+        "tailFootprint": 1245213016,
+        "peakFootprint": 1276252504,
+        "tailCpuPercent": 22.604490512571942,
+        "cpuSeconds": 23.043688,
+        "processesSeen": [
+          "Python",
+          "SetStoreUpdateService",
+          "git",
+          "java",
+          "java-lsp-proxy",
+          "jspawnhelper",
+          "node",
+          "python3",
+          "xcodebuild",
+          "zed"
+        ]
+      },
+      "size": [
+        1920,
+        1089
+      ],
+      "git": [
+        773,
+        328,
+        309,
+        316,
+        296
+      ],
+      "reload": [
+        178,
+        262,
+        278,
+        188,
+        263
+      ],
+      "forcedExit": 0,
+      "swept": 0
+    },
+    {
+      "id": "openidea",
+      "round": 0,
+      "load": [
+        2.75439453125,
+        3.78466796875,
+        4.53515625
+      ],
+      "version": {
+        "short": "0.1.63",
+        "build": "0.1.63"
+      },
+      "start": "2026-12-31T17:15:54.663Z",
+      "launch": {
+        "samples": 268,
+        "endMs": 44531.9,
+        "projectWindowMs": 1226,
+        "tailFootprint": 1997913864,
+        "peakFootprint": 2040274720,
+        "tailCpuPercent": 34.805075381653516,
+        "cpuSeconds": 41.4801,
+        "processesSeen": [
+          "Python",
+          "SetStoreUpdateService",
+          "bash",
+          "com.apple.WebKit.GPU",
+          "com.apple.WebKit.Networking",
+          "com.apple.WebKit.WebContent",
+          "com.apple.audio.SandboxHelper",
+          "dirname",
+          "dlv",
+          "gh",
+          "git",
+          "gopls",
+          "java",
+          "openidea",
+          "python3.9",
+          "ruby",
+          "rustup",
+          "sh",
+          "unzip",
+          "wget",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        479,
+        484,
+        516,
+        493,
+        493
+      ],
+      "reload": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "forcedExit": 0,
+      "swept": 0
+    },
+    {
+      "id": "lite",
+      "round": 0,
+      "load": [
+        3.42041015625,
+        3.744140625,
+        4.443359375
+      ],
+      "version": {
+        "short": "0.9.2",
+        "build": "0.9.2"
+      },
+      "start": "2026-12-31T17:17:23.673Z",
+      "launch": {
+        "samples": 268,
+        "endMs": 44521.4,
+        "projectWindowMs": 466.7,
+        "tailFootprint": 377279480,
+        "peakFootprint": 425432032,
+        "tailCpuPercent": 2.31041191443785,
+        "cpuSeconds": 8.195092,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "com.apple.SafariPlatformSupport",
+          "git",
+          "java",
+          "java-navigation",
+          "lithe",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        461,
+        402,
+        419,
+        435,
+        384
+      ],
+      "reload": [
+        161,
+        128,
+        154,
+        126,
+        111
+      ],
+      "forcedExit": 0,
+      "swept": 0,
+      "lspInitializedMs": 2182
+    },
+    {
+      "id": "idea",
+      "round": 0,
+      "load": [
+        3.25341796875,
+        3.58837890625,
+        4.33154296875
+      ],
+      "version": {
+        "short": "2026.2.4",
+        "build": "IU-262.11879.100"
+      },
+      "start": "2026-12-31T17:18:28.052Z",
+      "launch": {
+        "samples": 270,
+        "endMs": 45004.5,
+        "projectWindowMs": 3905.5,
+        "tailFootprint": 4110662920,
+        "peakFootprint": 4252105968,
+        "tailCpuPercent": 353.1917608239176,
+        "cpuSeconds": 201.575704,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "cef_server",
+          "cef_server Helper",
+          "cef_server Helper (Renderer)",
+          "com.apple.SafariPlatformSupport",
+          "fsnotifier",
+          "git",
+          "idea",
+          "java",
+          "jetbrainsd",
+          "jspawnhelper",
+          "node",
+          "open",
+          "profiles",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "reload": [
+        null,
+        null,
+        null,
+        null,
+        1722
+      ],
+      "forcedExit": 1,
+      "swept": 0
+    },
+    {
+      "id": "winc",
+      "round": 0,
+      "load": [
+        6.18798828125,
+        5.31396484375,
+        4.974609375
+      ],
+      "version": {
+        "short": "0.4.0",
+        "build": "0.4.0"
+      },
+      "start": "2026-12-31T17:20:27.895Z",
+      "launch": {
+        "samples": 269,
+        "endMs": 44997,
+        "projectWindowMs": 448.7,
+        "tailFootprint": 81577928,
+        "peakFootprint": 147523504,
+        "tailCpuPercent": 0.007011310314898695,
+        "cpuSeconds": 1.598572,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "com.apple.SafariPlatformSupport",
+          "curl",
+          "winc"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "reload": [
+        143,
+        158,
+        148,
+        183,
+        189
+      ],
+      "forcedExit": 0,
+      "swept": 0
+    },
+    {
+      "id": "openidea",
+      "round": 1,
+      "load": [
+        3.53662109375,
+        4.71533203125,
+        4.7802734375
+      ],
+      "version": {
+        "short": "0.1.63",
+        "build": "0.1.63"
+      },
+      "start": "2026-12-31T17:21:56.280Z",
+      "launch": {
+        "samples": 267,
+        "endMs": 44504.8,
+        "projectWindowMs": 1401.5,
+        "tailFootprint": 2135752576,
+        "peakFootprint": 2179456896,
+        "tailCpuPercent": 37.4318507842306,
+        "cpuSeconds": 45.336026,
+        "processesSeen": [
+          "Python",
+          "SetStoreUpdateService",
+          "bash",
+          "com.apple.WebKit.GPU",
+          "com.apple.WebKit.Networking",
+          "com.apple.WebKit.WebContent",
+          "com.apple.audio.SandboxHelper",
+          "dlv",
+          "gh",
+          "git",
+          "gopls",
+          "java",
+          "openidea",
+          "rm",
+          "ruby",
+          "rustup",
+          "sh",
+          "unzip",
+          "wget",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        469,
+        542,
+        503,
+        453,
+        503
+      ],
+      "reload": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "forcedExit": 0,
+      "swept": 0
+    },
+    {
+      "id": "lite",
+      "round": 1,
+      "load": [
+        4.39111328125,
+        4.859375,
+        4.8408203125
+      ],
+      "version": {
+        "short": "0.9.2",
+        "build": "0.9.2"
+      },
+      "start": "2026-12-31T17:23:25.213Z",
+      "launch": {
+        "samples": 269,
+        "endMs": 44539.5,
+        "projectWindowMs": 385.9,
+        "tailFootprint": 430035432,
+        "peakFootprint": 447582696,
+        "tailCpuPercent": 3.2288609328546682,
+        "cpuSeconds": 8.341805,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "git",
+          "java",
+          "java-navigation",
+          "lithe",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "error": "Java file not visible",
+      "forcedExit": 0,
+      "swept": 0,
+      "lspInitializedMs": 3222,
+      "retry": {
+        "id": "lite",
+        "round": 1,
+        "load": [
+          2.849609375,
+          3.7880859375,
+          4.53173828125
+        ],
+        "version": {
+          "short": "0.9.2",
+          "build": "0.9.2"
+        },
+        "start": "2026-12-31T17:38:52.686Z",
+        "launch": {
+          "samples": 264,
+          "endMs": 44531.8,
+          "projectWindowMs": 423,
+          "tailFootprint": 373445648,
+          "peakFootprint": 473896096,
+          "tailCpuPercent": 2.360155542823434,
+          "cpuSeconds": 7.417057,
+          "processesSeen": [
+            "SetStoreUpdateService",
+            "com.apple.SafariPlatformSupport",
+            "git",
+            "java",
+            "java-navigation",
+            "lithe",
+            "xcodebuild"
+          ]
+        },
+        "size": [
+          1920,
+          1088
+        ],
+        "git": [
+          547,
+          408,
+          392,
+          421,
+          375
+        ],
+        "reload": [
+          183,
+          157,
+          74,
+          105,
+          157
+        ],
+        "forcedExit": 0,
+        "swept": 0,
+        "lspInitializedMs": 672
+      }
+    },
+    {
+      "id": "idea",
+      "round": 1,
+      "load": [
+        5.10400390625,
+        4.974609375,
+        4.88330078125
+      ],
+      "version": {
+        "short": "2026.2.4",
+        "build": "IU-262.11879.100"
+      },
+      "start": "2026-12-31T17:24:30.459Z",
+      "launch": {
+        "samples": 269,
+        "endMs": 44519,
+        "projectWindowMs": 3559.4,
+        "tailFootprint": 4177936080,
+        "peakFootprint": 4309352120,
+        "tailCpuPercent": 371.06635824436535,
+        "cpuSeconds": 208.314005,
+        "processesSeen": [
+          "MTLCompilerService",
+          "SetStoreUpdateService",
+          "cef_server",
+          "cef_server Helper",
+          "cef_server Helper (Renderer)",
+          "com.apple.SafariPlatformSupport",
+          "fsnotifier",
+          "git",
+          "idea",
+          "java",
+          "jetbrainsd",
+          "jspawnhelper",
+          "node",
+          "profiles",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "reload": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "forcedExit": 1,
+      "swept": 0
+    },
+    {
+      "id": "winc",
+      "round": 1,
+      "load": [
+        5.8701171875,
+        5.93798828125,
+        5.3310546875
+      ],
+      "version": {
+        "short": "0.4.0",
+        "build": "0.4.0"
+      },
+      "start": "2026-12-31T17:26:31.929Z",
+      "launch": {
+        "samples": 270,
+        "endMs": 45007.6,
+        "projectWindowMs": 404.9,
+        "tailFootprint": 81201120,
+        "peakFootprint": 147261384,
+        "tailCpuPercent": 0.2305010167005567,
+        "cpuSeconds": 1.854748,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "com.apple.SafariPlatformSupport",
+          "curl",
+          "winc"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "reload": [
+        150,
+        259
+      ],
+      "error": "disturbed: Spaces Bar is on screen (Mission Control or App Exposé)",
+      "forcedExit": 0,
+      "swept": 0,
+      "retry": {
+        "id": "winc",
+        "round": 1,
+        "load": [
+          4.1328125,
+          3.892578125,
+          4.5087890625
+        ],
+        "version": {
+          "short": "0.4.0",
+          "build": "0.4.0"
+        },
+        "start": "2026-12-31T17:39:56.912Z",
+        "launch": {
+          "samples": 269,
+          "endMs": 44532,
+          "projectWindowMs": 435.4,
+          "tailFootprint": 80398304,
+          "peakFootprint": 146737096,
+          "tailCpuPercent": 0.00900794000583126,
+          "cpuSeconds": 1.608007,
+          "processesSeen": [
+            "SetStoreUpdateService",
+            "com.apple.SafariPlatformSupport",
+            "curl",
+            "winc"
+          ]
+        },
+        "size": [
+          1920,
+          1088
+        ],
+        "git": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "reload": [
+          238,
+          166,
+          289,
+          193,
+          157
+        ],
+        "forcedExit": 0,
+        "swept": 0
+      }
+    },
+    {
+      "id": "full",
+      "round": 1,
+      "load": [
+        4.08935546875,
+        5.2353515625,
+        5.11279296875
+      ],
+      "version": {
+        "short": "0.9.2",
+        "build": "0.9.2"
+      },
+      "start": "2026-12-31T17:27:59.010Z",
+      "launch": {
+        "samples": 268,
+        "endMs": 44512.5,
+        "projectWindowMs": 611.9,
+        "tailFootprint": 769660520,
+        "peakFootprint": 775116368,
+        "tailCpuPercent": 46.148058491071396,
+        "cpuSeconds": 34.215388,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "com.apple.SafariPlatformSupport",
+          "git",
+          "java",
+          "jspawnhelper",
+          "lithe",
+          "lithe-java-backend",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        789,
+        507,
+        554,
+        478,
+        557
+      ],
+      "reload": [
+        163,
+        187,
+        195,
+        168,
+        166
+      ],
+      "forcedExit": 1,
+      "swept": 0,
+      "lspInitializedMs": 8524
+    },
+    {
+      "id": "zed",
+      "round": 1,
+      "load": [
+        4.0009765625,
+        4.93359375,
+        5.0048828125
+      ],
+      "version": {
+        "short": "1.31.0",
+        "build": "20261202.153132"
+      },
+      "start": "2026-12-31T17:29:14.476Z",
+      "launch": {
+        "samples": 269,
+        "endMs": 44546.4,
+        "projectWindowMs": 597.7,
+        "tailFootprint": 1238143320,
+        "peakFootprint": 1289408856,
+        "tailCpuPercent": 22.302523144930827,
+        "cpuSeconds": 22.21182,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "git",
+          "java",
+          "java-lsp-proxy",
+          "node",
+          "xcodebuild",
+          "zed",
+          "zsh"
+        ]
+      },
+      "size": [
+        1920,
+        1089
+      ],
+      "git": [
+        966,
+        298,
+        341,
+        372,
+        434
+      ],
+      "reload": [
+        177,
+        286,
+        175,
+        281,
+        296
+      ],
+      "forcedExit": 0,
+      "swept": 0
+    },
+    {
+      "id": "idea",
+      "round": 2,
+      "load": [
+        3.62646484375,
+        4.62939453125,
+        4.88427734375
+      ],
+      "version": {
+        "short": "2026.2.4",
+        "build": "IU-262.11879.100"
+      },
+      "start": "2026-12-31T17:30:19.729Z",
+      "launch": {
+        "samples": 270,
+        "endMs": 44547.2,
+        "projectWindowMs": 3193.2,
+        "tailFootprint": 4297678316,
+        "peakFootprint": 4447550944,
+        "tailCpuPercent": 452.7133927875343,
+        "cpuSeconds": 233.528347,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "cef_server",
+          "cef_server Helper",
+          "cef_server Helper (Renderer)",
+          "com.apple.SafariPlatformSupport",
+          "env",
+          "fsnotifier",
+          "git",
+          "idea",
+          "java",
+          "jetbrainsd",
+          "jspawnhelper",
+          "node",
+          "profiles",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "reload": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "forcedExit": 1,
+      "swept": 0
+    },
+    {
+      "id": "winc",
+      "round": 2,
+      "load": [
+        6.18310546875,
+        5.8896484375,
+        5.40087890625
+      ],
+      "version": {
+        "short": "0.4.0",
+        "build": "0.4.0"
+      },
+      "start": "2026-12-31T17:32:22.200Z",
+      "launch": {
+        "samples": 270,
+        "endMs": 44551.3,
+        "projectWindowMs": 444,
+        "tailFootprint": 81889224,
+        "peakFootprint": 147785648,
+        "tailCpuPercent": 0.009673887621559144,
+        "cpuSeconds": 1.78416,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "com.apple.SafariPlatformSupport",
+          "curl",
+          "winc"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "reload": [
+        173,
+        157,
+        153,
+        173,
+        183
+      ],
+      "forcedExit": 0,
+      "swept": 0
+    },
+    {
+      "id": "full",
+      "round": 2,
+      "load": [
+        3.73046875,
+        5.09814453125,
+        5.140625
+      ],
+      "version": {
+        "short": "0.9.2",
+        "build": "0.9.2"
+      },
+      "start": "2026-12-31T17:33:49.922Z",
+      "launch": {
+        "samples": 269,
+        "endMs": 44550.3,
+        "projectWindowMs": 453.2,
+        "tailFootprint": 770864696,
+        "peakFootprint": 776181280,
+        "tailCpuPercent": 42.27118735995715,
+        "cpuSeconds": 31.398951,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "com.apple.SafariPlatformSupport",
+          "git",
+          "java",
+          "jspawnhelper",
+          "lithe",
+          "lithe-java-backend",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        548,
+        303,
+        488,
+        427,
+        489
+      ],
+      "reload": [
+        158,
+        191,
+        135,
+        162,
+        161
+      ],
+      "forcedExit": 1,
+      "swept": 0,
+      "lspInitializedMs": 10249
+    },
+    {
+      "id": "zed",
+      "round": 2,
+      "load": [
+        4.57666015625,
+        4.951171875,
+        5.072265625
+      ],
+      "version": {
+        "short": "1.31.0",
+        "build": "20261202.153132"
+      },
+      "start": "2026-12-31T17:35:04.420Z",
+      "launch": {
+        "samples": 268,
+        "endMs": 44532.8,
+        "projectWindowMs": 578.4,
+        "tailFootprint": 1278808456,
+        "peakFootprint": 1298043272,
+        "tailCpuPercent": 24.899991186560182,
+        "cpuSeconds": 24.439387,
+        "processesSeen": [
+          "Python",
+          "SetStoreUpdateService",
+          "git",
+          "java",
+          "java-lsp-proxy",
+          "java_home",
+          "node",
+          "path_helper",
+          "xcodebuild",
+          "zed",
+          "zsh"
+        ]
+      },
+      "size": [
+        1920,
+        1089
+      ],
+      "git": [
+        771,
+        306,
+        279,
+        296,
+        288
+      ],
+      "reload": [
+        199,
+        176,
+        235,
+        269,
+        175
+      ],
+      "forcedExit": 0,
+      "swept": 0
+    },
+    {
+      "id": "openidea",
+      "round": 2,
+      "load": [
+        3.9482421875,
+        4.69921875,
+        4.96875
+      ],
+      "version": {
+        "short": "0.1.63",
+        "build": "0.1.63"
+      },
+      "start": "2026-12-31T17:36:08.774Z",
+      "launch": {
+        "samples": 267,
+        "endMs": 44521.1,
+        "projectWindowMs": 1415.8,
+        "tailFootprint": 2142363472,
+        "peakFootprint": 2180833104,
+        "tailCpuPercent": 40.44721928468776,
+        "cpuSeconds": 44.522286,
+        "processesSeen": [
+          "Python",
+          "SetStoreUpdateService",
+          "bash",
+          "clangd",
+          "com.apple.WebKit.GPU",
+          "com.apple.WebKit.Networking",
+          "com.apple.WebKit.WebContent",
+          "com.apple.audio.SandboxHelper",
+          "dlv",
+          "gh",
+          "git",
+          "gopls",
+          "java",
+          "openidea",
+          "python3.9",
+          "ruby",
+          "rustup",
+          "sh",
+          "unzip",
+          "wget",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        500,
+        484,
+        439,
+        521,
+        515
+      ],
+      "reload": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "forcedExit": 0,
+      "swept": 0
+    },
+    {
+      "id": "lite",
+      "round": 2,
+      "load": [
+        2.46240234375,
+        4.0322265625,
+        4.6826171875
+      ],
+      "version": {
+        "short": "0.9.2",
+        "build": "0.9.2"
+      },
+      "start": "2026-12-31T17:37:37.326Z",
+      "launch": {
+        "samples": 269,
+        "endMs": 45004.5,
+        "projectWindowMs": 456.6,
+        "tailFootprint": 373183576,
+        "peakFootprint": 433804352,
+        "tailCpuPercent": 2.3781849575338994,
+        "cpuSeconds": 7.943042,
+        "processesSeen": [
+          "SetStoreUpdateService",
+          "com.apple.SafariPlatformSupport",
+          "git",
+          "java",
+          "java-navigation",
+          "lithe",
+          "xcodebuild"
+        ]
+      },
+      "size": [
+        1920,
+        1088
+      ],
+      "git": [
+        519,
+        392,
+        404,
+        440,
+        402
+      ],
+      "reload": [
+        142,
+        118,
+        145,
+        153,
+        139
+      ],
+      "forcedExit": 0,
+      "swept": 0,
+      "lspInitializedMs": 1842
+    }
+  ]
+}

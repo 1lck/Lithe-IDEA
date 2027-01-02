@@ -87,9 +87,13 @@ func (a *App) serviceTreeToolbar(p *project, b *runConfigBrowser) {
 		ui.Part("expand")
 		if _, clicked := a.toolIconButton(i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, false); clicked {
 			ui.After(func() {
-				clear(b.closed)
-				b.rowsDirty = true
+				if a.project != p {
+					return
+				}
 				b.group = ""
+				for _, g := range b.groups {
+					b.setRunConfigGroupOpen("", g.key, true)
+				}
 			})
 		}
 		ui.Part("collapse")
@@ -100,9 +104,7 @@ func (a *App) serviceTreeToolbar(p *project, b *runConfigBrowser) {
 				}
 				selected := p.runConfigs.treeGroup(p.serviceConfiguration())
 				for _, g := range b.groups {
-					if !b.closed[g.key] {
-						b.toggleRunConfigGroup(selected, g.key)
-					}
+					b.setRunConfigGroupOpen(selected, g.key, false)
 				}
 			})
 		}

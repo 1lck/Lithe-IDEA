@@ -129,31 +129,35 @@ func TestMarkdownContentsJumpsToHeading(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	d := openMarkdown(t, h, longMarkdown())
 	s := d.markdown
-	h.click(center(h.hitLabeled(i18n.Shared(h.app.language(), "desktop.markdown.contents"))))
-	if !s.contentsOpen {
-		t.Fatal("Contents did not open the list of headings")
-	}
-	var entry gfx.Rect
-	for _, label := range h.driver.Snapshot().Labels {
-		// The list's rows are in its own smaller type; the page shows the same heading too.
-		if label.Value == "Part 12" && label.FontSize == 12.5 {
-			entry = label.Bounds
-		}
-	}
-	if entry.Width == 0 {
-		t.Fatalf("the list does not show the twelfth heading: %v", h.driver.Snapshot().Labels)
-	}
-	h.click(center(entry))
-	h.settle()
-	if s.contentsOpen {
-		t.Fatal("choosing a heading left the list open")
-	}
+	chooseMarkdownHeading(t, h, s, "Part 12")
 	want, _ := s.view.YAtSource(s.source, s.headings[11].start)
 	if math.Abs(float64(s.scroll-want)) > 1 {
 		t.Fatalf("the page is at %v, want the heading at %v", s.scroll, want)
 	}
 	if line := editorTopLine(d); line != 55 {
 		t.Fatalf("the source's top line is %d, want the heading's line 55", line)
+	}
+}
+
+func chooseMarkdownHeading(t *testing.T, h *harness, s *markdownPreviewState, heading string) {
+	t.Helper()
+	h.sendNamed(i18n.Shared(h.app.language(), "desktop.markdown.contents"))
+	if !s.contentsOpen {
+		t.Fatal("Contents did not open the list of headings")
+	}
+	var entry gfx.Rect
+	for _, label := range h.driver.Snapshot().Labels {
+		// The list's rows are in its own smaller type; the page shows the same heading too.
+		if label.Value == heading && label.FontSize == 12.5 {
+			entry = label.Bounds
+		}
+	}
+	if entry.Width == 0 {
+		t.Fatalf("the list does not show %q: %v", heading, h.driver.Snapshot().Labels)
+	}
+	h.sendClick(center(entry))
+	if s.contentsOpen {
+		t.Fatal("choosing a heading left the list open")
 	}
 }
 

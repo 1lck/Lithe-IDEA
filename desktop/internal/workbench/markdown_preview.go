@@ -20,10 +20,9 @@ import (
 )
 
 // A Markdown file opens as a two-column editor: its source on the left and the rendered page on
-// the right, the two scrolled together by source line. The switch at the end of the group's tab
+// the right. They scroll together by default. The switch at the end of the group's tab
 // strip shows the source alone, both, or the page alone, and the Contents button before it lists
-// the page's headings to jump to. The button is in the strip rather than on the page because
-// nothing can be drawn over a web page.
+// the page's headings to jump to.
 //
 // Where the system has a web engine the page is a web page of Core's HTML (markdown_web.go), so
 // that the HTML, SVG, math and diagrams a file holds are shown. Before the window's web host is
@@ -37,6 +36,7 @@ import (
 const (
 	markdownPreviewMaxBytes = 1 << 20
 	markdownPadding         = 12
+	markdownLineHeight      = 20
 	markdownContentsRow     = 22
 	// markdownContentsMax is the most the heading list grows to before it scrolls.
 	markdownContentsMax   = 400
@@ -97,19 +97,39 @@ type markdownPreviewState struct {
 	windowed           bool
 	shown              markdownWindow
 	lineBase, byteBase int
+	// Even one source window can exceed Viva's visual line limit after wrapping.
+	// In that case layout covers only this part of source, keeping its full outline.
+	layoutWindow markdownWindow
+	layoutScroll float32
+	paintY       float32
+	wrapped      []markdownWrappedBlock
 	// pendingLine is the line of the file, from 0, the page shows at its top once it has the
 	// window that holds it, -1 for none; keepOffset is the byte of the file it keeps at its top
 	// through the next layout, -1 for none.
 	pendingLine, keepOffset int
+	pendingColumn           int
+	pendingWheelSync        bool
+	// A source range can yield several blocks. Keep the block (from 1) and
+	// the distance into it when the source offset alone would be ambiguous.
+	keepBlock int
+	keepInset float32
 	// parsed is Viva's parse of source, which keeps the byte range of each block; doc is what
 	// the page draws: parsed with the HTML of its common tags converted (markdownhtml).
 	parsed   markdown.Document
 	doc      markdown.Document
 	view     components.MarkdownView
 	headings []markdownHeading
-	// laidWidth and laidRevision say what the view was laid out for.
+	topLevel int
+	// These switches belong to the tab and survive mode and renderer changes.
+	syncScroll   bool
+	lineNumbers  bool
+	numberSample string
+	numberLabels *markdownNumberLabels
+	// Images invalidate the width, keeping the old layout's source mapping intact.
 	laidWidth    float32
 	laidRevision int
+	laidSize     float32
+	laidFonts    uint32
 	// scroll is how far down the page is, in the page's own pixels; height is the page's height
 	// and area where it was painted last.
 	scroll, height float32
@@ -156,7 +176,7 @@ func (a *App) markdownState(p *project, d *document) *markdownPreviewState {
 	if d.markdown != nil {
 		return d.markdown
 	}
-	s := &markdownPreviewState{revision: -1, laidRevision: -1, pendingLine: -1, keepOffset: -1}
+	s := &markdownPreviewState{revision: -1, laidRevision: -1, pendingLine: -1, keepOffset: -1, syncScroll: true}
 	s.win.revision = -1
 	d.markdown = s
 	s.input = ui.Handlers{
@@ -168,9 +188,30 @@ func (a *App) markdownState(p *project, d *document) *markdownPreviewState {
 			before := s.scroll
 			s.scroll = s.clamp(s.scroll + dy)
 			if s.scroll == before {
-				return gfx.EventResult{Handled: true}
+				// A sparse layout may fit on screen before the top reaches
+				// the margin. Only an actual wheel event advances past it.
+				w := s.layoutWindow
+				// A cut can be in the middle of a line longer than both
+				// layouts. Rounding to either line start would skip text.
+				var line, column int
+				if w.to != 0 && dy > 0 && w.to < len(s.source) {
+					line = sort.SearchInts(s.lineStarts, w.to+1) - 1
+					column = w.to - s.lineStart(line)
+				} else if dy < 0 && w.from > 0 {
+					line = sort.SearchInts(s.lineStarts, w.from) - 1
+					if s.source[w.from-1] != '\n' || w.from-s.lineStart(line) > markdownLayoutSpan {
+						column = w.from - s.lineStart(line)
+					}
+				} else {
+					return gfx.EventResult{Handled: true}
+				}
+				s.pendingLine, s.pendingColumn = s.lineBase+line, column
+				s.pendingWheelSync = s.syncScroll
+				return gfx.EventResult{Handled: true, Repaint: true}
 			}
-			s.leadEditor(d)
+			if s.syncScroll {
+				s.leadEditor(d)
+			}
 			return gfx.EventResult{Handled: true, Repaint: true}
 		},
 		Pointer: func(event gfx.PointerEvent) gfx.EventResult {
@@ -214,20 +255,23 @@ func (s *markdownPreviewState) sync(d *document) {
 	if s.revision == revision && s.path == d.path && s.windowed == windowed && s.shown == window {
 		return
 	}
-	keep := -1
 	if s.path != d.path {
 		s.scroll = 0
+		s.keepOffset = -1
+		s.layoutWindow = markdownWindow{}
 		s.contents = ui.ListState{}
 		s.cancelImages()
 		s.path = d.path
-	} else if windowed && s.windowed && s.laidRevision == s.revision {
-		// Another window, or the same one of an edited text, keeps the place of the page's top.
-		if offset, ok := s.view.SourceAtY(s.source, s.scroll); ok {
-			keep = s.byteBase + offset
-		}
+	} else if (windowed || s.windowed || s.layoutWindow.to != 0) && s.laidRevision == s.revision {
+		// This includes crossing the whole-document threshold in either direction.
+		s.rememberTop()
 	}
-	s.revision, s.windowed, s.shown, s.keepOffset = revision, windowed, window, keep
+	if s.shown != window {
+		s.layoutWindow = markdownWindow{}
+	}
+	s.revision, s.windowed, s.shown = revision, windowed, window
 	s.lineBase, s.byteBase = window.lineBase(), window.byteBase()
+	s.numberSample = strconv.Itoa(max(text.LineCount(), 10))
 	s.too = window.to-window.from > markdownWindowMaxBytes
 	s.headings = s.headings[:0]
 	s.lineStarts = s.lineStarts[:0]
@@ -263,7 +307,31 @@ func (s *markdownPreviewState) sync(d *document) {
 			}
 		}
 		line := float64(sort.SearchInts(s.lineStarts, b.Start+1) + s.lineBase)
-		s.headings = append(s.headings, markdownHeading{level: b.Level, text: title.String(), start: b.Start, line: line})
+		s.addHeading(markdownHeading{level: b.Level, text: title.String(), start: b.Start, line: line})
+	}
+}
+
+func (s *markdownPreviewState) addHeading(h markdownHeading) {
+	if len(s.headings) == 0 || h.level < s.topLevel {
+		s.topLevel = h.level
+	}
+	s.headings = append(s.headings, h)
+}
+
+func (a *App) markdownPreviewSwitches(p *project, d *document) {
+	if d.pageMode == pageSource {
+		return
+	}
+	s := a.markdownState(p, d)
+	if d.pageMode == pageSplit {
+		label := i18n.Shared(a.language(), "desktop.markdown.syncScroll")
+		if a.editorStripSwitch("mdSync", label, icons.Link2, &s.syncScroll) {
+			s.led, s.followOnce = false, s.syncScroll
+			s.showContents(false)
+		}
+	}
+	if !a.markdownWebEnabled() {
+		a.editorStripSwitch("mdNumbers", i18n.Shared(a.language(), "desktop.markdown.sourceLineNumbers"), icons.ScrollText, &s.lineNumbers)
 	}
 }
 
@@ -306,7 +374,7 @@ func (a *App) pageModeSwitch(d *document) {
 				from := d.pageMode
 				d.pageMode = next
 				// The side coming back takes up where the side shown alone was.
-				if s := d.markdown; s != nil {
+				if s := d.markdown; s != nil && s.syncScroll {
 					switch from {
 					case pageSource:
 						s.led, s.followOnce = false, true
@@ -371,9 +439,8 @@ func (a *App) markdownPage(p *project, d *document) {
 // of d's page, which looks pressed while the contents are shown. It is not shown with the source
 // alone or while the page has no headings.
 //
-// A web page draws its contents itself, as an outline over its top right that stays while the
-// user goes from heading to heading (markdown.js); the button turns it on and off. The page Viva
-// draws shows them as a list under the button, which closes once a heading is chosen.
+// A web page draws its own outline. Keep it in the page even when independent scrolling
+// is enabled. Only an explicit heading selection should then move the source.
 func (a *App) markdownContentsButton(p *project, d *document) {
 	if d.pageMode == pageSource {
 		return
@@ -412,18 +479,12 @@ func (a *App) markdownContentsButton(p *project, d *document) {
 		return
 	}
 	jump := -1
-	// Each heading is indented by how much deeper it is than the shallowest heading, so a page
-	// whose headings start at the second level is not indented throughout.
-	top := s.headings[0].level
-	for _, h := range s.headings {
-		top = min(top, h.level)
-	}
 	spec := ui.PopoverSpec{Align: ui.End, Width: markdownContentsWidth, ConsumeOutsidePress: true, Title: title}
 	ui.Popover(button, &s.contentsOpen, spec, func() {
 		height := min(float32(len(s.headings))*markdownContentsRow, markdownContentsMax)
 		ui.List(&s.contents, len(s.headings), func(row ui.ListRow) {
 			h := s.headings[row.Index]
-			indent := markdownContentsInset + float32(h.level-top)*markdownContentsIndent
+			indent := markdownContentsInset + float32(h.level-s.topLevel)*markdownContentsIndent
 			row.Element.FillWidth().Height(markdownContentsRow).PadSides(0, markdownContentsInset, 0, indent).Items(ui.Center).
 				Radius(a.theme.Metrics.RadiusItem()).Hover(ui.Look{}.Background(a.colors.Hover)).Children(func() {
 				ui.Text(h.text).FontSize(12.5).Color(a.colors.Text).Ellipsis().Shrink(1)
@@ -459,78 +520,181 @@ func (s *markdownPreviewState) jump(d *document, index int) {
 	if w := s.web; w != nil {
 		w.line = heading.line
 		w.entry.view.Send(markdownPageScroll{Type: "scroll", Line: heading.line})
-		s.leadEditor(d)
-		return
+	} else {
+		s.scrollTo(heading.start)
 	}
-	s.scrollTo(d, heading.start)
+	// A short layout can clamp the preview to its start, far from the heading.
+	if d.pageMode == pageSplit {
+		if y, ok := editorOffsetForLine(d, heading.line); ok {
+			s.setEditorScroll(d, y)
+		}
+	}
 }
 
-// showLine puts source line (from 0) at the top of d's page, for a place chosen outside the page
-// while the page is shown alone, its editor hidden.
+// showLine puts source line (from 0) at the top of d's page for a place chosen outside it.
 func (s *markdownPreviewState) showLine(d *document, line int) {
 	if w := s.web; w != nil {
 		w.line = float64(line + 1)
 		w.entry.view.Send(markdownPageScroll{Type: "scroll", Line: w.line})
 		return
 	}
-	if s.windowed {
+	if d.view.TextSnapshot().Len() > markdownPreviewMaxBytes {
 		// The line may be outside the window shown: the paint that has its window goes there.
-		s.pendingLine = line
+		s.pendingLine, s.pendingColumn = line, 0
 		return
 	}
-	s.scrollTo(d, d.view.TextSnapshot().LineStart(line))
+	s.scrollTo(d.view.TextSnapshot().LineStart(line))
+}
+
+// Viva maps the very top and bottom to the ends of its input. A partial
+// layout uses the full source's coordinates, so stay within its actual cuts.
+func (s *markdownPreviewState) sourceAtTop() (int, bool) {
+	if s.win.anchorScroll == s.scroll && len(s.view.Anchors()) != 0 {
+		return s.win.anchorOffset, true
+	}
+	offset, ok := s.sourceAtY(s.scroll)
+	if w := s.layoutWindow; w.to != 0 {
+		offset = min(max(offset, w.from), w.to)
+	}
+	if ok {
+		s.win.anchorScroll, s.win.anchorOffset = s.scroll, offset
+	}
+	return offset, ok
+}
+
+// rememberTop keeps a file offset across both layout and source window changes.
+// Several HTML paragraphs can share one source range. In that case YAtSource
+// always finds the first one, so keep the paragraph and the distance into it.
+func (s *markdownPreviewState) rememberTop() {
+	s.keepOffset, s.keepBlock = -1, 0
+	blocks := s.view.Anchors()
+	i := sort.Search(len(blocks), func(i int) bool { return blocks[i].Bottom >= s.scroll })
+	if i < len(blocks) && (i > 0 && blocks[i-1].Start == blocks[i].Start ||
+		i+1 < len(blocks) && blocks[i+1].Start == blocks[i].Start) {
+		first := sort.Search(i, func(j int) bool { return blocks[j].Start >= blocks[i].Start })
+		s.keepOffset = s.byteBase + blocks[i].Start
+		s.keepBlock, s.keepInset = i-first+1, s.scroll-blocks[i].Top
+	} else if offset, ok := s.sourceAtTop(); ok {
+		s.keepOffset = s.byteBase + offset
+	}
+}
+
+func (s *markdownPreviewState) restoreTop() {
+	at := s.keepOffset - s.byteBase
+	s.keepOffset = -1
+	if at < 0 || at > len(s.source) {
+		return
+	}
+	if s.keepBlock > 0 {
+		blocks := s.view.Anchors()
+		i := sort.Search(len(blocks), func(i int) bool { return blocks[i].Start >= at }) + s.keepBlock - 1
+		if i < len(blocks) && blocks[i].Start == at {
+			s.scroll = blocks[i].Top + s.keepInset
+			return
+		}
+	}
+	if y, ok := s.yAtSource(at); ok {
+		s.scroll = y
+	}
 }
 
 // paintMarkdown lays the page out for the width it has and draws it scrolled. Beside the source
 // it first follows the editor when the editor scrolled or the page was laid out again.
 func (a *App) paintMarkdown(dc *ui.DrawContext, d *document, s *markdownPreviewState) {
 	s.area = dc.Rect
-	width := dc.Rect.Width - 2*markdownPadding
+	gutter := float32(0)
+	var numberStyle gfx.TextStyle
+	if s.lineNumbers {
+		numberStyle = gfx.TextStyle{Size: a.theme.Metrics.FontSizeS, Color: a.colors.Subtle, Mono: true, MonoFace: a.editorFont().Face}
+		gutter = dc.Canvas.TextWidthStyle(s.numberSample, numberStyle) + markdownPadding
+	}
+	width := dc.Rect.Width - 2*markdownPadding - gutter
 	if width <= 0 {
 		return
 	}
 	relaid := false
-	if s.laidRevision != s.revision || s.laidWidth != width {
-		// Laid out again for another width, the page keeps the source at its top there.
-		keep := -1
-		if s.laidRevision == s.revision && s.laidWidth > 0 {
-			if offset, ok := s.view.SourceAtY(s.source, s.scroll); ok {
-				keep = offset
-			}
+	size, fonts := a.theme.Metrics.FontSizeM, dc.Canvas.FontGeneration()
+	move := s.moveLayout(d)
+	if move || s.laidRevision != s.revision || s.laidWidth != width || s.laidSize != size || s.laidFonts != fonts {
+		// A new width or an image can move the content above the visible source.
+		if s.laidRevision == s.revision {
+			s.rememberTop()
 		}
-		style := components.MarkdownStyle{Size: a.theme.Metrics.FontSizeM, LineHeight: 20, Image: s.image}
-		s.height = s.view.Layout(dc.Canvas, style, &s.doc, width) + 2*markdownPadding
+		style := components.MarkdownStyle{Size: size, LineHeight: markdownLineHeight, Image: s.image}
+		s.height = s.layout(dc.Canvas, style, width, d, move) + 2*markdownPadding
+		s.indexWrappedBlocks(dc.Canvas)
+		s.win.anchorScroll = -1
 		s.laidWidth, s.laidRevision = width, s.revision
+		s.laidSize, s.laidFonts = size, fonts
 		relaid = true
-		if keep >= 0 {
-			if y, ok := s.view.YAtSource(s.source, keep); ok {
-				s.scroll = y
-			}
-		}
-		if at := s.keepOffset - s.byteBase; s.keepOffset >= 0 && at >= 0 && at <= len(s.source) {
-			if y, ok := s.view.YAtSource(s.source, at); ok {
-				s.scroll = y
-			}
-		}
-		s.keepOffset = -1
+		s.restoreTop()
 	}
-	if s.pendingLine >= 0 && (!s.windowed || (s.win.picked && s.shown == s.win.window)) {
-		if y, ok := s.view.YAtSource(s.source, s.lineStart(s.pendingLine-s.lineBase)); ok {
+	if s.pendingLine >= 0 && s.revision == d.view.Revision() && (!s.windowed || (s.win.picked && s.shown == s.win.window)) {
+		if y, ok := s.yAtSource(s.lineStart(s.pendingLine-s.lineBase) + s.pendingColumn); ok {
 			s.scroll = y
 		}
-		s.pendingLine = -1
+		s.pendingLine, s.pendingColumn = -1, 0
+		if s.pendingWheelSync {
+			s.pendingWheelSync = false
+			s.scroll = s.clamp(s.scroll)
+			s.leadEditor(d)
+		}
 	}
-	if d.pageMode == pageSplit || s.followOnce {
+	if s.syncScroll && (d.pageMode == pageSplit || s.followOnce) {
 		s.followEditor(d.view, relaid || s.followOnce)
 		s.followOnce = false
 	}
 	s.scroll = s.clamp(s.scroll)
+	s.layoutScroll = s.scroll
+	if s.lineNumbers {
+		s.paintLineNumbers(dc.Canvas, gutter-markdownPadding, numberStyle)
+	}
+	s.paintY = dc.Rect.Y + markdownPadding - s.scroll
 	s.view.Paint(dc.Canvas, components.MarkdownPaint{
 		Look: components.MarkdownLookFor(a.theme),
-		X:    dc.Rect.X + markdownPadding, Y: dc.Rect.Y + markdownPadding - s.scroll,
+		X:    dc.Rect.X + markdownPadding + gutter, Y: s.paintY,
 		Clip:  dc.Rect,
 		Links: s.input.Parts(),
 	})
+}
+
+// Keep labels for a screenful of blocks. Positions always come from the current layout,
+// including after images load or a paragraph wraps at a different width.
+type markdownNumberLabels [128]struct {
+	line int
+	text string
+}
+
+func (s *markdownPreviewState) blockLine(start int) int {
+	if start == 0 && s.shown.firstBlockLine != 0 {
+		return s.shown.firstBlockLine
+	}
+	return s.lineBase + sort.SearchInts(s.lineStarts, start+1)
+}
+
+func (s *markdownPreviewState) paintLineNumbers(canvas *gfx.Canvas, width float32, style gfx.TextStyle) {
+	anchors := s.view.Anchors()
+	if s.numberLabels == nil {
+		s.numberLabels = new(markdownNumberLabels)
+	}
+	top := s.scroll - markdownPadding
+	first := sort.Search(len(anchors), func(i int) bool { return anchors[i].Top+markdownLineHeight > top })
+	for i := first; i < len(anchors) && anchors[i].Top < top+s.area.Height; i++ {
+		block := anchors[i]
+		if i > 0 && anchors[i-1].Start == block.Start {
+			continue // One HTML source block can produce several layout blocks.
+		}
+		line := s.blockLine(block.Start)
+		if i == 0 && s.layoutWindow.firstBlockLine != 0 {
+			line = s.layoutWindow.firstBlockLine
+		}
+		label := &s.numberLabels[i%len(s.numberLabels)]
+		if label.line != line {
+			label.line, label.text = line, strconv.Itoa(line)
+		}
+		rect := gfx.Rect{X: s.area.X + markdownPadding, Y: s.area.Y + block.Top - top, Width: width, Height: markdownLineHeight}
+		canvas.LabelAligned(label.text, rect, style, gfx.AlignRight)
+	}
 }
 
 // clamp keeps a scroll of the page inside it.
@@ -550,12 +714,16 @@ func (s *markdownPreviewState) lineStart(i int) int {
 	return s.lineStarts[i]
 }
 
-// scrollTo puts the offset of the page's source at the top of the page and, beside the source,
-// scrolls the editor to the same line.
-func (s *markdownPreviewState) scrollTo(d *document, offset int) {
+// scrollTo puts the offset of the page's source at the top of the native page.
+func (s *markdownPreviewState) scrollTo(offset int) {
+	s.pendingWheelSync = false
+	s.pendingColumn = 0
+	if w := s.layoutWindow; w.to != 0 && (offset < w.from || offset >= w.to) {
+		s.pendingLine = s.lineBase + sort.SearchInts(s.lineStarts, offset+1) - 1
+		return
+	}
 	if y, ok := s.view.YAtSource(s.source, offset); ok {
 		s.scroll = s.clamp(y)
-		s.leadEditor(d)
 	}
 }
 
@@ -577,6 +745,23 @@ func (s *markdownPreviewState) followEditor(v *editorview.View, force bool) {
 	}
 }
 
+// A long line can span several layouts. Hit the left edge of the editor's
+// top row so both layout selection and scrolling use the same source byte,
+// even when wrapped rows contain different numbers of bytes.
+func (s *markdownPreviewState) wrappedRowStart(v *editorview.View, line int) (int, bool) {
+	local := line - s.lineBase
+	if !v.Wrap() || s.lineStart(local+1)-s.lineStart(local) <= markdownLayoutSpan {
+		return 0, false
+	}
+	_, scroll := v.ScrollOffset()
+	row, column, ok := v.PositionAt(0, v.LineTop(0)+scroll)
+	if !ok || row != line {
+		return 0, false
+	}
+	offset, ok := v.ByteOffset(line, column)
+	return offset - s.byteBase, ok
+}
+
 // pageOffsetForEditor is the page scroll that shows at its top the source line at the top of the
 // editor, as far into the line's rendering as the editor is into the line.
 func (s *markdownPreviewState) pageOffsetForEditor(v *editorview.View) (float32, bool) {
@@ -591,16 +776,27 @@ func (s *markdownPreviewState) pageOffsetForEditor(v *editorview.View) (float32,
 		}
 		return 0, false
 	}
+	start, end := s.lineStart(line-s.lineBase), s.lineStart(line-s.lineBase+1)
+	if w := s.layoutWindow; w.to != 0 && (start < w.from || end > w.to) {
+		if at, ok := s.wrappedRowStart(v, line); ok {
+			y, ok := s.yAtSource(at)
+			// Leave a row above the target when only an estimate is available.
+			if len(s.wrapped) == 0 {
+				y -= markdownLineHeight
+			}
+			return y, ok
+		}
+	}
 	from, to := v.LineTop(line), v.LineTop(line+1)
 	fraction := float32(0)
 	if to > from {
 		fraction = min(max((top-from)/(to-from), 0), 1)
 	}
-	y0, ok := s.view.YAtSource(s.source, s.lineStart(line-s.lineBase))
+	y0, ok := s.yAtSource(start)
 	if !ok {
 		return 0, false
 	}
-	y1, ok := s.view.YAtSource(s.source, s.lineStart(line-s.lineBase+1))
+	y1, ok := s.yAtSource(end)
 	if !ok {
 		y1 = y0
 	}
@@ -613,14 +809,20 @@ func (s *markdownPreviewState) editorOffsetForPage(v *editorview.View) (float32,
 	if v.LineHeight() <= 0 || len(s.lineStarts) == 0 {
 		return 0, false
 	}
-	offset, ok := s.view.SourceAtY(s.source, s.scroll)
+	offset, ok := s.sourceAtTop()
 	if !ok {
 		return 0, false
 	}
 	line := max(sort.SearchInts(s.lineStarts, offset+1)-1, 0)
+	if w := s.layoutWindow; w.to != 0 && v.Wrap() &&
+		(s.lineStart(line) < w.from || s.lineStart(line+1) > w.to) {
+		// A partial layout's progress covers only its slice of the
+		// line. Use the same source byte as the editor's wrap layout.
+		return v.SourceRowOffset(s.byteBase + offset), true
+	}
 	fraction := float32(0)
-	y0, ok0 := s.view.YAtSource(s.source, s.lineStart(line))
-	y1, ok1 := s.view.YAtSource(s.source, s.lineStart(line+1))
+	y0, ok0 := s.yAtSource(s.lineStart(line))
+	y1, ok1 := s.yAtSource(s.lineStart(line + 1))
 	if ok0 && ok1 && y1 > y0 {
 		fraction = min(max((s.scroll-y0)/(y1-y0), 0), 1)
 	}
@@ -646,9 +848,12 @@ func (s *markdownPreviewState) moveEditor(d *document) {
 	} else {
 		y, ok = s.editorOffsetForPage(d.view)
 	}
-	if !ok {
-		return
+	if ok {
+		s.setEditorScroll(d, y)
 	}
+}
+
+func (s *markdownPreviewState) setEditorScroll(d *document, y float32) {
 	x, _ := d.view.ScrollOffset()
 	d.view.SetScrollOffset(x, y)
 	s.led = true

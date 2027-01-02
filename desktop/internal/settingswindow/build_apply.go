@@ -1,6 +1,7 @@
 package settingswindow
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -9,7 +10,7 @@ import (
 // The Build pages keep their edits as drafts until the footer's Apply or OK writes them, as
 // in docs/design/build-execution-settings.html: the machine's toolchain defaults, then the
 // project's, then the trusted locations, the remote trust records and the remote workspace
-// preferences, then each debugger's stepping policy. One request is
+// preferences, then each debugger's stepping policy, then the Language Servers page's files. One request is
 // out at a time, because the toolchain scopes and the trusted locations share one writer and
 // every write is read back before the next. A failed write stops the rest and keeps the window
 // open with its drafts; Cancel writes nothing.
@@ -21,6 +22,7 @@ const (
 	applyRemoteTrust   = "remote-trust:"
 	applyRemotePrefs   = "remote-preferences:"
 	applyStepping      = "stepping:"
+	applyServers       = "language-servers:"
 )
 
 // buildApply is the footer's write of the Build drafts. Only the window thread uses it.
@@ -72,6 +74,10 @@ func (w *window) buildDrafts(language i18n.Language) (count int, targets []strin
 		count += len(pending)
 		targets = append(targets, i18n.Shared(language, "desktop.buildSettings.targetStepping"))
 	}
+	if w.languageServers.hasChanges() {
+		count += max(1, len(w.languageServers.dirty))
+		targets = append(targets, i18n.Shared(language, "desktop.languageServers.target"))
+	}
 	return count, targets
 }
 
@@ -111,6 +117,9 @@ func (w *window) startApply(close bool) {
 	}
 	for _, id := range w.steppingPending() {
 		a.steps = append(a.steps, applyStepping+id)
+	}
+	if w.languageServers.hasChanges() {
+		a.steps = append(a.steps, applyServers)
 	}
 	if !a.active() {
 		// Nothing to write: OK closes at once, Apply has nothing to do.
@@ -175,6 +184,14 @@ func (w *window) advanceApply(toolchainFailed error, stepping steppingResult) {
 			return
 		}
 		if w.toolchains.prefs.saving {
+			return
+		}
+	case a.running == applyServers:
+		if w.languageServers.saving {
+			return
+		}
+		if err := w.languageServers.failed; err != nil {
+			w.stopApply(&languageServersError{err})
 			return
 		}
 	case strings.HasPrefix(a.running, applyStepping):
@@ -281,6 +298,21 @@ func (w *window) advanceApply(toolchainFailed error, stepping steppingResult) {
 			}
 			a.steps = a.steps[1:]
 			if prefs.beginSave() {
+				a.running = step
+				return
+			}
+			continue
+		}
+		if step == applyServers {
+			if w.languageServers.busy() || w.languageServers.fields.pending {
+				return
+			}
+			if problem := w.languageServers.fields.problem; problem != "" {
+				w.stopApply(&languageServersError{errors.New(problem)})
+				return
+			}
+			a.steps = a.steps[1:]
+			if w.languageServers.beginSave() {
 				a.running = step
 				return
 			}

@@ -9,6 +9,7 @@
 package main
 
 import (
+	"html"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -19,7 +20,8 @@ import (
 )
 
 var (
-	obsidianImgRe   = regexp.MustCompile(`!\[\[([^\]|]+?)(?:\|([0-9]{2,4}))?\]\]`)
+	obsidianImgRe   = regexp.MustCompile(`!\[\[([^\]|\r\n]+?)(?:\|([0-9]{2,4}))?\]\]`)
+	obsidianPrefix  = regexp.MustCompile("^" + obsidianImgRe.String())
 	htmlImgAttrRe   = regexp.MustCompile(`(?i)<img\b[^>]*>`)
 	htmlSrcAttrRe   = regexp.MustCompile(`(?i)\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))`)
 	htmlWidthAttrRe = regexp.MustCompile(`(?i)\bwidth\s*=\s*(?:"([0-9]+)(?:px)?"|'([0-9]+)(?:px)?'|([0-9]+))`)
@@ -38,7 +40,7 @@ func (w *previewWindow) collectImageWidths(source string) {
 		if sm == nil || wm == nil {
 			continue
 		}
-		src := firstNonEmpty(sm[1], sm[2], sm[3])
+		src := html.UnescapeString(firstNonEmpty(sm[1], sm[2], sm[3]))
 		wStr := firstNonEmpty(wm[1], wm[2], wm[3])
 		if px, err := strconv.Atoi(wStr); err == nil && px >= 16 && px <= 2048 {
 			w.imageWidths[src] = px
@@ -49,7 +51,7 @@ func (w *previewWindow) collectImageWidths(source string) {
 			continue
 		}
 		if px, err := strconv.Atoi(m[2]); err == nil && px >= 16 && px <= 2048 {
-			w.imageWidths[strings.TrimSpace(m[1])] = px
+			w.imageWidths[encodeMarkdownPath(strings.TrimSpace(m[1]))] = px
 		}
 	}
 }
@@ -80,12 +82,25 @@ func videoSlotMarkdown(src string) string {
 // preprocessRichMarkdown rewrites Obsidian image embeds and inline video blocks
 // into forms Viva + markdownhtml lay out cleanly without mutating the user's buffer.
 func preprocessRichMarkdown(source string) string {
-	out := source
-	if containsVideoSyntax(out) {
-		out = preprocessVideoBlocks(out)
+	videos := containsVideoSyntax(source)
+	if !videos && !strings.Contains(source, "![[") && !hasPicture(source) {
+		return source
 	}
-	if strings.Contains(out, "![[") {
-		out = obsidianImgRe.ReplaceAllStringFunc(out, func(match string) string {
+	return expandMediaOutsideFences(source, videos, scanFenceBlocks(source))
+}
+
+func expandMediaOutsideFences(source string, videos bool, fences []fenceBlock) string {
+	expand := func(text string) string {
+		if hasPicture(text) {
+			text = expandPictures(text)
+		}
+		if videos {
+			text = preprocessVideoBlocks(text)
+		}
+		if !strings.Contains(text, "![[") {
+			return text
+		}
+		return obsidianImgRe.ReplaceAllStringFunc(text, func(match string) string {
 			sub := obsidianImgRe.FindStringSubmatch(match)
 			if len(sub) < 2 {
 				return match
@@ -97,34 +112,29 @@ func preprocessRichMarkdown(source string) string {
 			return "![" + dest + "](" + encodeMarkdownPath(dest) + ")"
 		})
 	}
-	return out
+	// Keep the same literal code ranges for both image and video embeds.
+	var result strings.Builder
+	start := 0
+	for _, fence := range fences {
+		result.WriteString(expand(source[start:fence.Start]))
+		result.WriteString(source[fence.Start:fence.End])
+		start = fence.End
+	}
+	if start == 0 {
+		return expand(source)
+	}
+	result.WriteString(expand(source[start:]))
+	return result.String()
 }
 
 // preprocessVideoBlocks replaces standalone video URLs, video embeds, and <video>
-// tags outside fenced code blocks with synthetic ![video](lithe-video://...) slots
+// tags in a non-code fragment with synthetic ![video](lithe-video://...) slots
 // while preserving line counts so heading and anchor line numbers stay aligned.
 func preprocessVideoBlocks(source string) string {
 	lines := strings.Split(source, "\n")
-	var active *fenceSpec
 	changed := false
 	for i := 0; i < len(lines); i++ {
-		raw := strings.TrimSuffix(lines[i], "\r")
-		m, l, rest, quoted, isFence := parseFenceLine(raw)
-		if active != nil {
-			if active.quoted && !quoted {
-				active = nil
-			} else if isFence && m == active.marker && l >= active.length && strings.Trim(rest, " \t") == "" {
-				active = nil
-				continue
-			} else {
-				continue
-			}
-		}
-		if isFence && (m != '`' || strings.IndexByte(rest, '`') < 0) {
-			active = &fenceSpec{marker: m, length: l, quoted: quoted}
-			continue
-		}
-		trimmed := strings.TrimSpace(raw)
+		trimmed := strings.TrimSpace(lines[i])
 		if trimmed == "" {
 			continue
 		}
@@ -146,7 +156,7 @@ func preprocessVideoBlocks(source string) string {
 		if strings.Contains(strings.ToLower(trimmed), "<video") {
 			chunk := trimmed
 			j := i
-			for !strings.Contains(strings.ToLower(chunk), "</video>") && !strings.HasSuffix(trimmed, "/>") && j+1 < len(lines) && j-i < 8 {
+			for !strings.Contains(strings.ToLower(chunk), "</video>") && !strings.HasSuffix(trimmed, "/>") && j+1 < len(lines) && j-i < videoLookahead {
 				j++
 				chunk += "\n" + strings.TrimSpace(strings.TrimSuffix(lines[j], "\r"))
 			}
@@ -166,6 +176,11 @@ func preprocessVideoBlocks(source string) string {
 	return strings.Join(lines, "\n")
 }
 
+type relHTMLLink struct {
+	text string
+	href string
+}
+
 // applyStudioHTML runs markdownhtml.Apply and additionally preserves safe
 // relative / anchor href links (./README.zh-CN.md, #section) inside HTML <a> tags.
 func applyStudioHTML(dst, parsed *markdown.Document, source string) {
@@ -174,40 +189,58 @@ func applyStudioHTML(dst, parsed *markdown.Document, source string) {
 		return
 	}
 	// Restore relative / fragment links stripped by markdownhtml.safeLink for
-	// untrusted callers; previewWindow.followLink enforces workspace containment.
+	// untrusted callers; match sequentially in document order so identical link
+	// labels pointing to different targets never collide.
 	relLinks := extractSafeRelativeHTMLLinks(source)
 	if len(relLinks) == 0 {
 		return
 	}
-	for i := range dst.Blocks {
-		spans := dst.Spans(&dst.Blocks[i])
+	targets := make(map[string][]string, len(relLinks))
+	for _, link := range relLinks {
+		targets[link.text] = append(targets[link.text], link.href)
+	}
+	assign := func(spans []markdown.Span) {
 		for j := range spans {
 			if spans[j].Link != "" {
 				continue
 			}
-			txt := strings.TrimSpace(spans[j].Text)
-			if dest, ok := relLinks[txt]; ok {
-				spans[j].Link = dest
+			label := strings.TrimSpace(spans[j].Text)
+			if left := targets[label]; len(left) > 0 {
+				spans[j].Link = left[0]
+				// Plain text can read the same as a link's label. Keep the last
+				// target, so that such text never takes the link's away.
+				if len(left) > 1 {
+					targets[label] = left[1:]
+				}
 			}
 		}
 	}
+	for i := range dst.Blocks {
+		b := &dst.Blocks[i]
+		if b.Kind == markdown.Table {
+			for _, cell := range dst.Cells(b) {
+				assign(dst.CellSpans(cell))
+			}
+			continue
+		}
+		assign(dst.Spans(b))
+	}
 }
 
-func extractSafeRelativeHTMLLinks(source string) map[string]string {
+func extractSafeRelativeHTMLLinks(source string) []relHTMLLink {
 	matches := htmlRelAnchorRe.FindAllStringSubmatch(source, -1)
 	if len(matches) == 0 {
 		return nil
 	}
-	out := make(map[string]string, len(matches))
+	out := make([]relHTMLLink, 0, len(matches))
 	for _, m := range matches {
 		href := strings.TrimSpace(firstNonEmpty(m[2], m[3]))
 		if !isSafeRelativeHref(href) {
 			continue
 		}
-		inner := stripSimpleHTMLTags(m[5])
-		inner = strings.TrimSpace(inner)
+		inner := strings.TrimSpace(stripSimpleHTMLTags(m[5]))
 		if inner != "" {
-			out[inner] = href
+			out = append(out, relHTMLLink{text: inner, href: href})
 		}
 	}
 	return out

@@ -9,6 +9,7 @@ func (w *window) markdownEditingCard() {
 	lang := w.marketLanguage()
 	values := &w.sess.values
 	floating, top := !values.HideMarkdownFloatingBar, values.MarkdownToolbar
+	focus, typewriter := values.MarkdownFocusMode, values.MarkdownTypewriterMode
 	w.card(i18n.Shared(lang, "settings.editor.markdownEditing"), i18n.Shared(lang, "settings.editor.markdownEditingHelp"), func() {
 		ui.Part("markdown-floating")
 		changed := ui.Switch(&floating, i18n.Shared(lang, "settings.editor.markdownFloatingBar")).Changed()
@@ -19,6 +20,34 @@ func (w *window) markdownEditingCard() {
 				set(!floating, top)
 			}
 		}
+		ui.Part("markdown-focus-row")
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
+			ui.Part("markdown-focus")
+			if ui.Switch(&focus, i18n.Shared(lang, "settings.editor.markdownFocusMode")).Changed() && !w.sess.finished.Load() {
+				if values.MarkdownFocusMode != focus {
+					values.MarkdownFocusMode = focus
+					if set := w.ctrl.opts.SetMarkdownWritingModes; set != nil {
+						set(focus, values.MarkdownTypewriterMode)
+					}
+				}
+			}
+			ui.Part("markdown-focus-info")
+			w.infoButton(i18n.Shared(lang, "settings.editor.markdownFocusModeHelp"))
+		})
+		ui.Part("markdown-typewriter-row")
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
+			ui.Part("markdown-typewriter")
+			if ui.Switch(&typewriter, i18n.Shared(lang, "settings.editor.markdownTypewriterMode")).Changed() && !w.sess.finished.Load() {
+				if values.MarkdownTypewriterMode != typewriter {
+					values.MarkdownTypewriterMode = typewriter
+					if set := w.ctrl.opts.SetMarkdownWritingModes; set != nil {
+						set(values.MarkdownFocusMode, typewriter)
+					}
+				}
+			}
+			ui.Part("markdown-typewriter-info")
+			w.infoButton(i18n.Shared(lang, "settings.editor.markdownTypewriterModeHelp"))
+		})
 	})
 }
 

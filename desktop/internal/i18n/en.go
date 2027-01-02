@@ -520,7 +520,6 @@ var english = Messages{
 	Debug:     debugMessages(English),
 	Run:       runMessages(English),
 	AI:        aiMessages(English),
-	IDEAPI:    ideAPIMessages(English),
 	Sync:      syncMessages(English),
 	Worktrees: worktreeMessages(English),
 	Search:    searchMessages(English),

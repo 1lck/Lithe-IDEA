@@ -55,6 +55,8 @@ type workbench struct {
 	messages chan string
 	tabs     chan pluginservice.PluginViewRequest
 	badges   chan *pluginservice.ViewBadge
+	// shown takes the tool windows plugins show.
+	shown chan string
 	// repositories are the repositories Lithe finds workspaces in, by the workspace's folder.
 	repositories *sync.Map
 }
@@ -69,6 +71,15 @@ func (w workbench) GitRepositories(_ context.Context, root string) ([]pluginserv
 func (w workbench) OpenPluginView(ctx context.Context, _ string, request pluginservice.PluginViewRequest) error {
 	select {
 	case w.tabs <- request:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (w workbench) ShowPluginToolWindow(ctx context.Context, _, _, window string) error {
+	select {
+	case w.shown <- window:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -112,7 +123,7 @@ func startWithAgent(t *testing.T, agent map[string]any) *running {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { service.DetachWorkspaces()() })
-	window := workbench{choices: make(chan int, 1), messages: make(chan string, 8), tabs: make(chan pluginservice.PluginViewRequest, 4), badges: make(chan *pluginservice.ViewBadge, 32), repositories: &sync.Map{}}
+	window := workbench{choices: make(chan int, 1), messages: make(chan string, 8), tabs: make(chan pluginservice.PluginViewRequest, 4), badges: make(chan *pluginservice.ViewBadge, 32), shown: make(chan string, 4), repositories: &sync.Map{}}
 	if err := service.AttachWorkbench(window); err != nil {
 		t.Fatal(err)
 	}

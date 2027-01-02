@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,18 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
+
+// hoverLine moves the pointer over a line, which brings up its block controls.
+func hoverLine(t *testing.T, h *testHost, s *headless.Session, line int) {
+	t.Helper()
+	v := h.w.sourceView
+	if err := s.Move(v.TextLeft()+60, v.LineTop(line)+v.LineHeight()/2); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Frame(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	const original = "Alpha\n\nBeta\n\nGamma"
@@ -31,6 +44,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	// Place caret on "Alpha" (line 0) and convert it to H2 via block menu.
 	v.SetSelection(0, 0)
 	check(s.Frame())
+	hoverLine(t, h, s, 0)
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	if !w.gutter.menuOpen || !s.HasText(tr(w.lang, "block.turnInto")) {
@@ -46,6 +60,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	// Move line 0 ("## Alpha") down past "Beta".
 	v.SetSelection(0, 0)
 	check(s.Frame())
+	hoverLine(t, h, s, 0)
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "block.moveDown")))
@@ -57,6 +72,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	}
 
 	// Move "## Alpha" back up.
+	hoverLine(t, h, s, 2)
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "block.moveUp")))
@@ -68,6 +84,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	}
 
 	// Duplicate "## Alpha".
+	hoverLine(t, h, s, 0)
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "block.duplicate")))
@@ -81,6 +98,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	at := v.TextSnapshot().LineStart(2)
 	v.SetSelection(at, at)
 	check(s.Frame())
+	hoverLine(t, h, s, 2)
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "block.delete")))
@@ -93,6 +111,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	// Click "+" gutter button on line 0 to insert a block below and open slash menu.
 	v.SetSelection(0, 0)
 	check(s.Frame())
+	hoverLine(t, h, s, 0)
 	check(s.ClickLabel(tr(w.lang, "block.add")))
 	h.acceptEdit()
 	check(s.Frame())
@@ -183,10 +202,40 @@ func TestFrontMatterInPreviewOutlinePinAndStatusWidth(t *testing.T) {
 		t.Fatalf("missing Front Matter card in preview mode: %v", s.Texts())
 	}
 
-	// Status strip displays body word count (excluding Front Matter) and quick width picker.
-	// Body words: Overview(1) + Hello(1) + world(1) + 你好世界(4) + Details(1) + More(1) + prose(1) + here(1) = 11.
-	if !s.HasText("11 字") {
-		t.Fatalf("missing word count in status strip: %v", s.Texts())
+	// Wait deterministically for async stats to settle (bounded deadline).
+	statsReady := make(chan struct{}, 4)
+	w.statsJob.mu.Lock()
+	w.statsJob.onDone = func() {
+		select {
+		case statsReady <- struct{}{}:
+		default:
+		}
+	}
+	w.statsJob.mu.Unlock()
+	if !w.pollStats().ready {
+		select {
+		case <-statsReady:
+		case <-time.After(2 * time.Second):
+			t.Fatal("async stats did not become ready before deadline")
+		}
+	}
+	check(s.Frame())
+	if !w.stats.ready {
+		t.Fatal("async stats did not become ready after frame")
+	}
+
+	// Status strip displays compact Chinese/English counts (excluding Front Matter),
+	// with full character and paragraph breakdown inside the details popover.
+	// Body: Overview(1 EN) + Hello(1 EN) + world(1 EN) + 你好世界(4 ZH) + Details(1 EN) + More(1 EN) + prose(1 EN) + here(1 EN).
+	wantStats := trFormat(w.lang, "status.statsCompact", map[string]string{
+		"cjk": "4",
+		"en":  "7",
+	})
+	if !s.HasText(wantStats) {
+		t.Fatalf("missing stats summary %q in status strip: %v", wantStats, s.Texts())
+	}
+	if w.stats.chars != 43 || w.stats.paragraphs != 2 {
+		t.Fatalf("unexpected detailed body stats: %+v", w.stats)
 	}
 	check(s.ClickLabel(tr(w.lang, "status.width")))
 	check(s.Frame())
@@ -196,7 +245,13 @@ func TestFrontMatterInPreviewOutlinePinAndStatusWidth(t *testing.T) {
 		t.Fatalf("width preset = %q, want narrow", got)
 	}
 
-	// Mini-TOC trigger pins the outline sidebar and unpin collapses it.
+	// Mini-TOC is hidden by default to avoid scrollbar overlap; enabling ShowMiniTOC
+	// shows the trigger, which pins the outline sidebar and unpins it on click.
+	if _, err := s.Locate(tr(w.lang, "outline.pin")); err == nil {
+		t.Fatal("Mini-TOC trigger should be hidden by default")
+	}
+	_ = w.m.settings.update(func(cfg *moduleSettings) { cfg.ShowMiniTOC = true })
+	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "outline.pin")))
 	check(s.Frame())
 	if !w.outlinePinned || !s.HasText("Overview") || !s.HasText("Details") {
@@ -223,8 +278,7 @@ func TestNotionInputRulesAndListIndent(t *testing.T) {
 	// Typing "[] " converts automatically to "- [ ] ".
 	check(s.Type("["))
 	h.acceptEdit()
-	check(s.Type("]"))
-	h.acceptEdit()
+	check(s.Type("]")) // Steps over the bracket that "[" closed.
 	check(s.Type(" "))
 	h.acceptEdit()
 	h.acceptEdit() // input rule rewrite
@@ -233,26 +287,35 @@ func TestNotionInputRulesAndListIndent(t *testing.T) {
 		t.Fatalf("task input rule = %q, want '- [ ] '", got)
 	}
 
-	// Tab indents list item, Shift+Tab outdents it.
+	// Tab nests an item under the one above it. Shift+Tab takes it out again.
+	check(s.Keys("tab"))
+	if got := w.draftText(); got != "- [ ] " {
+		t.Fatalf("tab nested the first item: %q", got)
+	}
+	check(s.Type("top"))
+	h.acceptEdit()
+	check(s.Keys("enter"))
+	h.acceptEdit()
+	check(s.Frame())
 	check(s.Keys("tab"))
 	h.acceptEdit()
-	if got := v.TextSnapshot().Line(0); got != "  - [ ] " {
+	if got := v.TextSnapshot().Line(1); got != "  - [ ] " {
 		t.Fatalf("tab indent = %q", got)
 	}
 	check(s.Keys("shift+tab"))
 	h.acceptEdit()
-	if got := v.TextSnapshot().Line(0); got != "- [ ] " {
+	if got := v.TextSnapshot().Line(1); got != "- [ ] " {
 		t.Fatalf("shift+tab outdent = %q", got)
 	}
 
 	// Wrap selection with parentheses.
 	check(s.Type("note"))
 	h.acceptEdit()
-	start := len("- [ ] ")
+	start := v.TextSnapshot().LineStart(1) + len("- [ ] ")
 	v.SetSelection(start, start+len("note"))
 	check(s.Type("("))
 	h.acceptEdit()
-	if got := v.TextSnapshot().Line(0); got != "- [ ] (note)" {
+	if got := v.TextSnapshot().Line(1); got != "- [ ] (note)" {
 		t.Fatalf("pair wrap = %q", got)
 	}
 
@@ -404,6 +467,7 @@ func TestStructureMoveDiscardsStalePlanAndPreservesRacingInput(t *testing.T) {
 func TestBlockHandlePreferenceLeavesInsertAvailable(t *testing.T) {
 	h, s := openLiveEditor(t, "one\n\ntwo")
 	w := h.w
+	hoverLine(t, h, s, 0)
 	if err := w.m.settings.update(func(settings *moduleSettings) { settings.HideBlockHandle = true }); err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +493,7 @@ func TestBlockDragCancellation(t *testing.T) {
 		}
 	}
 	for _, action := range []string{"escape", "outside", "capture", "secondary", "reload"} {
-		check(s.Frame())
+		hoverLine(t, h, s, 0)
 		hit, err := s.Locate(tr(w.lang, "block.actions"))
 		check(err)
 		x, y := hit.Bounds.X+6, hit.Bounds.Y+8
@@ -535,12 +599,16 @@ func TestBlockDragReorderLiveOverlaysAndFrontMatterEdit(t *testing.T) {
 	}
 	check(s.Frame())
 
-	// Click live alert badge to cycle [!TIP] -> [!IMPORTANT].
+	hoverLine(t, h, s, w.fmLines+4)
+
+	// Click live alert badge to open 5-kind dropdown and choose [!IMPORTANT].
 	check(s.ClickLabel(tr(w.lang, "alert.changeKind")))
+	check(s.Frame())
+	check(s.ClickLabel(tr(w.lang, "alert.important")))
 	h.acceptEdit()
 	check(s.Frame())
 	if !strings.Contains(w.draftText(), "> [!IMPORTANT]") {
-		t.Fatalf("alert cycle failed: %q", w.draftText())
+		t.Fatalf("alert kind switch failed: %q", w.draftText())
 	}
 
 	// Click live checkbox overlay button to toggle task.
@@ -555,12 +623,12 @@ func TestBlockDragReorderLiveOverlaysAndFrontMatterEdit(t *testing.T) {
 	firstLine := w.fmLines + 1
 	at := v.TextSnapshot().LineStart(firstLine)
 	v.SetSelection(at, at)
-	check(s.Frame())
+	hoverLine(t, h, s, firstLine)
 	handle, err := s.Locate(tr(w.lang, "block.actions"))
 	check(err)
 	hx := handle.Bounds.X + handle.Bounds.Width/2
 	hy := handle.Bounds.Y + handle.Bounds.Height/2
-	targetY := v.LineTop(v.TextSnapshot().LineCount()-1) + 12
+	targetY := v.LineTop(v.TextSnapshot().LineCount()-1) + v.LineHeight()*0.8
 	check(s.Press(hx, hy))
 	check(s.Move(hx, targetY))
 	check(s.Frame())
@@ -655,11 +723,18 @@ func TestCaptureMarkdownStudioVisualQA(t *testing.T) {
 			} else {
 				session.SetSystemAppearance(app.AppearanceLight)
 			}
-			if err := session.Frame(); err != nil {
-				t.Fatal(err)
+			for range 2 {
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := session.Frame(); err != nil {
-				t.Fatal(err)
+			hlCtx, hlCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer hlCancel()
+			w.codeHL.waitIdle(hlCtx)
+			for range 2 {
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
 			}
 			shotPath := filepath.Join(outDir, tc.name+".png")
 			if err := session.Screenshot(shotPath); err != nil {

@@ -26,9 +26,13 @@ type moduleSettings struct {
 	DisableSyncScroll        bool            `json:"disableSyncScroll,omitempty"`
 	ShowSourceLineNumbers    bool            `json:"showSourceLineNumbers,omitempty"`
 	ShowFormattingToolbar    bool            `json:"showFormattingToolbar,omitempty"`
+	ShowMiniTOC              bool            `json:"showMiniTOC,omitempty"`
 	HideFloatingBar          bool            `json:"hideFloatingBar,omitempty"`
 	HideBlockHandle          bool            `json:"hideBlockHandle,omitempty"`
+	HideEquationNumbers      bool            `json:"hideEquationNumbers,omitempty"`
 	DisableSlashMenu         bool            `json:"disableSlashMenu,omitempty"`
+	FocusMode                bool            `json:"focusMode,omitempty"`
+	TypewriterMode           bool            `json:"typewriterMode,omitempty"`
 	DisableImagePaste        bool            `json:"disableImagePaste,omitempty"`
 	ImagePasteMode           string          `json:"imagePasteMode,omitempty"`
 	ImagePasteDir            string          `json:"imagePasteDir,omitempty"`

@@ -26,7 +26,9 @@ export function loadSide(dir, expected, required = scenarios) {
   validateChecks(raw['checks.jsonl']);
   const suites = {};
   for (const key of Object.keys(scenarios)) {
-    suites[key] = readSuite(key, raw[`${key}.txt`], required[key]);
+    // The original Markdown module had both live benchmarks before its suite was registered.
+    const names = key === 'markdown' && !required[key] ? ['BenchmarkMarkdownLiveTyping', 'BenchmarkMarkdownLiveScroll'] : required[key];
+    suites[key] = readSuite(key, raw[`${key}.txt`], names);
     if (!isDeepStrictEqual(suites[key].machine, suites.editor.machine)) throw new Error(`${dir}: machine differs in ${key}`);
   }
   const rss = files.filter(file => file.startsWith('history-')).map(file => historyRSS(raw[file], suites.editor.machine.goos));

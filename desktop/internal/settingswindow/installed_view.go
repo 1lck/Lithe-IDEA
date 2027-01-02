@@ -581,7 +581,10 @@ func (w *window) installedList(language i18n.Language, facts []PluginFacts) {
 				if len(fact.Unmet) > 0 {
 					ui.Text(PluginDependencyText(language, fact.Unmet[0])).FontSize(11).Color(w.pal.danger).Ellipsis()
 				} else {
-					ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
+					ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+						w.experimentalBadge(language, fact.ID, false)
+						ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
+					})
 				}
 			})
 			w.inProcessOnlyMark(language, fact, false)
@@ -695,6 +698,7 @@ func (w *window) installedHeader(language i18n.Language, fact PluginFacts) {
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				ui.Text(installedName(fact)).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
 				w.installedOriginBadge(language, fact)
+				w.experimentalBadge(language, fact.ID, true)
 				w.inProcessOnlyMark(language, fact, true)
 			})
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
@@ -1404,8 +1408,28 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionWorkspaceSearchProviders")
 	case "build.options.read":
 		return i18n.Shared(language, "desktop.marketplace.permissionBuildOptionsRead")
+	case "build.options.write":
+		return i18n.Shared(language, "desktop.marketplace.permissionBuildOptionsWrite")
+	case "build.model.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionBuildModelRead")
+	case "build.execute":
+		return i18n.Shared(language, "desktop.marketplace.permissionBuildExecute")
 	case "build.configuration.watch":
 		return i18n.Shared(language, "desktop.marketplace.permissionBuildConfigurationWatch")
+	case "diagnostics.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionDiagnosticsRead")
+	case "diagnostics.check":
+		return i18n.Shared(language, "desktop.marketplace.permissionDiagnosticsCheck")
+	case "symbols.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionSymbolsRead")
+	case "run.configurations.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionRunConfigurationsRead")
+	case "run.configurations.execute":
+		return i18n.Shared(language, "desktop.marketplace.permissionRunConfigurationsExecute")
+	case "operations.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionOperationsRead")
+	case "operations.stop":
+		return i18n.Shared(language, "desktop.marketplace.permissionOperationsStop")
 	case "documents.read":
 		return i18n.Shared(language, "desktop.marketplace.permissionDocumentsRead")
 	case "documents.save":
@@ -1420,6 +1444,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionEditorActions")
 	case "editor.providers":
 		return i18n.Shared(language, "desktop.marketplace.permissionEditorProviders")
+	case "themes.register":
+		return i18n.Shared(language, "desktop.marketplace.permissionThemesRegister")
 	case "languageServer.request":
 		return i18n.Shared(language, "desktop.marketplace.permissionLanguageServerRequest")
 	case "credentials.store":

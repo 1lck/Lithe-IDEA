@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
@@ -50,6 +51,32 @@ func (w pluginWorkbench) EditorColorDecorationsChanged(root string) {
 		}
 		a.colorProvidersChanged(p)
 	})
+}
+
+// EditorLineDecorationsChanged asks again for the line decorations of the open documents when a
+// plugin registers or withdraws a provider of them, which is also how it says its data changed.
+func (w pluginWorkbench) EditorLineDecorationsChanged(root string) {
+	w.app.post(func(a *App) {
+		p, err := a.projectAt(root)
+		if err != nil {
+			return // The window moved on; the old context has no visible documents.
+		}
+		a.lineProvidersChanged(p)
+	})
+}
+
+// RegisterThemes offers a running plugin's themes in every window of this preferences directory.
+func (w pluginWorkbench) RegisterThemes(ctx context.Context, themes core.ThemePlugin) (func(), error) {
+	runtime, err := onWindow(w.app, ctx, func(a *App) (*appearance.Runtime, error) {
+		if a.settingsSubscription == nil || a.settingsSubscription.themes == nil {
+			return nil, hostError(pluginservice.CodePreconditionFailed, "The window has not loaded its themes.")
+		}
+		return a.settingsSubscription.themes, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return runtime.Register(themes), nil
 }
 
 // EditorLanguageProvidersChanged invalidates only documents selected by the new or withdrawn registration.
@@ -341,6 +368,7 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 	if (request.SelectionBefore == nil) != (request.SelectionAfter == nil) || request.SelectionBefore != nil && len(request.Edits) == 0 {
 		return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "Supply both selections with a non-empty edit batch.")
 	}
+	plugin := pluginCaller(ctx)
 	coreEdits := make([]core.EditorTextEdit, 0, len(request.Edits))
 	for _, edit := range request.Edits {
 		if edit.Range.Start.Line < 0 || edit.Range.Start.Column < 0 || edit.Range.End.Line < 0 || edit.Range.End.Column < 0 {
@@ -377,12 +405,13 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		}
 		current := d.view.Revision()
 		if current != request.ExpectedVersion {
+			a.nativeEditorEdit(ctx, d, plugin, current, false)
 			return prepared{}, staleDocument(current)
 		}
 		if d.view.ReadOnly() {
 			return prepared{}, hostError(pluginservice.CodeReadOnly, "The document is read-only.")
 		}
-		if d.view.IsComposing() {
+		if d.view.IsComposing() || d.custom.view.composing() {
 			return prepared{}, hostError(pluginservice.CodeBusy, "An input method composition is active.")
 		}
 		if d.large {
@@ -449,12 +478,13 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		}
 		current := d.view.Revision()
 		if current != request.ExpectedVersion || !d.view.TextSnapshot().Same(snapshot.rope) {
+			a.nativeEditorEdit(ctx, d, plugin, current, false)
 			return pluginservice.EditResult{}, staleDocument(current)
 		}
 		if d.view.ReadOnly() {
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeReadOnly, "The document is read-only.")
 		}
-		if d.view.IsComposing() {
+		if d.view.IsComposing() || d.custom.view.composing() {
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeBusy, "An input method composition is active.")
 		}
 		if d.large {
@@ -488,6 +518,7 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 			}
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "An edit or selection has invalid positions.")
 		}
+		a.nativeEditorEdit(ctx, d, plugin, current, true)
 		return pluginservice.EditResult{DocumentID: documentPublicID(d), Version: d.view.Revision(), Applied: true}, nil
 	})
 }

@@ -25,7 +25,6 @@ type Messages struct {
 	Debug     DebugMessages
 	Run       RunMessages
 	AI        AIMessages
-	IDEAPI    IDEAPIMessages
 	Sync      SyncMessages
 	Worktrees WorktreeMessages
 	Console   ConsoleMessages
@@ -586,12 +585,12 @@ type SettingsMessages struct {
 	Debuggers          string
 	Console            string
 	TrustedLocations   string
+	LanguageServers    string
 	RemoteWorkspace    string
 	Languages          string
 	Tools              string
 	SearchPage         string
 	AI                 string
-	IDEAPI             string
 	// PageLater is the body of a page the new desktop client does not offer yet.
 	PageLater string
 

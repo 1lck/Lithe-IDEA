@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm } from 'node:fs/promises';
-import { createWriteStream } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -36,7 +36,9 @@ export function plan(catalog, lock, target) {
   const files = new Set();
   const result = [];
   for (const item of catalog.plugins) {
-    if ((!item.defaultBundled && !item.updateOnly) || (item.target && item.target !== target)) continue;
+    const modes = Number(Boolean(item.defaultBundled)) + Number(Boolean(item.optional)) + Number(Boolean(item.updateOnly));
+    if (modes > 1) throw Error('Conflicting module distribution flags');
+    if (modes === 0 || (item.target && item.target !== target)) continue;
     const { id, version, localArchive } = item;
     if (![id, version].every(v => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(v)) ||
         typeof localArchive !== 'string' || !localArchive.split('/').every(v => /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(v)) || files.has(localArchive.toLowerCase())) throw Error('Invalid or duplicate module path');
@@ -78,10 +80,36 @@ export async function stage(entries, root, get = fetch) {
   }
 }
 
+// Local builds reuse only complete, digest-checked directories. The caller serializes builds
+// and gives each lock and platform a separate directory. Never replace an existing directory.
+export async function stageLocal(entries, root, get = fetch) {
+  const existing = await stat(root).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (existing) {
+    for (const { localArchive, digest } of entries) {
+      const file = path.join(root, localArchive);
+      const hash = createHash('sha256');
+      for await (const chunk of createReadStream(file)) hash.update(chunk);
+      if (hash.digest('hex') !== digest) throw Error('SHA256 mismatch. Remove the cached directory and retry: ' + root);
+    }
+    return;
+  }
+  await mkdir(path.dirname(root), { recursive: true });
+  const work = await mkdtemp(root + '.part-');
+  try {
+    await stage(entries, path.join(work, 'packages'), get);
+    await rename(path.join(work, 'packages'), root);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const target = process.argv[2];
   const read = async name => JSON.parse(await readFile(`module/${name}.json`, 'utf8'));
   const lock = process.argv[3] ? JSON.parse(await readFile(process.argv[3], 'utf8')) : await read('official-plugins.lock');
   const entries = plan(await read('official-plugins'), lock, target);
-  await stage(entries, `.artifacts/distribution/${target}`);
+  if (process.argv[4]) await stageLocal(entries, process.argv[4]);
+  else await stage(entries, `.artifacts/distribution/${target}`);
 }

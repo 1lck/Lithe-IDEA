@@ -23,7 +23,7 @@ const pluginListingTimeout = 30 * time.Second
 type pluginListings struct {
 	// service reads the index and the icons: it learns the CNB icon mirrors from the index.
 	service *marketplace.Service
-	// fetch reads the index, and icon the SVG at an address in it.
+	// fetch reads the index, and icon the image at an address in it.
 	fetch func(context.Context) (marketplace.Snapshot, error)
 	icon  func(ctx context.Context, address string) (gfx.Icon, error)
 
@@ -42,7 +42,7 @@ func (a *App) newPluginListings() *pluginListings {
 	l.fetch = func(ctx context.Context) (marketplace.Snapshot, error) {
 		return service.Fetch(ctx, marketplace.CommunityRepositoryURL, core.MarketplaceThirdParty, marketplaceHostPlatform(), pluginhost.Declared().Clone())
 	}
-	// The cache keeps only SVGs the renderer compiled, so a file that cannot be drawn is never
+	// The cache keeps only images the renderer compiled, so a file that cannot be drawn is never
 	// stored and a stored one that no longer compiles is dropped and read again.
 	// A bundled listing's icon is inside the executable and touches neither network nor cache.
 	l.icon = func(ctx context.Context, address string) (gfx.Icon, error) {
@@ -53,7 +53,7 @@ func (a *App) newPluginListings() *pluginListings {
 		}
 		var icon gfx.Icon
 		_, err := service.ReadIcon(ctx, address, pluginicons.MaxFileBytes, func(data []byte) (err error) {
-			icon, err = pluginicons.CompileSVG(address, data)
+			icon, err = pluginicons.Compile(address, data)
 			return err
 		})
 		if err != nil {

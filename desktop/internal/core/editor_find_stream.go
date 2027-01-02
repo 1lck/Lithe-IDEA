@@ -37,13 +37,31 @@ type EditorTextSource interface {
 // Core owns matching, navigation, limits and rejection of bulk replacement.
 func (c *Client) FindEditorTextChunks(ctx context.Context, source EditorTextSource, input EditorFindRequest) (EditorFindResult, error) {
 	var result EditorFindResult
+	err := executeChunkedDocument(ctx, "editor.find", source, input, &result)
+	return result, err
+}
+
+// MarkdownStatsChunks streams an immutable native document snapshot into Core's
+// markdown.stats scanner without flattening the rope into one contiguous string.
+func (c *Client) MarkdownStatsChunks(ctx context.Context, source EditorTextSource) (MarkdownStats, error) {
+	var result MarkdownStats
+	err := executeChunkedDocument(ctx, "markdown.stats", source, struct{}{}, &result)
+	return result, err
+}
+
+// executeChunkedDocument lends the source to Core for this synchronous call.
+// Both commands have the same cancellation and native buffer lifetime.
+func executeChunkedDocument(ctx context.Context, command string, source EditorTextSource, input, result any) error {
 	if err := ctx.Err(); err != nil {
-		return result, err
+		return err
+	}
+	if source == nil {
+		return &Error{Command: command, Code: CodeInvalidRequest, Details: "missing_editor_text_source"}
 	}
 	id := fmt.Sprintf("desktop-%d", nextCoreOperation.Add(1))
-	request, err := json.Marshal(requestEnvelope{OperationID: id, Command: "editor.find", Payload: input, Origin: requestOriginOf(ctx)})
+	request, err := json.Marshal(requestEnvelope{OperationID: id, Command: command, Payload: input, Origin: requestOriginOf(ctx)})
 	if err != nil {
-		return result, err
+		return err
 	}
 	stop := watchCancellation(ctx, id)
 	defer stop()
@@ -57,8 +75,7 @@ func (c *Client) FindEditorTextChunks(ctx context.Context, source EditorTextSour
 		defer C.lithe_core_free_string(response)
 		data = C.GoBytes(unsafe.Pointer(response), C.int(C.strlen(response)))
 	}
-	err = decodeResponse(ctx, "editor.find", data, &result)
-	return result, err
+	return decodeResponse(ctx, command, data, result)
 }
 
 //export goLitheDocumentRead

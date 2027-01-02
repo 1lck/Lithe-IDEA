@@ -95,13 +95,14 @@ func (a *App) editorGroup(id string) ui.Box {
 					return
 				}
 				if isMarkdownDocument(doc) {
+					a.markdownPreviewSwitches(p, doc)
 					a.markdownContentsButton(p, doc)
 					a.pageModeSwitch(doc)
 				} else if (isSVGDocument(doc) && a.previewWeb()) || a.htmlPreviewable(doc) {
 					a.pageModeSwitch(doc)
 				}
 				if doc != nil {
-					a.softWrapSwitch()
+					a.editorStripSwitch("wrap", a.text.Editor.SoftWrap, icons.WrapText, &a.softWrap)
 				}
 			})
 		})
@@ -179,31 +180,27 @@ func (a *App) groupBody(id string, doc *document) {
 	}
 }
 
-// softWrapSwitch declares the switch that turns soft wrapping of the open files on and off,
-// at the end of the strip of a group that shows a file. It looks pressed while wrapping is
-// on. The click takes effect in this paint, which sets every view it paints to the new state.
-func (a *App) softWrapSwitch() {
-	on := a.softWrap
-	ui.Part("wrap")
-	button := ui.SwitchBase(&on, a.text.Editor.SoftWrap).
+// editorStripSwitch applies the change before the group's body is declared.
+func (a *App) editorStripSwitch(part, label string, symbol gfx.Icon, on *bool) bool {
+	ui.Part(part)
+	button := ui.SwitchBase(on, label).
 		Size(shellHideSize, shellHideSize).Shrink(0).HitOutset(0, 0, 0, 0).
 		Radius(a.theme.Metrics.RadiusItem()).
 		Pressed(ui.Look{}.Background(a.colors.Active)).
 		Focus(ui.Look{}.Ring(2, a.theme.Ring))
+	changed := button.Changed()
 	icon := a.colors.Subtle
-	if on {
+	if *on {
 		button = button.Background(a.colors.Active)
 		icon = a.colors.Text
 	} else {
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
-	button.Tooltip(a.text.Editor.SoftWrap).Children(func() {
-		ui.Icon(icons.WrapText).Size(shellIconSize, shellIconSize).Color(icon).
+	button.Tooltip(label).Children(func() {
+		ui.Icon(symbol).Size(shellIconSize, shellIconSize).Color(icon).
 			StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 	})
-	if button.Changed() {
-		a.softWrap = on
-	}
+	return changed
 }
 
 // documentView declares the control of an open file in the group that shows it. The editor
@@ -309,7 +306,7 @@ func (a *App) documentInput(p *project, d *document) {
 	d.draw = func(dc *ui.DrawContext) {
 		v := d.view
 		prefs := a.editorPreferences
-		v.SetPresentation(a.editorPresentation())
+		v.SetPresentation(a.documentEditorPresentation(d))
 		v.Bind(d.hit, d.input.Parts())
 		// The minimap's button was declared by the last paint; its click turns the minimap of
 		// every view off or on, so the views painted after it in this paint follow too.

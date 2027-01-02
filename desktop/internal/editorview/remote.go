@@ -104,12 +104,12 @@ func (v *View) LineRowAt(y float32) (line int, fraction float32, ok bool) {
 	if at < 0 {
 		return 0, 0, false
 	}
-	row := int(at / v.lineH)
+	row := v.contentRowAt(at)
 	if row >= v.rowCount() {
 		return 0, 0, false
 	}
 	line, _ = v.rowLine(row)
-	return line, (at - float32(row)*v.lineH) / v.lineH, true
+	return line, (at - v.rowTop(row)) / v.lineH, true
 }
 
 // SetHoverBand says the pointer is on band (0 top, 1 middle, 2 bottom) of the row of line, a fold's

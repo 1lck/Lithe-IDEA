@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/ulikunitz/xz"
 )
 
 type transportFunc func(*http.Request) (*http.Response, error)
@@ -498,5 +499,68 @@ func TestPrepareCleansAbandonedAtomicArchiveTemps(t *testing.T) {
 	}
 	if _, err := os.Stat(abandoned); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("abandoned archive temp remained: %v", err)
+	}
+}
+
+func TestPrepareLanguageServerFormats(t *testing.T) {
+	const content = "standalone executable"
+	var gz, txz bytes.Buffer
+	single := gzip.NewWriter(&gz)
+	if _, err := io.WriteString(single, content); err != nil {
+		t.Fatal(err)
+	}
+	if err := single.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := gzip.NewReader(bytes.NewReader(tarArchive(t, member{name: "bin/worker", body: content, mode: 0700})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	stream, err := xz.NewWriter(&txz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(stream, archive); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for format, data := range map[string][]byte{"tar.xz": txz.Bytes(), "gz": gz.Bytes(), "raw": []byte(content)} {
+		t.Run(format, func(t *testing.T) {
+			artifact := selected(data, format, "1")
+			artifact.StripPrefix = ""
+			manager, _ := testManager(t, map[string][]byte{artifact.URL: data})
+			if _, err := manager.Prepare(t.Context(), artifact, validateBody(content), nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestPrepareServerArchiveRestoresOnlyEntryPointMode(t *testing.T) {
+	body := zipArchive(t, member{name: "distribution/bin/worker", body: "server"}, member{name: "distribution/bin/data", body: "data"})
+	artifact := selected(body, "zip", "1")
+	artifact.RequireExecutable = true
+	manager, _ := testManager(t, map[string][]byte{artifact.URL: body})
+	ctx := testContext(t)
+	installed, err := manager.Prepare(ctx, artifact, validateBody("server"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		for file, want := range map[string]os.FileMode{"worker": 0o100, "data": 0} {
+			info, err := os.Stat(filepath.Join(installed.Home, "bin", file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm() & 0o111; got != want {
+				t.Fatalf("execute bits of %s = %o, want %o", file, got, want)
+			}
+		}
+	}
+	if _, found, err := manager.Verify(ctx, artifact); err != nil || !found {
+		t.Fatalf("verify after extraction: found %v, err %v", found, err)
 	}
 }

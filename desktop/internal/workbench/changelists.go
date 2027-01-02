@@ -74,6 +74,9 @@ type changeListState struct {
 	// while only the default list exists.
 	members map[string]string
 	scope   *core.ChangeListScope
+	// summary is the last activeSummary, made for summaryKey.
+	summary    *activeSummary
+	summaryKey activeSummaryKey
 	// statusGen counts the statuses the project read; projected is the one members and scope
 	// were computed for.
 	statusGen, projected int
@@ -338,6 +341,9 @@ func (a *App) setGit(p *project, g gitState, generation uint64) bool {
 	}
 	g.tree = newTreeStatusWithAliases(p.root, g.aliases, g.status)
 	g.revision = p.git.revision + 1
+	if head := p.observe.head; head != nil && (generation > head.statusGeneration || !p.watchesGitRoot(g)) {
+		p.observe.head = nil
+	}
 	p.git = g
 	if g.err == nil && p.commit.stagingActive() {
 		p.reapplyPendingStaging()
@@ -522,38 +528,58 @@ func (p *project) listChanges(id string) []core.GitChange {
 
 // activeChanges are the changes a stage all and a commit take: the active list's, or every
 // change while only the default list exists.
-func (p *project) activeChanges() []core.GitChange {
-	if !p.lists.inUse() {
-		return p.git.status.Changes
+// The slice is shared and must not be changed.
+func (p *project) activeChanges() []core.GitChange { return p.activeSummary().changes }
+
+// activeSummary is what the Commit tool window asks about the active list on every frame, most
+// of it several times. It is worked out once per status, staging write and list assignment.
+type activeSummary struct {
+	changes []core.GitChange
+	// staged counts the changes that have something staged; allStaged and toggleable are the
+	// answers of the functions of those names.
+	staged                int
+	allStaged, toggleable bool
+	// otherStaged says a change of another list is staged.
+	otherStaged bool
+}
+
+// activeSummaryKey changes with everything a summary is made from. gen is the generation of the
+// commit rows, which every status, staging write and list assignment advances.
+type activeSummaryKey struct {
+	first                *core.GitChange
+	count                int
+	gen                  uint64
+	statusGen, projected int
+	inUse                bool
+	active               string
+}
+
+func (p *project) activeSummary() *activeSummary {
+	l, changes := &p.lists, p.git.status.Changes
+	key := activeSummaryKey{count: len(changes), gen: p.commit.files.gen, statusGen: l.statusGen, projected: l.projected, inUse: l.inUse(), active: l.activeID()}
+	if len(changes) > 0 {
+		key.first = &changes[0]
 	}
-	return p.listChanges(p.lists.activeID())
+	if l.summary != nil && l.summaryKey == key {
+		return l.summary
+	}
+	s := &activeSummary{changes: changes}
+	if key.inUse {
+		s.changes = p.listChanges(key.active)
+	}
+	s.staged = countStaged(s.changes)
+	s.allStaged, s.toggleable = allStaged(s.changes), hasToggleable(s.changes)
+	s.otherStaged = key.inUse && countStaged(changes) > s.staged
+	l.summary, l.summaryKey = s, key
+	return s
 }
 
 // activeStagedCount is the number of the active list's changes that have something staged.
-func (p *project) activeStagedCount() int {
-	n := 0
-	for _, change := range p.activeChanges() {
-		if change.Staged {
-			n++
-		}
-	}
-	return n
-}
+func (p *project) activeStagedCount() int { return p.activeSummary().staged }
 
 // otherStaged reports that a change of another list than the active one is staged, which a
 // commit of the active list would refuse to take.
-func (p *project) otherStaged() bool {
-	if !p.lists.inUse() {
-		return false
-	}
-	active := p.lists.activeID()
-	for _, change := range p.git.status.Changes {
-		if change.Staged && p.changeListOf(change) != active {
-			return true
-		}
-	}
-	return false
-}
+func (p *project) otherStaged() bool { return p.activeSummary().otherStaged }
 
 // commitScope is the scope a commit of the active list passes, nil while only the default
 // list exists.

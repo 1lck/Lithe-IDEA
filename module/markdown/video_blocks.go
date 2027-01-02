@@ -19,11 +19,13 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -37,6 +39,7 @@ const (
 	videoSlotBaseW   float32 = 480
 	videoSlotBaseH   float32 = 306 // 270px (16:9 stage) + 36px control bar
 	videoControlBarH float32 = 36
+	videoLookahead           = 8
 )
 
 type videoBlock struct {
@@ -131,6 +134,13 @@ func isVideoExtension(p string) bool {
 }
 
 func scanVideoBlocks(source string, baseLine int) []videoBlock {
+	if !containsVideoSyntax(source) {
+		return nil
+	}
+	return videosOutsideFences(source, baseLine, scanFenceBlocks(source))
+}
+
+func videosOutsideFences(source string, baseLine int, fences []fenceBlock) []videoBlock {
 	lines := splitSourceLines(source, 0)
 	var out []videoBlock
 	seen := make(map[string]int)
@@ -139,24 +149,14 @@ func scanVideoBlocks(source string, baseLine int) []videoBlock {
 		seen[src] = n + 1
 		return src + "#" + strconv.Itoa(n)
 	}
-	var active *fenceSpec
 	for i := 0; i < len(lines); i++ {
-		raw := lines[i].text
-		m, l, rest, quoted, isFence := parseFenceLine(raw)
-		if active != nil {
-			if active.quoted && !quoted {
-				active = nil
-			} else if isFence && m == active.marker && l >= active.length && strings.Trim(rest, " \t") == "" {
-				active = nil
-				continue
-			} else {
-				continue
-			}
+		for len(fences) > 0 && lines[i].start >= fences[0].End {
+			fences = fences[1:]
 		}
-		if isFence && (m != '`' || strings.IndexByte(rest, '`') < 0) {
-			active = &fenceSpec{marker: m, length: l, quoted: quoted}
+		if len(fences) > 0 && lines[i].start >= fences[0].Start {
 			continue
 		}
+		raw := lines[i].text
 		trimmed := strings.TrimSpace(raw)
 		if trimmed == "" {
 			continue
@@ -217,7 +217,10 @@ func scanVideoBlocks(source string, baseLine int) []videoBlock {
 		if strings.Contains(strings.ToLower(trimmed), "<video") {
 			chunk := trimmed
 			j := i
-			for !strings.Contains(strings.ToLower(chunk), "</video>") && !strings.HasSuffix(trimmed, "/>") && j+1 < len(lines) && j-i < 8 {
+			for !strings.Contains(strings.ToLower(chunk), "</video>") && !strings.HasSuffix(trimmed, "/>") && j+1 < len(lines) && j-i < videoLookahead {
+				if len(fences) > 0 && lines[j+1].start >= fences[0].Start {
+					break
+				}
 				j++
 				chunk += "\n" + strings.TrimSpace(lines[j].text)
 			}
@@ -528,30 +531,72 @@ func resolveRemoteVideoURL(rawURL string) (string, error) {
 	return rawURL, nil
 }
 
-// syncLiveVideos keeps w.videos up to date when the user edits video URLs or
-// <video> tags in Live Preview without switching modes.
-func (w *previewWindow) syncLiveVideos() {
-	v := w.sourceView
-	if v == nil || !w.previewDirty {
+// reparse already handles changed fences. Check only the edited lines here:
+// unchanged neighbors in the fragment may contain entire video examples.
+func (w *previewWindow) noteLiveVideoEdit(edit editorview.Edit) {
+	if w.live == nil || !w.previewDirty || w.videosDirty {
 		return
 	}
-	rev := v.Revision()
-	if w.videoRev == rev {
+	i := sort.Search(len(w.videos), func(i int) bool { return w.videos[i].endLine >= edit.StartLine })
+	src := w.sourceView.TextSnapshot()
+	last := edit.StartLine + strings.Count(edit.Text, "\n")
+	changed, _ := src.Substring(src.LineStart(edit.StartLine), src.LineEnd(last))
+	if i < len(w.videos) && w.videos[i].line <= edit.EndLine || containsVideoSyntax(changed) || w.followsOpenVideoTag(edit.StartLine) {
+		w.videosDirty = true
 		return
 	}
-	w.videoRev = rev
-	text := v.TextSnapshot().String()
-	body := text
-	if w.fmOffset > 0 && w.fmOffset <= len(text) {
-		body = text[w.fmOffset:]
-	}
-	if !containsVideoSyntax(body) {
-		if len(w.videos) > 0 {
-			w.videos = nil
+	if delta := last - edit.EndLine; delta != 0 {
+		for ; i < len(w.videos); i++ {
+			w.videos[i].line += delta
+			w.videos[i].endLine += delta
 		}
+	}
+}
+
+// An incomplete <video> may acquire its first source on a later line.
+func (w *previewWindow) followsOpenVideoTag(line int) bool {
+	src := w.sourceView.TextSnapshot()
+	before, _ := src.Substring(src.LineStart(max(w.fmLines, line-videoLookahead)), src.LineStart(line))
+	if !strings.Contains(before, "<") {
+		return false
+	}
+	before = strings.ToLower(before)
+	open := strings.LastIndex(before, "<video")
+	if open <= strings.LastIndex(before, "</video>") {
+		return false
+	}
+	// A literal <video> in a preceding code example cannot span the fence.
+	b := w.flowBlock(line - strings.Count(before[open:], "\n"))
+	return b == nil || b.kind != markdown.Code || b.last >= line
+}
+
+func (w *previewWindow) syncLiveVideos() {
+	if !w.videosDirty || !w.previewDirty || w.live == nil {
 		return
 	}
-	w.videos = scanVideoBlocks(body, w.fmLines)
+	w.videosDirty = false
+	src := w.sourceView.TextSnapshot()
+	body, _ := src.Substring(w.fmOffset, src.Len())
+	if !containsVideoSyntax(body) {
+		w.videos = nil
+		return
+	}
+	// The live index already includes all edits, including shifted lines.
+	// Use the same quote-depth correction as parsedFences.
+	var fences []fenceBlock
+	for _, b := range w.live.blocks {
+		if b.kind != markdown.Code {
+			continue
+		}
+		start := src.LineStart(b.first) - w.fmOffset
+		end := src.LineStart(b.last+1) - w.fmOffset
+		fences = append(fences, fenceBlock{Start: start, End: end, Line: b.first - w.fmLines + 1})
+		if b.quote > 0 && correctQuotedFence(body, &fences[len(fences)-1], b.quote) {
+			fences = resumeFences(body, fences)
+			break
+		}
+	}
+	w.videos = videosOutsideFences(body, w.fmLines, fences)
 }
 
 // declarePreviewVideoPlayers mounts interactive inline mini video players at

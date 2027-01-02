@@ -60,6 +60,11 @@ type decorState struct {
 	colorPalette []colorPair
 	colorLine    []colorDecorationSpan
 	colorBase    int
+	// lineBacks and lineBars are the provider line backgrounds and gutter bars, prepared
+	// off-thread, each sorted and disjoint; linePalette holds the colors they index.
+	lineBacks   []lineBand
+	lineBars    []lineBand
+	linePalette []colorPair
 	// labelled says labels replace the line numbers, and labelCells is the widest of them.
 	labelled   bool
 	labels     []string
@@ -211,6 +216,7 @@ func (v *View) SetScrollOffset(x, y float32) {
 	v.scrollX, v.scroll = x, y
 	v.reveal = false
 	v.decor.center = 0
+	v.pauseTypewriter()
 	if v.painted {
 		v.clampScroll()
 	}
@@ -223,6 +229,35 @@ func (v *View) LineHeight() float32 { return v.lineH }
 // 0 before the first paint.
 func (v *View) TextLeft() float32 { return v.textLeft }
 
+// TextRight is the window x where the text column ends in the last paint;
+// 0 before the first paint.
+func (v *View) TextRight() float32 { return v.textRight }
+
+// DocBlockBounds returns the painted window bounds of an active rendered doc block
+// starting on startLine, or false when that block is not currently rendered.
+func (v *View) DocBlockBounds(startLine int) (gfx.Rect, bool) {
+	if !v.painted || v.lineH <= 0 {
+		return gfx.Rect{}, false
+	}
+	v.ensureActiveDocBlocks()
+	abIdx := v.activeDocBlockByStartLine(startLine)
+	if abIdx < 0 {
+		return gfx.Rect{}, false
+	}
+	ab := v.docs.active[abIdx]
+	entry := &v.docs.blocks[ab.blockIdx]
+	if entry.measuredHeight <= 0 {
+		return gfx.Rect{}, false
+	}
+	top := v.area.Y + v.rowTop(ab.displayStartRow) - v.scroll + v.docPaddingY() + entry.flow.Before
+	return gfx.Rect{
+		X:      v.textLeft + v.docInsetX() + entry.flow.InsetLeft - v.scrollX,
+		Y:      top,
+		Width:  max(v.docContentWidth()-entry.flow.InsetLeft-entry.flow.InsetRight, 0),
+		Height: entry.measuredHeight,
+	}, true
+}
+
 // LineTop is the window y of the top of line's first row, at the last paint's place and the
 // current scroll. A line at or past the line count is the bottom of the last line.
 func (v *View) LineTop(line int) float32 {
@@ -233,7 +268,13 @@ func (v *View) LineTop(line int) float32 {
 	case line > 0:
 		row = v.lineRow(line)
 	}
-	return v.area.Y + float32(row)*v.lineH - v.scroll
+	y := v.area.Y + v.rowTop(row) - v.scroll
+	if v.docs.cb.Flow && line < v.text.LineCount() {
+		if i := v.activeDocBlockAtLine(line); i >= 0 {
+			y += v.docs.blocks[v.docs.active[i].blockIdx].flow.Before
+		}
+	}
+	return y
 }
 
 // LineAt is the line at window y, at the current scroll. It reports false before the first paint
@@ -246,7 +287,7 @@ func (v *View) LineAt(y float32) (int, bool) {
 	if at < 0 {
 		return 0, false
 	}
-	row := int(at / v.lineH)
+	row := v.contentRowAt(at)
 	if row >= v.rowCount() {
 		return 0, false
 	}
@@ -257,7 +298,10 @@ func (v *View) LineAt(y float32) (int, bool) {
 // CenterLine asks the next paint to scroll line to the middle of the view, as far as the scroll
 // reaches. It replaces a CenterLine not painted yet, and the paint does it after it brought the
 // caret into view, so it wins over that.
-func (v *View) CenterLine(line int) { v.decor.center = max(line, 0) + 1 }
+func (v *View) CenterLine(line int) {
+	v.pauseTypewriter()
+	v.decor.center = max(line, 0) + 1
+}
 
 // applyCenter does what CenterLine asked, in a paint that measured the rows.
 func (v *View) applyCenter() {
@@ -267,7 +311,7 @@ func (v *View) applyCenter() {
 	}
 	line := min(d.center-1, v.text.LineCount()-1)
 	d.center = 0
-	v.scroll = float32(v.lineRow(line))*v.lineH + v.lineH/2 - v.rowsHeight()/2
+	v.scroll = v.rowTop(v.lineRow(line)) + v.lineH/2 - v.rowsHeight()/2
 }
 
 // paintHighlights fills the highlights that reach the lines firstLine to lastLine, across the
@@ -312,7 +356,7 @@ func (v *View) paintLineBand(canvas *gfx.Canvas, width float32, lines int, h Lin
 		return
 	}
 	top := v.LineTop(h.StartLine)
-	bottom := v.area.Y + float32(v.lineRowEnd(min(h.EndLine, lines-1)))*v.lineH - v.scroll
+	bottom := v.area.Y + v.rowTop(v.lineRowEnd(min(h.EndLine, lines-1))) - v.scroll
 	canvas.Fill(gfx.Rect{X: v.area.X, Y: top, Width: width, Height: bottom - top}, h.Color)
 }
 
@@ -337,5 +381,6 @@ func (v *View) ShowContent(content Content) {
 	if v.preedit.Composing {
 		return
 	}
+	v.writing = writingState{focusRangeFunc: v.writing.focusRangeFunc}
 	v.replaceContent(content, false)
 }

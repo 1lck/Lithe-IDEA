@@ -62,6 +62,7 @@ import (
 // the calls that read the disk or run Git, so a screen can be checked against answers the
 // test chooses.
 type Kernel interface {
+	PluginWorkflow(ctx context.Context, request, result any) error
 	workspaceReadKernel
 	PlanCLILaunch(context.Context, []string) (core.CLILaunch, error)
 	CLIOpenTarget(context.Context, string) (core.CLITarget, error)
@@ -94,12 +95,6 @@ type Kernel interface {
 	EditBuildIgnoredPaths(ctx context.Context, request core.BuildIgnoredPathsEditRequest) (core.BuildIgnoredPathsEdit, error)
 	EditBuildLinkedRoots(ctx context.Context, request core.BuildLinkedRootsEditRequest) (core.BuildLinkedRootsEdit, error)
 	RelocateBuildLinkedRoots(ctx context.Context, request core.BuildLinkedRootsRelocateRequest) (core.BuildLinkedRootsRelocateResult, error)
-	IDEHostOpen(ctx context.Context, request core.IDEHostOpenRequest) (core.IDEHostOpenResult, error)
-	IDEHostPoll(ctx context.Context, hostID string) (core.IDEHostPollResult, error)
-	IDEHostRespond(ctx context.Context, hostID, requestID string, result any) (core.IDEHostRespondResult, error)
-	IDEHostClose(ctx context.Context, hostID string) (core.IDEHostCloseResult, error)
-	IDEHostValidate(ctx context.Context, name string, arguments any, permissions core.IDEPermissions, toolExposure []core.IDEToolExposure) (core.IDEHostValidateResult, error)
-	IDEHostOutputPage(ctx context.Context, snapshot any, cursor string) (json.RawMessage, error)
 	PlanBuildInvocation(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildInvocationRequest) (core.BuildInvocation, error)
 	CheckBuildToolVersion(ctx context.Context, manifest json.RawMessage, buildSystemID, runtime, output string) (core.BuildToolVersion, error)
 	PlanBuildModel(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error)
@@ -368,7 +363,7 @@ type Kernel interface {
 	BuiltinCompletions(ctx context.Context, request core.LspBuiltinCompletionRequest) ([]core.PluginSemanticCompletionItem, error)
 	BuiltinHover(ctx context.Context, request core.LspBuiltinHoverRequest) (*core.PluginSemanticHover, error)
 	BuiltinNavigation(ctx context.Context, request core.LspBuiltinNavigationRequest) ([]core.PluginSemanticLocation, error)
-	PlainPluginSnippet(ctx context.Context, value string) (string, error)
+	PlainPluginSnippet(ctx context.Context, value string) (core.PluginSnippet, error)
 	PlanPluginWorkspaceEdit(ctx context.Context, workspaceRoot string, changes map[string][]core.PluginTextEdit, open []core.PluginOpenDocument) (core.PluginWorkspaceEditPlan, error)
 	QueryProblems(ctx context.Context, request core.ProblemsQuery) (core.ProblemsResult, error)
 	QueryReferences(ctx context.Context, request core.ReferencesQuery) (core.ReferencesResult, error)
@@ -534,6 +529,12 @@ type settings struct {
 	// directory view a row of its own; by default a folder that holds one folder and nothing
 	// else shares that folder's row (filetree_compact.go).
 	DisableCompactFolders bool `json:"disableCompactFolders,omitempty"`
+	// HideExcludedDirectories hides excluded, auto-excluded, and nested worktree directories
+	// from the project tree; by default they stay visible and browsable.
+	HideExcludedDirectories bool `json:"hideExcludedDirectories,omitempty"`
+	// ShowHiddenFiles includes metadata-hidden files and directories (such as .git, .lithe,
+	// .DS_Store, and plugin VCS metadata) in the project tree; off by default.
+	ShowHiddenFiles bool `json:"showHiddenFiles,omitempty"`
 	// HideParentReferences hides the option that records submodule commits in the parent
 	// repositories; while it is hidden every commit updates them. The option shows by default.
 	HideParentReferences bool `json:"hideParentReferences,omitempty"`
@@ -600,6 +601,8 @@ type settings struct {
 	MarkdownNativePreview   bool `json:"markdownNativePreview,omitempty"`
 	HideMarkdownFloatingBar bool `json:"hideMarkdownFloatingBar,omitempty"`
 	MarkdownToolbar         bool `json:"markdownToolbar,omitempty"`
+	MarkdownFocusMode       bool `json:"markdownFocusMode,omitempty"`
+	MarkdownTypewriterMode  bool `json:"markdownTypewriterMode,omitempty"`
 	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https
 	// images (markdown_images.go); network images load by default.
 	DisableMarkdownRemoteImages bool `json:"disableMarkdownRemoteImages,omitempty"`
@@ -786,8 +789,8 @@ type project struct {
 	observe gitObservation
 	// autoFetch is the background fetch of the project's repositories (git_auto_fetch.go).
 	autoFetch autoFetchState
-	// ideAPI is the project's IDE API connection for plugins and MCP clients (ide_api.go).
-	ideAPI ideAPIState
+	// workspaceAction records the latest execution for workspace actions.
+	workspaceAction workspaceExecutions
 	// tasks is the status-bar popover listing active background tasks (background_tasks.go).
 	tasks backgroundTasksState
 	// pluginViewTabs are the editor tabs showing plugin tool window views (plugin_view_tab.go).
@@ -851,10 +854,13 @@ type App struct {
 	dnd  dragDrop
 	// treeApps is the Open With submenu of a Project tree row (filetree_openin.go).
 	treeApps treeApps
+	// nativeFind tracks the most recent Find action until the view moves focus or input intervenes.
+	nativeFind *nativeEditorFind
 	// editorFocus is the document whose editor had the keyboard last frame; the file is
 	// saved when the keyboard leaves it (document_autosave.go).
 	editorFocus     int
 	markdownEditing *markdownEditing
+	markdownStats   markdownStatsState
 	// statusPath is the navigation path at the leading end of the status bar (status_path.go).
 	statusPath statusPath
 	// network holds the proxy settings' secret store seam and policy update generation (network.go).
@@ -1067,8 +1073,6 @@ type App struct {
 	pluginServerMu sync.Mutex
 	// inline is the editor's AI inline edit dialog (inlineedit.go).
 	inline inlineEditState
-	// ideAPIBridgeState lets the IDE Connection settings page reach the open project (settings_ide_api.go).
-	ideAPIBridgeState ideAPIBridge
 	// pluginServers are the language servers this window started, keyed by plugin.
 	pluginServers map[string]*pluginServer
 	// Native restart tokens prevent a late stop completion from restarting a
@@ -1771,6 +1775,7 @@ func (a *App) closed() {
 	a.closeNewProject()
 	a.closeSettingsWindow()
 	a.stopUpdates()
+	a.stopMarkdownStats()
 }
 
 // openLogs shows the log window.
@@ -2203,7 +2208,6 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		}
 		a.activeProjectMappings.Store(p.fileTypeMappings)
 		a.loadProjectFileTypeMappings(p, p.fileTypeMappings)
-		a.ideAPISetProject(p)
 		if a.plugins != nil && a.plugins.Contexts != nil {
 			p.pluginContext = a.plugins.Contexts.OpenWithTrust(root, p.trust.allowed()).ContextRef
 		}
@@ -2344,7 +2348,6 @@ func (a *App) disposeProject(p *project) {
 		a.closeNavigation()
 	}
 	a.cancelPrompts()
-	a.ideAPIDisable(p)
 	if p.remote == nil {
 		finishLog := a.prepareLogClose(p, gitTimeout)
 		if finishLog != nil {
@@ -2407,7 +2410,6 @@ func (a *App) disposeProject(p *project) {
 		a.sessions.forgetProject(a)
 	}
 	a.chrome.setRemote(false)
-	a.ideAPISetProject(nil)
 	a.focus = focusTarget{}
 	a.dnd.tool.Cancel()
 	a.dnd.tab.Cancel()

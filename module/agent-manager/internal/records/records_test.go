@@ -564,3 +564,50 @@ func TestOtherCommandsGoToCore(t *testing.T) {
 		t.Errorf("before it is configured: %v", err)
 	}
 }
+
+func TestModelAliasesPersistAndPriceCalls(t *testing.T) {
+	s := newSample(t, nil)
+	pricesPath := filepath.Join(t.TempDir(), "prices.json")
+	if err := os.WriteFile(pricesPath, []byte(`{"openai":{"models":{"gpt-6.3-astra":{"name":"GPT-6.3 Astra","cost":{"input":2,"output":10}}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.config.PricesFile = pricesPath
+	run[agents.RecordsConfigured](s, "agentSessions.configure", s.config)
+
+	s.write("s1.jsonl", line{Role: "user", Text: "hello", Title: "Hello", Model: "group/astra", Input: 1_000_000, Output: 1_000_000})
+	run[agents.SyncReport](s, "agentSessions.sync", target{testPlugin, "sample"})
+
+	before := run[agents.CallList](s, "agentSessions.calls", agents.CallsQuery{Limit: 10})
+	if len(before.Calls) != 1 || before.Calls[0].Call.Model != "group/astra" || before.Calls[0].Cost != nil {
+		t.Fatalf("before alias = %+v", before.Calls)
+	}
+
+	run[nothing](s, "agentUsage.setModelAlias", map[string]any{"requested": "group/astra", "model": "gpt-6.3-astra"})
+
+	settings := run[agents.UsageSettings](s, "agentUsage.read", map[string]any{})
+	if len(settings.ModelAliases) != 1 || settings.ModelAliases[0] != (agents.ModelAlias{Requested: "group/astra", Model: "gpt-6.3-astra"}) {
+		t.Fatalf("aliases = %+v", settings.ModelAliases)
+	}
+	if len(settings.Catalog) != 1 || settings.Catalog[0] != (agents.CatalogModel{ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra"}) {
+		t.Fatalf("catalog = %+v", settings.Catalog)
+	}
+
+	after := run[agents.CallList](s, "agentSessions.calls", agents.CallsQuery{Limit: 10})
+	if len(after.Calls) != 1 || after.Calls[0].Call.RequestedModel != "group/astra" || after.Calls[0].Call.Model != "gpt-6.3-astra" || after.Calls[0].Cost == nil || after.Calls[0].Cost.USD != 12 {
+		t.Fatalf("after alias = %+v", after.Calls)
+	}
+
+	// Reload from disk and verify persistence.
+	s.Records = s.open()
+	reloaded := run[agents.UsageSettings](s, "agentUsage.read", map[string]any{})
+	if len(reloaded.ModelAliases) != 1 || reloaded.ModelAliases[0].Model != "gpt-6.3-astra" {
+		t.Fatalf("reloaded aliases = %+v", reloaded.ModelAliases)
+	}
+
+	// Removing alias restores original state.
+	run[nothing](s, "agentUsage.setModelAlias", map[string]any{"requested": "group/astra", "model": ""})
+	cleared := run[agents.UsageSettings](s, "agentUsage.read", map[string]any{})
+	if len(cleared.ModelAliases) != 0 {
+		t.Fatalf("cleared aliases = %+v", cleared.ModelAliases)
+	}
+}

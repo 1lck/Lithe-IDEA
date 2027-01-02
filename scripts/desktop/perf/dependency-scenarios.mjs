@@ -56,6 +56,7 @@ export const scenarios = {
   ],
   special: [
     'BenchmarkConsoleBurst', 'BenchmarkAgentReplyFrame',
+    ...cases('MarkdownNativeLineNumbers', ['40parts', '8000parts']),
     ...cases('MarkdownEditing', ['selection/5actions', 'slashInput/6headings', 'slashPaint/13items']),
     ...cases('GitLogSteady', ['Rows10k/query=', 'Rows10k/query=topic09', 'Selection10k', 'Paint10kRefs50kCommits']),
     ...cases('GitLogAppend100', ['Projection', 'Page'], ['1000', '5000', '10000']),
@@ -66,6 +67,10 @@ export const scenarios = {
     ...cases('ProjectPanels', ['Services'], ['Paint', 'Scroll'], ['10000rows']),
     ...cases('GitPanels', ['CommitPaint/1000changes', 'CommitScroll/1000changes', 'DiffPaint/5000lines', 'DiffScroll/5000lines']),
     ...cases('LargeDocumentWindow', ['wheel', 'fling'], ['10MiB']), 'BenchmarkPluginProcessView/Paint/1000rows',
+    ...['MenuChanges/2000of10000', 'DeletedSelection/2000of10000', 'OpenRemoval/10000paths', 'Parents/10000folders',
+      'WriteConflict/2000paths'].map(name => `BenchmarkTreeBatch/${name}`),
+    ...cases('StatusPathFocus', ['row', 'other'], ['20000rows']), 'BenchmarkCommitChangeLists/Paint/10000changes',
+    'BenchmarkWatchedOpenDocuments', 'BenchmarkPrepareRename',
   ],
   encoding: cases('LargeDocumentEncoding', ['read', 'firstFrame', 'write'], ['gbk', 'utf-16le', 'utf-8-bom'], ['64MiB']),
   modules: [
@@ -86,8 +91,9 @@ export const scenarios = {
     ...['EverywhereSearchIndex', 'WorkspaceSearchIndex'].flatMap(op => cases(op, ['warm', 'rebuild'])),
     ...cases('CoreCommand', ['GitStatus/2000files', 'GitDiff/2000lines', 'GitHistoryPage/100', 'GitCommitFiles', 'GitReferences/100',
       'GitBlame/2000lines', 'GitGraph/5000', 'ListDirectories/2000files', 'ReadFile/2000lines', 'ProjectTreeRows/20000',
-      'MarkdownOutline/500', 'MarkdownEditPlan', 'ClassifyNavigationTarget', 'HoverDoc', 'MergeCompletions/4000']),
+      'MarkdownOutline/500', 'MarkdownStats/500', 'MarkdownEditPlan', 'ServerConfigurationResolve', 'ServerConfigurationEdit', 'ClassifyNavigationTarget', 'HoverDoc', 'MergeCompletions/4000', 'WorkspaceOutputPage/32KiB']),
     ...cases('SettingsPagePaint', ['general', 'editor', 'fonts', 'keymap', 'plugins']),
+    ...cases('LanguageServers', ['Paint', 'Scroll'], ['1000languages']),
     ...cases('ProjectStructure', ['Paint', 'Scroll'], ['1000modules']),
     'BenchmarkSettingsInstalledIconReopen',
     ...cases('PluginNativeView', ['Open', 'Paint', 'Scroll', 'Key'], ['inside', 'process'], ['2000rows']),
@@ -99,6 +105,7 @@ export const scenarios = {
     ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
     'BenchmarkAgentReplayBurst',
   ],
+  markdown: ['BenchmarkMarkdownLiveTyping', 'BenchmarkMarkdownLiveScroll', 'BenchmarkMarkdownImageThumbnail'],
   terminal: [
     ...['PlainText', 'ColoredText', 'CJKText', 'Scrollback', 'ScrollbackWide', 'FullScreenRedraw', 'FullScreenRedrawStamped']
       .map(op => `BenchmarkWrite${op}`),

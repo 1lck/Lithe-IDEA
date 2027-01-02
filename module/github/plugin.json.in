@@ -4,13 +4,13 @@
   "displayName": "GitHub",
   "version": "0.1.2",
   "pluginAPIVersion": 0,
-  "requires": { "ui": 0, "nativeUI": 0, "backend": 0 },
+  "requires": { "ui": 0, "nativeUI": 0, "backend": 0, "pluginFunctions": 0 },
   "vendor": {
     "id": "dev.lithe",
     "displayName": "Lithe",
     "signatureRequirement": "publisherPackage"
   },
-  "permissions": ["ui.contribute", "backend.launch", "workspace.metadata", "browser.open", "editor.open", "window.messages", "credentials.store", "network.request", "views.refresh"],
+  "permissions": ["ui.contribute", "backend.launch", "workspace.metadata", "browser.open", "editor.open", "window.messages", "window.progress", "credentials.store", "network.request", "views.refresh"],
   "activationEvents": ["onView:dev.lithe.github.window", "onCommand:dev.lithe.github.open"],
   "ui": {
     "toolWindows": [{
@@ -30,6 +30,15 @@
       "toolWindowID": "dev.lithe.github.window",
       "placements": ["commandPalette"]
     }]
+  },
+  "pluginFunctions": {
+    "calls": [
+      { "id": "agent.run.agents", "version": 1 },
+      { "id": "agent.run.cancel", "version": 1 },
+      { "id": "agent.run.show", "version": 1 },
+      { "id": "agent.run.start", "version": 1 },
+      { "id": "agent.run.wait", "version": 1 }
+    ]
   },
   "backend": { "launch": { "kind": "packaged", "path": "@BACKEND@" } }
 }

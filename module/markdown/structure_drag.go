@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -183,6 +184,24 @@ func (w *previewWindow) dropAt(p gfx.Point) (dropPoint, bool) {
 		i = len(units) - 1
 	}
 	u := units[i]
+	// Within one list, move a sibling and its children. Outside it, move the complete list.
+	if i == d.index && ok {
+		from, target := w.flowBlock(d.menu.first), w.flowBlock(line)
+		if from == nil || target == nil || from.kind != markdown.Item || target.kind != markdown.Item ||
+			from.level != target.level || from.quote != target.quote || from.first == target.first {
+			return dropPoint{}, false
+		}
+		first, last, valid := w.dragBlockSpan(line)
+		if !valid {
+			return dropPoint{}, false
+		}
+		y, end := v.LineTop(first), v.LineTop(last+1)
+		after := p.Y >= (y+end)*0.5
+		if after {
+			y = end
+		}
+		return dropPoint{sourceUnit{first, last}, after, y, i}, true
+	}
 	y, end := v.LineTop(u.first), v.LineTop(u.last+1)
 	after := p.Y >= (y+end)*0.5
 	at := i
@@ -258,7 +277,11 @@ func (w *previewWindow) bindStructureInput(cfg *app.Config) {
 				if drag.list == &w.contents {
 					w.contentsOpen = false
 				}
-				w.submitMove(drag.snapshot, drop.unit, drop.after)
+				if drag.list == nil && drop.row == drag.index {
+					w.reorderBlockToLiveIndex(drag.menu.first, drag.menu.last, w.live.lowerBound(drop.unit.first), drop.after)
+				} else {
+					w.submitMove(drag.snapshot, drop.unit, drop.after)
+				}
 			}
 		} else if insideArea(area, drag.point) {
 			if drag.list != nil {

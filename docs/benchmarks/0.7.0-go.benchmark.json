@@ -1,0 +1,14 @@
+{
+  "version": "0.7.0",
+  "date": "2026-11-16",
+  "project": "Lithe-IDEA / Kubernetes · Go",
+  "files": {
+    "zh": ["0.7.0.zh-CN.md", "0.7.0-method.zh-CN.md"],
+    "en": ["0.7.0.en.md", "0.7.0-method.en.md"]
+  },
+  "chart": {
+    "columns": ["Project window shown", "Startup to idle", "Steady memory", "Peak memory"],
+    "zh": "Apple M4 · 10 核 · 24 GiB · macOS 27.3。仅用随附组件，取 3 次重开的中位数。Lithe 0.7.0 为本地构建，单独测量。",
+    "en": "Apple M4 · 10 cores · 24 GiB · macOS 27.3. Median of 3 reopens with bundled components only. Lithe 0.7.0 was a local build measured in a separate batch."
+  }
+}

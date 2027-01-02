@@ -49,13 +49,14 @@ func (s *Service) BundledCatalog() []core.MarketplacePlugin {
 			icon = &address
 		}
 		plugin := core.MarketplacePlugin{
-			Bundled: true, ID: b.ID, Name: name, Author: b.Vendor, Icon: icon, LatestVersion: b.Version,
+			Bundled: true, Optional: b.Optional, ID: b.ID, Name: name, Author: b.Vendor, Icon: icon, LatestVersion: b.Version,
 			Availability: core.MarketplaceAvailability{Status: "available", Version: b.Version},
 		}
 		if listing := b.Listing; listing != nil {
 			plugin.Description, plugin.LocalizedDescriptions = listing.Description, listing.LocalizedDescriptions
 			plugin.Overview, plugin.LocalizedOverviews = listing.Overview, listing.LocalizedOverviews
 			plugin.Tags, plugin.License = listing.Tags, listing.License
+			plugin.Experimental = listing.Experimental
 			if listing.Homepage != "" {
 				plugin.Homepage = &listing.Homepage
 			}
@@ -146,6 +147,10 @@ func (s *Service) installBundle(ctx context.Context, b plugininstall.Bundle) (er
 		if settled, err := s.bundleSettled(b); settled || err != nil {
 			return err
 		}
+	} else if b.Optional {
+		// Optional official modules are offered in the offline official catalog
+		// for on-demand installation and are never pre-installed on startup.
+		return nil
 	}
 	ticket := s.ReserveLifecycle(b.ID)
 	defer ticket.Release()
@@ -168,6 +173,8 @@ func (s *Service) installBundle(ctx context.Context, b plugininstall.Bundle) (er
 		return err
 	} else if seen {
 		return s.upgradeBundle(ctx, b)
+	} else if b.Optional {
+		return nil
 	}
 	if err := os.MkdirAll(markers, 0o700); err != nil {
 		return err

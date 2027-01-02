@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/vivaui/viva/app"
@@ -19,11 +21,19 @@ func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputConte
 	var native func(app.TextEvent) (app.TextState, error)
 	onEvent := func(event app.TextEvent) (app.TextState, error) {
 		start, end := v.SelectionOffsets()
-		direct := !v.IsComposing() && !v.ReadOnly() && !v.HasExtraCarets()
+		direct := !v.IsComposing() && !w.isReadOnly() && !v.HasExtraCarets()
+		// A hosted editor can receive the platform event directly, including
+		// a paste from the system menu. Empty TextPaste is also used for cut.
+		if direct && (event.Kind == app.TextPasteNoText || event.Kind == app.TextPaste && event.Text != "" && looksLikeImageFile(event.Text)) && w.tryPasteClipboardImage() {
+			return app.TextState{Redraw: true}, nil
+		}
 		if direct && start != end && w.wrapInput(event) {
 			return app.TextState{Redraw: true}, nil
 		}
-		if direct && event.Kind == app.TextPaste && event.Text == "" && w.tryPasteClipboardImage() {
+		if direct && w.autoPair(event) {
+			return app.TextState{Redraw: true}, nil
+		}
+		if direct && (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.ContainsAny(event.Text, "|\n\r\t") && w.escapeTableTextInput(start, end, event.Text) {
 			return app.TextState{Redraw: true}, nil
 		}
 		startQuery := start == end && (event.Text == "/" || event.Text == "／") && !w.m.settings.get().DisableSlashMenu
@@ -35,6 +45,9 @@ func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputConte
 			}
 			if v.Revision() != revision && (w.slash != nil || startQuery) {
 				w.updateSlash(false)
+			}
+			if v.Revision() != revision {
+				w.updateEmojiMenu()
 			}
 		}
 		return state, err
@@ -63,6 +76,14 @@ func (w *previewWindow) wrapInput(event app.TextEvent) bool {
 			return w.wrapPair("[", "]")
 		case "\"":
 			return w.wrapPair("\"", "\"")
+		case "（":
+			return w.wrapPair("（", "）")
+		case "【":
+			return w.wrapPair("【", "】")
+		case "「":
+			return w.wrapPair("「", "」")
+		case "《":
+			return w.wrapPair("《", "》")
 		}
 	case app.TextPaste:
 		return w.pasteLink(event.Text)
@@ -81,7 +102,7 @@ func (w *previewWindow) wrapPair(open, close string) bool {
 	return w.replaceSource(r.start, r.end, open+selected+close, r.start+len(open), r.end+len(open))
 }
 
-// tryTaskInputRule turns "[] " or "[ ] " at the start of a line into "- [ ] ".
+// tryTaskInputRule turns "[] ", "[ ] ", "[x] ", or "[X] " at the start of a line into a task item.
 func (w *previewWindow) tryTaskInputRule() bool {
 	v := w.sourceView
 	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
@@ -100,15 +121,20 @@ func (w *previewWindow) tryTaskInputRule() bool {
 	before, _ := src.Substring(from, start)
 	trimmed := strings.TrimLeft(before, " \t")
 	indent := before[:len(before)-len(trimmed)]
-	if trimmed != "[] " && trimmed != "[ ] " {
+	var next string
+	switch trimmed {
+	case "[] ", "[ ] ":
+		next = indent + "- [ ] "
+	case "[x] ", "[X] ":
+		next = indent + "- [x] "
+	default:
 		return false
 	}
-	next := indent + "- [ ] "
 	return w.replaceSource(from, start, next, from+len(next), from+len(next))
 }
 
-// indentListItem handles Tab / Shift+Tab on list lines for Notion-style nesting.
-func (w *previewWindow) indentListItem(outdent bool) bool {
+// indentSourceItem handles Tab and Shift+Tab on a list line of a source pane.
+func (w *previewWindow) indentSourceItem(outdent bool) bool {
 	v := w.sourceView
 	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
 		return false
@@ -231,8 +257,31 @@ func (w *previewWindow) writingShortcut(e gfx.KeyEvent) bool {
 		_, err := input.OnEvent(app.TextEvent{Kind: app.TextInsert, Text: key})
 		return err == nil
 	}
-	if e.Modifiers == primary|gfx.ModifierShift && key == "x" {
-		return w.formatSelection("~~", "")
+	if e.Modifiers != 0 && w.typoraShortcut(e.Modifiers, key) {
+		return true
+	}
+	if e.Modifiers == primary|gfx.ModifierShift {
+		switch key {
+		case "x":
+			return w.formatSelection("~~", "")
+		case "h":
+			return w.formatSelection("==", "")
+		case "k":
+			return w.insertCodeBlockShortcut()
+		case "q":
+			return w.toggleCurrentBlockKind("quote")
+		case "m":
+			return w.insertMathBlockShortcut()
+		case "t":
+			return w.insertTableShortcut()
+		case "7":
+			return w.toggleCurrentBlockKind("ordered")
+		case "8":
+			return w.toggleCurrentBlockKind("bullet")
+		case "9":
+			return w.toggleCurrentBlockKind("task")
+		}
+		return false
 	}
 	if e.Modifiers != primary {
 		return false
@@ -241,6 +290,10 @@ func (w *previewWindow) writingShortcut(e gfx.KeyEvent) bool {
 	case "/":
 		w.updateSlash(true)
 		return w.slash != nil
+	case "0":
+		return w.toggleHeadingLevel(0)
+	case "1", "2", "3", "4", "5", "6":
+		return w.toggleHeadingLevel(int(key[0] - '0'))
 	case "b":
 		return w.formatSelection("**", "")
 	case "i":
@@ -248,18 +301,174 @@ func (w *previewWindow) writingShortcut(e gfx.KeyEvent) bool {
 	case "k":
 		return w.formatSelection("link", "")
 	case "`":
-		return w.formatSelection(key, "")
+		return w.formatSelection("`", "")
 	case "v":
-		if start, end := v.Selection(); start != end {
-			if value, err := app.ClipboardText(); err == nil && w.pasteLink(value) {
-				return true
-			}
+		value, err := app.ClipboardText()
+		if (err != nil || value == "" || looksLikeImageFile(value)) && w.tryPasteClipboardImage() {
+			return true
 		}
-		if value, err := app.ClipboardText(); err != nil || value == "" {
-			return w.tryPasteClipboardImage()
+		start, end := v.Selection()
+		if start != end && w.pasteLink(value) {
+			return true
 		}
+		if w.pasteHTML() {
+			return true
+		}
+		return strings.ContainsAny(value, "|\n\r") && w.escapeTableTextInput(start, end, value)
 	}
 	return false
+}
+
+func (w *previewWindow) toggleHeadingLevel(level int) bool {
+	v := w.sourceView
+	if v == nil || w.isReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, _ := v.Selection()
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	if !w.proseLine(line) {
+		return false
+	}
+	from := src.LineStart(line)
+	to := trimCR(src, src.LineEnd(line))
+	raw, _ := src.Substring(from, to)
+	// Strip existing ATX heading prefix (and optional closing hashes).
+	trimmed := strings.TrimLeft(raw, " \t")
+	indent := raw[:len(raw)-len(trimmed)]
+	curLevel := 0
+	for curLevel < len(trimmed) && curLevel < 6 && trimmed[curLevel] == '#' {
+		curLevel++
+	}
+	body := raw
+	if curLevel > 0 && (curLevel == len(trimmed) || trimmed[curLevel] == ' ' || trimmed[curLevel] == '\t') {
+		body = strings.TrimLeft(trimmed[curLevel:], " \t")
+		body = body[:trimATXClosingHashes(body, 0, len(body))]
+	} else {
+		curLevel = 0
+		body = strings.TrimLeft(stripBlockRe.ReplaceAllString(raw, "$1"), " \t")
+	}
+	// Typora toggle: pressing the current heading level reverts to paragraph.
+	if level == 0 || level == curLevel {
+		next := indent + body
+		delta := len(next) - len(raw)
+		caret := min(max(from, start+delta), from+len(next))
+		return w.replaceSource(from, to, next, caret, caret)
+	}
+	prefix := strings.Repeat("#", level) + " "
+	next := indent + prefix + body
+	delta := len(next) - len(raw)
+	caret := min(max(from+len(indent)+len(prefix), start+delta), from+len(next))
+	return w.replaceSource(from, to, next, caret, caret)
+}
+
+func (w *previewWindow) toggleCurrentBlockKind(kind string) bool {
+	v := w.sourceView
+	if v == nil || w.isReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	src := v.TextSnapshot()
+	firstLine, lastLine := src.LineOf(start), src.LineOf(end)
+	if !w.proseLine(firstLine) {
+		return false
+	}
+	target := kind
+	if w.currentLineBlockKind(firstLine) == kind {
+		target = "paragraph"
+	}
+	return w.convertBlockKind(firstLine, lastLine, target)
+}
+
+func (w *previewWindow) insertCodeBlockShortcut() bool {
+	v := w.sourceView
+	if v == nil || w.isReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	if !w.proseLine(line) {
+		return false
+	}
+	nl := w.newline()
+	if start != end {
+		selected, _ := src.Substring(start, end)
+		lead := ""
+		if start > src.LineStart(line) {
+			lead = nl + nl
+		}
+		block := lead + "```" + nl + selected + nl + "```"
+		caret := start + len(lead) + 3
+		return w.replaceSource(start, end, block, caret, caret)
+	}
+	from := src.LineStart(line)
+	to := trimCR(src, src.LineEnd(line))
+	lead := ""
+	if strings.TrimSpace(strings.TrimSuffix(src.Line(line), "\r")) != "" {
+		start = to
+		lead = nl + nl
+	} else {
+		start = from
+		end = to
+	}
+	block := lead + "```" + nl + nl + "```"
+	caret := start + len(lead) + 3 + len(nl)
+	return w.replaceSource(start, end, block, caret, caret)
+}
+
+func (w *previewWindow) insertMathBlockShortcut() bool {
+	v := w.sourceView
+	if v == nil || w.isReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	if !w.proseLine(line) {
+		return false
+	}
+	nl := w.newline()
+	if start != end {
+		selected, _ := src.Substring(start, end)
+		block := "$$" + nl + selected + nl + "$$"
+		caret := start + 2 + len(nl) + len(selected)
+		return w.replaceSource(start, end, block, caret, caret)
+	}
+	lead := ""
+	if strings.TrimSpace(strings.TrimSuffix(src.Line(line), "\r")) != "" {
+		start = trimCR(src, src.LineEnd(line))
+		end = start
+		lead = nl + nl
+	}
+	block := lead + "$$" + nl + nl + "$$"
+	caret := start + len(lead) + 2 + len(nl)
+	return w.replaceSource(start, end, block, caret, caret)
+}
+
+func (w *previewWindow) insertTableShortcut() bool {
+	v := w.sourceView
+	if v == nil || w.isReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, _ := v.Selection()
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	if !w.proseLine(line) {
+		return false
+	}
+	nl := w.newline()
+	at := start
+	lead := ""
+	if strings.TrimSpace(strings.TrimSuffix(src.Line(line), "\r")) != "" {
+		at = trimCR(src, src.LineEnd(line))
+		lead = nl + nl
+	}
+	colLabel := tr(w.lang, "slash.column")
+	tbl := lead + buildTable(colLabel, 3, 3, nl)
+	selStart := at + len(lead) + 2
+	selEnd := selStart + len(colLabel+" 1")
+	return w.replaceSource(at, at, tbl, selStart, selEnd)
 }
 
 // Whole inline code spans can be unwrapped. A partial selection inside one
@@ -338,17 +547,59 @@ func (w *previewWindow) isWrappedWith(span formatRange, marker string) bool {
 	return true
 }
 
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+func wordBoundsInLine(line string, col int) (int, int, bool) {
+	if col <= 0 || col >= len(line) {
+		return 0, 0, false
+	}
+	leftR, _ := utf8.DecodeLastRuneInString(line[:col])
+	rightR, _ := utf8.DecodeRuneInString(line[col:])
+	if !isWordRune(leftR) || !isWordRune(rightR) {
+		return 0, 0, false
+	}
+	lo, hi := col, col
+	for lo > 0 {
+		r, sz := utf8.DecodeLastRuneInString(line[:lo])
+		if !isWordRune(r) {
+			break
+		}
+		lo -= sz
+	}
+	for hi < len(line) {
+		r, sz := utf8.DecodeRuneInString(line[hi:])
+		if !isWordRune(r) {
+			break
+		}
+		hi += sz
+	}
+	return lo, hi, hi > lo
+}
+
 func (w *previewWindow) formatSelection(marker, dest string) bool {
+	if w.stepOverFormatEnd(marker) {
+		return true
+	}
 	r := w.formatRange()
-	if !r.allowed || r.codeWidth > 0 && marker != "`" {
+	if !r.allowed {
 		return false
 	}
 	v := w.sourceView
 	start, end := r.start, r.end
 	src := v.TextSnapshot()
+	// Typora convenience: formatting with a collapsed caret inside a word wraps/unwraps that word.
+	if start == end && r.codeWidth == 0 && marker != "link" {
+		line := src.LineOf(start)
+		base := src.LineStart(line)
+		if lo, hi, ok := wordBoundsInLine(strings.TrimSuffix(src.Line(line), "\r"), start-base); ok {
+			start, end = base+lo, base+hi
+		}
+	}
 	selected, _ := src.Substring(start, end)
 	w.slash = nil
-	if r.codeWidth > 0 {
+	if r.codeWidth > 0 && marker == "`" {
 		plain := selected[r.codeWidth : len(selected)-r.codeWidth]
 		return w.replaceSource(start, end, plain, start, start+len(plain))
 	}
@@ -469,8 +720,134 @@ func (w *previewWindow) newline() string {
 	return "\n"
 }
 
-var listPrefix = regexp.MustCompile(`^([ \t]*)([-+*]|([0-9]{1,9})[.)]|>)[ \t]+(\[[ xX]\][ \t]+)?`)
+var (
+	listPrefix    = regexp.MustCompile(`^([ \t]*)([-+*]|([0-9]{1,9})[.)]|>)[ \t]+(\[[ xX]\][ \t]+)?`)
+	headingPrefix = regexp.MustCompile(`^([ \t]*)(#{1,6})[ \t]+`)
+	orderedPrefix = regexp.MustCompile(`^([ \t]*)([0-9]{1,9})([.)])([ \t]+)`)
+)
 
+// completeMathBlock auto-closes a standalone `$$` line on Enter into `$$\n|\n$$`.
+func (w *previewWindow) completeMathBlock() bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	if start != end {
+		return false
+	}
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	if !w.proseLine(line) {
+		return false
+	}
+	_, to := src.LineSpan(line)
+	if start != to && !(start == to-1 && src.ByteAt(start) == '\r') {
+		return false
+	}
+	raw := strings.TrimSuffix(src.Line(line), "\r")
+	trimmed := strings.TrimLeft(raw, " \t")
+	if strings.TrimSpace(trimmed) != "$$" {
+		return false
+	}
+	// Do not auto-close if we are closing an already open $$ block above.
+	open := false
+	for i := w.fmLines; i < line; i++ {
+		if strings.TrimSpace(strings.TrimSuffix(src.Line(i), "\r")) == "$$" {
+			open = !open
+		}
+	}
+	if open {
+		return false
+	}
+	indent := raw[:len(raw)-len(trimmed)]
+	nl := w.newline()
+	insert := nl + indent + nl + indent + "$$"
+	caret := start + len(nl) + len(indent)
+	return w.replaceSource(start, start, insert, caret, caret)
+}
+
+// indentCodeNewline preserves leading indentation when pressing Enter inside a fenced code block.
+func (w *previewWindow) indentCodeNewline() bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	if w.proseLine(line) {
+		return false
+	}
+	raw := strings.TrimSuffix(src.Line(line), "\r")
+	indent := raw[:len(raw)-len(strings.TrimLeft(raw, " \t"))]
+	col := start - src.LineStart(line)
+	if col < len(indent) {
+		indent = indent[:col]
+	}
+	insert := w.newline() + indent
+	return w.replaceSource(start, end, insert, start+len(insert), start+len(insert))
+}
+
+// softLineBreak handles Shift+Enter: inserts a single newline without creating a new
+// paragraph or spawning a new list bullet (matching Typora's Shift+Enter).
+func (w *previewWindow) softLineBreak() bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	src := v.TextSnapshot()
+	line := src.LineOf(start)
+	nl := w.newline()
+	prefix := ""
+	raw := strings.TrimSuffix(src.Line(line), "\r")
+	if m := listPrefix.FindStringSubmatch(raw); m != nil && m[2] == ">" {
+		prefix = m[1] + "> "
+	} else {
+		prefix = raw[:len(raw)-len(strings.TrimLeft(raw, " \t"))]
+		col := start - src.LineStart(line)
+		if col < len(prefix) {
+			prefix = prefix[:col]
+		}
+	}
+	insert := nl + prefix
+	return w.replaceSource(start, end, insert, start+len(insert), start+len(insert))
+}
+
+// exitCurrentBlock handles Cmd/Ctrl+Enter: cleanly jumps past the current code fence,
+// math block, table, blockquote, list, or paragraph and opens a fresh paragraph below.
+func (w *previewWindow) exitCurrentBlock() bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	_, end := v.Selection()
+	src := v.TextSnapshot()
+	line := src.LineOf(end)
+	endLine := line
+	if _, last, ok := w.activeBlockSpan(line); ok {
+		endLine = last
+	}
+	// If inside an active list or blockquote made of consecutive items, exit after current item/block.
+	at := trimCR(src, src.LineEnd(endLine))
+	nl := w.newline()
+	// If a blank line already sits below the block and has an empty line after it, move there;
+	// otherwise insert a clean paragraph break.
+	if endLine+1 < src.LineCount() && strings.TrimSpace(src.Line(endLine+1)) == "" {
+		nextBlank := src.LineStart(endLine + 1)
+		if endLine+2 >= src.LineCount() || strings.TrimSpace(src.Line(endLine+2)) == "" {
+			return w.replaceSource(at, at, nl+nl, at+len(nl)*2, at+len(nl)*2)
+		}
+		// Insert a fresh paragraph inside the existing gap: block\n\n|\n\nnextBlock.
+		return w.replaceSource(nextBlank, nextBlank, nl+nl, nextBlank+len(nl), nextBlank+len(nl))
+	}
+	insert := nl + nl
+	caret := at + len(insert)
+	return w.replaceSource(at, at, insert, caret, caret)
+}
+
+// continueList continues a list in a source pane.
 func (w *previewWindow) continueList() bool {
 	v := w.sourceView
 	start, end := v.Selection()
@@ -485,17 +862,205 @@ func (w *previewWindow) continueList() bool {
 	if m == nil {
 		return false
 	}
+	// Empty list/task/quote line: outdent if indented, otherwise exit cleanly.
 	if len(before) == len(m[0]) && strings.TrimSpace(src.Line(line)[len(before):]) == "" {
+		if m[2] != ">" && len(m[1]) > 0 {
+			return w.indentListItem(true)
+		}
 		return w.replaceSource(from, start, "", from, from)
 	}
 	marker := m[2]
+	nextNum := 0
 	if m[3] != "" {
 		n, _ := strconv.Atoi(m[3])
-		marker = strconv.Itoa(n+1) + marker[len(m[3]):]
+		nextNum = n + 1
+		marker = strconv.Itoa(nextNum) + marker[len(m[3]):]
 	}
-	text := w.newline() + m[1] + marker + " "
+	nl := w.newline()
+	text := nl + m[1] + marker + " "
 	if m[4] != "" {
 		text += "[ ] "
 	}
+	// For ordered lists, auto-renumber contiguous following siblings at the same indent in one edit.
+	if nextNum > 0 && line+1 < src.LineCount() {
+		indent := m[1]
+		delim := m[2][len(m[3]):]
+		tailEnd := trimCR(src, src.LineEnd(line))
+		// Only auto-renumber when splitting at end of current item line.
+		if end == tailEnd {
+			var renumbered strings.Builder
+			renumbered.WriteString(text)
+			expect := nextNum + 1
+			lastLine := line
+			changed := false
+			for ln := line + 1; ln < src.LineCount() && ln-line <= 128; ln++ {
+				raw := strings.TrimSuffix(src.Line(ln), "\r")
+				om := orderedPrefix.FindStringSubmatchIndex(raw)
+				if om == nil || raw[om[2]:om[3]] != indent || raw[om[6]:om[7]] != delim {
+					break
+				}
+				curN, _ := strconv.Atoi(raw[om[4]:om[5]])
+				if curN != expect-1 && curN != expect {
+					break
+				}
+				renumbered.WriteString(nl)
+				if curN != expect {
+					renumbered.WriteString(indent)
+					renumbered.WriteString(strconv.Itoa(expect))
+					renumbered.WriteString(raw[om[6]:])
+					changed = true
+				} else {
+					renumbered.WriteString(raw)
+				}
+				expect++
+				lastLine = ln
+			}
+			if changed {
+				replaceEnd := trimCR(src, src.LineEnd(lastLine))
+				caret := start + len(text)
+				return w.replaceSource(start, replaceEnd, renumbered.String(), caret, caret)
+			}
+		}
+	}
 	return w.replaceSource(start, end, text, start+len(text), start+len(text))
+}
+
+// deleteEmptyPair removes both halves of an empty pair such as `(|)`.
+func (w *previewWindow) deleteEmptyPair() bool {
+	p, ok := w.editPoint()
+	if !ok || p.start != p.end {
+		return false
+	}
+	col := p.start - p.from
+	if col <= 0 || col >= len(p.text) {
+		return false
+	}
+	before, sz := utf8.DecodeLastRuneInString(p.text[:col])
+	after, next := utf8.DecodeRuneInString(p.text[col:])
+	if pairs[before] != after || after == 0 {
+		return false
+	}
+	return w.replaceSource(p.start-sz, p.start+next, "", p.start-sz, p.start-sz)
+}
+
+// inlineAt is the inline mapping of the block at a source offset, and where
+// that block starts. A table's covers all of its cells.
+func (w *previewWindow) inlineAt(at int) (*inlineProjection, int) {
+	v := w.sourceView
+	if w.mode != modePreview || w.live == nil || v == nil {
+		return nil, 0
+	}
+	src := v.TextSnapshot()
+	line := src.LineOf(at)
+	b := w.flowBlock(line)
+	if b == nil {
+		return nil, 0
+	}
+	switch p := v.DocProjectionAt(line).(type) {
+	case *inlineProjection:
+		return p, src.LineStart(b.first)
+	case *tableProjection:
+		return &p.inline, src.LineStart(b.first)
+	}
+	return nil, 0
+}
+
+// stepOverFormatEnd turns a format off or on again at the end of text that
+// already has it, by moving the caret across the closing marker.
+func (w *previewWindow) stepOverFormatEnd(marker string) bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() || marker == "link" {
+		return false
+	}
+	start, end := v.Selection()
+	p, base := w.inlineAt(start)
+	if p == nil || start != end {
+		return false
+	}
+	at := start - base
+	for _, g := range p.groups {
+		if g.kind != groupInline || g.isLink || g.bodyEnd <= g.bodyStart || g.end > len(p.source) || p.source[g.bodyEnd:g.end] != marker {
+			continue
+		}
+		switch at {
+		case g.end:
+			return v.SetSelection(base+g.bodyEnd, base+g.bodyEnd)
+		case g.bodyEnd:
+			return v.SetSelection(base+g.end, base+g.end)
+		}
+	}
+	return false
+}
+
+// deleteFormattedText takes the markers away together with the last of the text
+// between them, which would leave `****` behind.
+func (w *previewWindow) deleteFormattedText(back bool) bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	p, base := w.inlineAt(start)
+	if p == nil {
+		return false
+	}
+	from, to := start-base, end-base
+	if to > len(p.source) {
+		return false
+	}
+	if from == to {
+		if back {
+			_, n := utf8.DecodeLastRuneInString(p.source[:from])
+			from -= n
+		} else {
+			_, n := utf8.DecodeRuneInString(p.source[to:])
+			to += n
+		}
+	}
+	grown := false
+	for i := len(p.groups) - 1; i >= 0; i-- {
+		// Inner groups come after the ones around them.
+		g := p.groups[i]
+		if g.kind == groupInline && from < to && g.bodyStart == from && g.bodyEnd == to {
+			from, to, grown = g.start, g.end, true
+		}
+	}
+	return grown && w.replaceSource(base+from, base+to, "", base+from, base+from)
+}
+
+// deleteExpandedLink removes hidden `[` and `](url)` delimiters together with
+// the visible label when Backspace/Delete deletes the full visible text of a
+// hidden link in live mode, preventing empty `[](url)` shells.
+func (w *previewWindow) deleteExpandedLink() bool {
+	if w.mode != modePreview || w.live == nil || w.sourceView == nil {
+		return false
+	}
+	v := w.sourceView
+	if v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	if start >= end {
+		return false
+	}
+	src := v.TextSnapshot()
+	firstLine := src.LineOf(start)
+	lastLine := src.LineOf(end)
+	proj, ok := v.DocProjectionAt(firstLine).(*inlineProjection)
+	if !ok {
+		return false
+	}
+	blockStart, _, ok := v.DocBlockAtLine(firstLine)
+	if !ok {
+		return false
+	}
+	if lastBlockStart, _, ok := v.DocBlockAtLine(lastLine); !ok || lastBlockStart != blockStart {
+		return false
+	}
+	base := src.LineStart(blockStart)
+	newStart, newEnd, expanded := proj.expandDeletedLink(start-base, end-base)
+	if !expanded {
+		return false
+	}
+	return w.replaceSource(base+newStart, base+newEnd, "", base+newStart, base+newStart)
 }

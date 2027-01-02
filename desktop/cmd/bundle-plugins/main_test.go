@@ -106,7 +106,7 @@ func TestBundlePluginsStage(t *testing.T) {
 			t.Fatalf("staged unusable icon %s", name)
 		}
 	}
-	const described = `{"description":"Ships","localizedDescriptions":{"zh-Hans":"随包"},"overview":"overview.md","localizedOverviews":{"zh-Hans":"zh.md"},"homepage":"https://example.com/shipping"}`
+	const described = `{"description":"Ships","localizedDescriptions":{"zh-Hans":"随包"},"overview":"overview.md","localizedOverviews":{"zh-Hans":"zh.md"},"homepage":"https://example.com/shipping","experimental":true}`
 	for name, content := range map[string]string{
 		"assets/listing.json": described, "assets/overview.md": "## English", "assets/zh.md": "## 中文",
 		"assets/blank.md": " \n", "assets/long.md": strings.Repeat("a", maxListingBytes+1),
@@ -141,7 +141,7 @@ func TestBundlePluginsStage(t *testing.T) {
 		t.Fatalf("the index lost the listing: %s, %v", data, err)
 	}
 	if listing := introduced[0].Listing; listing.Description != "Ships" || listing.LocalizedDescriptions["zh-Hans"] != "随包" ||
-		listing.Overview != "## English" || listing.LocalizedOverviews["zh-Hans"] != "## 中文" || listing.Homepage != "https://example.com/shipping" {
+		listing.Overview != "## English" || listing.LocalizedOverviews["zh-Hans"] != "## 中文" || listing.Homepage != "https://example.com/shipping" || !listing.Experimental {
 		t.Fatalf("the index changed the listing: %+v", listing)
 	}
 	for _, name := range []string{"none", "silent", "unknown", "http", "missing", "empty", "large", "outside"} {
@@ -189,5 +189,32 @@ func TestBundlePluginsStage(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(unsigned, "index.json")); !os.IsNotExist(err) {
 		t.Fatalf("unexpected unsigned index: %v", err)
+	}
+
+	// Optional official modules stage their archive and metadata with Optional=true,
+	// while conflicting distribution flags are refused.
+	t.Setenv("LITHE_OFFICIAL_PLUGIN_ROOT", "")
+	if err := os.Rename(filepath.Join(inputs, "example"), filepath.Join(root, "example")); err != nil {
+		t.Fatal(err)
+	}
+	optPublic := contractfixture.SignedPlugin(t, filepath.Join(root, "example", "dist", "package"), "dev.lithe.test.shipping", "1.0.0")
+	t.Setenv("LITHE_PLUGIN_PUBLISHER_KEYS", `{"test-v1":"`+hex.EncodeToString(optPublic)+`"}`)
+	optionalEntry := strings.Replace(selected, `"defaultBundled":true`, `"defaultBundled":false,"optional":true`, 1)
+	write(optionalEntry + `,{"id":"dev.lithe.test.hidden","defaultBundled":false}`)
+	optOut := filepath.Join(root, "optional-out")
+	if err := stage(ctx, manifest, "darwin-arm64", optOut); err != nil {
+		t.Fatalf("stage optional: %v", err)
+	}
+	optData, err := os.ReadFile(filepath.Join(optOut, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var optIndex []plugininstall.Bundle
+	if err := json.Unmarshal(optData, &optIndex); err != nil || len(optIndex) != 1 || !optIndex[0].Optional || optIndex[0].Archive == "" {
+		t.Fatalf("optional index = %s, err=%v", optData, err)
+	}
+	write(strings.Replace(selected, `"defaultBundled":true`, `"defaultBundled":true,"optional":true`, 1))
+	if err := stage(ctx, manifest, "darwin-arm64", filepath.Join(t.TempDir(), "conflict")); err == nil {
+		t.Fatal("accepted conflicting defaultBundled + optional flags")
 	}
 }

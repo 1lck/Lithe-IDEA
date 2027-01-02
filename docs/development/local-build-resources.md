@@ -15,13 +15,18 @@
 
 | 路径 | 内容 | 能否复制 |
 | --- | --- | --- |
+| `module/ide-mcp/.artifacts/build.*/`、`module/ide-mcp/dist/` | 可选插件的本次构建临时目录和分发包 | 临时目录退出即删。仅在源版本、GOOS、GOARCH、Go 工具链与签名身份相同时可复制完整分发包 |
 | `.artifacts/desktop/` | Core 源码检出与 Cargo 目录（`lithe-core-rust/`）、暂存的静态库和头文件（`lithe-core/<profile>/`）、桌面程序（`bin/`） | 可复制。两边的 `PINNED_CORE_REVISION`、固定的 Viva、平台、架构和工具链都相同，源检出没有在编译，并且没有使用 `LITHE_CORE_RUST_DIR` |
 | `.artifacts/desktop/tools/viva-<版本>/` | 打包和签名更新源用的 `viva` 命令 | 随上一行复制，前提相同。不满足时删掉重建 |
 | `.artifacts/desktop/remote-server/` | 远端服务程序与清单，由 `build-remote-server.sh` 生成 | 随第一行复制，另要求 Rust 目标相同。使用前运行 `scripts/desktop/verify/verify-remote-server-artifacts.mjs` |
+| `.artifacts/desktop/official-plugins/<锁文件摘要>/<目标>/` | 本地五目标打包缓存的已发布插件，复用前逐个检查摘要 | 同一锁文件和目标下可复用。无打包进程时可删除旧摘要目录 |
+| `.artifacts/desktop/package-all.lock/`、`.artifacts/desktop/sdk.tar.gz` | 五目标脚本运行锁和手动准备的私有 SDK 归档 | 不随检出复制。进程异常退出后确认打包已停止再移除残留锁 |
+| `dist/desktop/darwin-*/.mac-build.*/` | Linux 封装 Mac 的私有临时目录，含主程序、打包工具、HFS+ 卷和可选签名材料 | 退出时清理。进程异常中断后确认任务结束并删除残留目录。禁止复制或上传 |
 | `.artifacts/desktop/devcontainer-cli/` | 手动集成验证用的 `@devcontainers/cli` | 版本、Node、平台和架构都相同时可复制 |
 | `.artifacts/agent-notes-board/cache/github.json` | 工程看板的公开 PR 和 Issue 缓存 | 可复制，删除后会全量重读。同目录的 `site/` 不可复制 |
 | `.artifacts/editor-perf/`、`workbench-perf/`、`dependency-perf/`、`test-stability/`、`platform-feature-matrix/`、各种 `*-visual/` | 报告、矩阵视图和截图 | 不可复制，由开发者自行清理 |
-| `dist/desktop/`、`dist/autobuild/`、`dist/feed/` | 安装包、更新清单和补丁 | 不可复制 |
+| `dist/desktop/`、`dist/desktop-local/`、`dist/autobuild/`、`dist/feed/` | 安装包、更新清单和补丁。五目标打包成功后按版本和随机串保留，按需清理旧版本 | 不可复制 |
+| `.artifacts/ide-compare/`（或指定的输出目录） | IDE 对比的本机采样、探针、试跑截图和报告。每次启动的项目与配置副本在用户目录下的 `.idebench-*`，脚本退出该轮时清理 | 原始文件仅供本地核对，由运行者清理。跨机器重测，归档只保留脱敏结果 |
 
 Core 构建的几个要点：
 
@@ -35,6 +40,8 @@ Core 构建的几个要点：
 | 资源 | 说明 |
 | --- | --- |
 | Go 构建缓存与模块缓存、`~/.cargo/registry` | 所有检出共用，不另设位置，不手动清空。`desktop-go.sh` 每小时至多修剪一次，把 32 MiB 以上的条目控制在 16 GiB 内 |
+| Zig 全局缓存 | Linux 交叉编译生成的目标库和编译器中间文件。位置见 `zig env` 的 `global_cache_dir`，由 Zig 管理 |
+| `$XDG_CACHE_HOME/lithe/apple-clt/<产品编号>/`（默认 `~/.cache/lithe/apple-clt/`）和 `SDKROOT` | [apple_sdk.py](../../scripts/ci/common/apple_sdk.py) 在本机缓存并复核两个 Apple 安装包，SDK 解到指定的新目录（CI 用 `$RUNNER_TEMP/MacOSX.sdk`，本地示例用 `.artifacts/desktop/MacOSX26.5.sdk`）。构建结束后可删除，由 runner 清理临时目录。仅在获准使用的本机复用 |
 | 调试信息 | 开发和测试构建默认不带完整调试信息，需要时设 `LITHE_DESKTOP_GO_DEBUG=1`，见[决策笔记](../../.agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md) |
 | Docker 镜像 `lithe-linux-glibc228-build:almalinux-8.10` | 由 `scripts/ci/common/linux-glibc228-env.sh prepare` 创建，同架构的检出共用。容器定义变化后重新运行 |
 | CI 的 `~/.cache/lithe-visual/fonts.deb` | 视觉任务的中文字体包，由 Actions 管理，版本和摘要写在[安装脚本](../../scripts/ci/desktop-ci/install-visual-fonts.sh)里 |
@@ -45,7 +52,6 @@ Core 构建的几个要点：
 
 | 生成文件 | 构建标签 | 运行时去向 |
 | --- | --- | --- |
-| `desktop/internal/idehelp/lithe-mcp.bin` | `lithe_bundled_helper` | 应用数据目录的 `ide-host/bin/`。开发运行改用 `LITHE_IDE_HELPER` |
 | `desktop/internal/remoteserver/<目标>.bin` 与清单 | `lithe_bundled_remote_server` | 用户缓存的 `Lithe/remote-server/<目标>/`，再上传到远程主机。开发运行改用 `LITHE_REMOTE_SERVER_STAGE` |
 | `desktop/internal/buildinfo/package_info.go` | `lithe_package_info` | 编进程序。记录更新渠道、构建时间、提交和更新公钥 |
 
@@ -69,6 +75,7 @@ Core 构建的几个要点：
 
 | 位置 | 内容与生命周期 |
 | --- | --- |
+| IDE MCP 插件私有状态目录 `connections/` | 按项目存放回环连接描述文件与互斥锁。授权终止后删除描述文件，进程退出释放锁。含临时凭据，禁止复制。运行时只读插件包，不改变签名与补丁基线。 |
 | `<配置>/Lithe Desktop/` | 设置、最近项目（`recent-projects-v2.json`）、主题、搜索偏好、工具链登记与信任记录、编辑器最近文件。只在用户操作时写入 |
 | `<配置>/Lithe Desktop/EditorRecovery/` | 未保存内容和 Scratch 的恢复副本。保存成功后删除，Scratch 保留到另存或丢弃 |
 | `<配置>/Lithe/cli/bin/` | 用户注册的 `lithe` 命令，随注册移除 |
@@ -84,6 +91,7 @@ Core 构建的几个要点：
 | `<插件根>/.state/<plugin-id>/` | 插件的可写状态，随卸载删除。包括构建快照、页面状态、[受管运行时](../../.agents/notes/implemented/architecture/2026-11-18-managed-plugin-runtimes.md)和[命令安装器](../../.agents/notes/implemented/architecture/2026-11-15-plugin-command-installers.md)的下载内容，以及调试会话目录 |
 | 系统临时目录的 `lithe-*` | 一次运行、下载、保存设置或远程核验的私有文件，操作结束即删除 |
 | 工作区内的 `.lithe/`、`.devcontainer/` | 用户的项目文件，随项目管理 |
+| `.lithe/lsp/` | 各语言独立的 `<语言 ID>.json` 和 `scripts/` 可共享。仅本机配置 `<语言 ID>.local.json` 由设置页加入 `.lithe/.gitignore` |
 
 远程主机上的 `<installRoot>/target-identity-v1` 标识那台主机，不要复制到另一台。
 

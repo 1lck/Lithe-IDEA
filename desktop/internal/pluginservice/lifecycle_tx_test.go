@@ -549,14 +549,6 @@ func TestLifecycleRootNormalizationMatchesEquivalentPaths(t *testing.T) {
 	if err := ticketA.Acquire(ctx); err != nil {
 		t.Fatalf("ticketA acquire failed: %v", err)
 	}
-	obs := serviceSym.ObserveDisplaced(id)
-	if ticketA.IsCurrent() {
-		t.Fatal("ObserveDisplaced on symlinked root did not invalidate ticketA")
-	}
-	if !obs.IsCurrent() {
-		t.Fatal("fresh displacement observation is not current")
-	}
-
 	releaseStop := serviceSym.holdRuntimeStop(id)
 	if _, _, busyErr := serviceA.BeginRuntimeInstallation(ctx, id); !errors.Is(busyErr, ErrRuntimeBusy) {
 		releaseStop()

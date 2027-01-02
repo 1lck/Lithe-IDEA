@@ -1,0 +1,1043 @@
+{
+  "revision": "0663cd1ea4a89409c8facfc2f28f4b9cbedcb00f",
+  "initial120s": [
+    {
+      "label": "lite",
+      "rounds": [
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.506,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 90.559,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.396,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 88.839,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.735,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 86.978,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.364,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 83.9,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.315,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 85.201,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        }
+      ],
+      "initializeMs": 2029.356,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": false
+      },
+      "readiness": [
+        {
+          "status": "ok",
+          "ms": 655.127,
+          "count": 1,
+          "atMs": 2685.336
+        }
+      ],
+      "readinessMs": 120000
+    },
+    {
+      "label": "full",
+      "rounds": [],
+      "initializeMs": 4742.393,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": true
+      },
+      "readiness": [],
+      "error": "Timeout: textDocument/definition",
+      "readinessMs": 120000
+    },
+    {
+      "label": "zed",
+      "rounds": [],
+      "initializeMs": 5108.854,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": true
+      },
+      "readiness": [],
+      "error": "Timeout: textDocument/definition",
+      "readinessMs": 120000
+    }
+  ],
+  "sessions": [
+    {
+      "label": "lite",
+      "readinessMs": 1200000,
+      "rounds": [
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 2.45,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 121.934,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.66,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 106.25,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 1.214,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 135.646,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 1.269,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 117.645,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.847,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 125.814,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        }
+      ],
+      "initializeMs": 20.261,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": false
+      },
+      "readiness": [
+        {
+          "status": "ok",
+          "ms": 618.13,
+          "count": 1,
+          "atMs": 638.726
+        }
+      ]
+    },
+    {
+      "label": "full",
+      "readinessMs": 1200000,
+      "rounds": [
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 28.125,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 22951.565,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 206.337,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 21.571,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 136.875,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 15.177,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 8.746,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 81.767,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 11.745,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 6.342,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 73.601,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 8.505,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 5.016,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 77.826,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 17.135,
+            "count": 1
+          }
+        }
+      ],
+      "initializeMs": 5320.116,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": true
+      },
+      "readiness": [
+        {
+          "status": "ok",
+          "ms": 170324.156,
+          "count": 1,
+          "atMs": 175644.671
+        }
+      ]
+    },
+    {
+      "label": "zed",
+      "readinessMs": 1200000,
+      "rounds": [
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 23.363,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 25088.526,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 205.544,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 13.129,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 103.165,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 16.707,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 12.55,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 116.218,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 14.48,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 7.155,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 101.937,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 17.413,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 11.595,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 88.596,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 8.561,
+            "count": 1
+          }
+        }
+      ],
+      "initializeMs": 4301.433,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": true
+      },
+      "readiness": [
+        {
+          "status": "ok",
+          "ms": 172941.264,
+          "count": 1,
+          "atMs": 177243.097
+        }
+      ]
+    },
+    {
+      "label": "full",
+      "readinessMs": 1200000,
+      "rounds": [
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 37.583,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 23057.803,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 250.026,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 18.321,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 133.197,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 12.161,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 8.835,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 95.543,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 10.81,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 11.54,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 114.023,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 14.603,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 12.185,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 128.864,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 9.54,
+            "count": 1
+          }
+        }
+      ],
+      "initializeMs": 3390.694,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": true
+      },
+      "readiness": [
+        {
+          "status": "ok",
+          "ms": 145396.571,
+          "count": 1,
+          "atMs": 148787.727
+        }
+      ]
+    },
+    {
+      "label": "zed",
+      "readinessMs": 1200000,
+      "rounds": [
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 17.503,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 31171.842,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 224.826,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 12.75,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 122.512,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 16.063,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 11.119,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 90.53,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 11.014,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 6.576,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 87.002,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 11.328,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 6.455,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 77.49,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 9.372,
+            "count": 1
+          }
+        }
+      ],
+      "initializeMs": 1806.43,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": true
+      },
+      "readiness": [
+        {
+          "status": "ok",
+          "ms": 138006.285,
+          "count": 1,
+          "atMs": 139813.099
+        }
+      ]
+    },
+    {
+      "label": "lite",
+      "readinessMs": 1200000,
+      "rounds": [
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.759,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 156.805,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.845,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 146.188,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 2.01,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 137.953,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.857,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 193.571,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 1.261,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 301.487,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        }
+      ],
+      "initializeMs": 29.638,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": false
+      },
+      "readiness": [
+        {
+          "status": "ok",
+          "ms": 786.615,
+          "count": 1,
+          "atMs": 816.686
+        }
+      ]
+    },
+    {
+      "label": "zed",
+      "readinessMs": 1200000,
+      "rounds": [
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 28.937,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 29272.968,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 193.18,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 21.301,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 131.615,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 21.133,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 10.096,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 112.261,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 18.323,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 10.144,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 157.806,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 18.213,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 11.204,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 114.268,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 13.009,
+            "count": 1
+          }
+        }
+      ],
+      "initializeMs": 5092.195,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": true
+      },
+      "readiness": [
+        {
+          "status": "ok",
+          "ms": 133637.91,
+          "count": 1,
+          "atMs": 138730.664
+        }
+      ]
+    },
+    {
+      "label": "lite",
+      "readinessMs": 1200000,
+      "rounds": [
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 1.231,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 141.441,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 1.244,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 148.814,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.821,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 160.89,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 0.849,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 152.375,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 1.994,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 147.547,
+            "count": 13
+          },
+          "hover": {
+            "status": "unsupported"
+          }
+        }
+      ],
+      "initializeMs": 30.027,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": false
+      },
+      "readiness": [
+        {
+          "status": "ok",
+          "ms": 732.283,
+          "count": 1,
+          "atMs": 762.885
+        }
+      ]
+    },
+    {
+      "label": "full",
+      "readinessMs": 1200000,
+      "rounds": [
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 68.508,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 30409.208,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 219.341,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 14.321,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 135.435,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 18.578,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 11.704,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 118.885,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 31.438,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 6.412,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 171.353,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 27.942,
+            "count": 1
+          }
+        },
+        {
+          "definition": {
+            "status": "ok",
+            "ms": 13.013,
+            "count": 1
+          },
+          "references": {
+            "status": "ok",
+            "ms": 121.916,
+            "count": 13
+          },
+          "hover": {
+            "status": "ok",
+            "ms": 15.899,
+            "count": 1
+          }
+        }
+      ],
+      "initializeMs": 5262.97,
+      "support": {
+        "definition": true,
+        "references": true,
+        "hover": true
+      },
+      "readiness": [
+        {
+          "status": "ok",
+          "ms": 165870.655,
+          "count": 1,
+          "atMs": 171134.15
+        }
+      ]
+    }
+  ]
+}

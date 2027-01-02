@@ -43,10 +43,10 @@ const (
 	pageBuild
 	pageToolchains
 	pageDebuggers
-	// pageLanguages is "Languages & Frameworks", a top-level page with no static pages
-	// under it: the pages plugins contribute to it make it a group, and its own page is the
-	// directory of them.
+	// pageLanguages is the group "Languages & Frameworks", whose own page is the directory of
+	// the pages plugins contribute to it. Language Servers is its one static page.
 	pageLanguages
+	pageLanguageServers
 	// pageTools is the group "Tools"; the five pages after it belong to it.
 	pageTools
 	pageTerminal
@@ -54,10 +54,9 @@ const (
 	pageConsole
 	pageTrustedLocations
 	pageRemoteWorkspace
-	// pageAI is the group "AI"; the two pages after it belong to it.
+	// pageAI is the group "AI"; pageAIGeneration belongs to it.
 	pageAI
 	pageAIGeneration
-	pageIDEAPI
 	// pageAbout is the last entry of the top level: the application itself, its version,
 	// its updates and where its community is, rather than a setting of a tool.
 	pageAbout
@@ -86,6 +85,7 @@ var parents = [pageCount]pageID{
 	pageToolchains:         pageBuild,
 	pageDebuggers:          pageBuild,
 	pageLanguages:          noPage,
+	pageLanguageServers:    pageLanguages,
 	pageTools:              noPage,
 	pageTerminal:           pageTools,
 	pageSearch:             pageTools,
@@ -94,7 +94,6 @@ var parents = [pageCount]pageID{
 	pageRemoteWorkspace:    pageTools,
 	pageAI:                 noPage,
 	pageAIGeneration:       pageAI,
-	pageIDEAPI:             pageAI,
 	pageAbout:              noPage,
 }
 
@@ -169,6 +168,8 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.RemoteWorkspace
 	case pageLanguages:
 		return messages.Languages
+	case pageLanguageServers:
+		return messages.LanguageServers
 	case pageTools:
 		return messages.Tools
 	case pageTerminal:
@@ -179,8 +180,6 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.AI
 	case pageAIGeneration:
 		return messages.AIGeneration
-	case pageIDEAPI:
-		return messages.IDEAPI
 	case pageAbout:
 		return messages.About
 	}
@@ -431,6 +430,8 @@ func pageKeywords(language i18n.Language, id pageID) string {
 		return i18n.Shared(language, "desktop.settings.terminal.keywords")
 	case pageConsole:
 		return i18n.Shared(language, "desktop.consoleSettings.keywords")
+	case pageLanguageServers:
+		return i18n.Shared(language, "desktop.languageServers.keywords")
 	case pageTrustedLocations:
 		return i18n.Shared(language, "desktop.trustedLocations.keywords")
 	case pageRemoteWorkspace:

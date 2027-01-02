@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/xml"
+	"image/color"
 	"math"
 	"strconv"
 	"strings"
@@ -135,4 +136,39 @@ func paintDiagramLabels(canvas *gfx.Canvas, dst *gfx.Bitmap, labels []diagramLab
 			}
 		}
 	}
+}
+
+func parseSVGColor(raw string) (color.RGBA, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" || s == "none" || strings.HasPrefix(s, "url(") {
+		return color.RGBA{}, false
+	}
+	named := map[string]color.RGBA{
+		"brightgreen": {0x4c, 0xc1, 0x1e, 0xff},
+		"green":       {0x2e, 0x9b, 0x75, 0xff},
+		"blue":        {0x35, 0x74, 0xd4, 0xff},
+		"orange":      {0xd9, 0x77, 0x06, 0xff},
+		"yellow":      {0xea, 0xb3, 0x08, 0xff},
+		"red":         {0xd4, 0x44, 0x44, 0xff},
+		"lightgrey":   {0x6d, 0x73, 0x7c, 0xff},
+		"grey":        {0x55, 0x55, 0x55, 0xff},
+		"gray":        {0x55, 0x55, 0x55, 0xff},
+		"black":       {0x18, 0x19, 0x1c, 0xff},
+		"white":       {0xff, 0xff, 0xff, 0xff},
+	}
+	if c, ok := named[s]; ok {
+		return c, true
+	}
+	s = strings.TrimPrefix(s, "#")
+	if len(s) == 3 {
+		s = string([]byte{s[0], s[0], s[1], s[1], s[2], s[2]})
+	}
+	if len(s) != 6 {
+		return color.RGBA{}, false
+	}
+	v, err := strconv.ParseUint(s, 16, 32)
+	if err != nil {
+		return color.RGBA{}, false
+	}
+	return color.RGBA{byte(v >> 16), byte(v >> 8), byte(v), 0xff}, true
 }

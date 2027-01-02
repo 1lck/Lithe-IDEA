@@ -14,5 +14,6 @@
     "native"
   ],
   "license": "Apache-2.0",
+  "experimental": true,
   "homepage": "https://github.com/1lck/Lithe-IDEA/tree/main/module/markdown"
 }

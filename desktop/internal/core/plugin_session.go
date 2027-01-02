@@ -67,7 +67,7 @@ var EditorHost = EditorHostOptions{
 		"navigate-implemented", "navigate-implementing", "navigate-overridden", "navigate-overriding",
 	},
 	ActionSourceBytes: 1024 * 1024,
-	ProviderTypes:     []string{"definition", "hover", "completion", "codeLens", "foldingRange", "semanticTokens", "colorDecorations", "documentLink"},
+	ProviderTypes:     []string{"definition", "hover", "completion", "codeLens", "foldingRange", "semanticTokens", "colorDecorations", "lineDecorations", "documentLink"},
 }
 
 // EditorActionDecodeVersion is the plugins.editorActions.decode request version EditorHost is
@@ -97,6 +97,9 @@ type PluginBackendPlan struct {
 		Kind     string   `json:"kind"`
 		Path     string   `json:"path"`
 		Commands []string `json:"commands"`
+		// Command is the program the user's configuration names (kind LaunchCommand): a command on
+		// PATH or an absolute path.
+		Command string `json:"command,omitempty"`
 		// ConfiguredExecutable comes from the global file setting of a system-command debug adapter.
 		ConfiguredExecutable string   `json:"configuredExecutable"`
 		Tool                 string   `json:"tool"`

@@ -46,8 +46,8 @@ var errRunProgramNotFound = errors.New("run program not found")
 func (a *App) startProcessRun(p *project, configuration core.RunConfiguration, debug *connectionDebug) *buildOperation {
 	id := configuration.ID
 	op := a.beginRunOperation(p, configuration.Name, id, configurationRunKey(id), func(a *App, p *project) {
-		if debug != nil {
-			a.debugRunConfiguration(p, id, debug.launch.ConfigurationType)
+		if key, ok := configuration.RunTypeReference(); ok && debug != nil {
+			a.debugDeclaredRun(p, id, key)
 			return
 		}
 		a.runConfiguration(p, id)
@@ -66,8 +66,6 @@ func (a *App) startProcessRun(p *project, configuration core.RunConfiguration, d
 			if key, ok := configuration.RunTypeReference(); ok {
 				if launcher := p.applicationLauncher(key); launcher != nil {
 					a.launchApplicationRun(p, op, id, key, *launcher)
-				} else if debug != nil {
-					a.finishBuildError(p, op, errors.New(a.text.Build.TargetMissing))
 				} else {
 					a.launchDeclaredRun(p, op, id, key)
 				}

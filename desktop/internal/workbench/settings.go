@@ -196,6 +196,15 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		},
 		PluginReleases:  a.pluginReleases,
 		CommandInstalls: settingsCommandInstalls{app: a},
+		LanguageServerInstalled: func(languageID string) {
+			a.post(func(a *App) {
+				for _, tab := range a.openTabs() {
+					if tab.project != nil && tab.project.hasDocumentOf(languageID) {
+						tab.startPluginServerExplicit(languageID)
+					}
+				}
+			})
+		},
 		Language: func() i18n.Language {
 			if a.shared.text.Load() == i18n.For(i18n.Chinese) {
 				return i18n.Chinese
@@ -299,6 +308,17 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 				a.performed("markdown.configureBars", surfaceButton)
 				a.settings.HideMarkdownFloatingBar, a.settings.MarkdownToolbar = hideFloating, top
 				a.markdownEditing = nil
+				a.saveSettings()
+				a.invalidator.Invalidate()
+			})
+		},
+		SetMarkdownWritingModes: func(focus, typewriter bool) {
+			a.post(func(a *App) {
+				if a.settings.MarkdownFocusMode == focus && a.settings.MarkdownTypewriterMode == typewriter {
+					return
+				}
+				a.performed("markdown.configureWritingModes", surfaceButton)
+				a.settings.MarkdownFocusMode, a.settings.MarkdownTypewriterMode = focus, typewriter
 				a.saveSettings()
 				a.invalidator.Invalidate()
 			})
@@ -522,14 +542,24 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 				a.invalidator.Invalidate()
 			})
 		},
-		Toolchains:       settingsToolchains{app: a},
+		Toolchains:      settingsToolchains{app: a},
+		LanguageServers: settingsLanguageServers{app: a, languages: a.syntaxRegistry()},
+		ServerReleases: func(ctx context.Context) (marketplace.ServerCatalog, error) {
+			catalog, err := service.LanguageServers(ctx, marketplaceHostPlatform())
+			if err != nil {
+				return nil, err
+			}
+			settingsLanguageServers{app: a}.matchToolchains(ctx, catalog)
+			return catalog, ctx.Err()
+		},
+		DownloadServer:   settingsLanguageServers{app: a}.download,
 		PluginSettings:   pluginSettingsSources{app: a},
 		AIGeneration:     func() settingswindow.AIGenerationSettings { return a.inlineChoiceSnapshot().settings },
 		InlineGenerators: func() []string { return a.inlineChoiceSnapshot().ids },
 		SetAIGeneration: func(value settingswindow.AIGenerationSettings) {
 			a.post(func(a *App) { a.setAIGenerationSettings(value) })
 		},
-		IDEAPI:            a.ideAPISettingsLoader(),
+
 		BuildNativeConfig: buildNativeConfigHost{app: a},
 	}
 }
@@ -650,6 +680,7 @@ const (
 	settingsBuild
 	settingsDebuggers
 	settingsLanguages
+	settingsLanguageServersPage
 	// settingsToolchainsPage is the Toolchains page, where a build's options dialog leads to the
 	// runtime its builds and launches use.
 	settingsToolchainsPage
@@ -778,6 +809,8 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 		MarkdownNativePreview:         a.settings.MarkdownNativePreview,
 		HideMarkdownFloatingBar:       a.settings.HideMarkdownFloatingBar,
 		MarkdownToolbar:               a.settings.MarkdownToolbar,
+		MarkdownFocusMode:             a.settings.MarkdownFocusMode,
+		MarkdownTypewriterMode:        a.settings.MarkdownTypewriterMode,
 		DisableMarkdownRemoteImages:   a.settings.DisableMarkdownRemoteImages,
 		ProcessTermination:            a.settings.ProcessTermination,
 		ConsoleEncoding:               a.settings.ConsoleEncoding,
@@ -838,6 +871,8 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			err = a.settingsWindow.OpenDebuggers(a.application, current)
 		case settingsLanguages:
 			err = a.settingsWindow.OpenLanguages(a.application, current)
+		case settingsLanguageServersPage:
+			err = a.settingsWindow.OpenLanguageServers(a.application, current)
 		case settingsProjectStructure:
 			err = a.settingsWindow.OpenProjectStructure(a.application, current)
 		case settingsToolchainsPage:

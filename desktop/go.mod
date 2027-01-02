@@ -11,6 +11,7 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/ekesti/limn v0.9.0
 	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
+	github.com/ulikunitz/xz v0.5.18
 	github.com/vivaui/viva v0.7.5-0.20261231103852-7b79a3e19876
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/sys v0.51.0
@@ -23,4 +24,4 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 )
 
-replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva v0.7.2-0.20261231113126-1738604c467c
+replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva v0.7.2-0.20270102061916-9da0c783fe7f

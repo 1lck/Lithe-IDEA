@@ -50,8 +50,6 @@ const (
 	agentRingSize = 14
 	// agentPopupWidth is the width of the settings menu and the usage card.
 	agentPopupWidth = 280
-	// agentModelPopupMaxWidth matches the model picker in the dock prototype.
-	agentModelPopupMaxWidth = 286
 	// agentPermissionPopupWidth matches the permission-mode popup in the dock prototype.
 	agentPermissionPopupWidth = 270
 	// Permission option geometry from CSS 1512–1536 and
@@ -271,173 +269,7 @@ func (conversation *Conversation) rowKey(i int) int {
 	return int(id%(1<<26))<<5 | int(row.kind)<<1
 }
 
-// Switcher declares the tool window bar's switcher: the shown conversation's agent icon, or
-// a spinner while it works, its title, and how many conversations the window has when it has
-// more than one. When every conversation is in an editor tab, conversation is nil and the pill
-// summarizes how many are open there. A click lists them all, each saying whether it is in the
-// tool window or in an editor tab; picking one shows it where it is.
-func (a *Chat) Switcher(p *Project, conversation *Conversation) {
-	v := &a.agentsView
-	lang := a.language()
-	title := ""
-	if conversation != nil {
-		title = conversation.Title()
-	} else {
-		title = i18n.SharedFormat(lang, "desktop.agents.allInEditorPill", map[string]string{"count": strconv.Itoa(len(v.conversations))})
-	}
-	open := v.menu == agentsMenuSwitch
-	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	t := a.agentTokens()
-	switcher := ui.ButtonBase(title).Height(28).Shrink(1).MinWidth(60).MaxWidth(agentSwitcherWidth).
-		PadSides(0, 8, 0, 8).Gap(6).Radius(agentRadiusSM).Items(ui.Center).Tooltip(title).
-		Hover(ui.Look{}.Background(t.surfaceHover)).Pressed(ui.Look{}.Background(t.surfaceHover)).
-		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-	if open {
-		switcher = switcher.Background(t.surfaceHover)
-	}
-	switcher.Children(func() {
-		switch {
-		case conversation != nil && (conversation.transcript.ActiveTurn != 0 || conversation.continuing):
-			ui.Spinner().Size(13, 13)
-		case conversation != nil:
-			a.agentBadge(conversation.agent.Key())
-		default:
-			ui.Icon(icons.Bot).Size(17, 17).Color(a.colors.Subtle).Shrink(0)
-		}
-		ui.Text(title).FontSize(12.5).Weight(gfx.WeightSemibold).Color(t.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
-		if a.agentsHasBackgroundAttention(conversation) {
-			ui.Row().Size(7, 7).Radius(3.5).Background(t.warning).Shrink(0)
-		}
-		if n := len(v.conversations); n > 0 && conversation != nil {
-			a.agentCountPill(strconv.Itoa(n), gfx.Color{}, gfx.Color{})
-		}
-		ui.Icon(icons.AgentChevronDown).Size(11, 11).Color(t.textMuted).Shrink(0)
-	})
-	if switcher.Clicked() {
-		ui.After(func() { v.menu, v.switcherQuery = agentsMenuSwitch, "" })
-	}
-	if !open {
-		return
-	}
-	stays := true
-	query := &v.switcherQuery
-	spec := ui.PopoverSpec{Align: ui.Start, AlignOffset: -4, Offset: 4, Width: 352, Padding: 1, ConsumeOutsidePress: true}
-	ui.Part("menu")
-	closed := a.agentPopover(switcher, &stays, spec, func() {
-		t := a.agentTokens()
-		ui.Column().FillWidth().Gap(0).Hit(func() gfx.ID {
-			ui.Part("menu-content")
-			return ui.ID()
-		}(), i18n.Shared(lang, "desktop.agents.sessions")).Children(func() {
-			ui.Row().FillWidth().Height(33).Gap(6).PadX(10).Items(ui.Center).Children(func() {
-				ui.Icon(icons.Search).Size(13, 13).Color(t.textMuted)
-				searchPlaceholder := i18n.Shared(lang, "desktop.agents.switcher.searchPlaceholderOne")
-				if len(v.conversations) != 1 {
-					searchPlaceholder = i18n.SharedFormat(lang, "desktop.agents.switcher.searchPlaceholder", map[string]string{"count": strconv.Itoa(len(v.conversations))})
-				}
-				ui.Key("query")
-				ui.TextField(query, i18n.Shared(lang, "desktop.agents.switcher.search"),
-					searchPlaceholder).FillWidth().Shrink(1).MinWidth(0).Height(24).Border(0, gfx.Color{}).Background(gfx.Color{})
-			})
-			ui.Part("search-divider")
-			ui.Row().FillWidth().Height(1).Background(t.borderSubtle)
-			ui.Part("list")
-			ui.Scroll().Scrollbars().FillWidth().Gap(2).PadSides(4, 4, 4, 4).MaxHeight(278).Children(func() {
-				needle := strings.ToLower(strings.TrimSpace(*query))
-				for i, each := range v.conversations {
-					title, name := each.Title(), a.agentDisplayName(each.agent.Key())
-					if !strings.Contains(strings.ToLower(title), needle) && !strings.Contains(strings.ToLower(name), needle) {
-						continue
-					}
-					where := i18n.Shared(lang, "desktop.agents.inSidebar")
-					if each.tab != 0 {
-						where = i18n.Shared(lang, "desktop.agents.inEditor")
-					}
-					ui.KeyInt(i)
-					row := ui.ButtonBase(title).FillWidth().Height(45.5).PadSides(0, 8, 0, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
-						Hover(ui.Look{}.Background(t.surfaceHover))
-					ink := t.textPrimary
-					if each == conversation {
-						row = row.Background(t.accentSoft).Hover(ui.Look{}.Background(t.accentSoft))
-						ink = t.accentText
-					}
-					row.Children(func() {
-						a.agentBadge(each.agent.Key())
-						ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
-							ui.Text(title).FontSize(12).Weight(gfx.WeightMedium).LineHeight(16.5).Color(ink).Ellipsis()
-							ui.Text(i18n.SharedFormat(lang, "desktop.agents.switcher.location", map[string]string{"agent": name, "location": where})).FontSize(11).LineHeight(15).Color(t.textMuted).Ellipsis()
-						})
-						if attention := conversationAttention(each); attention != agentAttentionNone {
-							label, fill, border, ink := "", t.surface2, t.border, t.textMuted
-							switch attention {
-							case agentAttentionNeedsUser:
-								label, fill, border, ink = i18n.Shared(lang, "desktop.agents.attention.needsUser"), t.warningSoft, t.warningBorder, t.warningText
-							case agentAttentionPaused:
-								label, fill, border, ink = i18n.Shared(lang, "desktop.agents.attention.paused"), t.surface2, t.border, t.textMuted
-							case agentAttentionWorking:
-								label, fill, border, ink = i18n.Shared(lang, "desktop.agents.working"), t.accentSoft, t.accentBorder, t.accentText
-							}
-							ui.Row().Shrink(0).PadX(6).Height(20).Radius(agentRadiusSM).Border(1, border).Background(fill).Items(ui.Center).Children(func() {
-								ui.Text(label).FontSize(10).Color(ink)
-							})
-						}
-					})
-					if row.Clicked() {
-						ui.After(func() {
-							a.agentsView.menu = agentsMenuNone
-							if each.tab != 0 {
-								a.openAgentTab(p, each)
-							} else {
-								a.selectConversation(each)
-							}
-						})
-					}
-				}
-			})
-			ui.Part("footer-divider")
-			ui.Row().FillWidth().Height(1).Background(t.borderSubtle)
-			ui.Row().FillWidth().Height(40).Gap(6).PadX(6).Items(ui.Center).Children(func() {
-				newLabel := i18n.Shared(lang, "desktop.agents.new")
-				ui.Key("new")
-				newButton := ui.ButtonBase(newLabel).Grow(1).Height(28).PadX(8).Gap(5).Radius(agentRadiusSM).Background(t.accentSoft).Border(1, t.accentBorder).Color(t.accentText).Items(ui.Center).Justify(ui.Center).
-					Hover(ui.Look{}.Background(t.accentSoft).Border(t.accentBorder).Color(t.accentText))
-				newButton.Children(func() {
-					ui.Icon(icons.Plus).Size(12, 12).Color(t.accentText)
-					ui.Text(newLabel).FontSize(11.5).Weight(gfx.WeightMedium).Color(t.accentText)
-				})
-				if newButton.Clicked() {
-					ui.After(func() {
-						v.menu, v.newMenuInSidebarList = agentsMenuNew, false
-						if conversation != nil && conversation.tab != 0 {
-							v.menu, v.menuFor = agentsMenuTabNew, conversation
-						}
-					})
-				}
-				historyLabel := i18n.Shared(lang, "desktop.agents.history")
-				ui.Key("history")
-				historyButton := ui.ButtonBase(historyLabel).Height(28).PadX(8).Gap(5).Radius(agentRadiusSM).Background(t.surface).Border(1, t.border).Color(t.textPrimary).Items(ui.Center).Justify(ui.Center).
-					Hover(ui.Look{}.Background(t.surfaceHover).Color(t.textPrimary))
-				historyButton.Children(func() {
-					ui.Icon(icons.History).Size(12, 12).Color(t.textSecondary)
-					ui.Text(historyLabel).FontSize(11.5).Weight(gfx.WeightMedium).Color(t.textPrimary)
-				})
-				if historyButton.Clicked() {
-					ui.After(func() {
-						if conversation != nil && conversation.tab != 0 {
-							conversation.historyOpen = true
-							a.wantAgentHistory(p)
-							return
-						}
-						a.chooseAgentsTab(p, agentsTabHistory)
-					})
-				}
-			})
-		})
-	})
-	if closed {
-		v.menu = agentsMenuNone
-	}
-}
+// Switcher and its popover live in agents_sidebar_tabs.go.
 
 // agentTranscriptView declares the transcript's rows, newest at the bottom, centered at the
 // layout's width. It opens at the end and follows new rows while it shows the last one; scrolled
@@ -1459,7 +1291,7 @@ func (a *Chat) agentPromptCard(p *Project, conversation *Conversation, layout ag
 	t := conversation.transcript
 	lang := a.language()
 	tones := a.agentTones()
-	if !t.Live() && !a.restsInPlace(conversation) {
+	if !conversation.draft && !t.Live() && !a.restsInPlace(conversation) {
 		ui.Column().FillWidth().Shrink(0).Children(func() {
 			exit := t.Exit
 			if diagnostic := strings.TrimSpace(exit.StderrTail); diagnostic != "" && (exit.Reason == "failed" || (exit.ExitCode != nil && *exit.ExitCode != 0)) {
@@ -1577,9 +1409,7 @@ func (a *Chat) agentPromptCard(p *Project, conversation *Conversation, layout ag
 				ui.Row().Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
 					ui.Part("attach")
 					a.agentAttachButton(conversation)
-					width := ui.State[float32]("composer-width")
-					shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
-					a.agentSettingsPills(p, conversation, wide, *width)
+					a.agentSettingsPills(p, conversation, wide, conversation.composer.shellWidth)
 				})
 				ui.Spacer()
 				ui.Row().Shrink(0).Gap(4).Items(ui.Center).Children(func() {
@@ -1658,9 +1488,7 @@ func (a *Chat) agentDormantPromptCard(p *Project, conversation *Conversation, wi
 						a.agentAttachButton(conversation)
 					}
 					if agentDockHasSettings(t) {
-						width := ui.State[float32]("composer-width")
-						shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
-						a.agentSettingsPills(p, conversation, wide, *width)
+						a.agentSettingsPills(p, conversation, wide, conversation.composer.shellWidth)
 					} else if !resuming {
 						ui.Text(i18n.Shared(lang, "desktop.agents.continueHint")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
 							Ellipsis().Shrink(1).MinWidth(0)
@@ -1707,78 +1535,115 @@ func (a *Chat) agentContinuingStatus() {
 	})
 }
 
-// agentSettingsPills keeps permission modes behind one shield icon. Model and
-// effort share a pill so both settings stay together in narrow and wide hosts.
-// A backend without settings shows only the model and effort it reported.
+// agentSettingsPills declares T3 Code's composer footer controls: the unified Model+Effort+Speed
+// trigger pill (opening the multi-agent model picker) and, only when the conversation's
+// permission mode differs from the user's default, a compact Permissions chip beside it.
 func (a *Chat) agentSettingsPills(p *Project, conversation *Conversation, wide bool, composerWidth float32) {
 	t := conversation.transcript
-	if len(t.ConfigOptions) == 0 {
-		model := t.Model
+	lang := a.language()
+	tokens := a.agentTokens()
+	model, effort, mode, speed, _ := a.activePickerOptions(conversation)
+	if mode == nil && conversation.draft {
+		fallback := a.defaultDraftModeOption(lang)
+		mode = &fallback
+	}
+	hasPicker := model != nil || effort != nil || mode != nil || speed != nil || len(t.ConfigOptions) > 0 || conversation.draft || len(a.runnableAgents()) > 1
+	if !hasPicker {
+		reportedModel := t.Model
 		if t.Usage != nil && t.Usage.Model != "" {
-			model = t.Usage.Model
+			reportedModel = t.Usage.Model
 		}
-		if label := strings.TrimSpace(model + " " + t.Effort); label != "" {
+		if label := strings.TrimSpace(reportedModel + " " + t.Effort); label != "" {
 			ui.Part("model")
 			a.agentChip(label, conversation.agent.Key(), wide)
 		}
 		return
 	}
-	tokens := a.agentTokens()
-	help := i18n.Shared(a.language(), "desktop.agents.session.menu")
+
+	name, main, suffix, isFast := a.agentSettingsTriggerText(conversation, model, effort, speed)
+	if main == "" {
+		main = conversation.agent.DisplayName
+		name = main
+	}
+	help := name
+	if mode != nil {
+		shownModeName := conversation.shownOptionName(mode)
+		if shownModeName != "" {
+			help = name + " · " + shownModeName
+		}
+	}
+
 	var anchor ui.Box
-	if mode := t.Setting("mode"); mode != nil {
-		label := agentSettingHeading(a.language(), mode)
-		open := conversation.settingsOpen && conversation.settingsFrom == "mode"
-		ui.Part("mode")
-		button := ui.ButtonBase(label).Size(agentPillHeight, agentPillHeight).Radius(agentPillHeight/2).
-			Border(1, tokens.border).Background(tokens.surface).Shrink(0).Items(ui.Center).Justify(ui.Center).Tooltip(agentShownName(conversation, mode)).
-			Hover(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
-			Pressed(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong))
-		if open {
-			openLook := ui.Look{}.Background(tokens.accentSoft).Border(tokens.accentBorder)
-			button = button.Background(tokens.accentSoft).Border(1, tokens.accentBorder).Hover(openLook).Pressed(openLook)
-		}
-		ink, hoverInk := tokens.textSecondary, tokens.textPrimary
-		if open {
-			ink, hoverInk = tokens.accentText, tokens.accentText
-		}
-		button.Children(func() {
-			ui.Icon(icons.AgentShield).Size(13, 13).Color(ink).StateFrom(button).Hover(ui.Look{}.Color(hoverInk))
+	open := conversation.settingsOpen && conversation.settingsFrom == "settings"
+	ui.Part("settings")
+	box := a.agentPill(name, main, suffix, conversation.agent.Key(), isFast, open, wide).Tooltip(help)
+	box.Draw(func(d *ui.DrawContext) { conversation.composer.pillLeft = d.Rect.X })
+	if box.Clicked() {
+		ui.After(func() {
+			if open {
+				conversation.settingsOpen = false
+				conversation.permissionsOpen = false
+				return
+			}
+			conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "settings", ""
+			conversation.permissionsOpen = false
+			conversation.settingListFor = ""
+			conversation.models.query, conversation.models.initialized = "", false
+			if conversation.untouched() && a.hasPickableFavorites(conversation) {
+				conversation.models.tab = pickerTabFavorites
+			} else {
+				conversation.models.tab = conversation.agent.Key()
+			}
+			a.refreshPickerProviders(p, false)
+			a.ensurePickerTabModels(p, conversation)
 		})
-		if button.Clicked() {
+	}
+	anchor = box
+
+	// T3 Code pattern: the permissions chip stays hidden while matching the user's default mode
+	// (it lives quietly inside the model picker footer) and appears beside the model trigger
+	// whenever the user overrides permissions for this conversation.
+	if mode != nil && !a.agentModeMatchesDefault(conversation, mode) {
+		shown := agentShownMode(conversation, mode)
+		modeName := agentValueName(shown)
+		modeLabel := i18n.SharedFormat(lang, "desktop.agents.picker.permissionsLabel", map[string]string{"mode": modeName})
+		modeOpen := conversation.settingsOpen && conversation.settingsFrom == "mode"
+		focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
+		ui.Part("mode")
+		chip := ui.ButtonBase(modeLabel).Height(agentPillHeight).Shrink(0).PadX(7).Gap(5).Radius(agentRadiusSM).
+			Items(ui.Center).Tooltip(shown.Description).
+			Hover(ui.Look{}.Background(tokens.surfaceHover)).
+			Pressed(ui.Look{}.Background(tokens.surfaceActive)).
+			Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
+		ink := tokens.textSecondary
+		if modeOpen {
+			ink = tokens.textPrimary
+			chip = chip.Background(tokens.surfaceActive)
+		}
+		chip.Children(func() {
+			ui.Icon(agentAccessIcon(shown.Access)).Size(13, 13).Color(ink).Shrink(0).
+				StateFrom(chip).Hover(ui.Look{}.Color(tokens.textPrimary))
+			if wide {
+				ui.Text(modeName).FontSize(11.5).Weight(gfx.WeightMedium).Color(ink).Ellipsis().MaxWidth(100).
+					StateFrom(chip).Hover(ui.Look{}.Color(tokens.textPrimary))
+			}
+		})
+		if chip.Clicked() {
 			ui.After(func() {
+				if modeOpen {
+					conversation.settingsOpen = false
+					return
+				}
 				conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "mode", mode.ID
+				conversation.permissionsOpen = false
 				conversation.settingListFor = ""
 			})
 		}
-		if open {
-			anchor = button
+		if modeOpen {
+			anchor = chip
 		}
 	}
-	// One pill names the model, with the reasoning effort after it in small type: the menu it
-	// opens sets both, so a second pill for the effort would only repeat it.
-	name, main, suffix := agentSettingsLabel(conversation), "", ""
-	if model := t.Setting("model"); model != nil {
-		main = agentShownName(conversation, model)
-		if effort := t.Setting("thoughtLevel"); effort != nil {
-			suffix = agentShownName(conversation, effort)
-		}
-	} else {
-		main = name
-	}
-	open := conversation.settingsOpen && conversation.settingsFrom == "settings"
-	ui.Part("settings")
-	box := a.agentPill(name, main, suffix, conversation.agent.Key(), open, wide).Tooltip(help)
-	if box.Clicked() {
-		ui.After(func() {
-			conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "settings", ""
-			conversation.settingListFor = ""
-			conversation.models.query, conversation.models.initialized = "", false
-		})
-	}
-	if !anchor.Valid() || open {
-		anchor = box
-	}
+
 	// A closed menu declares nothing, so it takes its name only while open: a name nothing takes
 	// would go to the next element declared, the Spacer that follows the pills.
 	if conversation.settingsOpen {
@@ -1787,33 +1652,66 @@ func (a *Chat) agentSettingsPills(p *Project, conversation *Conversation, wide b
 	}
 }
 
-// agentPill declares a round pill of the prompt card named name, showing main after icon and
-// suffix, when set, after it in smaller, quieter type, with a chevron that says it opens a
-// menu, open while it does.
-func (a *Chat) agentPill(name, main, suffix, key string, open, wide bool) ui.Box {
+// agentSettingsTriggerText formats the model trigger's accessible name, main model text,
+// reasoning effort suffix and fast-mode indicator.
+func (a *Chat) agentSettingsTriggerText(conversation *Conversation, model, effort, speed *agents.ConfigOption) (name, main, suffix string, isFast bool) {
+	if model != nil {
+		main = conversation.shownOptionName(model)
+	} else if conversation.transcript.Model != "" {
+		main = conversation.transcript.Model
+	}
+	if effort != nil {
+		suffix = conversation.shownOptionName(effort)
+	} else if conversation.transcript.Effort != "" {
+		suffix = conversation.transcript.Effort
+	}
+	if speed != nil {
+		val := strings.ToLower(conversation.shownOptionValue(speed))
+		isFast = strings.Contains(val, "fast")
+	}
+	if main == "" {
+		main = agentSettingsLabel(conversation)
+	}
+	var parts []string
+	if main != "" {
+		parts = append(parts, main)
+	}
+	if suffix != "" {
+		parts = append(parts, suffix)
+	}
+	name = strings.Join(parts, " · ")
+	return name, main, suffix, isFast
+}
+
+// agentPill declares T3 Code's sleek borderless ComposerControl trigger: agent icon, model name,
+// quiet effort suffix, optional fast bolt, and subtle chevron.
+func (a *Chat) agentPill(name, main, suffix, key string, isFast, open, wide bool) ui.Box {
 	tokens := a.agentTokens()
-	maxWidth := float32(170)
+	maxWidth := float32(210)
 	if wide {
-		maxWidth = 215
+		maxWidth = 260
 	}
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
-	pill := ui.ButtonBase(name).Height(agentPillHeight).Shrink(1).MinWidth(0).MaxWidth(maxWidth).PadX(8).Gap(5).Radius(agentPillHeight/2).
-		Items(ui.Center).Border(1, tokens.border).Background(tokens.surface).
-		Hover(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
-		Pressed(ui.Look{}.Background(tokens.surfaceHover).Border(tokens.borderStrong)).
+	pill := ui.ButtonBase(name).Height(agentPillHeight).Shrink(1).MinWidth(0).MaxWidth(maxWidth).PadX(7).Gap(5).Radius(agentRadiusSM).
+		Items(ui.Center).
+		Hover(ui.Look{}.Background(tokens.surfaceHover)).
+		Pressed(ui.Look{}.Background(tokens.surfaceActive)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-	ink, chevronInk := tokens.textPrimary, tokens.textMuted
+	ink, suffixInk, chevronInk := tokens.textPrimary, tokens.textMuted, tokens.textMuted
 	if open {
-		openLook := ui.Look{}.Background(tokens.accentSoft).Border(tokens.accentBorder)
-		pill = pill.Background(tokens.accentSoft).Border(1, tokens.accentBorder).Hover(openLook).Pressed(openLook)
-		ink, chevronInk = tokens.accentText, tokens.accentText
+		openLook := ui.Look{}.Background(tokens.surfaceActive)
+		pill = pill.Background(tokens.surfaceActive).Hover(openLook).Pressed(openLook)
+		suffixInk, chevronInk = tokens.textPrimary, tokens.textPrimary
 	}
 	pill.Children(func() {
-		ui.Part("badge")
-		a.agentBadge(key)
+		ui.Icon(a.Icon(key)).Size(15, 15).Color(a.agentBadgeTintOf(key).ink).Shrink(0)
 		ui.Text(main).FontSize(agentCommandFontSize).Weight(gfx.WeightMedium).Color(ink).Ellipsis().Shrink(1).MinWidth(0)
 		if suffix != "" {
-			ui.Text(suffix).FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.textMuted).Shrink(0)
+			ui.Text(suffix).FontSize(11).Weight(gfx.WeightRegular).Color(suffixInk).Shrink(0).
+				StateFrom(pill).Hover(ui.Look{}.Color(tokens.textPrimary))
+		}
+		if isFast {
+			ui.Icon(icons.Zap).Size(11, 11).Color(tokens.warning).Shrink(0)
 		}
 		ui.Icon(icons.AgentChevronDownBold).Size(10, 10).Color(chevronInk).Shrink(0)
 	})
@@ -1837,7 +1735,7 @@ func (a *Chat) agentChip(label, key string, wide bool) {
 }
 
 // agentSettingsLabel names the model and effort of the prompt card's settings pill, its name for
-// assistive technology. The permission mode always has its own icon-sized entry.
+// assistive technology, without the permission mode.
 func agentSettingsLabel(conversation *Conversation) string {
 	t := conversation.transcript
 	var parts []string
@@ -1890,35 +1788,49 @@ func agentSettingHeading(lang i18n.Language, setting *agents.ConfigOption) strin
 	return setting.ID
 }
 
-// agentSettingsMenu places searchable models above effort and other session
-// controls. The permission icon opens its values directly, without a second page.
+// agentSettingsMenu opens the T3-style unified picker over the model pill, or the permissions
+// popover over the composer permissions chip.
 func (a *Chat) agentSettingsMenu(p *Project, conversation *Conversation, anchor ui.Box, composerWidth float32) {
 	if !conversation.settingsOpen {
 		return
 	}
-	t := conversation.transcript
 	lang := a.language()
 	open := true
 	width := float32(agentPopupWidth)
+	wide := composerWidth >= agentPickerWideFrom
 	if conversation.settingsFrom == "settings" {
-		width = agentPopupWidthForComposer(agentModelPopupMaxWidth, composerWidth)
+		width = agentPopupWidthForComposer(int(agentPickerNarrowMax), composerWidth)
+		if wide {
+			width = agentPickerWideWidth
+		}
 	}
 	if conversation.settingsFrom == "mode" {
-		width = agentPopupWidthForComposer(agentPermissionPopupWidth, composerWidth)
+		width = agentPopupWidthForComposer(int(agentPermissionsPopoverWidth), composerWidth)
 	}
 	spec := ui.PopoverSpec{
 		Side: components.PopoverTop, Align: ui.Start, Offset: 6, Width: width,
 		ConsumeOutsidePress: true, Instant: true,
 	}
+	if composer := &conversation.composer; conversation.settingsFrom == "settings" && composerWidth > 0 {
+		// Align to the pill, or shift left so the picker stays within the prompt card's trailing edge.
+		spec.AlignOffset = min(0, composer.shellLeft+composerWidth-8-width-composer.pillLeft)
+	}
 	// Viva treats zero popover padding as its theme default. Keep the content flush to the 1pt
-	// border with a negligible positive inset, as the prototype's .popover has no extra padding.
+	// border with a negligible positive inset.
 	spec.Padding = 0.01
 	var page *agents.ConfigOption
 	if conversation.settingsPage != "" {
-		for i := range t.ConfigOptions {
-			if t.ConfigOptions[i].ID == conversation.settingsPage {
-				page = &t.ConfigOptions[i]
+		options := a.agentOptionsFor(conversation, conversation.agent.Key())
+		for i := range options {
+			if options[i].ID == conversation.settingsPage {
+				copied := options[i]
+				page = &copied
+				break
 			}
+		}
+		if page == nil && conversation.settingsPage == "mode" && conversation.draft {
+			fallback := a.defaultDraftModeOption(lang)
+			page = &fallback
 		}
 	}
 	if page == nil {
@@ -1926,9 +1838,13 @@ func (a *Chat) agentSettingsMenu(p *Project, conversation *Conversation, anchor 
 	}
 	if conversation.settingsFrom == "mode" && page != nil {
 		a.agentPopover(anchor, &open, spec, func() {
+			if agentHasAccess(page) {
+				a.agentPermissionsSection(p, conversation, page, func() { conversation.settingsOpen = false })
+				return
+			}
 			ui.Column().FillWidth().Children(func() {
 				ui.Part("heading")
-				a.agentDockPopupHeading(i18n.Shared(lang, "desktop.agents.dock2.permissionHeading"), "")
+				a.agentDockPopupHeading(i18n.Shared(lang, "desktop.agents.picker.permissions"), "")
 				ui.Part("page")
 				a.agentSettingValues(p, conversation, page, true, func() { conversation.settingsOpen = false })
 			})
@@ -1940,28 +1856,7 @@ func (a *Chat) agentSettingsMenu(p *Project, conversation *Conversation, anchor 
 				a.agentSettingPage(p, lang, conversation, page)
 				return
 			}
-			model, effort := t.Setting("model"), t.Setting("thoughtLevel")
-			ui.Column().FillWidth().Children(func() {
-				if model != nil {
-					ui.Part("model")
-					a.agentModelList(p, conversation, model)
-				}
-				if effort != nil && len(effort.Options) >= 2 {
-					ui.Part("effort")
-					a.agentEffortSlider(p, lang, conversation, effort)
-				}
-				ui.Part("options")
-				ui.Flow().FillWidth().Gap(6).Children(func() {
-					for i := range t.ConfigOptions {
-						setting := &t.ConfigOptions[i]
-						if setting == model || setting == effort && len(setting.Options) >= 2 || setting.Category == "mode" {
-							continue
-						}
-						ui.KeyInt(i)
-						a.agentSessionOptionPill(lang, conversation, setting)
-					}
-				})
-			})
+			a.agentPicker(p, conversation, wide)
 		}
 		if conversation.settingsFrom == "settings" {
 			a.agentPopover(anchor, &open, spec, show)
@@ -1971,6 +1866,7 @@ func (a *Chat) agentSettingsMenu(p *Project, conversation *Conversation, anchor 
 	}
 	if !open {
 		conversation.settingsOpen = false
+		conversation.permissionsOpen = false
 		conversation.settingsFrom, conversation.settingsPage, conversation.settingListFor = "", "", ""
 	}
 }
@@ -1982,8 +1878,8 @@ func (a *Chat) agentSettingsMenu(p *Project, conversation *Conversation, anchor 
 // not nil.
 func (a *Chat) agentSettingValues(p *Project, conversation *Conversation, setting *agents.ConfigOption, described bool, then func()) {
 	list := &conversation.settingList
-	shown := conversation.shownValue(setting)
-	start := max(conversation.shownIndex(setting), 0)
+	shown := conversation.shownOptionValue(setting)
+	start := max(conversation.shownOptionIndex(setting), 0)
 	first := conversation.settingListFor != setting.ID
 	list.Label = func(i int) string { return agentValueName(setting.Options[i]) }
 	picked := false
@@ -1992,9 +1888,9 @@ func (a *Chat) agentSettingValues(p *Project, conversation *Conversation, settin
 			return
 		}
 		picked = true
-		id, value := setting.ID, setting.Options[i].Value
+		opt, value := setting, setting.Options[i].Value
 		ui.After(func() {
-			a.setAgentOption(p, conversation, id, value)
+			a.setConversationOption(p, conversation, opt, value)
 			if then != nil {
 				then()
 			}
@@ -2097,68 +1993,6 @@ func (a *Chat) agentSettingPage(p *Project, lang i18n.Language, conversation *Co
 			a.agentSettingValues(p, conversation, setting, true, func() { conversation.settingsPage = "" })
 		})
 	})
-}
-
-// agentEffortSlider declares the reasoning effort as a slider over its values, least to most.
-// The value under the thumb shows while it is dragged; letting go picks it.
-func (a *Chat) agentEffortSlider(p *Project, lang i18n.Language, conversation *Conversation, setting *agents.ConfigOption) {
-	n := len(setting.Options)
-	state := &conversation.effort
-	shown := conversation.shownIndex(setting)
-	values := setting.ID
-	for _, value := range setting.Options {
-		values += "\x00" + value.Value
-	}
-	if conversation.effortFor != values {
-		conversation.effortFor = values
-		conversation.effortMarks = make([]ui.SliderMark, n)
-		for i := range conversation.effortMarks {
-			conversation.effortMarks[i] = ui.SliderMark{Value: float32(i)}
-		}
-		conversation.effortMoved = false
-		state.Value = float32(max(shown, 0))
-	}
-	under := func() int { return min(max(int(math.Round(float64(state.Value))), 0), n-1) }
-	ui.Column().FillWidth().Shrink(0).Children(func() {
-		tokens := a.agentTokens()
-		ui.Divider().FillWidth().Height(1).Background(tokens.borderSubtle)
-		ui.Part("effort-body")
-		ui.Column().FillWidth().Shrink(0).PadSides(agentEffortPadTop, agentEffortPadX, agentEffortPadBottom, agentEffortPadX).Background(tokens.elevated).Children(func() {
-			ui.Part("heading")
-			ui.Row().FillWidth().MarginBottom(agentEffortHeadGap).Items(ui.Center).Children(func() {
-				ui.Text(i18n.Shared(lang, "desktop.agents.dock2.reasoningEffort")).FontSize(11).LineHeight(16.5).Color(tokens.textSecondary)
-				ui.Spacer()
-				ui.Text(agentValueName(setting.Options[under()])).FontSize(11).LineHeight(16.5).Weight(gfx.WeightBold).Color(tokens.accentText)
-			})
-			ui.Part("range")
-			ui.Row().FillWidth().Height(agentEffortRangeRow).PadSides(2, 0, 0, 2).Items(ui.Start).Children(func() {
-				ui.Key("effort")
-				if ui.Slider(state).Range(0, float32(n-1)).Step(1).FillWidth().Height(16).
-					Label(agentSettingHeading(lang, setting)).Tooltip(agentSettingHeading(lang, setting)).Changed() {
-					conversation.effortMoved = true
-				}
-			})
-			ui.Part("ticks")
-			ui.Row().FillWidth().Justify(ui.Between).MarginTop(agentEffortTicksGap).Children(func() {
-				for i := range setting.Options {
-					ui.Text(agentValueName(setting.Options[i])).FontSize(10).LineHeight(15).Color(tokens.textMuted)
-				}
-			})
-		})
-	})
-	if !state.Dragging() {
-		if conversation.effortMoved {
-			conversation.effortMoved = false
-			at := under()
-			state.Value = float32(at)
-			if at != shown {
-				id, picked := setting.ID, setting.Options[at].Value
-				ui.After(func() { a.setAgentOption(p, conversation, id, picked) })
-			}
-		} else {
-			state.Value = float32(max(shown, 0))
-		}
-	}
 }
 
 // agentContextFraction is how much of the context window the session uses, false when it

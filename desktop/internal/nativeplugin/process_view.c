@@ -13,13 +13,17 @@ typedef struct Call {
     uint64_t id;
     LitheNativeComplete complete;
     bool cancelled, answered; /* a cancelled call keeps its place until the backend returned */
-    uint32_t status;
+    bool save_error; /* unhandled failure flagged by Go while the reply is queued */
+    uint32_t status, after; /* the save that precedes this call, if any */
     Buf result;
 } Call;
 
 static Call pending[MAX_CALLS]; /* oldest answer first, then those without one */
 static uint32_t count, limit, answered;
-static bool open, many; /* many: it was bound as v2 */
+static uint32_t save;
+static bool draining, save_failed;
+static bool completing; /* UI thread only, inside a pre-save callback */
+static bool open, editor, many; /* many: it was bound as v2 */
 static atomic_flag lock = ATOMIC_FLAG_INIT;
 
 static void *view;
@@ -37,6 +41,7 @@ static uint32_t find(uint64_t id) {
 
 static Call take(uint32_t i) {
     Call call = pending[i];
+    if (draining && call.after != save && (call.cancelled || call.save_error)) save_failed = true;
     if (call.answered) answered--;
     memmove(&pending[i], &pending[i + 1], (--count - i) * sizeof *pending);
     return call;
@@ -45,20 +50,30 @@ static Call take(uint32_t i) {
 static uint32_t invoke(uint64_t owner, uint64_t id, const char *function, uint32_t n, const uint8_t *params, uint32_t size, LitheNativeComplete complete) {
     if (owner != OWNER) return LITHE_NATIVE_UNAVAILABLE;
     if (!function || !n || n > MAX_FUNCTION || !params || !size || size > MAX_PARAMS || !complete) return LITHE_NATIVE_INVALID;
-    uint32_t rc = LITHE_NATIVE_OK;
+    uint32_t rc = LITHE_NATIVE_OK, after = 0;
     acquire();
     if (!open) rc = LITHE_NATIVE_UNAVAILABLE;
     else if (many && find(id) < count) rc = LITHE_NATIVE_DUPLICATE;
     else if (count >= limit) rc = LITHE_NATIVE_BUSY;
-    else pending[count++] = (Call){.id = id, .complete = complete};
+    else {
+        /* Only synchronous calls from a completion inherit its side of Save. */
+        if (save && !(proc_ui_thread() && completing)) after = save;
+        pending[count++] = (Call){.id = id, .complete = complete, .after = after};
+    }
     unlock();
     if (rc != LITHE_NATIVE_OK) return rc;
-    uint8_t head[12 + MAX_FUNCTION];
+    uint8_t head[16 + MAX_FUNCTION];
     memcpy(head, &id, 8);
-    memcpy(head + 8, &n, 4);
-    memcpy(head + 12, function, n);
-    proc_message(PROC_INVOKE, 0, head, 12 + n, params, size);
+    memcpy(head + 8, &after, 4);
+    memcpy(head + 12, &n, 4);
+    memcpy(head + 16, function, n);
+    proc_message(PROC_INVOKE, 0, head, 16 + n, params, size);
     return LITHE_NATIVE_OK;
+}
+
+/* Send outside the lock, after any synchronous invokes from the callback. */
+static void completed(void) {
+    if (editor) proc_message(PROC_COMPLETED, 0, NULL, 0, NULL, 0);
 }
 
 static uint32_t cancel(uint64_t owner, uint64_t id) {
@@ -71,14 +86,16 @@ static uint32_t cancel(uint64_t owner, uint64_t id) {
         unlock();
         return LITHE_NATIVE_UNAVAILABLE;
     }
+    pending[i].cancelled = true;
     if (pending[i].answered) {
         result = take(i).result;
     } else {
-        running = pending[i].cancelled = true;
+        running = true;
     }
     unlock();
     release(&result);
     if (running) proc_message(PROC_CANCEL, 0, &id, sizeof id, NULL, 0);
+    else completed();
     return LITHE_NATIVE_OK;
 }
 
@@ -94,27 +111,50 @@ static void answer(uint64_t id, uint32_t status, const uint8_t *result, uint32_t
         call.answered = true;
         call.status = status;
         if (status == LITHE_NATIVE_OK) put(&call.result, result, n);
+        else call.save_error = n == 1 && result[0];
         memmove(&pending[answered + 1], &pending[answered], (count++ - answered) * sizeof *pending);
         pending[answered++] = call;
     }
     unlock();
+    if (call.cancelled) completed();
 }
 
-/* One answer, then a drawing on the screen, then the next one, as in the desktop. */
+/* Called between callbacks: a call has given up its ID before its completion
+ * can submit another one, so only now can an empty queue mean we are done. */
+static void finish_save(void) {
+    acquire();
+    for (uint32_t i = 0; i < count; i++) {
+        if (pending[i].after != save) {
+            unlock();
+            return;
+        }
+    }
+    draining = false;
+    uint32_t result[] = {save, save_failed || proc_failed ? LITHE_NATIVE_FAILED : LITHE_NATIVE_OK};
+    unlock();
+    proc_message(PROC_EDITOR_READY, 0, result, sizeof result, NULL, 0);
+}
+
+/* One reply per drawing. During Save the helper must keep drawing even if
+ * the window has stopped taking pages, e.g. when the tab is hidden. */
 static int64_t turn(void) {
     acquire();
     Call call = {0};
-    if (answered && proc_page_taken()) call = take(0);
+    if (answered && (draining || proc_page_taken())) call = take(0);
     bool more = answered > 0;
     unlock();
     if (call.complete) {
         proc_page_settle();
+        completing = draining && call.after != save;
         call.complete(view, call.id, call.status, call.result.n ? call.result.p : NULL, (uint32_t)call.result.n);
+        completing = false;
         release(&call.result);
+        completed();
         proc_page_again(0);
     }
     int64_t idle = proc_page_turn();
-    return more && proc_page_taken() ? 0 : idle;
+    if (draining) finish_save();
+    return more && (draining || proc_page_taken()) ? 0 : idle;
 }
 
 static void handle(const ProcHeader *h, const uint8_t *p) {
@@ -127,6 +167,16 @@ static void handle(const ProcHeader *h, const uint8_t *p) {
         memcpy(&id, p, sizeof id);
         memcpy(&status, p + sizeof id, sizeof status);
         return answer(id, status, p + head, h->size - head);
+    case PROC_EDITOR_SAVE:
+        if (h->size != sizeof save) proc_exit(64);
+        if (h->id) proc_page_turn(); /* dispatch and publish any preceding PROC_SEEN before the boundary */
+        acquire();
+        memcpy(&save, p, sizeof save);
+        draining = save != 0;
+        save_failed = false;
+        unlock();
+        proc_reply(h->id, LITHE_NATIVE_OK, NULL, 0, NULL, 0);
+        return;
     case PROC_FIND_VIEW:
         proc_page_settle();
         proc_reply(h->id, find_hook ? find_hook(view) : LITHE_NATIVE_UNAVAILABLE, NULL, 0, NULL, 0);
@@ -189,6 +239,7 @@ static int32_t open_view(void *library, void *entry, void *instance, const uint8
     view = instance;
     uint32_t most = v[0] && v[0] <= MAX_CALLS ? v[0] : DEFAULT_CALLS;
     many = bind_v2;
+    editor = v[4] != 0;
     limit = many ? most : 1;
     open = v[0];
     int32_t rc = 0;

@@ -104,17 +104,14 @@ func (a *App) showService(p *project, cfg *core.RunConfiguration) bool {
 	panel := &p.panels.services
 	panel.selected = cfg.ID
 	panel.browser.group = ""
-	if key := p.runConfigs.treeGroup(cfg); panel.browser.closed[key] {
-		panel.browser.toggleRunConfigGroup("", key)
-	}
+	panel.browser.setRunConfigGroupOpen("", p.runConfigs.treeGroup(cfg), true)
 	a.openToolWindow(itemServices)
 	return true
 }
 
 func (p *project) debuggableRun(cfg *core.RunConfiguration) bool {
 	if key, ok := cfg.RunTypeReference(); ok {
-		launcher := p.applicationLauncher(key)
-		return launcher != nil && launcher.DebugConfigurationType != ""
+		return p.declaredDebug(key).Offered()
 	}
 	if cfg.Execution != "service" {
 		return false

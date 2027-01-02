@@ -72,8 +72,10 @@ const (
 	kindGraphQL
 	// kindCMake identifies a CMake script or CMakeLists.txt.
 	kindCMake
-	// kindJavaScript identifies a JavaScript or TypeScript file.
+	// kindJavaScript identifies a JavaScript file.
 	kindJavaScript
+	// kindTypeScript identifies a TypeScript file.
+	kindTypeScript
 	// kindCSS identifies a CSS-family stylesheet.
 	kindCSS
 	// kindHTML identifies an HTML-family document.
@@ -162,6 +164,7 @@ var kindIcons = [kindCount][2]*gfx.Icon{
 	kindGraphQL:        {&Graphql, &GraphqlDark},
 	kindCMake:          {&Cmake, nil},
 	kindJavaScript:     {&JavaScript, &JavaScriptDark},
+	kindTypeScript:     {&TypeScript, nil},
 	kindCSS:            {&Css, &CssDark},
 	kindHTML:           {&Html, &HtmlDark},
 	kindXML:            {&Xml, &XmlDark},
@@ -215,6 +218,20 @@ func ForFile(name string, dark bool) gfx.Icon {
 	return iconForKind(fileKind(name), dark)
 }
 
+// ForLanguage prefers the language mark, then the representative file's icon, then a code glyph.
+func ForLanguage(name string, dark bool) gfx.Icon {
+	k := fileKind(name)
+	switch k {
+	case kindGoSource:
+		return GoGopher
+	case kindRust:
+		return RustLogo
+	case kindUnknown:
+		return icons.FileCode
+	}
+	return iconForKind(k, dark)
+}
+
 // ForDirectory returns the icon for a directory name, using its dark variant when available.
 func ForDirectory(name string, dark bool) gfx.Icon {
 	return iconForKind(directoryKind(name), dark)
@@ -257,6 +274,8 @@ func ForDirectoryIconName(name string, dark bool) gfx.Icon {
 		return ForDirectoryMark(MarkResources, dark)
 	case "excluded":
 		return ForDirectoryMark(MarkExcluded, dark)
+	case "worktree":
+		return icons.GitBranch
 	case "module":
 		return ForDirectoryMark(MarkModule, dark)
 	case "package":
@@ -485,8 +504,10 @@ func fileKind(name string) kind {
 		return kindCpp
 	case "cs":
 		return kindCSharp
-	case "js", "jsx", "mjs", "cjs", "ts", "tsx":
+	case "js", "jsx", "mjs", "cjs":
 		return kindJavaScript
+	case "ts", "tsx", "mts", "cts":
+		return kindTypeScript
 	case "sh", "zsh", "bash", "fish":
 		return kindShell
 	case "ps1", "psm1", "psd1", "ps1xml", "psc1", "pssc":

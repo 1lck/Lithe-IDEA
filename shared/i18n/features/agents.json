@@ -84,6 +84,20 @@
       ]
     },
     {
+      "id": "desktop.agents.closeTab",
+      "description": "Button or menu item that closes an Agent conversation tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.closeOtherTabs",
+      "description": "Context menu item that closes all other Agent conversation tabs in the panel",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.noProject",
       "description": "Agent tool window message when no project is open",
       "platforms": [
@@ -2084,6 +2098,204 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.agents.settings.placeTitle",
+      "description": "Label of the setting for where a new agent conversation opens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.placeHelp",
+      "description": "Info tooltip of the setting for where a new agent conversation opens",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.placeEditor",
+      "description": "Choice: new agent conversations open in editor tabs",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.placeSidebar",
+      "description": "Choice: new agent conversations open in the sidebar",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.permissionsTitle",
+      "description": "Label of the setting for the permissions a new agent conversation starts with",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.permissionsHelp",
+      "description": "Info tooltip of the setting for the permissions a new agent conversation starts with",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.permissionsAuto",
+      "description": "Choice: new agent conversations decide themselves what is safe",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.permissionsFull",
+      "description": "Choice: new agent conversations never ask for permission",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.permissionsAgent",
+      "description": "Choice: new agent conversations follow the configuration of the agent",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.permissions",
+      "description": "Heading of the permission modes in the picker of a conversation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.favorites",
+      "description": "Label and tooltip of the Favorites tab in the unified model picker rail",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.noFavorites",
+      "description": "Empty state shown in the Favorites tab when no models are starred yet",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.addFavorite",
+      "description": "Tooltip and accessible label for starring a model row",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.removeFavorite",
+      "description": "Tooltip and accessible label for unstarring a model row",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.lockedProvider",
+      "description": "Tooltip on another agent icon in the model picker rail when the conversation already has messages",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.effortHeading",
+      "description": "Heading of the docked reasoning effort column in the model picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.optionsHeading",
+      "description": "Heading of the docked right column when the selected model has options other than effort",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.noEffortLevels",
+      "description": "Quiet placeholder in the docked effort column when the selected model has no effort options",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.defaultBadge",
+      "description": "Muted tag marking the default option in the effort column",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.permissionsLabel",
+      "description": "Accessible label for the permissions trigger in the model picker footer and composer bar",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "mode": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.agentDefault",
+      "description": "Fallback model entry when an agent has no static model list before starting",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "agent": "string"
+      }
+    },
+    {
+      "id": "desktop.agents.picker.loadingModels",
+      "description": "Shown in the model list while provider models are being loaded",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.addProvider",
+      "description": "Tooltip and accessible label for the + button at the bottom of the model picker rail",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.permissionAskDesc",
+      "description": "Short description for the ask/agent-default permission mode in the draft picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.permissionAutoDesc",
+      "description": "Short description for the automatic permission mode in the draft picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.picker.permissionFullDesc",
+      "description": "Short description for the full-access permission mode in the draft picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.editorList.newInEditor",
+      "description": "Button that picks an agent and starts a conversation in an editor tab, in the list of open conversations",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -2098,6 +2310,8 @@
       "desktop.agents.manageFailed": "Couldn't open AI Management: {error}",
       "desktop.agents.updateCli": "Update {agent}",
       "desktop.agents.closeSession": "Close Conversation",
+      "desktop.agents.closeTab": "Close Tab",
+      "desktop.agents.closeOtherTabs": "Close Other Tabs",
       "desktop.agents.noProject": "Open a project to talk to an agent.",
       "desktop.agents.unavailable": "Agents are not available in this window.",
       "desktop.agents.loading": "Reading the agents of installed plugins…",
@@ -2360,7 +2574,34 @@
       "desktop.agents.composer.unavailable": "Suggestions unavailable. Edit to retry.",
       "desktop.agents.composer.referencesFull": "This prompt already has 64 command, skill or MCP references. Remove a reference before adding another.",
       "desktop.agents.session.searchModels": "Search models…",
-      "desktop.agents.session.noModels": "No models found"
+      "desktop.agents.session.noModels": "No models found",
+      "desktop.agents.settings.placeTitle": "Open new conversations in",
+      "desktop.agents.settings.placeHelp": "Where a new or resumed conversation opens. Closing an editor tab moves the conversation to the sidebar and keeps it running. Conversations already open stay where they are.",
+      "desktop.agents.settings.placeEditor": "Editor tabs (default)",
+      "desktop.agents.settings.placeSidebar": "Sidebar",
+      "desktop.agents.settings.permissionsTitle": "Permissions of new conversations",
+      "desktop.agents.settings.permissionsHelp": "What a new or resumed conversation may do without asking. Automatic: the agent goes ahead with what it judges safe and asks about the rest. Full access: it runs commands, edits any file and uses the network without asking, so use it only in projects you trust. Agent default: what the agent's own configuration says. An agent without such a mode starts with its own configuration. You can change the mode in each conversation.",
+      "desktop.agents.settings.permissionsAuto": "Automatic (default)",
+      "desktop.agents.settings.permissionsFull": "Full access",
+      "desktop.agents.settings.permissionsAgent": "Agent default",
+      "desktop.agents.picker.permissions": "Permissions",
+      "desktop.agents.picker.favorites": "Favorites",
+      "desktop.agents.picker.noFavorites": "No favorites yet",
+      "desktop.agents.picker.addFavorite": "Add to favorites",
+      "desktop.agents.picker.removeFavorite": "Remove from favorites",
+      "desktop.agents.picker.lockedProvider": "{agent} is unavailable in this conversation. Start a new conversation to switch agents.",
+      "desktop.agents.picker.effortHeading": "Effort",
+      "desktop.agents.picker.optionsHeading": "Options",
+      "desktop.agents.picker.noEffortLevels": "No effort levels",
+      "desktop.agents.picker.defaultBadge": "Default",
+      "desktop.agents.picker.permissionsLabel": "Permissions: {mode}",
+      "desktop.agents.picker.agentDefault": "{agent} default",
+      "desktop.agents.picker.loadingModels": "Loading models…",
+      "desktop.agents.picker.addProvider": "Add or manage agents",
+      "desktop.agents.picker.permissionAskDesc": "Ask before commands and file changes.",
+      "desktop.agents.picker.permissionAutoDesc": "Approve routine actions automatically; ask for the rest.",
+      "desktop.agents.picker.permissionFullDesc": "Allow commands and edits without asking.",
+      "desktop.agents.editorList.newInEditor": "+ Choose an AI plugin to start a conversation…"
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2373,6 +2614,8 @@
       "desktop.agents.manageFailed": "无法打开 AI 管理：{error}",
       "desktop.agents.updateCli": "更新 {agent}",
       "desktop.agents.closeSession": "关闭对话",
+      "desktop.agents.closeTab": "关闭标签页",
+      "desktop.agents.closeOtherTabs": "关闭其他标签页",
       "desktop.agents.noProject": "打开项目后才能与 Agent 对话。",
       "desktop.agents.unavailable": "此窗口不能使用 Agent。",
       "desktop.agents.loading": "正在读取已安装插件的 Agent…",
@@ -2635,7 +2878,34 @@
       "desktop.agents.composer.unavailable": "建议暂不可用，请修改输入后重试。",
       "desktop.agents.composer.referencesFull": "这条提示已有 64 个指令、技能或 MCP 引用，请先移除一个再添加。",
       "desktop.agents.session.searchModels": "搜索模型…",
-      "desktop.agents.session.noModels": "未找到模型"
+      "desktop.agents.session.noModels": "未找到模型",
+      "desktop.agents.settings.placeTitle": "新对话打开在",
+      "desktop.agents.settings.placeHelp": "新建或续接的对话打开在哪里。关闭编辑器标签后，对话会移到侧栏继续运行。已经打开的对话不会移动。",
+      "desktop.agents.settings.placeEditor": "编辑器标签页（默认）",
+      "desktop.agents.settings.placeSidebar": "侧栏",
+      "desktop.agents.settings.permissionsTitle": "新对话的权限",
+      "desktop.agents.settings.permissionsHelp": "新建或续接的对话可以不问你就做什么。自动：Agent 判断安全的操作直接执行，其余的再问你。完全访问：执行命令、改任何文件、联网都不询问，只在信任的项目里使用。跟随 Agent：按 Agent 自己的配置。没有对应模式的 Agent 按自己的配置启动。每个对话里都可以再改。",
+      "desktop.agents.settings.permissionsAuto": "自动（默认）",
+      "desktop.agents.settings.permissionsFull": "完全访问",
+      "desktop.agents.settings.permissionsAgent": "跟随 Agent",
+      "desktop.agents.picker.permissions": "权限",
+      "desktop.agents.picker.favorites": "收藏",
+      "desktop.agents.picker.noFavorites": "暂无收藏模型",
+      "desktop.agents.picker.addFavorite": "添加到收藏",
+      "desktop.agents.picker.removeFavorite": "取消收藏",
+      "desktop.agents.picker.lockedProvider": "{agent} 在当前对话中不可用。新建对话以切换 Agent。",
+      "desktop.agents.picker.effortHeading": "推理深度",
+      "desktop.agents.picker.optionsHeading": "选项",
+      "desktop.agents.picker.noEffortLevels": "无推理深度选项",
+      "desktop.agents.picker.defaultBadge": "默认",
+      "desktop.agents.picker.permissionsLabel": "权限：{mode}",
+      "desktop.agents.picker.agentDefault": "{agent} 默认模型",
+      "desktop.agents.picker.loadingModels": "正在加载模型…",
+      "desktop.agents.picker.addProvider": "添加或管理 Agent",
+      "desktop.agents.picker.permissionAskDesc": "执行命令和修改文件前先询问。",
+      "desktop.agents.picker.permissionAutoDesc": "自动批准常规操作，其余操作先询问。",
+      "desktop.agents.picker.permissionFullDesc": "直接执行命令和修改文件，不再询问。",
+      "desktop.agents.editorList.newInEditor": "+ 选择 AI 插件新建对话…"
     }
   }
 }

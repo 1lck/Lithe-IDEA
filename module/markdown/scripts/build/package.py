@@ -6,6 +6,11 @@ import zipfile
 from pathlib import Path
 
 MODULE = Path(__file__).resolve().parents[2]
+LICENSES = {
+    'LICENSE.markstack': 'LICENSE.markstack',
+    'LICENSE.NewCMMath': 'assets/NewCMMath-LICENSE.txt',
+    'LICENSE.okage': 'LICENSE.okage',
+}
 
 
 def translations(root):
@@ -13,7 +18,8 @@ def translations(root):
 
 
 def render(root, backend):
-    shutil.copyfile(MODULE / 'LICENSE.markstack', root / 'LICENSE.markstack')
+    for name, source in LICENSES.items():
+        shutil.copyfile(MODULE / source, root / name)
     (root / 'plugin.json').write_bytes(
         (MODULE / 'plugin.json.in').read_bytes().replace(b'@BACKEND@', backend.encode()))
     (root / 'l10n').mkdir()
@@ -22,7 +28,7 @@ def render(root, backend):
 
 
 def assemble(root, backend, archive):
-    files = ['plugin.json', 'LICENSE.markstack', *(f'l10n/{name}' for name in translations(root)), backend]
+    files = ['plugin.json', *LICENSES, *(f'l10n/{name}' for name in translations(root)), backend]
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
         for name in files:
             info = zipfile.ZipInfo(name)

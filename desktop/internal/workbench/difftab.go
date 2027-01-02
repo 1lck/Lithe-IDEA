@@ -792,14 +792,14 @@ func (a *App) loadDiffGrammar(p *project, t *diffTab) {
 				} else {
 					a.backgroundFailedIn(ctx, "diff_grammar_installed_plugins", err)
 				}
-			} else if _, ok, providerErr := a.plugins.LanguageServerProvider(ctx, entries, lang); providerErr != nil {
+			} else if choice, providerErr := a.plugins.LanguageServers(ctx, entries, lang, p.root, p.trust.allowed()); providerErr != nil {
 				if errors.Is(ctx.Err(), context.Canceled) {
 					// log-exempt: 用户取消：关闭项目或标签会取消 Diff 语法与语言服务器探测。
 				} else {
 					a.backgroundFailedIn(ctx, "diff_grammar_language_server", providerErr)
 				}
 			} else {
-				hasServer = ok
+				hasServer = choice.Server != nil
 			}
 		}
 		return func(a *App) {

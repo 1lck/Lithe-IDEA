@@ -420,6 +420,8 @@ func (w *window) filterBar() {
 		w.usageSearch()
 		ui.Spacer()
 		w.exportStatus()
+		ui.Part("modelName")
+		w.modelNameControl()
 		ui.Part("basis")
 		w.basisControl()
 		if w.model.opts.SaveFile != nil {
@@ -440,7 +442,7 @@ func (w *window) filterBar() {
 				if name == "" {
 					return i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
 				}
-				return name
+				return w.displayModel(name)
 			}, u.options.models, nil)
 		ui.Part("providers")
 		w.namesFilter(menuProviders, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterProvider"), u.filter.providers,

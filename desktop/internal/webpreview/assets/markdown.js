@@ -8,7 +8,8 @@
 // Host to page: {type: 'setup', strings, theme}, {type: 'render', revision, html, base},
 // {type: 'scroll', line}, {type: 'theme', theme}, {type: 'outline', open}.
 // Page to host: {type: 'ready'}, {type: 'rendered', revision, headings}, {type: 'scrolled', line},
-// {type: 'link', href}, {type: 'outline', open} when the user closed the outline in the page.
+// {type: 'jumped', line} on an outline selection, {type: 'link', href},
+// {type: 'outline', open} when the user closed the outline in the page.
 (() => {
   'use strict';
 
@@ -714,7 +715,7 @@
   function goTo(index) {
     topLine = entries[index].line;
     placeLine(topLine);
-    post({ type: 'scrolled', line: topLine });
+    post({ type: 'jumped', line: topLine });
   }
 
   function focusEntry(index) {

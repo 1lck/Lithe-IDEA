@@ -6,7 +6,6 @@
 #
 #   include/lithe_core.h     the C ABI header of that core revision
 #   lib/liblithe_core.a      the static library that cgo links
-#   bin/lithe-mcp[.exe]      the IDE API stdio helper the desktop client embeds when packaged
 #   native-static-libs.txt   the system libraries and frameworks rustc says the archive needs
 #   identity.txt             core revision, dirty flag, rustc, target, profile, debug info, and platform libc/target metadata of the build
 #
@@ -555,7 +554,11 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #448: Before Launch behavior booleans on run configurations (Refs #2173).
 # Core main #449: localize agent display names and build-system labels (#2493, #2139).
 # Core main #451: local branch protection defaults, override precedence, draft validation, and write gates (includes #452).
-PINNED_CORE_REVISION="c345ff1a949e1971b18353c7bd86e54bd51bb895"
+# Core main #453: opt-in IDE MCP diagnostics, definitions, and references (Refs #3662).
+# Core main #456: generic workspace services and removal of built-in IDE MCP (Refs #3662).
+# Core main #457: generic lithe/host/workspace/retain keepalive lease (Refs #3662).
+# Core #463: line decorations, snippets, runtime themes, network/download and debug for declared run types.
+PINNED_CORE_REVISION="c51833c6c1c8ac7c8d39709ff696a594da045cd9"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
@@ -627,10 +630,6 @@ export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP="${CARGO_PROFILE_RELEASE_BUILD
 # .agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md
 export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}"
 
-HELPER_EXE=""
-if [[ "$RUST_TARGET" == *windows* ]]; then
-    HELPER_EXE=".exe"
-fi
 RUSTC_VERSION="$(rustc -V)"
 LINUX_GLIBC=""
 if [[ "$RUST_TARGET" == *-unknown-linux-gnu ]]; then
@@ -658,11 +657,17 @@ format_identity() {
     if [[ -n "$LINUX_GLIBC" ]]; then
         printf 'linux-glibc=%s\n' "$LINUX_GLIBC"
     fi
+    if [[ -n "${LITHE_ZIG_TARGET:-}" ]]; then
+        printf 'zig-target=%s\n' "$LITHE_ZIG_TARGET"
+    fi
     if [[ "$RUST_TARGET" == *-windows-gnu ]]; then
         printf 'winapi-import-libraries=mingw-system\n'
     fi
     if [[ "$RUST_TARGET" == *-apple-darwin ]]; then
         printf 'macos-deployment-target=%s\n' "$MACOSX_DEPLOYMENT_TARGET"
+        if [[ -n "${LITHE_MACOS_SDK_ID:-}" ]]; then
+            printf 'macos-cross-sdk=%s\n' "$LITHE_MACOS_SDK_ID"
+        fi
     fi
 }
 
@@ -724,8 +729,8 @@ if [[ -z "${LITHE_CORE_RUST_DIR:-}" ]]; then
     TARGET_CORE_REVISION="$(resolve_target_core_revision "$PINNED_SOURCE_DIR")"
 fi
 
-# Fast-path for remote/pinned builds: when the staged archive, header, native-static-libs and
-# lithe-mcp helper already match this exact revision, rustc, target and profile, skip git fetch and
+# Fast-path for remote/pinned builds: when the staged archive, header and native-static-libs
+# already match this exact revision, rustc, target and profile, skip git fetch and
 # cargo. Local LITHE_CORE_RUST_DIR overrides and --checkout-only never take this path. If a
 # checkout already exists, require its rust/Cargo.toml to still be intact so a deleted worktree
 # manifest still fails closed.
@@ -736,8 +741,7 @@ if [[ "$CHECKOUT_ONLY" == "no" && -z "${LITHE_CORE_RUST_DIR:-}" ]]; then
         && "$(cat "$STAGE_DIR/identity.txt")" == "$EXPECTED_IDENTITY" \
         && -s "$STAGE_DIR/lib/liblithe_core.a" \
         && -s "$STAGE_DIR/include/lithe_core.h" \
-        && -s "$STAGE_DIR/native-static-libs.txt" \
-        && -x "$STAGE_DIR/bin/lithe-mcp$HELPER_EXE" ]]; then
+        && -s "$STAGE_DIR/native-static-libs.txt" ]]; then
         printf '%s\n' "$STAGE_DIR"
         exit 0
     fi
@@ -815,7 +819,7 @@ if [[ "$PROFILE" == "release" ]]; then
 fi
 # Cargo puts an explicit target below target/<triple>/ and keeps host builds in target/<profile>/.
 LIBRARY_DIR="$CARGO_TARGET_DIR_BASH/$PROFILE"
-if [[ "$RUST_TARGET" != "$HOST_TARGET" ]]; then
+if [[ "$RUST_TARGET" != "$HOST_TARGET" || -n "${LITHE_ZIG_TARGET:-}" ]]; then
     PROFILE_ARGS+=(--target "$RUST_TARGET")
     LIBRARY_DIR="$CARGO_TARGET_DIR_BASH/$RUST_TARGET/$PROFILE"
 fi
@@ -895,17 +899,5 @@ if [[ "$RUST_TARGET" == *-windows-gnu ]]; then
     done
 fi
 
-# The IDE API helper is the lithe-ide-host crate's lithe-mcp binary from the same pinned
-# checkout. It is staged here so packaging can embed it; nothing at runtime reads this
-# directory, and the installed client runs only the copy it installs under application data.
-mkdir -p "$STAGE_DIR/bin"
-cargo build --manifest-path "$MANIFEST_NATIVE" -p lithe-ide-host --bin lithe-mcp --features mcp \
-    "${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}" >&2
-HELPER="$LIBRARY_DIR/lithe-mcp$HELPER_EXE"
-if [[ ! -f "$HELPER" ]]; then
-    printf '%s\n' "cargo did not build the lithe-mcp helper at $HELPER." >&2
-    exit 1
-fi
-install -m 0755 "$HELPER" "$STAGE_DIR/bin/lithe-mcp$HELPER_EXE"
 format_identity "$CORE_REVISION" "$CORE_DIRTY" "$CORE_SOURCE" > "$STAGE_DIR/identity.txt"
 printf '%s\n' "$STAGE_DIR"

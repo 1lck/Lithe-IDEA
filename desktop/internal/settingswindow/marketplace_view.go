@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -397,6 +398,7 @@ func (w *window) marketList(language i18n.Language, plugins []core.MarketplacePl
 					if plugin.Unreviewed {
 						w.unreviewedBadge(language)
 					}
+					w.experimentalBadge(language, plugin.ID, false)
 					ui.Text(plugin.Author + " · " + offeredVersion(plugin)).FontSize(11).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
 				})
 			})
@@ -511,7 +513,8 @@ func (w *window) marketDetail(language i18n.Language) {
 						} else {
 							w.originBadge(language, m.source == 1 || selected.Bundled)
 						}
-						if selected.Bundled {
+						w.experimentalBadge(language, selected.ID, true)
+						if selected.Bundled && !selected.Optional {
 							ui.Text(i18n.Shared(language, "desktop.marketplace.bundled")).FontSize(12).Color(w.pal.muted)
 						}
 						byline := selected.Author
@@ -713,6 +716,14 @@ func (w *window) originBadge(language i18n.Language, official bool) {
 // unreviewedBadge marks a plugin that was listed automatically, without anyone looking at it.
 func (w *window) unreviewedBadge(language i18n.Language) {
 	w.pluginSourceBadge(i18n.Shared(language, "desktop.marketplace.unreviewed"), w.pal.danger)
+}
+
+// experimentalBadge labels a plugin this client ships as experimental. It asks the shipped
+// listing, because a newer official row for the same plugin comes from an index without the flag.
+func (w *window) experimentalBadge(language i18n.Language, id string, tip bool) {
+	if shipped, _ := w.market.bundledListing(id); shipped.Experimental {
+		uistyle.ExperimentalTag(language, w.pal.warning, tip)
+	}
 }
 
 func (w *window) pluginSourceBadge(label string, color gfx.Color) {

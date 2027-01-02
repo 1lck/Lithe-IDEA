@@ -56,6 +56,27 @@
       }
     },
     {
+      "id": "desktop.customEditor.saveConflict",
+      "description": "Reason a native editor could not save because its writeback conflicted with another change.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.customEditor.discardUnconfirmed",
+      "description": "Explicitly give up unconfirmed plugin input after a failed save, keeping the host document unchanged.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.customEditor.saveTimeout",
+      "description": "Reason a native editor could not save because its pending edits did not arrive in time.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.fileMenu.host",
       "description": "Submenu with the IDE's own entries, at the end of a file's context menu that a plugin replaced.",
       "platforms": [
@@ -96,6 +117,9 @@
       "desktop.customEditor.tooLarge": "This file is too large.",
       "desktop.customEditor.remote": "Not available in remote workspaces yet.",
       "desktop.customEditor.refused": "“{editor}” couldn’t open {file}, so it’s in the text editor. {reason}",
+      "desktop.customEditor.saveConflict": "The editor detected a conflict. Review your changes and save again.",
+      "desktop.customEditor.discardUnconfirmed": "Discard unconfirmed input",
+      "desktop.customEditor.saveTimeout": "The editor timed out while applying changes. Check the text and save again.",
       "desktop.fileMenu.host": "More from Lithe",
       "desktop.fileMenu.failed": "“{title}” failed: {reason}",
       "desktop.plugins.capabilityCustomEditor": "Custom editor",
@@ -108,6 +132,9 @@
       "desktop.customEditor.tooLarge": "文件太大。",
       "desktop.customEditor.remote": "远程工作区暂不支持。",
       "desktop.customEditor.refused": "“{editor}”无法打开 {file}，已改用文本编辑器。{reason}",
+      "desktop.customEditor.saveConflict": "编辑器检测到更改冲突。请核对内容后重新保存。",
+      "desktop.customEditor.discardUnconfirmed": "放弃未确认的输入",
+      "desktop.customEditor.saveTimeout": "等待编辑器写回更改超时。请核对内容后重新保存。",
       "desktop.fileMenu.host": "Lithe 菜单",
       "desktop.fileMenu.failed": "“{title}”失败：{reason}",
       "desktop.plugins.capabilityCustomEditor": "自定义编辑器",

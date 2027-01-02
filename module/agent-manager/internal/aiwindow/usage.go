@@ -130,6 +130,8 @@ type usageModel struct {
 	focus *usageFocus
 	// excludeCache counts the tokens without the cache's, in every figure of the page that sums them.
 	excludeCache bool
+	// showModelID displays actual models using canonical standard IDs instead of official names.
+	showModelID bool
 	// filter, metric, line and split are how the Overview narrows, plots and divides what it sums;
 	// they outlive a change of period. The Requests tab narrows its table and its totals by the
 	// same filter.

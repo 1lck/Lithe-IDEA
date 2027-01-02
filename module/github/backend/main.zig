@@ -9,6 +9,8 @@ const text = rpc.text;
 const eq = rpc.eq;
 const sys = @import("sys.zig");
 const device = @import("device.zig");
+const review = @import("review.zig");
+const cache = @import("cache.zig");
 const context_method = "lithe/host/workspace/getContext";
 const capabilities_method = "lithe/host/getCapabilities";
 const browser_open_method = "lithe/host/browser/openExternal";
@@ -50,7 +52,7 @@ const Job = struct {
     function: Str,
     context: Value,
     host_id: ?i64 = null,
-    host_op: enum { none, start, waiting, poll, get_secret, api, save, remove, open_editor, open_url, open_file_ctx, open_file, notify, show_diff } = .none,
+    host_op: enum { none, start, waiting, poll, get_secret, api, save, remove, open_editor, open_page, open_url, open_file_ctx, open_file, notify, show_diff, avatar } = .none,
     host_arg: Str = "",
     flow: device.Flow = .{},
     secret: [2048]u8 = @splat(0),
@@ -59,6 +61,9 @@ const Job = struct {
     previous_login: ?Str = null,
     host_line: i64 = 1,
     query: gh.Query = undefined,
+    // The state of the cache when this job began to read, and whether it changes what GitHub has.
+    epoch: u64 = 0,
+    writes: bool = false,
     child: ?Child = null,
 
     fn setSecret(j: *Job, value: Str) !void {
@@ -79,6 +84,33 @@ const Job = struct {
     }
 };
 
+// An object this backend wrote before. The view asks again behind one that is stale.
+const Written = struct {
+    body: Str,
+    stale: bool = false,
+
+    pub fn jsonStringify(w: Written, stream: *std.json.Stringify) !void {
+        try stream.beginWriteRaw();
+        try stream.writer.writeAll(if (w.stale) "{\"stale\":true," else "{");
+        try stream.writer.writeAll(w.body[1..]);
+        stream.endWriteRaw();
+    }
+};
+
+// What the sidebar asked the pull request page of a project to show. The page
+// collects it, because a page that is already open gets no new title.
+const PageTarget = struct {
+    context: [128]u8 = undefined,
+    context_len: usize,
+    repo: [140]u8 = undefined,
+    repo_len: usize,
+    pull: bool,
+    number: i64,
+    // What the list knew of it, which the page shows until it has read the rest.
+    item: [8192]u8 = undefined,
+    item_len: usize = 0,
+};
+
 const Session = struct {
     phase: enum { fresh, ready, stopped } = .fresh,
     zh: bool = false,
@@ -90,6 +122,9 @@ const Session = struct {
     challenge_generation: i64 = 0,
     challenge_context_len: usize = 0,
     checkout_key: [32]u8 = undefined,
+    page_target: ?PageTarget = null,
+    reviews: review.Pool = .{},
+    cache: cache.Cache = .{},
 
     fn find(s: *Session, id: Value) ?*Job {
         for (&s.jobs) |*j| {
@@ -101,6 +136,9 @@ const Session = struct {
         defer j.cleanup();
         if (j.child) |*c| c.stop();
         j.child = null;
+        if (j.host_op == .open_page) s.page_target = null;
+        // A write that was given up may have arrived.
+        try s.written(j);
         if (j.host_id) |id| try rpc.send(.{ .jsonrpc = "2.0", .method = "$/cancelRequest", .params = .{ .id = id } });
         try rpc.failure(j.id, j.function, j.op, j.elapsed(), err, s.zh);
     }
@@ -116,6 +154,52 @@ const Session = struct {
     fn invalidate(s: *Session, topic: Str) !void {
         s.sequence += 1;
         try rpc.send(.{ .jsonrpc = "2.0", .id = s.sequence, .method = "lithe/host/views/notify", .params = .{ .topic = topic } });
+    }
+    fn written(s: *Session, j: *Job) !void {
+        if (j.writes) s.cache.forget(try j.query.itemKey(j.arena.allocator()));
+    }
+    // The sign-in is gone or GitHub refuses it. Nothing it read may show again.
+    fn revoked(s: *Session, j: *Job) !void {
+        s.cache.forget("");
+        cache.forgetLogin() catch |err| try logCache(j, err);
+    }
+    // The cache only saves time: GitHub is asked when it cannot be read or written.
+    fn logCache(j: *Job, err: anyerror) !void {
+        try rpc.logFailure(j.function, j.op, j.elapsed(), err);
+    }
+    // Answers from memory what may be answered so, once the sign-in is known.
+    fn remembered(s: *Session, j: *Job) !bool {
+        const a = j.arena.allocator();
+        const secret = j.secret[0..j.secret_len];
+        s.cache.own(&s.checkout_key, secret);
+        j.epoch = s.cache.epoch;
+        if (j.query.mode == .account) {
+            // The user asks for the truth by refreshing, which names the login that is shown.
+            if (j.previous_login != null or j.account_change) return false;
+            const login = cache.knownLogin(a, secret) catch |err| none: {
+                try logCache(j, err);
+                break :none "";
+            };
+            if (!gh.validLogin(login)) return false;
+            try s.identity(j, login);
+            return true;
+        }
+        if (!j.query.cached) return false;
+        const hit = s.cache.find(try j.query.cacheKey(a), sys.millis()) orelse return false;
+        // An old patch has no newer one to wait for: it is read again instead.
+        if (hit.stale and j.query.kind == .patches) return false;
+        try finish(j, Written{ .body = hit.body, .stale = hit.stale });
+        return true;
+    }
+    // Ends a job, and keeps what it read unless something was written meanwhile.
+    fn complete(s: *Session, j: *Job, result: anytype) !void {
+        try s.written(j);
+        const a = j.arena.allocator();
+        const key = if (j.writes or j.epoch != s.cache.epoch) "" else try j.query.cacheKey(a);
+        if (key.len == 0) return finish(j, result);
+        const body = try std.json.Stringify.valueAlloc(a, result, .{});
+        s.cache.put(key, body, sys.millis(), j.query.lasts(result));
+        return finish(j, Written{ .body = body });
     }
     fn identity(s: *Session, j: *Job, login: Str) !void {
         // Initial loads and notification-triggered rechecks omit previousLogin.
@@ -160,6 +244,11 @@ const Session = struct {
         }
         return if (next) |time| @intCast(time - now) else null;
     }
+    fn avatarReply(j: *Job, reply: Value) !void {
+        const data = text(get(reply, "body"));
+        const found = rpc.sameID(get(reply, "status"), .{ .integer = 200 }) and eq(text(get(reply, "encoding")), "base64") and data.len <= 128 * 1024;
+        return finish(j, .{ .ok = found, .data = if (found) data else "" });
+    }
     fn networkReply(s: *Session, j: *Job, reply: Value) !void {
         const status = get(reply, "status");
         const body = get(reply, "body");
@@ -189,6 +278,7 @@ const Session = struct {
             return;
         }
         if (status.integer == 401 and !j.account_change) {
+            try s.revoked(j);
             if (j.query.mode == .account) return s.identity(j, "");
             try s.invalidate("account");
             return finish(j, .{ .signedOut = true });
@@ -202,7 +292,10 @@ const Session = struct {
                 j.host_op = .save;
                 return s.ask(j, device.credentials ++ "set", .{ .key = device.key, .secret = j.secret[0..j.secret_len] });
             }
-            if (j.query.logout_user.len == 0) return s.identity(j, login);
+            if (j.query.logout_user.len == 0) {
+                cache.rememberLogin(a, j.secret[0..j.secret_len], login) catch |err| try logCache(j, err);
+                return s.identity(j, login);
+            }
             if (!std.ascii.eqlIgnoreCase(login, j.query.logout_user)) return error.Auth;
             j.host_op = .remove;
             return s.ask(j, device.credentials ++ "delete", .{ .key = device.key });
@@ -214,32 +307,43 @@ const Session = struct {
             if (std.mem.indexOf(u8, text(link), "rel=\"next\"") != null) next = true;
         };
         // Results in Query (including previous pages) must outlive this host frame.
-        const ephemeral = j.query.kind == .files and j.query.mode == .list;
+        const ephemeral = j.query.kind == .files and j.query.mode == .list and j.query.commit.len != 0;
         try s.consume(j, if (ephemeral) body.string else try a.dupe(u8, body.string), failed, next);
     }
     fn hostReply(s: *Session, j: *Job, message: Value) !void {
         j.host_id = null;
         if (j.host_op != .none) {
             if (get(message, "error") != .null or !message.object.contains("result")) {
-                if (j.host_op == .api and (j.query.stage == .threads or j.query.stage == .review_info or j.query.stage == .statuses)) return s.consume(j, "", true, false);
+                if (j.host_op == .api and (j.query.stage == .review_info or j.query.stage == .statuses or j.query.stage == .extras)) return s.consume(j, "", true, false);
+                const code = text(get(get(get(message, "error"), "data"), "code"));
+                if (j.host_op == .api and eq(code, "plugin.host.limitExceeded")) {
+                    if (j.query.tooLarge()) |result| return finish(j, result);
+                    if (j.query.shrink()) return s.api(j);
+                    return error.Limit;
+                }
                 return error.Upstream;
             }
             const reply = get(message, "result");
             switch (j.host_op) {
                 .get_secret => {
                     if (reply == .null) {
+                        try s.revoked(j);
                         if (j.query.mode == .account) return s.identity(j, "");
                         try s.invalidate("account");
                         return finish(j, .{ .signedOut = true });
                     }
                     try j.setSecret(text(get(reply, "secret")));
+                    if (try s.remembered(j)) return;
                     return s.api(j);
                 },
                 .start, .poll, .api => return s.networkReply(j, reply),
+                .avatar => return avatarReply(j, reply),
                 .save, .remove => {
                     if (reply != .null) return error.Response;
+                    try s.revoked(j);
                     try s.invalidate("account");
                 },
+                .open_page => try s.invalidate("page"),
                 else => {},
             }
             if (j.host_op == .open_file_ctx) {
@@ -357,7 +461,14 @@ const Session = struct {
         return s.ask(j, device.credentials ++ "get", .{ .key = device.key });
     }
     fn consume(s: *Session, j: *Job, bytes: Str, failed: bool, next: bool) !void {
-        if (try j.query.consume(j.arena.allocator(), bytes, failed, next)) |result| return finish(j, result);
+        if (try j.query.consume(j.arena.allocator(), bytes, failed, next)) |result| {
+            if (j.query.act) |act| {
+                // GitHub has it by now, so a record that cannot be written must not look like a failure to send.
+                if (act.review_id.len != 0 and result == .act and result.act.ok) s.reviews.sent(act.review_id, act.event, act.body) catch |err|
+                    try rpc.logFailure("github.review", j.op, j.elapsed(), err);
+            }
+            return s.complete(j, result);
+        }
         j.host_op = .none;
         // Continue in the same slot; a queued job must not strand a partial result.
         try s.launch(j);
@@ -377,6 +488,15 @@ const Session = struct {
             const result = gh.repos(arena.allocator(), get(p, "params")) catch |e| return rpc.failure(id, func, op, sys.millis() - started, e, s.zh);
             if (!eq(text(get(get(p, "params"), "action")), "get")) try s.invalidate("preferences");
             return rpc.send(.{ .jsonrpc = "2.0", .id = id, .result = result });
+        }
+        if (mode == .review) {
+            const started = sys.millis();
+            return s.reviews.handle(id, op, p, arena) catch |e| {
+                if (e == error.Invalid) return rpc.failure(id, func, op, sys.millis() - started, e, s.zh);
+                // A view gets no text with an error. What the user can act on is a result.
+                try rpc.logFailure(func, op, sys.millis() - started, e);
+                return rpc.send(.{ .jsonrpc = "2.0", .id = id, .result = .{ .ok = false, .message = rpc.describe(e, s.zh) } });
+            };
         }
         const j = for (&s.jobs) |*slot| {
             if (!slot.active) break slot;
@@ -400,14 +520,55 @@ const Session = struct {
             j.host_op = .start;
             return s.oauth(j, "https://github.com/login/device/code", .{ .client_id = device.client, .scope = "repo read:user" });
         }
-        if (mode == .openEditor or mode == .openUrl or mode == .openFile or mode == .notify or mode == .showDiff) {
+        if (mode == .avatar) {
+            const login = text(get(get(p, "params"), "login"));
+            if (!gh.validLogin(login)) return s.fail(j, error.Invalid);
+            j.host_op = .avatar;
+            // Public, so it goes without the sign-in.
+            return s.ask(j, device.network, .{
+                .context = j.context,
+                .url = try std.fmt.allocPrint(j.arena.allocator(), "https://avatars.githubusercontent.com/{s}?s=96", .{login}),
+                .method = "GET",
+                .headers = .{ .Accept = "image/png, image/jpeg", .@"User-Agent" = "Lithe-GitHub" },
+                .body = "",
+                .maximumResponseBytes = 64 * 1024,
+            });
+        }
+        if (mode == .openEditor or mode == .page or mode == .openUrl or mode == .openFile or mode == .notify or mode == .showDiff) {
             const generation = get(j.context, "generation");
             const ctx_id = text(get(j.context, "contextID"));
             const params = get(p, "params");
             if (params != .object) return s.fail(j, error.Invalid);
             const ctx_ref = .{ .contextID = ctx_id, .generation = generation.integer };
+            if (mode == .page) {
+                const target = if (s.page_target) |*t| t else return finish(j, .{ .number = 0 });
+                if (!eq(target.context[0..target.context_len], ctx_id)) return finish(j, .{ .number = 0 });
+                defer s.page_target = null;
+                return finish(j, .{ .item = Written{ .body = if (target.item_len == 0) "{}" else target.item[0..target.item_len] }, .repo = target.repo[0..target.repo_len], .kind = if (target.pull) @as(Str, "pulls") else "issues", .number = target.number });
+            }
+            const on_page = get(params, "onPage");
+            if (mode == .openEditor and on_page == .bool and on_page.bool) {
+                if (get(params, "number") != .null) {
+                    const q = gh.Query.parse(j.arena.allocator(), params, .detail) catch return s.fail(j, error.Invalid);
+                    if (q.repo.len == 0 or (q.kind != .issues and q.kind != .pulls)) return s.fail(j, error.Invalid);
+                    var target = PageTarget{ .context_len = ctx_id.len, .repo_len = q.repo.len, .pull = q.kind == .pulls, .number = q.n };
+                    @memcpy(target.context[0..ctx_id.len], ctx_id);
+                    @memcpy(target.repo[0..q.repo.len], q.repo);
+                    const item = get(params, "item");
+                    if (item == .object) {
+                        const bytes = try std.json.Stringify.valueAlloc(j.arena.allocator(), item, .{});
+                        if (bytes.len <= target.item.len) {
+                            @memcpy(target.item[0..bytes.len], bytes);
+                            target.item_len = bytes.len;
+                        }
+                    }
+                    s.page_target = target;
+                }
+                j.host_op = .open_page;
+                return s.ask(j, "lithe/host/editor/openView", .{ .context = ctx_ref, .viewID = "dev.lithe.github.window", .title = if (s.zh) @as(Str, "拉取请求") else "Pull Requests" });
+            }
             if (mode == .openEditor) {
-                const q = gh.Query.parse(params, .detail) catch return s.fail(j, error.Invalid);
+                const q = gh.Query.parse(j.arena.allocator(), params, .detail) catch return s.fail(j, error.Invalid);
                 if (q.repo.len == 0 or (q.kind != .issues and q.kind != .pulls)) return s.fail(j, error.Invalid);
                 var repo: [140]u8 = undefined;
                 var buf: [192]u8 = undefined;
@@ -458,7 +619,7 @@ const Session = struct {
                 return s.ask(j, method, .{ .context = ctx_ref, .text = msg });
             }
         }
-        j.query = gh.Query.parse(get(p, "params"), mode) catch |e| return s.fail(j, e);
+        j.query = gh.Query.parse(j.arena.allocator(), get(p, "params"), mode) catch |e| return s.fail(j, e);
         j.query.zh = s.zh;
         if (mode == .account and eq(action, "status")) {
             const previous = get(get(p, "params"), "previousLogin");
@@ -483,6 +644,8 @@ const Session = struct {
                 if ((act.action == .checkout or act.action == .publish) and
                     (pending.action == .checkout or pending.action == .publish)) return s.fail(j, error.Busy);
             }
+            j.writes = act.action != .checkout and act.action != .checkoutPreview and act.action != .publishPreview;
+            try s.written(j);
         }
         if (j.query.stage == .capabilities) {
             // An empty tuple serializes as [], but Core requires an object.
@@ -504,7 +667,7 @@ const Session = struct {
             try rpc.reject(.null, -32600, error.Invalid, s.zh);
         } else if (method.len == 0) {
             if (msg.object.contains("result") or msg.object.contains("error")) {
-                if (id == .integer) for (&s.jobs) |*j| {
+                if (id == .integer and !try s.reviews.reply(id.integer, msg)) for (&s.jobs) |*j| {
                     if (!j.active or j.host_id != id.integer) continue;
                     s.hostReply(j, msg) catch |e| try s.fail(j, e);
                     break;
@@ -513,12 +676,14 @@ const Session = struct {
         } else if (id == .null) {
             if (eq(method, "exit")) return false;
             if (eq(method, "$/cancelRequest")) {
-                if (s.find(get(p, "id"))) |j| try s.fail(j, error.Cancelled);
+                if (s.find(get(p, "id"))) |j| try s.fail(j, error.Cancelled) else try s.reviews.cancel(get(p, "id"));
             }
+            if (eq(method, "lithe/host/subscriptions/notify")) try s.reviews.notified(p);
         } else if (s.find(id) != null) {
             try rpc.reject(.null, -32600, error.Invalid, s.zh);
         } else if (eq(method, "initialize")) {
             if (s.phase == .fresh) s.zh = std.ascii.startsWithIgnoreCase(text(get(p, "locale")), "zh");
+            s.reviews.zh = s.zh;
             const exp = get(get(p, "capabilities"), "experimental");
             if (s.phase != .fresh or !rpc.offered(exp, "litheFunctions") or !rpc.offered(exp, "litheLogging")) {
                 try rpc.reject(id, -32600, error.Invalid, s.zh);
@@ -529,6 +694,7 @@ const Session = struct {
                         .{ .id = "github.list" },
                         .{ .id = "github.detail" },
                         .{ .id = "github.openEditor" },
+                        .{ .id = "github.page" },
                         .{ .id = "github.act" },
                         .{ .id = "github.repos" },
                         .{ .id = "github.account" },
@@ -538,6 +704,10 @@ const Session = struct {
                         .{ .id = "github.openFile" },
                         .{ .id = "github.notify" },
                         .{ .id = "github.showDiff" },
+                        .{ .id = "github.review" },
+                        .{ .id = "github.avatar" },
+                        .{ .id = "github.options" },
+                        .{ .id = "github.commits" },
                     } },
                 } } } });
                 s.phase = .ready;
@@ -548,6 +718,7 @@ const Session = struct {
             for (&s.jobs) |*j| {
                 if (j.active) try s.fail(j, error.Cancelled);
             }
+            try s.reviews.shutdown();
             s.phase = .stopped;
             try rpc.send(.{ .jsonrpc = "2.0", .id = id, .result = null });
         } else if (eq(method, "lithe/function/invoke")) {
@@ -560,6 +731,11 @@ const Session = struct {
 fn run() !void {
     var s = Session{};
     try sys.io.randomSecure(&s.checkout_key);
+    s.reviews.sequence = &s.sequence;
+    var owner: [8]u8 = undefined;
+    try sys.io.randomSecure(&owner);
+    s.reviews.owner = std.fmt.bytesToHex(owner, .lower);
+    defer s.reviews.deinit();
     defer for (&s.jobs) |*j| {
         if (j.active) j.cleanup();
     };
@@ -572,6 +748,7 @@ fn run() !void {
     while (true) {
         const timeout = try s.deadline();
         try s.dispatch();
+        try s.reviews.dispatch();
         var files: [1 + max_children]?std.Io.File = undefined;
         var ready: [1 + max_children]bool = undefined;
         var owners: [max_children]*Job = undefined;

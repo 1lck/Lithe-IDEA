@@ -13,6 +13,8 @@ type usageLayout struct {
 	RefreshSeconds int `json:"usageRefreshSeconds,omitempty"`
 	// ExcludeCache counts the tokens without the cache's.
 	ExcludeCache bool `json:"usageExcludeCache,omitempty"`
+	// ShowModelID shows canonical standard model IDs instead of official display names.
+	ShowModelID bool `json:"usageShowModelID,omitempty"`
 	// RangeFromMinute and RangeToMinute are the minutes of the day a custom range starts and ends
 	// at.
 	RangeFromMinute *int `json:"usageRangeFromMinute,omitempty"`
@@ -46,6 +48,7 @@ func (m *Model) restoreUsageLayout(layout usageLayout) {
 		u.hours = layout.Hours
 	}
 	u.excludeCache = layout.ExcludeCache
+	u.showModelID = layout.ShowModelID
 	if layout.RangeFromMinute != nil {
 		u.custom.fromMin = clampMinute(*layout.RangeFromMinute)
 	}
@@ -77,7 +80,7 @@ func (m *Model) restoreUsageLayout(layout usageLayout) {
 func (m *Model) keptUsageLayout() usageLayout {
 	u := &m.usage
 	layout := usageLayout{
-		ExcludeCache: u.excludeCache, RefreshSeconds: int(u.refreshEvery / time.Second),
+		ExcludeCache: u.excludeCache, ShowModelID: u.showModelID, RefreshSeconds: int(u.refreshEvery / time.Second),
 		QuotaGroup: quotaGroupNames[u.quota.group], QuotaSort: quotaSortNames[u.quota.sort],
 		BreakdownView:         breakdownModeNames[u.breakdown],
 		RequestColumnWidths:   cloneColumnWidths(u.requestColWidths),

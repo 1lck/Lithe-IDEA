@@ -270,6 +270,43 @@ func TestRuntimePreparationReusesExternalAndManagedHomesAcrossUpdates(t *testing
 	}
 }
 
+// An ordinary start finds everything in place, and the function may verify every file of a
+// runtime, so it runs once. Only a preparation is checked again.
+func TestRuntimeStartAsksThePluginAgainOnlyAfterPreparing(t *testing.T) {
+	manifest, archive, packageRoot := runtimeFixture(t)
+	var calls atomic.Int32
+	kernel := &runtimeResolverKernel{Client: core.NewClient(), queues: make(map[string]chan core.BackendEvent), invoke: func(string) { calls.Add(1) }}
+	service, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.RuntimeDownloader = marketplace.NewArchiveDownloader(&http.Client{Transport: runtimeTransport(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(archive)), ContentLength: int64(len(archive)), Request: request}, nil
+	})})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	prepared, err := service.EnsureRuntimes(ctx, manifest, packageRoot, "dev.lithe.test.managed-environment", "1.0.0", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One plan, one check of each of the two staged runtimes, one final answer.
+	if got := calls.Swap(0); got != 4 {
+		t.Fatalf("preparing two runtimes asked the plugin %d times, want 4", got)
+	}
+	started, err := service.EnsureRuntimes(ctx, manifest, packageRoot, "dev.lithe.test.managed-environment", "1.0.0", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("an ordinary start asked the plugin %d times, want 1", got)
+	}
+	for id, installation := range prepared.Runtimes {
+		if started.Runtimes[id] != installation {
+			t.Fatalf("%s moved from %+v to %+v", id, installation, started.Runtimes[id])
+		}
+	}
+}
+
 type runtimePlanSpy struct {
 	*core.Client
 	plans int
@@ -684,7 +721,7 @@ func TestRuntimeCheckerCleanupFailureRemainsOwnedUntilRetry(t *testing.T) {
 		failStop.Store(false)
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		if err := service.StopDisplaced(cleanupCtx, "dev.lithe.test.managed-environment", nil); err != nil {
+		if err := service.StopPrograms(cleanupCtx, "dev.lithe.test.managed-environment", nil); err != nil {
 			t.Errorf("cleanup retained checker: %v", err)
 		}
 	})
@@ -774,7 +811,7 @@ func TestRuntimeLanguageServerOwnershipSurvivesFailedDisposal(t *testing.T) {
 		failStop.Store(false)
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		if err := service.StopDisplaced(cleanupCtx, session.PluginID, nil); err != nil {
+		if err := service.StopPrograms(cleanupCtx, session.PluginID, nil); err != nil {
 			t.Errorf("retained language-server cleanup: %v", err)
 		}
 	})
@@ -785,7 +822,7 @@ func TestRuntimeLanguageServerOwnershipSurvivesFailedDisposal(t *testing.T) {
 		t.Fatalf("failed stop removed live process state: %v", err)
 	}
 	failStop.Store(false)
-	if err := service.StopDisplaced(ctx, session.PluginID, nil); err != nil {
+	if err := service.StopPrograms(ctx, session.PluginID, nil); err != nil {
 		t.Fatalf("plugin stop did not retry its retained language server: %v", err)
 	}
 	if _, err := os.Stat(temporary); !errors.Is(err, os.ErrNotExist) || kernel.stops.Load() != 2 {

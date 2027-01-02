@@ -40,6 +40,9 @@ func (s *Service) ApplyLanguageSettings(ctx context.Context, session *LanguageSe
 	if configuration == nil {
 		return LanguageConfigurationResult{}, nil
 	}
+	if configuration, err = s.tunedConfiguration(ctx, session, configuration); err != nil {
+		return LanguageConfigurationResult{}, err
+	}
 	sent, err := s.kernel.UpdatePluginWorkspaceConfiguration(ctx, session.Session.ID, configuration)
 	return LanguageConfigurationResult{Available: true, Sent: sent}, err
 }

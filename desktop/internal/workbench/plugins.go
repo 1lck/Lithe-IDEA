@@ -416,9 +416,9 @@ func (a *App) commitPluginInstall(ctx context.Context, plan plugininstall.Plan, 
 	if result.CleanupErr != nil {
 		a.recordPluginInstallCleanup(ctx, result.CleanupErr)
 	}
-	var displaced displacement
+	var selection serverSelection
 	if result.Installed {
-		displaced = a.describeDisplacement(ctx, plan.ID, result.Displaced)
+		selection = a.describeSelection(ctx, plan.ID, result.SelectedServers)
 	} else {
 		a.recordPluginInstallCleanup(ctx, a.plugins.Installer.Discard(plan))
 	}
@@ -437,11 +437,12 @@ func (a *App) commitPluginInstall(ctx context.Context, plan plugininstall.Plan, 
 			}
 			// log-exempt: the user may cancel runtime preparation before publication.
 		}
-		// Always stop displaced plugins' programs even if a later transaction
-		// for plan.ID superseded this install callback; stopDisplaced checks
-		// displacement observations before acting and startPluginServerExplicit picks
-		// whichever plugin currently owns each shared language.
-		a.stopDisplaced(displaced)
+		if result.SelectErr != nil {
+			a.operationFailed("language_server_select", result.SelectErr)
+		}
+		// Each start resolves the configuration again, so a later choice still wins when this
+		// callback arrives after it.
+		a.applySelection(selection)
 		a.publishPluginLifecycleChange(plan.ID, ticket)
 		if !result.Installed && feedback.Failure != nil {
 			feedback.Failure(result.CommitErr)
@@ -503,13 +504,13 @@ func (a *App) setPluginEnabled(id string, enabled bool) {
 	}
 	a.background(nil, pluginStateTimeout+pluginServerStopTimeout, func(ctx context.Context) func(*App) {
 		var err error
-		var displaced displacement
+		var selection serverSelection
 		if enabled {
-			// Enabling a plugin turns off the plugins that served one of its
-			// languages; their programs stop once the window has detached them.
-			var list []pluginservice.DisplacedPlugin
-			list, err = a.plugins.EnableWithTicket(ctx, ticket, id)
-			displaced = a.describeDisplacement(ctx, id, list)
+			// A newly enabled plugin becomes the server choice for the languages another
+			// plugin serves too; that plugin keeps its other features.
+			var selected []string
+			selected, err = a.plugins.EnableWithTicket(ctx, ticket, id)
+			selection = a.describeSelection(ctx, id, selected)
 		} else {
 			err = a.plugins.DisableWithTicket(ctx, ticket, id, server, stop)
 		}
@@ -517,7 +518,7 @@ func (a *App) setPluginEnabled(id string, enabled bool) {
 			if err != nil {
 				a.operationFailed("plugin_enable", err)
 			}
-			a.stopDisplaced(displaced)
+			a.applySelection(selection)
 			a.publishPluginLifecycleChange(id, ticket)
 		}
 	})
@@ -698,6 +699,7 @@ func (a *App) reloadPluginLanguages() {
 				readIcon(menu.PluginID, menu.Package, icon)
 			}
 		}
+		snippets, snippetsErr := snapshot.Snippets()
 		commands, commandsErr := snapshot.ToolCommands()
 		terminalPlugins := snapshot.TerminalProviders()
 		vcsPlugins, vcsErr := snapshot.VcsPlugins()
@@ -729,6 +731,7 @@ func (a *App) reloadPluginLanguages() {
 				a.backgroundFailed("plugin_tool_commands", commandsErr)
 			}
 			a.pluginCommands = commands
+			a.plugins.SetSnippets(snippets)
 			a.pluginCommitActions = commitActions
 			a.pluginNewItems = newItems
 			a.setPluginFiles(editors, fileMenus)
@@ -751,6 +754,9 @@ func (a *App) reloadPluginLanguages() {
 			}
 			if backendErr != nil {
 				a.backgroundFailed("plugin_backend_refresh", backendErr)
+			}
+			if snippetsErr != nil {
+				a.backgroundFailed("plugin_snippets", snippetsErr)
 			}
 			if windowsErr != nil {
 				a.backgroundFailed("plugin_tool_windows", windowsErr)

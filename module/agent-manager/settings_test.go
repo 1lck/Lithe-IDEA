@@ -103,6 +103,8 @@ func TestTheSettingsPageShowsAndKeepsTheSettings(t *testing.T) {
 	writeImportFixture(t, r.stateDir(), managerSettings, `{"agentAlertsMode":"toast","agentVersionCheckOff":true,"aiGeneration":{"provider":"global:mock","model":"m"},"custom":42}`)
 	page := &settingsPage{running: r, manifest: manifest}
 	page.send(map[string]any{"event": "open"})
+	page.wants(settingPlace, `"editor"`)
+	page.wants(settingPermission, `"auto"`)
 	page.wants(settingAlerts, `"toast"`)
 	page.wants(settingIdle, `"15"`)
 	page.wants(settingVersions, `false`)
@@ -112,6 +114,10 @@ func TestTheSettingsPageShowsAndKeepsTheSettings(t *testing.T) {
 		t.Fatal("the command shows while the search is off")
 	}
 
+	page.change(settingPlace, placeSidebar)
+	page.change(settingPermission, "full")
+	page.wants(settingPlace, `"sidebar"`)
+	page.wants(settingPermission, `"full"`)
 	page.change(settingAlerts, "panel")
 	page.change(settingIdle, "off")
 	page.change(settingVersions, true)
@@ -119,7 +125,8 @@ func TestTheSettingsPageShowsAndKeepsTheSettings(t *testing.T) {
 	page.wants(settingIdle, `"off"`)
 	page.wants(settingVersions, `true`)
 	saved := page.saved()
-	if saved["agentAlertsMode"] != "panel" || saved["agentIdleMinutes"] != "off" || saved["agentVersionCheckOff"] != nil || saved["custom"] != 42.0 {
+	if saved["agentAlertsMode"] != "panel" || saved["agentIdleMinutes"] != "off" || saved["agentVersionCheckOff"] != nil || saved["custom"] != 42.0 ||
+		saved["agentConversationPlace"] != "sidebar" || saved["agentStartPermissions"] != "full" {
 		t.Fatalf("saved %v", saved)
 	}
 	if generation, _ := saved["aiGeneration"].(map[string]any); generation["provider"] != "global:mock" || generation["model"] != "m" {

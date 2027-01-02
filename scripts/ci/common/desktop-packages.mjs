@@ -6,9 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const packageTargets = [
-  { os: 'darwin', arch: 'arm64', runner: 'macos-26', 'rust-target': 'aarch64-apple-darwin' },
-  { os: 'darwin', arch: 'amd64', runner: 'macos-26', 'rust-target': 'x86_64-apple-darwin' },
-  { os: 'windows', arch: 'amd64', runner: 'windows-2022', 'rust-target': 'x86_64-pc-windows-gnu' },
+  { os: 'darwin', arch: 'arm64', runner: 'ubuntu-24.04', 'rust-target': 'aarch64-apple-darwin' },
+  { os: 'darwin', arch: 'amd64', runner: 'ubuntu-24.04', 'rust-target': 'x86_64-apple-darwin' },
+  { os: 'windows', arch: 'amd64', runner: 'ubuntu-24.04', 'rust-target': 'x86_64-pc-windows-gnu' },
   { os: 'linux', arch: 'amd64', runner: 'ubuntu-22.04', 'rust-target': 'x86_64-unknown-linux-gnu' },
   { os: 'linux', arch: 'arm64', runner: 'ubuntu-22.04-arm', 'rust-target': 'aarch64-unknown-linux-gnu' },
 ];
@@ -80,10 +80,11 @@ export async function verifyPackages(version, directory) {
 async function main([command, ...args]) {
   switch (command) {
     case 'matrix': console.log(JSON.stringify({ include: packageMatrix(...args) })); break;
+    case 'targets': console.log(packageTargets.map(({ os, arch }) => os + '-' + arch).join('\n')); break;
     case 'formats': console.log(packageFormats(...args)); break;
     case 'names': console.log(packageNames(...args).join('\n')); break;
     case 'verify': await verifyPackages(...args); console.log('Verified all 8 desktop packages and 8 checksums.'); break;
-    default: throw new Error('Usage: desktop-packages.mjs matrix [OS...] | formats OS ARCH | names VERSION [OS ARCH] | verify VERSION DIR');
+    default: throw new Error('Usage: desktop-packages.mjs matrix [OS...] | targets | formats OS ARCH | names VERSION [OS ARCH] | verify VERSION DIR');
   }
 }
 

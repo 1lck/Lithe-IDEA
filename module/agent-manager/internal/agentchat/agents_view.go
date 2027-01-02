@@ -99,7 +99,24 @@ func (a *Chat) Actions(p *Project) {
 	conversation := a.SidebarConversation()
 	inHistory := v.tab == agentsTabHistory
 	showLabels := a.agentShellLayout() >= agentLayoutTab
-	ui.Row().Shrink(0).Items(ui.Center).Gap(3).Children(func() {
+	actionGap := float32(2)
+	if showLabels {
+		actionGap = 3
+	}
+	ui.Row().Shrink(0).Items(ui.Center).Gap(actionGap).Children(func() {
+		label := i18n.Shared(lang, "desktop.agents.new")
+		if len(v.catalog) == 1 {
+			label = i18n.SharedFormat(lang, "desktop.agents.newSession", map[string]string{"agent": v.catalog[0].DisplayName})
+		}
+		startable := slices.ContainsFunc(v.catalog, a.canStartConversation)
+		ui.Part("new")
+		_, hit := a.agentHeaderButton(label, icons.AgentNew, agentHeaderLook{disabled: !startable, wide: showLabels, text: i18n.Shared(lang, "desktop.agents.new")})
+		if hit {
+			ui.After(func() {
+				v.menu, v.newMenuInSidebarList = agentsMenuNone, false
+				a.newDraftConversation(p, false)
+			})
+		}
 		historyLabel := i18n.Shared(lang, "desktop.agents.history")
 		ui.Part("history")
 		if _, hit := a.agentHeaderButton(historyLabel, icons.AgentHistory, agentHeaderLook{on: inHistory, wide: showLabels, text: historyLabel}); hit {
@@ -110,29 +127,6 @@ func (a *Chat) Actions(p *Project) {
 					a.chooseAgentsTab(p, agentsTabHistory)
 				}
 			})
-		}
-		label := i18n.Shared(lang, "desktop.agents.new")
-		if len(v.catalog) == 1 {
-			label = i18n.SharedFormat(lang, "desktop.agents.newSession", map[string]string{"agent": v.catalog[0].DisplayName})
-		}
-		startable := slices.ContainsFunc(v.catalog, a.canStartConversation)
-		ui.Part("new")
-		_, hit := a.agentHeaderButton(label, icons.AgentNew, agentHeaderLook{on: v.menu == agentsMenuNew, disabled: !startable, wide: showLabels, text: i18n.Shared(lang, "desktop.agents.new")})
-		if hit {
-			ui.After(func() {
-				if catalog := a.agentsView.catalog; len(catalog) == 1 {
-					a.startConversation(p, catalog[0], "")
-					return
-				}
-				v.menu, v.newMenuInSidebarList = agentsMenuNew, false
-			})
-		}
-		// A menu that is not open declares nothing, so it takes no name.
-		if v.menu == agentsMenuNew && !v.newMenuInSidebarList {
-			ui.Part("picker-anchor")
-			pickerAnchor := ui.Row().Absolute().Top(25).Right(-32).Size(1, 1)
-			ui.Part("new-menu")
-			a.agentsNewMenu(p, pickerAnchor, nil)
 		}
 		if conversation != nil && !inHistory {
 			count := ""
@@ -165,7 +159,7 @@ func (a *Chat) Actions(p *Project) {
 }
 
 // agentsNewMenu declares the agents a new conversation can start with under anchor, while it
-// is open: the tool window header's button, which starts it in the tool window, or, for owner,
+// is open: the tool window header's button, which starts it where new ones open, or, for owner,
 // the button of its editor tab's header, which starts it in an editor tab of its own.
 func (a *Chat) agentsNewMenu(p *Project, anchor ui.Box, owner *Conversation) {
 	v := &a.agentsView
@@ -240,9 +234,9 @@ func (a *Chat) agentsMoreMenu(p *Project, anchor ui.Box, conversation *Conversat
 				if session := conversation.transcript.AgentSessionID; session != "" {
 					item("copy-session", i18n.Shared(lang, "desktop.agents.history.copySessionID"), session[:min(len(session), 8)], false, false, func() { a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil; a.copyAgentText(session) })
 				}
-				item("close-session", i18n.Shared(lang, "desktop.agents.closeSession"), "", conversation.busy, true, func() {
+				item("close-session", i18n.Shared(lang, "desktop.agents.closeSession"), "", conversation.busy || !a.canCloseConversation(conversation), true, func() {
 					a.agentsView.menu, a.agentsView.menuFor = agentsMenuNone, nil
-					a.closeConversation(p, conversation)
+					a.closeConversationFromUI(p, conversation)
 				})
 			}
 		})
@@ -316,8 +310,12 @@ func (a *Chat) agentsChat(p *Project) {
 			a.agentsEditorSessionsOverview(p, editorList)
 			return
 		}
-		a.agentsLauncher(p)
-		return
+		if draft := a.ensureInitialDraft(p); draft != nil {
+			conversation = draft
+		} else {
+			a.agentsLauncher(p)
+			return
+		}
 	}
 	ui.Column().Fill().Children(func() {
 		a.Body(p, conversation, false)
@@ -350,14 +348,15 @@ func (a *Chat) agentsEditorSessionsOverview(p *Project, sessions []*Conversation
 				ui.Wrap(i18n.Shared(lang, "desktop.agents.editorList.hint")).FillWidth().FontSize(12).
 					MaxWidth(320).Color(tokens.textSecondary).LineHeight(18)
 			})
-			for i, each := range sessions {
-				ui.KeyInt(i)
+			v.ensureConversationIDs()
+			for _, each := range sessions {
+				ui.KeyInt(each.id)
 				title := each.Title()
 				card := ui.ButtonBase(title).FillWidth().Radius(agentRadiusMD).Border(1, tokens.borderSubtle).
 					Background(tokens.elevated).PadSides(10, 11, 10, 11).Gap(10).Items(ui.Center).Justify(ui.Between).
 					Tooltip(i18n.Shared(lang, "desktop.agents.focusTab")).Hover(ui.Look{}.Background(tokens.surface).Border(tokens.accentBorder)).
 					Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
-				dock := false
+				dock, closeHit := false, false
 				card.Children(func() {
 					working := each.transcript.ActiveTurn != 0 || each.continuing
 					attention := conversationAttention(each)
@@ -384,13 +383,23 @@ func (a *Chat) agentsEditorSessionsOverview(p *Project, sessions []*Conversation
 							ui.Text(sub).FillWidth().FontSize(11).Color(tokens.textMuted).LineHeight(16.5).Ellipsis()
 						})
 					})
-					ui.Part("dock")
-					_, dock = a.agentHeaderButton(i18n.Shared(lang, "desktop.agents.editorList.dockBack"), icons.ArrowDownLeft, agentHeaderLook{})
+					ui.Row().Shrink(0).Gap(2).Items(ui.Center).Children(func() {
+						ui.Part("dock")
+						_, dock = a.agentHeaderButton(i18n.Shared(lang, "desktop.agents.editorList.dockBack"), icons.ArrowDownLeft, agentHeaderLook{})
+						ui.Part("close")
+						_, closeHit = a.agentHeaderButton(i18n.Shared(lang, "desktop.agents.closeTab"), icons.X, agentHeaderLook{iconSize: 13})
+					})
 				})
-				if dock {
-					ui.After(func() { a.dockAgentTab(p, each) })
-				} else if card.Clicked() {
-					ui.After(func() { a.openAgentTab(p, each) })
+				switch {
+				case closeHit:
+					target := each
+					ui.After(func() { a.closeConversation(p, target) })
+				case dock:
+					target := each
+					ui.After(func() { a.dockAgentTab(p, target) })
+				case card.Clicked():
+					target := each
+					ui.After(func() { a.openAgentTab(p, target) })
 				}
 			}
 			if v.starting() {
@@ -402,15 +411,14 @@ func (a *Chat) agentsEditorSessionsOverview(p *Project, sessions []*Conversation
 			}
 			label := i18n.Shared(lang, "desktop.agents.editorList.newInSidebar")
 			ui.Part("start")
-			anchor, clicked := a.agentButtonBox(agentButtonSecondary, label, agentButtonStyle{
+			_, clicked := a.agentButtonBox(agentButtonSecondary, label, agentButtonStyle{
 				fillWidth: true, marginTop: 4, disabled: !slices.ContainsFunc(v.catalog, a.canStartConversation),
 			})
 			if clicked {
-				ui.After(func() { v.menu, v.newMenuInSidebarList = agentsMenuNew, true })
-			}
-			if v.menu == agentsMenuNew && v.newMenuInSidebarList {
-				ui.Part("new-menu")
-				a.agentsNewMenu(p, anchor, nil)
+				ui.After(func() {
+					v.menu, v.newMenuInSidebarList = agentsMenuNone, false
+					a.newDraftConversation(p, false)
+				})
 			}
 		})
 	})

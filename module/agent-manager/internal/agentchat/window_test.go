@@ -63,10 +63,15 @@ type window struct {
 
 	// alerts and idle are the user's settings, others the conversations of the window's other
 	// project tabs, and backends what starts the plugins' backends.
-	alerts   Alerts
-	idle     time.Duration
-	others   []*Chat
-	backends Backends
+	alerts Alerts
+	idle   time.Duration
+	// startsInEditor and startPermissions are where new conversations open and what they may do.
+	startsInEditor   bool
+	startPermissions string
+	favoriteModels   []string
+	lastAgent        string
+	others           []*Chat
+	backends         Backends
 	// tool resolves an agent's CLI; without it none is installed.
 	tool func(ctx context.Context, root, pluginID, tool string) (Tool, error)
 	// writable says a file is open that code can be inserted into, and inserted is that code.
@@ -251,26 +256,34 @@ func (w *window) toolWindow() {
 	if w.chat.WideHeader() {
 		header = TabHeaderHeight
 	}
-	ui.Part("header")
-	ui.Row().FillWidth().Height(header).Shrink(0).Items(ui.Center).Gap(8).PadSides(0, 8, 0, 12).
-		HitWith(ui.ID(), i18n.Shared(w.lang, "desktop.panel.header"), gfx.HitOptions{SkipFocus: true}).Children(func() {
-		if w.chat.SwitcherShown(p) {
-			ui.Part("switcher")
-			w.chat.Switcher(p, w.chat.SidebarConversation())
-		} else {
-			ui.Text(i18n.For(w.lang).Tools.Agents).Color(w.look.Colors.Text).Weight(gfx.WeightBold).Ellipsis()
-		}
-		ui.Spacer()
-		if w.chat.HeaderShown(p) {
-			w.chat.Actions(p)
-		}
-		hide := i18n.For(w.lang).Panel.Hide
-		if ui.Button(hide).Icon(icons.Minus).IconOnly().Ghost().Size(ownToolButton, ownToolButton).Shrink(0).Tooltip(hide).Clicked() {
-			ui.After(func() { w.setToolOpen(false) })
+	panel := ui.Column().Fill()
+	panel.Children(func() {
+		ui.Part("header")
+		ui.Row().FillWidth().Height(header).Shrink(0).Items(ui.Center).Gap(6).PadSides(0, 8, 0, 10).
+			HitWith(ui.ID(), i18n.Shared(w.lang, "desktop.panel.header"), gfx.HitOptions{SkipFocus: true}).Children(func() {
+			if w.chat.SwitcherShown(p) {
+				ui.Part("switcher")
+				w.chat.Switcher(p, w.chat.SidebarConversation())
+			} else {
+				ui.Text(i18n.For(w.lang).Tools.Agents).Color(w.look.Colors.Text).Weight(gfx.WeightBold).Ellipsis()
+				ui.Spacer()
+			}
+			if w.chat.HeaderShown(p) {
+				w.chat.Actions(p)
+			}
+			hide := i18n.For(w.lang).Panel.Hide
+			if ui.Button(hide).Icon(icons.Minus).IconOnly().Ghost().Size(ownToolButton, ownToolButton).Shrink(0).Tooltip(hide).Clicked() {
+				ui.After(func() { w.setToolOpen(false) })
+			}
+		})
+		if p != nil {
+			ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Clip().Children(func() { w.chat.Panel(p) })
 		}
 	})
-	if p != nil {
-		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Clip().Children(func() { w.chat.Panel(p) })
+	if p != nil && w.chat.HeaderShown(p) && panel.Shortcut(ui.Primary, "w") {
+		if w.chat.CloseSidebarTabShortcut(p) {
+			w.Invalidate()
+		}
 	}
 }
 
@@ -500,8 +513,14 @@ func (w *window) OpenAIWindow(recovery *agents.CLIRecovery) {
 
 func (w *window) ResumeElsewhere(resume aiwindow.Resume) { w.resumed = append(w.resumed, resume) }
 
-func (w *window) Alerts() Alerts           { return w.alerts }
-func (w *window) IdleAfter() time.Duration { return w.idle }
+func (w *window) Alerts() Alerts                { return w.alerts }
+func (w *window) IdleAfter() time.Duration      { return w.idle }
+func (w *window) StartsInEditor() bool          { return w.startsInEditor }
+func (w *window) StartPermissions() string      { return w.startPermissions }
+func (w *window) FavoriteModels() []string      { return slices.Clone(w.favoriteModels) }
+func (w *window) SaveFavoriteModels(m []string) { w.favoriteModels = slices.Clone(m) }
+func (w *window) LastAgent() string             { return w.lastAgent }
+func (w *window) SaveLastAgent(agentKey string) { w.lastAgent = agentKey }
 
 func (w *window) Icon(agents.CatalogAgent) (light, dark gfx.Icon) { return icons.Bot, icons.Bot }
 

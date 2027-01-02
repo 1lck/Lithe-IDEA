@@ -94,6 +94,21 @@ func (a *App) projectTreeActions(p *project) {
 					a.setCompactFolders(!compact)
 				})
 			}
+			menu.Separator()
+			showExcluded := a.showExcludedDirectories()
+			if menu.Item(i18n.Shared(language, "desktop.files.showExcludedDirectories")).Checked(showExcluded).Clicked() {
+				ui.After(func() {
+					a.performed("workspace.tree.showExcludedDirectories", surfaceMenu)
+					a.setShowExcludedDirectories(!showExcluded)
+				})
+			}
+			showHidden := a.showHiddenFiles()
+			if menu.Item(i18n.Shared(language, "desktop.files.showHiddenFiles")).Checked(showHidden).Clicked() {
+				ui.After(func() {
+					a.performed("workspace.tree.showHiddenFiles", surfaceMenu)
+					a.setShowHiddenFiles(!showHidden)
+				})
+			}
 		})
 	})
 }

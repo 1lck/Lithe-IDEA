@@ -39,10 +39,18 @@ func (a *App) scheduleAutoSave(p *project, d *document) {
 	})
 }
 
+// A native view can have received the first edit before the backend has
+// sent the corresponding change to a still-clean host document.
+func (d *document) needsFocusSave() bool {
+	v := d.custom.view
+	return d.dirty() || v != nil && v.native != nil && v.native.native != nil
+}
+
 // onFocusLost saves every changed file of the project when the window loses the keyboard,
 // without waiting for the auto-save delay. A file an input method is still composing waits
 // for its own auto-save.
 func (a *App) onFocusLost() gfx.EventResult {
+	a.nativeFind = nil
 	cleared := a.clearHoveredLink()
 	p := a.project
 	if p != nil {
@@ -52,7 +60,7 @@ func (a *App) onFocusLost() gfx.EventResult {
 		return gfx.EventResult{Repaint: cleared}
 	}
 	for _, d := range p.docs.list {
-		if d.scratch || d.virtual || !d.dirty() || d.view.IsComposing() {
+		if d.scratch || d.virtual || !d.needsFocusSave() || d.view.IsComposing() {
 			continue
 		}
 		d.cancelAutoSave()
@@ -78,7 +86,7 @@ func (a *App) noteEditorFocus(focused gfx.ID) {
 	if left == 0 || left == current || a.settings.DisableAutoSave {
 		return
 	}
-	if d := p.docs.find(left); d != nil && !d.virtual && !d.scratch && d.dirty() && !d.view.IsComposing() {
+	if d := p.docs.find(left); d != nil && !d.virtual && !d.scratch && d.needsFocusSave() && !d.view.IsComposing() {
 		d.cancelAutoSave()
 		a.post(func(a *App) {
 			if a.project == p && p.docs.find(d.id) == d {
@@ -124,8 +132,7 @@ func (a *App) hardLinkSaveRequired(p *project, d *document, identity string, aut
 				return
 			}
 			a.performed("editor.save.hardLink", surfaceButton)
-			d.linkConsent = &documentio.HardLinkConsent{Identity: identity, Mode: modes[*choice]}
-			a.saveDocument(p, d.id)
+			a.saveUserDocument(p, d.id, &documentio.HardLinkConsent{Identity: identity, Mode: modes[*choice]})
 		},
 	})
 }

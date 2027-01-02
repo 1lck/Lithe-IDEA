@@ -18,7 +18,7 @@ const (
 
 // backgroundTasksStatus declares the IDEA-style status-bar indicator for active background tasks.
 // While collapsed it shows the primary task's title (plus an overflow count when multiple tasks
-// run concurrently) and a compact progress bar; clicking toggles the "Background Tasks" popover
+// run concurrently) and measured progress; clicking toggles the "Background Tasks" popover
 // above the status bar, where the status-bar entry switches to "Hide Processes (N)".
 func (a *App) backgroundTasksStatus() {
 	p := a.project
@@ -57,8 +57,9 @@ func (a *App) backgroundTasksStatus() {
 				ui.Part("bar")
 				ui.Progress(*tasks[0].percent).Width(backgroundTasksBarWidth)
 			} else {
-				ui.Part("bar")
-				ui.Progress(0).Indeterminate().Width(backgroundTasksBarWidth)
+				// Project preparation can last minutes. Animate indeterminate
+				// progress only while the user is looking at the details.
+				ui.Icon(icons.ChevronUp).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(a.colors.Subtle)
 			}
 		}
 	})

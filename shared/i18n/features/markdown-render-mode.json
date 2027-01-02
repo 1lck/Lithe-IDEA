@@ -2,6 +2,20 @@
   "schemaVersion": 1,
   "messages": [
     {
+      "id": "desktop.markdown.syncScroll",
+      "description": "Switch in a split Markdown tab that makes the source and preview scroll together",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sourceLineNumbers",
+      "description": "Switch that shows the source line where each block in the native Markdown preview starts",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "settings.editor.markdownPreview",
       "description": "Title of the General page card that chooses how Markdown files are rendered",
       "platforms": [
@@ -46,6 +60,8 @@
   ],
   "locales": {
     "en-US": {
+      "desktop.markdown.syncScroll": "Sync scrolling",
+      "desktop.markdown.sourceLineNumbers": "Show source line numbers",
       "settings.editor.markdownPreview": "Markdown Preview",
       "settings.editor.markdownPreviewDescription": "Choose how Markdown files are rendered",
       "settings.editor.markdownNativePreview": "Render Markdown natively",
@@ -54,6 +70,8 @@
       "settings.editor.markdownLoadRemoteImagesHelp": "When enabled, Markdown previews fetch external http and https images over the network (including Markdown and embedded HTML images) using the application's proxy settings. When turned off, no external image requests are made and alt text is shown instead; local workspace images still follow workspace boundaries. Changes apply to open files at once."
     },
     "zh-CN": {
+      "desktop.markdown.syncScroll": "同步滚动源码和预览",
+      "desktop.markdown.sourceLineNumbers": "在预览中显示源码行号",
       "settings.editor.markdownPreview": "Markdown 预览",
       "settings.editor.markdownPreviewDescription": "选择 Markdown 文件的渲染方式",
       "settings.editor.markdownNativePreview": "使用原生渲染 Markdown",

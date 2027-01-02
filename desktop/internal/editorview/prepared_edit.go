@@ -150,6 +150,8 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 		v.hl.SetText(v.text)
 	}
 	v.shiftColors(prepared.start, prepared.end, prepared.newEnd)
+	v.shiftLineDecorations(prepared.before.LineOf(prepared.start), prepared.before.LineOf(prepared.end), v.text.LineOf(prepared.newEnd))
+	v.shiftSnippet(prepared.start, prepared.end, prepared.newEnd)
 	if prepared.incremental {
 		v.shiftInlayHints(prepared.before, prepared.start, prepared.end, prepared.newEnd)
 		v.splicePreparedRows(prepared.first, prepared.oldLast, prepared.newLast, prepared.lines, prepared.wraps, prepared.rows)
@@ -165,6 +167,7 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 	v.lastKind, v.goal = editOther, -1
 	v.dirty = prepared.dirty
 	v.moved()
+	v.activateTypewriter()
 	v.reportEdit(prepared.change)
 	return true
 }

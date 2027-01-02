@@ -252,7 +252,7 @@ func assertDockModelVariant(t *testing.T, dump protoDump, names []string, wantLi
 		t.Fatalf("%s search input missing", probe)
 	}
 	popup := findDockBox(dump, func(box protoBox) bool {
-		return box.Kind == "rect" && box.Radius == 11 && closeDock(box.Rect.Width, 286)
+		return box.Kind == "rect" && box.Radius == 11 && closeDock(box.Rect.Width, agentPickerNarrowMax)
 	})
 	if popup == nil {
 		t.Fatalf("%s popup missing", probe)
@@ -280,11 +280,14 @@ func assertDockModelVariant(t *testing.T, dump protoDump, names []string, wantLi
 func assertDockModelValues(t *testing.T, dump protoDump, theme string) {
 	t.Helper()
 	probe := "15-model-popup-dark-dock.json"
+	// The rail of agents and its rule stand before the prototype's contents.
+	const rail = agentPickerRailWidth + 1
+	const inside = agentPickerNarrowMax - 2 - rail
 	popup := findDockBox(dump, func(box protoBox) bool {
-		return box.Kind == "rect" && box.Radius == 11 && closeDock(box.Rect.Width, 286) && closeDock(box.Rect.Height, 286)
+		return box.Kind == "rect" && box.Radius == 11 && closeDock(box.Rect.Width, agentPickerNarrowMax) && closeDock(box.Rect.Height, 286)
 	})
 	if popup == nil {
-		t.Fatalf("%s #model-popup expected 286×286: got none", probe)
+		t.Fatalf("%s #model-popup expected 340×286: got none", probe)
 	}
 	border, fill := "rgb(75, 79, 90)", "rgb(42, 45, 51)"
 	if theme == "light" {
@@ -295,23 +298,23 @@ func assertDockModelValues(t *testing.T, dump protoDump, theme string) {
 	}
 	inner := findDockBox(dump, func(box protoBox) bool {
 		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+1) && closeDock(box.Rect.Y, popup.Rect.Y+1) &&
-			closeDock(box.Rect.Width, 284) && closeDock(box.Rect.Height, 284)
+			closeDock(box.Rect.Width, agentPickerNarrowMax-2) && closeDock(box.Rect.Height, 284)
 	})
 	if inner == nil || inner.Color != fill {
 		t.Errorf("%s #model-popup fill: got %#v, want %s", probe, inner, fill)
 	}
-	// Probe 15 `.pop-search` is 284×31.5. Its input x is popup+1+10+12+6 and is 16.5 high.
+	// Probe 15 `.pop-search` is as wide as the picker and 31.5 high. Its input x is popup+1+10+12+6 and is 16.5 high.
 	search := findDockHit(dump, "搜索模型…")
 	if dump.Language == "en" {
 		search = findDockHit(dump, "Search models…")
 	}
 	if search == nil {
 		t.Errorf("%s .pop-search field hit is missing", probe)
-	} else if !closeDock(search.Rect.X, popup.Rect.X+29) || !closeDock(search.Rect.Width, 284-20-12-6) || !closeDock(search.Rect.Height, 16.5) {
+	} else if !closeDock(search.Rect.X, popup.Rect.X+rail+29) || !closeDock(search.Rect.Width, inside-20-12-6) || !closeDock(search.Rect.Height, 16.5) {
 		t.Errorf("%s .pop-search input geometry: got %+v", probe, search.Rect)
 	}
 	searchRule := findDockBox(dump, func(box protoBox) bool {
-		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+1) && closeDock(box.Rect.Width, 284) &&
+		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+rail+1) && closeDock(box.Rect.Width, inside) &&
 			closeDock(box.Rect.Height, 1) && search != nil && closeDock(box.Rect.Y, search.Rect.Y+16.5+7)
 	})
 	if searchRule == nil {
@@ -320,7 +323,7 @@ func assertDockModelValues(t *testing.T, dump protoDump, theme string) {
 	if search != nil && !closeDock(search.Rect.Height, 16.5) {
 		t.Errorf("%s .pop-search input height: got %.2f, want 16.5", probe, search.Rect.Height)
 	}
-	// Probe 15 `.pop-list` follows the 31.5px search row and is 284×170 with 5px padding.
+	// Probe 15 `.pop-list` follows the 31.5px search row and is 170 high with 5px padding.
 	if searchRule == nil || search == nil {
 		return
 	}
@@ -342,7 +345,7 @@ func assertDockModelValues(t *testing.T, dump protoDump, theme string) {
 		if i == len(modelNames)-1 {
 			wantVisibleHeight = 28.5 // the row's remaining bounds are clipped by the 170px list viewport.
 		}
-		if !closeDock(hit.Rect.X, popup.Rect.X+6) || !closeDock(hit.Rect.Y, wantY) || !closeDock(hit.Rect.Width, 267) || !closeDock(hit.Rect.Height, wantVisibleHeight) {
+		if !closeDock(hit.Rect.X, popup.Rect.X+rail+6) || !closeDock(hit.Rect.Y, wantY) || !closeDock(hit.Rect.Width, inside-17) || !closeDock(hit.Rect.Height, wantVisibleHeight) {
 			t.Errorf("%s .pop-item %q geometry (row content is 43.5px, clipped by list viewport): got %+v, visible height %v", probe, name, hit.Rect, wantVisibleHeight)
 		}
 		if i < 3 && !closeDock(hit.Rect.Height, 43.5) {
@@ -375,18 +378,18 @@ func assertDockModelValues(t *testing.T, dump protoDump, theme string) {
 	// Probe 15 gives a 170px viewport. The last row's hit target is clipped at its lower edge.
 	// The effort box includes its 1px top rule; Viva paints the rule and body as adjacent boxes.
 	effortRule := findDockBox(dump, func(box protoBox) bool {
-		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+1) && closeDock(box.Rect.Width, popup.Rect.Width-2) && closeDock(box.Rect.Height, 1) && closeDock(box.Rect.Y, listBottom)
+		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+rail+1) && closeDock(box.Rect.Width, inside) && closeDock(box.Rect.Height, 1) && closeDock(box.Rect.Y, listBottom)
 	})
 	effortBody := findDockBox(dump, func(box protoBox) bool {
-		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+1) && closeDock(box.Rect.Width, popup.Rect.Width-2) && closeDock(box.Rect.Height, 81.5) && closeDock(box.Rect.Y, listBottom+1)
+		return box.Kind == "rect" && closeDock(box.Rect.X, popup.Rect.X+rail+1) && closeDock(box.Rect.Width, inside) && closeDock(box.Rect.Height, 81.5) && closeDock(box.Rect.Y, listBottom+1)
 	})
 	if effortRule == nil || effortBody == nil {
 		t.Errorf("%s .effort-box (rule and body) geometry: rule=%#v body=%#v", probe, effortRule, effortBody)
 	}
-	if effortRule != nil && (!closeDock(effortRule.Rect.Y, listBottom) || !closeDock(effortRule.Rect.Width, popup.Rect.Width-2)) {
+	if effortRule != nil && (!closeDock(effortRule.Rect.Y, listBottom) || !closeDock(effortRule.Rect.Width, inside)) {
 		t.Errorf("runs/dock2/probe/16-model-effort-dark.json .effort-box rule geometry: got %+v", effortRule.Rect)
 	}
-	if effortBody != nil && (!closeDock(effortBody.Rect.Height+1, 82.5) || !closeDock(effortBody.Rect.Width, popup.Rect.Width-2)) {
+	if effortBody != nil && (!closeDock(effortBody.Rect.Height+1, 82.5) || !closeDock(effortBody.Rect.Width, inside)) {
 		t.Errorf("runs/dock2/probe/16-model-effort-dark.json .effort-box body geometry: got %+v", effortBody.Rect)
 	}
 	heading := findDockText(dump, func(text protoText) bool {
@@ -411,10 +414,10 @@ func assertDockModelValues(t *testing.T, dump protoDump, theme string) {
 	}
 	// Probe 16 `.effort-range` starts two points after the heading; its slider track is 16px high.
 	rangeHit := findDockHitMatch(dump, func(hit protoHit) bool { return hit.Role == "slider" })
-	if rangeHit == nil || !closeDock(rangeHit.Rect.X, heading.Rect.X+2) || !closeDock(rangeHit.Rect.Y, heading.Rect.Y+24.5) || !closeDock(rangeHit.Rect.Width, 260) || !closeDock(rangeHit.Rect.Height, 16) {
+	if rangeHit == nil || !closeDock(rangeHit.Rect.X, heading.Rect.X+2) || !closeDock(rangeHit.Rect.Y, heading.Rect.Y+24.5) || !closeDock(rangeHit.Rect.Width, inside-24) || !closeDock(rangeHit.Rect.Height, 16) {
 		t.Errorf("runs/dock2/probe/16-model-effort-dark.json .effort-range geometry: got %#v", rangeHit)
 	}
-	// The native range is 260px wide; the prototype's inline-block margin overflows to 262px (V).
+	// The prototype's inline-block margin makes the ticks 2px wider than the range (V).
 	ticks := []string{"Low", "Medium", "High", "Max"}
 	for _, name := range ticks {
 		tick := findDockText(dump, func(text protoText) bool { return text.Text == name && closeDock(text.Rect.Y, heading.Rect.Y+47.5) })
@@ -426,7 +429,7 @@ func assertDockModelValues(t *testing.T, dump protoDump, theme string) {
 	}
 	firstTick := findDockText(dump, func(text protoText) bool { return text.Text == "Low" && closeDock(text.Rect.Y, heading.Rect.Y+47.5) })
 	lastTick := findDockText(dump, func(text protoText) bool { return text.Text == "Max" && closeDock(text.Rect.Y, heading.Rect.Y+47.5) })
-	if firstTick == nil || lastTick == nil || !closeDock(firstTick.Rect.X, heading.Rect.X) || !closeDock(lastTick.Rect.X+lastTick.Rect.Width, heading.Rect.X+262) {
+	if firstTick == nil || lastTick == nil || !closeDock(firstTick.Rect.X, heading.Rect.X) || !closeDock(lastTick.Rect.X+lastTick.Rect.Width, heading.Rect.X+inside-22) {
 		t.Errorf("runs/dock2/probe/16-model-effort-dark.json .effort-ticks endpoints: first=%#v last=%#v", firstTick, lastTick)
 	}
 	if !closeDock(popup.Rect.Height, 286) || !closeDock(effortBody.Rect.Y+effortBody.Rect.Height+1, popup.Rect.Y+popup.Rect.Height) {

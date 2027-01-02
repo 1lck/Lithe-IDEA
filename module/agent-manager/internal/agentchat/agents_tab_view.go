@@ -96,7 +96,7 @@ func (a *Chat) Body(p *Project, conversation *Conversation, inEditor bool) {
 // agentDropArea makes box take the files dragged from the system onto a live or resumable
 // conversation, which attaches them to the next prompt.
 func (a *Chat) agentDropArea(box ui.Box, conversation *Conversation) ui.Box {
-	if !conversation.transcript.Live() && !a.canContinueDormant(conversation) {
+	if !conversation.draft && !conversation.transcript.Live() && !a.canContinueDormant(conversation) {
 		return box
 	}
 	a.dropAttachments(conversation)
@@ -226,13 +226,18 @@ func (a *Chat) agentHeaderButton(label string, icon gfx.Icon, look agentHeaderLo
 	t := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	pad := float32(6)
+	minWidth := float32(agentHeaderButtonSize)
+	if !look.wide && look.count == "" && !look.accent {
+		pad = 4
+		minWidth = 24
+	}
 	if look.wide {
 		pad = 9
 	}
 	if look.accent {
 		pad = 8
 	}
-	button := ui.ButtonBase(label).Height(agentHeaderButtonSize).MinWidth(agentHeaderButtonSize).PadX(pad).Gap(5).
+	button := ui.ButtonBase(label).Height(agentHeaderButtonSize).MinWidth(minWidth).PadX(pad).Gap(5).
 		Radius(agentRadiusSM).Items(ui.Center).Justify(ui.Center).Shrink(0).Tooltip(label).Disabled(look.disabled).
 		Hover(ui.Look{}.Background(t.surfaceHover)).Pressed(ui.Look{}.Background(t.surfaceActive)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
@@ -307,16 +312,13 @@ func (a *Chat) agentTabHeader(p *Project, conversation *Conversation, layout age
 				label := i18n.Shared(lang, "desktop.agents.new")
 				startable := slices.ContainsFunc(v.catalog, a.canStartConversation)
 				ui.Part("new")
-				newButton, hit := a.agentHeaderButton(label, icons.AgentNew,
-					agentHeaderLook{text: label, wide: showLabels, on: v.menu == agentsMenuTabNew, disabled: !startable})
+				_, hit := a.agentHeaderButton(label, icons.AgentNew,
+					agentHeaderLook{text: label, wide: showLabels, disabled: !startable})
 				if hit {
 					ui.After(func() {
-						v.menu, v.menuFor = agentsMenuTabNew, conversation
+						v.menu, v.menuFor = agentsMenuNone, nil
+						a.newDraftConversation(p, true)
 					})
-				}
-				if v.menu == agentsMenuTabNew && v.menuFor == conversation {
-					ui.Part("new-menu")
-					a.agentsNewMenu(p, newButton, conversation)
 				}
 				count := ""
 				if n := len(conversation.transcript.Files.Session); n > 0 {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 
 type colorRefreshWorkbench struct {
 	*fakeWorkbench
-	roots []string
+	roots, lineRoots []string
 }
 
 func (w *colorRefreshWorkbench) EditorColorDecorationsChanged(root string) {
@@ -55,6 +56,10 @@ func colorSession(s *Service, plugin, sessionID string) *BackendSession {
 	return b
 }
 
+func (w *colorRefreshWorkbench) EditorLineDecorationsChanged(root string) {
+	w.lineRoots = append(w.lineRoots, root)
+}
+
 func registerColors(t *testing.T, s *Service, workspace WorkspaceContext, plugin, session string) *pluginhost.Failure {
 	t.Helper()
 	ctx := pluginhost.WithCaller(t.Context(), pluginhost.Caller{PluginID: plugin, SessionID: session})
@@ -90,6 +95,43 @@ func TestColorDecorationProvidersMergeAndWithdrawIndependently(t *testing.T) {
 	s.resources.releaseContext(workspace.ContextID)
 	if s.HasColorDecorationsProvider(workspace.Path, "sample.txt", "") || len(window.roots) != 4 {
 		t.Fatalf("registration/withdrawal did not refresh open documents: %v", window.roots)
+	}
+}
+
+func TestLineDecorationProvidersMergePerLineAndChannel(t *testing.T) {
+	kernel := &colorProviderKernel{realActionDecoder: &realActionDecoder{notifyKernel: &notifyKernel{}}, answers: map[string]json.RawMessage{
+		"colors.collect": json.RawMessage(`{"decorations":[{"startLine":1,"endLine":2,"styleId":"mark"}]}`),
+	}}
+	window := &colorRefreshWorkbench{fakeWorkbench: &fakeWorkbench{}}
+	s, workspace := openEditorServiceWith(t, kernel, window)
+	kernel.service = s
+	register := func(plugin, style string) {
+		t.Helper()
+		colorSession(s, plugin, "session-"+plugin)
+		ctx := pluginhost.WithCaller(t.Context(), pluginhost.Caller{PluginID: plugin, SessionID: "session-" + plugin})
+		_, failure := s.HostServices.Respond(ctx, methodRegisterEditorProviders, json.RawMessage(`{`+contextJSONOf(workspace)+`,"id":"lines","selector":{"fileExtensions":["txt"]},"providers":{"lineDecorations":{"function":"colors.collect","styleLegend":[{"id":"mark",`+style+`}]}}}`))
+		if failure != nil {
+			t.Fatal(failure)
+		}
+	}
+	register("dev.lithe.test.z-lines", `"background":{"light":"#111111","dark":"#222222"},"gutter":{"light":"#333333","dark":"#444444"}`)
+	register("dev.lithe.test.a-lines", `"gutter":{"light":"#555555","dark":"#666666"}`)
+	if !s.HasLineDecorationsProvider(workspace.Path, "sample.txt", "") || s.HasColorDecorationsProvider(workspace.Path, "sample.txt", "") {
+		t.Fatal("the line provider is routed as another type")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	merged, err := s.PluginLineDecorations(ctx, workspace.Path, "sample.txt", "", "1", 7)
+	want := core.PluginLineDecorations{
+		Backgrounds: []core.PluginLineDecoration{{StartLine: 1, EndLine: 2, Light: "#111111", Dark: "#222222"}},
+		Gutters:     []core.PluginLineDecoration{{StartLine: 1, EndLine: 2, Light: "#555555", Dark: "#666666"}},
+	}
+	if err != nil || !reflect.DeepEqual(merged, want) {
+		t.Fatalf("merged = %+v, %v", merged, err)
+	}
+	s.resources.releaseContext(workspace.ContextID)
+	if s.HasLineDecorationsProvider(workspace.Path, "sample.txt", "") || len(window.lineRoots) != 4 || len(window.roots) != 0 {
+		t.Fatalf("registrations and withdrawals refreshed lines %v and colors %v", window.lineRoots, window.roots)
 	}
 }
 

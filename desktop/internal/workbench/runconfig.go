@@ -458,7 +458,7 @@ func (a *App) activateLaunchToolWindow(p *project, configuration *core.RunConfig
 // activateToolWindow is enabled. When showSettingsBeforeLaunch is enabled, it opens the
 // Run/Debug Configurations dialog instead and proceeds on confirm.
 // A refusal was already told the user or is a press on a
-// button that is disabled; the IDE API reports it through startRunConfiguration, which
+// button that is disabled; the workspace service reports it through startRunConfiguration, which
 // leaves the windows as they are.
 func (a *App) runConfiguration(p *project, id string) {
 	skipPrompt := a.consumeSkipSettingsPrompt(p, id)
@@ -525,21 +525,15 @@ func (a *App) startRunConfigurationWith(p *project, id string, debug *connection
 		return a.startProcessRun(p, *configuration, nil), nil
 	}
 	if key, ok := configuration.RunTypeReference(); ok {
-		if launcher := p.applicationLauncher(key); launcher != nil {
-			if debug != nil && (launcher.DebugConfigurationType == "" || launcher.DebugConfigurationType != debug.launch.ConfigurationType) {
-				return nil, refuseBuild(refusalNotSupported, "incompatible application debugger")
-			}
-			return a.startProcessRun(p, *configuration, debug), nil
+		if debug != nil && !debug.fits(p.declaredDebug(key)) {
+			return nil, refuseBuild(refusalNotSupported, "incompatible run type debugger")
 		}
-		if debug != nil {
-			return nil, refuseBuild(refusalNotSupported, "a build-system run type has no debugger")
-		}
-		if !p.hasRunTypeInstance(key) {
+		if p.applicationLauncher(key) == nil && !p.hasRunTypeInstance(key) {
 			a.operationRejected("run_configuration", "target_missing")
 			a.notifyError(a.text.Build.TargetMissing)
 			return nil, refuseBuild(refusalNotReady, a.text.Build.TargetMissing)
 		}
-		return a.startProcessRun(p, *configuration, nil), nil
+		return a.startProcessRun(p, *configuration, debug), nil
 	}
 	reference, ok := configuration.BuildReference()
 	if !ok {

@@ -42,7 +42,17 @@ func TestFloatingMarkdownTools(t *testing.T) {
 	if trigger.Bounds.Width > 34 || trigger.Bounds.X < 900 {
 		t.Fatal(trigger.Bounds)
 	}
+	// Hovering the tools trigger does not auto-expand; clicking toggles the bar.
 	if err := s.Move(trigger.Bounds.X+10, trigger.Bounds.Y+10); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Locate(tr(w.lang, "mode.split")); err == nil {
+		t.Fatal("hovering tools button should not auto-expand toolbar")
+	}
+	if err := s.ClickLabel(tr(w.lang, "preview.tools")); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Frame(); err != nil {
@@ -56,14 +66,14 @@ func TestFloatingMarkdownTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Move(150, 200); err != nil {
+	if err := s.ClickLabel(tr(w.lang, "preview.tools")); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Frame(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Locate(tr(w.lang, "mode.split")); err == nil {
-		t.Fatal("toolbar did not collapse")
+		t.Fatal("toolbar did not collapse on second click")
 	}
 }
 
