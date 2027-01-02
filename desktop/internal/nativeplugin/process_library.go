@@ -64,7 +64,8 @@ func startProcess[S any](ctx context.Context, o Options, executable string, wake
 // stagedLibraries are the private copies that processes load, by digest. Every process
 // of a library maps the same file, because macOS examines one it has not seen before for
 // a tenth of a second and more, and because its pages are in memory only once then.
-// SweepSnapshots deletes them at a later start.
+// The first copy of a run may be one an earlier run left (keptSnapshot). SweepSnapshots
+// deletes them at a later start.
 var stagedLibraries struct {
 	sync.Mutex
 	names map[string]string
@@ -100,14 +101,19 @@ func stageLibrary(ctx context.Context, o Options) (name string, err error) {
 		// A sweep or a damaged copy invalidates only this cached path.
 		delete(stagedLibraries.names, key)
 	}
-	var snapshot stagedLibrary
-	if err := snapshot.create(ctx, sources, buf, true); err != nil {
-		return "", errors.Join(err, snapshot.remove())
+	if name, err = keptSnapshot(ctx, sources, buf); err != nil {
+		return "", err
+	}
+	if name == "" {
+		var snapshot stagedLibrary
+		if err := snapshot.create(ctx, sources, buf, true); err != nil {
+			return "", errors.Join(err, snapshot.remove())
+		}
+		name = snapshot.files[0]
 	}
 	if stagedLibraries.names == nil {
 		stagedLibraries.names = make(map[string]string)
 	}
-	name = snapshot.files[0]
 	stagedLibraries.names[key] = name
 	return name, nil
 }

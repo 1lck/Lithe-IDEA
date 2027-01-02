@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -139,6 +140,14 @@ func (m module) ownsSymbols(addresses ...uintptr) bool {
 // an image, and images are never unloaded. Such a snapshot has to outlive the
 // process; sweepSnapshots collects it later.
 const retainMappedSnapshot = true
+
+const (
+	reuseSnapshots = false
+	// Another running client may be between writing and mapping its snapshot. That takes
+	// seconds, so anything this old was left by a finished process or is mapped, and the OS
+	// refuses to delete a mapped one.
+	snapshotStaleAge = time.Hour
+)
 
 // removeSnapshot deletes a snapshot that was never mapped, such as one that
 // failed verification.
