@@ -851,6 +851,59 @@ func TestNativeCustomEditorNativeFailureNeedsResubmission(t *testing.T) {
 	})
 }
 
+func TestNativeCustomEditorFocusLossDuringSave(t *testing.T) {
+	for _, stage := range []string{"callback", "disk"} {
+		t.Run(stage, func(t *testing.T) {
+			h, d, editor := openDelayedEditor(t)
+			a, p := h.app, h.app.project
+			insertFirst(t, d, "old ")
+			write := a.documentWriter
+			var release chan struct{}
+			if stage == "disk" {
+				release = make(chan struct{})
+				a.documentWriter = func(path string, data, expected []byte) error {
+					select {
+					case <-release:
+						return write(path, data, expected)
+					case <-t.Context().Done():
+						return t.Context().Err()
+					}
+				}
+			}
+			a.settings.DisableAutoSave = false
+			a.saveDocumentMode(p, d.id, saveAuto)
+			if stage == "disk" {
+				editor.reply <- nil
+				h.await("first snapshot", func() bool { return editor.released && d.saving })
+				a.documentWriter = write
+			}
+			if err := h.driver.Type("late "); err != nil {
+				t.Fatal(err)
+			}
+			h.openMarkdown("other.txt")
+			if stage == "disk" {
+				close(release)
+			} else {
+				editor.reply <- nil
+			}
+			h.await("the hidden editor's next input", func() bool {
+				return editor.calls == 2 || editor.released && !d.saving
+			})
+			if editor.calls != 2 || editor.released || p.selectedDocument(p.docs.group) == d {
+				t.Fatalf("focus loss skipped the new input: saves=%d released=%v", editor.calls, editor.released)
+			}
+			if failure := writeBackEditor(t, h, d, d.view.Revision(), "late "); failure != nil {
+				t.Fatal(failure)
+			}
+			editor.reply <- nil
+			h.await("auto save without returning to the tab", func() bool { return editor.released && !d.saving })
+			if data, err := os.ReadFile(d.path); err != nil || string(data) != "late old # Title\n" || d.dirty() || editor.calls != 2 {
+				t.Fatalf("disk=%q error=%v dirty=%v saves=%d", data, err, d.dirty(), editor.calls)
+			}
+		})
+	}
+}
+
 func TestNativeCustomEditorFocusLossWaitsForNativeCallback(t *testing.T) {
 	for _, focus := range []string{"window", "other tab"} {
 		t.Run(focus, func(t *testing.T) { checkNativeFocusSave(t, focus) })

@@ -96,6 +96,7 @@ type customEditorSave struct {
 	revision int
 	prior    chan struct{}
 	again    bool
+	mode     saveMode
 	stop     func()
 }
 
@@ -144,6 +145,9 @@ func (a *App) saveCustomEditor(p *project, d *document, v *customEditorView, mod
 	}
 	if v.save != nil {
 		v.save.again = true
+		if mode == saveUser {
+			v.save.mode = saveUser
+		}
 		return
 	}
 	var wait func(context.Context) error
@@ -153,7 +157,7 @@ func (a *App) saveCustomEditor(p *project, d *document, v *customEditorView, mod
 	ready, release := v.native.native.BeginEditorSave()
 	d.cancelAutoSave()
 	d.saveAgain = false
-	s := &customEditorSave{revision: d.view.Revision()}
+	s := &customEditorSave{revision: d.view.Revision(), mode: mode}
 	if d.saving {
 		s.prior = make(chan struct{})
 	}
@@ -187,7 +191,7 @@ func (a *App) saveCustomEditor(p *project, d *document, v *customEditorView, mod
 				a.customEditorSaveFailed(d, errComposing)
 			case s.again:
 				v.cancelSave()
-				a.saveCustomEditor(p, d, v, saveUser)
+				a.saveCustomEditor(p, d, v, s.mode)
 			case v.input.unconfirmed || v.input.writes != nil && v.input.writes.Pending():
 				a.customEditorSaveFailed(d, errEditorConflict)
 			default:

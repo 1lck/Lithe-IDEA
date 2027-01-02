@@ -1092,6 +1092,12 @@ func (a *App) saveAfterEditor(p *project, id int, mode saveMode, ready bool) {
 	if auto && (d.conflicted || d.recreateMissing || d.linkedAutoSaveOff) {
 		return
 	}
+	if v := d.custom.view; auto && !ready && v != nil && v.save != nil {
+		// A hidden editor may never draw again. Give calls received after
+		// the current boundary another chance to deliver their replies.
+		v.save.again = true
+		return
+	}
 	if v := d.custom.view; mode != saveUser && v.busy() {
 		if mode == savePlugin {
 			a.finishSaveWaiters(d, errEditorConflict)
@@ -1106,12 +1112,14 @@ func (a *App) saveAfterEditor(p *project, id int, mode saveMode, ready bool) {
 		a.saveFailed(id, d.view.Revision(), d.name, errComposing)
 		return
 	}
-	if d.saving {
-		d.saveAgain = true
+	if v := d.custom.view; auto && !ready && v != nil && v.native != nil && v.native.native != nil {
+		// Even if the current disk write leaves the buffer clean, the
+		// view can still owe the host another edit.
+		a.saveCustomEditor(p, d, v, saveAuto)
 		return
 	}
-	if v := d.custom.view; auto && !ready && v != nil && v.native != nil && v.native.native != nil {
-		a.saveCustomEditor(p, d, v, saveAuto)
+	if d.saving {
+		d.saveAgain = true
 		return
 	}
 	if !d.dirtySnapshot() {
