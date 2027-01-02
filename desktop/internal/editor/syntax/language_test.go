@@ -147,7 +147,7 @@ func TestBundledGrammars(t *testing.T) {
 
 func TestCanonicalID(t *testing.T) {
 	for id, want := range map[string]string{
-		"java": "java", "typescriptreact": "typescriptreact", "jsonc": "jsonc", "vue": "html", "bash": "shell",
+		"java": "java", "typescriptreact": "typescriptreact", "jsonc": "jsonc", "vue": "vue", "svelte": "svelte", "bash": "shell",
 		"make": "makefile", "text": "plaintext", "terraform": "hcl", "unknown": "unknown",
 	} {
 		if got := CanonicalID(id); got != want {

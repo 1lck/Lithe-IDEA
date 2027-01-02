@@ -395,11 +395,11 @@ func (w *window) commandInstallProgress(language i18n.Language, output *commandi
 }
 
 // downloadReview shows the archive identity and network disclosure before confirmation.
-func (w *window) downloadReview(language i18n.Language, name string, download *CommandInstallDownload) {
+func (w *window) downloadReview(language i18n.Language, name string, download *CommandInstallDownload, notice string) {
 	ui.Wrap(i18n.SharedFormat(language, "desktop.plugins.commandInstallDownloadPrompt", map[string]string{
 		"commands": name, "version": download.Version,
 	}))
-	ui.Wrap(i18n.Shared(language, "desktop.plugins.commandInstallDownloadNetwork")).FontSize(12).Color(w.pal.warning)
+	ui.Wrap(notice).FontSize(12).Color(w.pal.warning)
 	ui.Text(i18n.Shared(language, "desktop.plugins.commandInstallSource")).FontSize(13).Bold().PadTop(4)
 	// Labels are in the text font, so a translated label keeps its own spacing; the address
 	// and the digest are monospaced.
@@ -426,7 +426,7 @@ func (w *window) downloadReview(language i18n.Language, name string, download *C
 func (w *window) commandInstallOffer(language i18n.Language, dialog *commandInstallDialog) {
 	offer := dialog.offer
 	if download := offer.Download; download != nil {
-		w.downloadReview(language, commandinstall.List(offer.Commands), download)
+		w.downloadReview(language, commandinstall.List(offer.Commands), download, i18n.Shared(language, "desktop.plugins.commandInstallDownloadNetwork"))
 	} else {
 		ui.Wrap(i18n.SharedFormat(language, "desktop.plugins.commandInstallPrompt", map[string]string{
 			"tool": offer.Tool, "commands": commandinstall.List(offer.Commands),

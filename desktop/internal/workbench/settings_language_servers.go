@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"time"
@@ -12,6 +16,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
@@ -33,6 +39,70 @@ type settingsLanguageServers struct {
 
 func (s settingsLanguageServers) recordFailure(ctx context.Context, operation string, err error) {
 	(settingsToolchains{app: s.app}).recordFailure(ctx, operation, err)
+}
+
+// download stages a verified upstream binary. Only Apply can make this executable active.
+func (s settingsLanguageServers) download(ctx context.Context, release marketplace.ServerRelease, progress func(pluginruntime.Progress)) (path string, err error) {
+	defer func() { s.recordFailure(ctx, "language_server_download", err) }()
+	service := s.app.plugins
+	if service == nil || service.Settings == nil || service.RuntimeDownloader == nil {
+		return "", pluginservice.ErrAssembly
+	}
+	workspace := s.projectRoot()
+	if release.Method == "toolchain" {
+		return pluginservice.ResolveServerProgram(release.Executable, workspace)
+	}
+	if release.Runtime != "" {
+		if _, err := pluginservice.ResolveServerProgram(release.Runtime, workspace); err != nil {
+			return "", err
+		}
+	}
+	if release.State != "" {
+		if err := os.MkdirAll(release.State, 0700); err != nil {
+			return "", err
+		}
+	}
+	source := release.Executable
+	if release.Installer != nil {
+		source = release.Source
+		if source == "" {
+			location, err := url.Parse(release.URL)
+			if err != nil {
+				return "", err
+			}
+			source = filepath.Base(location.Path)
+		}
+	}
+	manager := pluginruntime.Manager{
+		Root:       filepath.Join(service.Settings.PreferenceDirectory(), "lsp", "runtimes"),
+		Downloader: service.RuntimeDownloader,
+	}
+	run, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	installation, err := manager.Prepare(run, pluginruntime.Artifact{
+		ID: source, Version: release.Version, CacheKey: release.SHA256,
+		URL: release.URL, SHA256: release.SHA256, Archive: release.Archive, Executable: source,
+	}, func(_ context.Context, candidate pluginruntime.Installation) error {
+		if release.Installer != nil || release.Runtime != "" {
+			return nil
+		} // Prepare checks that the entry is a regular file.
+		_, err := exec.LookPath(candidate.Executable)
+		return err
+	}, func(value pluginruntime.Progress) {
+		if value.Cause != nil {
+			s.app.recordPluginRuntimeIssue(ctx, value.Cause)
+		}
+		if progress != nil && !(release.Installer != nil && value.Phase == "ready") {
+			progress(value)
+		}
+	})
+	if err != nil {
+		return "", err
+	}
+	if release.Installer != nil {
+		return installServerPackage(run, filepath.Join(service.Settings.PreferenceDirectory(), "lsp", "packages"), workspace, release, installation.Executable, progress)
+	}
+	return installation.Executable, nil
 }
 
 func (s settingsLanguageServers) installed(ctx context.Context) (pluginservice.InstalledSnapshot, map[string]string, error) {
@@ -86,6 +156,27 @@ func (s settingsLanguageServers) Load(ctx context.Context, previous *settingswin
 			if _, known := s.languages.Language(id); known && names[id] == "" {
 				names[id] = syntax.BundledLanguageName(id)
 			}
+		}
+	}
+	files.Optional = make(map[string]bool)
+	var sources []core.SearchLanguageSource
+	for _, id := range s.languages.KnownLanguageIDs() {
+		language, ok := s.languages.Language(id)
+		if !ok || len(language.Extensions)+len(language.FileNames) == 0 {
+			continue
+		}
+		sources = append(sources, core.SearchLanguageSource{LanguageID: id, FileExtensions: language.Extensions, FileNames: language.FileNames})
+		if _, exists := names[id]; !exists && !slices.Contains(syntax.CommonLanguageIDs(), id) {
+			files.Optional[id] = true
+			names[id] = ""
+		}
+	}
+	if files.Trusted {
+		detected, searchErr := core.NewClient().SearchWorkspaceLanguages(ctx, files.Workspace, sources)
+		s.recordFailure(ctx, "language_server_workspace_languages", searchErr)
+		files.ProjectLanguages = make(map[string]bool, len(detected))
+		for _, id := range detected {
+			files.ProjectLanguages[id] = true
 		}
 	}
 	files.Languages = settingswindow.ServerLanguages(s.languages, names)

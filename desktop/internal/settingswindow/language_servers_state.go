@@ -16,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/ui"
 )
@@ -47,7 +48,10 @@ type LanguageServerFiles struct {
 	AgentReady bool
 	Documents  []pluginservice.ServerDocument
 	// Languages are the languages a file can exist for, in the order the page lists them.
-	Languages []LanguageServerLanguage
+	Languages        []LanguageServerLanguage
+	ProjectLanguages map[string]bool
+	// Optional languages are searchable, but only appear by default once configured or selected.
+	Optional map[string]bool
 }
 
 // LanguageServerLanguage is a language the client knows. FileName is a name its files can have,
@@ -323,17 +327,18 @@ type languageServersState struct {
 	// Reuse the three editable JSON views across languages and scopes.
 	fileJSON, optionsJSON, workspaceJSON serverJSONView
 	// query filters the language list, whose order is set when the files are read.
-	query                                       string
-	order                                       []string
-	list                                        ui.ListState
-	configuredOnly                              bool
-	filtered                                    []string
-	filterQuery                                 string
-	filterConfigured                            bool
-	scriptMenu                                  bool
-	launchClosed, workspaceClosed, scriptClosed bool
-	dirty                                       map[serverFile]*serverText
-	submitted                                   [serverFieldCount]string
+	query                      string
+	order                      []string
+	list                       ui.ListState
+	configuredOnly             bool
+	filtered                   []string
+	filterQuery                string
+	filterConfigured           bool
+	scriptMenu                 bool
+	launchClosed, scriptClosed bool
+	optionsTab                 string
+	dirty                      map[serverFile]*serverText
+	submitted                  [serverFieldCount]string
 	// failed is the last edit's, write's or conversation's error.
 	failed error
 
@@ -413,6 +418,7 @@ func (l *languageServersState) beginLoad(reload bool) {
 	l.loadPrevious = nil
 	if reload && l.loaded {
 		l.downloads.status = marketIdle
+		l.downloads.upstream.status = marketIdle
 		previous := l.current()
 		l.loadPrevious = &previous
 	}
@@ -451,24 +457,27 @@ func (l *languageServersState) target() string {
 	return ""
 }
 
-// arrange orders the languages when the files were read: those with a server first.
+// Preserve alphabetical order within project, configured and other languages.
 func (l *languageServersState) arrange() {
 	l.filtered = nil
-	l.order = l.order[:0]
-	for _, configured := range []bool{true, false} {
-		for _, each := range l.files.Languages {
-			row := l.rows[each.ID]
-			if (len(row.Servers) > 0 || row.MissingChoice != "" || len(row.Problems) > 0) == configured {
-				l.order = append(l.order, each.ID)
-			}
+	var groups [3][]string
+	for _, each := range l.files.Languages {
+		row := l.rows[each.ID]
+		group := 2
+		if l.files.ProjectLanguages[each.ID] {
+			group = 0
+		} else if len(row.Servers) > 0 || row.MissingChoice != "" || len(row.Problems) > 0 {
+			group = 1
 		}
+		groups[group] = append(groups[group], each.ID)
 	}
+	l.order = slices.Concat(groups[:]...)
 }
 
 // Keep the list stable while editing. Only a new query or preview changes its contents.
 func (l *languageServersState) filteredLanguages() []string {
 	query := foldQuery(l.query)
-	if query == "" && !l.configuredOnly {
+	if query == "" && !l.configuredOnly && len(l.files.Optional) == 0 {
 		return l.order
 	}
 	if l.filtered != nil && l.filterQuery == query && l.filterConfigured == l.configuredOnly {
@@ -481,7 +490,12 @@ func (l *languageServersState) filteredLanguages() []string {
 		if l.configuredOnly && row.Server == nil {
 			continue
 		}
-		if query == "" || strings.Contains(strings.ToLower(row.Name), query) || strings.Contains(id, query) || slices.ContainsFunc(row.Servers, func(server core.ListedServer) bool {
+		if query == "" && l.files.Optional[id] && !l.files.ProjectLanguages[id] && id != l.language && len(row.Servers) == 0 && row.MissingChoice == "" && len(row.Problems) == 0 {
+			continue
+		}
+		if query == "" || strings.Contains(strings.ToLower(row.Name), query) || slices.ContainsFunc(l.downloads.upstream.offers[id], func(offer marketplace.ServerOffer) bool {
+			return strings.Contains(strings.ToLower(offer.Name), query) || strings.Contains(offer.ID, query)
+		}) || strings.Contains(id, query) || slices.ContainsFunc(row.Servers, func(server core.ListedServer) bool {
 			return strings.Contains(strings.ToLower(server.DisplayName), query) || strings.Contains(strings.ToLower(server.Key), query)
 		}) {
 			l.filtered = append(l.filtered, id)
@@ -584,6 +598,7 @@ func (l *languageServersState) show(language string) {
 		return
 	}
 	l.language, l.script, l.add = language, "", serverAdd{}
+	l.filtered = nil
 	l.downloads.open = false
 }
 

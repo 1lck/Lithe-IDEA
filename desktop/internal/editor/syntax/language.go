@@ -286,7 +286,7 @@ func (r *Registry) Version() uint64 {
 }
 
 // CanonicalID maps a Lithe language ID to the ID of the bundled language that colors it, as the
-// previous editor did: "bash" is "shell", "vue" is "html", "text" is "plaintext". An ID it does
+// previous editor did: "bash" is "shell", "text" is "plaintext". An ID it does
 // not know is returned unchanged.
 func CanonicalID(id string) string {
 	if id == "text" {
@@ -495,6 +495,7 @@ func CommonLanguageIDs() []string {
 // bundledLanguageNames are the names of bundled languages whose ID is not their name in
 // lower case.
 var bundledLanguageNames = map[string]string{
+	"glsl": "GLSL", "shell": "Shell / Bash", "dockerfile": "Dockerfile",
 	"bat": "Batch", "cmake": "CMake", "cpp": "C++", "csharp": "C#", "css": "CSS", "dotenv": ".env", "graphql": "GraphQL",
 	"hcl": "HCL", "html": "HTML", "ini": "INI", "javascript": "JavaScript", "javascriptreact": "JavaScript React",
 	"json": "JSON", "jsonc": "JSON with Comments", "objective-c": "Objective-C", "objective-cpp": "Objective-C++",

@@ -791,6 +791,9 @@ type Options struct {
 	PluginSettings PluginSettingsLoader
 	// LanguageServers reads and writes the configuration of the Language Servers page.
 	LanguageServers LanguageServerSource
+	// ServerReleases and DownloadServer read the upstream catalog and prepare a confirmed release.
+	ServerReleases func(context.Context) (marketplace.ServerCatalog, error)
+	DownloadServer func(context.Context, marketplace.ServerRelease, func(commandinstall.Progress)) (string, error)
 	// InlineGenerators lists enabled workspace ai.generate v1 exports, sorted by ID.
 	InlineGenerators  func() []string
 	AIGeneration      func() AIGenerationSettings

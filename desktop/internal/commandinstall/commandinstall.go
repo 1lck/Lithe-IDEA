@@ -223,6 +223,8 @@ func ProgressText(language i18n.Language, progress Progress) string {
 			return i18n.SharedFormat(language, "desktop.marketplace.runtimeReceived", map[string]string{"dependency": progress.ID, "received": megabytes(progress.Received)})
 		}
 		return i18n.SharedFormat(language, "desktop.marketplace.runtimeDownloading", map[string]string{"dependency": progress.ID, "received": megabytes(progress.Received), "total": megabytes(progress.Total)})
+	case "installing":
+		return i18n.Shared(language, "settings.general.installing")
 	case "extracting":
 		return i18n.SharedFormat(language, "desktop.marketplace.runtimeExtracting", map[string]string{"dependency": progress.ID})
 	case "verifying":

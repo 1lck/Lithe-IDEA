@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -57,6 +58,8 @@ func TestVisualLanguageServersPage(t *testing.T) {
 		language    i18n.Language
 		prepare     func(*languageServersState)
 	}{
+		{"language-servers-help", "light", i18n.Chinese, nil},
+		{"language-servers-workspace", "dark", i18n.English, func(l *languageServersState) { l.optionsTab = "workspace" }},
 		{"language-servers-dark", "dark", i18n.Chinese, nil},
 		{"language-servers-light", "light", i18n.English, nil},
 		{"language-servers-light-zh", "light", i18n.Chinese, nil},
@@ -64,6 +67,7 @@ func TestVisualLanguageServersPage(t *testing.T) {
 		{"language-servers-file-dark", "dark", i18n.Chinese, func(l *languageServersState) { l.tab = serverTabFile }},
 		{"language-servers-file-light", "light", i18n.Chinese, func(l *languageServersState) { l.tab = serverTabFile }},
 		{"language-servers-script-dark", "dark", i18n.Chinese, func(l *languageServersState) { l.tab, l.script = serverTabFile, "scripts/tune.py" }},
+		{"language-servers-compatible", "light", i18n.Chinese, func(l *languageServersState) { l.show("zig") }},
 		{"language-servers-download-light", "light", i18n.Chinese, func(l *languageServersState) { l.show("typescript") }},
 		{"language-servers-progress-light", "light", i18n.Chinese, func(l *languageServersState) { l.show("typescript") }},
 		{"language-servers-install-dark", "dark", i18n.Chinese, func(l *languageServersState) { l.show("go") }},
@@ -79,7 +83,12 @@ func TestVisualLanguageServersPage(t *testing.T) {
 	} {
 		t.Run(look.name, func(t *testing.T) {
 			source := newServerSource(t)
-			source.files.Languages = ServerLanguages(syntax.NewRegistry(), map[string]string{})
+			source.files.Languages = ServerLanguages(syntax.NewRegistry(), map[string]string{"zig": "Zig"})
+			source.files.Optional = map[string]bool{"zig": true}
+			source.files.ProjectLanguages = map[string]bool{"python": true}
+			if look.name == "language-servers-compatible" {
+				source.files.ProjectLanguages = map[string]bool{"zig": true}
+			}
 			source.candidates = map[string]string{"python": "Pyrefly", "go": "gopls", "rust": "rust-analyzer", "java": "Java Language Server"}
 			for path, text := range map[string]string{
 				source.path(core.ServerLayerProject, "python.json"):     document,
@@ -93,11 +102,17 @@ func TestVisualLanguageServersPage(t *testing.T) {
 				}
 			}
 			listing := serverListing("dev.example.typescript", "TypeScript & JavaScript")
-			listing.Description = "Language support for TypeScript and JavaScript."
-			listing.LocalizedDescriptions = map[string]string{"zh-Hans": "为 TypeScript 和 JavaScript 提供补全、跳转和诊断。"}
 			listing.Availability.Version = "0.1.0"
 			listing.Versions[0].Version = "0.1.0"
 			w := newWindow(NewController(Options{
+				ServerReleases: func(context.Context) (marketplace.ServerCatalog, error) {
+					server := marketplace.ServerOffer{ID: "typescript", Name: "TypeScript Native", Releases: []marketplace.ServerRelease{{Version: "7.1.2"}, {Version: "7.0.2"}}}
+					server.Plugin.ID, server.Plugin.Version, server.Plugin.ServerVersion = listing.ID, "0.1.0", "7.1.1-rc"
+					return marketplace.ServerCatalog{"typescript": {server}, "zig": {{ID: "zls", Name: "ZLS", Probe: []string{"zig", "version"}, ToolVersion: "0.16.0", Requires: "Zig", Releases: []marketplace.ServerRelease{{Version: "0.17.1", Compatible: "0.17"}, {Version: "0.16.1", Compatible: "0.16"}}}}}, nil
+				},
+				DownloadServer: func(context.Context, marketplace.ServerRelease, func(commandinstall.Progress)) (string, error) {
+					return "", context.Canceled
+				},
 				Marketplace: func(context.Context) (marketplace.Snapshot, error) {
 					return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{listing}}}, nil
 				},
@@ -130,8 +145,8 @@ func TestVisualLanguageServersPage(t *testing.T) {
 				look.prepare(l)
 				d.until("the prepared page", func() bool {
 					switch look.name {
-					case "language-servers-download-light", "language-servers-progress-light":
-						return l.downloads.status == marketReady
+					case "language-servers-compatible", "language-servers-download-light", "language-servers-progress-light":
+						return l.downloads.status == marketReady && l.downloads.upstream.status == marketReady
 					case "language-servers-install-dark":
 						return len(w.commands.results["dev.example.go"].missing) != 0
 					case "language-servers-problem-dark":
@@ -144,14 +159,20 @@ func TestVisualLanguageServersPage(t *testing.T) {
 			switch look.name {
 			case "language-servers-light-zh", "language-servers-light", "language-servers-dark":
 				d.until("highlighted form", func() bool {
-					return serverJSONColored(d, `"indexing": true`) && serverJSONColored(d, `"python": {`)
+					return serverJSONColored(d, `"indexing": true`)
 				})
+			case "language-servers-help":
+				d.until("highlighted options", func() bool { return serverJSONColored(d, `"indexing": true`) })
+				d.showServerHelp(look.language)
+				settleVisualTransitions(t, d)
+			case "language-servers-workspace":
+				d.until("highlighted workspace configuration", func() bool { return serverJSONColored(d, `"python": {`) })
 			case "language-servers-file-light", "language-servers-file-dark":
 				d.until("highlighted JSON", func() bool { return serverJSONColored(d, `"server": "basedpyright"`) })
 			}
 			if look.name == "language-servers-progress-light" {
 				download := i18n.Shared(look.language, "native.download")
-				d.click(download)
+				d.click(i18n.Shared(look.language, "desktop.languageServers.installPlugin"))
 				d.until("download confirmation", func() bool { return d.text(i18n.Shared(look.language, "desktop.marketplace.downloadTitle")) })
 				d.click(download)
 				progress := i18n.SharedFormat(look.language, "desktop.marketplace.downloadProgress", map[string]string{"received": "24.0", "total": "64.0"})

@@ -20,10 +20,8 @@ import (
 // Note: 语言服务器设置页的范围、草稿和 AI 对话，见 .agents/notes/implemented/architecture/2027-01-02-language-server-configuration-and-tuning-scripts.md
 
 const (
-	serverLanguageRow    = 27
-	serverListWidth      = 204
-	serverOptionsHeight  = 64
-	serverArgumentHeight = 44
+	serverLanguageRow = 27
+	serverListWidth   = 204
 )
 
 // languageServersPage is the languages beside the chosen one's server: which runs, how it starts
@@ -34,6 +32,7 @@ func (w *window) languageServersPage() {
 	b := &w.bp
 	language := w.marketLanguage()
 	l.ensureLoaded()
+	l.downloads.upstream.ensureLoaded()
 	if l.readFailed != nil {
 		ui.Column().FillWidth().PadX(buildPagePadX).PadY(buildPagePadTop).Children(func() {
 			w.box(boxErr, func(words gfx.Color) {
@@ -100,7 +99,7 @@ func (w *window) serverToolbar(language i18n.Language, l *languageServersState) 
 		if w.iconButton(icons.RefreshCw, i18n.Shared(language, "desktop.languageServers.reloadHelp"), l.busy()) {
 			l.beginLoad(true)
 		}
-		if l.downloads.fetch != nil {
+		if l.downloads.fetch != nil || l.downloads.upstream.fetch != nil {
 			ui.Part("downloads")
 			if w.iconButton(icons.Download, i18n.Shared(language, "desktop.languageServers.downloads"), l.busy() || l.locked()) {
 				l.downloads.open = !l.downloads.open
@@ -262,6 +261,9 @@ func (w *window) serverDetail(language i18n.Language, l *languageServersState, r
 			})
 			return
 		}
+		if !l.add.open && (row.Server == nil || row.Server.PluginID == "") {
+			ui.Wrap(i18n.Shared(language, "desktop.languageServers.pluginTip")).FillWidth().FontSize(buildSmall).Color(w.bp.sub)
+		}
 		ui.Part("choices")
 		w.serverChoices(language, l, row)
 		if l.fields.server != "" && l.fields.server == l.target() {
@@ -348,7 +350,8 @@ func (w *window) serverHead(language i18n.Language, l *languageServersState, row
 		ui.Text(row.Name).FontSize(buildHeading).Weight(gfx.WeightSemibold).Color(b.text).MinWidth(0).Shrink(1).Ellipsis()
 		words := i18n.Shared(language, "desktop.languageServers.unconfigured")
 		if row.Server != nil {
-			words = i18n.SharedFormat(language, "desktop.languageServers.running", map[string]string{"server": row.Server.DisplayName})
+			name, _ := w.serverIdentity(row.ID, *row.Server)
+			words = i18n.SharedFormat(language, "desktop.languageServers.running", map[string]string{"server": name})
 		}
 		ui.Text(words).FontSize(buildSmall).Color(b.sub).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
 		tip := i18n.Shared(language, "desktop.languageServers.askAgent")
@@ -395,7 +398,6 @@ func (w *window) serverSection(title, help string, closed *bool, body func()) {
 				ui.Part("info")
 				w.infoButton(help)
 			}
-			ui.Row().Height(1).Grow(1).Background(w.bp.line)
 		})
 		if closed == nil || !*closed {
 			body()
@@ -408,7 +410,7 @@ func (w *window) serverChoices(language i18n.Language, l *languageServersState, 
 	draft, _ := l.draft(row.ID)
 	fallback := i18n.Shared(language, "desktop.languageServers.none")
 	if row.Fallback != nil {
-		fallback = row.Fallback.DisplayName
+		fallback, _ = w.serverIdentity(row.ID, *row.Fallback)
 	}
 	automatic := i18n.SharedFormat(language, "desktop.languageServers.automatic", map[string]string{"server": fallback})
 	if row.FallbackChosen {
@@ -423,7 +425,7 @@ func (w *window) serverChoices(language i18n.Language, l *languageServersState, 
 		ui.Column().FillWidth().MinWidth(0).PadX(4).Children(func() {
 			if len(row.Form.Servers) > 0 {
 				ui.Part("automatic")
-				if w.serverOption(automatic, draft.Server == "", l.locked() || l.busy(), nil) {
+				if w.serverOption(automatic, "", draft.Server == "", l.locked() || l.busy(), nil) {
 					l.choose(row.ID, "")
 				}
 			}
@@ -431,7 +433,8 @@ func (w *window) serverChoices(language i18n.Language, l *languageServersState, 
 			for _, server := range row.Form.Servers {
 				listed = listed || server.Key == draft.Server
 				ui.Key("option:" + server.Key)
-				if w.serverOption(server.DisplayName, server.Key == draft.Server, l.locked() || l.busy(), func() {
+				name, icon := w.serverIdentity(row.ID, server)
+				if w.serverOption(name, icon, server.Key == draft.Server, l.locked() || l.busy(), func() {
 					used(server.Key)
 					if server.Kind != core.ServerKindCustom {
 						if server.Key == l.target() && row.Form.Overrides.Command == "" {
@@ -446,13 +449,12 @@ func (w *window) serverChoices(language i18n.Language, l *languageServersState, 
 			}
 			if !listed {
 				ui.Part("missing")
-				w.serverOption(i18n.SharedFormat(language, "desktop.languageServers.unavailable", map[string]string{"server": draft.Server}), true, true, nil)
+				w.serverOption(i18n.SharedFormat(language, "desktop.languageServers.unavailable", map[string]string{"server": draft.Server}), "", true, true, nil)
 			}
 		})
-		hasProvider := slices.ContainsFunc(row.Form.Servers, func(s core.ListedServer) bool { return s.PluginID != "" })
-		if !l.add.open && (!hasProvider || l.downloads.open) {
+		if !l.add.open && (len(row.Form.Servers) == 0 || l.downloads.open) {
 			ui.Part("language-support")
-			w.serverSupport(language, row.LanguageServerLanguage)
+			ui.Column().FillWidth().MinWidth(0).Gap(4).Children(func() { w.serverSupport(language, row.LanguageServerLanguage) })
 		}
 		if len(row.Form.Servers) == 0 && !l.add.open {
 			ui.Part("add-server")
@@ -468,7 +470,7 @@ func (w *window) serverChoices(language i18n.Language, l *languageServersState, 
 }
 
 // serverOption is one radio row, with what trailing declares at its end. It reports a press.
-func (w *window) serverOption(label string, on, disabled bool, trailing func()) bool {
+func (w *window) serverOption(label, icon string, on, disabled bool, trailing func()) bool {
 	b := &w.bp
 	pressed := false
 	line := ui.Row().FillWidth().MinWidth(0).Height(28).PadX(8).Gap(8).Radius(4).Items(ui.Center)
@@ -489,6 +491,9 @@ func (w *window) serverOption(label string, on, disabled bool, trailing func()) 
 					dot(6, b.accent)
 				}
 			})
+			if logo, ok := w.marketIcons.lookup(icon, nil); ok {
+				ui.Icon(logo).Size(16, 16).Shrink(0)
+			}
 			ui.Text(label).FontSize(buildFont).Color(b.text).Shrink(1).MinWidth(0).Ellipsis()
 		})
 		if trailing != nil {
@@ -569,10 +574,10 @@ func (w *window) serverForm(language i18n.Language, l *languageServersState, row
 		}
 		return string(data)
 	}
-	field := func(part, label string, which int, hint string, height float32) {
+	field := func(part, label string, which int, hint string) {
 		ui.Part(part)
 		ui.Column().FillWidth().MinWidth(0).Gap(4).Children(func() {
-			if which != serverWorkspace && which != serverProgram {
+			if which == serverScript || which == serverInterpreter {
 				ui.Text(label).FontSize(buildSmall).Color(b.text)
 			}
 			switch which {
@@ -582,10 +587,13 @@ func (w *window) serverForm(language i18n.Language, l *languageServersState, row
 				l.workspaceJSON.bind(w, &f.values[which])
 			}
 			var box ui.Box
-			if height == 0 {
-				box = ui.TextField(&f.values[which], label, hint).Height(28)
-			} else {
-				box = ui.TextArea(&f.values[which], label, hint, ui.ShowScrollbar()).Height(height)
+			switch which {
+			case serverArguments, serverEnvironment:
+				box = ui.TextArea(&f.values[which], label, hint, ui.ShowScrollbar()).AutoGrow(4).MinHeight(32)
+			case serverOptions, serverWorkspace:
+				box = ui.TextArea(&f.values[which], label, hint, ui.ShowScrollbar()).AutoGrow(8).MinHeight(76)
+			default:
+				box = ui.TextField(&f.values[which], label, hint).Height(30)
 			}
 			if box.FillWidth().FontSize(buildMono).Mono().Disabled(l.saving || l.loading || l.editing && !l.editFields).Changed() {
 				changed = true
@@ -609,53 +617,83 @@ func (w *window) serverForm(language i18n.Language, l *languageServersState, row
 			}
 		})
 	}
-	ui.Part("executable")
-	program := i18n.Shared(language, "desktop.languageServers.program")
-	w.serverSection(program, i18n.Shared(language, "desktop.languageServers.addHelp"), nil, body(func() {
-		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				field("program", program, serverProgram, placeholder(inherited.Command), 0)
-			})
-			ui.Part("browse")
-			browse := i18n.Shared(language, "desktop.languageServers.browse")
-			if w.iconButton(icons.FolderOpen, browse, l.busy()) {
-				paths, err := app.OpenFiles(app.OpenFileOptions{Title: browse})
-				switch {
-				case errors.Is(err, app.ErrCanceled):
-				case err != nil:
-					w.reportEssentialsFailure("language_server_program_pick", err)
-					l.failed = err
-				case len(paths) > 0:
-					f.values[serverProgram].SetText(paths[0])
-					changed = true
-				}
-			}
-		})
-	}))
-	environmentHint := environmentLines(inherited.Environment)
-	if environmentHint == "" {
-		environmentHint = "NAME=value"
-	}
 	ui.Part("launch")
 	w.serverSection(i18n.Shared(language, "desktop.languageServers.launch"), i18n.Shared(language, "desktop.languageServers.launchHelp"), &l.launchClosed, body(func() {
-		field("arguments", i18n.Shared(language, "desktop.languageServers.arguments"), serverArguments, placeholder(arguments), serverArgumentHeight)
-		field("environment", i18n.Shared(language, "desktop.languageServers.environment"), serverEnvironment, environmentHint, serverArgumentHeight)
-		field("options", i18n.Shared(language, "desktop.languageServers.initializationOptions"), serverOptions, object(inherited.InitializationOptions), serverOptionsHeight)
+		launchRow := func(part, label string, which int, hint string) {
+			ui.Part(part)
+			ui.Row().FillWidth().MinWidth(0).Gap(8).Items(ui.Center).Children(func() {
+				width := float32(96)
+				if language == i18n.Chinese {
+					width = 72
+				}
+				ui.Text(label).Width(width).Shrink(0).FontSize(buildSmall).Color(b.sub).Ellipsis()
+				ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					field("field", label, which, hint)
+				})
+				if which == serverProgram {
+					ui.Part("browse")
+					browse := i18n.Shared(language, "desktop.languageServers.browse")
+					if w.iconButton(icons.FolderOpen, browse, l.busy()) {
+						paths, err := app.OpenFiles(app.OpenFileOptions{Title: browse})
+						switch {
+						case errors.Is(err, app.ErrCanceled):
+						case err != nil:
+							w.reportEssentialsFailure("language_server_program_pick", err)
+							l.failed = err
+						case len(paths) > 0:
+							f.values[serverProgram].SetText(paths[0])
+							changed = true
+						}
+					}
+				}
+			})
+		}
+		launchRow("executable", i18n.Shared(language, "desktop.languageServers.program"), serverProgram, placeholder(inherited.Command))
+		if arguments == "" && plugin == "" {
+			arguments = i18n.Shared(language, "desktop.languageServers.argumentHint")
+		}
+		launchRow("arguments", i18n.Shared(language, "desktop.languageServers.arguments"), serverArguments, placeholder(arguments))
+		environment := environmentLines(inherited.Environment)
+		if environment == "" {
+			environment = "NAME=value"
+		}
+		launchRow("environment", i18n.Shared(language, "desktop.languageServers.environment"), serverEnvironment, environment)
 	}))
-	ui.Part("workspace")
-	w.serverSection(i18n.Shared(language, "desktop.languageServers.workspaceConfiguration"), i18n.Shared(language, "desktop.languageServers.workspaceHelp"), &l.workspaceClosed, body(func() {
-		field("value", i18n.Shared(language, "desktop.languageServers.workspaceConfiguration"), serverWorkspace, object(inherited.WorkspaceConfiguration), serverOptionsHeight)
-	}))
+	ui.Part("json")
+	ui.Column().FillWidth().MinWidth(0).PadX(8).Gap(6).Children(func() {
+		initLabel := i18n.Shared(language, "desktop.languageServers.initializationOptions")
+		workspaceLabel := i18n.Shared(language, "desktop.languageServers.workspaceConfiguration")
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			w.segmented(&l.optionsTab, []segment{{value: "", label: initLabel}, {value: "workspace", label: workspaceLabel}})
+			ui.Part("help")
+			if l.optionsTab == "workspace" {
+				w.infoButton(i18n.Shared(language, "desktop.languageServers.workspaceHelp"))
+			} else {
+				w.infoButton(i18n.Shared(language, "desktop.languageServers.initHelp"))
+			}
+		})
+		which, label, value := serverOptions, initLabel, inherited.InitializationOptions
+		if l.optionsTab == "workspace" {
+			which, label, value = serverWorkspace, workspaceLabel, inherited.WorkspaceConfiguration
+		}
+		text := f.values[which].Text()
+		hint := ""
+		if text == "" {
+			hint = object(value)
+		}
+		ui.KeyInt(which)
+		field("json", label, which, hint)
+	})
 	ui.Part("script")
 	w.serverSection(i18n.Shared(language, "desktop.languageServers.script"), i18n.Shared(language, "desktop.languageServers.scriptHelp"), &l.scriptClosed, body(func() {
 		ui.Row().FillWidth().MinWidth(0).Gap(8).Items(ui.End).Children(func() {
 			ui.Part("path")
 			ui.Column().Grow(2).Basis(0).MinWidth(0).Children(func() {
-				field("field", i18n.Shared(language, "desktop.languageServers.scriptPath"), serverScript, "scripts/"+row.ID+".py", 0)
+				field("field", i18n.Shared(language, "desktop.languageServers.scriptPath"), serverScript, "scripts/"+row.ID+".py")
 			})
 			ui.Part("interpreter")
 			ui.Column().Grow(1).Basis(0).MinWidth(0).Children(func() {
-				field("field", i18n.Shared(language, "desktop.languageServers.scriptInterpreter"), serverInterpreter, "python3", 0)
+				field("field", i18n.Shared(language, "desktop.languageServers.scriptInterpreter"), serverInterpreter, "python3")
 			})
 			text := l.texts[scriptFile(l.layer, strings.TrimSpace(f.values[serverScript].Text()))]
 			label := i18n.Shared(language, "desktop.languageServers.scriptCreate")

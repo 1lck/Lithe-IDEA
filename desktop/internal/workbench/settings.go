@@ -542,8 +542,17 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 				a.invalidator.Invalidate()
 			})
 		},
-		Toolchains:       settingsToolchains{app: a},
-		LanguageServers:  settingsLanguageServers{app: a, languages: a.syntaxRegistry()},
+		Toolchains:      settingsToolchains{app: a},
+		LanguageServers: settingsLanguageServers{app: a, languages: a.syntaxRegistry()},
+		ServerReleases: func(ctx context.Context) (marketplace.ServerCatalog, error) {
+			catalog, err := service.LanguageServers(ctx, marketplaceHostPlatform())
+			if err != nil {
+				return nil, err
+			}
+			settingsLanguageServers{app: a}.matchToolchains(ctx, catalog)
+			return catalog, ctx.Err()
+		},
+		DownloadServer:   settingsLanguageServers{app: a}.download,
 		PluginSettings:   pluginSettingsSources{app: a},
 		AIGeneration:     func() settingswindow.AIGenerationSettings { return a.inlineChoiceSnapshot().settings },
 		InlineGenerators: func() []string { return a.inlineChoiceSnapshot().ids },

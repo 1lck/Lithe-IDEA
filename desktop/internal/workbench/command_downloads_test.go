@@ -487,3 +487,81 @@ func TestCommandDownloadRecordsRuntimeRepairIssueInLogs(t *testing.T) {
 		t.Fatalf("unexpected repair log event: %+v", events[0])
 	}
 }
+
+func TestLanguageServerDownloadVerifiesAndReusesArchive(t *testing.T) {
+	archive := adapterArchive(t)
+	server := &archiveServer{body: archive}
+	h, _ := commandDownloadHarness(t, sha256Hex(archive), 900, server)
+	source := settingsLanguageServers{app: h.app}
+	executable := "extension/adapter/" + commandDownloadCommand
+	if runtime.GOOS == "windows" {
+		executable += ".exe"
+	}
+	var progress downloadProgress
+	release := marketplace.ServerRelease{Version: "1.2.3", URL: "https://downloads.example.org/fixture.zip", SHA256: strings.Repeat("a1", 32), Executable: executable, Archive: "zip"}
+	if path, err := source.download(t.Context(), release, progress.add); err == nil || path != "" {
+		t.Fatalf("bad checksum returned %q, %v", path, err)
+	}
+	release.SHA256 = sha256Hex(archive)
+	path, err := source.download(t.Context(), release, progress.add)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(path) || !strings.HasSuffix(filepath.ToSlash(path), "/"+executable) || !slices.Contains(server.seen(), "GET "+release.URL) {
+		t.Fatalf("path %q, requests %v", path, server.seen())
+	}
+	requests := len(server.seen())
+	again, err := source.download(t.Context(), release, progress.add)
+	if err != nil || again != path || len(server.seen()) != requests {
+		t.Fatalf("repeated install = %q, %v, requests %v", again, err, server.seen())
+	}
+}
+
+// Run in a child process so the package test can exercise the real process host
+// without a network, shell or third-party package manager.
+func TestLanguageServerInstallerFixture(t *testing.T) {
+	args := os.Args
+	if len(args) < 4 || args[len(args)-3] != "--fixture-package" {
+		return
+	}
+	data, err := os.ReadFile(args[len(args)-2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(args[len(args)-1], data, 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLanguageServerDownloadInstallsPackagePrivately(t *testing.T) {
+	body := []byte("verified fixture package")
+	server := &archiveServer{body: body}
+	h, _ := commandDownloadHarness(t, sha256Hex(body), 900, server)
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := settingsLanguageServers{app: h.app}
+	r := marketplace.ServerRelease{Version: "1.2", URL: "https://downloads.example.org/package.tgz", SHA256: sha256Hex(body), Archive: "raw", Executable: "server.js", Runtime: program,
+		Installer: &marketplace.ServerInstaller{Steps: [][]string{{program, "-test.run=^TestLanguageServerInstallerFixture$", "--", "--fixture-package", "{package}", "{output}"}}}}
+	path, err := source.download(t.Context(), r, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(data, body) {
+		t.Fatalf("installed content %q, %v", data, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := source.download(t.Context(), r, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(again)
+	if err != nil || !os.SameFile(info, after) {
+		t.Fatalf("package was replaced: %s, %v", again, err)
+	}
+}

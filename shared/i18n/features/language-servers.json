@@ -563,6 +563,142 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.languageServers.pluginTip",
+      "description": "Visible on the Language Servers form when no language plugin provides the selected server.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.basicHelp",
+      "description": "Language Servers settings: tooltip beside the navigation entry",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.argumentHint",
+      "description": "Language Servers settings: placeholder in launch arguments",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.initHelp",
+      "description": "Language Servers settings: tooltip on initialization JSON",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.official",
+      "description": "Language Servers settings: title of the download section",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.pluginOffers",
+      "description": "Language Servers settings: heading for additional language plugin offers",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.installPlugin",
+      "description": "Language Servers settings: action that opens marketplace confirmation",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.localInstall",
+      "description": "Language Servers settings: installation confirmation when a shared workspace is selected",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.globalInstall",
+      "description": "Language Servers settings: installation confirmation when the global scope is selected",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.downloadFailed",
+      "description": "Language Servers settings: failure message for an official download",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.version",
+      "description": "Language Servers settings: accessible label for the release picker",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.releasesFailed",
+      "description": "Language Servers settings: message when upstream releases could not load",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.latest",
+      "description": "Language Servers settings: Latest stable catalog entry",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.compatible",
+      "description": "Language Servers settings: Select the newest matching toolchain release",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.unmatched",
+      "description": "Language Servers settings: Explicit version required when the tool version cannot be matched",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.toolchain",
+      "description": "Language Servers settings: Server supplied with a local toolchain",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.useLocal",
+      "description": "Language Servers settings: Use the executable on the local machine",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.useLocalHelp",
+      "description": "Language Servers settings: What happens when selecting a local toolchain",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "program": "string"
+      }
+    },
+    {
+      "id": "desktop.languageServers.manager",
+      "description": "Language Servers settings: Trust disclosure for manager install",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -589,7 +725,7 @@
       "desktop.languageServers.addHelp": "Use a command on PATH or an absolute path outside the project.",
       "desktop.languageServers.name": "Name",
       "desktop.languageServers.program": "Executable",
-      "desktop.languageServers.arguments": "Arguments (one per line)",
+      "desktop.languageServers.arguments": "Arguments",
       "desktop.languageServers.nameInvalid": "The name must not be empty, contain a colon or repeat an existing server.",
       "desktop.languageServers.programMissing": "Enter the program.",
       "desktop.languageServers.script": "Tuning script",
@@ -624,10 +760,10 @@
       "desktop.languageServers.launch": "Launch",
       "desktop.languageServers.launchHelp": "Fill in only what you want to replace; an empty field keeps the plugin's or the weaker scope's value. Changes go into the configuration file beside this tab, and applying restarts the language's server. The program is a command on PATH or an absolute path outside the project; replacing it drops the original arguments.",
       "desktop.languageServers.byPlugin": "Decided by the plugin",
-      "desktop.languageServers.environment": "Environment variables",
+      "desktop.languageServers.environment": "Environment",
       "desktop.languageServers.environmentInvalid": "Write an environment variable as NAME=value: {line}",
-      "desktop.languageServers.initializationOptions": "Initialization options",
-      "desktop.languageServers.workspaceConfiguration": "Workspace configuration",
+      "desktop.languageServers.initializationOptions": "Initialization",
+      "desktop.languageServers.workspaceConfiguration": "Workspace",
       "desktop.languageServers.objectInvalid": "{field} must be a JSON object, such as {example}.",
       "desktop.languageServers.scriptPath": "Script path",
       "desktop.languageServers.scriptCreate": "Create",
@@ -637,8 +773,27 @@
       "desktop.languageServers.allLanguages": "Show all languages",
       "desktop.languageServers.browse": "Choose an executable",
       "desktop.languageServers.workspaceHelp": "The server receives these settings for this workspace. Apply restarts the affected server.",
-      "desktop.languageServers.downloads": "Find language support packages",
-      "desktop.languageServers.noDownloads": "No other language support packages are available for this platform."
+      "desktop.languageServers.downloads": "Find language servers and plugins",
+      "desktop.languageServers.noDownloads": "No other language support packages are available for this platform.",
+      "desktop.languageServers.pluginTip": "If a plugin is available for this language, try it first. Language plugins usually come preconfigured and can make completion and navigation faster.",
+      "desktop.languageServers.basicHelp": "Basic language support varies by project and server. Language plugins usually come preconfigured. Choose “Optimize with AI” to have AI write a tuning script for your project and preferences.",
+      "desktop.languageServers.argumentHint": "One argument per line",
+      "desktop.languageServers.initHelp": "Sent as initializationOptions when the server starts. The server defines which JSON fields it accepts.",
+      "desktop.languageServers.official": "Language servers",
+      "desktop.languageServers.pluginOffers": "Language plugins",
+      "desktop.languageServers.installPlugin": "Install plugin",
+      "desktop.languageServers.localInstall": "After SHA-256 verification, choose Apply to save the executable path to this project’s local settings.",
+      "desktop.languageServers.globalInstall": "After SHA-256 verification, choose Apply to save the executable path to your global settings.",
+      "desktop.languageServers.downloadFailed": "Installation failed. Check the required tools and your connection, then retry. See logs for details.",
+      "desktop.languageServers.version": "Server version",
+      "desktop.languageServers.releasesFailed": "Couldn’t load official releases.",
+      "desktop.languageServers.latest": "Latest stable",
+      "desktop.languageServers.compatible": "Auto-match",
+      "desktop.languageServers.unmatched": "No matching toolchain detected. Choose a version.",
+      "desktop.languageServers.toolchain": "From PATH",
+      "desktop.languageServers.useLocal": "Use local",
+      "desktop.languageServers.useLocalHelp": "Find {program} on PATH. Choose Apply to save its path.",
+      "desktop.languageServers.manager": "The package manager may download dependencies and run installation code."
     },
     "zh-CN": {
       "desktop.languageServers.title": "语言服务器",
@@ -663,7 +818,7 @@
       "desktop.languageServers.addHelp": "填写 PATH 里的命令名，或项目目录之外的绝对路径。",
       "desktop.languageServers.name": "名称",
       "desktop.languageServers.program": "可执行文件",
-      "desktop.languageServers.arguments": "参数（每行一个）",
+      "desktop.languageServers.arguments": "参数",
       "desktop.languageServers.nameInvalid": "名称不能为空、不能含冒号，也不能和已有的服务器重名。",
       "desktop.languageServers.programMissing": "请填写程序。",
       "desktop.languageServers.script": "调优脚本",
@@ -711,8 +866,27 @@
       "desktop.languageServers.allLanguages": "显示全部语言",
       "desktop.languageServers.browse": "选择可执行文件",
       "desktop.languageServers.workspaceHelp": "这些设置会发给当前工作区的语言服务器。应用后会重启受影响的服务器。",
-      "desktop.languageServers.downloads": "查找可下载的语言支持包",
-      "desktop.languageServers.noDownloads": "当前平台暂无其他可下载的语言支持包。"
+      "desktop.languageServers.downloads": "查找可下载的语言服务器和插件",
+      "desktop.languageServers.noDownloads": "当前平台暂无其他可下载的语言支持包。",
+      "desktop.languageServers.pluginTip": "如果有对应的语言插件，建议优先安装。语言插件通常开箱即用，经过调优后，补全和跳转也可能更快。",
+      "desktop.languageServers.basicHelp": "这里提供基础语言服务，实际体验因项目和服务器而异。语言插件通常已做过调优。点「让 AI 优化」，可以让 AI 根据当前项目和个人习惯编写调优脚本。",
+      "desktop.languageServers.argumentHint": "每行一个参数",
+      "desktop.languageServers.initHelp": "启动时以 initializationOptions 发送给服务器。可用的 JSON 字段由服务器决定。",
+      "desktop.languageServers.official": "可用服务器",
+      "desktop.languageServers.pluginOffers": "语言插件",
+      "desktop.languageServers.installPlugin": "安装插件",
+      "desktop.languageServers.localInstall": "下载并验证 SHA-256 后，点击「应用」将程序路径保存到此项目的本机配置。",
+      "desktop.languageServers.globalInstall": "下载并验证 SHA-256 后，点击「应用」将程序路径保存到全局配置。",
+      "desktop.languageServers.downloadFailed": "安装失败，请检查所需工具和网络后重试。详情见日志。",
+      "desktop.languageServers.version": "服务器版本",
+      "desktop.languageServers.releasesFailed": "无法加载官方发行版。",
+      "desktop.languageServers.latest": "最新稳定版",
+      "desktop.languageServers.compatible": "自动匹配",
+      "desktop.languageServers.unmatched": "未检测到兼容的工具链，请手动选版本。",
+      "desktop.languageServers.toolchain": "本机工具链",
+      "desktop.languageServers.useLocal": "使用本机",
+      "desktop.languageServers.useLocalHelp": "在 PATH 中查找 {program}，点击「应用」保存路径。",
+      "desktop.languageServers.manager": "包管理器可能会下载其他依赖并运行安装代码。"
     }
   }
 }

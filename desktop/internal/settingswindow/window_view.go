@@ -50,6 +50,7 @@ func (w *window) view() {
 	w.pluginInstallModal()
 	w.pluginUpdateAllModal()
 	w.commandInstallModal()
+	w.serverDownloadModal()
 	w.toolDownloadModal()
 	w.declareWork()
 	w.endRegion()
@@ -328,6 +329,12 @@ func (w *window) navContent(i int) {
 	}
 	r := w.rows[i]
 	b := &w.bp
+	help := func() {
+		if r.special == rowPage && r.page == pageLanguageServers && r.dynamic == "" {
+			ui.Part("server-help")
+			w.infoButton(i18n.Shared(w.marketLanguage(), "desktop.languageServers.basicHelp"))
+		}
+	}
 	switch {
 	case r.special == rowSection:
 		ui.Row().Grow(1).FillHeight().MinWidth(0).PadSides(10, 0, 3, 0).Items(ui.End).Children(func() {
@@ -347,6 +354,7 @@ func (w *window) navContent(i int) {
 				label = w.rowLabel(r)
 			}
 			ui.Text(label).FontSize(13).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+			help()
 			if r.special != rowPage && r.path != "" {
 				ui.Spacer()
 				ui.Text(r.path).FontSize(buildTiny).Color(b.faint).PadLeft(6).Shrink(1).MinWidth(0).Ellipsis()
@@ -356,6 +364,7 @@ func (w *window) navContent(i int) {
 	}
 	title := func() {
 		ui.Text(w.rowTitle(r)).FontSize(13).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+		help()
 		ui.Spacer()
 		w.navTrailing(r)
 	}
@@ -410,7 +419,7 @@ func (w *window) toolchainProblems() int {
 
 // content is the page beside the sidebar: the breadcrumb above the page itself.
 func (w *window) content() {
-	if w.sess.page != pagePlugins {
+	if w.sess.page != pagePlugins && w.sess.page != pageLanguageServers {
 		w.marketIcons.reset(0)
 	}
 	if w.sess.page != pagePlugins && w.market.status == marketLoading {

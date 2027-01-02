@@ -437,7 +437,7 @@ func (s *Service) runServerScript(ctx context.Context, plan core.PluginBackendPl
 	if len(run.Command) == 0 {
 		return fail(ErrScriptInterpreter, "")
 	}
-	interpreter, err := resolveProgram(run.Command[0], request.WorkingDirectory)
+	interpreter, err := ResolveServerProgram(run.Command[0], request.WorkingDirectory)
 	if err != nil {
 		return fail(err, "")
 	}
@@ -501,9 +501,9 @@ func runScriptProcess(ctx context.Context, executable string, arguments []string
 	return stdout.String(), stderr.String(), err
 }
 
-// resolveProgram finds a program the user's configuration names, on PATH or by absolute path, and
+// ResolveServerProgram finds a program the user's configuration names, on PATH or by absolute path, and
 // refuses one inside the project: servers start when a file opens.
-func resolveProgram(command, workspace string) (string, error) {
+func ResolveServerProgram(command, workspace string) (string, error) {
 	path := command
 	if !filepath.IsAbs(command) {
 		if strings.ContainsAny(command, `/\`) {
@@ -586,7 +586,7 @@ func (s *Service) startCustomServer(ctx context.Context, languageID string, choi
 	if err != nil {
 		return fail(err)
 	}
-	executable, err := resolveProgram(plan.Launch.Command, request.WorkingDirectory)
+	executable, err := ResolveServerProgram(plan.Launch.Command, request.WorkingDirectory)
 	if err != nil {
 		return fail(err)
 	}

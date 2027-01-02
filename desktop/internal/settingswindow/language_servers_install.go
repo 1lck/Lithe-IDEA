@@ -15,11 +15,12 @@ import (
 // serverDownloads reads the community catalog once, independently of the source and
 // search selected in Plugins. Only a confirmed install downloads a package.
 type serverDownloads struct {
-	open    bool
-	status  marketStatus
-	request int
-	fetch   *ui.EffectState[serverCatalog, int]
-	catalog serverCatalog
+	open     bool
+	status   marketStatus
+	request  int
+	fetch    *ui.EffectState[serverCatalog, int]
+	catalog  serverCatalog
+	upstream serverReleases
 }
 
 type serverCatalog map[string][]core.MarketplacePlugin
@@ -84,6 +85,12 @@ func (s *serverDownloads) take(report func(error)) {
 }
 
 func (s *serverDownloads) declare() {
+	if r := &s.upstream; r.status == marketLoading {
+		ui.Effect(r.fetch, r.request)
+	}
+	if dialog := s.upstream.dialog; dialog != nil && dialog.running {
+		ui.Effect(dialog.effect, dialog.attempt)
+	}
 	if s.status == marketLoading {
 		ui.Effect(s.fetch, s.request)
 	}
@@ -100,7 +107,14 @@ func (w *window) serverCommandStatus(language i18n.Language, id string, server c
 
 // A disabled local package can be enabled even without a marketplace connection.
 func (w *window) serverSupport(language i18n.Language, row LanguageServerLanguage) {
-	hasDisabled := false
+	hasReleases := w.serverReleaseRows(language, row)
+	hasPlugins := false
+	pluginHeading := func() {
+		if !hasPlugins {
+			ui.Text(i18n.Shared(language, "desktop.languageServers.pluginOffers")).FontSize(buildSmall).Color(w.bp.sub).PadTop(6).PadLeft(8)
+			hasPlugins = true
+		}
+	}
 	opts := w.ctrl.opts
 	if opts.InstalledPlugins != nil && opts.SetPluginEnabled != nil {
 		for _, fact := range opts.InstalledPlugins() {
@@ -111,9 +125,9 @@ func (w *window) serverSupport(language i18n.Language, row LanguageServerLanguag
 			}
 			state := w.pluginState(fact.ID)
 			if state.Installed && !state.Enabled {
-				hasDisabled = true
+				pluginHeading()
 				ui.Key("disabled:" + fact.ID)
-				if w.serverPackageButton(installedName(fact), fact.Version, i18n.Shared(language, "desktop.marketplace.enable")) {
+				if w.serverPackageButton(row, fact.ID, installedName(fact), fact.Version, "", i18n.Shared(language, "desktop.marketplace.enable")) {
 					opts.SetPluginEnabled(fact.ID, true)
 				}
 			}
@@ -147,29 +161,48 @@ func (w *window) serverSupport(language i18n.Language, row LanguageServerLanguag
 					continue
 				}
 				seen[plugin.ID] = true
+				pluginHeading()
 				ui.Key("offer:" + plugin.ID)
-				ui.Column().FillWidth().MinWidth(0).Gap(2).Children(func() {
-					if w.serverPackageButton(plugin.Name, offeredVersion(plugin), i18n.Shared(language, "native.download")) {
-						w.startMarketplaceInstall(plugin)
-					}
-					if detail := w.marketDescription(plugin); detail != "" {
-						ui.Wrap(detail).PadX(8).FontSize(buildSmall).Color(w.bp.sub)
-					}
-				})
+				icon := ""
+				if plugin.Icon != nil {
+					icon = *plugin.Icon
+				}
+				if w.serverPackageButton(row, plugin.ID, plugin.Name, offeredVersion(plugin), icon, i18n.Shared(language, "desktop.languageServers.installPlugin")) {
+					w.startMarketplaceInstall(plugin)
+				}
 			}
 		}
-		if !hasDisabled && len(seen) == 0 {
+		if !hasPlugins && !hasReleases {
 			ui.Wrap(i18n.Shared(language, "desktop.languageServers.noDownloads")).PadX(8).FontSize(buildSmall).Color(w.bp.sub)
 		}
 	}
 }
 
-func (w *window) serverPackageButton(name, version, action string) bool {
+// A bundled server version is known only for the exact package in the release catalog.
+func (w *window) serverPackageButton(row LanguageServerLanguage, id, name, version, icon, action string) bool {
+	label := name
+	serverVersion := ""
+	if offer, ok := w.languageServers.downloads.upstream.pluginOffer(row.ID, id, version); ok {
+		label, serverVersion = offer.Name, offer.Plugin.ServerVersion
+		if offer.Icon != "" {
+			icon = offer.Icon
+		}
+	}
 	pressed := false
-	ui.Row().FillWidth().MinWidth(0).Height(32).PadX(8).Gap(8).Items(ui.Center).Children(func() {
-		ui.Text(name).FontSize(buildFont).Color(w.bp.text).Shrink(1).MinWidth(0).Ellipsis()
-		ui.Text(version).FontSize(buildSmall).Color(w.bp.sub).Grow(1).Shrink(1).MinWidth(0).Ellipsis()
-		pressed = ui.Button(action).Primary().Small().Disabled(w.install != nil).Clicked() && w.install == nil
+	ui.Row().FillWidth().MinWidth(0).Height(44).PadX(8).Gap(8).Items(ui.Center).Children(func() {
+		w.serverLogo(icon, row)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Row().FillWidth().MinWidth(0).Gap(6).Items(ui.Center).Children(func() {
+				ui.Text(label).FontSize(buildFont).Color(w.bp.text).Shrink(1).MinWidth(0).Ellipsis()
+				if serverVersion != "" {
+					ui.Text(serverVersion).FontSize(buildSmall).Color(w.bp.sub)
+				}
+			})
+			if label != name {
+				ui.Text(name).FontSize(buildTiny).Color(w.bp.sub).Ellipsis()
+			}
+		})
+		pressed = ui.Button(action).Outline().Small().Disabled(w.install != nil).Clicked() && w.install == nil
 	})
 	return pressed
 }

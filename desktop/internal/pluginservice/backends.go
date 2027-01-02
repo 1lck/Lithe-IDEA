@@ -444,7 +444,7 @@ func (s *Service) tunePluginStart(ctx context.Context, start *pluginbackend.Star
 	}
 	start.Plan = &tuned
 	if tuned.Launch.Kind == core.LaunchCommand {
-		if start.Executable, err = resolveProgram(tuned.Launch.Command, request.WorkingDirectory); err != nil {
+		if start.Executable, err = ResolveServerProgram(tuned.Launch.Command, request.WorkingDirectory); err != nil {
 			return nil, err
 		}
 	}

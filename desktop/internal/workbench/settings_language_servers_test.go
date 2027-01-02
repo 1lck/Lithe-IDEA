@@ -63,18 +63,18 @@ func TestSettingsLanguageServersFollowTheProjectsFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files.Workspace == "" || !files.Trusted || len(files.Documents) != 3*len(files.Languages) || files.AgentReady {
+	if files.Workspace == "" || !files.Trusted || !files.ProjectLanguages["txlang"] || len(files.Documents) != 3*len(files.Languages) || files.AgentReady {
 		t.Fatalf("files = %+v", files)
 	}
 	isOther := func(language settingswindow.LanguageServerLanguage) bool { return language.ID == "css" }
-	if !slices.ContainsFunc(files.Languages, isOther) {
+	if !slices.ContainsFunc(files.Languages, isOther) || files.Optional["css"] {
 		t.Fatal("a configured language was hidden")
 	}
 	if err := os.Remove(other); err != nil {
 		t.Fatal(err)
 	}
 	files, err = source.Load(ctx, &files)
-	if err != nil || slices.ContainsFunc(files.Languages, isOther) {
+	if err != nil || !slices.ContainsFunc(files.Languages, isOther) || !files.Optional["css"] {
 		t.Fatalf("removed configuration still shown: %v, %v", files.Languages, err)
 	}
 	row := func(texts map[string]string, layer string) settingswindow.LanguageServerRow {

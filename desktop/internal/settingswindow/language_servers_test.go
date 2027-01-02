@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -385,8 +386,12 @@ func TestLanguageServersSearchAndEdit(t *testing.T) {
 	}}}`)
 	l.preview("beta")
 	d.selectTab(label("tabForm"))
-	d.until("the first entries of both highlighted JSON fields", func() bool {
-		return serverJSONColored(d, `"include": "示例"`) && serverJSONColored(d, `"index": true`)
+	d.until("highlighted initialization options", func() bool {
+		return serverJSONColored(d, `"include": "示例"`)
+	})
+	d.click(label("workspaceConfiguration"))
+	d.until("highlighted workspace configuration", func() bool {
+		return serverJSONColored(d, `"index": true`)
 	})
 	if value := l.fields.values[serverArguments].Text(); value != "--debug" {
 		t.Fatalf("form arguments = %q", value)
@@ -464,7 +469,7 @@ func TestLanguageServersDownloadSupport(t *testing.T) {
 	retry = true
 	d.click(words("ui.retry"))
 	d.until("the suggested package", func() bool { return d.text(listing.Name) })
-	d.click(words("native.download"))
+	d.click(words("desktop.languageServers.installPlugin"))
 	d.until("download confirmation", func() bool { return d.text(words("desktop.marketplace.downloadTitle")) })
 	if downloaded != "" {
 		t.Fatal("downloaded without confirmation")
@@ -503,4 +508,109 @@ func TestLanguageServersInstallMissingCommand(t *testing.T) {
 	d.until("a fresh command lookup", func() bool { return retry == "fixture" && !d.text(missing) })
 	d.click(words("ui.done"))
 	d.until("the command to be available", func() bool { return w.commands.dialog == nil && !d.text(missing) })
+}
+
+func (d *windowDriver) showServerHelp(language i18n.Language) {
+	d.t.Helper()
+	help := i18n.Shared(language, "desktop.languageServers.basicHelp")
+	bounds := d.hintHit(help).Bounds
+	if err := d.driver.Move(bounds.X+bounds.Width/2, bounds.Y+bounds.Height/2); err != nil {
+		d.t.Fatal(err)
+	}
+	if !d.showsHelp(help) {
+		d.t.Fatal("hovering the navigation icon did not show basic language server help")
+	}
+}
+
+func TestLanguageServersNavigationHelp(t *testing.T) {
+	w, d := languageServersWindow(t, newServerSource(t))
+	w.sess.open[pageLanguages] = true
+	d.pump()
+	d.showServerHelp(i18n.English)
+}
+
+func TestLanguageServersChooseOfficialVersion(t *testing.T) {
+	source := newServerSource(t)
+	source.files.Languages = []LanguageServerLanguage{{ID: "text", Name: "Text"}}
+	selected := marketplace.ServerRelease{Version: "1.2.0", URL: "https://downloads.example.org/fixture.zip", SHA256: fixtureDigest}
+	offer := marketplace.ServerOffer{ID: "fixture", Name: "Fixture LS", Arguments: []string{"serve", "--stdio"}, Releases: []marketplace.ServerRelease{{Version: "2.0.0"}, selected}}
+	path := filepath.Join(t.TempDir(), "bin", "fixture")
+	requests := make(chan marketplace.ServerRelease, 2)
+	w := newWindow(NewController(Options{
+		LanguageServers: source,
+		ServerReleases: func(context.Context) (marketplace.ServerCatalog, error) {
+			return marketplace.ServerCatalog{"text": {offer}}, nil
+		},
+		DownloadServer: func(_ context.Context, release marketplace.ServerRelease, progress func(commandinstall.Progress)) (string, error) {
+			requests <- release
+			progress(commandinstall.Progress{Phase: "downloading", Total: 20, Received: 15})
+			return path, nil
+		},
+	}), Values{})
+	w.sess.page = pageLanguageServers
+	d := openWindow(t, w)
+	l := w.languageServers
+	words := func(key string) string { return i18n.Shared(i18n.English, key) }
+	d.until("server release picker", func() bool { return d.has(words("desktop.languageServers.version")) })
+	d.click(words("desktop.languageServers.scopeProject"))
+	d.click(words("desktop.languageServers.version"))
+	d.click(selected.Version)
+	d.until("the selected version", func() bool { return l.downloads.upstream.selected[offer.ID] == selected.Version })
+	d.click(words("native.download"))
+	d.until("the selected archive and digest", func() bool { return d.wrapped(selected.URL) && d.text(fixtureDigest) })
+	d.click(words("ui.cancel"))
+	d.until("dismissal", func() bool { return l.downloads.upstream.dialog == nil })
+	if len(requests) > 0 || l.hasChanges() {
+		t.Fatal("cancelling changed the configuration or requested an archive")
+	}
+	d.click(words("native.download"))
+	d.until("second confirmation", func() bool { return d.text(fixtureDigest) })
+	d.click(words("desktop.marketplace.install"))
+	d.until("the local server draft", func() bool { return l.rows["text"].Server != nil && !l.writing() })
+	if len(requests) != 1 || <-requests != selected {
+		t.Fatal("the installer did not receive the selected release")
+	}
+	row := l.rows["text"]
+	if row.Server.DisplayName != "Fixture LS 1.2.0" || row.Overrides.Command != path || row.Overrides.Arguments == nil || !slices.Equal(*row.Overrides.Arguments, offer.Arguments) {
+		t.Fatalf("selected server = %+v", row)
+	}
+	if drafts := l.drafts(); l.layer != core.ServerLayerLocal || len(drafts) != 1 || drafts[0].Document.Layer != core.ServerLayerLocal || source.saves != 0 {
+		t.Fatalf("drafts = %+v, saves = %d", drafts, source.saves)
+	}
+}
+
+func TestLanguageServersFindOptionalLanguageByReleaseName(t *testing.T) {
+	source := newServerSource(t)
+	source.files.ProjectLanguages = map[string]bool{"beta": true}
+	source.files.Optional = map[string]bool{"text": true}
+	w, d := languageServersWindow(t, source)
+	l := w.languageServers
+	if got := l.filteredLanguages(); !slices.Equal(got, []string{"beta", "alpha"}) {
+		t.Fatalf("project ordering: %v", got)
+	}
+	l.downloads.upstream.offers = marketplace.ServerCatalog{"text": {{ID: "fixture", Name: "Sample LS"}}}
+	d.click(i18n.Shared(i18n.English, "desktop.languageServers.search"))
+	d.typeText("sample ls")
+	d.until("the optional language", func() bool { return slices.Equal(l.filteredLanguages(), []string{"text"}) })
+	d.click("text")
+	d.until("the selected language", func() bool { return l.language == "text" })
+	l.query = ""
+	if !slices.Contains(l.filteredLanguages(), "text") {
+		t.Fatal("selected language disappeared")
+	}
+}
+
+func TestLanguageServersCompatibleRelease(t *testing.T) {
+	offer := marketplace.ServerOffer{Probe: []string{"compiler", "version"}, ToolVersion: "1.2.5", Releases: []marketplace.ServerRelease{
+		{Version: "1.20.1-beta", Compatible: "1.20", Prerelease: true}, {Version: "1.20.0", Compatible: "1.20"}, {Version: "1.2.3", Compatible: "1.2"}, {Version: "1.2.2", Compatible: "1.2"},
+	}}
+	for key, want := range map[string]string{"": "1.2.3", "latest": "1.20.0", "1.2.2": "1.2.2"} {
+		if _, _, r := serverVersion(offer, key); r.Version != want {
+			t.Errorf("%s: %v", key, r)
+		}
+	}
+	offer.ToolVersion = "1.21.0"
+	if _, _, r := serverVersion(offer, "compatible"); r.Version != "" {
+		t.Fatalf("mismatched toolchain picked %s", r.Version)
+	}
 }
