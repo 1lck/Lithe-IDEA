@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -336,8 +337,16 @@ func TestActivity(t *testing.T) {
 	p.press(t, "Activity")
 	p.more(t, "More actions", "Refresh")
 	p.answer(t, p.take(t, "github.detail"), commented, "")
-	p.answer(t, p.request(t, "github.list", files(firstSHA)), fileRows, "")
-	p.answer(t, p.request(t, "github.list", timeline("")), "", "Could not load this. Click to retry.")
+	// Sent together, so they arrive in any order.
+	changed, events := p.take(t, "github.list"), p.take(t, "github.list")
+	if decode(t, changed)["kind"] == "timeline" {
+		changed, events = events, changed
+	}
+	if got := []any{decode(t, changed), decode(t, events)}; !reflect.DeepEqual(got, []any{files(firstSHA), timeline("")}) {
+		t.Fatalf("unexpected reload: %v", got)
+	}
+	p.answer(t, changed, fileRows, "")
+	p.answer(t, events, "", "Could not load this. Click to retry.")
 	p.expect(t, "nit here")
 }
 

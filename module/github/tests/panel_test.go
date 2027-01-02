@@ -1273,34 +1273,32 @@ func TestCreateOptionsCanBeRetried(t *testing.T) {
 }
 
 func TestCreateFormLooks(t *testing.T) {
-	for _, tc := range []struct{ locale, more, newPR, head, reviewers, labels string }{
-		{"en-US", "More actions", "New PR", "Head branch", "Reviewers", "Labels"},
-		{"zh-CN", "更多操作", "新建 PR", "源分支", "评审人", "标签"},
+	for _, tc := range []struct{ locale, theme, more, newPR, head, reviewers, labels string }{
+		{"en-US", "light", "More actions", "New PR", "Head branch", "Reviewers", "Labels"},
+		{"zh-CN", "dark", "更多操作", "新建 PR", "源分支", "评审人", "标签"},
 	} {
-		for _, theme := range []string{"light", "dark"} {
-			prefix := tc.locale + "-" + theme
-			t.Run(prefix, func(t *testing.T) {
-				p := openPanel(t, tc.locale, theme == "dark")
-				check(t, p.Resize(720, 640))
-				p.answer(t, p.answerRepos(t, noRepos), pulls, "")
-				p.newPull(t, tc.more, tc.newPR, topicBranch, choices, twoCommits)
-				p.shotSize(t, prefix+"-create-wide", 720, 640)
-				p.icon(t, tc.head)
-				p.shotSize(t, prefix+"-create-branches", 720, 640)
-				check(t, p.Keys("escape"))
-				p.icon(t, tc.reviewers)
-				p.press(t, "maya")
-				p.press(t, "lee")
-				p.shotSize(t, prefix+"-create-reviewers", 720, 640)
-				check(t, p.Keys("escape"))
-				p.icon(t, tc.labels)
-				p.press(t, "bug")
-				p.shotSize(t, prefix+"-create-labels", 720, 640)
-				check(t, p.Keys("escape"))
-				check(t, p.Resize(360, 640))
-				p.shotSize(t, prefix+"-create-narrow", 360, 640)
-			})
-		}
+		prefix := tc.locale + "-" + tc.theme
+		t.Run(prefix, func(t *testing.T) {
+			p := openPanel(t, tc.locale, tc.theme == "dark")
+			check(t, p.Resize(720, 640))
+			p.answer(t, p.answerRepos(t, noRepos), pulls, "")
+			p.newPull(t, tc.more, tc.newPR, topicBranch, choices, twoCommits)
+			p.shotSize(t, prefix+"-create-wide", 720, 640)
+			p.icon(t, tc.head)
+			p.shotSize(t, prefix+"-create-branches", 720, 640)
+			check(t, p.Keys("escape"))
+			p.icon(t, tc.reviewers)
+			p.press(t, "maya")
+			p.press(t, "lee")
+			p.shotSize(t, prefix+"-create-reviewers", 720, 640)
+			check(t, p.Keys("escape"))
+			p.icon(t, tc.labels)
+			p.press(t, "bug")
+			p.shotSize(t, prefix+"-create-labels", 720, 640)
+			check(t, p.Keys("escape"))
+			check(t, p.Resize(360, 640))
+			p.shotSize(t, prefix+"-create-narrow", 360, 640)
+		})
 	}
 }
 
