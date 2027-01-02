@@ -187,6 +187,29 @@ export function wincConfig(home, project, tools) {
   };
 }
 
+export function lithePlugins(order, options) {
+  const plugins = {};
+  for (const [profile, version] of Object.entries({ full: '4.5.2', lite: '0.2.3' })) {
+    if (!order.includes(profile)) continue;
+    const id = options[profile + '-plugin'];
+    if (typeof id !== 'string' || !/^[a-z0-9][\w-]*(?:\.[a-z0-9][\w-]*)+$/i.test(id)) {
+      throw Error('Specify --' + profile + '-plugin with the expected plugin ID');
+    }
+    plugins[profile] = { id, version };
+  }
+  if (plugins.full && plugins.full.id === plugins.lite?.id) throw Error('Use distinct plugin IDs for full and lite');
+  return plugins;
+}
+
+export function checkLithePlugin(plugins, { id, version }) {
+  const manifests = fs.globSync('*/*/plugin.json', { cwd: plugins });
+  if (manifests.length !== 1 || manifests[0] !== path.join(id, version, 'plugin.json')) {
+    throw Error('Expected only ' + id + '@' + version + ' in the profile');
+  }
+  const manifest = JSON.parse(fs.readFileSync(path.join(plugins, manifests[0]), 'utf8'));
+  if (manifest?.id !== id || manifest.version !== version) throw Error('Expected ' + id + '@' + version + ' in the plugin manifest');
+}
+
 function prepare(id, home, project, templates, matched, legacy, plugin) {
   const editor = editors[id];
   const file = path.join(project, sourceFile);
@@ -202,12 +225,7 @@ function prepare(id, home, project, templates, matched, legacy, plugin) {
   if (editor === IDES.lithe || id === 'zed') run('ditto', [path.join(templates, id), home]);
   if (editor === IDES.lithe) {
     const config = path.join(support, 'Lithe Desktop');
-    const plugins = path.join(config, 'plugins');
-    const manifests = fs.globSync('io.github.lithe-idea.java-*/*/plugin.json', { cwd: plugins });
-    const expected = id === 'full' ? 'java-support/4.5.2' : 'java-navigation/0.2.3';
-    if (manifests.length !== 1 || manifests[0] !== 'io.github.lithe-idea.' + expected + '/plugin.json') {
-      throw Error('Expected only the ' + expected + ' Java plugin in the profile');
-    }
+    checkLithePlugin(path.join(config, 'plugins'), plugin);
     const geometry = matched ? { windowWidth: 1920, windowHeight: 1088 } : {};
     writeJson(path.join(config, 'settings.json'), { updatesManual: true, ...geometry });
     writeJson(path.join(config, 'toolchains', 'global.json'), { version: 1, tools: {}, trustedWorkspaces: [project] });
@@ -550,13 +568,15 @@ async function main() {
     console.log(JSON.stringify(report, null, 2));
     return;
   }
-  const { values: { source, templates, out, ids, pilot, retry, matched, legacy, 'native-probe': nativeProbe } } = parseArgs({ options: {
+  const { values } = parseArgs({ options: {
     source: { type: 'string' }, templates: { type: 'string' }, out: { type: 'string' },
     ids: { type: 'string' }, pilot: { type: 'boolean' }, retry: { type: 'string' },
+    'full-plugin': { type: 'string' }, 'lite-plugin': { type: 'string' },
     matched: { type: 'boolean', default: false },
     legacy: { type: 'boolean', default: false },
     'native-probe': { type: 'boolean' },
   } });
+  const { source, templates, out, ids, pilot, retry, matched, legacy, 'native-probe': nativeProbe } = values;
   if (!source || !templates || !out) throw Error('Required: --source NACOS --templates PROFILES --out NEW_DIRECTORY');
   if (run('git', ['-C', source, 'rev-parse', 'HEAD']) !== revision || run('git', ['-C', source, 'rev-parse', '--is-shallow-repository']) !== 'false') {
     throw Error('Expected Nacos 3.3.2 with full history');
@@ -566,6 +586,7 @@ async function main() {
   const order = nativeProbe ? ['native'] : ids?.split(',') ?? defaults;
   if (legacy && order.includes('native')) throw Error('The native IDEA control needs the configured project SDK');
   if (new Set(order).size !== order.length) throw Error('Duplicate editor');
+  const profilePlugins = lithePlugins(order, values);
   const apps = {};
   const binaries = {};
   for (const id of order) {
@@ -579,17 +600,18 @@ async function main() {
     apps[id] = app;
   }
   const results = retry ? JSON.parse(fs.readFileSync(retry)) : {
-    machine: machineInfo(), revision, binaries, seconds: duration, pilot: Boolean(pilot), matched, legacy, nativeProbe, records: [],
+    machine: machineInfo(), revision, binaries, profilePlugins, seconds: duration, pilot: Boolean(pilot), matched, legacy, nativeProbe, records: [],
   };
   if (retry && (pilot || results.nativeProbe || results.pilot !== false || (results.legacy ?? true) !== legacy ||
       (results.matched ?? false) !== matched || results.revision !== revision || results.seconds !== duration ||
+      !isDeepStrictEqual(results.profilePlugins ?? {}, profilePlugins) ||
       !isDeepStrictEqual(results.binaries, binaries) || !isDeepStrictEqual(results.machine, machineInfo()))) {
     throw Error('Retry requires the same formal run configuration');
   }
   fs.mkdirSync(out, { mode: 0o700 });
   const sampler = buildSampler(out);
   const driverBinary = nativeProbe ? null : buildDriver(out);
-  const plugins = {};
+  const plugins = { ...profilePlugins };
   if (nativeProbe) plugins.native = buildIdeaPlugin(apps.native, out, true);
   if (apps.idea && !legacy) plugins.idea = buildIdeaPlugin(apps.idea, out, false);
   if (retry) writeJson(path.join(out, 'results.json'), results);

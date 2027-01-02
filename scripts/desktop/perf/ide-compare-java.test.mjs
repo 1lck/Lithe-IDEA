@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import {
-  checkRelease, importStatus, reduceLaunch, serverUsage, summarizeNative, summary, wincConfig,
+  checkLithePlugin, checkRelease, importStatus, lithePlugins, reduceLaunch, serverUsage, summarizeNative, summary, wincConfig,
 } from './ide-compare-java.mjs';
 import { frames, summarizeServer, validate } from './ide-compare-java-lsp.mjs';
 
-test('published desktop tables match the archived Nacos samples in both languages', () => {
-  const read = name => readFileSync(new URL('../../../docs/benchmarks/' + name, import.meta.url), 'utf8');
-  const { records } = JSON.parse(read('0.9.2-shared.json'));
-  const results = summary(records, true);
+test('offline report matches both published tables without plugin inputs', () => {
+  const archive = path.resolve(import.meta.dirname, '../../../docs/benchmarks');
+  const results = JSON.parse(execFileSync(process.execPath, [
+    path.join(import.meta.dirname, 'ide-compare-java.mjs'), 'report', path.join(archive, '0.9.2-shared.json'),
+  ], { encoding: 'utf8', timeout: 10000 }));
   const labels = {
     full: 'Lithe 0.9.2 + Java Support 4.5.2', lite: 'Lithe 0.9.2 + Java Support Lite 0.2.3',
     idea: 'IntelliJ IDEA 2026.2.4 + JDT LS', native: 'IntelliJ IDEA 2026.2.4 (built-in Java)',
@@ -20,7 +23,7 @@ test('published desktop tables match the archived Nacos samples in both language
   assert.deepEqual(results.map(row => row.id).sort(), Object.keys(labels).sort());
   const mebibytes = bytes => Math.round(bytes / 1048576);
   for (const file of ['0.9.2.md', '0.9.2.en.md']) {
-    const lines = read(file).replace('（内置 Java）', '(built-in Java)').split('\n');
+    const lines = readFileSync(path.join(archive, file), 'utf8').replace('（内置 Java）', '(built-in Java)').split('\n');
     for (const result of results) {
       const label = labels[result.id];
       const row = lines.find(line => line.startsWith('| ' + label + ' |'));
@@ -47,6 +50,44 @@ test('both configurations require the requested stable release', () => {
   const idea = '55784569d028407c2bdeb925920dc49e8d2438f79679031bdb2c88f34c081bf8';
   checkRelease('native', '2026.2.4', [], idea);
   checkRelease('idea', '2026.2.4', [], idea);
+});
+
+test('only selected Lithe profiles require distinct plugin IDs and pin their own versions', () => {
+  const full = 'dev.lithe.test.alpha';
+  const lite = 'dev.lithe.test.beta';
+  assert.deepEqual(lithePlugins(['native', 'zed'], {}), {});
+  assert.deepEqual(lithePlugins(['lite'], { 'lite-plugin': lite }), { lite: { id: lite, version: '0.2.3' } });
+  assert.deepEqual(lithePlugins(['lite', 'full'], { 'full-plugin': full, 'lite-plugin': lite }), {
+    full: { id: full, version: '4.5.2' }, lite: { id: lite, version: '0.2.3' },
+  });
+  assert.throws(() => lithePlugins(['full', 'lite'], { 'full-plugin': full }), /--lite-plugin/);
+  assert.throws(() => lithePlugins(['full', 'lite'], { 'full-plugin': full, 'lite-plugin': full }), /distinct/);
+  for (const id of ['', ' ', '../' + full, full + '/*']) {
+    assert.throws(() => lithePlugins(['full'], { 'full-plugin': id }), /--full-plugin/);
+  }
+});
+
+test('the only installed plugin must match the expected ID and version in both path and manifest', t => {
+  const plugins = mkdtempSync(path.join(tmpdir(), 'ide-compare-'));
+  t.after(() => rmSync(plugins, { recursive: true, force: true }));
+  const expected = { id: 'dev.lithe.test.alpha', version: '1.0.0' };
+  const install = (plugin, manifest = plugin) => {
+    const dir = path.join(plugins, plugin.id, plugin.version);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify(manifest));
+  };
+  const check = () => checkLithePlugin(plugins, expected);
+  assert.throws(check, /Expected only/);
+  for (const other of [{ ...expected, id: 'dev.lithe.test.beta' }, { ...expected, version: '1.0.1' }]) {
+    install(expected, other);
+    assert.throws(check, /manifest/);
+    install(expected);
+    check();
+    assert.throws(() => checkLithePlugin(plugins, other), /Expected only/);
+    install(other);
+    assert.throws(check, /Expected only/);
+    rmSync(path.join(plugins, other.id, other.version), { recursive: true });
+  }
 });
 
 test('Winc starts the configured JDT LS with Git and Maven enabled', () => {
