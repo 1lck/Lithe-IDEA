@@ -11,7 +11,9 @@ import (
 // Client sends commands to the Rust kernel. The zero value is ready to use and a Client is safe
 // for concurrent use. IDs are process-wide because Core's cancellation registry is shared by
 // all clients, including independent Client instances. See #1803.
-type Client struct{}
+type Client struct {
+	catalogs pluginCatalogs
+}
 
 var nextCoreOperation atomic.Uint64
 

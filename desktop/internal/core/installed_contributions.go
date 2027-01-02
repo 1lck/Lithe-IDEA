@@ -415,12 +415,23 @@ func (c *Client) InstalledContributionsLocalized(ctx context.Context, plugins []
 	if plugins == nil {
 		plugins = []InstalledPluginManifest{}
 	}
-	var result InstalledContributions
-	if err := c.Execute(ctx, command, struct {
-		Language string                    `json:"language,omitempty"`
-		Plugins  []InstalledPluginManifest `json:"plugins"`
-	}{language, plugins}, &result); err != nil {
+	if err := ctx.Err(); err != nil {
 		return InstalledContributions{}, err
+	}
+	key := catalogKey(plugins, language)
+	data := c.catalogs.get(key)
+	if data == nil {
+		if err := c.Execute(ctx, command, struct {
+			Language string                    `json:"language,omitempty"`
+			Plugins  []InstalledPluginManifest `json:"plugins"`
+		}{language, plugins}, &data); err != nil {
+			return InstalledContributions{}, err
+		}
+		c.catalogs.keep(key, data)
+	}
+	var result InstalledContributions
+	if err := json.Unmarshal(data, &result); err != nil {
+		return InstalledContributions{}, newParseError(command, "core response data does not match the expected shape", err.Error())
 	}
 	if len(result.Plugins) != len(plugins) {
 		return InstalledContributions{}, newParseError(command, "plugin count does not match the request", "")

@@ -88,6 +88,7 @@ export const scenarios = {
     ...cases('OutputEncodingBridge', ['ascii', 'utf8'], ['4096', '32768'], ['text', 'bytes']),
     ...cases('OutputEncodingBridge', ['mixed-1pct-gbk', 'gbk'], ['4096', '32768'], ['bytes']),
     'BenchmarkRankNamesMarketplace1000',
+    ...cases('InstalledCatalog', ['first', 'again']),
     ...['EverywhereSearchIndex', 'WorkspaceSearchIndex'].flatMap(op => cases(op, ['warm', 'rebuild'])),
     ...cases('CoreCommand', ['GitStatus/2000files', 'GitDiff/2000lines', 'GitHistoryPage/100', 'GitCommitFiles', 'GitReferences/100',
       'GitBlame/2000lines', 'GitGraph/5000', 'ListDirectories/2000files', 'ReadFile/2000lines', 'ProjectTreeRows/20000',
