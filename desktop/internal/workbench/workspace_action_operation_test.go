@@ -139,7 +139,11 @@ func TestIDEBuildExecuteReservesTheWindowUntilItsExecutionEnds(t *testing.T) {
 		t.Fatalf("stopping an ended execution answered %#v, want its state unchanged", again)
 	}
 
+	execute["waitMilliseconds"] = 0
 	restarted := workspaceActionObject(t, workspaceActionCall(t, h, conn, "build/execute", execute))
+	if restarted["finished"] != false {
+		t.Errorf("zero wait = %#v", restarted)
+	}
 	second, _ := restarted["operationID"].(string)
 	if second == "" || second == first || restarted["state"] != "preparing" {
 		t.Fatalf("the next start answered %#v after %s", restarted, first)
@@ -296,4 +300,36 @@ func TestIDEBuildConfigureAnswersWithTheValueCoreReadBack(t *testing.T) {
 		t.Fatalf("an edit while the options dialog is open answered %q, want BUSY", code)
 	}
 	p.build.options.open = false
+}
+
+func TestWorkspaceActionOutputFilters(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p, conn := workspaceActionProject(t, h)
+	op := h.app.beginBuildOperation(p, "build", "Build", "", nil)
+	feedBuildOutput(h.app, p, op, "warning: target A\nerror: target B\nerror: other\nwarning: target C\nlast\n")
+	result := workspaceActionObject(t, workspaceActionCall(t, h, conn, "operations/readOutput", map[string]any{"operationID": op.ide.ID, "level": "errorOrWarning", "contains": "TARGET", "tailLines": 1}))
+	if result["output"] != "warning: target C\n" || result["truncated"] != true || result["nextCursor"] != nil {
+		t.Fatalf("filter = %#v", result)
+	}
+}
+
+func TestWorkspaceActionCompletionWait(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	_, conn := workspaceActionProject(t, h)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	result := make(chan any, 1)
+	go func() {
+		milliseconds := 5000
+		result <- h.app.awaitWorkspaceLaunch(ctx, conn, "run", &milliseconds, func(p *project) (*workspaceOperation, any) {
+			op := p.recordWorkspaceOperation("run", "Run", "test")
+			op.start()
+			h.app.post(func(*App) { exitCode := 7; op.settle("failed", &exitCode, 0, "") })
+			return op, nil
+		})
+	}()
+	answer := workspaceActionObject(t, awaitValueWithin(t, h, 10*time.Second, result, "execution completion"))
+	if answer["state"] != "failed" || answer["finished"] != true || answer["exitCode"] != 7 {
+		t.Fatalf("completion = %#v", answer)
+	}
 }

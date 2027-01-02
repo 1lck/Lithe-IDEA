@@ -71,7 +71,11 @@ func openTest(t *testing.T) (*connection, *fakeHost, *bridge) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(c.close)
+	t.Cleanup(func() {
+		if err := c.close(); err != nil {
+			t.Error(err)
+		}
+	})
 	b, err := newBridge(c.path)
 	if err != nil {
 		t.Fatal(err)
@@ -141,6 +145,11 @@ func TestIndependentGrantsAndValidation(t *testing.T) {
 		{"lithe_operation_output", object{}, "INVALID_ARGUMENTS"},
 		{"lithe_operation_output", object{"operationID": "   "}, "INVALID_ARGUMENTS"},
 		{"lithe_build_inspect", object{"context": object{}}, "INVALID_ARGUMENTS"},
+		{"lithe_build_inspect", object{"section": "projects"}, "INVALID_ARGUMENTS"},
+		{"lithe_build_inspect", object{"projectID": "app"}, "INVALID_ARGUMENTS"},
+		{"lithe_build_inspect", object{"limit": json.Number("101")}, "INVALID_ARGUMENTS"},
+		{"lithe_operation_output", object{"operationID": "a", "cursor": "p", "level": "error"}, "INVALID_ARGUMENTS"},
+		{"lithe_operation_output", object{"operationID": "a", "tailLines": json.Number("0")}, "INVALID_ARGUMENTS"},
 		{"lithe_sessions_read", object{}, "NOT_SUPPORTED"},
 	} {
 		got := c.invoke(t.Context(), call{tc.name, tc.args})
@@ -505,5 +514,55 @@ func TestWorkspaceRetainLeaseAcquiredAndDisposed(t *testing.T) {
 	defer host.mu.Unlock()
 	if len(host.calledNames) != 2 || host.calledNames[1] != "subscriptions/dispose" {
 		t.Fatalf("workspace lease not disposed once on close: %v", host.calledNames)
+	}
+}
+
+func TestLeaseDisposalRetriesBeforeReopening(t *testing.T) {
+	dir := t.TempDir()
+	ws := workspace{reference{"retry", 7}, "project", dir}
+	h := &fakeHost{withRetain: true}
+	c, err := openConnection(dir, ws, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.nextErr = errors.New("temporary disposal failure")
+	if err := c.close(); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if strings.Join(h.calledNames, ",") != "workspace/retain,subscriptions/dispose,subscriptions/dispose" {
+		t.Fatalf("lease not retried: %v", h.calledNames)
+	}
+}
+
+func TestEnableRepairsUnacknowledgedLease(t *testing.T) {
+	dir := t.TempDir()
+	ws := workspace{reference{"retry", 2}, "project", dir}
+	m := module{state: dir}
+	h := &fakeHost{withRetain: true}
+	if err := m.enable(ws, h); err != nil {
+		t.Fatal(err)
+	}
+	path := m.active.path
+	h.onCall = func(context.Context, string, object) (json.RawMessage, error) {
+		return nil, errors.New("temporarily offline")
+	}
+	if err := m.disable(); err == nil || m.active != nil || m.pendingLease != "lease-1" {
+		t.Fatalf("disable: %v, pending %q", err, m.pendingLease)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("live descriptor: %v", err)
+	}
+	if err := m.enable(ws, h); err == nil || m.active != nil {
+		t.Fatalf("unexpected enable: %v", err)
+	}
+	h.onCall = nil
+	if err := m.enable(ws, h); err != nil {
+		t.Fatal(err)
+	}
+	defer m.disable()
+	if m.pendingLease != "" || h.calledNames[len(h.calledNames)-2] != "subscriptions/dispose" {
+		t.Fatal(h.calledNames)
 	}
 }

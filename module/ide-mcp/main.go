@@ -69,30 +69,56 @@ func (h sdkHost) call(ctx context.Context, method string, params object) (json.R
 		return nil, err
 	}
 	result, err := h.handle.Host().WithCancellation(token).Request(prefix+method, params)
-	if err != nil && ctx.Err() == nil && method != "subscriptions/dispose" {
+	if err != nil && method == "subscriptions/dispose" {
+		_ = h.handle.Diagnostics().Degraded(settingsFunction, "workspace.dispose")
+	} else if err != nil && ctx.Err() == nil {
 		_ = h.handle.Diagnostics().Degraded(settingsFunction, "workspace.request")
 	}
 	return result, err
 }
 
 type module struct {
-	host     sdkHost
-	state    string
-	mu       sync.Mutex
-	active   *connection
-	reverted uint64
+	host         sdkHost
+	state        string
+	mu           sync.Mutex
+	active       *connection
+	pendingLease string
+	reverted     uint64
 }
 
 func (m *module) close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.disable()
-}
-func (m *module) disable() {
-	if m.active != nil {
-		m.active.close()
-		m.active = nil
+	if err := m.disable(); err != nil {
+		_ = m.host.handle.Diagnostics().Degraded(settingsFunction, "connection.close")
 	}
+}
+
+func (m *module) rememberLease(err error) error {
+	var pending *leaseReleaseError
+	if errors.As(err, &pending) {
+		m.pendingLease = pending.id
+	}
+	return err
+}
+
+func (m *module) disable() error {
+	if m.active == nil {
+		return nil
+	}
+	c := m.active
+	m.active = nil
+	return m.rememberLease(c.close())
+}
+
+func (m *module) enable(ws workspace, h host) error {
+	if err := releaseLease(h, m.pendingLease); err != nil {
+		return err
+	}
+	m.pendingLease = ""
+	c, err := openConnection(m.state, ws, h)
+	m.active = c
+	return m.rememberLease(err)
 }
 
 // Closing or replacing a context invalidates the connection. Reopening a
@@ -132,7 +158,7 @@ func (m *module) changed(json.RawMessage) error {
 	}
 	current, err := m.current(m.host.handle.Host())
 	if err != nil || current != m.active.workspace {
-		m.disable()
+		return errors.Join(err, m.disable())
 	}
 	return err
 }
@@ -145,8 +171,8 @@ func (m *module) view(event *lithe.ViewEvent, call *lithe.Context) (lithe.ViewRe
 	defer m.mu.Unlock()
 	text := labels(event.Language)
 	ws, err := m.current(call.Host())
-	if m.active != nil && (err != nil || m.active.workspace != ws) {
-		m.disable()
+	if m.active != nil && (err != nil || m.active.workspace != ws || m.active.closedCtx.Err() != nil) {
+		err = errors.Join(err, m.disable())
 	}
 	if ws.ID == "" {
 		msg := text["noProject"]
@@ -168,9 +194,9 @@ func (m *module) view(event *lithe.ViewEvent, call *lithe.Context) (lithe.ViewRe
 			switch node {
 			case "enable":
 				if !value {
-					m.disable()
+					err = errors.Join(err, m.disable())
 				} else if m.active == nil {
-					m.active, err = openConnection(m.state, ws, m.host)
+					err = m.enable(ws, m.host)
 					if err != nil {
 						m.reverted++
 					}
@@ -239,7 +265,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		return serveStdio(context.Background(), bridge, *format, os.Stdin, os.Stdout)
+		return bridge.runClient(*format)
 	}
 	if *state == "" {
 		return errors.New("missing host state")

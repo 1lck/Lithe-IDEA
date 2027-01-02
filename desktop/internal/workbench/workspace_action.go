@@ -29,3 +29,11 @@ func (w pluginWorkbench) WorkspaceAction(ctx context.Context, ws pluginservice.W
 func workspaceActionFailure(code, message string) map[string]any {
 	return map[string]any{"error": map[string]string{"code": code, "message": message}}
 }
+
+func (a *App) workspaceProjectionFailure(ctx context.Context, err error) any {
+	if ctx.Err() != nil {
+		return workspaceActionTimeout()
+	}
+	a.backgroundFailedIn(ctx, "workspace_projection", err)
+	return workspaceActionFailure("OPERATION_FAILED", "Unable to read the workspace result")
+}

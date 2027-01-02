@@ -22,6 +22,7 @@ import (
 )
 
 const maxRequest = 64 << 10
+const maxClients = 8
 const callTimeout = 12 * time.Second
 
 type reference struct {
@@ -61,6 +62,7 @@ type connection struct {
 	lease        string
 	done         chan struct{}
 	once         sync.Once
+	closeErr     error
 	mu           sync.Mutex
 	grants       grants
 	closedCtx    context.Context
@@ -68,6 +70,7 @@ type connection struct {
 	grantCtx     context.Context
 	grantCancel  context.CancelFunc
 	slots        chan struct{}
+	clients      chan struct{}
 }
 
 // The descriptor and lock live under the private state directory assigned by
@@ -135,19 +138,20 @@ func openConnection(state string, ws workspace, h host) (*connection, error) {
 	}
 	closedCtx, closedCancel := context.WithCancel(context.Background())
 	grantCtx, grantCancel := context.WithCancel(closedCtx)
-	c := &connection{workspace: ws, host: h, tools: tools, path: base + ".json", lock: lock, done: make(chan struct{}), key: hex.EncodeToString(key[:]), lease: leaseID, closedCtx: closedCtx, closedCancel: closedCancel, grantCtx: grantCtx, grantCancel: grantCancel, slots: make(chan struct{}, 8)}
+	c := &connection{
+		workspace: ws, host: h, tools: tools, path: base + ".json", lock: lock,
+		done: make(chan struct{}), key: hex.EncodeToString(key[:]), lease: leaseID,
+		closedCtx: closedCtx, closedCancel: closedCancel, grantCtx: grantCtx, grantCancel: grantCancel,
+		slots: make(chan struct{}, maxClients), clients: make(chan struct{}, maxClients),
+	}
 	c.server = &http.Server{Handler: c, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: callTimeout + time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10}
 	if err = writeDescriptor(c.path, descriptor{listener.Addr().(*net.TCPAddr).Port, c.key}); err != nil {
-		if leaseID != "" {
-			disposeCtx, cancelDispose := context.WithTimeout(context.Background(), 2*time.Second)
-			_, _ = h.call(disposeCtx, "subscriptions/dispose", object{"subscriptionID": leaseID})
-			cancelDispose()
-		}
+		leaseErr := releaseLease(h, leaseID)
 		grantCancel()
 		closedCancel()
 		listener.Close()
 		lock.Close()
-		return nil, err
+		return nil, errors.Join(err, leaseErr)
 	}
 	go func() {
 		defer close(c.done)
@@ -180,27 +184,53 @@ func (c *connection) clientConfiguration(program string, textOnly bool) string {
 	return string(b)
 }
 
+type leaseReleaseError struct {
+	id  string
+	err error
+}
+
+func (e *leaseReleaseError) Error() string { return "workspace lease release failed" }
+func (e *leaseReleaseError) Unwrap() error { return e.err }
+
+// Dispose is idempotent, including when only the reply was lost. Keep the
+// subscription ID after repeated failure so the next enable can repair it.
+func releaseLease(h host, id string) error {
+	if id == "" {
+		return nil
+	}
+	var err error
+	for range 2 {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_, err = h.call(ctx, "subscriptions/dispose", object{"subscriptionID": id})
+		cancel()
+		if err == nil {
+			return nil
+		}
+	}
+	return &leaseReleaseError{id, err}
+}
+
 func (c *connection) revoke() {
 	c.once.Do(func() {
 		c.mu.Lock()
 		c.closedCancel()
 		c.mu.Unlock()
-		if c.lease != "" {
-			disposeCtx, cancelDispose := context.WithTimeout(context.Background(), 2*time.Second)
-			_, _ = c.host.call(disposeCtx, "subscriptions/dispose", object{"subscriptionID": c.lease})
-			cancelDispose()
+		// Revoke access before waiting for the host to acknowledge disposal.
+		removeErr := os.Remove(c.path)
+		if errors.Is(removeErr, os.ErrNotExist) {
+			removeErr = nil
 		}
-		_ = os.Remove(c.path)
-		_ = c.server.Close()
-		_ = c.lock.Close()
+		c.closeErr = errors.Join(removeErr, c.server.Close(), c.lock.Close(), releaseLease(c.host, c.lease))
 	})
 }
 
-func (c *connection) close() {
+func (c *connection) close() error {
 	c.revoke()
 	select {
 	case <-c.done:
+		return c.closeErr
 	case <-time.After(2 * time.Second):
+		return errors.Join(c.closeErr, errors.New("connection shutdown timed out"))
 	}
 }
 
@@ -249,8 +279,37 @@ func hostFailureCode(err error) string {
 }
 
 func (c *connection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || r.URL.Path != "/call" || r.Header.Get("Origin") != "" ||
+	if r.Header.Get("Origin") != "" ||
 		subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+c.key)) != 1 {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/lifetime" {
+		select {
+		case c.clients <- struct{}{}:
+			defer func() { <-c.clients }()
+		default:
+			http.Error(w, "Busy", http.StatusTooManyRequests)
+			return
+		}
+		// A dedicated response stays open until either peer disconnects.
+		// A blocked stdin reader cannot notice revocation on its own.
+		controller := http.NewResponseController(w)
+		if err := controller.SetWriteDeadline(time.Time{}); err != nil {
+			http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		if err := controller.Flush(); err != nil {
+			return
+		}
+		select {
+		case <-r.Context().Done():
+		case <-c.closedCtx.Done():
+		}
+		return
+	}
+	if r.Method != http.MethodPost || r.URL.Path != "/call" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}

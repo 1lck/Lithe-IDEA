@@ -48,8 +48,12 @@ def process(command, *, framed):
         child.stdin.write(data)
         child.stdin.flush()
 
-    def receive():
+    def receive(*, expect_exit=False):
         value = messages.get(timeout=8)
+        if expect_exit:
+            if value is not None or child.wait(timeout=4) != 0:
+                raise AssertionError("revoked stdio process did not exit cleanly")
+            return
         if value is None:
             raise AssertionError("unexpected process exit")
         return value
@@ -102,7 +106,7 @@ class PackageTest(unittest.TestCase):
                 self.send(id=request["id"], error=self.inspect_error)
                 self.inspect_error = None
                 return
-            self.assertEqual(request["params"], dict(context=REFERENCE))
+            self.assertEqual(request["params"], dict(context=REFERENCE, **getattr(self, "inspect_args", {})))
             result = {"instances": [{"instanceID": "gradle", "buildSystemID": "gradle"}],
                       "selected": {"instanceID": "gradle"}, "loaded": True}
         elif method in getattr(self, "workspace_methods", ()):
@@ -224,8 +228,7 @@ class PackageTest(unittest.TestCase):
                     while descriptor.exists() and time.monotonic() < deadline:
                         time.sleep(.01)
                     self.assertFalse(descriptor.exists())
-                    send(id=5, method="tools/call", params=query)
-                    self.assertTrue(receive()["result"]["isError"])
+                    receive(expect_exit=True)
                 self.ask(4, "shutdown", None)
                 self.send(method="exit")
         self.assertEqual(before, inventory())
@@ -233,8 +236,10 @@ class PackageTest(unittest.TestCase):
     def test_uninstall_and_reinstall_recovery(self):
         before = inventory()
         manifest = json.loads((PACKAGE / "plugin.json").read_text(encoding="utf-8"))
-        program = PACKAGE / manifest["backend"]["launch"]["path"]
         with tempfile.TemporaryDirectory() as sandbox:
+            installed = Path(sandbox) / "installed"
+            shutil.copytree(PACKAGE, installed)
+            program = installed / manifest["backend"]["launch"]["path"]
             state_first = Path(sandbox) / "state-installed"
             state_reinstalled = Path(sandbox) / "state-reinstalled"
             state_first.mkdir()
@@ -274,12 +279,13 @@ class PackageTest(unittest.TestCase):
                     self.ask(4, "shutdown", None)
                     self.send(method="exit")
 
-                # Uninstall: backend process has exited cleanly (verified above) and state is removed.
+                # Keep stdin open. Revocation must release the executable on Windows.
+                old_recv(expect_exit=True)
+                shutil.rmtree(installed)
                 self.assertFalse(first_descriptor.exists())
                 shutil.rmtree(state_first)
                 self.assertFalse(state_first.exists())
-                old_send(id=3, method="tools/call", params=query)
-                self.assertTrue(old_recv()["result"]["isError"])
+                shutil.copytree(PACKAGE, installed)
 
                 # Reinstall on fresh state: starts disabled, requires re-enable, new token/port,
                 # old client stays dead while newly copied client succeeds.
@@ -297,8 +303,6 @@ class PackageTest(unittest.TestCase):
                     second_descriptor = Path(self.config["args"][1])
                     second_desc_data = json.loads(second_descriptor.read_text(encoding="utf-8"))
                     self.assertNotEqual(second_desc_data["token"], first_desc_data["token"])
-                    old_send(id=4, method="tools/call", params=query)
-                    self.assertTrue(old_recv()["result"]["isError"])
                     new_client_cmd = [self.config["command"], *self.config["args"]]
                     with process(new_client_cmd, framed=False) as (new_send, new_recv):
                         new_send(id=1, method="initialize", params={"protocolVersion": "2025-11-25"})
@@ -372,21 +376,26 @@ class PackageTest(unittest.TestCase):
                     self.assertEqual(receive()["result"]["protocolVersion"], "2025-11-25")
                     send(method="notifications/initialized")
                     send(id=2, method="tools/list", params={})
+                    self.inspect_args = {"section": "targets", "instanceID": "gradle", "projectID": "one", "offset": 1, "limit": 2}
                     expected_tools = [
                         ("lithe_project_inspect", {}, None),
-                        ("lithe_build_inspect", {}, "lithe/host/build/inspect"),
+                        ("lithe_build_inspect", self.inspect_args, "lithe/host/build/inspect"),
                         ("lithe_build_reload", {"instanceID": "gradle"}, "lithe/host/build/reload"),
                         ("lithe_build_configure", {"instanceID": "gradle", "optionID": "offline", "value": True}, "lithe/host/build/setOption"),
-                        ("lithe_build_execute", {"instanceID": "gradle", "taskID": "build"}, "lithe/host/build/execute"),
+                        ("lithe_build_execute", {"instanceID": "gradle", "taskID": "build", "waitMilliseconds": 0}, "lithe/host/build/execute"),
                         ("lithe_run_list", {}, "lithe/host/run/listConfigurations"),
-                        ("lithe_run_start", {"configurationID": "app"}, "lithe/host/run/startConfiguration"),
-                        ("lithe_run_restart", {"operationID": "op-1"}, "lithe/host/run/restartOperation"),
+                        ("lithe_run_start", {"configurationID": "app", "waitMilliseconds": 5000}, "lithe/host/run/startConfiguration"),
+                        ("lithe_run_restart", {"operationID": "op-1", "waitMilliseconds": 10}, "lithe/host/run/restartOperation"),
                         ("lithe_operations_list", {}, "lithe/host/operations/list"),
-                        ("lithe_operation_output", {"operationID": "op-1"}, "lithe/host/operations/readOutput"),
+                        ("lithe_operation_output", {"operationID": "op-1", "tailLines": 2, "level": "warning", "contains": "abc"}, "lithe/host/operations/readOutput"),
                         ("lithe_operation_stop", {"operationID": "op-1"}, "lithe/host/operations/stop"),
                     ]
-                    self.assertEqual([t["name"] for t in receive()["result"]["tools"]],
-                                     [name for name, _, _ in expected_tools])
+                    tools = receive()["result"]["tools"]
+                    self.assertEqual([t["name"] for t in tools], [name for name, _, _ in expected_tools])
+                    schemas = {t["name"]: t["inputSchema"]["properties"] for t in tools}
+                    self.assertEqual(schemas["lithe_build_inspect"]["offset"]["minimum"], 0)
+                    self.assertEqual(schemas["lithe_build_execute"]["waitMilliseconds"],
+                                     {"type": "integer", "minimum": 0, "maximum": 5000})
                     for idx, (name, args, host_method) in enumerate(expected_tools, start=10):
                         send(id=idx, method="tools/call", params={"name": name, "arguments": args})
                         if host_method is not None:
@@ -397,6 +406,7 @@ class PackageTest(unittest.TestCase):
                             self.assertTrue(reply["structuredContent"]["loaded"])
                         elif host_method is not None:
                             self.assertEqual(reply["structuredContent"]["method"], host_method)
+                            self.assertEqual(self.called_methods[-1], (host_method, dict(context=REFERENCE, **args)))
                         else:
                             self.assertEqual(len(reply["structuredContent"]["tools"]), 11)
                 self.ask(7, "shutdown", None)

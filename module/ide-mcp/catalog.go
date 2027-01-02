@@ -20,7 +20,7 @@ type object = map[string]any
 type field struct {
 	Type      string   `json:"type,omitempty"`
 	Enum      []string `json:"enum,omitempty"`
-	Minimum   int      `json:"minimum,omitempty"`
+	Minimum   *int     `json:"minimum,omitempty"`
 	Maximum   int      `json:"maximum,omitempty"`
 	MaxLength int      `json:"maxLength,omitempty"`
 	MaxItems  int      `json:"maxItems,omitempty"`
@@ -39,17 +39,31 @@ func inventory() []tool {
 	text := field{Type: "string", MaxLength: 4096}
 	tokens := field{Type: "array", MaxItems: 256, Items: &text}
 	option := field{AnyOf: []field{text, tokens, {Type: "boolean"}, {Type: "null"}}}
+	integer := func(minimum, maximum int) field {
+		return field{Type: "integer", Minimum: &minimum, Maximum: maximum}
+	}
+	wait := integer(0, 5000)
+	inspect := fields{
+		"instanceID": text, "projectID": text,
+		"section": {Type: "string", Enum: []string{"summary", "projects", "targets", "modelTasks", "declaredTasks", "options"}},
+		"offset":  integer(0, 1<<31-1), "limit": integer(1, 100),
+	}
+	output := fields{
+		"operationID": text, "cursor": text, "contains": {Type: "string", MaxLength: 256},
+		"level":     {Type: "string", Enum: []string{"error", "warning", "errorOrWarning"}},
+		"tailLines": integer(1, 4000),
+	}
 	return []tool{
 		{"lithe_project_inspect", "", read, "Show this project's name, permissions and available tools.", nil, fields{}},
-		{"lithe_build_inspect", "build/inspect", read, "Inspect detected build instances, targets, tasks and effective options.", nil, fields{}},
+		{"lithe_build_inspect", "build/inspect", read, "Inspect build instances. For detail pages pass a section and instanceID. Continue with nextOffset.", nil, inspect},
 		{"lithe_build_reload", "build/reload", execute, "Reload an existing build model. May execute project code.", []string{"instanceID"}, fields{"instanceID": text}},
 		{"lithe_build_configure", "build/setOption", configure, "Set one declared build option. Null resets it. Inspect the effective value before retrying.", []string{"instanceID", "optionID", "value"}, fields{"instanceID": text, "optionID": text, "value": option}},
-		{"lithe_build_execute", "build/execute", execute, "Execute an existing build task.", []string{"instanceID"}, fields{"instanceID": text, "taskID": text, "projectID": text, "targetID": text, "modelTaskID": text, "userArguments": tokens}},
+		{"lithe_build_execute", "build/execute", execute, "Execute an existing build task.", []string{"instanceID"}, fields{"instanceID": text, "taskID": text, "projectID": text, "targetID": text, "modelTaskID": text, "userArguments": tokens, "waitMilliseconds": wait}},
 		{"lithe_run_list", "run/listConfigurations", read, "List existing configurations and readiness without command arguments or environment.", nil, fields{}},
-		{"lithe_run_start", "run/startConfiguration", execute, "Start an existing run configuration.", []string{"configurationID"}, fields{"configurationID": text}},
-		{"lithe_run_restart", "run/restartOperation", execute, "Restart the exact retained run. Replaced operations expire.", []string{"operationID"}, fields{"operationID": text}},
+		{"lithe_run_start", "run/startConfiguration", execute, "Start an existing run configuration.", []string{"configurationID"}, fields{"configurationID": text, "waitMilliseconds": wait}},
+		{"lithe_run_restart", "run/restartOperation", execute, "Restart the exact retained run. Replaced operations expire.", []string{"operationID"}, fields{"operationID": text, "waitMilliseconds": wait}},
 		{"lithe_operations_list", "operations/list", read, "List retained executions and their state.", nil, fields{}},
-		{"lithe_operation_output", "operations/readOutput", read, "Read execution output by cursor.", []string{"operationID"}, fields{"operationID": text, "cursor": text}},
+		{"lithe_operation_output", "operations/readOutput", read, "Page execution output by cursor or filter recent lines without a cursor.", []string{"operationID"}, output},
 		{"lithe_operation_stop", "operations/stop", execute, "Stop only the execution identified by this operationID.", []string{"operationID"}, fields{"operationID": text}},
 	}
 }
@@ -75,7 +89,7 @@ func (f field) valid(v any) bool {
 	case "integer":
 		n, ok := v.(json.Number)
 		i, err := n.Int64()
-		return ok && err == nil && i >= int64(f.Minimum) && i <= int64(f.Maximum)
+		return ok && err == nil && f.Minimum != nil && i >= int64(*f.Minimum) && i <= int64(f.Maximum)
 	case "boolean":
 		_, ok := v.(bool)
 		return ok
@@ -111,7 +125,16 @@ func (t tool) valid(args object) bool {
 			return false
 		}
 	}
-	if t.method == "build/execute" {
+	switch t.method {
+	case "operations/readOutput":
+		return args["cursor"] == nil || len(args) == 2
+	case "build/inspect":
+		section, _ := args["section"].(string)
+		if section != "" && section != "summary" && args["instanceID"] == nil {
+			return false
+		}
+		return args["projectID"] == nil || section == "projects" || section == "targets" || section == "modelTasks"
+	case "build/execute":
 		_, hasTask := args["taskID"]
 		_, hasModel := args["modelTaskID"]
 		if hasTask == hasModel || (hasModel && args["targetID"] != nil) {

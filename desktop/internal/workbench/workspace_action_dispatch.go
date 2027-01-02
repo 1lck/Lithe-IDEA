@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -11,11 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
-
-// A run may report preparation while its process is starting.
-const workspaceActionLaunchWait = 5 * time.Second
 
 // workspaceOperation is the IDE identity and state of one Build window execution, a task or a
 // run, whether the window or a tool call started it. The project keeps only the latest one:
@@ -39,6 +34,7 @@ type workspaceOperation struct {
 	endSequence int
 	// launched is closed when the execution leaves preparation, however it does.
 	launched chan struct{}
+	finished chan struct{}
 }
 
 // terminal reports whether the execution ended.
@@ -80,6 +76,7 @@ func (o *workspaceOperation) settle(state string, exitCode *int, end int, failur
 	}
 	o.leavePreparing()
 	o.State, o.ExitCode, o.endSequence = state, exitCode, end
+	close(o.finished)
 	if state == "failed" {
 		o.failure = failure
 	}
@@ -102,6 +99,7 @@ func (p *project) recordWorkspaceOperation(kind, label, configuration string) *w
 		ConfigurationID: configuration,
 		endSequence:     -1,
 		launched:        make(chan struct{}),
+		finished:        make(chan struct{}),
 	}
 	p.workspaceAction.current = operation
 	return operation
@@ -142,9 +140,7 @@ func (s *workspaceExecutions) issued(id string) bool {
 	return epoch != s.epoch || n <= s.nextOperation
 }
 
-// workspaceOperationSnapshot describes one execution. With output it carries every line of the
-// execution the bounded Build output still holds; the reader pages it.
-func (p *project) workspaceOperationSnapshot(operation *workspaceOperation, output bool) map[string]any {
+func (operation *workspaceOperation) snapshot() map[string]any {
 	entry := map[string]any{
 		"operationID": operation.ID,
 		"label":       operation.Label,
@@ -157,24 +153,7 @@ func (p *project) workspaceOperationSnapshot(operation *workspaceOperation, outp
 	if operation.ConfigurationID != "" {
 		entry["configurationID"] = operation.ConfigurationID
 	}
-	if output {
-		entry["output"] = p.workspaceOperationText(operation)
-	}
 	return entry
-}
-
-// workspaceOperationText joins the execution's finished lines its bounded console still holds,
-// without their escapes. Lines that were trimmed are missing from the front, so a cursor into
-// them no longer matches and the reader reports the discontinuity.
-func (p *project) workspaceOperationText(operation *workspaceOperation) string {
-	if operation.output == nil {
-		return ""
-	}
-	end := operation.output.sequence
-	if operation.endSequence >= 0 {
-		end = min(end, operation.endSequence)
-	}
-	return operation.output.text(0, end)
 }
 
 // dispatchWorkspaceAction runs one authorized workspace action and returns its result. The result is either the
@@ -182,7 +161,7 @@ func (p *project) workspaceOperationText(operation *workspaceOperation) string {
 func (a *App) dispatchWorkspaceAction(ctx context.Context, conn *workspaceAccess, name string, arguments json.RawMessage) any {
 	switch name {
 	case "build/inspect":
-		return a.onWorkspaceProject(ctx, conn, workspaceActionBuildInspect)
+		return a.workspaceBuildPage(ctx, conn, arguments)
 	case "build/reload":
 		var args struct {
 			InstanceID string `json:"instanceID"`
@@ -223,52 +202,47 @@ func (a *App) dispatchWorkspaceAction(ctx context.Context, conn *workspaceAccess
 		if args.ModelTaskID != "" && args.TargetID != "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "A target cannot be supplied with a model task")
 		}
-		return a.onWorkspaceProject(ctx, conn, func(p *project) any {
-			operation, failure := a.workspaceActionBuildExecute(p, args)
-			if failure != nil {
-				return failure
-			}
-			return map[string]any{"operationID": operation.ID, "state": operation.State}
+		return a.awaitWorkspaceLaunch(ctx, conn, "build", args.WaitMilliseconds, func(p *project) (*workspaceOperation, any) {
+			return a.workspaceActionBuildExecute(p, args)
 		})
 	case "run/listConfigurations":
 		return a.onWorkspaceProject(ctx, conn, func(p *project) any { return workspaceActionRunList(p) })
 	case "run/startConfiguration":
 		var args struct {
-			ConfigurationID string `json:"configurationID"`
+			WaitMilliseconds *int   `json:"waitMilliseconds"`
+			ConfigurationID  string `json:"configurationID"`
 		}
 		if err := workspaceActionDecodeArguments(arguments, &args); err != nil || args.ConfigurationID == "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "configurationID is required")
 		}
-		return a.awaitWorkspaceLaunch(ctx, conn, func(p *project) (*workspaceOperation, any) {
+		return a.awaitWorkspaceLaunch(ctx, conn, "run", args.WaitMilliseconds, func(p *project) (*workspaceOperation, any) {
 			return a.workspaceActionRunStart(p, args.ConfigurationID)
 		})
 	case "run/restartOperation":
 		var args struct {
-			OperationID string `json:"operationID"`
+			WaitMilliseconds *int   `json:"waitMilliseconds"`
+			OperationID      string `json:"operationID"`
 		}
 		if err := workspaceActionDecodeArguments(arguments, &args); err != nil || args.OperationID == "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "operationID is required")
 		}
-		return a.awaitWorkspaceLaunch(ctx, conn, func(p *project) (*workspaceOperation, any) {
+		return a.awaitWorkspaceLaunch(ctx, conn, "run", args.WaitMilliseconds, func(p *project) (*workspaceOperation, any) {
 			return a.workspaceActionRunRestart(p, args.OperationID)
 		})
 	case "operations/list":
 		return a.onWorkspaceProject(ctx, conn, func(p *project) any {
 			operations := []map[string]any{}
 			if operation := p.workspaceAction.current; operation != nil {
-				operations = append(operations, p.workspaceOperationSnapshot(operation, false))
+				operations = append(operations, operation.snapshot())
 			}
 			return map[string]any{"operations": operations}
 		})
 	case "operations/readOutput":
-		var args struct {
-			OperationID string `json:"operationID"`
-			Cursor      string `json:"cursor"`
-		}
+		var args workspaceOutputQuery
 		if err := workspaceActionDecodeArguments(arguments, &args); err != nil || args.OperationID == "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "operationID is required")
 		}
-		return a.workspaceOperationOutput(ctx, conn, args.OperationID, args.Cursor)
+		return a.workspaceOperationOutput(ctx, conn, args)
 	case "operations/stop":
 		var args struct {
 			OperationID string `json:"operationID"`
@@ -351,14 +325,24 @@ func (a *App) onWorkspaceProjectLater(ctx context.Context, conn *workspaceAccess
 	}
 }
 
-// awaitWorkspaceLaunch starts an execution with start on the window thread and answers once it
-// launched, or after workspaceActionLaunchWait with the state it reached. An execution that failed
-// before it launched is answered with LAUNCH_FAILED and the reason.
-func (a *App) awaitWorkspaceLaunch(ctx context.Context, conn *workspaceAccess, start func(*project) (*workspaceOperation, any)) any {
+// Resolve the wait mode before reserving anything. Waiting never blocks the window
+// thread and a deadline never cancels or repeats an execution.
+func (a *App) awaitWorkspaceLaunch(ctx context.Context, conn *workspaceAccess, kind string, milliseconds *int, start func(*project) (*workspaceOperation, any)) any {
+	var plan struct {
+		Until        string
+		Milliseconds int
+	}
+	request := map[string]any{"operation": "workspaceExecutionWait", "kind": kind, "waitMilliseconds": milliseconds}
+	if err := a.kernel.PluginWorkflow(ctx, request, &plan); err != nil {
+		return a.workspaceProjectionFailure(ctx, err)
+	}
 	answer := a.onWorkspaceProject(ctx, conn, func(p *project) any {
 		operation, failure := start(p)
 		if failure != nil {
 			return failure
+		}
+		if plan.Until == "reserved" {
+			return operation.snapshot()
 		}
 		return operation
 	})
@@ -366,69 +350,31 @@ func (a *App) awaitWorkspaceLaunch(ctx context.Context, conn *workspaceAccess, s
 	if !ok {
 		return answer
 	}
-	wait := time.NewTimer(workspaceActionLaunchWait)
-	defer wait.Stop()
-	select {
-	case <-operation.launched:
-	case <-wait.C:
-	case <-ctx.Done():
+	ready := operation.launched
+	if plan.Until == "finished" {
+		ready = operation.finished
 	}
-	return a.onWorkspaceProject(ctx, conn, func(*project) any {
-		if operation.State == "failed" && operation.failure != "" {
+	timer := time.NewTimer(time.Duration(plan.Milliseconds) * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ready:
+	case <-timer.C:
+	case <-ctx.Done():
+		return workspaceActionTimeout()
+	}
+	return a.onWorkspaceProject(ctx, conn, func(p *project) any {
+		if p.workspaceAction.current != operation {
+			return workspaceActionFailure("OPERATION_EXPIRED", "The operation was replaced by a newer execution")
+		}
+		result := operation.snapshot()
+		if plan.Until == "finished" {
+			result["finished"] = operation.terminal()
+		} else if operation.State == "failed" && operation.failure != "" {
 			return workspaceActionFailure("LAUNCH_FAILED", operation.failure)
 		}
-		return map[string]any{"operationID": operation.ID, "state": operation.State}
+		return result
 	})
 }
-
-// workspaceOperationOutput answers one page of an execution's output. The snapshot is taken on
-// the window thread; the reader pages it after cursor, so a cursor into output that was trimmed or
-// belongs to other text reports reset instead of skipping or repeating lines.
-func (a *App) workspaceOperationOutput(ctx context.Context, conn *workspaceAccess, id, cursor string) any {
-	answer := a.onWorkspaceProject(ctx, conn, func(p *project) any {
-		operation, failure := p.workspaceOperationByID(id)
-		if failure != nil {
-			return failure
-		}
-		return workspaceActionSnapshot(p.workspaceOperationSnapshot(operation, true))
-	})
-	snapshot, ok := answer.(workspaceActionSnapshot)
-	if !ok {
-		return answer
-	}
-	return operationOutputPage(snapshot, cursor)
-}
-
-// Bind a cursor to the exact execution and retained prefix. Eviction or a
-// different execution explicitly resets it. Split only between UTF-8 runes.
-func operationOutputPage(snapshot workspaceActionSnapshot, cursor string) map[string]any {
-	output, _ := snapshot["output"].(string)
-	id, _ := snapshot["operationID"].(string)
-	at := func(n int) string {
-		hash := sha256.New()
-		hash.Write([]byte(id + "\x00"))
-		hash.Write([]byte(output[:n]))
-		return fmt.Sprintf("%d:%x", n, hash.Sum(nil))
-	}
-	offset, _, ok := strings.Cut(cursor, ":")
-	start, err := strconv.Atoi(offset)
-	valid := ok && err == nil && start >= 0 && start <= len(output) && (start == len(output) || utf8.RuneStart(output[start])) && cursor == at(start)
-	if !valid {
-		start = 0
-	}
-	end := min(len(output), start+32768)
-	for end < len(output) && !utf8.RuneStart(output[end]) {
-		end--
-	}
-	snapshot["output"] = output[start:end]
-	snapshot["nextCursor"] = at(end)
-	snapshot["reset"] = cursor != "" && !valid
-	snapshot["hasMore"] = end < len(output)
-	return snapshot
-}
-
-// workspaceActionSnapshot marks an operation snapshot apart from a failure, which has the same map type.
-type workspaceActionSnapshot map[string]any
 
 // workspaceOperationStop asks the execution id names to stop: the Build window's operation or one
 // of the runs. An execution that already ended, or is already stopping, is answered with its
@@ -455,98 +401,13 @@ func (a *App) workspaceOperationStop(p *project, id string) any {
 
 // workspaceActionBuildExecuteArguments is the build/execute input.
 type workspaceActionBuildExecuteArguments struct {
-	InstanceID    string   `json:"instanceID"`
-	TaskID        string   `json:"taskID"`
-	ProjectID     string   `json:"projectID"`
-	TargetID      string   `json:"targetID"`
-	ModelTaskID   string   `json:"modelTaskID"`
-	UserArguments []string `json:"userArguments"`
-}
-
-// workspaceActionBuildInspect reports the detected build plugins and their identities without
-// running any tooling. Only the selected instance carries the current selection; every
-// instance carries the decoded model it has.
-func workspaceActionBuildInspect(p *project) any {
-	instances := make([]map[string]any, 0, len(p.build.instances))
-	for index := range p.build.instances {
-		instance := &p.build.instances[index]
-		declared := make([]map[string]any, 0, len(instance.System.Tasks))
-		for _, task := range instance.System.Tasks {
-			if task.FromModel {
-				continue
-			}
-			declared = append(declared, map[string]any{
-				"taskID":                task.ID,
-				"displayName":           task.DisplayName,
-				"group":                 task.Group,
-				"scopes":                task.Scopes,
-				"execution":             task.Source,
-				"requiresUserArguments": task.RequiresUserArguments,
-			})
-		}
-		projects, targets, modelTasks := workspaceActionBuildModelLists(instance)
-		instances = append(instances, map[string]any{
-			"instanceID":     instance.ID,
-			"pluginID":       instance.PluginID,
-			"buildSystemID":  instance.BuildSystemID,
-			"displayName":    instance.DisplayName,
-			"root":           instance.Root,
-			"selected":       index == p.build.selected,
-			"modelSource":    instance.ModelSource,
-			"modelLoaded":    instance.modelLoaded,
-			"modelLoading":   instance.modelLoading,
-			"modelError":     instance.modelError,
-			"declaredTasks":  declared,
-			"projects":       projects,
-			"targets":        targets,
-			"modelTasks":     modelTasks,
-			"options":        instance.Options,
-			"droppedOptions": instance.DroppedOptions,
-		})
-	}
-	selected := map[string]any{
-		"projectID":  p.build.projectID,
-		"targetID":   p.build.targetID,
-		"taskID":     p.build.taskID,
-		"instanceID": "",
-	}
-	if instance := p.selectedBuildInstance(); instance != nil {
-		selected["instanceID"] = instance.ID
-	}
-	running := p.build.active()
-	return map[string]any{
-		"instances": instances,
-		"selected":  selected,
-		"loaded":    p.build.loaded,
-		"loading":   p.build.loading,
-		"failed":    p.build.failed,
-		"running":   running,
-	}
-}
-
-// workspaceActionBuildModelLists decodes the identity lists of one instance's model.
-func workspaceActionBuildModelLists(instance *buildInstance) (projects, targets, tasks []map[string]any) {
-	projects, targets, tasks = []map[string]any{}, []map[string]any{}, []map[string]any{}
-	if !instance.modelLoaded {
-		return projects, targets, tasks
-	}
-	for _, project := range instance.Model.Projects {
-		projects = append(projects, map[string]any{
-			"projectID": project.ID, "name": project.Name, "path": project.Path, "displayName": project.DisplayName,
-		})
-	}
-	for _, target := range instance.Model.Targets {
-		targets = append(targets, map[string]any{
-			"targetID": target.ID, "projectID": target.ProjectID, "name": target.Name, "path": target.Path, "tags": target.Tags,
-		})
-	}
-	for _, task := range instance.Model.Tasks {
-		tasks = append(tasks, map[string]any{
-			"taskID": task.ID, "projectID": task.ProjectID, "name": task.Name, "path": task.Path,
-			"displayName": task.DisplayName, "execution": task.Execution,
-		})
-	}
-	return projects, targets, tasks
+	WaitMilliseconds *int     `json:"waitMilliseconds"`
+	InstanceID       string   `json:"instanceID"`
+	TaskID           string   `json:"taskID"`
+	ProjectID        string   `json:"projectID"`
+	TargetID         string   `json:"targetID"`
+	ModelTaskID      string   `json:"modelTaskID"`
+	UserArguments    []string `json:"userArguments"`
 }
 
 // workspaceActionBuildExecute starts one declared or model task through the Build window's own

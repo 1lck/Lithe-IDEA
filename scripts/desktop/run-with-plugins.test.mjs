@@ -28,7 +28,7 @@ test('dev rebuild injects every registered module, refreshes bundled copies and 
     touch "$5/index.json" "$5/0.zip"
   fi`);
   const home = 'Library/Application Support/Lithe Desktop/plugins';
-  const plugins = ['removed', 'active', 'manual', 'fresh', 'unreleased', 'update'].map(name => {
+  const plugins = ['removed', 'active', 'manual', 'fresh', 'unreleased', 'optional', 'update'].map(name => {
     const id = `dev.lithe.test.${name}`;
     const localArchive = `${name}/dist/package`;
     dir(`module/${localArchive}`);
@@ -38,6 +38,7 @@ test('dev rebuild injects every registered module, refreshes bundled copies and 
     if (name === 'active') dir(`${home}/.bundled/${id}/native`);
     if (name === 'active' || name === 'manual') dir(`${home}/${id}/1.0.0`);
     const release = name === 'update' ? { updateOnly: true } : { defaultBundled: name !== 'unreleased' };
+    if (name === 'optional') return { id, localArchive, target: 'darwin-arm64', version: '1.0.0', optional: true, defaultBundled: false };
     return { id, localArchive, ...release, target: 'darwin-arm64', version: '1.0.0' };
   });
   const catalog = JSON.stringify({ schemaVersion: 1, plugins });
@@ -46,8 +47,9 @@ test('dev rebuild injects every registered module, refreshes bundled copies and 
     cwd: root, timeout: 10000, env: { HOME: root, PATH: `${root}/bin:${process.env.PATH}`, PLUGIN_JOBS: '1' },
   });
   const selected = JSON.parse(readFileSync(join(root, 'selected.json'), 'utf8')).plugins;
-  assert.deepEqual(selected.map(p => p.id.split('.').at(-1)), ['removed', 'active', 'manual', 'fresh', 'unreleased']);
-  assert.ok(selected.every(p => p.defaultBundled), 'bundle-plugins skips entries that are not default');
+  assert.deepEqual(selected.map(p => p.id.split('.').at(-1)), ['removed', 'active', 'manual', 'fresh', 'unreleased', 'optional']);
+  assert.ok(selected.slice(0, -1).every(p => p.defaultBundled));
+  assert.deepEqual(selected.at(-1), plugins.find(p => p.optional));
   assert.equal(readFileSync(join(root, 'module/official-plugins.json'), 'utf8'), catalog);
   const exists = path => existsSync(join(root, home, path));
   assert.ok(exists('.bundled/dev.lithe.test.removed'), 'rebuild lost the uninstall marker');

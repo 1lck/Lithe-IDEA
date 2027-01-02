@@ -16,7 +16,9 @@
 - **连接与授权边界**：设置页和标准输入输出客户端共用包内程序。后端只监听本机回环地址，按当前项目持有独占锁。凭据只放在宿主分配的插件私有状态目录，关闭项目即撤销。复制的配置只指向程序和描述文件。重开项目需要重新授权。
 - **5 分钟空闲回收保护**：宿主新增通用方法 `lithe/host/workspace/retain`（复用已有 `workspace.metadata` 权限，每会话每工作区上下文上限 1 个非被动 `hostResource`），并由既有 `lithe/host/subscriptions/dispose` 释放；同时在已校验的插件宿主调用处刷新 `session.touch()`。启用连接时模块申请工作区租约，关掉设置页后空闲超过 5 分钟仍保持存活；关闭连接、关闭项目或卸载插件时租约自动释放，恢复正常回收。宿主不写任何针对 `ide-mcp` 的特例。
 - **权限与作用域校验**：Core 按方法检查清单权限和参数。桌面端检查调用会话、项目身份、代次和信任，经过等待后再次检查。模块再落实用户对当前助手的授权。修改选项与执行代码分别控制，默认关闭。切换授权仅取消写/执行类在途调用并返回 `PERMISSION_DENIED`，不中断并发只读查询；工作区关闭才返回 `WORKSPACE_CLOSED`。
-- **分步范围**：第一步聚焦独立可卸载模块与原有 11 个工具（`lithe_project_inspect`、`lithe_build_{inspect,reload,configure,execute}`、`lithe_run_{list,start,restart}`、`lithe_operations_list`、`lithe_operation_{output,stop}`），桌面端注册对应的 10 个通用工作区宿主方法。编译诊断、单文件改动检查、符号查询及输出过滤策略留待后续独立 PR（见 #3685）。
+- **分步范围**：第一步聚焦独立可卸载模块与原有 11 个工具（`lithe_project_inspect`、`lithe_build_{inspect,reload,configure,execute}`、`lithe_run_{list,start,restart}`、`lithe_operations_list`、`lithe_operation_{output,stop}`），桌面端注册对应的 10 个通用工作区宿主方法。编译诊断、单文件改动检查和符号查询留待后续独立 PR。
+- **工作区结果由 Core 计算（#3685）**：桌面端提供构建模型中允许公开的字段和已完成的控制台行。Rust 的 `plugins.workflow` 选择执行等待方式，按项目筛选、分页并限制返回字节数。控制台只追加已完成行，因此执行 ID 和首行序号能识别旧游标，避免每次翻页都拼接和散列整段历史。窗口线程只收集快照，后台按批调用 Core。
+- **撤销与重试**：标准输入输出客户端用独立的本机连接感知后端退出，外部助手保持输入管道打开时也能释放程序文件。关闭时先撤销本机访问。租约释放失败时保留订阅 ID，在下次启用前重试幂等释放，避免重复申请被宿主拒绝。
 
 ### 正确做法
 
@@ -48,7 +50,7 @@
 
 - 在模块目录运行 `bash scripts/build/ci.sh` 与 `go test -race ./...`：授权组合测试覆盖原有 11 个工具的全部读写/配置/执行授权组合、授权切换与关闭隔离、`workspace/retain` 与 `subscriptions/dispose` 租约生命周期；打包测试启动实际后端和复制出的客户端命令，验证按能力发现、撤权、卸载重装恢复和包内文件不变。
 - 运行 `python3 -B scripts/ci/common/test_official_plugins.py`、`node --test scripts/ci/common/official-plugins.test.mjs` 与 `desktop/cmd/bundle-plugins` / `desktop/internal/pluginservice` 测试，验证 `optional: true` 纳入官方发布与目录、启动绝不预装、安装/卸载/重装完整闭环。
-- 在桌面端运行 `TestWorkspaceRetainSurvivesIdleReclaimAndReleasesOnDisposeOrClose`（真实 `BackendSession.checkIdle()` 路径）及 `TestWorkspaceAction*` / `TestIDE*` 套件，验证超过空闲超时无调用仍存活、释放租约与关闭项目后正常回收。
+- 在桌面端运行 `TestWorkspaceRetainSurvivesIdleReclaimAndReleasesOnDisposeOrClose`（真实 `BackendSession.checkIdle()` 路径）及 `TestWorkspaceAction*` / `TestIDE*` 套件，验证构建分页、输出过滤、游标失效、超过空闲超时无调用仍存活、释放租约与关闭项目后正常回收。
 
 ## 适用范围
 

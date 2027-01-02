@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -9,15 +10,16 @@ import (
 )
 
 func TestIDEBuildInspectListsInstancesAndTheirIdentities(t *testing.T) {
-	p := &project{}
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p, conn := workspaceActionProject(t, h)
 	p.build.instances = []buildInstance{
 		{
 			BuildInstance: core.BuildInstance{ID: "gradle", DisplayName: "Gradle", BuildSystemID: "gradle", Root: "."},
 			PluginID:      "dev.lithe.test.builder",
-			System: pluginservice.BuildSystemDeclaration{Tasks: []pluginservice.BuildTaskDeclaration{
-				{ID: "build", DisplayName: "Build"},
-				{ID: "test", DisplayName: "Test", RequiresUserArguments: true},
-			}},
+			System: pluginservice.BuildSystemDeclaration{
+				Tasks:   []pluginservice.BuildTaskDeclaration{{ID: "build", DisplayName: "Build"}, {ID: "test", DisplayName: "Test", RequiresUserArguments: true}, {ID: "template", FromModel: true}},
+				Options: []core.ContributedBuildOption{{ID: "offline", Kind: "boolean"}},
+			},
 			Model: core.BuildModel{
 				Projects: []core.BuildProject{{ID: "app", Name: "app", Path: ":app"}},
 				Targets:  []core.BuildTarget{{ID: "run", ProjectID: "app", Name: "run"}},
@@ -32,27 +34,51 @@ func TestIDEBuildInspectListsInstancesAndTheirIdentities(t *testing.T) {
 	}
 	p.build.selected = 0
 	p.build.projectID, p.build.targetID = "app", "run"
+	p.build.instances[0].Options = map[string]json.RawMessage{"offline": json.RawMessage("false")}
 
-	inspect := workspaceActionBuildInspect(p).(map[string]any)
-	instances := inspect["instances"].([]map[string]any)
-	if len(instances) != 2 || instances[0]["instanceID"] != "gradle" || instances[0]["pluginID"] != "dev.lithe.test.builder" || !instances[0]["selected"].(bool) {
-		t.Fatalf("instances = %#v", instances)
+	inspect := func(args map[string]any) map[string]any {
+		t.Helper()
+		return workspaceActionObject(t, workspaceActionCall(t, h, conn, "build/inspect", args))
 	}
-	declared := instances[0]["declaredTasks"].([]map[string]any)
-	if len(declared) != 2 || declared[1]["requiresUserArguments"] != true {
-		t.Fatalf("declared tasks = %#v", declared)
+	summary := inspect(nil)
+	instances, ok := summary["instances"].([]any)
+	if !ok || len(instances) != 2 || summary["section"] != "summary" {
+		t.Fatalf("summary = %#v", summary)
 	}
-	targets := instances[0]["targets"].([]map[string]any)
-	if len(targets) != 1 || targets[0]["targetID"] != "run" {
-		t.Fatalf("targets = %#v", targets)
+	first := instances[0].(map[string]any)
+	if first["instanceID"] != "gradle" || first["pluginID"] != "dev.lithe.test.builder" || first["selected"] != true || first["declaredTaskCount"] != float64(2) || first["targets"] != nil {
+		t.Fatalf("instance = %#v", first)
 	}
-	// A model that failed to load carries no identities and keeps the reason.
-	if instances[1]["modelLoaded"].(bool) || len(instances[1]["targets"].([]map[string]any)) != 0 || instances[1]["modelError"] == "" {
-		t.Fatalf("failed instance = %#v", instances[1])
+	failed := instances[1].(map[string]any)
+	if failed["modelLoaded"] != false || failed["targetCount"] != float64(0) || failed["modelError"] == "" {
+		t.Fatalf("failed instance = %#v", failed)
 	}
-	selected := inspect["selected"].(map[string]any)
+	selected := summary["selected"].(map[string]any)
 	if selected["instanceID"] != "gradle" || selected["projectID"] != "app" || selected["targetID"] != "run" {
 		t.Fatalf("selected = %#v", selected)
+	}
+	tasks := inspect(map[string]any{"section": "declaredTasks", "instanceID": "gradle", "offset": 1, "limit": 1})
+	if tasks["hasMore"] != false || tasks["items"].([]any)[0].(map[string]any)["requiresUserArguments"] != true {
+		t.Fatalf("tasks = %#v", tasks)
+	}
+	for _, tc := range []struct{ section, key, value string }{{"projects", "projectID", "app"}, {"targets", "targetID", "run"}, {"modelTasks", "modelTaskID", "compile"}} {
+		page := inspect(map[string]any{"section": tc.section, "instanceID": "gradle"})
+		if page["items"].([]any)[0].(map[string]any)[tc.key] != tc.value {
+			t.Fatalf("%s = %#v", tc.section, page)
+		}
+	}
+	targets := inspect(map[string]any{"section": "targets", "instanceID": "gradle", "projectID": "missing"})
+	if len(targets["items"].([]any)) != 0 {
+		t.Fatalf("wrong project = %#v", targets)
+	}
+	options := inspect(map[string]any{"section": "options", "instanceID": "gradle"})
+	option := options["items"].([]any)[0].(map[string]any)
+	if option["optionID"] != "offline" || option["value"] != false {
+		t.Fatalf("options = %#v", options)
+	}
+	page := inspect(map[string]any{"limit": 1})
+	if page["nextOffset"] != float64(1) || page["hasMore"] != true {
+		t.Fatalf("first page = %#v", page)
 	}
 }
 

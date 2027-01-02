@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -48,6 +50,46 @@ func newBridge(filename string) (*bridge, error) {
 		key:      d.Token,
 		client:   &http.Client{Timeout: callTimeout + time.Second, Transport: &http.Transport{MaxConnsPerHost: 1, IdleConnTimeout: 10 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
+}
+
+// Only the command entry point owns stdin. Exiting on revocation releases the
+// installed executable even when an external client keeps its pipe open.
+func (b *bridge) runClient(format string) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	watch, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(b.endpoint, "/call")+"/lifetime", nil)
+	if err != nil {
+		return err
+	}
+	watch.Header.Set("Authorization", "Bearer "+b.key)
+	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, ResponseHeaderTimeout: 5 * time.Second, DisableKeepAlives: true}
+	response, err := transport.RoundTrip(watch)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return errors.New("connection not available")
+	}
+	revoked := make(chan error, 1)
+	go func() {
+		// Either EOF or a broken socket expires this client permanently.
+		// The lifetime response carries no application data.
+		var end [1]byte
+		if n, err := response.Body.Read(end[:]); n != 0 || err == nil {
+			revoked <- errors.New("unexpected lifetime response")
+			return
+		}
+		revoked <- nil
+	}()
+	done := make(chan error, 1)
+	go func() { done <- serveStdio(ctx, b, format, os.Stdin, os.Stdout) }()
+	select {
+	case err := <-done:
+		return err
+	case err := <-revoked:
+		return err
+	}
 }
 
 func (b *bridge) send(ctx context.Context, req call) json.RawMessage {

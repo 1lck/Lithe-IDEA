@@ -62,6 +62,7 @@ import (
 // the calls that read the disk or run Git, so a screen can be checked against answers the
 // test chooses.
 type Kernel interface {
+	PluginWorkflow(ctx context.Context, request, result any) error
 	workspaceReadKernel
 	PlanCLILaunch(context.Context, []string) (core.CLILaunch, error)
 	CLIOpenTarget(context.Context, string) (core.CLITarget, error)
