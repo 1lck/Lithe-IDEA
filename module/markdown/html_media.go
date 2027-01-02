@@ -9,6 +9,7 @@
 package main
 
 import (
+	"html"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 
 var (
 	obsidianImgRe   = regexp.MustCompile(`!\[\[([^\]|\r\n]+?)(?:\|([0-9]{2,4}))?\]\]`)
+	obsidianPrefix  = regexp.MustCompile("^" + obsidianImgRe.String())
 	htmlImgAttrRe   = regexp.MustCompile(`(?i)<img\b[^>]*>`)
 	htmlSrcAttrRe   = regexp.MustCompile(`(?i)\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))`)
 	htmlWidthAttrRe = regexp.MustCompile(`(?i)\bwidth\s*=\s*(?:"([0-9]+)(?:px)?"|'([0-9]+)(?:px)?'|([0-9]+))`)
@@ -38,7 +40,7 @@ func (w *previewWindow) collectImageWidths(source string) {
 		if sm == nil || wm == nil {
 			continue
 		}
-		src := firstNonEmpty(sm[1], sm[2], sm[3])
+		src := html.UnescapeString(firstNonEmpty(sm[1], sm[2], sm[3]))
 		wStr := firstNonEmpty(wm[1], wm[2], wm[3])
 		if px, err := strconv.Atoi(wStr); err == nil && px >= 16 && px <= 2048 {
 			w.imageWidths[src] = px
@@ -49,7 +51,7 @@ func (w *previewWindow) collectImageWidths(source string) {
 			continue
 		}
 		if px, err := strconv.Atoi(m[2]); err == nil && px >= 16 && px <= 2048 {
-			w.imageWidths[strings.TrimSpace(m[1])] = px
+			w.imageWidths[encodeMarkdownPath(strings.TrimSpace(m[1]))] = px
 		}
 	}
 }
@@ -81,7 +83,7 @@ func videoSlotMarkdown(src string) string {
 // into forms Viva + markdownhtml lay out cleanly without mutating the user's buffer.
 func preprocessRichMarkdown(source string) string {
 	videos := containsVideoSyntax(source)
-	if !videos && !strings.Contains(source, "![[") {
+	if !videos && !strings.Contains(source, "![[") && !hasPicture(source) {
 		return source
 	}
 	return expandMediaOutsideFences(source, videos, scanFenceBlocks(source))
@@ -89,6 +91,9 @@ func preprocessRichMarkdown(source string) string {
 
 func expandMediaOutsideFences(source string, videos bool, fences []fenceBlock) string {
 	expand := func(text string) string {
+		if hasPicture(text) {
+			text = expandPictures(text)
+		}
 		if videos {
 			text = preprocessVideoBlocks(text)
 		}

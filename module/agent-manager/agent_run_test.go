@@ -163,6 +163,41 @@ func TestAnotherPluginRunsAnAgent(t *testing.T) {
 	}
 }
 
+// The host starts and shows a run without a calling plugin, and no plugin reaches it.
+func TestTheHostRunsAnAgent(t *testing.T) {
+	lithe, root, _ := startChat(t)
+	window := lithe.conversations(root)
+	call := func(name, params string) json.RawMessage {
+		t.Helper()
+		answer, err := lithe.service.CallWorkspaceExport(lithe.ctx, root, lithe.module["id"].(string), runFunction+"."+name, 1, json.RawMessage(params), testTimeout)
+		if err != nil {
+			t.Fatalf("agent.run.%s: %v", name, err)
+		}
+		return answer
+	}
+	started := call("start", `{"title":"Tune the server","prompt":"is it correct","language":"en"}`)
+	// The conversation exists once the agent started.
+	for state := "starting"; state == "starting"; {
+		var reply runReply
+		if err := json.Unmarshal(call("wait", `{"runId":`+strings.TrimPrefix(strings.TrimSuffix(string(started), "}"), `{"runId":`)+`,"state":"starting"}`), &reply); err != nil {
+			t.Fatal(err)
+		}
+		state = reply.State
+	}
+	if answer := call("show", string(started)); !strings.Contains(string(answer), "true") {
+		t.Fatalf("show answered %s", answer)
+	}
+	window.until("the host's run", func() bool { return window.shows("✓ Allow") })
+	var run runReply
+	if err := json.Unmarshal(started, &run); err != nil || run.RunID == "" {
+		t.Fatalf("start answered %s, %v", started, err)
+	}
+	plugin := lithe.caller("io.github.lithe-idea.sample-caller", root)
+	if reply := plugin.call("cancel", map[string]any{"runId": run.RunID}); reply.Refused != "agent.runNotFound" {
+		t.Fatalf("a plugin reached the host's run: %+v", reply)
+	}
+}
+
 // An unattended run ends without asking.
 func TestAnUnattendedRunDoesNotAsk(t *testing.T) {
 	lithe, root, _ := startChat(t)

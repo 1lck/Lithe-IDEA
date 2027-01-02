@@ -11,6 +11,7 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/ekesti/limn v0.9.0
 	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
+	github.com/ulikunitz/xz v0.5.18
 	github.com/vivaui/viva v0.7.5-0.20261231103852-7b79a3e19876
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/sys v0.51.0

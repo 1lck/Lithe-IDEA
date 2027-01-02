@@ -107,10 +107,10 @@ func (a *App) drawCommitToolbar(p *project) {
 			ui.After(func() { a.openToolbarRollback(p) })
 		}
 		label, icon := t.StageAll, icons.Plus
-		if allStaged(changes) {
+		if p.activeSummary().allStaged {
 			label, icon = t.UnstageAll, icons.Minus
 		}
-		if a.gitIconButton(label, icon, false, cs.busy || !p.listsReady() || !hasToggleable(changes)) {
+		if a.gitIconButton(label, icon, false, cs.busy || !p.listsReady() || !p.activeSummary().toggleable) {
 			ui.After(func() { a.stageAll(p, surfaceButton) })
 		}
 		if a.gitIconButton(i18n.Shared(lang, "git.previewFirstChange"), icons.Eye, false, !review || first == nil) {

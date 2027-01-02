@@ -68,9 +68,9 @@ func TestParentsTableKeepsGroupsBesideTheirPages(t *testing.T) {
 	}
 }
 
-func TestOnlyAppearanceEditorVersionControlBuildToolsAndAIAreGroups(t *testing.T) {
+func TestOnlyEntriesWithPagesAreGroups(t *testing.T) {
 	for id := pageID(0); id < pageCount; id++ {
-		if got, want := isGroup(id), id == pageAppearance || id == pageEditor || id == pageVersionControl || id == pageBuild || id == pageTools || id == pageAI; got != want {
+		if got, want := isGroup(id), id == pageAppearance || id == pageEditor || id == pageVersionControl || id == pageBuild || id == pageLanguages || id == pageTools || id == pageAI; got != want {
 			t.Errorf("isGroup(%d) = %v, want %v", id, got, want)
 		}
 	}
@@ -156,7 +156,7 @@ func TestDefaultSidebarListsTheTopLevelWithAppearanceExpanded(t *testing.T) {
 		{page: pagePlugins},
 		{page: pageVersionControl, group: true},
 		{page: pageBuild, group: true},
-		{page: pageLanguages},
+		{page: pageLanguages, group: true},
 		{page: pageTools, group: true},
 		{page: pageAI, group: true},
 		{page: pageAbout},
@@ -170,13 +170,13 @@ func TestCollapsedGroupHidesItsPages(t *testing.T) {
 	var open [pageCount]bool
 	rows := appendVisible(nil, english(), &open, "")
 	if len(rows) != 10 {
-		t.Fatalf("rows = %v, want the six groups and the four pages on the top level", rows)
+		t.Fatalf("rows = %v, want the seven groups and the three pages on the top level", rows)
 	}
 	for _, r := range rows {
 		if r.level != 0 || r.expanded {
 			t.Fatalf("row %+v should be on the top level and not expanded", r)
 		}
-		if want := r.page == pageAppearance || r.page == pageEditor || r.page == pageVersionControl || r.page == pageBuild || r.page == pageTools || r.page == pageAI; r.group != want {
+		if want := r.page == pageAppearance || r.page == pageEditor || r.page == pageVersionControl || r.page == pageBuild || r.page == pageLanguages || r.page == pageTools || r.page == pageAI; r.group != want {
 			t.Fatalf("row %+v: group = %v, want %v", r, r.group, want)
 		}
 	}

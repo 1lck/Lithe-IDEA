@@ -413,7 +413,14 @@ func (a *App) lspStatusMenu(anchor ui.Box) {
 			if version := server.session.Version; version != "" {
 				description += " · " + version
 			}
-			menu.Sub(id, func(sub *ui.MenuItems) {
+			name := id
+			if server.session.Version == "" && server.session.PluginName != "" {
+				name = server.session.PluginName
+			}
+			if server.session.Script != "" {
+				description += " · " + server.session.Script
+			}
+			menu.Sub(name, func(sub *ui.MenuItems) {
 				if sub.Item(viewLogs).Icon(icons.FileText).Clicked() {
 					ui.After(func() { a.showLSPLog(p, id) })
 				}
@@ -507,6 +514,9 @@ func (a *App) lspStatusMenu(anchor ui.Box) {
 			}
 		}
 		menu.Separator()
+		if menu.Item(i18n.Shared(language, "desktop.languageServers.title")).Icon(icons.Settings).Clicked() {
+			ui.After(func() { a.openSettingsPage(surfaceMenu, settingsLanguageServersPage) })
+		}
 		if menu.Item(i18n.Shared(language, "desktop.lsp.managePlugins")).Icon(icons.Settings).Clicked() {
 			ui.After(func() { a.openPluginSettings(surfaceMenu) })
 		}

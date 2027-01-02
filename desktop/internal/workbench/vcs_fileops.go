@@ -14,6 +14,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pathset"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -290,12 +291,10 @@ func vcsParentDirsInsideWorkspace(workspaceRoot string, fullPaths []string) ([]s
 			if dir == "." {
 				dir = ""
 			}
-			if !slices.Contains(dirs, dir) {
-				dirs = append(dirs, dir)
-			}
+			dirs = append(dirs, dir)
 		}
 	}
-	return dirs, nil
+	return pathset.Unique(dirs), nil
 }
 
 func (a *App) treeFileMoveFailed(op string, rename bool, err error) {

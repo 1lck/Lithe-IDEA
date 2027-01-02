@@ -46,6 +46,8 @@ type Artifact struct {
 	ID, Version, CacheKey, URL, SHA256, Archive string
 	Mirrors                                     []string
 	StripPrefix, Home, Executable               string
+	// RequireExecutable restores the owner execute bit for a directly launched binary.
+	RequireExecutable bool
 }
 
 // Installation names a completed immutable generation. Directory is the
@@ -285,7 +287,13 @@ func (m *Manager) check(artifact Artifact) error {
 			}
 		}
 	}
-	if artifact.Archive != "zip" && artifact.Archive != "tar.gz" {
+	switch artifact.Archive {
+	case "zip", "tar.gz", "tar.xz":
+	case "gz", "raw":
+		if artifact.Executable == "" || artifact.Home != "" || artifact.StripPrefix != "" {
+			return ErrArtifact
+		}
+	default:
 		return ErrArtifact
 	}
 	return nil

@@ -2,6 +2,10 @@
 
 状态：已实现
 
+归档日期：2027-01-02
+
+[按语言配置语言服务器](../../implemented/architecture/2027-01-02-language-server-configuration-and-tuning-scripts.md) 已替代本决策。
+
 ## 先说结论
 
 Java 现在有两个插件：Java Support（JDT LS，补全、诊断、运行、调试都有，安装包约 250 MiB）和 Java Support Lite（原名 Java Navigation，插件 ID 仍为 `io.github.lithe-idea.java-navigation`；不依赖 JDT，只做跳转、引用和文档结构，安装包约 1 MiB）。两个都为 `java` 声明了语言服务器，同时启用时宿主会静默选中其中一个，另一个形同失效。现在规定：同一语言只由一个已启用插件提供语言服务器。启用或安装其中一个，另一个会被自动停用，宿主告诉用户停用了谁、为什么。两个插件作为同一语言的“完整版”和“轻量版”二选一，不分工合作。
@@ -48,4 +52,4 @@ Java 现在有两个插件：Java Support（JDT LS，补全、诊断、运行、
 
 ## 适用范围
 
-Viva 客户端（`desktop/`）的插件启用与安装：Core 的 `plugins.installed.lifecycle`、`desktop/internal/core/plugin_lifecycle.go`、`desktop/internal/pluginmanager/`、`desktop/internal/pluginservice/lifecycle.go`、`desktop/internal/workbench/plugins.go`、`desktop/internal/workbench/plugin_displace.go`。启用、禁用、卸载的其余规则见[Viva 确认安装即启用插件，卸载先停进程再清理状态目录](../bug-fix/2026-11-13-viva-plugin-install-enables-and-uninstall-cleans-state.md)。
+Viva 客户端（`desktop/`）的插件启用与安装：Core 的 `plugins.installed.lifecycle`、`desktop/internal/core/plugin_lifecycle.go`、`desktop/internal/pluginmanager/`、`desktop/internal/pluginservice/lifecycle.go`、`desktop/internal/workbench/plugins.go`、`desktop/internal/workbench/plugin_displace.go`。启用、禁用、卸载的其余规则见[Viva 确认安装即启用插件，卸载先停进程再清理状态目录](../../implemented/bug-fix/2026-11-13-viva-plugin-install-enables-and-uninstall-cleans-state.md)。

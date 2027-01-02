@@ -178,7 +178,7 @@ func (w *previewWindow) appendFlowGap(out []editorview.DocBlockCandidate, src ro
 			continue
 		}
 		height := float32(0)
-		if !opened {
+		if !opened && (next == nil || !next.structure) {
 			below := next
 			for k := i + 1; k < n; k++ {
 				if flowBlankIsParagraph(k, n, prev == nil, next == nil) {
@@ -247,7 +247,7 @@ func (w *previewWindow) buildFlowCandidates(src rope.Rope) {
 		} else if prev != nil && from > to {
 			before = flowGap(prev, next)
 		}
-		hash := next.hash
+		hash := next.hash ^ uint64(next.align)<<60
 		if next.toc {
 			hash = l.tocHash(src)
 		} else {
@@ -264,7 +264,7 @@ func (w *previewWindow) buildFlowCandidates(src rope.Rope) {
 		l.candidates = append(l.candidates, editorview.DocBlockCandidate{
 			StartLine: next.first, EndLine: next.last, ContentHash: hash,
 			Flow: editorview.DocBlockFlow{
-				Before: before, InsetLeft: next.insetLeft(), InsetRight: next.insetRight(),
+				Spacer: next.structure, Before: before, InsetLeft: next.insetLeft(), InsetRight: next.insetRight(),
 			},
 		})
 	}
@@ -280,6 +280,17 @@ func (l *liveEditor) linkFlowRange(src rope.Rope, from, end int) {
 	for i := max(from, 0); i < len(l.blocks); i++ {
 		b := &l.blocks[i]
 		was := *b
+		b.containers, b.align = "", markdown.AlignLeft
+		if i > 0 {
+			b.containers = l.blocks[i-1].containers
+		}
+		if n := len(b.containers); n > 0 {
+			b.align = markdown.Align(b.containers[n-1])
+		}
+		if b.html {
+			text, _ := src.Substring(src.LineStart(b.first), src.LineEnd(b.last))
+			b.linkHTML(text)
+		}
 		switch b.kind {
 		case markdown.Item:
 			b.indent = b.level + 1
@@ -430,33 +441,6 @@ func (w *previewWindow) layoutFlowBlock(_ *gfx.Canvas, l editorview.DocBlockLayo
 			}
 		}
 	}
-}
-
-// htmlBlockAlign reads common GitHub README alignment attributes on opening
-// HTML block tags (<p align="center">, <div align="center">, <center>, <h1 align="center">).
-func (w *previewWindow) htmlBlockAlign(startLine int) markdown.Align {
-	if w.sourceView == nil {
-		return markdown.AlignLeft
-	}
-	src := w.sourceView.TextSnapshot()
-	if startLine < 0 || startLine >= src.LineCount() {
-		return markdown.AlignLeft
-	}
-	line := strings.TrimSpace(strings.TrimSuffix(src.Line(startLine), "\r"))
-	if !strings.HasPrefix(line, "<") {
-		return markdown.AlignLeft
-	}
-	lower := strings.ToLower(line)
-	if strings.HasPrefix(lower, "<center") {
-		return markdown.AlignCenter
-	}
-	if strings.Contains(lower, `align="center"`) || strings.Contains(lower, `align='center'`) {
-		return markdown.AlignCenter
-	}
-	if strings.Contains(lower, `align="right"`) || strings.Contains(lower, `align='right'`) {
-		return markdown.AlignRight
-	}
-	return markdown.AlignLeft
 }
 
 // layoutMathBlock centers a formula, and keeps it in view under its source

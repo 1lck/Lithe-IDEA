@@ -143,6 +143,7 @@ func runtimeFixtureBinary(t testing.TB) []byte {
 
 // The fallback TestMain probe handles the test binary itself when go is not on PATH.
 func TestMain(m *testing.M) {
+	runServerScriptFixture()
 	executable, err := os.Executable()
 	if err == nil && filepath.Base(executable) == runtimeFixtureCommand() && len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "--version-readonly") {
 		if os.Args[1] == "--version" {

@@ -855,6 +855,8 @@ type App struct {
 	dnd  dragDrop
 	// treeApps is the Open With submenu of a Project tree row (filetree_openin.go).
 	treeApps treeApps
+	// nativeFind tracks the most recent Find action until the view moves focus or input intervenes.
+	nativeFind *nativeEditorFind
 	// editorFocus is the document whose editor had the keyboard last frame; the file is
 	// saved when the keyboard leaves it (document_autosave.go).
 	editorFocus     int

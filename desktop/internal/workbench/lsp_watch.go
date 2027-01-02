@@ -326,16 +326,13 @@ func filterChangesForOpenDocs(changes []core.PluginWorkspaceFileChange, openDocs
 	if len(openDocs) == 0 {
 		return changes
 	}
+	open := make(map[string]struct{}, len(openDocs))
+	for _, path := range openDocs {
+		open[winpath.Key(path)] = struct{}{}
+	}
 	filtered := make([]core.PluginWorkspaceFileChange, 0, len(changes))
 	for _, change := range changes {
-		owned := false
-		for _, openPath := range openDocs {
-			if winpath.Equal(change.Path, openPath) {
-				owned = true
-				break
-			}
-		}
-		if !owned {
+		if _, owned := open[winpath.Key(change.Path)]; !owned {
 			filtered = append(filtered, change)
 		}
 	}

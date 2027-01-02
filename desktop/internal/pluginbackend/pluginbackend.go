@@ -179,6 +179,9 @@ type StartRequest struct {
 	// When set the runner does not plan again; the plan is still verified
 	// against the installed package exactly like a planned one.
 	Plan *core.PluginBackendPlan
+	// Executable is the program of a Plan whose launch kind is pluginhost.LaunchCommand: the
+	// user's configuration names it and the caller resolved it. Such a start may have no package.
+	Executable string
 	// InitializeTimeoutMilliseconds bounds the provider's startup handshake.
 	// Zero keeps Core's default. A host test whose fixture is a large
 	// instrumented binary raises it so scheduler load cannot masquerade as a
@@ -237,6 +240,7 @@ type Runner struct {
 		mu       sync.Mutex
 		sessions map[string]*eventGate
 	}
+	editorWrites editorWrites
 	// hostAPIFailed receives Core host-API catalog or authorization failures.
 	hostAPIFailed atomic.Pointer[HostAPIFailed]
 	// trace is the detailed-diagnostics switch of the sessions this runner started.
@@ -469,17 +473,9 @@ func New(kernel Kernel, services *pluginhost.Services) *Runner {
 	return r
 }
 
-// Start resolves Core's launch plan, verifies every path it names against the
-// installed package, narrows the host services to what this host can answer and
-// then starts the process.
-func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, error) {
-	if r == nil || r.kernel == nil {
-		return Session{}, errors.New("pluginbackend: no kernel")
-	}
-	if err := checkStartRequest(request); err != nil {
-		return Session{}, err
-	}
-	directories := core.PluginBackendDirectories{
+// Directories are the locations and settings Core plans the start with.
+func (request StartRequest) Directories() core.PluginBackendDirectories {
+	return core.PluginBackendDirectories{
 		PluginDirectory:         request.PackageDirectory,
 		StateDirectory:          request.StateDirectory,
 		WorkspaceStateDirectory: request.WorkspaceStateDirectory,
@@ -490,6 +486,19 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		ProjectSettings:         request.ProjectSettings,
 		ProjectCodeAllowed:      request.ProjectCodeAllowed,
 	}
+}
+
+// Start resolves Core's launch plan, verifies every path it names against the
+// installed package, narrows the host services to what this host can answer and
+// then starts the process.
+func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, error) {
+	if r == nil || r.kernel == nil {
+		return Session{}, errors.New("pluginbackend: no kernel")
+	}
+	if err := checkStartRequest(request); err != nil {
+		return Session{}, err
+	}
+	directories := request.Directories()
 	var plan core.PluginBackendPlan
 	var err error
 	if request.Plan != nil {
@@ -548,6 +557,9 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 	executable := resolved.Executable
 	if executable == "" {
 		executable = resolved.Runtime
+	}
+	if plan.Launch.Kind == pluginhost.LaunchCommand {
+		executable = request.Executable
 	}
 	if executable == "" && plan.Launch.Kind == pluginhost.LaunchSystemCommand {
 		executable, err = pluginhost.ResolveCommand(plan.Launch.Commands, r.commands.Lookup(request.PluginID, r.lookup))
@@ -888,6 +900,13 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 	// pending requests, and cancelled when the backend cancels it.
 	answers := newAnswerGroup(ctx)
 	defer answers.wait()
+	var writes map[int]*editorWrite
+	defer func() {
+		// A malformed event can end the batch before every worker starts.
+		for _, write := range writes {
+			r.editorWrites.finish(write, errHostResponseAborted)
+		}
+	}()
 	// Once nothing serves the session it has ended or is being stopped: a trace switch
 	// would only be refused.
 	defer r.untrackTrace(session.ID)
@@ -906,18 +925,26 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 			return err
 		}
 		terminalState := ""
-		for _, event := range events {
+		writes = r.editorWrites.register(session.PluginID, events)
+		for i, event := range events {
 			switch event.Type {
 			case EventHostRequest:
-				id, err := hostRequestID(event)
-				if err != nil {
-					return err
-				}
-				if id == "" {
-					return errors.New("pluginbackend: a host request carries no identifier")
+				write := writes[i]
+				var id string
+				if write != nil {
+					id = write.requestID
+					delete(writes, i)
+				} else {
+					id, err = hostRequestID(event)
+					if err != nil {
+						return err
+					}
+					if id == "" {
+						return errors.New("pluginbackend: a host request carries no identifier")
+					}
 				}
 				answers.start(id, func(answerCtx context.Context) error {
-					return r.answer(answerCtx, session, event)
+					return r.answer(answerCtx, session, write, event)
 				})
 			case EventHostRequestCancelled:
 				id, err := hostRequestID(event)
@@ -1042,7 +1069,12 @@ func (g *answerGroup) wait() {
 }
 
 // answer relays one forwarded host request through the registered handlers.
-func (r *Runner) answer(ctx context.Context, session Session, event core.BackendEvent) error {
+func (r *Runner) answer(ctx context.Context, session Session, write *editorWrite, event core.BackendEvent) error {
+	receiptErr := errHostResponseAborted
+	if write != nil {
+		ctx = context.WithValue(ctx, editorWriteKey{}, write)
+		defer func() { r.editorWrites.finish(write, receiptErr) }()
+	}
 	var payload struct {
 		HostRequestID string          `json:"hostRequestID"`
 		Service       string          `json:"service"`
@@ -1060,7 +1092,6 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 	service := payload.Service
 	ctx, settle := pluginhost.TrackResponse(ctx)
 	// Release dependent calls even if dispatch or the wire reply panics.
-	receiptErr := errHostResponseAborted
 	defer func() { settle(receiptErr) }()
 	authCtx := ctx
 	if _, bounded := ctx.Deadline(); !bounded {
@@ -1094,7 +1125,14 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 		result, failure = r.services.Respond(pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: session.PluginID, SessionID: session.ID}), method, payload.Params)
 	}
 	var hostFailure *core.PluginHostFailure
+	var refusal error
 	if failure != nil {
+		refusal = errors.New(failure.Code)
+		if write != nil {
+			r.editorWrites.mu.Lock()
+			r.editorWrites.rejectLocked(write, refusal)
+			r.editorWrites.mu.Unlock()
+		}
 		hostFailure = &core.PluginHostFailure{
 			Code:    failure.Code,
 			Message: failure.Message,
@@ -1103,8 +1141,11 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 	}
 	err := r.kernel.RespondPluginHostRequest(ctx, session.ID, payload.HostRequestID, result, hostFailure)
 	receiptErr = err
-	if receiptErr == nil && failure != nil {
-		receiptErr = errors.New(failure.Code)
+	if receiptErr == nil {
+		receiptErr = refusal
+	}
+	if write != nil && receiptErr == nil {
+		receiptErr = ctx.Err()
 	}
 	return err
 }
@@ -1225,6 +1266,13 @@ func Arguments(plan core.PluginBackendPlan, entry string) []string {
 }
 
 func checkStartRequest(request StartRequest) error {
+	// The user's own language server has an identity but no package, manifest or state.
+	if request.Plan != nil && request.Plan.Launch.Kind == pluginhost.LaunchCommand && request.PackageDirectory == "" {
+		if request.PluginID == "" || request.ProviderID == "" || !filepath.IsAbs(request.Executable) {
+			return fmt.Errorf("%w: no server identity or program", ErrRequest)
+		}
+		return nil
+	}
 	if len(request.Manifest) == 0 {
 		return fmt.Errorf("%w: no manifest", ErrRequest)
 	}

@@ -1147,6 +1147,10 @@ func toolchainSourceLabel(language i18n.Language, provider string) string {
 }
 
 func toolchainFailureMessage(language i18n.Language, err error) string {
+	var servers *languageServersError
+	if errors.As(err, &servers) {
+		return languageServersFailure(language, servers.err)
+	}
 	var unavailable *toolchain.UnavailableError
 	if errors.As(err, &unavailable) {
 		return i18n.Shared(language, "desktop.toolchains.invalidDirectory")

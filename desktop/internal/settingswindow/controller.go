@@ -478,7 +478,7 @@ type Options struct {
 	SettingsError      func(operation string, err error)
 	SettingsPages      func(context.Context, i18n.Language) ([]core.SettingsPage, error)
 	SettingsNavigation func(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
-	// Marketplace fetches the enabled source only while the plugin page is open.
+	// Marketplace fetches the community catalog for plugins and language support.
 	Marketplace func(context.Context) (marketplace.Snapshot, error)
 	// MarketplaceIcon reads and compiles a validated entry's SVG off the UI
 	// thread. MarketplaceIconError records a failed read before initials are used.
@@ -534,6 +534,8 @@ type Options struct {
 	// CommandInstalls finds the commands the Installed tab's plugins are missing and installs
 	// them; nil shows no command status.
 	CommandInstalls CommandInstaller
+	// LanguageServerInstalled retries open documents after installing a missing server.
+	LanguageServerInstalled func(languageID string)
 	// UninstallPlugin removes the installed version of a plugin.
 	UninstallPlugin func(id string)
 	// NativeTrusted reports whether the user granted this plugin an always-trust grant
@@ -790,6 +792,11 @@ type Options struct {
 	// Toolchains is the Build settings page's loader. Nil leaves the page unavailable.
 	Toolchains     ToolchainLoader
 	PluginSettings PluginSettingsLoader
+	// LanguageServers reads and writes the configuration of the Language Servers page.
+	LanguageServers LanguageServerSource
+	// ServerReleases and DownloadServer read the upstream catalog and prepare a confirmed release.
+	ServerReleases func(context.Context) (marketplace.ServerCatalog, error)
+	DownloadServer func(context.Context, marketplace.ServerRelease, func(commandinstall.Progress)) (string, error)
 	// InlineGenerators lists enabled workspace ai.generate v1 exports, sorted by ID.
 	InlineGenerators  func() []string
 	AIGeneration      func() AIGenerationSettings
@@ -976,6 +983,11 @@ func (c *Controller) OpenDebuggers(application *app.Application, current Values)
 // OpenLanguages opens the Languages page from the workbench.
 func (c *Controller) OpenLanguages(application *app.Application, current Values) error {
 	return c.open(application, current, pageLanguages)
+}
+
+// OpenLanguageServers shows the language server settings from the LSP status menu.
+func (c *Controller) OpenLanguageServers(application *app.Application, current Values) error {
+	return c.open(application, current, pageLanguageServers)
 }
 
 // OpenToolchains shows the window on the Toolchains page under Build, Execution, Deployment,

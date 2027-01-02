@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"path/filepath"
+	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/gfx"
@@ -171,22 +172,15 @@ func (p *project) documentOwning(focused gfx.ID) *document {
 
 // rowFocused says whether focused is a row of the Project tool window's tree.
 func (t *fileTree) rowFocused(focused gfx.ID) bool {
-	for i := range t.rows {
-		if t.view.RowID(i) == focused {
-			return true
-		}
-	}
-	return false
+	id, row := focused.In(t.view.GetRows())
+	// The rows of plugin views and scratch files follow the tree's and share its identities.
+	return row && !slices.ContainsFunc(t.views.rows, func(r projectViewRow) bool { return r.key == id })
 }
 
 // rowFocused says whether focused is a row of the Problems tool window's tree.
 func (v *problemsView) rowFocused(focused gfx.ID) bool {
-	for i := range v.result.Rows {
-		if v.view.RowID(i) == focused {
-			return true
-		}
-	}
-	return false
+	_, row := focused.In(v.view.GetRows())
+	return row
 }
 
 // selectedFile is the absolute path of the file the selected row belongs to. For a diagnostic,

@@ -5,11 +5,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginlsp"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
@@ -94,9 +98,10 @@ func TestReleasePluginDocumentsInvalidatesOnlyThatPlugin(t *testing.T) {
 func TestDocumentSyncResetInvalidatesInFlightWork(t *testing.T) {
 	var sync documentSync
 	sync.opened, sync.running, sync.uri, sync.pluginID = true, true, "file:///A.java", "java"
+	sync.saveAfterReload = true
 	generation := sync.generation
 	sync.reset()
-	if sync.opened || sync.running || sync.uri != "" || sync.pluginID != "" {
+	if sync.opened || sync.running || sync.saveAfterReload || sync.uri != "" || sync.pluginID != "" {
 		t.Fatalf("reset state = %+v", sync)
 	}
 	if sync.generation == generation {
@@ -223,8 +228,11 @@ func (k *virtualSyncKernel) SyncPluginDocument(_ context.Context, r core.PluginD
 type syncErrorTestKernel struct {
 	mu            sync.Mutex
 	openErr       error
+	openText      string
+	changes       []core.PluginTextChange
 	changeErr     error
 	saveErr       error
+	calls         []string
 	closeErr      error
 	waitCtx       bool
 	openStarted   chan struct{}
@@ -232,6 +240,8 @@ type syncErrorTestKernel struct {
 	saveStarted   chan struct{}
 	closeStarted  chan struct{}
 	unblock       chan struct{}
+	release       func()
+	saveReady     func() bool
 }
 
 func signalSyncStep(ch chan struct{}) {
@@ -262,6 +272,8 @@ func (k *syncErrorTestKernel) SyncPluginDocument(ctx context.Context, request co
 		signalSyncStep(k.openStarted)
 		k.awaitCancelIfConfigured(ctx)
 		k.mu.Lock()
+		k.openText = request.Text
+		k.changes = nil
 		err := k.openErr
 		k.mu.Unlock()
 		if err != nil {
@@ -272,7 +284,11 @@ func (k *syncErrorTestKernel) SyncPluginDocument(ctx context.Context, request co
 	signalSyncStep(k.changeStarted)
 	k.awaitCancelIfConfigured(ctx)
 	k.mu.Lock()
+	k.calls = append(k.calls, "change")
 	err := k.changeErr
+	if err == nil {
+		k.changes = append(k.changes, request.ContentChanges...)
+	}
 	k.mu.Unlock()
 	if err != nil {
 		return core.PluginDocumentSync{}, err
@@ -280,7 +296,10 @@ func (k *syncErrorTestKernel) SyncPluginDocument(ctx context.Context, request co
 	return core.PluginDocumentSync{URI: request.URI, DocumentVersion: 2, Changed: true}, nil
 }
 
-func (k *syncErrorTestKernel) SavePluginDocument(ctx context.Context, _, _, _ string) (bool, error) {
+func (k *syncErrorTestKernel) SavePluginDocument(ctx context.Context, _, _, text string) (bool, error) {
+	k.mu.Lock()
+	k.calls = append(k.calls, "save "+text)
+	k.mu.Unlock()
 	signalSyncStep(k.saveStarted)
 	k.awaitCancelIfConfigured(ctx)
 	k.mu.Lock()
@@ -289,7 +308,7 @@ func (k *syncErrorTestKernel) SavePluginDocument(ctx context.Context, _, _, _ st
 	if err != nil {
 		return false, err
 	}
-	return true, nil
+	return k.saveReady(), nil
 }
 
 func (k *syncErrorTestKernel) ClosePluginDocument(ctx context.Context, _, _ string) error {
@@ -327,12 +346,15 @@ func newDocumentSyncFailureHarness(t *testing.T) (*harness, *project, *document,
 		closeStarted:  make(chan struct{}, 1),
 		unblock:       make(chan struct{}),
 	}
-	t.Cleanup(func() { close(sk.unblock) })
+	sk.release = sync.OnceFunc(func() { close(sk.unblock) })
+	t.Cleanup(sk.release)
 	tracker := pluginlsp.New(sk, "sync-session")
 	server := &pluginServer{
+		project: p,
 		session: &pluginservice.LanguageSession{PluginID: "java", Documents: tracker},
 		cancel:  func() {},
 	}
+	sk.saveReady = server.isReady
 	h.app.pluginServers = map[string]*pluginServer{"java": server}
 	h.app.pluginServerLanguages = map[string]string{"java": "java"}
 	t.Cleanup(func() {
@@ -340,6 +362,264 @@ func newDocumentSyncFailureHarness(t *testing.T) (*harness, *project, *document,
 		h.app.pluginServerLanguages = nil
 	})
 	return h, p, d, server, sk, logger
+}
+
+func openDocumentForSyncTest(t *testing.T) (*harness, *project, *document, *pluginServer, *syncErrorTestKernel) {
+	t.Helper()
+	h, p, d, server, sk := prepareReloadSyncTest(t)
+	h.app.startDocumentSync(p, d)
+	awaitStateWithin(t, h, 3*time.Second, "initial sync", func() bool {
+		return d.sync.opened && !d.checking && !d.checkPending
+	})
+	return h, p, d, server, sk
+}
+
+func prepareReloadSyncTest(t *testing.T) (*harness, *project, *document, *pluginServer, *syncErrorTestKernel) {
+	t.Helper()
+	h, p, d, server, sk, _ := newDocumentSyncFailureHarness(t)
+	h.app.settings.DisableAutoSave = true
+	// Drive disk observations explicitly so native events cannot race a test read.
+	if watch := p.docs.watches[p.root]; watch != nil {
+		watch.close()
+		delete(p.docs.watches, p.root)
+	}
+	return h, p, d, server, sk
+}
+
+func assertDocumentSyncCalls(t *testing.T, h *harness, sk *syncErrorTestKernel, want ...string) {
+	t.Helper()
+	// The Change callback may have started an asynchronous Save.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	h.settleWithin(ctx)
+	sk.mu.Lock()
+	defer sk.mu.Unlock()
+	if !slices.Equal(sk.calls, want) {
+		t.Fatalf("document notifications = %q, want %q", sk.calls, want)
+	}
+	// Reconstruct the server's buffer from the actual Open and Change
+	// payloads. A matching Save argument alone cannot prove it caught up.
+	if len(want) == 0 || !strings.HasPrefix(want[len(want)-1], "save ") {
+		return
+	}
+	buf := rope.FromString(sk.openText)
+	offset := func(p core.PluginDocumentPosition) int {
+		t.Helper()
+		at, err := editorview.OffsetOfSnapshot(buf, p.Line, p.UTF16Column)
+		if err != nil {
+			t.Fatalf("invalid change position %+v: %v", p, err)
+		}
+		return at
+	}
+	for _, change := range sk.changes {
+		if r := change.Range; r != nil {
+			buf = buf.Replace(offset(r.Start), offset(r.End), []byte(change.Text))
+		} else {
+			buf = rope.FromString(change.Text)
+		}
+	}
+	if saved := strings.TrimPrefix(want[len(want)-1], "save "); buf.String() != saved {
+		t.Fatalf("server saw %q after Change, Save received %q", buf.String(), saved)
+	}
+}
+
+func TestDocumentSyncExternalReloadBeforeServerRegistration(t *testing.T) {
+	for _, scenario := range []string{"latest", "local edit", "read failed", "close", "restart"} {
+		t.Run(scenario, func(t *testing.T) {
+			h, p, d, server, sk := prepareReloadSyncTest(t)
+			a := h.app
+			id := server.session.PluginID
+			delete(a.pluginServers, id)
+			delete(a.pluginServerLanguages, d.languageID)
+			a.pluginServerStarting = map[string]bool{d.languageID: true}
+			for _, text := range []string{"first", "latest"} {
+				baseline := d.view.SavedSnapshot()
+				content := editorview.PrepareAgainst(baseline, []byte(text))
+				a.applyDocumentCheck(p, d, baseline, content, true, true, nil, []byte(text))
+			}
+			switch scenario {
+			case "local edit":
+				if err := d.view.ApplyEdits([]editorview.TextEdit{{Text: "local"}}); err != nil {
+					t.Fatal(err)
+				}
+			case "read failed":
+				a.applyDocumentCheck(p, d, d.view.SavedSnapshot(), editorview.Content{}, false, false, errors.New("read"), nil)
+				// A successful retry with unchanged bytes must not revive the save.
+				d.checkFailed = false
+				a.applyDocumentCheck(p, d, d.view.SavedSnapshot(), editorview.Content{}, false, false, nil, nil)
+			}
+
+			delete(a.pluginServerStarting, d.languageID)
+			a.pluginServerLanguages[d.languageID] = id
+			register := func(s *pluginServer) {
+				a.pluginServers[id] = s
+				a.releasePluginDocuments(id)
+				a.openDocumentsForPlugin(p, s, d.languageID)
+			}
+			register(server)
+			if !d.sync.running {
+				t.Fatal("registration did not start Open")
+			}
+			ready := core.BackendEvent{Type: "stateChanged", State: "ready"}
+			// Replace or close before the window accepts the first Open.
+			switch scenario {
+			case "close":
+				a.removeDocument(p, d)
+				if p.docs.byPath(d.path) != nil {
+					t.Fatal("document stayed open")
+				}
+			case "restart":
+				old := server
+				server = &pluginServer{
+					project: p,
+					session: &pluginservice.LanguageSession{PluginID: id, Documents: pluginlsp.New(sk, "replacement")},
+					cancel:  func() {},
+				}
+				sk.saveReady = server.isReady
+				register(server)
+				old.forwardBuild(ready)
+				a.recordPluginServerReady(old)
+			}
+			if scenario != "close" {
+				awaitStateWithin(t, h, 3*time.Second, "registered Open", func() bool { return a.semanticDocumentReady(d) })
+			}
+			assertDocumentSyncCalls(t, h, sk)
+			if scenario == "latest" && sk.openText != "latest" {
+				t.Fatalf("Open text = %q, want latest", sk.openText)
+			}
+			server.forwardBuild(ready)
+			a.recordPluginServerReady(server)
+			a.recordPluginServerReady(server)
+			if scenario == "latest" {
+				assertDocumentSyncCalls(t, h, sk, "save latest")
+			} else {
+				assertDocumentSyncCalls(t, h, sk)
+			}
+		})
+	}
+}
+
+func TestDocumentSyncExternalReloadSavesOnlyTheAcceptedRevision(t *testing.T) {
+	for _, scenario := range []string{"reload", "superseded", "waiting for ready", "pending editor save", "local edit", "change failed", "conflict", "conflict cleared", "read failed"} {
+		t.Run(scenario, func(t *testing.T) {
+			h, p, d, server, sk := openDocumentForSyncTest(t)
+			ready := core.BackendEvent{Type: "stateChanged", State: "ready"}
+			if scenario != "waiting for ready" && scenario != "pending editor save" {
+				server.forwardBuild(ready)
+			}
+			reload := func(text string) {
+				baseline := d.view.SavedSnapshot()
+				content := editorview.PrepareAgainst(baseline, []byte(text))
+				h.app.applyDocumentCheck(p, d, baseline, content, true, true, nil, []byte(text))
+			}
+			var want []string
+			switch scenario {
+			case "pending editor save":
+				reload("external")
+				awaitDocumentState(t, h, func() bool { return !d.sync.running })
+				assertDocumentSyncCalls(t, h, sk, "change")
+				view := d.custom.view
+				d.custom.view = &customEditorView{save: &customEditorSave{stop: func() {}}}
+				if !d.dirty() || d.dirtySnapshot() {
+					t.Fatal("pending save should protect the tab without changing the snapshot")
+				}
+				server.forwardBuild(ready)
+				h.app.recordPluginServerReady(server)
+				d.custom.view = view
+				h.app.recordPluginServerReady(server)
+				want = []string{"change", "save external"}
+			case "waiting for ready":
+				reload("first")
+				awaitDocumentState(t, h, func() bool { return !d.sync.running })
+				reload("latest")
+				awaitDocumentState(t, h, func() bool { return !d.sync.running })
+				assertDocumentSyncCalls(t, h, sk, "change", "change")
+				server.forwardBuild(ready)
+				h.app.recordPluginServerReady(server)
+				h.app.recordPluginServerReady(server)
+				want = []string{"change", "change", "save latest"}
+			case "read failed":
+				reload("external")
+				h.app.applyDocumentCheck(p, d, d.view.SavedSnapshot(), editorview.Content{}, false, false, errors.New("read"), nil)
+				want = []string{"change"}
+			case "conflict":
+				d.conflicted = true
+				reload("conflicting")
+				defer h.app.clearDocumentConflict(d)
+			case "conflict cleared":
+				reload("external")
+				h.app.applyDocumentCheck(p, d, d.view.SavedSnapshot(), editorview.Content{}, false, false, os.ErrNotExist, nil)
+				if !d.conflicted {
+					t.Fatal("the deleted file did not enter conflict")
+				}
+				// Restoring identical bytes must not revive the invalidated save.
+				h.app.applyDocumentCheck(p, d, d.view.SavedSnapshot(), editorview.Content{}, false, false, nil, nil)
+				want = []string{"change"}
+			case "change failed":
+				sk.changeErr = errors.New("change failed")
+				reload("failed")
+				want = []string{"change"}
+			case "local edit":
+				reload("external")
+				if err := d.view.ApplyEdits([]editorview.TextEdit{{Text: "local"}}); err != nil {
+					t.Fatal(err)
+				}
+				want = []string{"change", "change"}
+			default:
+				reload("second\n")
+				want = []string{"change", "save second\n"}
+				if scenario == "superseded" {
+					// No window turn has accepted the first change yet.
+					reload("third\n")
+					want = []string{"change", "change", "save third\n"}
+				}
+				// A second observation of the same disk snapshot is a no-op.
+				h.app.applyDocumentCheck(p, d, d.view.SavedSnapshot(), editorview.Content{}, false, false, nil, nil)
+			}
+			awaitStateWithin(t, h, 3*time.Second, "reload sync result", func() bool { return !d.sync.running })
+			assertDocumentSyncCalls(t, h, sk, want...)
+		})
+	}
+}
+
+func TestDocumentSyncExternalReloadReadFailureInvalidatesSaveDuringRetry(t *testing.T) {
+	h, p, d, server, sk := openDocumentForSyncTest(t)
+	server.forwardBuild(core.BackendEvent{Type: "stateChanged", State: "ready"})
+	sk.setWaitCtx(true)
+	read := h.app.documentReader
+	defer func() { h.app.documentReader = read }()
+	check := func(reader func(string) ([]byte, error)) {
+		h.app.documentReader = reader
+		d.checkPending = true
+		h.app.scheduleDocumentChecks(p)
+	}
+	check(func(string) ([]byte, error) { return []byte("external"), nil })
+	awaitValueWithin(t, h, 3*time.Second, sk.changeStarted, "reload Change")
+
+	// Queue the retry before the failed check returns to the window. Its
+	// scheduling clears checkFailed while Change is still in flight.
+	check(func(string) ([]byte, error) { return nil, errors.New("read failed") })
+	started, resume := make(chan struct{}, 1), make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	check(func(string) ([]byte, error) {
+		signalSyncStep(started)
+		select {
+		case <-resume:
+			return []byte("external"), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	awaitValueWithin(t, h, 3*time.Second, started, "disk retry")
+	sk.release()
+	awaitStateWithin(t, h, 3*time.Second, "Change during retry", func() bool { return !d.sync.running })
+	if !d.checking || ctx.Err() != nil {
+		t.Fatal("the retry did not stay blocked until Change completed")
+	}
+	close(resume)
+	awaitDocumentState(t, h, func() bool { return !d.checking && !d.checkPending })
+	assertDocumentSyncCalls(t, h, sk, "change")
 }
 
 func TestDocumentSyncReportsNonCancelFailuresAndSuppressesCancellation(t *testing.T) {

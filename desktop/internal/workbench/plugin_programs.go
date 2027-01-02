@@ -197,7 +197,7 @@ func (a *App) detachPluginPrograms(id string) (*pluginservice.LanguageSession, f
 				failures = append(failures, res.stop(ctx))
 			}
 			if res.service != nil {
-				failures = append(failures, res.service.StopDisplaced(ctx, id, res.server))
+				failures = append(failures, res.service.StopPrograms(ctx, id, res.server))
 			}
 		}
 		return errors.Join(failures...)
@@ -316,7 +316,7 @@ func awaitPeerDetach(ctx context.Context, peer peerPluginWindow, ch <-chan peerD
 				*failures = append(*failures, tab.closePluginProviders(ctx, id))
 				if svc := tab.plugins; svc != nil && !seen[svc] {
 					seen[svc] = true
-					*failures = append(*failures, svc.StopDisplaced(ctx, id, nil))
+					*failures = append(*failures, svc.StopPrograms(ctx, id, nil))
 				}
 			}
 			return peerDetachResult{}, false
@@ -470,7 +470,7 @@ func (a *App) detachLocalPluginPrograms(id string) (*pluginservice.LanguageSessi
 			currentServer = server
 		} else {
 			stops = append(stops, func(ctx context.Context) error {
-				return service.StopDisplaced(ctx, id, server)
+				return service.StopPrograms(ctx, id, server)
 			})
 		}
 	}

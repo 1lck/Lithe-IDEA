@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/ulikunitz/xz"
 )
 
 const (
@@ -33,13 +34,14 @@ type archiveLink struct {
 }
 
 type extraction struct {
-	ctx     context.Context
-	root    *os.Root
-	prefix  string
-	paths   map[string]string
-	links   []archiveLink
-	total   int64
-	entries int
+	ctx        context.Context
+	root       *os.Root
+	prefix     string
+	executable string
+	paths      map[string]string
+	links      []archiveLink
+	total      int64
+	entries    int
 }
 
 func extract(ctx context.Context, file *os.File, directory string, artifact Artifact) (_ []inventoryEntry, err error) {
@@ -49,6 +51,9 @@ func extract(ctx context.Context, file *os.File, directory string, artifact Arti
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	x := extraction{ctx: ctx, root: root, prefix: artifact.StripPrefix, paths: make(map[string]string)}
+	if artifact.RequireExecutable && artifact.Executable != "" {
+		x.executable = path.Join(artifact.Home, artifact.Executable)
+	}
 	switch artifact.Archive {
 	case "zip":
 		info, err := file.Stat()
@@ -83,12 +88,38 @@ func extract(ctx context.Context, file *os.File, directory string, artifact Arti
 				return nil, err
 			}
 		}
-	case "tar.gz":
-		reader, err := gzip.NewReader(contextReader{ctx, file})
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrArchive, err)
+	case "raw", "gz", "tar.gz", "tar.xz":
+		var reader io.Reader = contextReader{ctx, file}
+		switch artifact.Archive {
+		case "tar.xz":
+			reader, err = xz.NewReader(reader)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrArchive, err)
+			}
+		case "tar.gz", "gz":
+			stream, err := gzip.NewReader(reader)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrArchive, err)
+			}
+			defer func() { err = errors.Join(err, stream.Close()) }()
+			reader = stream
 		}
-		defer func() { err = errors.Join(err, reader.Close()) }()
+		if artifact.Archive == "raw" || artifact.Archive == "gz" {
+			name := filepath.FromSlash(artifact.Executable)
+			if err := root.MkdirAll(filepath.Dir(name), 0700); err != nil {
+				return nil, err
+			}
+			out, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0700)
+			if err != nil {
+				return nil, err
+			}
+			n, err := io.Copy(out, io.LimitReader(contextReader{ctx, reader}, maxExpandedBytes+1))
+			err = errors.Join(err, out.Close())
+			if err != nil || n == 0 || n > maxExpandedBytes {
+				return nil, errors.Join(ErrArchive, err)
+			}
+			break
+		}
 		archive := tar.NewReader(reader)
 		for {
 			if err := ctx.Err(); err != nil {
@@ -96,7 +127,7 @@ func extract(ctx context.Context, file *os.File, directory string, artifact Arti
 			}
 			header, err := archive.Next()
 			if errors.Is(err, io.EOF) {
-				// Finish gzip validation, including its checksum and trailer. Bound
+				// Finish stream validation, including its checksum and trailer. Bound
 				// ignored tar padding so trailing compression cannot evade limits.
 				remaining := maxExpandedBytes - x.total
 				n, tailErr := io.Copy(io.Discard, io.LimitReader(contextReader{ctx, reader}, remaining+1))
@@ -191,6 +222,11 @@ func (x *extraction) entry(raw string, mode fs.FileMode, size int64, source io.R
 		}
 		x.links = append(x.links, archiveLink{filepath.FromSlash(name), filepath.FromSlash(target), hard})
 		return nil
+	}
+	// Some upstream ZIPs omit Unix permissions. Set the owner bit before
+	// recording the immutable inventory, only for the requested regular file.
+	if name == x.executable {
+		mode |= 0o100
 	}
 	file, err := x.root.OpenFile(filepath.FromSlash(name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode.Perm()|0o600)
 	if err != nil {

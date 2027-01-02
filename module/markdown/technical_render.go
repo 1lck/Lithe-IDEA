@@ -327,7 +327,7 @@ func renderTechnicalWithError(parent context.Context, k technicalKey, labels *[]
 			}
 			return gfx.Bitmap{}, ""
 		}
-		bitmap := decodeImageBytes(png, "image/png", "", 0)
+		bitmap := decodeImageBytes(png, maxTechnicalSide)
 		if bitmap.Width > 0 && scale > 1 {
 			bitmap.Width = max(1, int(width))
 			bitmap.Height = max(1, int(height))

@@ -97,7 +97,7 @@ func (w *retiredPluginWindow) stop(ctx context.Context, id string, facts pluginb
 		}
 	}
 	if tab := w.tab.Value(); tab != nil {
-		return errors.Join(tab.closePluginProviders(ctx, id), tab.plugins.StopDisplaced(ctx, id, nil))
+		return errors.Join(tab.closePluginProviders(ctx, id), tab.plugins.StopPrograms(ctx, id, nil))
 	}
 	return w.sessions.StopOrphans(ctx, id, facts)
 }

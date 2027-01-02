@@ -150,8 +150,9 @@ func before(a, b Diagnostic) bool {
 // A file key is present exactly while it holds at least one diagnostic, so the
 // set never keeps an empty entry behind.
 type Set struct {
-	mu    sync.Mutex
-	files map[string][]Diagnostic
+	mu     sync.Mutex
+	files  map[string][]Diagnostic
+	counts [SeverityHint + 1]int
 }
 
 // NewSet returns an empty set.
@@ -189,15 +190,18 @@ func (s *Set) Replace(fileKey string, diagnostics []Diagnostic) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(stored) == 0 {
-		delete(s.files, fileKey)
-		return nil
-	}
-	if _, present := s.files[fileKey]; !present && len(s.files) >= MaxFiles {
+	if _, present := s.files[fileKey]; len(stored) > 0 && !present && len(s.files) >= MaxFiles {
 		return fmt.Errorf("%w: %d files already hold diagnostics, limit %d", ErrTooMany, len(s.files), MaxFiles)
+	}
+	s.clearLocked(fileKey)
+	if len(stored) == 0 {
+		return nil
 	}
 	if s.files == nil {
 		s.files = make(map[string][]Diagnostic)
+	}
+	for _, d := range stored {
+		s.counts[d.Severity]++
 	}
 	s.files[fileKey] = stored
 	return nil
@@ -208,6 +212,13 @@ func (s *Set) Replace(fileKey string, diagnostics []Diagnostic) error {
 func (s *Set) Clear(fileKey string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.clearLocked(fileKey)
+}
+
+func (s *Set) clearLocked(fileKey string) {
+	for _, d := range s.files[fileKey] {
+		s.counts[d.Severity]--
+	}
 	delete(s.files, fileKey)
 }
 
@@ -216,6 +227,17 @@ func (s *Set) ClearAll() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.files = make(map[string][]Diagnostic)
+	clear(s.counts[:])
+}
+
+// ForFile returns one file's markers in the same order as All without copying
+// and sorting the whole workspace on the window thread.
+func (s *Set) ForFile(fileKey string) []Diagnostic {
+	s.mu.Lock()
+	items := append([]Diagnostic(nil), s.files[fileKey]...)
+	s.mu.Unlock()
+	sort.Slice(items, func(i, j int) bool { return before(items[i], items[j]) })
+	return items
 }
 
 // All returns every diagnostic in a deterministic order: by file key, then
@@ -242,9 +264,9 @@ func (s *Set) Counts() map[Severity]int {
 	defer s.mu.Unlock()
 
 	counts := make(map[Severity]int, 4)
-	for _, diagnostics := range s.files {
-		for _, diagnostic := range diagnostics {
-			counts[diagnostic.Severity]++
+	for severity, count := range s.counts {
+		if count > 0 {
+			counts[Severity(severity)] = count
 		}
 	}
 	return counts
@@ -266,8 +288,8 @@ func (s *Set) Files() []string {
 // totalLocked counts the stored diagnostics. The caller holds s.mu.
 func (s *Set) totalLocked() int {
 	total := 0
-	for _, diagnostics := range s.files {
-		total += len(diagnostics)
+	for _, count := range s.counts {
+		total += count
 	}
 	return total
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -28,6 +29,47 @@ type deletedGitRepoCandidate struct {
 	root    string
 	changes []core.GitChange
 	rel     func(file string) (string, bool)
+}
+
+// stagedChangeIndex finds the staged changes at or below a path without reading every change:
+// order holds their places in changes, sorted by path.
+type stagedChangeIndex struct {
+	changes []core.GitChange
+	order   []int
+}
+
+// indexStagedChanges indexes the entries Core may have to reconcile. Core owns A/C vs M/D/R,
+// conflict exclusion, and on-disk checks; here we only skip entries that are not staged
+// two-character statuses so clean/untracked deletes avoid unnecessary Core or remote calls.
+func indexStagedChanges(changes []core.GitChange) *stagedChangeIndex {
+	x := &stagedChangeIndex{changes: changes}
+	for i, ch := range changes {
+		if ch.Staged && len(ch.Status) == 2 && ch.Path != "" {
+			x.order = append(x.order, i)
+		}
+	}
+	slices.SortStableFunc(x.order, func(i, j int) int { return strings.Compare(changes[i].Path, changes[j].Path) })
+	return x
+}
+
+// under returns the indexed changes at prefix or below it, in the order of the status.
+func (x *stagedChangeIndex) under(prefix string) []core.GitChange {
+	var found []int
+	// The path itself and what lies below it are two runs: "a", "a.go" and "a/b" sort in this order.
+	collect := func(from string, belongs func(string) bool) {
+		at, _ := slices.BinarySearchFunc(x.order, from, func(i int, want string) int { return strings.Compare(x.changes[i].Path, want) })
+		for ; at < len(x.order) && belongs(x.changes[x.order[at]].Path); at++ {
+			found = append(found, x.order[at])
+		}
+	}
+	collect(prefix, func(at string) bool { return at == prefix })
+	collect(prefix+"/", func(at string) bool { return strings.HasPrefix(at, prefix+"/") })
+	slices.Sort(found)
+	out := make([]core.GitChange, len(found))
+	for i, at := range found {
+		out[i] = x.changes[at]
+	}
+	return out
 }
 
 func (p *project) captureDeletedGitSelection(full []string) []deletedGitSelection {
@@ -80,6 +122,7 @@ func (p *project) captureDeletedGitSelection(full []string) []deletedGitSelectio
 	var order []int
 	byRepo := make(map[int][]core.GitChange)
 	seen := make(map[int]map[string]bool)
+	staged := make(map[int]*stagedChangeIndex)
 	for _, file := range full {
 		bestIdx := -1
 		bestRel := ""
@@ -100,16 +143,10 @@ func (p *project) captureDeletedGitSelection(full []string) []deletedGitSelectio
 		if prefix == "" {
 			continue
 		}
-		for _, ch := range candidates[bestIdx].changes {
-			// Core owns A/C vs M/D/R, conflict exclusion, and on-disk checks; here we only
-			// skip entries that are not staged two-character statuses so clean/untracked
-			// deletes avoid unnecessary Core or remote calls.
-			if !ch.Staged || len(ch.Status) != 2 || ch.Path == "" {
-				continue
-			}
-			if ch.Path != prefix && !strings.HasPrefix(ch.Path, prefix+"/") {
-				continue
-			}
+		if staged[bestIdx] == nil {
+			staged[bestIdx] = indexStagedChanges(candidates[bestIdx].changes)
+		}
+		for _, ch := range staged[bestIdx].under(prefix) {
 			if seen[bestIdx] == nil {
 				seen[bestIdx] = make(map[string]bool)
 				order = append(order, bestIdx)

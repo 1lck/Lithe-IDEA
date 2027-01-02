@@ -27,3 +27,9 @@ func Equal(a, b string) bool {
 	}
 	return equal(Long(a), Long(b))
 }
+
+// Key returns one text for every spelling of a path that Equal accepts, so many paths can be
+// looked up in a map. It asks the system about p once, where Equal asks about both paths each time.
+func Key(p string) string {
+	return key(Long(p))
+}

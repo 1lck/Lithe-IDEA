@@ -38,7 +38,7 @@ func (a *App) stopBlockedPlugin(blocked pluginservice.BlockedPlugin) {
 	ticket.Suppress()
 	server, stop := a.detachPluginPrograms(blocked.ID)
 	a.background(nil, pluginServerStopTimeout, func(ctx context.Context) func(*App) {
-		err := a.plugins.StopDisplacedWithTicket(ctx, ticket, blocked.ID, server, stop)
+		err := a.plugins.StopProgramsWithTicket(ctx, ticket, blocked.ID, server, stop)
 		return func(a *App) {
 			if err != nil {
 				a.backgroundFailed("plugin_dependency", err)

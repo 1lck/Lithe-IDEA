@@ -38,6 +38,11 @@ type liveBlock struct {
 	definition  bool // one link or footnote definition
 	literal     bool // a marker without its space, still plain text
 	alertHead   bool // only the opening paragraph replaces its marker with a title
+	html        bool
+	structure   bool
+	hasImage    bool
+	align       markdown.Align
+	containers  string
 	alert       string
 	hash        uint64
 }
@@ -133,6 +138,19 @@ func (w *previewWindow) stopLiveEditing() {
 func (w *previewWindow) placeBodyCaret(v *editorview.View, line int) {
 	src := v.TextSnapshot()
 	at := src.LineStart(line)
+	// Opening a README at the start of a raw HTML image block would
+	// immediately expand it to source. Use its following blank line instead.
+	if len(w.parsed.Blocks) > 0 {
+		b := &w.parsed.Blocks[0]
+		if b.Kind == markdown.Paragraph && b.Start == at-w.fmOffset && b.End-b.Start <= maxLiveBlockBytes && htmlImgAttrRe.MatchString(w.source[b.Start:b.End]) {
+			next := w.fileLine(lineOfOffset(w.lineStarts, b.End)) + 1
+			if next < src.LineCount() && src.LineStart(next) == src.LineEnd(next) {
+				at = src.LineStart(next)
+				v.SetSelection(at, at)
+				return
+			}
+		}
+	}
 	if len(w.parsed.Blocks) > 0 && w.parsed.Blocks[0].Kind == markdown.Table && w.parsed.Blocks[0].Start == at-w.fmOffset {
 		b := w.parsed.Blocks[0]
 		if cells := tableRanges(w.parsed.Source()[b.Start:b.End], b.Columns); len(cells) > 0 {
@@ -277,11 +295,12 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	// Simple inline tags stay editable in place. Other HTML needs the whole
 	// block rewritten, which has no exact mapping to the source.
 	inline := false
-	if !fenced && strings.ContainsRune(text, '<') {
+	wiki := strings.Contains(text, "![[")
+	if !fenced && (strings.ContainsRune(text, '<') || wiki && !containsVideoSyntax(text)) {
 		doc.Parse(text)
 		inline = newInlineProjection(&doc, text, refDefs) != nil || newTableProjection(&doc, text, refDefs) != nil
 	}
-	if !fenced && !inline && (strings.ContainsRune(text, '<') || strings.Contains(text, "![[") || containsVideoSyntax(text)) {
+	if !fenced && !inline && (strings.ContainsRune(text, '<') || wiki || containsVideoSyntax(text)) {
 		processed := preprocessRichMarkdown(text)
 		var rawDoc markdown.Document
 		markdownhtml.Parse(&rawDoc, processed)
@@ -305,7 +324,7 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 		w.formatAlertTitle(doc.Spans(&doc.Blocks[0]), b.alert)
 	}
 	// Parsing a single item out of its list loses its parent's indentation.
-	if b != nil && len(doc.Blocks) == 1 {
+	if b != nil && len(doc.Blocks) == 1 && doc.Blocks[0].Kind == b.kind {
 		doc.Blocks[0].Level = b.level
 	}
 	prepared := editorview.PreparedDocBlock{
@@ -417,7 +436,16 @@ func (l *liveEditor) indexSource(doc *markdown.Document, source string, starts [
 			block.ordered = b.Number > 0 || orderedItemRe.MatchString(line)
 		}
 		if b.End-b.Start <= maxLiveBlockBytes {
-			block.hash = maphash.String(l.seed, source[b.Start:b.End]) ^ uint64(b.Level)
+			text := source[b.Start:b.End]
+			block.hasImage = strings.Contains(text, "![") || strings.Contains(text, "<") && htmlImgAttrRe.MatchString(text)
+			block.hash = maphash.String(l.seed, text) ^ uint64(b.Level)
+			if b.Kind == markdown.Paragraph && b.Quote == 0 {
+				text = strings.TrimSpace(text)
+				if strings.HasPrefix(text, "<") {
+					block.html = true
+					block.structure = structureOnly.MatchString(text) || htmlAnchor(text) != ""
+				}
+			}
 		}
 		if l.bareMarker(doc, starts, i) {
 			block.kind, block.level, block.number = markdown.Paragraph, 0, 0

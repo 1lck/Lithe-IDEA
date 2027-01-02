@@ -364,6 +364,7 @@ func (w pluginWorkbench) Selections(ctx context.Context, root, id string) (plugi
 // composition on the window thread before applying the batch as one undoable
 // step. Documents marked large are rejected before taking a full text copy.
 func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginservice.EditRequest) (pluginservice.EditResult, error) {
+	plugin := pluginCaller(ctx)
 	coreEdits := make([]core.EditorTextEdit, 0, len(request.Edits))
 	for _, edit := range request.Edits {
 		if edit.Range.Start.Line < 0 || edit.Range.Start.Column < 0 || edit.Range.End.Line < 0 || edit.Range.End.Column < 0 {
@@ -400,12 +401,13 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		}
 		current := d.view.Revision()
 		if current != request.ExpectedVersion {
+			a.nativeEditorEdit(ctx, d, plugin, current, false)
 			return prepared{}, staleDocument(current)
 		}
 		if d.view.ReadOnly() {
 			return prepared{}, hostError(pluginservice.CodeReadOnly, "The document is read-only.")
 		}
-		if d.view.IsComposing() {
+		if d.view.IsComposing() || d.custom.view.composing() {
 			return prepared{}, hostError(pluginservice.CodeBusy, "An input method composition is active.")
 		}
 		if d.large {
@@ -468,12 +470,13 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		}
 		current := d.view.Revision()
 		if current != request.ExpectedVersion || !d.view.TextSnapshot().Same(snapshot.rope) {
+			a.nativeEditorEdit(ctx, d, plugin, current, false)
 			return pluginservice.EditResult{}, staleDocument(current)
 		}
 		if d.view.ReadOnly() {
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeReadOnly, "The document is read-only.")
 		}
-		if d.view.IsComposing() {
+		if d.view.IsComposing() || d.custom.view.composing() {
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeBusy, "An input method composition is active.")
 		}
 		if d.large {
@@ -494,6 +497,7 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 			}
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "The edits overlap or split a character.")
 		}
+		a.nativeEditorEdit(ctx, d, plugin, current, true)
 		return pluginservice.EditResult{DocumentID: documentPublicID(d), Version: d.view.Revision(), Applied: true}, nil
 	})
 }

@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,7 +11,115 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugindiag"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
+
+func TestWorkspaceDiagnosticsReachProblemsAndRejectLateBufferEvents(t *testing.T) {
+	h := newHarnessWithEmptyPluginService(t)
+	root := t.TempDir()
+	path := filepath.Join(root, "dependency.txt")
+	if err := os.WriteFile(path, []byte("dependency"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	uri, err := h.app.kernel.PluginDocumentURI(t.Context(), path, "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const owner = "dev.lithe.test.diagnostics"
+	server := &pluginServer{project: h.app.project, session: &pluginservice.LanguageSession{PluginID: owner}}
+	h.app.pluginServers = map[string]*pluginServer{owner: server}
+	t.Cleanup(func() { h.app.pluginServers = nil })
+	severity := int(plugindiag.SeverityError)
+	event := core.PluginDiagnosticsEvent{
+		URI:         uri,
+		Diagnostics: []core.PluginDiagnostic{{Message: "missing argument", Severity: &severity}},
+	}
+	h.app.applyServerDiagnostics(server, event)
+	openProblemsPanel(t, h)
+	h.clickNamed(problemsTab(h, true, 1))
+	awaitProblems(t, h)
+	problemsDiagnosticRow(t, h, "missing argument")
+	if h.app.project.docs.byPath(path) != nil || len(h.app.diagnosticsOnLine(owner, path, 0)) != 1 {
+		t.Fatal("the unopened file should have one diagnostic without opening an editor")
+	}
+	if h.app.pluginProblemCount() != 1 || len(h.app.documentMarkers(path)) != 1 {
+		t.Fatal("the status bar and markers should include the published problem")
+	}
+	h.app.applyServerDiagnostics(server, core.PluginDiagnosticsEvent{URI: uri})
+	version := int64(1)
+	event.Version = &version
+	h.app.applyServerDiagnostics(server, event)
+	awaitProblems(t, h)
+	if h.app.problems.projectCount != 0 || h.app.pluginProblemCount() != 0 || len(h.app.diagnosticsOnLine(owner, path, 0)) != 0 {
+		t.Fatal("a late buffer event restored withdrawn workspace diagnostics")
+	}
+}
+
+func TestWorkspaceDiagnosticsRejectQueuedVersionsAfterAnEdit(t *testing.T) {
+	h, _, d, server, _ := openDocumentForSyncTest(t)
+	version := int64(1)
+	event := core.PluginDiagnosticsEvent{
+		URI:         d.sync.uri,
+		Version:     &version,
+		Diagnostics: []core.PluginDiagnostic{{Message: "original"}},
+	}
+	h.app.applyServerDiagnostics(server, event)
+	if h.app.pluginProblemCount() != 1 {
+		t.Fatal("the current buffer version was dropped")
+	}
+	if err := d.view.ApplyEdits([]editorview.TextEdit{{Text: "edited"}}); err != nil {
+		t.Fatal(err)
+	}
+	awaitDocumentState(t, h, func() bool { return !d.sync.running })
+	h.app.applyServerDiagnostics(server, event)
+	if h.app.pluginProblemCount() != 0 || len(h.app.diagnosticsOnLine(server.session.PluginID, d.path, 0)) != 0 {
+		t.Fatal("a diagnostic for the previous revision survived the edit")
+	}
+}
+
+func TestWorkspaceDiagnosticsWaitForChangeResult(t *testing.T) {
+	for _, scenario := range []string{"change failed", "stale only", "current version", "withdrawn"} {
+		t.Run(scenario, func(t *testing.T) {
+			h, _, d, server, sk := openDocumentForSyncTest(t)
+			sk.setWaitCtx(true)
+			if scenario == "change failed" {
+				sk.changeErr = errors.New("change failed")
+			}
+			if err := d.view.ApplyEdits([]editorview.TextEdit{{Text: "edited"}}); err != nil {
+				t.Fatal(err)
+			}
+			awaitValueWithin(t, h, 3*time.Second, sk.changeStarted, "blocked Change")
+			publish := func(version int64, message string) {
+				h.app.applyServerDiagnostics(server, core.PluginDiagnosticsEvent{
+					URI:         d.sync.uri,
+					Version:     &version,
+					Diagnostics: []core.PluginDiagnostic{{Message: message}},
+				})
+			}
+			publish(1, "stale")
+			if scenario == "current version" || scenario == "withdrawn" {
+				publish(2, "current")
+				if scenario == "withdrawn" {
+					h.app.applyServerDiagnostics(server, core.PluginDiagnosticsEvent{URI: d.sync.uri})
+				}
+			}
+			if h.app.pluginProblemCount() != 0 || len(h.app.diagnosticsOnLine(server.session.PluginID, d.path, 0)) != 0 {
+				t.Fatal("a queued diagnostic was visible before Change returned")
+			}
+			sk.release()
+			awaitDocumentState(t, h, func() bool { return !d.sync.running })
+			got := h.app.diagnosticsOnLine(server.session.PluginID, d.path, 0)
+			if scenario == "current version" {
+				if h.app.pluginProblemCount() != 1 || len(got) != 1 || got[0].Message != "current" {
+					t.Fatalf("the accepted version was lost: %+v", got)
+				}
+			} else if h.app.pluginProblemCount() != 0 || len(got) != 0 {
+				t.Fatalf("unexpected diagnostics after %s: %+v", scenario, got)
+			}
+		})
+	}
+}
 
 func TestDocumentMarkers(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})

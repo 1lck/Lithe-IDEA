@@ -53,20 +53,13 @@ type Entry struct {
 // depends on.
 func (e Entry) Runs() bool { return e.Enabled && len(e.Unmet) == 0 }
 
-// Displaced is a plugin a lifecycle action turned off because the action's plugin
-// serves LanguageIDs too. Its choice is already recorded disabled; its programs
-// still run until the caller stops them.
-type Displaced struct {
-	PluginID    string
-	LanguageIDs []string
-}
-
 // Outcome is what a lifecycle action did beyond its own plugin.
 type Outcome struct {
 	// Changed says the action changed the choice for its plugin.
 	Changed bool
-	// Displaced are the plugins the action turned off, in plugin ID order.
-	Displaced []Displaced
+	// SelectServers are the languages whose server choice the caller moves to the plugin,
+	// because another enabled plugin serves them too.
+	SelectServers []string
 }
 
 // Manager ties the installed packages to their approval records and enablement
@@ -119,7 +112,7 @@ func (m *Manager) Apply(ctx context.Context, action core.PluginLifecycleAction, 
 // around an unlocked native-stop phase, returning the outcome, whether plugin id
 // is enabled according to Core's plan, and any error:
 //  1. Under lock: snapshot disk and choices, ask Core, apply pre-stop state
-//     changes (such as recording Disable or DisplacePlugin choices).
+//     changes (such as recording a Disable choice).
 //  2. Unlocked: stop the plugin's running programs so other plugins are not
 //     blocked waiting on a slow process shutdown.
 //  3. Under lock (when post-stop steps or after exist): re-plan from fresh disk
@@ -279,13 +272,8 @@ func (m *Manager) executeSteps(id string, steps []core.PluginLifecycleStep, outc
 			if err := pluginpkg.RemoveState(m.root, id); err != nil {
 				failures = append(failures, fmt.Errorf("remove the state of %s: %w", id, err))
 			}
-		case core.PluginDisplacePlugin:
-			// Recorded before the caller stops the programs, as Disable does, so
-			// nothing starts the displaced plugin again while it stops.
-			if err := m.state.SetEnabled(step.PluginID, false); err != nil {
-				failures = append(failures, fmt.Errorf("record that %s was turned off for %s: %w", step.PluginID, id, err))
-			}
-			outcome.Displaced = append(outcome.Displaced, Displaced{PluginID: step.PluginID, LanguageIDs: step.LanguageIDs})
+		case core.PluginSelectLanguageServer:
+			outcome.SelectServers = step.LanguageIDs
 		}
 	}
 	return failures
@@ -293,7 +281,7 @@ func (m *Manager) executeSteps(id string, steps []core.PluginLifecycleStep, outc
 
 // SetEnabled records the user turning an installed plugin on or off. It stops
 // nothing; pluginservice.Service.Disable also stops what a disabled plugin runs,
-// and Enable reports the plugins enabling this one turned off.
+// and Enable reports the languages whose server choice should follow.
 func (m *Manager) SetEnabled(id string, enabled bool) error {
 	if enabled {
 		_, err := m.Enable(id)
@@ -305,19 +293,18 @@ func (m *Manager) SetEnabled(id string, enabled bool) error {
 	return err
 }
 
-// Enable records the user turning an installed plugin on and reports the plugins
-// it turned off because it serves one of their languages; their programs are the
-// caller's to stop.
-func (m *Manager) Enable(id string) ([]Displaced, error) {
+// Enable records the user turning an installed plugin on and reports the languages
+// whose server choice the caller moves to it.
+func (m *Manager) Enable(id string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), planTimeout)
 	defer cancel()
 	outcome, err := m.Apply(ctx, core.PluginEnable, id, nil)
-	return outcome.Displaced, err
+	return outcome.SelectServers, err
 }
 
 // EnableInstalled records that the user confirmed installing plugin id, which
 // enables it unless the user already chose to enable or disable it, and reports
-// whether it changed the choice and which plugins it turned off.
+// whether it changed the choice and which languages' server choice should follow.
 func (m *Manager) EnableInstalled(id string) (Outcome, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), planTimeout)
 	defer cancel()

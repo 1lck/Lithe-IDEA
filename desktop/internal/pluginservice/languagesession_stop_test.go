@@ -80,7 +80,7 @@ func TestStopLanguageServerSerializesConcurrentAndMultiTabTeardown(t *testing.T)
 	}
 
 	go func() { errs <- service.StopLanguageServer(ctx, session) }()
-	go func() { errs <- service.StopDisplaced(ctx, session.PluginID, session) }()
+	go func() { errs <- service.StopPrograms(ctx, session.PluginID, session) }()
 
 	cancelledCtx, cancelWaiter := context.WithCancel(context.Background())
 	cancelWaiter()
@@ -214,7 +214,7 @@ func TestStopLanguageServerRetainsSupersededOwner(t *testing.T) {
 		t.Errorf("prune would miss a live workspace: %v", keys)
 	}
 	kernel.failDispose.Store(false)
-	if err := service.StopDisplaced(t.Context(), id, nil); err != nil {
+	if err := service.StopPrograms(t.Context(), id, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, session := range []*LanguageSession{old, next} {

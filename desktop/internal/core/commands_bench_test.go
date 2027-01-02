@@ -122,6 +122,12 @@ func BenchmarkCoreCommand(b *testing.B) {
 	for i := range 4000 {
 		completions[i%2].Labels = append(completions[i%2].Labels, fmt.Sprintf("candidate%04d", i/3))
 	}
+	global := `{"server":"example.plugin:sample","servers":{"example.plugin:sample":{"arguments":["--stdio"],"environment":{"MODE":"fast"}}}}`
+	project := `{"servers":{"example.plugin:sample":{"workspaceConfiguration":{"check":true},"script":{"path":"scripts/tune.sh"}}}}`
+	serverRequest := ServerConfigurationRequest{
+		Candidates: []ServerCandidate{{PluginID: "example.plugin", ServerID: "sample", DisplayName: "Sample"}},
+		Layers:     ServerLayers{Global: &global, Project: &project}, ProjectCodeAllowed: true,
+	}
 	outputWindow := strings.Repeat("build complete!\n", 2048)
 	outputPage := map[string]any{"operation": "workspaceOutputPage", "operationID": "build-1", "first": 0, "length": len(outputWindow), "offset": 0, "text": outputWindow}
 	want := func(what string, got, atLeast int, err error) error {
@@ -181,6 +187,14 @@ func BenchmarkCoreCommand(b *testing.B) {
 		{"ProjectTreeRows/20000", func(ctx context.Context) error {
 			rows, err := client.ProjectTreeRows(ctx, tree)
 			return want("rows", len(rows.Rows), 20000, err)
+		}},
+		{"ServerConfigurationResolve", func(ctx context.Context) error {
+			result, err := client.ResolveServerConfiguration(ctx, serverRequest)
+			return want("servers", len(result.Servers), 1, err)
+		}},
+		{"ServerConfigurationEdit", func(ctx context.Context) error {
+			text, err := client.EditServerConfiguration(ctx, &project, []ServerConfigurationEdit{{Kind: "select", Server: "example.plugin:sample"}})
+			return want("bytes", len(text), len(project), err)
 		}},
 		{"MarkdownEditPlan", func(ctx context.Context) error {
 			items, err := client.MarkdownEditPlan(ctx, MarkdownEditRequest{Action: "slash", Source: "/table", SelectionStart: 6})

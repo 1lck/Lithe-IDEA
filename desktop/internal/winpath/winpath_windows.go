@@ -31,6 +31,10 @@ func equal(a, b string) bool {
 	return strings.EqualFold(filepath.ToSlash(a), filepath.ToSlash(b))
 }
 
+func key(p string) string {
+	return strings.ToLower(filepath.ToSlash(p))
+}
+
 // call runs one of the KERNEL32 path conversions, which take and return UTF-16 buffers. A buffer
 // that is too small answers the length it needs, so the call retries once with that size: paths on
 // Windows are not limited to MAX_PATH.

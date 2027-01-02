@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -61,10 +62,9 @@ func writeServingPlugin(t *testing.T, id, displayName string) string {
 	return archive
 }
 
-// Installing a plugin that serves a language an enabled plugin serves turns that
-// plugin off and tells the user which one and why; enabling it again turns the
-// newer one off in turn.
-func TestInstallingAPluginTurnsOffTheOneServingTheSameLanguage(t *testing.T) {
+// Installing or enabling a plugin that serves a language an enabled plugin serves keeps both on,
+// makes the newer one's server the choice and tells the user; the user's own server stays.
+func TestEnablingAPluginSelectsItsServerForSharedLanguages(t *testing.T) {
 	const light, full = "io.github.example.light", "io.github.example.full"
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	service, err := pluginservice.Open(core.NewClient(), h.store, t.TempDir())
@@ -79,28 +79,58 @@ func TestInstallingAPluginTurnsOffTheOneServingTheSameLanguage(t *testing.T) {
 		}
 		return (*states)[id]
 	}
+	notice := func(plugin string) string {
+		return i18n.SharedFormat(h.app.language(), "desktop.languageServers.selectedByPlugin", map[string]string{
+			"plugin": plugin, "languages": "Example",
+		})
+	}
+	chosen := func() core.ServerConfiguration {
+		t.Helper()
+		entries, err := service.CurrentInstalled(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		choice, err := service.LanguageServers(t.Context(), entries, "example", "", false)
+		if err != nil || choice.Issues != nil || choice.Server == nil {
+			t.Fatalf("choice = %+v, %v", choice, err)
+		}
+		return choice.ServerConfiguration
+	}
 	install := func(id, name string) {
 		h.app.installPluginFromFile(writeServingPlugin(t, id, name), approvingPluginInstall(t))
 		awaitStateWithin(t, h, 30*time.Second, "the installed "+name, func() bool { return state(id).Installed && state(id).Enabled })
 	}
-	notice := func(disabled, enabled string) string {
-		return i18n.SharedFormat(h.app.language(), "desktop.marketplace.languageServerDisplaced", map[string]string{
-			"disabled": disabled, "enabled": enabled, "languages": "Example",
-		})
-	}
 
 	install(light, "Light")
+	if got := chosen(); got.ChosenBy != "" || got.Server.PluginID != light {
+		t.Fatalf("the only server is not the automatic choice: %+v", got)
+	}
 	install(full, "Full")
-	awaitStateWithin(t, h, 30*time.Second, "Light turned off", func() bool { return !state(light).Enabled })
-	if want := notice("Light", "Full"); h.app.notice != want {
-		t.Fatalf("notice = %q, want %q", h.app.notice, want)
+	awaitStateWithin(t, h, 30*time.Second, "the notice about Full", func() bool { return h.app.notice == notice("Full") })
+	if !state(light).Enabled || chosen().Server.PluginID != full {
+		t.Fatalf("light enabled = %v, server = %+v", state(light).Enabled, chosen().Server)
 	}
 
+	h.app.setPluginEnabled(light, false)
+	awaitStateWithin(t, h, 30*time.Second, "Light turned off", func() bool { return !state(light).Enabled })
 	h.app.setPluginEnabled(light, true)
-	awaitStateWithin(t, h, 30*time.Second, "Full turned off", func() bool {
-		return state(light).Enabled && !state(full).Enabled
-	})
-	if want := notice("Full", "Light"); h.app.notice != want {
-		t.Fatalf("notice = %q, want %q", h.app.notice, want)
+	awaitStateWithin(t, h, 30*time.Second, "the notice about Light", func() bool { return h.app.notice == notice("Light") })
+	if !state(full).Enabled || chosen().Server.PluginID != light {
+		t.Fatalf("full enabled = %v, server = %+v", state(full).Enabled, chosen().Server)
+	}
+
+	if _, err := service.EditServers(t.Context(), core.ServerLayerGlobal, "", "example", []core.ServerConfigurationEdit{
+		{Kind: "setServer", Server: "mine", Value: json.RawMessage(`{"command":"example-server"}`)},
+		{Kind: "select", Server: "mine"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.app.setPluginEnabled(full, false)
+	awaitStateWithin(t, h, 30*time.Second, "Full turned off", func() bool { return !state(full).Enabled })
+	h.app.setPluginEnabled(full, true)
+	awaitStateWithin(t, h, 30*time.Second, "Full turned on", func() bool { return state(full).Enabled })
+	h.settle()
+	if got := chosen(); got.Server.Key != "mine" {
+		t.Fatalf("enabling a plugin replaced the user's own server: %+v", got.Server)
 	}
 }

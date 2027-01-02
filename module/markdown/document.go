@@ -140,6 +140,9 @@ func (w *previewWindow) receiveDocument(sub *lithe.Subscription) {
 // OnEdit runs after the local edit. Each following range refers to the result
 // of its predecessor, so send them in order using the host's returned versions.
 func (w *previewWindow) sourceEdited(edit editorview.Edit) {
+	for _, pending := range w.imagePastes {
+		pending.move(w.sourceView, edit, w.insertingImage)
+	}
 	w.edits = append(w.edits, edit)
 	if len(w.edits) == 1 {
 		w.sendEdit()
