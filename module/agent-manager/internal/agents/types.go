@@ -93,8 +93,10 @@ type StartRequest struct {
 	// ToolPath is the CLI the host resolved for the agent's tool.
 	ToolPath string `json:"toolPath"`
 	// Resume is the agent's own session ID to continue.
-	Resume           string `json:"resume,omitempty"`
-	WorkspaceTrusted bool   `json:"workspaceTrusted"`
+	Resume string `json:"resume,omitempty"`
+	// Unattended has the agent work without asking for permission, when its plugin can start it so.
+	Unattended       bool `json:"unattended,omitempty"`
+	WorkspaceTrusted bool `json:"workspaceTrusted"`
 	// Environment is the CLI's whole environment.
 	Environment map[string]string `json:"environment"`
 }

@@ -131,7 +131,10 @@ func (m *module) startRun(raw json.RawMessage, call *lithe.Context) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	var request struct{ Agent, Title, Prompt, Language string }
+	var request struct {
+		Agent, Title, Prompt, Language string
+		Unattended                     bool
+	}
 	if json.Unmarshal(raw, &request) != nil || strings.TrimSpace(request.Prompt) == "" || len(request.Prompt) > maxRunPromptBytes ||
 		strings.TrimSpace(request.Title) == "" || len(request.Title) > maxRunTitleBytes || len(request.Agent) > 512 {
 		return nil, runRefused("invalidRequest", "Check the title, the prompt and their limits.")
@@ -145,7 +148,7 @@ func (m *module) startRun(raw json.RawMessage, call *lithe.Context) (any, error)
 			w.language = language
 		}
 		run.of = w
-		started, err := w.chat.StartRun(w.project, agentchat.RunRequest{Agent: request.Agent, Title: request.Title, Prompt: request.Prompt, Changed: run.changed})
+		started, err := w.chat.StartRun(w.project, agentchat.RunRequest{Agent: request.Agent, Title: request.Title, Prompt: request.Prompt, Unattended: request.Unattended, Changed: run.changed})
 		run.run = started
 		if err == nil {
 			m.runs.keep(run)

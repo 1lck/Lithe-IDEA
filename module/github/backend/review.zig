@@ -118,7 +118,9 @@ const fix_zh =
     \\没有我的要求，不要推送，也不要在 GitHub 上写任何内容。用中文回答。
 ;
 
-pub const Settings = struct { prompt: Str = "", format: Str = "", agent: Str = "", auto: bool = false };
+/// `ask` has the agent ask for permission as usual. Reviews run without, or each
+/// one would stop at its first command.
+pub const Settings = struct { prompt: Str = "", format: Str = "", agent: Str = "", ask: bool = false, auto: bool = false };
 const State = enum {
     queued,
     running,
@@ -441,8 +443,9 @@ pub const Pool = struct {
         const prompt = trimmed(text(get(params, "prompt")));
         const format = trimmed(text(get(params, "format")));
         const agent = text(get(params, "agent"));
+        const asks = get(params, "ask");
         const auto = get(params, "auto");
-        if (prompt.len > max_prompt or format.len > max_format or agent.len > 512 or auto != .bool) return error.Invalid;
+        if (prompt.len > max_prompt or format.len > max_format or agent.len > 512 or asks != .bool or auto != .bool) return error.Invalid;
         {
             const held = try lock();
             defer held.close(sys.io);
@@ -452,6 +455,7 @@ pub const Pool = struct {
                 .prompt = if (eq(prompt, p.say(prompt_en, prompt_zh))) "" else prompt,
                 .format = if (eq(format, p.say(format_en, format_zh))) "" else format,
                 .agent = agent,
+                .ask = asks.bool,
                 .auto = auto.bool,
             };
             try write(a, saved);
@@ -505,6 +509,7 @@ pub const Pool = struct {
                     .prompt = try own.dupe(u8, saved.settings.prompt),
                     .format = try own.dupe(u8, saved.settings.format),
                     .agent = try own.dupe(u8, saved.settings.agent),
+                    .ask = saved.settings.ask,
                     .auto = saved.settings.auto,
                 };
                 try records.append(a, .{
@@ -758,6 +763,7 @@ pub const Pool = struct {
                     .title = line,
                     .prompt = try p.question(w),
                     .language = p.say("en", "zh-CN"),
+                    .unattended = w.kind == .review and !w.settings.ask,
                 }, 60000);
             },
             .call => {

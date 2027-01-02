@@ -808,11 +808,12 @@ pub const Ui = struct {
     pub fn column(u: *Ui, key: u32, children: c.VivaChildren) void {
         if (u.rc == c.VIVA_OK) u.rc = c.viva_column(u.s.call, u.ctx, key, 0, 6, children, u.s);
     }
-    pub fn dialog(u: *Ui, key: u32, title: Str, content: c.VivaChildren, footer: c.VivaChildren) bool {
+    pub fn dialog(u: *Ui, key: u32, title: Str, options: struct { width: f32 = 340, note: Str = "" }, content: c.VivaChildren, footer: c.VivaChildren) bool {
         if (u.rc != c.VIVA_OK) return false;
         const name = str(title);
+        const note = str(options.note);
         var out: u32 = 0;
-        u.rc = c.viva_dialog(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaDialogArgs), .key = key, .width = 340, .open = 1, .title = &name, .body = content, .body_user = u.s, .footer = footer, .footer_user = u.s }, &out);
+        u.rc = c.viva_dialog(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaDialogArgs), .key = key, .width = options.width, .open = 1, .title = &name, .description = if (options.note.len != 0) &note else null, .body = content, .body_user = u.s, .footer = footer, .footer_user = u.s }, &out);
         return u.rc == c.VIVA_OK and out & c.VIVA_OVERLAY_DISMISSED != 0;
     }
     pub fn redraw(u: *Ui) void {
@@ -852,9 +853,12 @@ pub const Ui = struct {
     pub fn clearNotice(u: *Ui) void {
         if (u.s.model.acting == null) u.s.model.notice = .none;
     }
-    pub fn copy(u: *Ui, value: Str) void {
+    pub fn toClipboard(u: *Ui, value: Str) bool {
         const content = str(value);
-        const ok = c.viva_clipboard_set(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaClipboardArgs), .text = &content }) == c.VIVA_OK;
+        return c.viva_clipboard_set(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaClipboardArgs), .text = &content }) == c.VIVA_OK;
+    }
+    pub fn copy(u: *Ui, value: Str) void {
+        const ok = u.toClipboard(value);
         u.s.model.notify(if (ok) "info" else "warning", if (ok) u.l.copied else u.l.copy_failed);
     }
     /// ago tells how long ago a GitHub timestamp was.

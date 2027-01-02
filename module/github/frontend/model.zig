@@ -112,7 +112,7 @@ pub const ReviewRecord = struct {
         return r.state == .queued or r.state == .running or r.state == .waiting;
     }
 };
-pub const ReviewSettings = struct { prompt: Str = "", format: Str = "", agent: Str = "", auto: bool = false };
+pub const ReviewSettings = struct { prompt: Str = "", format: Str = "", agent: Str = "", ask: bool = false, auto: bool = false };
 const Reviews = struct { settings: ReviewSettings, defaults: struct { prompt: Str, format: Str }, records: []const ReviewRecord };
 const ReviewText = struct { id: Str, body: Str };
 const Agents = struct { agents: []const struct { id: Str, name: Str } };
@@ -141,7 +141,23 @@ const Pick = struct {
         return p.number == number and std.ascii.eqlIgnoreCase(p.repo_buf[0..p.repo_len], name);
     }
 };
-pub const BranchInfo = struct { branch: Str = "", published: bool = false, base: Str = "" };
+pub const BranchInfo = struct { branch: Str = "", published: bool = false, base: Str = "", branches: []const Str = &.{} };
+/// What a new pull request can choose from.
+pub const Options = struct {
+    base: Str = "",
+    // Whether the account may set people, labels and a milestone.
+    assign: bool = false,
+    labels: []const Str = &.{},
+    labelColors: []const Str = &.{},
+    users: []const Str = &.{},
+    milestones: []const struct { number: u64, title: Str } = &.{},
+    templates: []const struct { name: Str, body: Str } = &.{},
+};
+pub const Commits = struct { ahead: u64, behind: u64, commits: []const struct { title: Str, body: Str } };
+pub const max_options = 100;
+/// Chosen are places in a list of Options.
+pub const Chosen = std.StaticBitSet(max_options);
+const max_chosen = 50;
 pub const Phase = enum { idle, loading, ready, cancelled, failed, invalid, busy, malformed };
 pub const Action = enum { comment, approve, request_changes, merge, create, checkout, publish, ready, draft, close, reopen };
 // A cancelled preview is read-only; only a sent write can have an unknown result.
@@ -168,7 +184,7 @@ pub fn isRunning(state: Str) bool {
     for ([_]Str{ "queued", "in_progress", "pending", "waiting", "requested" }) |name| if (std.ascii.eqlIgnoreCase(name, state)) return true;
     return false;
 }
-fn containsIgnoreCase(haystack: Str, needle: Str) bool {
+pub fn containsIgnoreCase(haystack: Str, needle: Str) bool {
     if (needle.len > haystack.len) return false;
     for (0..haystack.len - needle.len + 1) |i| {
         if (std.ascii.eqlIgnoreCase(haystack[i..][0..needle.len], needle)) return true;
@@ -215,7 +231,7 @@ fn validPage(page: Page) bool {
 pub fn blank(text: Str) bool {
     return std.mem.trim(u8, text, " \t\r\n").len == 0;
 }
-fn clip(text: Str, limit: usize) Str {
+pub fn clip(text: Str, limit: usize) Str {
     var end = @min(text.len, limit);
     while (end > 0 and end < text.len and text[end] & 0xc0 == 0x80) end -= 1;
     return text[0..end];
@@ -310,6 +326,14 @@ pub const Form = struct {
     body_len: usize = 0,
     draft: bool = false,
     overflow: bool = false,
+    reviewers: Chosen = .empty,
+    assignees: Chosen = .empty,
+    labels: Chosen = .empty,
+    milestone: ?usize = null,
+    // What was filled in for the user, until the user changes it.
+    auto_title: u64 = 0,
+    auto_body: u64 = 0,
+    body_from: union(enum) { auto, template: usize, commits, blank } = .auto,
     fn put(buf: []u8, len: *usize, text: Str) void {
         len.* = if (text.len > buf.len) 0 else text.len;
         @memcpy(buf[0..len.*], text[0..len.*]);
@@ -338,6 +362,14 @@ pub const Form = struct {
     }
     pub fn body(f: *const Form) Str {
         return f.body_buf[0..f.body_len];
+    }
+    /// own tells whether the user wrote the text, which then stays as it is.
+    pub fn own(text: Str, filled: u64) bool {
+        return !blank(text) and std.hash.Wyhash.hash(0, text) != filled;
+    }
+    /// toggle adds or removes one, up to what GitHub accepts at once.
+    pub fn toggle(chosen: *Chosen, index: usize) void {
+        if (chosen.isSet(index) or chosen.count() < max_chosen) chosen.toggle(index);
     }
 };
 
@@ -400,6 +432,20 @@ pub const Model = struct {
     branch_base_len: usize = 0,
     branch_published: bool = true,
     branch_prefill: bool = false,
+    // The remote branches, the newest first.
+    branches: ?std.json.Parsed(BranchInfo) = null,
+    options: ?std.json.Parsed(Options) = null,
+    options_pending: ?u64 = null,
+    options_failed: bool = false,
+    // The commits a new pull request would have, and the branches they were asked for.
+    commits: ?std.json.Parsed(Commits) = null,
+    commits_pending: ?u64 = null,
+    commits_failed: bool = false,
+    commits_for: u64 = 0,
+    // Something arrived that the form can be filled from.
+    suggest: bool = false,
+    // The device code was not put on the clipboard yet.
+    code_fresh: bool = false,
     repos: ?std.json.Parsed(Repos) = null,
     repo_buf: [max_repo]u8 = undefined,
     repo_len: usize = 0,
@@ -564,6 +610,7 @@ pub const Model = struct {
             if (m.repos_pending) |id| _ = cancel(m.owner, id);
         }
         m.branch_pending = null;
+        m.clearChoices();
         m.editor_request = null;
         m.page_request = null;
         m.page_stale = false;
@@ -608,6 +655,7 @@ pub const Model = struct {
             for (code) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-') return;
             @memcpy(m.code[0..code.len], code);
             m.code_len = code.len;
+            m.code_fresh = true;
             m.account(.wait);
             return;
         }
@@ -783,6 +831,81 @@ pub const Model = struct {
         m.compare_pending = null;
         m.compare_failed = false;
     }
+    // Not while a frame is drawn that still shows them.
+    fn clearChoices(m: *Model) void {
+        m.drop(&m.options_pending);
+        m.drop(&m.commits_pending);
+        if (m.branches) |old| old.deinit();
+        if (m.options) |old| old.deinit();
+        if (m.commits) |old| old.deinit();
+        m.branches = null;
+        m.options = null;
+        m.commits = null;
+        m.options_failed = false;
+        m.commits_failed = false;
+        m.commits_for = 0;
+        m.suggest = false;
+    }
+    /// loadOptions asks for the people, labels, milestones and templates of the repository.
+    pub fn loadOptions(m: *Model) void {
+        m.drop(&m.options_pending);
+        m.options_failed = m.send("github.options", .{ .repo = m.resolved() }) != @as(?u32, c.LITHE_NATIVE_OK);
+        if (!m.options_failed) m.options_pending = m.seq;
+    }
+    /// choices are the options once they are known. What is chosen counts in them.
+    pub fn choices(m: *const Model) ?*const Options {
+        if (m.options_pending != null or m.options_failed) return null;
+        return if (m.options) |*o| &o.value else null;
+    }
+    /// unpublished tells whether GitHub does not know the branch yet.
+    pub fn unpublished(m: *const Model, name: Str) bool {
+        return m.branch_len != 0 and !m.branch_published and std.mem.eql(u8, name, m.branchName());
+    }
+    /// loadCommits asks for the commits between the chosen branches, once for each pair.
+    pub fn loadCommits(m: *Model, form: *const Form, again: bool) void {
+        const from = form.head();
+        const to = form.base();
+        var wanted: u64 = 0;
+        if (from.len != 0 and to.len != 0 and !std.mem.eql(u8, from, to) and !m.unpublished(from)) {
+            var hash = std.hash.Wyhash.init(1);
+            hash.update(from);
+            hash.update(":");
+            hash.update(to);
+            wanted = hash.final();
+        }
+        if (wanted == m.commits_for and !again) return;
+        m.drop(&m.commits_pending);
+        m.commits_for = wanted;
+        m.commits_failed = false;
+        if (wanted == 0) return;
+        m.commits_failed = m.send("github.commits", .{ .repo = m.resolved(), .head = from, .base = to }) != @as(?u32, c.LITHE_NATIVE_OK);
+        if (!m.commits_failed) m.commits_pending = m.seq;
+    }
+    /// between are the commits of the chosen branches once they are known.
+    pub fn between(m: *const Model) ?*const Commits {
+        if (m.commits_for == 0 or m.commits_failed or m.commits_pending != null) return null;
+        return if (m.commits) |*found| &found.value else null;
+    }
+    fn receiveOptions(m: *Model, bytes: ?Str) void {
+        m.options_pending = null;
+        m.options_failed = true;
+        const parsed = std.json.parseFromSlice(Options, alloc, bytes orelse return, .{ .allocate = .alloc_always }) catch return;
+        const o = parsed.value;
+        if (o.base.len > 255 or @max(o.labels.len, o.users.len, o.milestones.len, o.templates.len) > max_options) return parsed.deinit();
+        if (m.options) |old| old.deinit();
+        m.options = parsed;
+        m.options_failed = false;
+        m.suggest = true;
+    }
+    fn receiveCommits(m: *Model, bytes: ?Str) void {
+        m.commits_pending = null;
+        m.commits_failed = true;
+        const parsed = std.json.parseFromSlice(Commits, alloc, bytes orelse return, .{ .allocate = .alloc_always }) catch return;
+        if (m.commits) |old| old.deinit();
+        m.commits = parsed;
+        m.commits_failed = false;
+        m.suggest = true;
+    }
     pub fn compare(m: *Model, form: *const Form) void {
         m.clearComparison();
         m.compare_failed = true;
@@ -806,6 +929,9 @@ pub const Model = struct {
         m.review_pending = null;
         m.review_text_pending = null;
         m.agents_pending = null;
+        m.options_pending = null;
+        m.commits_pending = null;
+        m.clearChoices();
         m.clearReviews();
         m.clearInbox();
         m.clearList();
@@ -1239,6 +1365,7 @@ pub const Model = struct {
         const target = if (action == .create or action == .publish) m.resolved() else m.repo();
         if (action != .create and action != .publish and number == 0) return;
         if (m.account_error or m.sync_failed or m.account_pending != null or m.login_len == 0) return;
+        if (action == .create) return m.createPull(target, form);
         if (action == .publish and (m.publication == null or !std.mem.eql(u8, form.head(), m.branchName()))) return;
         if (action == .merge and !m.canMerge()) return;
         if (action == .checkout and (m.preview == null or !m.canCheckout())) return;
@@ -1252,7 +1379,7 @@ pub const Model = struct {
             .approve, .request_changes => m.send("github.act", .{ .repo = target, .action = "review", .number = number, .event = if (action == .approve) "APPROVE" else "REQUEST_CHANGES", .body = body }),
             .merge => m.send("github.act", .{ .repo = target, .action = "merge", .number = number, .method = @tagName(method), .headSha = m.detail.?.value.headSha }),
             .checkout => m.send("github.act", .{ .repo = target, .action = "checkout", .number = number, .headRef = m.item().?.headRef, .headSha = m.detail.?.value.headSha, .previewToken = m.preview.?.token[0..] }),
-            .create => m.send("github.act", .{ .repo = target, .action = "create", .title = form.title(), .head = form.head(), .base = form.base(), .body = form.body(), .draft = form.draft }),
+            .create => unreachable,
             .publish => m.send("github.act", .{ .repo = target, .action = "publish", .head = form.head(), .previewToken = m.publication.?.proof[0..] }),
             .ready, .draft => m.send("github.act", .{ .repo = target, .action = @tagName(action), .number = number, .nodeId = if (m.detail) |d| d.value.id else "" }),
             .close, .reopen => m.send("github.act", .{ .repo = target, .action = @tagName(action), .number = number }),
@@ -1261,6 +1388,29 @@ pub const Model = struct {
         m.beginAct(status, .working);
     }
     // The repository an item of the shown list belongs to.
+    fn createPull(m: *Model, target: Str, form: *const Form) void {
+        m.action = .create;
+        m.message_len = 0;
+        m.notice_number = 0;
+        m.publication = null;
+        var bufs: [3][max_chosen]Str = undefined;
+        var lists: [3][]const Str = @splat(&.{});
+        var milestone: u64 = 0;
+        if (m.choices()) |o| if (o.assign) {
+            for (&bufs, &lists, [_]*const Chosen{ &form.reviewers, &form.assignees, &form.labels }, [_][]const Str{ o.users, o.users, o.labels }) |*buf, *out, chosen, all| {
+                var n: usize = 0;
+                for (all, 0..) |name, i| if (n < buf.len and chosen.isSet(i)) {
+                    buf[n] = name;
+                    n += 1;
+                };
+                out.* = buf[0..n];
+            }
+            if (form.milestone) |i| if (i < o.milestones.len) {
+                milestone = o.milestones[i].number;
+            };
+        };
+        m.beginAct(m.send("github.act", .{ .repo = target, .action = "create", .title = form.title(), .head = form.head(), .base = form.base(), .body = form.body(), .draft = form.draft, .reviewers = lists[0], .assignees = lists[1], .labels = lists[2], .milestone = milestone }), .working);
+    }
     pub fn itemRepo(m: *const Model, it: Item) Str {
         return if (it.repo.len != 0) it.repo else m.resolved();
     }
@@ -1311,7 +1461,7 @@ pub const Model = struct {
         if (m.pick_count != 0) m.callReview(.start, .{ .action = "start", .items = items[0..m.pick_count] });
     }
     pub fn saveReviewSettings(m: *Model, settings: ReviewSettings) void {
-        m.callReview(.save, .{ .action = "save", .prompt = settings.prompt, .format = settings.format, .agent = settings.agent, .auto = settings.auto });
+        m.callReview(.save, .{ .action = "save", .prompt = settings.prompt, .format = settings.format, .agent = settings.agent, .ask = settings.ask, .auto = settings.auto });
     }
     pub fn removeReview(m: *Model, r: ReviewRecord) void {
         m.callReview(.remove, .{ .action = "remove", .repo = r.repo, .number = r.number });
@@ -1775,7 +1925,8 @@ pub const Model = struct {
             },
             .create => {
                 m.created = true;
-                m.toast = .create;
+                // It exists, but GitHub may have refused a reviewer or a label.
+                if (out.message.len != 0) m.notify("warning", clip(out.message, max_message)) else m.toast = .create;
                 if (out.number != 0) m.reopen_number = out.number;
                 m.loadRepoList(1);
             },
@@ -1792,7 +1943,8 @@ pub const Model = struct {
         m.branch_pending = null;
         if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) return;
         const parsed = std.json.parseFromSlice(BranchInfo, alloc, result[0..len], .{ .allocate = .alloc_always, .ignore_unknown_fields = true }) catch return;
-        defer parsed.deinit();
+        if (m.branches) |old| old.deinit();
+        m.branches = parsed;
         const info = parsed.value;
         if (info.branch.len == 0 or info.branch.len > m.branch_buf.len) return;
         @memcpy(m.branch_buf[0..info.branch.len], info.branch);
@@ -1802,6 +1954,7 @@ pub const Model = struct {
         @memcpy(m.branch_base_buf[0..base_len], info.base[0..base_len]);
         m.branch_base_len = base_len;
         m.branch_prefill = true;
+        m.suggest = true;
     }
     fn receiveMore(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
         m.phase = .ready;
@@ -1822,7 +1975,7 @@ pub const Model = struct {
     fn receive(m: *Model, id: u64, status: u32, result: [*c]const u8, len: u32) void {
         if (m.stopped) return;
         if (m.receiveAvatar(id, if (status == c.LITHE_NATIVE_OK and result != null and len != 0 and len <= max_reply) result[0..len] else null)) return;
-        const current = m.pending == id or m.acting == id or m.compare_pending == id or m.pr.expects(id) or std.mem.indexOfScalar(u64, &m.inbox_ids, id) != null;
+        const current = m.pending == id or m.acting == id or m.compare_pending == id or m.options_pending == id or m.commits_pending == id or m.pr.expects(id) or std.mem.indexOfScalar(u64, &m.inbox_ids, id) != null;
         if (current and id != 0 and status == c.LITHE_NATIVE_OK and result != null and len <= 64) {
             const revoked = std.json.parseFromSlice(struct { signedOut: bool }, alloc, result[0..len], .{}) catch null;
             if (revoked) |msg| {
@@ -1858,6 +2011,10 @@ pub const Model = struct {
         if (m.acting == id) return m.receiveAct(status, result, len);
         if (m.repos_pending == id) return m.receiveRepos(status, result, len);
         if (m.branch_pending == id) return m.receiveBranch(status, result, len);
+        if (m.options_pending == id or m.commits_pending == id) {
+            const bytes: ?Str = if (status == c.LITHE_NATIVE_OK and result != null and len != 0 and len <= max_reply) result[0..len] else null;
+            return if (m.options_pending == id) m.receiveOptions(bytes) else m.receiveCommits(bytes);
+        }
         for (m.inbox_ids, 0..) |pid, index| {
             if (pid == id) return m.receiveInbox(index, status, result, len);
         }
@@ -1912,6 +2069,8 @@ pub const Model = struct {
     }
 };
 
+/// MenuRow is one row of a menu that can be searched, and its place in what it lists.
+pub const MenuRow = struct { name: Str, index: usize = 0, typed: bool = false };
 // Model is the first field of the enclosing instance; use a shared wrapper
 // rather than assuming Zig's automatic field layout matches a C structure.
 pub const Instance = struct {
@@ -1979,6 +2138,17 @@ pub const Instance = struct {
     next_checks: i64 = 0,
     checks_due: bool = false,
     create_reset: bool = false,
+    // Fields that take what the form says in the next frame.
+    fill_title: bool = false,
+    fill_body: bool = false,
+    draft_reset: bool = false,
+    // The open menu of the new pull request, and what was typed to search it.
+    create_menu: enum { none, head, base, title, template, reviewers, assignees, labels, milestone } = .none,
+    menu_reset: bool = false,
+    menu_query: [128]u8 = undefined,
+    menu_query_len: usize = 0,
+    menu_rows: []const MenuRow = &.{},
+    code_copied: bool = false,
     repo_open: bool = false,
     sort_open: bool = false,
     preset_open: bool = false,
@@ -1989,6 +2159,7 @@ pub const Instance = struct {
     review_agent: usize = 0,
     // Whether review_agent counts the agents, or was set before they were known.
     review_agents: bool = false,
+    review_ask: bool = false,
     review_auto: bool = false,
     review_limit: bool = false,
     prompt_buf: [max_prompt]u8 = undefined,

@@ -159,7 +159,9 @@ type Conversation struct {
 	agent             agents.CatalogAgent
 	transcript        *agents.Transcript
 	// run is the run another plugin started the conversation for, nil for the user's own.
-	run             *Run
+	run *Run
+	// unattended says that its CLI was started not to ask for permission, and is again after a rest.
+	unattended      bool
 	cliPath         string
 	cliUpdateNotice uint64
 	// seen is the sequence of the last event applied, so events read again after a rewind
@@ -689,7 +691,7 @@ func (a *Chat) startConversationIn(p *Project, agent agents.CatalogAgent, resume
 	v.beginStart(key, warm)
 	a.background(p, agentStartTimeout, func(ctx context.Context) func(*Chat) {
 		history := readResumeHistory(ctx, kernel, service, agent, resume)
-		session, probe, path, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, "", base)
+		session, probe, path, err := a.startAgentSession(ctx, kernel, service, agent, root, resume, "", false, base)
 		// Until the window takes ownership, closing the project releases a start
 		// whose posted UI callback will be discarded.
 		var transfer func() bool
@@ -755,7 +757,7 @@ func (a *Chat) closeUnclaimedAgentSession(kernel *agents.Client, session string)
 
 // startAgentSession starts the backend, resolves the agent's tool, probes the event queue and
 // starts the session, off the window thread.
-func (a *Chat) startAgentSession(ctx context.Context, kernel *agents.Client, service Backends, agent agents.CatalogAgent, root, resume, previousView string, base []string) (session string, cursor uint64, path string, err error) {
+func (a *Chat) startAgentSession(ctx context.Context, kernel *agents.Client, service Backends, agent agents.CatalogAgent, root, resume, previousView string, unattended bool, base []string) (session string, cursor uint64, path string, err error) {
 	if service != nil {
 		if err := service.EnsureAgentBackend(ctx, agent.PluginID, agent.AgentID); err != nil {
 			return "", 0, "", err
@@ -772,7 +774,7 @@ func (a *Chat) startAgentSession(ctx context.Context, kernel *agents.Client, ser
 	}
 	session, err = kernel.Start(ctx, agents.StartRequest{
 		PluginID: agent.PluginID, AgentID: agent.AgentID, Cwd: root, ToolPath: tool.Path,
-		Resume: resume, WorkspaceTrusted: true, Environment: environment, PreviousView: previousView,
+		Resume: resume, Unattended: unattended, WorkspaceTrusted: true, Environment: environment, PreviousView: previousView,
 	})
 	return session, probe, tool.Path, err
 }
