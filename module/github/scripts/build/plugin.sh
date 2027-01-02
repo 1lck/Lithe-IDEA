@@ -4,26 +4,13 @@ cd "$(dirname "$0")/../.."
 source inputs.lock
 mode=${1:-package}
 case "$mode" in package|frontend|test|check|smoke|test-package) ;; *) exit 2;; esac
-python=${PYTHON:-python3}
-case "$(uname -s)" in MINGW*|MSYS*) python=${PYTHON:-python} ;; esac
 if [[ $mode == test-package ]]; then
-    exec "$python" -B tests/test_package.py -v
+    case "$(uname -s)" in MINGW*|MSYS*) PYTHON=${PYTHON:-python} ;; esac
+    exec "${PYTHON:-python3}" -B tests/test_package.py -v
 fi
 
-# Use the native Go toolchain (also runs the loader probe), not Git Bash's
-# emulated uname or a cross-compiling GOOS/GOARCH inherited from the caller.
 export GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0
-os=$(go env GOHOSTOS | tr -d '\r')
-arch=$(go env GOHOSTARCH | tr -d '\r')
-if [[ $(go env GOOS | tr -d '\r') != "$os" || $(go env GOARCH | tr -d '\r') != "$arch" ]]; then
-    echo "Expected native Go target $os-$arch; unset cross-build GOOS/GOARCH." >&2
-    exit 2
-fi
-case "$arch" in
-    arm64) cpu=aarch64; apple_arch=arm64 ;;
-    amd64) cpu=x86_64; apple_arch=x86_64 ;;
-    *) echo "Unsupported architecture: $arch" >&2; exit 2 ;;
-esac
+source ../../scripts/ci/common/module-target.sh
 platform=$os
 backend=bin/github-backend
 tags=vivahead,dev
@@ -32,7 +19,7 @@ case "$os" in
         platform=macos; triple=$cpu-macos.13.0; library=lib/github.dylib
         export CGO_ENABLED=1
         tags+=,capi_cgo ;;
-    linux) triple=$cpu-linux-gnu; library=lib/github.so ;;
+    linux) triple=$cpu-linux-gnu.2.28; library=lib/github.so ;;
     windows) triple=$cpu-windows-gnu; library=lib/github.dll; backend+=.exe ;;
     *) echo "Unsupported OS: $os" >&2; exit 2 ;;
 esac
@@ -69,7 +56,7 @@ zig=${ZIG:-$(command -v zig || true)}
 [[ -n $zig && -x $zig ]] || { echo "Install Zig $zig_min or later, or set ZIG to its executable." >&2; exit 1; }
 # MSYS does not reliably rewrite embedded -Mc= paths or exported variables.
 root=$PWD
-if [[ $os == windows ]]; then root=$(cygpath -m "$PWD"); fi
+if [[ $host_os == windows ]]; then root=$(cygpath -m "$PWD"); fi
 export ZIG_LOCAL_CACHE_DIR="$root/.zig-cache/local" ZIG_GLOBAL_CACHE_DIR="$root/.zig-cache/global"
 mkdir -p .artifacts
 work=$(mktemp -d .artifacts/build.XXXXXXXX)
@@ -125,7 +112,7 @@ if [[ $mode == smoke ]]; then
     exit 0
 fi
 
-target=(-target "$triple" -mcpu=baseline -lc -O ReleaseSafe)
+zig_flags=(-target "$triple" -mcpu=baseline -lc -O ReleaseSafe)
 pkg="$work/package"
 mkdir -p "$pkg/lib" "$pkg/icons"
 cp icons/github.svg "$pkg/icons/github.svg"
@@ -136,22 +123,19 @@ printf '#include "viva.h"\n#include "lithe_native.h"\n' > "$work/bindings.h"
 "$python" scripts/build/status_colors.py "$work/colors.zig"
 modules=(--dep c --dep colors -Mroot=frontend/panel.zig --dep c -Mcolors="$work/colors.zig" -Mc="$work/c.zig")
 if [[ $os == darwin ]]; then
-    target+=(-fcompiler-rt)
-    linker=(-arch "$apple_arch" -mmacosx-version-min=13.0 '-Wl,-adhoc_codesign')
-    "$zig" build-obj -fPIC "${target[@]}" -femit-bin="$work/panel.o" "${modules[@]}"
-    xcrun clang -dynamiclib "${linker[@]}" -Wl,-install_name,@rpath/github.dylib "$work/panel.o" -o "$lib"
-    codesign --verify --strict "$lib"
-    [[ $(lipo -archs "$lib") == "$apple_arch" ]]
+    zig_flags+=(-fcompiler-rt)
+    "$zig" build-obj -fPIC "${zig_flags[@]}" -femit-bin="$work/panel.o" "${modules[@]}"
+    module_apple_link "$lib" -dynamiclib -Wl,-install_name,@rpath/github.dylib "$work/panel.o"
 else
     # Keep Zig's Windows PDB and import library out of the installed tree.
-    "$zig" build-lib -dynamic "${target[@]}" -femit-bin="$work/${library##*/}" "${modules[@]}"
+    "$zig" build-lib -dynamic "${zig_flags[@]}" -femit-bin="$work/${library##*/}" "${modules[@]}"
     mv "$work/${library##*/}" "$lib"
 fi
 # The digest includes the final macOS ad hoc seal, not a publisher signature.
 "$python" scripts/build/package.py manifest "$pkg" "$library" "$backend"
 export GITHUB_PANEL_PACKAGE="$root/$pkg"
 cp tests/exports_test.go "$work/"
-if [[ $mode == frontend || $mode == package ]]; then
+if [[ $mode == frontend || ( $mode == package && $target == "$host_target" ) ]]; then
     (cd "$work" && go test -mod=readonly -p 3 -tags "$tags" -count=1 -timeout=25s -v .)
 fi
 if [[ $mode == frontend ]]; then
@@ -162,18 +146,17 @@ fi
 if [[ $mode == test || $mode == check || $mode == package ]]; then
     mkdir "$pkg/bin"
     if [[ $os == darwin ]]; then
-        "$zig" build-obj backend/main.zig "${target[@]}" -femit-bin="$work/backend.o"
-        xcrun clang "${linker[@]}" "$work/backend.o" -o "$pkg/$backend"
-        codesign --verify --strict "$pkg/$backend"
-        [[ $(lipo -archs "$pkg/$backend") == "$apple_arch" ]]
+        "$zig" build-obj backend/main.zig "${zig_flags[@]}" -femit-bin="$work/backend.o"
+        module_apple_link "$pkg/$backend" "$work/backend.o"
     else
-        "$zig" build-exe backend/main.zig "${target[@]}" -femit-bin="$work/${backend##*/}"
+        "$zig" build-exe backend/main.zig "${zig_flags[@]}" -femit-bin="$work/${backend##*/}"
         mv "$work/${backend##*/}" "$pkg/$backend"
     fi
 fi
 if [[ $mode != package ]]; then
     "$zig" fmt --check frontend/*.zig
     "$zig" test frontend/markdown.zig
+    "$zig" test frontend/syntax.zig
     git -C "$core" show "$core_rev:shared/plugins/contract/v1/plugin-manifest.schema.json" > "$work/schema.json"
     "$python" -c 'import json,jsonschema,sys; jsonschema.validate(*[json.load(open(p)) for p in sys.argv[1:]])' "$pkg/plugin.json" "$work/schema.json"
     native_libs=$(cat "$cache/native-static-libs.txt")
@@ -183,17 +166,19 @@ if [[ $mode != package ]]; then
     cp tests/*_test.go "$work/"
     export GITHUB_PANEL_SHOTS="$PWD/.artifacts/screenshots"
     before=$(find "$pkg" -type f -exec shasum -a 256 {} + | sort)
-    # Keep the two screenshot-heavy groups and remaining race tests bounded.
+    # Each group stays well under its time limit. Names that match nothing pass silently, so go by prefix.
     (
         cd "$work"
         go mod verify
         race=(go test -mod=readonly -race -p 3 -tags "$tags" -count=1 -timeout=60s -v)
         panels='TestAccountAndPalette|TestPanelCancelRetry|TestMixedReviewRows'
-        reviews='TestReviewResize|TestReviewLayout'
+        pages='Test(Page|Code|Review).*'
+        creates='TestCreate.*'
         "${race[@]}" -run "^($panels)$" .
-        "${race[@]}" -run "^($reviews)$" .
-        "${race[@]}" -skip "^($panels|$reviews)$" .
-        GITHUB_PANEL_ISOLATED=1 "${race[@]}" -run '^Test(AccountChangeDropsDraft|RevocationWakesOtherSurface|PreferenceSyncKeepsCreateTarget|HiddenSurfaceSkipsRefresh|HiddenViewRechecksIdentity)$' .
+        "${race[@]}" -run "^($pages)$" .
+        "${race[@]}" -run "^($creates)$" .
+        "${race[@]}" -skip "^($panels|$pages|$creates)$" .
+        GITHUB_PANEL_ISOLATED=1 "${race[@]}" -run '^Test(AccountChangeDropsDraft|RevocationWakesOtherSurface|PreferenceSyncKeepsCreateTarget|HiddenSurfaceSkipsRefresh|HiddenViewRechecksIdentity|PageWidths|CodeFolders|MixedReviewRows|CreatePullRequest|CreateKeepsWhatWasWritten|AccountLifecycle)$' .
     )
     if [[ $mode == check ]]; then
         "$zig" fmt --check backend/*.zig

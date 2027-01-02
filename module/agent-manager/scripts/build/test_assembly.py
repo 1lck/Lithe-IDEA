@@ -29,7 +29,8 @@ class Assembly(unittest.TestCase):
         self.module = root / 'module' / MODULE.name
         self.tools = root / 'bin'
         self.tools.mkdir()
-        for name in ['scripts/desktop/desktop-go.sh', 'module/agent-manager/plugin.json.in',
+        for name in ['scripts/desktop/desktop-go.sh', 'scripts/ci/common/module-target.sh',
+                     'module/agent-manager/plugin.json.in',
                      'module/agent-manager/icons/agents.svg', 'module/agent-manager/scripts/go.sh',
                      'module/agent-manager/scripts/build/plugin.sh',
                      'module/agent-manager/scripts/build/package.py']:

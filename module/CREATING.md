@@ -239,7 +239,7 @@ macOS 上比较内存用 `footprint`，不用 RSS，后者会把共享页重复�
 
 2. **先写清单，再写代码。** 在 `plugin.json.in` 里确定 ID、界面形态、权限和激活事件。库和后端路径使用占位符，见[清单要求](README.md#新增同仓模块的标准模板必遵)。
 3. **先打通最小闭环。** 打开窗口 → 请求后端 → 显示一行结果 → 关闭窗口。打包并在 Lithe 里跑通，再加功能。
-4. **登记到 [official-plugins.json](official-plugins.json)。** 不登记，`make run`、桌面打包和 CI 都找不到它。
+4. **登记到 [official-plugins.json](official-plugins.json)。** 不登记，`make run`、桌面打包和 CI 都找不到它。按[Linux 交叉编译](README.md#linux-交叉编译)接入五个目标，先验证包内程序和库的架构，再在对应平台验收实际加载。
 5. **运行。** 在仓库的 `desktop/` 目录执行：
 
    ```sh

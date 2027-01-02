@@ -148,10 +148,10 @@ func TestGenerationExports(t *testing.T) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"ai.generate", "ai.generate.cancel", "ai.generate.next", "ai.generate.start"}
+	want := []string{"agent.run.agents", "agent.run.cancel", "agent.run.show", "agent.run.start", "agent.run.wait", "ai.generate", "ai.generate.cancel", "ai.generate.next", "ai.generate.start"}
 	exports := manifest.PluginFunctions.Exports
 	if len(exports) != len(want) {
-		t.Fatalf("generation exports: %+v", exports)
+		t.Fatalf("exports: %+v", exports)
 	}
 	for i, f := range exports {
 		if f.ID != want[i] || f.Version != 1 || f.Context != "workspace" {

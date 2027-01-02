@@ -40,6 +40,7 @@ Core 构建的几个要点：
 | --- | --- |
 | Go 构建缓存与模块缓存、`~/.cargo/registry` | 所有检出共用，不另设位置，不手动清空。`desktop-go.sh` 每小时至多修剪一次，把 32 MiB 以上的条目控制在 16 GiB 内 |
 | Zig 全局缓存 | Linux 交叉编译生成的目标库和编译器中间文件。位置见 `zig env` 的 `global_cache_dir`，由 Zig 管理 |
+| `$XDG_CACHE_HOME/lithe/apple-clt/<产品编号>/`（默认 `~/.cache/lithe/apple-clt/`）和 `SDKROOT` | [apple_sdk.py](../../scripts/ci/common/apple_sdk.py) 在本机缓存并复核两个 Apple 安装包，SDK 解到指定的新目录（CI 用 `$RUNNER_TEMP/MacOSX.sdk`，本地示例用 `.artifacts/desktop/MacOSX26.5.sdk`）。构建结束后可删除，由 runner 清理临时目录。仅在获准使用的本机复用 |
 | 调试信息 | 开发和测试构建默认不带完整调试信息，需要时设 `LITHE_DESKTOP_GO_DEBUG=1`，见[决策笔记](../../.agents/notes/implemented/process/2026-12-02-bounded-go-build-cache-and-link-debuginfo.md) |
 | Docker 镜像 `lithe-linux-glibc228-build:almalinux-8.10` | 由 `scripts/ci/common/linux-glibc228-env.sh prepare` 创建，同架构的检出共用。容器定义变化后重新运行 |
 | CI 的 `~/.cache/lithe-visual/fonts.deb` | 视觉任务的中文字体包，由 Actions 管理，版本和摘要写在[安装脚本](../../scripts/ci/desktop-ci/install-visual-fonts.sh)里 |

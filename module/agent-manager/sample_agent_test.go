@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ const (
 	agentTool     = "sample"
 	agentHome     = "LITHE_SAMPLE_AGENT_HOME"
 	cliArgument   = "sample-cli"
+	cliUnattended = "--never-ask"
 	// cliHeld names the address the CLI stays connected to for as long as it runs.
 	cliHeld      = "LITHE_SAMPLE_CLI_HELD"
 	sessionTitle = "Fix the sample build"
@@ -43,6 +45,8 @@ func TestMain(m *testing.M) {
 		runManagedSample()
 	case agentArgument:
 		runSampleAgent()
+	case callerArgument:
+		runSampleCaller()
 	case cliArgument:
 		runSampleCLI()
 		return
@@ -89,8 +93,16 @@ func runSampleAgent() {
 		served.OnAgentSessions(newSampleSession)
 		if err := errors.Join(
 			served.Function("sample.scan", scanSample), served.Function("sample.read", readSample),
-			served.Function("sample.launch", func(json.RawMessage, *lithe.Context) (any, error) {
-				return map[string]any{"executable": map[string]string{"kind": "tool", "tool": agentTool}, "arguments": []string{cliArgument}}, nil
+			served.Function("sample.launch", func(params json.RawMessage, _ *lithe.Context) (any, error) {
+				var request struct{ Unattended bool }
+				if err := json.Unmarshal(params, &request); err != nil {
+					return nil, err
+				}
+				arguments := []string{cliArgument}
+				if request.Unattended {
+					arguments = append(arguments, cliUnattended)
+				}
+				return map[string]any{"executable": map[string]string{"kind": "tool", "tool": agentTool}, "arguments": arguments}, nil
 			}),
 			served.Function(resolveToolFunction, func(params json.RawMessage, _ *lithe.Context) (any, error) {
 				return resolveSampleTool(backend.Handle().Host(), params)
@@ -192,7 +204,7 @@ func readSample(params json.RawMessage, _ *lithe.Context) (any, error) {
 
 // runSampleCLI is the CLI of the sample agent. It reads "prompt TEXT", the option the user picked
 // and "cancel", and writes "say TEXT", "ask QUESTION", "done" and "cancelled", one a line. The
-// prompt "wait" leaves its turn running.
+// prompt "wait" leaves its turn running. With cliUnattended it does not ask.
 func runSampleCLI() {
 	held, err := net.DialTimeout("tcp", os.Getenv(cliHeld), testTimeout)
 	if err != nil {
@@ -206,7 +218,12 @@ func runSampleCLI() {
 		case "prompt":
 			fmt.Println("say You asked: ")
 			fmt.Println("say " + text)
-			if text != "wait" {
+			switch {
+			case text == "wait":
+			case slices.Contains(os.Args, cliUnattended):
+				fmt.Println("say . The tests pass.")
+				fmt.Println("done")
+			default:
 				fmt.Println("ask Run the tests?")
 			}
 		case "allow":

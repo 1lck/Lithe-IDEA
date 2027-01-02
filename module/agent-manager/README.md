@@ -10,6 +10,7 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 - 从右侧工具窗口条或命令面板的 “Agents (Lithe Agent Manager)” 打开对话窗口，新建对话、发消息、回答权限请求、停止和续接。关掉工具窗口后对话继续，关闭工作区时对话和 CLI 一起结束。
 - 点击对话窗口的“在编辑器中打开”可把不同对话放进多个标签，关闭标签会把对话送回侧栏，不会结束会话。对话跟随 Lithe 的主题和编辑器等宽字体。
 - 读取 Agent 插件提供的会话、用量和配置。安装模块和 Agent 插件后默认即可读取，升级用户也一样。Agent 插件要按[接入协议](protocol/README.md)适配，目前只有 Codex 的适配分支。
+- 导出 [`agent.run.*`](protocol/agent-run.md)（v1），其他插件可以请 Agent 在一个普通会话里完成一件事并取得回复，不限时长。GitHub 模块的 AI 评审用的就是它。
 - 导出通用文本生成函数 `ai.generate`（v1），并通过提交面板扩展提供提交说明生成（`commit.generate`）。
 - 在“设置 › 插件 › Lithe Agent Manager › 设置”调整会话提醒、闲置多久后关闭进程、是否检查 Agent CLI 更新、MCP 会话搜索和供应商密钥的存储位置。更改立即生效，不等设置窗口的“好”。
 - 自带 MCP 会话搜索，默认关闭。在设置页打开后，运行中的模块会在 `${stateDir}/mcp-sessions.json` 暴露受令牌保护的本机回环端点，外部 MCP 客户端可直接通过 `agent-manager -mcp -state <stateDir>` 以 stdio 方式调用 `lithe_sessions_search` 和 `lithe_sessions_read`。
@@ -27,6 +28,7 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 | `host.go` | 用插件 API 实现对话需要的编辑器能力，例如打开文件、开终端、显示通知 |
 | `settings.go`、`settings_view.go` | 模块自己的设置和设置页 |
 | `plugins.go` | 找出已启用的 Agent 插件，读取它们的声明和图标，管理到插件的通道 |
+| `agent_run.go` | 供其他插件调用的 `agent.run.*` |
 | `internal/aiwindow/`、`internal/agentchat/` | AI 管理窗口、对话窗口的界面 |
 | `internal/agents/` | 界面使用的命令客户端和数据类型，以及输入框里 `@`、`/`、`$` 的解析。命令由下面几个包回答 |
 | `internal/adapter/` | 已连接的 Agent 插件：校验并保存插件的声明（`declaration.go`），以及怎样在插件间通道上调用它们 |
@@ -38,7 +40,7 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 | `internal/records/` | 会话记录和用量：经 Agent 插件读取和转换会话文件，回答列表、搜索、分页、导出和统计，保存用户设的价格、提醒、币种和归档标记 |
 | `internal/sessions/` | `internal/records/` 用的 SQLite 缓存（纯 Go 的 `modernc.org/sqlite`）、增量读取、全文索引、计价和统计 |
 | `internal/ai/` | 读取 Codex 和 Claude 的配置、生成文本和提交说明、检测供应商 |
-| `protocol/` | Agent 接入协议 |
+| `protocol/` | Agent 接入协议，以及供其他插件调用的函数 |
 
 - `go.work` 加入了 `desktop/`，模块直接使用这个检出里桌面端的图标、文案、主题等公共包和 Viva 版本。桌面端改动这些包时，Desktop CI（`scripts/desktop/check.sh`）会同时检查 `internal/` 下的包。
 - 模块自己的代码全部用 Go 写，可以经 Core 的 C ABI（`desktop/internal/core`）使用 Core 已有的能力，例如按名称搜索文件。Core 只在模块最外层调用；`internal/` 下的包（测试除外）通过接口拿到结果，错误和操作来源用 `coreapi`。
@@ -47,7 +49,7 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 
 ## 构建和测试
 
-需要 Go、Python 3 和编译 Core 用的 Rust 工具链。打包脚本支持 macOS 和 Linux 的 arm64、amd64，以及 Windows amd64，只能在对应平台上构建。模块随桌面预装，`native-modules.yml` 和 `official-plugins.yml` 在五个平台上运行 `scripts/build/ci.sh`。CI 上的 Linux 包在 glibc 2.28 容器里编译，与桌面端的最低要求一致；本机构建直接用本机的 glibc，不能用于分发。
+需要 Go、Python 3 和编译 Core 用的 Rust 工具链。打包脚本支持 macOS 和 Linux 的 arm64、amd64，以及 Windows amd64。两条模块 CI 共用[Linux 交叉编译](../README.md#linux-交叉编译)，原生验证走 `scripts/build/ci.sh`。CI 为 Linux 目标使用 glibc 2.28 基线，本地原生包使用本机的 glibc。
 
 ```sh
 make package   # 生成 dist/package 和 ZIP

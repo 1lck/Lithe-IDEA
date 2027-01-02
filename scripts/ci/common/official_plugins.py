@@ -22,9 +22,14 @@ LOCK = 'official-plugins.lock.json'
 WORKFLOW = 'official-plugins.yml'
 MAX_ASSETS = 1000  # GitHub's limit for one release
 VOLUME = re.compile(r'official-plugins-([1-9]\d*)')
-RUNNERS = {'darwin-arm64': 'macos-15', 'darwin-amd64': 'macos-15-intel',
-           'linux-amd64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm',
-           'windows-amd64': 'windows-2025'}
+TARGETS = ('darwin-arm64', 'darwin-amd64', 'linux-amd64', 'linux-arm64', 'windows-amd64')
+BUILD_INPUTS = ['scripts/ci/common/module-target.sh', 'scripts/ci/common/module_image.py',
+                'scripts/ci/common/official_plugins.py', 'scripts/ci/common/desktop-packages.mjs',
+                'scripts/ci/common/apple_sdk.py', '.github/workflows/official-plugins.yml',
+                '.github/actions/setup-module-build', '.github/actions/setup-macos-cross',
+                'scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh',
+                'scripts/desktop/build-desktop-core.sh', 'desktop/go.mod', 'desktop/go.sum',
+                'desktop/internal/nativeplugin']
 
 
 def gh(*args):
@@ -52,7 +57,7 @@ def inventory(catalog):
             continue
         target = p['target']
         module = p['localArchive'].split('/')[0]
-        if target not in RUNNERS or not all(
+        if target not in TARGETS or not all(
                 isinstance(s, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', s)
                 for s in (p['id'], p['version'], module)):
             raise ValueError('Invalid module identity or target')
@@ -79,6 +84,14 @@ def volumes(releases):
     return published, counts
 
 
+def artifact_name(name):
+    # A change of SDK (including switching from a Mac runner) requires a fresh Darwin build.
+    sdk = os.environ.get('LITHE_MACOS_SDK_SHA256')
+    if sdk and name.endswith(('-darwin-amd64.zip', '-darwin-arm64.zip')):
+        return f'unsigned-{name}-{sdk}'
+    return 'unsigned-' + name
+
+
 def built(todo):
     """Map each package an earlier run already built from the same sources to that run."""
     found, unchanged = {}, {}
@@ -95,13 +108,13 @@ def built(todo):
                                          '?per_page=100'))['artifacts']
         names = {a['name'] for a in artifacts if not a['expired']}
         for name, entry in todo.items():
-            if name in found or 'unsigned-' + name not in names:
+            if name in found or artifact_name(name) not in names:
                 continue
             key = run['head_sha'], entry['module']
             if key not in unchanged:
                 # An unknown commit fails too, and the package is built again.
                 unchanged[key] = subprocess.run(['git', 'diff', '--quiet', run['head_sha'], 'HEAD', '--',
-                                                 'module/' + entry['module'],
+                                                 'module/' + entry['module'], *BUILD_INPUTS,
                                                  ':(exclude,glob)module/**/*.md']).returncode == 0
             if unchanged[key]:
                 found[name] = run['id']
@@ -113,8 +126,7 @@ def plan():
     published, _ = volumes(pages('releases'))
     todo = {k: v for k, v in inventory(json.loads(CATALOG.read_text())).items() if k not in published}
     reuse = built(todo) if todo else {}
-    matrix = [dict(name=k, module=v['module'], target=v['target'], runner=RUNNERS[v['target']],
-                   arch='arm64' if v['target'].endswith('arm64') else 'x64')
+    matrix = [dict(name=k, target=v['target'], artifact=artifact_name(k))
               for k, v in todo.items() if k not in reuse]
     print(f'Unpublished: {len(todo)}, already built: {len(reuse)}, to build: {[m["name"] for m in matrix]}')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
@@ -124,7 +136,7 @@ def plan():
 
 def fetch(reuse):
     for name, run in reuse.items():
-        gh('run', 'download', str(run), '-n', 'unsigned-' + name, '-D', 'unsigned')
+        gh('run', 'download', str(run), '-n', artifact_name(name), '-D', 'unsigned')
 
 
 def lock(output=Path('signed')):
@@ -191,15 +203,67 @@ def resolve_bash(env=None, is_windows=None, which=shutil.which, exists=os.path.i
     raise RuntimeError('Git Bash executable not found; refusing to invoke WSL bash')
 
 
-def build():
+def verify_package(archive, entry):
+    """Check what will be uploaded, including cross-built code we cannot run here."""
+    from module_image import check_image
+
+    system, arch = entry['target'].split('-')
+    platform = 'macos' if system == 'darwin' else system
+    with zipfile.ZipFile(archive) as bundle:
+        manifest = json.loads(bundle.read('plugin.json'))
+        if any(manifest[k] != entry[k] for k in ('id', 'version')):
+            raise ValueError('Manifest differs from desktop catalog')
+        images = set()
+        if 'backend' in manifest:
+            images.add(manifest['backend']['launch']['path'])
+        ui = manifest.get('ui', {})
+        for item in ui.get('toolWindows', []) + ui.get('terminalProviders', []):
+            if 'nativeView' in item:
+                view = item['nativeView']
+                library = view['library']
+                if hashlib.sha256(bundle.read(library)).hexdigest() != view['sha256']:
+                    raise ValueError(f'Native digest mismatch: {library}')
+                images.add(library)
+        if not images or images != {n for n in bundle.namelist() if n.startswith(('bin/', 'lib/'))}:
+            raise ValueError('Packaged programs differ from the manifest')
+        for path in images:
+            info = bundle.getinfo(path)
+            if info.create_system != 3 or info.external_attr >> 16 != 0o100755:
+                raise ValueError(f'Expected an executable file: {path}')
+            check_image(bundle.read(info), platform, arch, path.startswith('lib/'))
+
+
+def build_module(entry, native):
+    directory = Path('module', entry['module'])
+    script = ['scripts/build/ci.sh'] if native else ['scripts/build/plugin.sh', 'package']
+    subprocess.run([resolve_bash(), *script], cwd=directory, check=True, timeout=2700)
+    archive, = (directory / 'dist').glob('*.zip')
+    verify_package(archive, entry)
+    return archive
+
+
+def build(all_modules=False):
+    target = os.environ['TARGET']
+    host = '-'.join(subprocess.check_output(['go', 'env', 'GOHOSTOS', 'GOHOSTARCH'], text=True).split())
+    if host != target and (not host.startswith('linux-') or os.environ.get('LITHE_MODULE_TARGET') != target):
+        raise ValueError(f'Expected a native {target} runner or an explicit Linux cross-build')
+    packages = inventory(json.loads(CATALOG.read_text()))
+    if all_modules:
+        entries = [entry for entry in packages.values() if entry['target'] == target]
+        if not entries:
+            raise ValueError('No modules registered for ' + target)
+        for entry in entries:
+            build_module(entry, host == target)
+        return
+    name = os.environ['PACKAGE']
+    entry = packages[name]
+    if entry['target'] != target:
+        raise ValueError('Package target differs from the build matrix')
+    archive = build_module(entry, host == target)
     out = Path('unsigned')
     out.mkdir()
-    directory = Path('module', os.environ['MODULE'])
-    # Intel Mac runners need just over 30 minutes to build Core twice; the job itself stops at 60.
-    subprocess.run([resolve_bash(), 'scripts/build/ci.sh'], cwd=directory, check=True, timeout=2700)
-    # Native package scripts may spell Darwin as macos. Normalize only the asset name.
-    archive, = (directory / 'dist').glob('*.zip')
-    shutil.copyfile(archive, out / os.environ['PACKAGE'])
+    # Some module archives spell Darwin as macos. Normalize only the asset name.
+    shutil.copyfile(archive, out / name)
 
 
 def sign(source, dest, entry, key, key_id):
@@ -277,6 +341,8 @@ if __name__ == '__main__':
         lock(Path(sys.argv[2]) if len(sys.argv) == 3 else Path('signed'))
     elif command == 'fetch':
         fetch(json.loads(os.environ['REUSE']))
+    elif command == 'build-modules':
+        build(all_modules=True)
     elif command in ('sign', 'publish'):
         {'sign': sign_all, 'publish': publish}[command](json.loads(os.environ['PLAN']))
     else:

@@ -35,6 +35,10 @@ concurrency:
   group: desktop-release-${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref }}
   cancel-in-progress: false
 
+env:
+  LITHE_APPLE_SDK_URL: ${{ vars.LITHE_APPLE_SDK_URL }}
+  LITHE_APPLE_TOOLS_URL: ${{ vars.LITHE_APPLE_TOOLS_URL }}
+
 jobs:
   prepare:
     name: Resolve release version
@@ -110,7 +114,7 @@ jobs:
 
       # Give Desktop Release top runner priority by cancelling competing CI, AutoBuild and Core
       # cache runs as soon as the release version is validated. Preempted CI runs are resumed
-      # automatically once packaging finishes releasing macOS/Windows runners.
+      # automatically once Ubuntu packaging finishes.
       - name: Preempt competing CI runs for release priority
         id: preempt
         if: ${{ !inputs.feed_only }}
@@ -203,7 +207,7 @@ jobs:
           retention-days: 1
 
   # Then every platform builds the app with those server bytes embedded and packages it in parallel
-  # (including macOS arm64 and amd64 on separate macOS runners). macOS and Linux do not wait for the
+  # on GitHub-hosted Ubuntu. macOS and Linux do not wait for the
   # Windows Core; build-windows below runs the same steps for Windows once that Core is ready.
   build:
     name: Package ${{ matrix.os }} ${{ matrix.arch }}
@@ -285,36 +289,35 @@ jobs:
         with:
           targets: ${{ matrix.rust-target }}
 
-      - name: Ensure Windows build tools
-        if: matrix.os == 'windows'
-        uses: ./.github/actions/setup-desktop-windows-build-tools
+      - uses: ./.github/actions/setup-desktop-cross
+        if: matrix.os != 'linux'
+        with:
+          os: ${{ matrix.os }}
+          rust-target: ${{ matrix.rust-target }}
+          rust-key: ${{ steps.rust.outputs.cachekey }}
+          revision: ${{ env.LITHE_CORE_REVISION }}
+          sdk-url: ${{ matrix.os == 'darwin' && secrets.LITHE_MACOS_SDK_URL || '' }}
+          sdk-sha256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
 
       - name: Resolve pinned Core revision
         id: core-pin
-        if: matrix.os != 'windows'
+        if: matrix.os == 'linux'
         uses: ./.github/actions/resolve-desktop-core-pin
         with:
           linux-glibc: '2.28'
 
-      # Each target's compact staged release Core (~13 MiB) has one key that Desktop CI, Desktop Core
-      # cache, AutoBuild and Desktop Release share, and build-desktop-core.sh takes its fast path when
-      # it is restored. main keeps all five (see docs/ci-builds.md), so a release normally compiles
-      # no Core. A missing one is built and saved below, before packaging, so rerunning a failed job
-      # of this tag restores it.
+      # Native Linux packages use the glibc 2.28 Core shared with Desktop CI.
       - name: Restore staged release Core
         id: core-stage
-        if: matrix.os != 'windows'
+        if: matrix.os == 'linux'
         uses: actions/cache/restore@v6
         with:
           path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
           key: desktop-core-staged-${{ matrix.rust-target }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
 
-      # Each non-Windows job builds one target and uses the Cargo build key Desktop CI and Desktop
-      # Core cache keep on main for that target. A release only reads these: a cache saved under a
-      # tag is visible to that tag alone and would evict the caches main keeps.
       - name: Restore the core build
         id: core-build
-        if: matrix.os != 'windows' && steps.core-stage.outputs.cache-hit != 'true'
+        if: matrix.os == 'linux' && steps.core-stage.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -337,48 +340,33 @@ jobs:
         env:
           GOARCH: ${{ matrix.arch }}
           LITHE_DESKTOP_CORE_PROFILE: release
-        run: |
-          if [[ "${{ matrix.os }}" == "linux" ]]; then
-            ./scripts/ci/common/linux-glibc228-env.sh exec ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
-          else
-            ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
-          fi
+        run: ./scripts/ci/common/linux-glibc228-env.sh exec ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
 
       - name: Save staged release Core
-        if: matrix.os != 'windows' && steps.core-stage.outputs.cache-hit != 'true'
+        if: matrix.os == 'linux' && steps.core-stage.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
           key: ${{ steps.core-stage.outputs.cache-primary-key }}
-
-      # bundle-plugins runs on the host even when the app and its embedded helper target Intel.
-      # Look up the host Core after staging Intel so the parallel arm64 job can warm this tag too.
-      - name: Restore the host Core for plugin packaging
-        if: matrix.os == 'darwin' && matrix.arch == 'amd64' && runner.arch == 'ARM64'
-        uses: actions/cache/restore@v6
-        with:
-          path: .artifacts/desktop/lithe-core/aarch64-apple-darwin/release
-          key: desktop-core-staged-aarch64-apple-darwin-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
 
       - name: Use the Viva this run resolved
         env:
           LITHE_VIVA_REVISION: ${{ needs.prepare.outputs.viva }}
         run: ./scripts/desktop/follow-viva.sh > /dev/null
 
-      - name: Package and verify on macOS
+      - name: Package and verify macOS on Ubuntu
         if: matrix.os == 'darwin'
         shell: bash
         env:
-          # viva package imports the certificate into a temporary keychain and signs with it.
           APPLE_CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
+          APPLE_NOTARY_API_KEY: ${{ (github.event_name != 'workflow_dispatch' || inputs.publish) && secrets.MACOS_NOTARY_API_KEY || '' }}
           DESKTOP_ARCH: ${{ matrix.arch }}
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
           LITHE_SKIP_FILE_ASSOCIATIONS_CHECK: ${{ matrix.arch != 'arm64' && '1' || '0' }}
-        run: bash scripts/ci/desktop-release/package-release.sh "$DESKTOP_ARCH" "$DESKTOP_VERSION"
+        run: bash scripts/ci/desktop-release/package-release.sh "$DESKTOP_ARCH" "$DESKTOP_VERSION" --target darwin
 
-      - name: Package and verify on Windows
+      - name: Package and verify Windows on Ubuntu
         if: matrix.os == 'windows'
         shell: bash
         env:
@@ -387,7 +375,7 @@ jobs:
           WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_SERVER }}
           DESKTOP_ARCH: ${{ matrix.arches }}
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash scripts/ci/desktop-release/package-release.sh "$DESKTOP_ARCH" "$DESKTOP_VERSION"
+        run: bash scripts/ci/desktop-release/package-release.sh "$DESKTOP_ARCH" "$DESKTOP_VERSION" --target windows
 
       - name: Package and verify on Linux
         if: matrix.os == 'linux'
@@ -679,7 +667,7 @@ jobs:
             --keep-releases 8 \
             "${protect_args[@]}"
 
-  # Runs on ubuntu-latest as soon as packaging releases macOS/Windows runners (independent of publish
+  # Runs on ubuntu-latest as soon as packaging finishes (independent of publish
   # and update-feed) so preempted Desktop CI / Core cache runs automatically resume.
   resume-ci:
     name: Resume preempted CI

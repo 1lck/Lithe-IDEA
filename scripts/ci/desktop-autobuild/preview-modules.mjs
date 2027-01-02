@@ -44,7 +44,9 @@ export function select(catalog, target) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const target = process.argv[2];
   const [os, arch] = execFileSync('go', ['env', 'GOHOSTOS', 'GOHOSTARCH'], { encoding: 'utf8' }).trim().split(/\s+/);
-  if (`${os}-${arch}` !== target) throw Error(`AutoBuild modules need a native ${target} runner`);
+  if (`${os}-${arch}` !== target && (os !== 'linux' || process.env.LITHE_MODULE_TARGET !== target)) {
+    throw Error(`Expected a native ${target} runner or an explicit Linux cross-build`);
+  }
   const catalog = select(JSON.parse(readFileSync('module/official-plugins.json', 'utf8')), target);
   const root = `.artifacts/preview-modules/${target}`;
   mkdirSync(path.dirname(root), { recursive: true });

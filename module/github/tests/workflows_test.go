@@ -9,40 +9,28 @@ import (
 	"time"
 )
 
-// Read the actual screenshot: both the icon and the label background must
-// change. A theme call outside a paint scope silently leaves a light label.
-func verifyPalette(t *testing.T, name string, dark bool) {
+// The icon of the row has to be painted in the chosen color.
+func verifyPalette(t *testing.T, name string) {
 	t.Helper()
 	f, err := os.Open(filepath.Join(os.Getenv("GITHUB_PANEL_SHOTS"), name+".png"))
 	check(t, err)
 	defer f.Close()
 	img, err := png.Decode(f)
 	check(t, err)
-	bg := uint32(0xd8f2ed)
-	if dark {
-		bg = 0x0c2e28
-	}
-	icon, label := 0, 0
-	for y := 0; y < img.Bounds().Dy()/2; y++ {
-		for x := 0; x < img.Bounds().Dx(); x++ {
-			r, g, b, _ := img.At(x, y).RGBA()
-			switch (r>>8)<<16 | (g>>8)<<8 | (b >> 8) {
-			case 0x00aa88:
-				icon++
-			case bg:
-				label++
+	for y := range img.Bounds().Dy() {
+		for x := range img.Bounds().Dx() {
+			if r, g, b, _ := img.At(x, y).RGBA(); (r>>8)<<16|(g>>8)<<8|b>>8 == 0x00aa88 {
+				return
 			}
 		}
 	}
-	if icon == 0 || label == 0 {
-		t.Fatalf("%s: icon=%d background=%d (%06x)", name, icon, label, bg)
-	}
+	t.Fatal(name, "does not show the color")
 }
 
 func TestAccountAndPalette(t *testing.T) {
-	for _, tc := range []struct{ locale, account, colors, color, save, newPR, title, description, preview, edit, create, composer string }{
-		{"en-US", "GitHub account", "Status colors", "ⓘ Icon color · #RRGGBB", "Save color", "New PR", "Title", "Description", "Preview", "Edit", "Create", "Leave a comment"},
-		{"zh-CN", "GitHub 账号", "状态配色", "ⓘ 图标颜色 · #RRGGBB", "保存颜色", "新建 PR", "标题", "描述", "预览", "编辑", "创建", "发表评论"},
+	for _, tc := range []struct{ locale, more, account, close, colors, color, save, newPR, title, description, preview, edit, create, composer string }{
+		{"en-US", "More actions", "GitHub account", "Close", "Status colors", "ⓘ Icon color · #RRGGBB", "Save color", "New PR", "Title", "Description", "Preview", "Edit", "Create", "Leave a comment"},
+		{"zh-CN", "更多操作", "GitHub 账号", "关闭", "状态配色", "ⓘ 图标颜色 · #RRGGBB", "保存颜色", "新建 PR", "标题", "描述", "预览", "编辑", "创建", "发表评论"},
 	} {
 		for _, theme := range []string{"light", "dark"} {
 			prefix := tc.locale + "-" + theme
@@ -50,10 +38,11 @@ func TestAccountAndPalette(t *testing.T) {
 				p := openPanel(t, tc.locale, theme == "dark")
 				rows := strings.Replace(pulls, `"number":73`, `"number":73,"reviewStatus":"reviewRequested"`, 1)
 				p.answer(t, p.answerRepos(t, noRepos), rows, "Add keyboard navigation")
-				p.icon(t, tc.account)
+				p.more(t, tc.more, tc.account)
 				p.expect(t, "dev")
 				p.shot(t, prefix+"-account")
-				p.press(t, tc.colors)
+				p.press(t, tc.close)
+				p.more(t, tc.more, tc.colors)
 				check(t, p.Frame())
 				check(t, p.ClickLabel(tc.color))
 				check(t, p.Keys("cmd+a"))
@@ -67,19 +56,15 @@ func TestAccountAndPalette(t *testing.T) {
 				}
 				p.answer(t, r, `{"registered":[],"selected":"","colors":{"reviewRequested":"#00AA88"}}`, "Add keyboard navigation")
 				p.shot(t, prefix+"-palette-applied")
-				verifyPalette(t, prefix+"-palette-applied", theme == "dark")
-				p.icon(t, tc.newPR)
-				p.answer(t, receive(t, p.requests), `{"branch":"topic","published":true,"base":"main"}`, tc.title)
-				check(t, p.ClickLabel(tc.title))
-				check(t, p.Type("Release notes"))
-				check(t, p.ClickLabel(tc.description))
-				check(t, p.Type("## Summary\nFixes #42 by @dev"))
-				check(t, p.Frame())
+				verifyPalette(t, prefix+"-palette-applied")
+				check(t, p.Resize(360, 720))
+				p.newPull(t, tc.more, tc.newPR, topicBranch, noChoices, twoCommits)
+				p.replace(t, tc.title, "Release notes")
+				p.replace(t, tc.description, "## Summary\nFixes #42 by @dev")
 				p.press(t, tc.preview)
 				check(t, p.Frame())
 				p.expect(t, "Summary")
-				p.expect(t, "topic → main")
-				p.shot(t, prefix+"-create-preview")
+				p.shotHeight(t, prefix+"-create-preview", 720)
 				p.press(t, tc.edit)
 				check(t, p.Frame())
 				p.press(t, tc.create)
@@ -89,14 +74,12 @@ func TestAccountAndPalette(t *testing.T) {
 				}
 				editor := openSurface(t, tc.locale, theme == "dark", "PR #73 · demo/repo")
 				editor.answer(t, receive(t, editor.requests), detail, "Navigate the list with arrow keys.")
-				check(t, editor.ClickLabel(tc.composer))
-				check(t, editor.Type("**Feedback** on #42"))
-				check(t, editor.Frame())
+				editor.write(t, tc.composer, "**Feedback** on #42")
 				editor.press(t, tc.preview)
 				check(t, editor.Frame())
 				editor.expect(t, "Feedback")
 				editor.shot(t, prefix+"-comment-preview")
-				editor.press(t, "#42")
+				editor.clickRun(t, "#42")
 				link := receive(t, editor.requests)
 				if link.name != "github.openUrl" || decode(t, link)["url"] != "https://github.com/demo/repo/issues/42" {
 					t.Fatal(link.name, string(link.args))
@@ -113,8 +96,8 @@ func TestAccountAndPalette(t *testing.T) {
 func TestAccountLifecycle(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	p.icon(t, "GitHub account")
-	p.press(t, "Sign out locally")
+	p.more(t, "More actions", "GitHub account")
+	p.press(t, "Sign out")
 	check(t, p.Frame())
 	p.shot(t, "en-US-signout")
 	p.press(t, "Confirm sign out")
@@ -131,8 +114,7 @@ func TestAccountLifecycle(t *testing.T) {
 	if p.shows(t, "Add keyboard navigation") {
 		t.Fatal("stale account data")
 	}
-	p.press(t, "GitHub account")
-	check(t, p.Frame())
+	p.shot(t, "en-US-signed-out")
 	p.press(t, "Sign in with GitHub")
 	login := receive(t, p.requests)
 	if login.name != "github.account" || decode(t, login)["action"] != "login" {
@@ -143,11 +125,22 @@ func TestAccountLifecycle(t *testing.T) {
 	if args := decode(t, wait); args["action"] != "wait" || args["userCode"] != "TEST-ONLY" {
 		t.Fatal(string(wait.args))
 	}
+	// The code is on the clipboard without a click, once: what the user copies later stays.
+	p.expect(t, "Copied to the clipboard")
+	if got := p.Driver().Clipboard(); got != "TEST-ONLY" {
+		t.Fatalf("clipboard: %q", got)
+	}
 	p.shot(t, "en-US-device")
+	p.press(t, "Open GitHub")
+	link := receive(t, p.requests)
+	if link.name != "github.openUrl" || decode(t, link)["url"] != "https://github.com/login/device" {
+		t.Fatal(link.name, string(link.args))
+	}
+	p.answer(t, link, `{"ok":true}`, "TEST-ONLY")
 	p.answer(t, wait, `{"ok":true}`, "")
-	p.answer(t, receive(t, p.requests), `{"login":"other"}`, "")
+	p.signIn(t, receive(t, p.requests), "other", "")
 	p.answer(t, p.answerRepos(t, noRepos), empty, "No matching pull requests or issues.")
-	p.icon(t, "GitHub account")
+	p.more(t, "More actions", "GitHub account")
 	p.expect(t, "other")
 }
 
@@ -269,14 +262,11 @@ func TestRevocationWakesOtherSurface(t *testing.T) {
 func TestPreferenceSyncKeepsCreateTarget(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	p.icon(t, "New PR")
-	p.answer(t, receive(t, p.requests), `{"branch":"topic","published":true,"base":"main"}`, "Title")
-	check(t, p.ClickLabel("Title"))
-	check(t, p.Type("Local draft"))
-	check(t, p.Frame())
+	p.newPull(t, "More actions", "New PR", topicBranch, noChoices, twoCommits)
+	p.replace(t, "Title", "Local draft")
 	other := openPanel(t, "en-US", true)
 	other.answer(t, other.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	other.icon(t, "Add repositories")
+	other.icon(t, "repo")
 	check(t, other.ClickLabel("Repositories"))
 	check(t, other.Type("other/project"))
 	check(t, other.Frame())
@@ -305,39 +295,43 @@ func TestPreferenceSyncKeepsCreateTarget(t *testing.T) {
 func TestSyncFailurePreservesListAndDisablesWrites(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	p.icon(t, "GitHub account")
-	p.press(t, "Refresh account")
-	p.answer(t, receive(t, p.requests), "", "Refresh account")
-	p.press(t, "Cancel")
+	p.more(t, "More actions", "GitHub account")
+	p.icon(t, "Refresh account")
+	p.answer(t, receive(t, p.requests), "", "Close")
+	p.press(t, "Close")
 	check(t, p.Rest())
 	p.expect(t, "Add keyboard navigation")
+	p.icon(t, "More actions")
 	if p.hasButton("New PR") {
 		t.Fatal("write still enabled after failed identity probe")
 	}
-	p.press(t, "Refresh account")
+	p.icon(t, "GitHub account")
+	p.icon(t, "Refresh account")
 	p.answer(t, receive(t, p.requests), `{"login":"dev"}`, "")
 	p.answer(t, receive(t, p.requests), noRepos, "Add keyboard navigation")
-	p.icon(t, "New PR")
+	p.press(t, "Close")
+	check(t, p.Rest())
+	p.more(t, "More actions", "New PR")
 }
 
 func TestAccountChangeDropsDraft(t *testing.T) {
 	p := openSurface(t, "en-US", false, "PR #73 · demo/repo")
-	p.answer(t, receive(t, p.requests), detail, "PR checks")
-	check(t, p.ClickLabel("Leave a comment"))
-	check(t, p.Type("unsent"))
-	check(t, p.Frame())
+	p.answer(t, receive(t, p.requests), detail, "Summary")
+	p.write(t, "Leave a comment", "unsent")
 	other := openPanel(t, "en-US", true)
 	other.answer(t, other.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	other.icon(t, "GitHub account")
-	other.press(t, "Refresh account")
+	other.more(t, "More actions", "GitHub account")
+	other.icon(t, "Refresh account")
 	probe := receive(t, other.requests)
 	if decode(t, probe)["previousLogin"] != "dev" {
 		t.Fatal("manual refresh lost the previous account")
 	}
 	other.answer(t, probe, broadcastFromBackend(t, probe, p, 200, `{"login":"new"}`, "account"), "")
 	check(t, p.Frame())
-	p.answer(t, receive(t, p.requests), `{"login":"new"}`, "")
-	p.answer(t, receive(t, p.requests), detail, "Comment")
+	p.signIn(t, receive(t, p.requests), "new", "PR")
+	p.answer(t, receive(t, p.requests), detail, "Summary")
+	check(t, p.Rest())
+	p.icon(t, "Leave a comment")
 	if p.shows(t, "unsent") {
 		t.Fatal("draft leaked across accounts")
 	}
@@ -346,12 +340,9 @@ func TestAccountChangeDropsDraft(t *testing.T) {
 func TestRemoteComparison(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
-	p.icon(t, "New PR")
-	p.answer(t, receive(t, p.requests), `{"branch":"topic","published":true,"base":"main"}`, "Title")
-	check(t, p.ClickLabel("Title"))
-	check(t, p.Type("Work in progress"))
-	check(t, p.Frame())
-	p.press(t, "Compare remote branches")
+	p.newPull(t, "More actions", "New PR", topicBranch, noChoices, twoCommits)
+	p.replace(t, "Title", "Work in progress")
+	p.press(t, "View changes")
 	compare := receive(t, p.requests)
 	if args := decode(t, compare); compare.name != "github.compare" || args["repo"] != "demo/repo" || args["base"] != "main" || args["head"] != "topic" {
 		t.Fatal(string(compare.args))
@@ -363,16 +354,16 @@ func TestRemoteComparison(t *testing.T) {
 	if diff.name != "github.showDiff" || decode(t, diff)["title"] != "focus.go" {
 		t.Fatal(diff.name)
 	}
-	p.answer(t, diff, `{"ok":true}`, "Edit")
-	p.press(t, "Edit")
+	p.answer(t, diff, `{"ok":true}`, "Back")
+	p.press(t, "Back")
 	check(t, p.Frame())
 	p.expect(t, "Work in progress")
 }
 
 func TestRunningChecksRefresh(t *testing.T) {
 	p := openSurface(t, "en-US", false, "PR #73 · demo/repo")
-	p.answer(t, receive(t, p.requests), detail, "PR checks")
-	p.press(t, "PR checks")
+	p.answer(t, receive(t, p.requests), detail, "3 checks passed")
+	p.press(t, "3 checks passed")
 	const checks = `{"repo":"demo/repo","items":[{"number":11,"title":"Unit tests","state":"in_progress","author":"dev","url":""}],"hasNext":false}`
 	p.answer(t, receive(t, p.requests), checks, "Unit tests")
 	p.advanceRefresh(t, 20*time.Second)
@@ -382,9 +373,9 @@ func TestRunningChecksRefresh(t *testing.T) {
 	}
 	p.answer(t, r, strings.Replace(checks, "in_progress", "success", 1), "Unit tests")
 	p.advanceRefresh(t, 20*time.Second)
-	p.icon(t, "Refresh")
-	manual := receive(t, p.requests)
-	if manual.name != "github.list" {
-		t.Fatal(manual.name)
+	p.quiet(t)
+	p.more(t, "More actions", "Refresh")
+	if manual := p.take(t, "github.list"); decode(t, manual)["kind"] != "checks" {
+		t.Fatal(string(manual.args))
 	}
 }

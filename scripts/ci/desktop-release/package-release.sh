@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Packages and verifies one desktop release target. On macOS, package-all.sh may cross-build.
+# Packages and verifies one desktop release target on the host or with its cross toolchain.
 #
-#   package-release.sh <arm64|amd64> <version> [--target linux|windows]
+#   package-release.sh <arm64|amd64> <version> [--target darwin|linux|windows]
 #
 # macOS signing uses APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD, with an optional identity.
 # Windows signing uses WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD, with an optional
@@ -20,8 +20,8 @@ native_path() {
     fi
 }
 
-if [[ $# -ne 2 && ! ( $# -eq 4 && "$3" == --target && "$4" =~ ^(linux|windows)$ ) ]]; then
-    printf '%s\n' "Usage: $0 <arm64|amd64> <version> [--target linux|windows]" >&2
+if [[ $# -ne 2 && ! ( $# -eq 4 && "$3" == --target && "$4" =~ ^(darwin|linux|windows)$ ) ]]; then
+    printf '%s\n' "Usage: $0 <arm64|amd64> <version> [--target darwin|linux|windows]" >&2
     exit 2
 fi
 ARCH="$1"
@@ -141,21 +141,28 @@ write_checksum() {
 
 case "$TARGET_OS" in
     darwin)
-        APPLE_ARGS=(--arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable)
+        APPLE_ARGS=("${@:3}" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable)
         APPLE_ARGS+=("${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}")
         "$ROOT_DIR/scripts/desktop/package-desktop.sh" "${APPLE_ARGS[@]+"${APPLE_ARGS[@]}"}"
 
         APP="$OUT_DIR/Lithe Desktop.app"
         STEM="lithe-$VERSION-darwin-$ARCH"
-        PLIST="$APP/Contents/Info.plist"
-        BUNDLE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
-        if [[ "$BUNDLE_VERSION" != "$VERSION" ]]; then
-            printf '%s\n' "The bundle says version $BUNDLE_VERSION, not $VERSION." >&2
-            exit 1
+        if [[ "$GOHOSTOS" == linux ]]; then
+            bash "$ROOT_DIR/scripts/ci/common/verify-mac-cross.sh" "$OUT_DIR" "$ARCH" "$VERSION" "$SIGNED"
+            PROGRAM="$APP/Contents/MacOS/lithe"
+        else
+            PLIST="$APP/Contents/Info.plist"
+            BUNDLE_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+            if [[ "$BUNDLE_VERSION" != "$VERSION" ]]; then
+                printf '%s\n' "The bundle says version $BUNDLE_VERSION, not $VERSION." >&2
+                exit 1
+            fi
+            EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")"
+            PROGRAM="$APP/Contents/MacOS/$EXECUTABLE"
+            lipo "$PROGRAM" -verify_arch "$MACHINE_ARCH"
+            codesign --verify --deep --strict "$APP"
+            diskutil image info "$OUT_DIR/$STEM.dmg" > /dev/null 2>&1 || hdiutil imageinfo "$OUT_DIR/$STEM.dmg" > /dev/null
         fi
-        EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")"
-        PROGRAM="$APP/Contents/MacOS/$EXECUTABLE"
-        lipo "$PROGRAM" -verify_arch "$MACHINE_ARCH"
         if ! contains_version_line "$PROGRAM"; then
             printf '%s\n' "The program does not carry $EXPECTED_VERSION_LINE from viva.toml." >&2
             exit 1
@@ -164,9 +171,6 @@ case "$TARGET_OS" in
             printf '%s\n' 'The program was not built as the stable release (no lithe_stable build tag).' >&2
             exit 1
         fi
-        codesign --verify --deep --strict "$APP"
-        # diskutil image replaces the deprecated hdiutil imageinfo, which older runners still need.
-        diskutil image info "$OUT_DIR/$STEM.dmg" > /dev/null 2>&1 || hdiutil imageinfo "$OUT_DIR/$STEM.dmg" > /dev/null
         for archive in "$STEM.zip" "$STEM.dmg"; do
             if [[ ! -s "$OUT_DIR/$archive" ]]; then
                 printf '%s\n' "The package is missing or empty: $OUT_DIR/$archive" >&2

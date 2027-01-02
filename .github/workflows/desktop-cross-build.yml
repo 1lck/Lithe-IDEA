@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+env:
+  LITHE_APPLE_SDK_URL: ${{ vars.LITHE_APPLE_SDK_URL }}
+  LITHE_APPLE_TOOLS_URL: ${{ vars.LITHE_APPLE_TOOLS_URL }}
+
 jobs:
   targets:
     runs-on: ubuntu-24.04
@@ -59,49 +63,15 @@ jobs:
         with:
           targets: ${{ matrix.rust-target }}
 
-      - name: Install Clang, LLD and the configured macOS SDK
-        if: matrix.os == 'darwin'
-        env:
-          SDK_URL: ${{ secrets.LITHE_MACOS_SDK_URL }}
-          SDK_SHA256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
-        run: |
-          [[ "$SDK_URL" == https://* && "$SDK_SHA256" =~ ^[a-f0-9]{64}$ ]] || {
-            echo 'Configure LITHE_MACOS_SDK_URL and LITHE_MACOS_SDK_SHA256 (docs/ci-builds.md).' >&2
-            exit 1
-          }
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 hfsprogs cmake zlib1g-dev libbz2-dev
-          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
-          cd "$RUNNER_TEMP"
-          curl --proto '=https' --retry 3 -fsSL "$SDK_URL" -o sdk.tar
-          echo "$SDK_SHA256  sdk.tar" | sha256sum -c -
-          mkdir MacOSX.sdk
-          # Ignore macOS file flag metadata (SCHILY.fflags) in bsdtar archives.
-          tar --warning=no-unknown-keyword -xf sdk.tar -C MacOSX.sdk
-          echo "SDKROOT=$PWD/MacOSX.sdk" >> "$GITHUB_ENV"
-
-      - name: Install rcodesign and Mozilla's HFS+ and DMG tools
-        if: matrix.os == 'darwin'
-        run: |
-          cd "$RUNNER_TEMP"
-          mkdir mac-tools
-          curl --retry 3 -fsSL https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz -o rcodesign.tar.gz
-          echo 'dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  rcodesign.tar.gz' | sha256sum -c -
-          tar -xzf rcodesign.tar.gz --strip-components=1 -C mac-tools --wildcards '*/rcodesign'
-          curl --retry 3 -fsSL https://codeload.github.com/mozilla/libdmg-hfsplus/tar.gz/d6287b5afc2406b398de42f74eba432f2123b937 -o dmg.tar.gz
-          echo 'fa7adfee2029acb511929f30839e7b8811d26ec4582193e794c5f5d4b7f06aa7  dmg.tar.gz' | sha256sum -c -
-          mkdir libdmg
-          tar -xzf dmg.tar.gz --strip-components=1 -C libdmg
-          cmake -S libdmg -B build-dmg -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE
-          cmake --build build-dmg --parallel --target hfsplus dmg-bin
-          install -m 755 build-dmg/hfs/hfsplus build-dmg/dmg/dmg mac-tools/
-          echo "$PWD/mac-tools" >> "$GITHUB_PATH"
-
-      - name: Install MinGW-w64 and NSIS
-        if: matrix.os == 'windows'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix nsis
+      - uses: ./.github/actions/setup-desktop-cross
+        with:
+          os: ${{ matrix.os }}
+          rust-target: ${{ matrix.rust-target }}
+          rust-key: ${{ steps.rust.outputs.cachekey }}
+          revision: ${{ env.LITHE_CORE_REVISION }}
+          sdk-url: ${{ matrix.os == 'darwin' && secrets.LITHE_MACOS_SDK_URL || '' }}
+          sdk-sha256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
+          preview: 'true'
 
       - name: Install Zig for glibc 2.28
         if: matrix.os == 'linux'
@@ -112,10 +82,6 @@ jobs:
           tar -xf zig.tar.xz
           echo "$PWD/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
 
-      - uses: actions/cache@v6
-        with:
-          path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
-          key: desktop-cross-${{ matrix.rust-target }}-${{ steps.rust.outputs.cachekey }}-${{ env.LITHE_CORE_REVISION }}-${{ vars.LITHE_MACOS_SDK_SHA256 }}-${{ hashFiles('scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh', '.github/workflows/desktop-cross-build.yml') }}
       - uses: actions/download-artifact@v8
         with:
           name: remote-server-linux-musl
@@ -143,30 +109,11 @@ jobs:
           cd "dist/desktop/$TARGET_OS-$ARCH"
           case "$TARGET_OS" in
             darwin)
-              cpu=arm64
-              if [[ "$ARCH" == amd64 ]]; then cpu=x86_64; fi
-              app='Lithe Desktop.app'
-              program="$app/Contents/MacOS/lithe"
-              file "$program" | grep -E "Mach-O 64-bit.*$cpu"
-              test -s "$app/Contents/_CodeSignature/CodeResources"
-              if [[ "$DEVELOPER_ID" == true ]]; then
-                rcodesign print-signature-info "$program" | grep -F 'CodeSignatureFlags(RUNTIME)'
-                rcodesign print-signature-info ./*.dmg | grep -F 'slot: CMS Signature'
-              else
-                rcodesign print-signature-info "$program" | grep -F 'CodeSignatureFlags(ADHOC | RUNTIME)'
-                rcodesign print-signature-info ./*.dmg | grep -F 'CodeSignatureFlags(ADHOC)'
-              fi
-              # Read back both copies, including the resource seal and executable bits.
-              unzip -q ./*.zip -d "$RUNNER_TEMP/zip"
-              dmg extract ./*.dmg "$RUNNER_TEMP/volume.hfs" > /dev/null
-              mkdir "$RUNNER_TEMP/image"
-              hfsplus "$RUNNER_TEMP/volume.hfs" extractall / "$RUNNER_TEMP/image"
-              test "$(readlink "$RUNNER_TEMP/image/Applications")" = /Applications
-              for copy in zip image; do
-                test -x "$RUNNER_TEMP/$copy/$program"
-                diff -r "$app" "$RUNNER_TEMP/$copy/$app"
-              done
-              mv "$app" "$RUNNER_TEMP/"
+              signed=0
+              if [[ "$DEVELOPER_ID" == true ]]; then signed=1; fi
+              version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' "$GITHUB_WORKSPACE/desktop/viva.toml")
+              bash "$GITHUB_WORKSPACE/scripts/ci/common/verify-mac-cross.sh" "$PWD" "$ARCH" "$version" "$signed"
+              mv 'Lithe Desktop.app' "$RUNNER_TEMP/"
               ;;
             windows)
               unzip -p ./*.zip lithe.exe > "$RUNNER_TEMP/lithe.exe"
