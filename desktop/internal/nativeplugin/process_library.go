@@ -10,11 +10,6 @@ import "C"
 import (
 	"context"
 	"errors"
-	"io"
-	"os"
-	"path"
-	"path/filepath"
-	"slices"
 	"sync"
 )
 
@@ -64,7 +59,8 @@ func startProcess[S any](ctx context.Context, o Options, executable string, wake
 // stagedLibraries are the private copies that processes load, by digest. Every process
 // of a library maps the same file, because macOS examines one it has not seen before for
 // a tenth of a second and more, and because its pages are in memory only once then.
-// SweepSnapshots deletes them at a later start.
+// The first copy of a run may be one an earlier run left (keptSnapshot). SweepSnapshots
+// deletes them at a later start.
 var stagedLibraries struct {
 	sync.Mutex
 	names map[string]string
@@ -100,57 +96,19 @@ func stageLibrary(ctx context.Context, o Options) (name string, err error) {
 		// A sweep or a damaged copy invalidates only this cached path.
 		delete(stagedLibraries.names, key)
 	}
-	var snapshot stagedLibrary
-	if err := snapshot.create(ctx, sources, buf, true); err != nil {
-		return "", errors.Join(err, snapshot.remove())
+	if name, err = keptSnapshot(ctx, sources, buf); err != nil {
+		return "", err
+	}
+	if name == "" {
+		var snapshot stagedLibrary
+		if err := snapshot.create(ctx, sources, buf, true); err != nil {
+			return "", errors.Join(err, snapshot.remove())
+		}
+		name = snapshot.files[0]
 	}
 	if stagedLibraries.names == nil {
 		stagedLibraries.names = make(map[string]string)
 	}
-	name = snapshot.files[0]
 	stagedLibraries.names[key] = name
 	return name, nil
-}
-
-// matchesSnapshot rejects extra files in the loader's search directory and
-// reopens every image through the same no-links boundary as the package.
-func (files librarySet) matchesSnapshot(ctx context.Context, name string, buf []byte) bool {
-	dir := filepath.Dir(name)
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || !ownSnapshotDir(info) {
-		return false
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != len(files)+1 {
-		return false
-	}
-	marker := filepath.Base(name) + snapshotMarker
-	index := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return entry.Name() == marker })
-	if index < 0 {
-		return false
-	}
-	recorded, ok := snapshotRecord(dir, entries[index], entries)
-	if !ok || len(recorded) != len(files) {
-		return false
-	}
-	for i, src := range files {
-		base := path.Base(src.declaration.Library)
-		if i == 0 {
-			base = filepath.Base(name)
-		}
-		if !slices.Contains(recorded, base) {
-			return false
-		}
-		copy, err := openSource(dir, base)
-		if err != nil {
-			return false
-		}
-		src.file = copy
-		info, statErr := copy.Stat()
-		valid := statErr == nil && info.Mode().IsRegular() && src.verify(ctx, io.Discard, buf, i == 0) == nil
-		if err := copy.Close(); err != nil || !valid {
-			return false
-		}
-	}
-	return ctx.Err() == nil
 }

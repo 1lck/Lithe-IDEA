@@ -6,8 +6,18 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/unix"
+)
+
+const (
+	// The image outlives its file name, so load unlinks the snapshot at once.
+	retainMappedSnapshot = false
+	reuseSnapshots       = false
+	// Another running client may be between writing and mapping its snapshot. That takes
+	// seconds, so anything this old was left by a finished process.
+	snapshotStaleAge = time.Hour
 )
 
 // snapshotRoots lists staging roots in preference order. Hardened Linux

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -253,7 +254,7 @@ func TestFailedImageNotRestaged(t *testing.T) {
 	for _, key := range []string{"TMPDIR", "TMP", "TEMP", "LOCALAPPDATA"} {
 		t.Setenv(key, staging)
 	}
-	if retainMappedSnapshot {
+	if runtime.GOOS == "windows" {
 		staging = filepath.Join(staging, "Lithe", "native-snapshots")
 		if err := os.MkdirAll(staging, 0o700); err != nil {
 			t.Fatal(err)
@@ -775,7 +776,7 @@ func TestSnapshotsLeaveInstalledPackageUnchanged(t *testing.T) {
 	if err := os.Mkdir(legacy, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if !retainMappedSnapshot {
+	if runtime.GOOS != "windows" {
 		if err := os.Chmod(legacy, 0o755); err != nil {
 			t.Fatal(err)
 		}

@@ -93,10 +93,6 @@ var (
 const (
 	snapshotPrefix = "lithe-native-"
 	snapshotMarker = ".lithe-snapshot"
-	// Another running client may be between writing and mapping its snapshot.
-	// That takes seconds, so anything this old was left by a finished process or
-	// is mapped, and the OS refuses to delete a mapped one.
-	snapshotStaleAge = time.Hour
 )
 
 func (o Options) checkLibrary() error {
@@ -395,10 +391,17 @@ func load(ctx context.Context, o Options) (m module, err error) {
 			}
 		}
 	}()
-	err = snapshot.create(ctx, sources, copyBuffer[:], retainMappedSnapshot)
-	totals.Snapshots += uint64(len(snapshot.files))
+	entry, err := keptSnapshot(ctx, sources, copyBuffer[:])
 	if err != nil {
 		return m, err
+	}
+	if entry == "" {
+		err = snapshot.create(ctx, sources, copyBuffer[:], retainMappedSnapshot)
+		totals.Snapshots += uint64(len(snapshot.files))
+		if err != nil {
+			return m, err
+		}
+		entry = snapshot.files[0]
 	}
 	// Reserve names only once the complete set reaches the OS loader.
 	// Even a failed entry point may have left dependencies mapped.
@@ -407,7 +410,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 		dependencyNames[strings.ToLower(path.Base(dep.Library))] = dep.SHA256
 	}
 	loaded := Mapping(o)
-	handle, err := openLibrary(snapshot.files[0])
+	handle, err := openLibrary(entry)
 	if err != nil {
 		loaded("")
 		images[key] = image{err: ErrLaunch}
@@ -416,7 +419,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	mapped = true
 	totals.Mappings++
 	totals.MappedFileBytes += size
-	m.handle, m.snapshot = handle, filepath.Base(snapshot.files[0])
+	m.handle, m.snapshot = handle, filepath.Base(entry)
 	loaded(m.snapshot)
 	m.open, err = symbol(handle, "viva_plugin_open")
 	if err != nil || m.open == 0 {
@@ -503,8 +506,94 @@ func markSnapshot(name string, staged ...string) error {
 	return nil
 }
 
-// SweepSnapshots deletes the snapshots that earlier runs left behind: those their plugin
-// processes loaded, and on Windows also those Lithe itself mapped. Call it once at startup,
+// matchesSnapshot rejects extra files in the loader's search directory and
+// reopens every image through the same no-links boundary as the package.
+func (files librarySet) matchesSnapshot(ctx context.Context, name string, buf []byte) bool {
+	dir := filepath.Dir(name)
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || !ownSnapshotDir(info) {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != len(files)+1 {
+		return false
+	}
+	marker := filepath.Base(name) + snapshotMarker
+	index := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return entry.Name() == marker })
+	if index < 0 {
+		return false
+	}
+	recorded, ok := snapshotRecord(dir, entries[index], entries)
+	if !ok || len(recorded) != len(files) {
+		return false
+	}
+	for i, src := range files {
+		base := path.Base(src.declaration.Library)
+		if i == 0 {
+			base = filepath.Base(name)
+		}
+		if !slices.Contains(recorded, base) {
+			return false
+		}
+		copy, err := openSource(dir, base)
+		if err != nil {
+			return false
+		}
+		src.file = copy
+		info, statErr := copy.Stat()
+		valid := statErr == nil && info.Mode().IsRegular() && src.verify(ctx, io.Discard, buf, i == 0) == nil
+		if err := copy.Close(); err != nil || !valid {
+			return false
+		}
+	}
+	return ctx.Err() == nil
+}
+
+// keptSnapshot finds a snapshot an earlier run left that holds exactly the bytes of sources,
+// which it checks first, so the package is verified on every load whether or not one is found.
+// It returns "" when a new copy has to be made, always where the system examines a new file as
+// fast as a known one (reuseSnapshots). A snapshot found counts as used now, which keeps it
+// from being swept.
+func keptSnapshot(ctx context.Context, sources librarySet, buf []byte) (string, error) {
+	if !reuseSnapshots {
+		return "", nil
+	}
+	if err := sources.verify(ctx, buf); err != nil {
+		return "", err
+	}
+	roots, err := snapshotRoots()
+	if err != nil {
+		return "", err
+	}
+	for _, root := range roots {
+		// log-exempt: 预期的缺失：读不到目录就没有可用的副本，随后新建副本时会报告真正的错误。
+		dirs, _ := os.ReadDir(root)
+		for _, dir := range dirs {
+			suffix, ok := strings.CutPrefix(dir.Name(), snapshotPrefix)
+			if !ok || !dir.IsDir() || !snapshotNumber(suffix) {
+				continue
+			}
+			path := filepath.Join(root, dir.Name())
+			// log-exempt: 预期的缺失：另一个客户端可能刚清理了这个目录。
+			files, _ := os.ReadDir(path)
+			for _, file := range files {
+				if !isSnapshot(file) || !strings.HasPrefix(file.Name(), sources[0].declaration.SHA256) {
+					continue
+				}
+				now := time.Now()
+				name := filepath.Join(path, file.Name())
+				if os.Chtimes(path, now, now) == nil && sources.matchesSnapshot(ctx, name, buf) {
+					return name, nil
+				}
+			}
+		}
+	}
+	return "", ctx.Err()
+}
+
+// SweepSnapshots deletes the snapshots that earlier runs left behind and that no run used for
+// snapshotStaleAge: those their plugin processes loaded, and where retainMappedSnapshot is set
+// also those Lithe itself mapped. Call it once at startup,
 // off the UI thread. An error names what stayed, for example because another client still
 // maps it; the next start tries again, and loading does not depend on it. A client that is
 // still running makes a new copy when it needs one.

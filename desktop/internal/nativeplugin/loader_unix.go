@@ -105,9 +105,6 @@ func (m module) ownsSymbols(addresses ...uintptr) bool {
 	return true
 }
 
-// The image outlives its file name, so load unlinks the snapshot at once.
-const retainMappedSnapshot = false
-
 func removeSnapshot(name string) error { return os.Remove(name) }
 
 // ownSnapshotDir reports whether only this user can have put something into a directory.
