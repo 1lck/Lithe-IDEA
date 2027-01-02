@@ -286,6 +286,7 @@ func (w *previewWindow) closeSource() {
 	w.live = nil
 	w.previewDirty = false
 	if w.sourceView != nil {
+		w.imagePastes = nil
 		w.sourceView.Close()
 		w.sourceView = nil
 		w.sourceInput = ui.Handlers{}

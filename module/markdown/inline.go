@@ -1142,7 +1142,7 @@ func (p *inlineProjection) emitTextWithEscapes(s0, s1 int, style markdown.Style,
 			}
 			continue
 		}
-		if style&markdown.Mono == 0 && link == "" && (p.source[i] == ':' || p.source[i] == '[') {
+		if style&markdown.Mono == 0 && link == "" && (p.source[i] == ':' || p.source[i] == '[' || p.source[i] == '!') {
 			if sp, n := shorthandSpan(p.source[i:s1], style); n > 0 {
 				if i > cur {
 					p.runs = append(p.runs, inlineRun{

@@ -100,6 +100,7 @@ export const scenarios = {
     ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
     'BenchmarkAgentReplayBurst',
   ],
+  markdown: ['BenchmarkMarkdownLiveTyping', 'BenchmarkMarkdownLiveScroll', 'BenchmarkMarkdownImageThumbnail'],
   terminal: [
     ...['PlainText', 'ColoredText', 'CJKText', 'Scrollback', 'ScrollbackWide', 'FullScreenRedraw', 'FullScreenRedrawStamped']
       .map(op => `BenchmarkWrite${op}`),

@@ -15,6 +15,7 @@ const shaPattern = /^[0-9a-f]{40}$/;
 const suites = ['editor', 'workbench'];
 export const terminal = 'module/terminal-motty';
 const agentManager = 'module/agent-manager';
+const markdown = 'module/markdown';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, timeout: 30000, encoding: 'utf8' });
 
 export function dependencyChanged(paths) {
@@ -91,6 +92,7 @@ export function commands(out, platform = process.platform, only = null) {
       './internal/editor/syntax', './internal/settingswindow', './internal/nativeplugin'),
     // Its workspace adds this checkout's desktop packages, which the module's windows are drawn with.
     { ...packages('agentManager', ['-C', `../${agentManager}`], './internal/aiwindow', './internal/live'), work: `${agentManager}/go.work` },
+    { ...packages('markdown', ['-C', `../${markdown}`, '-tags', 'dev,vivahead'], '.'), work: `${markdown}/go.work` },
     packages('terminal', ['-C', `../${terminal}`], './internal/term'),
   ].filter(({ name }) => names(name).length > 0);
   // -exec times the test process, not the compiler, linker or Core build.
