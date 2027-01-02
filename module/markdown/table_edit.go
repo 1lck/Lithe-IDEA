@@ -234,7 +234,7 @@ func (t *tableProjection) rebuildTableDoc(doc *markdown.Document) {
 		}
 		if first == len(out) {
 			// Supply a text-bearing piece so Viva can hit-test empty cells.
-			out = l.appendSpan(out, c.start, c.start, markdown.Span{Text: "\u2003"})
+			out = l.appendPlaceholder(out, c.start, "\u2003")
 		}
 		cells[i] = markdown.TableCell{Align: t.align[i%t.columns], Spans: out[first:]}
 	}
@@ -256,7 +256,13 @@ func (t *tableProjection) VisibleOffset(source int) int {
 	if len(t.inline.parts) == 0 {
 		return 0
 	}
+	if start, _, ok := t.inline.CompositionRange(); ok && source == t.inline.compCaret {
+		return start
+	}
 	for _, p := range t.inline.parts {
+		if p.placeholder && source <= t.paddingEnd(p.source.end) {
+			return p.visible.start
+		}
 		if p.source.start == p.source.end && source >= p.source.end {
 			continue
 		}
@@ -546,7 +552,7 @@ func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
 			return true
 		}
 		at := trimCR(src, src.LineEnd(b.last))
-		row := w.newline() + "|" + strings.Repeat("   |", grid.columns)
+		row := w.newline() + "|" + strings.Repeat("  |", grid.columns)
 		caret := at + len(w.newline()) + 2 + 4*(next-len(grid.cells))
 		return w.replaceSource(at, at, row, caret, caret)
 	}
@@ -643,11 +649,7 @@ func formatTableRow(cells []string) string {
 	b.WriteByte('|')
 	for _, c := range cells {
 		b.WriteByte(' ')
-		if c == "" {
-			b.WriteByte(' ')
-		} else {
-			b.WriteString(c)
-		}
+		b.WriteString(c)
 		b.WriteString(" |")
 	}
 	return b.String()
@@ -881,9 +883,18 @@ func (w *previewWindow) deleteActiveTableColumn() bool {
 }
 
 func (w *previewWindow) deleteActiveTable() bool {
-	b, _, _, _, _, _, ok := w.activeTableCell()
+	b, _, base, _, _, _, ok := w.activeTableCell()
 	if !ok {
 		return false
+	}
+	if i := w.live.lowerBound(b.first); i > 0 {
+		switch w.live.blocks[i-1].kind {
+		case markdown.Code, markdown.Table, markdown.Rule:
+			// The caret cannot go on after the block above, so an empty
+			// paragraph takes the table's place.
+			src := w.sourceView.TextSnapshot()
+			return w.replaceSource(base, trimCR(src, src.LineEnd(b.last)), "", base, base)
+		}
 	}
 	return w.deleteBlock(b.first, b.last)
 }

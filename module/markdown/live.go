@@ -6,6 +6,7 @@ package main
 
 import (
 	"hash/maphash"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -35,6 +36,7 @@ type liveBlock struct {
 	task        bool
 	toc         bool
 	definition  bool // one link or footnote definition
+	literal     bool // a marker without its space, still plain text
 	alert       string
 	hash        uint64
 }
@@ -50,6 +52,8 @@ type liveEditor struct {
 	first, last int
 	installed   bool
 }
+
+var bareMarkerRe = regexp.MustCompile(`^(?:#{1,6}|[-+*]|[0-9]{1,9}[.)])$`)
 
 // The editor rope is authoritative until another view needs a full snapshot.
 func (w *previewWindow) draftText() string {
@@ -240,6 +244,19 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	src := v.TextSnapshot()
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
 	var doc markdown.Document
+	quoted, quoteLine := quoteOnly(text)
+	if b := w.flowBlock(first); quoteLine && quoted > 0 || b != nil && b.literal {
+		projection := newFlatProjection(text, quoted)
+		if projection == nil {
+			return
+		}
+		projection.SetCaret(&doc, -1)
+		v.InstallPreparedDocBlock(editorview.PreparedDocBlock{
+			DocGeneration: gen, Revision: rev, BlockID: id, ContentHash: hash, Doc: doc,
+			Projection: projection, EstimatedIRBytes: projection.bytes() + doc.AllocatedBytes(),
+		})
+		return
+	}
 	_, _, _, _, fenced := parseFenceLine(text)
 	refDefs := w.live.refDefs
 	// Simple inline tags stay editable in place. Other HTML needs the whole
@@ -352,7 +369,7 @@ func countLiveHeadings(blocks []liveBlock) int {
 
 func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liveBlock {
 	blocks := make([]liveBlock, 0, len(doc.Blocks))
-	for _, b := range doc.Blocks {
+	for i, b := range doc.Blocks {
 		if b.Kind == markdown.Paragraph && b.Quote == 0 {
 			if l.indexDefinitions(&blocks, doc.Source()[b.Start:b.End], base+lineOfOffset(starts, b.Start)) {
 				continue
@@ -371,9 +388,36 @@ func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liv
 		if b.End-b.Start <= maxLiveBlockBytes {
 			block.hash = maphash.String(l.seed, doc.Source()[b.Start:b.End]) ^ uint64(b.Level)
 		}
+		if l.bareMarker(doc, starts, i) {
+			block.kind, block.level, block.number = markdown.Paragraph, 0, 0
+			block.ordered, block.task, block.literal = false, false, true
+			block.hash ^= 1
+		}
 		blocks = append(blocks, block)
 	}
 	return blocks
+}
+
+// bareMarker reports whether block i is only a heading or list marker, before
+// the space that makes it one. CommonMark already takes `#` and `-` for an
+// empty heading and item, which would restyle the line halfway through typing
+// `**bold**`, `#tag` or `1.5`. Next to other items it is an empty item.
+func (l *liveEditor) bareMarker(doc *markdown.Document, starts []int, i int) bool {
+	b := &doc.Blocks[i]
+	if b.Kind != markdown.Heading && b.Kind != markdown.Item || b.Quote > 0 || b.Level > 0 && b.Kind == markdown.Item || b.End-b.Start > 16 {
+		return false
+	}
+	if !bareMarkerRe.MatchString(strings.TrimRight(doc.Source()[b.Start:b.End], "\r\n")) {
+		return false
+	}
+	if b.Kind == markdown.Heading {
+		return true
+	}
+	line := lineOfOffset(starts, b.Start)
+	if i > 0 && doc.Blocks[i-1].Kind == markdown.Item && lineOfOffset(starts, doc.Blocks[i-1].End) >= line-1 {
+		return false
+	}
+	return i+1 == len(doc.Blocks) || doc.Blocks[i+1].Kind != markdown.Item || lineOfOffset(starts, doc.Blocks[i+1].Start) > line+1
 }
 
 // indexDefinitions gives each line of a run of link and footnote definitions a

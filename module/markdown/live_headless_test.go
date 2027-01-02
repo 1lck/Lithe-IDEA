@@ -186,7 +186,7 @@ func TestLiveTableCellEditing(t *testing.T) {
 		check(s.Keys("tab"))
 		h.acceptEdit()
 		check(s.Frame())
-		if !strings.HasSuffix(h.w.draftText(), "\r\n|   |   |") || !v.DocBlockRendered(2) {
+		if !strings.HasSuffix(h.w.draftText(), "\r\n|  |  |") || !v.DocBlockRendered(2) {
 			t.Fatalf("append row: %q", h.w.draftText())
 		}
 		check(s.Keys("tab"))
@@ -196,7 +196,7 @@ func TestLiveTableCellEditing(t *testing.T) {
 		check(s.Type("third"))
 		h.acceptEdit()
 		check(s.Frame())
-		if !strings.Contains(h.w.draftText(), "\r\n| third  |   |") {
+		if !strings.Contains(h.w.draftText(), "\r\n| third |  |") {
 			t.Fatal(h.w.draftText())
 		}
 	})
