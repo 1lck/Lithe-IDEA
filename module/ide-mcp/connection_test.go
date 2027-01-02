@@ -119,7 +119,7 @@ func TestRealLoopbackAndStdio(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if init.ID != 1 || !strings.Contains(init.Result.Instructions, "connected project") || len(list.Result.Tools) != 11 || reply.ID != 3 || reply.Result.IsError {
+		if init.ID != 1 || !strings.Contains(init.Result.Instructions, "connected project") || len(list.Result.Tools) != 17 || reply.ID != 3 || reply.Result.IsError {
 			t.Fatal("unexpected initialization, tool exposure, or result")
 		}
 		if (format == "structured") != (reply.Result.StructuredContent != nil) {
@@ -150,6 +150,12 @@ func TestIndependentGrantsAndValidation(t *testing.T) {
 		{"lithe_build_inspect", object{"limit": json.Number("101")}, "INVALID_ARGUMENTS"},
 		{"lithe_operation_output", object{"operationID": "a", "cursor": "p", "level": "error"}, "INVALID_ARGUMENTS"},
 		{"lithe_operation_output", object{"operationID": "a", "tailLines": json.Number("0")}, "INVALID_ARGUMENTS"},
+		{"lithe_diagnostics", object{"path": "../secret.java"}, "INVALID_ARGUMENTS"},
+		{"lithe_diagnostics", object{"operationID": "   "}, "INVALID_ARGUMENTS"},
+		{"lithe_check_changes", object{}, "INVALID_ARGUMENTS"},
+		{"lithe_check_changes", object{"path": "/abs.java"}, "INVALID_ARGUMENTS"},
+		{"lithe_definition", object{"path": "src/a.go", "line": json.Number("0"), "column": json.Number("1")}, "INVALID_ARGUMENTS"},
+		{"lithe_symbols", object{"query": "   "}, "INVALID_ARGUMENTS"},
 		{"lithe_sessions_read", object{}, "NOT_SUPPORTED"},
 	} {
 		got := c.invoke(t.Context(), call{tc.name, tc.args})
@@ -239,6 +245,12 @@ func TestProjectWorkflowGrants(t *testing.T) {
 			{"lithe_operations_list", "operations/list", object{}, true},
 			{"lithe_operation_output", "operations/readOutput", object{"operationID": "id"}, true},
 			{"lithe_operation_stop", "operations/stop", object{"operationID": "id"}, g.Execute},
+			{"lithe_diagnostics", "diagnostics/read", object{"operationID": "id", "path": "src/App.java"}, true},
+			{"lithe_check_changes", "diagnostics/checkDocument", object{"path": "src/App.java"}, true},
+			{"lithe_definition", "symbols/query", object{"path": "src/App.java", "line": json.Number("1"), "column": json.Number("1")}, true},
+			{"lithe_references", "symbols/query", object{"path": "src/App.java", "line": json.Number("1"), "column": json.Number("1")}, true},
+			{"lithe_symbols", "symbols/query", object{"query": "Main"}, true},
+			{"lithe_outline", "symbols/query", object{"path": "src/App.java"}, true},
 		} {
 			before := len(h.calls)
 			data, err := json.Marshal(c.invoke(t.Context(), call{test.name, test.args}))
@@ -264,7 +276,7 @@ func TestProjectWorkflowGrants(t *testing.T) {
 				t.Fatalf("%s: %s", test.name, data)
 			}
 			if test.method == "" {
-				if result.Permissions != g || len(result.Tools) != 11 || len(h.calls) != before {
+				if result.Permissions != g || len(result.Tools) != 17 || len(h.calls) != before {
 					t.Fatal("wrong project metadata")
 				}
 			} else if len(h.calls) != before+1 || h.calls[before]["context"] != c.workspace.reference {

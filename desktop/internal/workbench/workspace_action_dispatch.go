@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugindiag"
 )
 
 // workspaceOperation is the IDE identity and state of one Build window execution, a task or a
@@ -28,6 +30,8 @@ type workspaceOperation struct {
 	ConfigurationID string
 	// failure is why an execution that never launched failed; a start reports it.
 	failure string
+	// diagnostics holds decoded structured compiler diagnostics captured for this execution.
+	diagnostics *plugindiag.Set
 	// output is the console of the execution's Run window session. endSequence is the number
 	// of its lines when the execution ended, -1 while it is active.
 	output      *outputBuffer
@@ -153,6 +157,26 @@ func (operation *workspaceOperation) snapshot() map[string]any {
 	if operation.ConfigurationID != "" {
 		entry["configurationID"] = operation.ConfigurationID
 	}
+	if operation.terminal() {
+		var errorCount int
+		if operation.diagnostics != nil {
+			errorCount = countDiagnosticErrors(operation.diagnostics)
+			entry["errorCount"] = errorCount
+		}
+		switch operation.State {
+		case "cancelled":
+			entry["failureKind"] = "cancelled"
+		case "failed":
+			if operation.diagnostics != nil && errorCount > 0 {
+				entry["failureKind"] = "diagnostics"
+			} else {
+				entry["failureKind"] = "execution"
+			}
+			if operation.failure != "" {
+				entry["message"] = operation.failure
+			}
+		}
+	}
 	return entry
 }
 
@@ -160,6 +184,8 @@ func (operation *workspaceOperation) snapshot() map[string]any {
 // action's value or the shared failure shape.
 func (a *App) dispatchWorkspaceAction(ctx context.Context, conn *workspaceAccess, name string, arguments json.RawMessage) any {
 	switch name {
+	case workspaceDiagnostics, workspaceCheckChanges, "symbols/query":
+		return a.queryWorkspace(ctx, conn, name, arguments)
 	case "build/inspect":
 		return a.workspaceBuildPage(ctx, conn, arguments)
 	case "build/reload":
@@ -362,18 +388,51 @@ func (a *App) awaitWorkspaceLaunch(ctx context.Context, conn *workspaceAccess, k
 	case <-ctx.Done():
 		return workspaceActionTimeout()
 	}
-	return a.onWorkspaceProject(ctx, conn, func(p *project) any {
+	type finishedCompletion struct {
+		status      map[string]any
+		diagnostics *plugindiag.Set
+		failure     string
+		state       string
+	}
+	reply := a.onWorkspaceProject(ctx, conn, func(p *project) any {
 		if p.workspaceAction.current != operation {
 			return workspaceActionFailure("OPERATION_EXPIRED", "The operation was replaced by a newer execution")
 		}
 		result := operation.snapshot()
 		if plan.Until == "finished" {
 			result["finished"] = operation.terminal()
+			if operation.terminal() {
+				return finishedCompletion{
+					status:      result,
+					diagnostics: operation.diagnostics,
+					failure:     operation.failure,
+					state:       operation.State,
+				}
+			}
 		} else if operation.State == "failed" && operation.failure != "" {
 			return workspaceActionFailure("LAUNCH_FAILED", operation.failure)
 		}
 		return result
 	})
+	done, ok := reply.(finishedCompletion)
+	if !ok {
+		return reply
+	}
+	if done.diagnostics != nil {
+		attached := a.attachOperationDiagnostics(ctx, done.status, done.diagnostics, "", plugindiag.SeverityError, 5)
+		status, ok := attached.(map[string]any)
+		if !ok {
+			return attached
+		}
+		done.status = status
+	}
+	if done.state == "failed" && done.failure != "" {
+		count, _ := done.status["errorCount"].(int)
+		if count == 0 {
+			return workspaceActionFailure("LAUNCH_FAILED", done.failure)
+		}
+	}
+	return done.status
 }
 
 // workspaceOperationStop asks the execution id names to stop: the Build window's operation or one

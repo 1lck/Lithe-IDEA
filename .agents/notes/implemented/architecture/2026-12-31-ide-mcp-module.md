@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-外部编程助手通过模型上下文协议（MCP）连接当前项目。独立的 Go 模块 `module/ide-mcp` 拥有连接、设置、授权和客户端协议，作为可选官方模块（`defaultBundled: false, optional: true`）通过官方发布流水线签名并进入内置官方目录供用户按需安装、卸载与重装，不在首次启动时预装。启用连接时模块通过通用租约方法 `lithe/host/workspace/retain` 在宿主保持非被动资源，使后台进程在项目打开期间不受 5 分钟空闲回收影响；禁用、关闭项目或卸载时自动释放。桌面端先以独立模块完整覆盖原有 11 个工作流工具，编译诊断、文档改动检查与符号查询拆分到后续步骤独立演进。
+外部编程助手通过模型上下文协议（MCP）连接当前项目。独立的 Go 模块 `module/ide-mcp` 拥有连接、设置、授权和客户端协议，作为可选官方模块（`defaultBundled: false, optional: true`）通过官方发布流水线签名并进入内置官方目录供用户按需安装、卸载与重装，不在首次启动时预装。启用连接时模块通过通用租约方法 `lithe/host/workspace/retain` 在宿主保持非被动资源，使后台进程在项目打开期间不受 5 分钟空闲回收影响；禁用、关闭项目或卸载时自动释放。模块现已完整提供 17 个工作流工具，涵盖构建/运行/输出（11 个）以及编译诊断（含超过 5 秒执行的按 `operationID` 错误取回）、单文件改动核验和代码导航/符号查询（6 个），所有投影与证据状态机规则均由 Rust Core 的 `plugins.workflow` 单一实现。
 
 ## 问题
 
@@ -16,8 +16,8 @@
 - **连接与授权边界**：设置页和标准输入输出客户端共用包内程序。后端只监听本机回环地址，按当前项目持有独占锁。凭据只放在宿主分配的插件私有状态目录，关闭项目即撤销。复制的配置只指向程序和描述文件。重开项目需要重新授权。
 - **5 分钟空闲回收保护**：宿主新增通用方法 `lithe/host/workspace/retain`（复用已有 `workspace.metadata` 权限，每会话每工作区上下文上限 1 个非被动 `hostResource`），并由既有 `lithe/host/subscriptions/dispose` 释放；同时在已校验的插件宿主调用处刷新 `session.touch()`。启用连接时模块申请工作区租约，关掉设置页后空闲超过 5 分钟仍保持存活；关闭连接、关闭项目或卸载插件时租约自动释放，恢复正常回收。宿主不写任何针对 `ide-mcp` 的特例。
 - **权限与作用域校验**：Core 按方法检查清单权限和参数。桌面端检查调用会话、项目身份、代次和信任，经过等待后再次检查。模块再落实用户对当前助手的授权。修改选项与执行代码分别控制，默认关闭。切换授权仅取消写/执行类在途调用并返回 `PERMISSION_DENIED`，不中断并发只读查询；工作区关闭才返回 `WORKSPACE_CLOSED`。
-- **分步范围**：第一步聚焦独立可卸载模块与原有 11 个工具（`lithe_project_inspect`、`lithe_build_{inspect,reload,configure,execute}`、`lithe_run_{list,start,restart}`、`lithe_operations_list`、`lithe_operation_{output,stop}`），桌面端注册对应的 10 个通用工作区宿主方法。编译诊断、单文件改动检查和符号查询留待后续独立 PR。
-- **工作区结果由 Core 计算（#3685）**：桌面端提供构建模型中允许公开的字段和已完成的控制台行。Rust 的 `plugins.workflow` 选择执行等待方式，按项目筛选、分页并限制返回字节数。控制台只追加已完成行，因此执行 ID 和首行序号能识别旧游标，避免每次翻页都拼接和散列整段历史。窗口线程只收集快照，后台按批调用 Core。
+- **分步演进与完整工具集**：第一步（#3705 / Core #461）落地独立可卸载模块与原有 11 个工作流工具（`lithe_project_inspect`、`lithe_build_{inspect,reload,configure,execute}`、`lithe_run_{list,start,restart}`、`lithe_operations_list`、`lithe_operation_{output,stop}`）。第二步在同模块补齐 6 个低 Token 查询与编译核验工具（`lithe_diagnostics` 含可选 `operationID`、`lithe_check_changes`、`lithe_definition`、`lithe_references`、`lithe_symbols`、`lithe_outline`），桌面端同步注册 `diagnostics/read`、`diagnostics/checkDocument`、`symbols/query` 三个通用宿主方法并保留单次执行的结构化编译诊断（`prepareRun` 与声明式构建失败解码）。
+- **工作区结果全部由 Core 计算（#3685）**：桌面端只采集受权工作区的不可变快照、诊断与语言服务原始项，并在窗口线程外调用 Rust Core 的 `plugins.workflow`（Core #461 与 #460）：执行等待策略（`workspaceExecutionWait`）、构建分节分页（`workspaceBuildPage`）、控制台游标分页与倒序筛选（`workspaceOutputWindow` / `workspaceOutputPage` / `workspaceOutputFilter`）、诊断与代码查询投影（`workspaceQueryProject`）以及单文件严格核验状态机（`workspaceDocumentCheck`）。`workspaceDocumentCheck` 仅在磁盘一致、文档版本与诊断版本匹配、无进行中同步/构建且无截断/无效丢弃项时才允许返回 `clean`（`verified: true`），绝不以空快照或截断结果误报编译通过。
 - **撤销与重试**：标准输入输出客户端用独立的本机连接感知后端退出，外部助手保持输入管道打开时也能释放程序文件。关闭时先撤销本机访问。租约释放失败时保留订阅 ID，在下次启用前重试幂等释放，避免重复申请被宿主拒绝。
 
 ### 正确做法

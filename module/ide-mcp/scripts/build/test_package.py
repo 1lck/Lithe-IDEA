@@ -316,11 +316,14 @@ class PackageTest(unittest.TestCase):
                     self.send(method="exit")
         self.assertEqual(before, inventory())
 
-    def test_all_eleven_tools_through_packaged_stdio(self):
+    def test_all_seventeen_tools_through_packaged_stdio(self):
         before = inventory()
         manifest = json.loads((PACKAGE / "plugin.json").read_text(encoding="utf-8"))
         program = PACKAGE / manifest["backend"]["launch"]["path"]
         self.workspace_methods = {
+            "lithe/host/diagnostics/read",
+            "lithe/host/diagnostics/checkDocument",
+            "lithe/host/symbols/query",
             "lithe/host/build/reload",
             "lithe/host/build/setOption",
             "lithe/host/build/execute",
@@ -340,6 +343,13 @@ class PackageTest(unittest.TestCase):
             self.disposed_leases = []
             self.services = {
                 "workspace": {"methods": ["lithe/host/workspace/retain"], "notifications": []},
+                "diagnostics": {"methods": [
+                    "lithe/host/diagnostics/read",
+                    "lithe/host/diagnostics/checkDocument",
+                ], "notifications": []},
+                "symbols": {"methods": [
+                    "lithe/host/symbols/query",
+                ], "notifications": []},
                 "build": {"methods": [
                     "lithe/host/build/inspect",
                     "lithe/host/build/reload",
@@ -378,25 +388,32 @@ class PackageTest(unittest.TestCase):
                     send(id=2, method="tools/list", params={})
                     self.inspect_args = {"section": "targets", "instanceID": "gradle", "projectID": "one", "offset": 1, "limit": 2}
                     expected_tools = [
-                        ("lithe_project_inspect", {}, None),
-                        ("lithe_build_inspect", self.inspect_args, "lithe/host/build/inspect"),
-                        ("lithe_build_reload", {"instanceID": "gradle"}, "lithe/host/build/reload"),
-                        ("lithe_build_configure", {"instanceID": "gradle", "optionID": "offline", "value": True}, "lithe/host/build/setOption"),
-                        ("lithe_build_execute", {"instanceID": "gradle", "taskID": "build", "waitMilliseconds": 0}, "lithe/host/build/execute"),
-                        ("lithe_run_list", {}, "lithe/host/run/listConfigurations"),
-                        ("lithe_run_start", {"configurationID": "app", "waitMilliseconds": 5000}, "lithe/host/run/startConfiguration"),
-                        ("lithe_run_restart", {"operationID": "op-1", "waitMilliseconds": 10}, "lithe/host/run/restartOperation"),
-                        ("lithe_operations_list", {}, "lithe/host/operations/list"),
-                        ("lithe_operation_output", {"operationID": "op-1", "tailLines": 2, "level": "warning", "contains": "abc"}, "lithe/host/operations/readOutput"),
-                        ("lithe_operation_stop", {"operationID": "op-1"}, "lithe/host/operations/stop"),
+                        ("lithe_project_inspect", {}, None, None),
+                        ("lithe_build_inspect", self.inspect_args, "lithe/host/build/inspect", self.inspect_args),
+                        ("lithe_build_reload", {"instanceID": "gradle"}, "lithe/host/build/reload", {"instanceID": "gradle"}),
+                        ("lithe_build_configure", {"instanceID": "gradle", "optionID": "offline", "value": True}, "lithe/host/build/setOption", {"instanceID": "gradle", "optionID": "offline", "value": True}),
+                        ("lithe_build_execute", {"instanceID": "gradle", "taskID": "build", "waitMilliseconds": 0}, "lithe/host/build/execute", {"instanceID": "gradle", "taskID": "build", "waitMilliseconds": 0}),
+                        ("lithe_run_list", {}, "lithe/host/run/listConfigurations", {}),
+                        ("lithe_run_start", {"configurationID": "app", "waitMilliseconds": 5000}, "lithe/host/run/startConfiguration", {"configurationID": "app", "waitMilliseconds": 5000}),
+                        ("lithe_run_restart", {"operationID": "op-1", "waitMilliseconds": 10}, "lithe/host/run/restartOperation", {"operationID": "op-1", "waitMilliseconds": 10}),
+                        ("lithe_operations_list", {}, "lithe/host/operations/list", {}),
+                        ("lithe_operation_output", {"operationID": "op-1", "tailLines": 2, "level": "warning", "contains": "abc"}, "lithe/host/operations/readOutput", {"operationID": "op-1", "tailLines": 2, "level": "warning", "contains": "abc"}),
+                        ("lithe_operation_stop", {"operationID": "op-1"}, "lithe/host/operations/stop", {"operationID": "op-1"}),
+                        ("lithe_diagnostics", {"operationID": "op-1", "path": "src/App.java", "severity": "error", "limit": 10}, "lithe/host/diagnostics/read", {"operationID": "op-1", "path": "src/App.java", "severity": "error", "limit": 10}),
+                        ("lithe_check_changes", {"path": "src/App.java", "waitMilliseconds": 1000, "limit": 10}, "lithe/host/diagnostics/checkDocument", {"path": "src/App.java", "waitMilliseconds": 1000, "limit": 10}),
+                        ("lithe_definition", {"path": "src/App.java", "line": 3, "column": 5, "limit": 5}, "lithe/host/symbols/query", {"kind": "definition", "path": "src/App.java", "line": 3, "column": 5, "limit": 5}),
+                        ("lithe_references", {"path": "src/App.java", "line": 3, "column": 5, "limit": 5}, "lithe/host/symbols/query", {"kind": "references", "path": "src/App.java", "line": 3, "column": 5, "limit": 5}),
+                        ("lithe_symbols", {"query": "Main", "limit": 5}, "lithe/host/symbols/query", {"kind": "workspace", "query": "Main", "limit": 5}),
+                        ("lithe_outline", {"path": "src/App.java", "limit": 5}, "lithe/host/symbols/query", {"kind": "document", "path": "src/App.java", "limit": 5}),
                     ]
                     tools = receive()["result"]["tools"]
-                    self.assertEqual([t["name"] for t in tools], [name for name, _, _ in expected_tools])
+                    self.assertEqual([t["name"] for t in tools], [name for name, _, _, _ in expected_tools])
                     schemas = {t["name"]: t["inputSchema"]["properties"] for t in tools}
                     self.assertEqual(schemas["lithe_build_inspect"]["offset"]["minimum"], 0)
                     self.assertEqual(schemas["lithe_build_execute"]["waitMilliseconds"],
                                      {"type": "integer", "minimum": 0, "maximum": 5000})
-                    for idx, (name, args, host_method) in enumerate(expected_tools, start=10):
+                    self.assertIn("operationID", schemas["lithe_diagnostics"])
+                    for idx, (name, args, host_method, want_params) in enumerate(expected_tools, start=10):
                         send(id=idx, method="tools/call", params={"name": name, "arguments": args})
                         if host_method is not None:
                             self.serve_request()
@@ -406,12 +423,12 @@ class PackageTest(unittest.TestCase):
                             self.assertTrue(reply["structuredContent"]["loaded"])
                         elif host_method is not None:
                             self.assertEqual(reply["structuredContent"]["method"], host_method)
-                            self.assertEqual(self.called_methods[-1], (host_method, dict(context=REFERENCE, **args)))
+                            self.assertEqual(self.called_methods[-1], (host_method, dict(context=REFERENCE, **want_params)))
                         else:
-                            self.assertEqual(len(reply["structuredContent"]["tools"]), 11)
+                            self.assertEqual(len(reply["structuredContent"]["tools"]), 17)
                 self.ask(7, "shutdown", None)
                 self.send(method="exit")
-        self.assertEqual(len(self.called_methods), 9)
+        self.assertEqual(len(self.called_methods), 15)
         self.assertEqual(before, inventory())
 
 

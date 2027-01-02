@@ -16,6 +16,7 @@ type WorkspaceActionHost interface {
 
 func (s *Service) registerWorkspaceActions(host WorkspaceActionHost) error {
 	for _, action := range []string{
+		"diagnostics/read", "diagnostics/checkDocument", "symbols/query",
 		"build/inspect", "build/reload", "build/setOption", "build/execute",
 		"run/listConfigurations", "run/startConfiguration", "run/restartOperation",
 		"operations/list", "operations/readOutput", "operations/stop",

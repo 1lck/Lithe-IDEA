@@ -557,7 +557,11 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #453: opt-in IDE MCP diagnostics, definitions, and references (Refs #3662).
 # Core main #456: generic workspace services and removal of built-in IDE MCP (Refs #3662).
 # Core main #457: generic lithe/host/workspace/retain keepalive lease (Refs #3662).
-PINNED_CORE_REVISION="ab585d31703c816c5b6e4ccdbe57fd4bd724c364"
+# Core main #458: retain closed workspace file diagnostics and withdraw on invalidation (Refs #3688).
+# Core main #461: workspace build paging, console filtering, and wait projections in plugins.workflow (Refs #3662, #3685).
+# Core main #462: document find host message for custom editors (Refs #3706).
+# Core main #460: diagnostics/read operationID + workspaceQueryProject & workspaceDocumentCheck in plugins.workflow (Refs #3662, #3685).
+PINNED_CORE_REVISION="3b9d63e61c4f7c6b950b9ae428c339cb762d6d96"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

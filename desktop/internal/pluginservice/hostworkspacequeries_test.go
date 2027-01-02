@@ -71,6 +71,28 @@ func TestWorkspaceActionRejectsExpiredOwnerOrContext(t *testing.T) {
 	if _, rejected := call("current", ws.ContextRef); rejected == nil || rejected.Code != pluginhost.CodePermissionDenied || len(w.received) != 2 {
 		t.Fatalf("untrusted project reached host: %v", rejected)
 	}
+	s.Contexts.SetTrusted(ws.Path, true)
+	w.onCall = nil
+	for _, tc := range []struct {
+		action string
+		params map[string]any
+	}{
+		{"diagnostics/read", map[string]any{"context": ws.ContextRef, "operationID": "ide-build-1", "severity": "error"}},
+		{"diagnostics/checkDocument", map[string]any{"context": ws.ContextRef, "path": "src/App.java"}},
+		{"symbols/query", map[string]any{"context": ws.ContextRef, "kind": "workspace", "query": "Main"}},
+	} {
+		raw, err := json.Marshal(tc.params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := pluginhost.WithCaller(t.Context(), pluginhost.Caller{PluginID: "fixture", SessionID: "current"})
+		if value, refused := s.HostServices.Respond(ctx, pluginhost.MethodPrefix+tc.action, raw); refused != nil || len(value) == 0 {
+			t.Fatalf("%s refused=%+v value=%s", tc.action, refused, value)
+		}
+		if got := w.received[len(w.received)-1]; got != tc.action {
+			t.Fatalf("received %q, want %q", got, tc.action)
+		}
+	}
 }
 
 func TestWorkspaceActionPluginInstallUninstallReinstall(t *testing.T) {

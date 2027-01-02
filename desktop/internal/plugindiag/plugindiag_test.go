@@ -422,3 +422,23 @@ func TestConcurrentUse(t *testing.T) {
 		t.Fatalf("Files() = %v after ClearAll, want none", got)
 	}
 }
+
+func TestForFileLimitsAfterFilteringAndOrdering(t *testing.T) {
+	set := NewSet()
+	one := diagnostic("x", 1, 3, SeverityError, "first")
+	two := diagnostic("x", 2, 1, SeverityError, "second")
+	warning := diagnostic("x", 0, 1, SeverityWarning, "advice")
+	mustReplace(t, set, "x", two, warning, one)
+	got := set.ForFile("x", SeverityError, 1)
+	if len(got) != 1 || got[0] != one {
+		t.Fatalf("errors=%+v", got)
+	}
+	got[0].Message = "changed"
+	if all := set.ForFile("x", 0, 4); !reflect.DeepEqual(all, []Diagnostic{warning, one, two}) {
+		t.Fatalf("all=%+v", all)
+	}
+	set.Clear("x")
+	if len(set.ForFile("x", 0, 4)) != 0 {
+		t.Fatal("retained withdrawn diagnostics")
+	}
+}
