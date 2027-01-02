@@ -49,15 +49,12 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 		}
 		switch b.kind {
 		case markdown.Item:
-			if p, ok := v.DocProjectionAt(b.first).(*inlineProjection); ok && p.task && p.prefixRevealed() {
-				continue
-			}
 			w.declareLiveTaskCheckbox(b, top, textLeft, src, look)
 		case markdown.Code:
 			w.declareLiveCodeOverlay(b, top, src, look)
 		default:
 			rawFirst := strings.TrimSuffix(src.Line(b.first), "\r")
-			if kind, isAlert := parseAlertTag(rawFirst); isAlert && !w.isReadOnly() {
+			if kind, isAlert := parseAlertTag(rawFirst); isAlert && !w.isReadOnly() && w.gutter.hoverValid && w.gutter.hoverLine >= b.first && w.gutter.hoverLine <= b.last {
 				w.declareLiveAlertBadge(b.first, kind, top, c)
 			}
 		}
@@ -74,19 +71,16 @@ func (w *previewWindow) declareLiveTaskCheckbox(b liveBlock, top, textLeft float
 	}
 	checked := raw[m[4]:m[5]] == "x" || raw[m[4]:m[5]] == "X"
 	ro := w.isReadOnly()
-	quoteDepth := countLeadingQuotes(raw)
 	c := look.Colors
-	lineH := max(w.sourceView.LineHeight(), 20)
-	// Cover Viva's list bullet dot (markdownListStep=20, markdownQuoteStep=14) cleanly
-	// while keeping a comfortable gap before the task text.
-	x := textLeft + float32(b.level)*20 + float32(quoteDepth)*14
-	y := top + max((lineH-20)*0.5, 0)
+	// Centered where the bullet of a plain item would be.
+	x := textLeft + b.insetLeft() - flowMarkerGap - 11
+	y := top + (liveLineHeight-20)/2
 	if x+22 > w.sourceArea.Right() {
 		return
 	}
 	boxRect := ui.Rect{X: x, Y: y, Width: 22, Height: 20}
 	ui.Key("live-task-" + strconv.Itoa(b.first))
-	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: boxRect}).Background(c.Editor).Children(func() {
+	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: boxRect}).Children(func() {
 		label := tr(w.lang, "block.toggleTask")
 		tip := tr(w.lang, "block.taskUnchecked")
 		if checked {
@@ -97,7 +91,7 @@ func (w *previewWindow) declareLiveTaskCheckbox(b liveBlock, top, textLeft float
 			tip = label
 		}
 		ui.Row().Fill().Center().Children(func() {
-			btn := ui.ButtonBase(label).Size(15, 15).Center().Radius(4).Disabled(ro).
+			btn := ui.ButtonBase(label).Size(14, 14).Center().Radius(4).Disabled(ro).
 				Focus(ui.Look{}.Ring(2, c.Accent)).
 				Tooltip(tip)
 			if !ro {
@@ -110,7 +104,7 @@ func (w *previewWindow) declareLiveTaskCheckbox(b liveBlock, top, textLeft float
 			}
 			btn.Children(func() {
 				if checked {
-					ui.Icon(icons.Check).Size(11, 11).Color(c.Editor)
+					ui.Icon(icons.Check).Size(10, 10).Color(c.Editor)
 				}
 			})
 			if !ro && btn.Clicked() {
@@ -120,14 +114,17 @@ func (w *previewWindow) declareLiveTaskCheckbox(b liveBlock, top, textLeft float
 	})
 }
 
-func countLeadingQuotes(raw string) int {
-	depth := 0
-	s := strings.TrimLeft(raw, " \t")
-	for strings.HasPrefix(s, ">") {
-		depth++
-		s = strings.TrimLeft(s[1:], " \t")
+// codeBlockActive reports whether the caret or the pointer is in a fenced block.
+func (w *previewWindow) codeBlockActive(b liveBlock) bool {
+	if w.codeLangOpen && w.codeLangLine == b.first {
+		return true
 	}
-	return depth
+	if w.gutter.hoverValid && w.gutter.hoverLine >= b.first && w.gutter.hoverLine <= b.last {
+		return true
+	}
+	_, caret := w.sourceView.SelectionOffsets()
+	line := w.sourceView.TextSnapshot().LineOf(caret)
+	return !w.isReadOnly() && line >= b.first && line <= b.last
 }
 
 func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, top float32, src interface {
@@ -159,18 +156,19 @@ func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, top float32, src int
 	codeText := body.String()
 	c := look.Colors
 	bounds, ok := w.sourceView.DocBlockBounds(b.first)
-	if !ok || bounds.Width < 120 || bounds.Y < w.sourceArea.Y-4 || bounds.Y+liveCodeHeaderHeight > w.sourceArea.Bottom() {
+	if !ok || bounds.Width < 120 || !w.codeBlockActive(b) {
 		return
 	}
-	headerRect := ui.Rect{
-		X:      bounds.X + 1,
-		Y:      bounds.Y + 1,
-		Width:  bounds.Width - 2,
-		Height: liveCodeHeaderHeight - 1,
+	// Like Typora's language field, the bar hangs from the lower right corner
+	// of the block being edited, so it never covers code.
+	const barW, barH float32 = 196, 24
+	headerRect := ui.Rect{X: bounds.Right() - barW, Y: bounds.Bottom() - 3, Width: barW, Height: barH}
+	if headerRect.Bottom() > w.sourceArea.Bottom() || headerRect.Y < w.sourceArea.Y {
+		return
 	}
 	ui.Key("live-code-" + strconv.Itoa(b.first))
 	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: headerRect}).
-		Radius(4).Background(c.Panel).PadSides(0, 6, 0, 6).Children(func() {
+		Radius(4).Background(c.Panel).Border(1, c.Line).PadSides(0, 4, 0, 4).Children(func() {
 		ui.Row().Fill().Gap(4).Items(ui.Center).Children(func() {
 			if w.isReadOnly() {
 				ui.Text(lang).Mono().FontSize(11.5).Weight(gfx.WeightMedium).Color(c.Subtle).Ellipsis().Shrink(1)
@@ -351,91 +349,152 @@ func (w *previewWindow) declareLiveTableBar(look windowLook) {
 	if !ok || bounds.Width < 180 {
 		return
 	}
-	const barH float32 = 26
-	const barW float32 = 312
-	wBar := min(barW, max(bounds.Width, 180))
-	prevBusy := false
-	if b.first > 0 {
-		src := w.sourceView.TextSnapshot()
-		if b.first-1 < src.LineCount() {
-			prevBusy = strings.TrimSpace(src.Line(b.first-1)) != ""
-		}
+	// The bar fits in the margin above the table, so it covers no text.
+	const barH float32 = 20
+	y := bounds.Y - barH - 2
+	if y < w.sourceArea.Y {
+		y = bounds.Bottom() + 2
 	}
-	y := bounds.Y - barH - 3
-	if prevBusy && bounds.Bottom()+4+barH <= w.sourceArea.Bottom()-4 {
-		y = bounds.Bottom() + 4
-	} else if y < w.sourceArea.Y+4 {
-		y = bounds.Bottom() + 4
-	}
-	if y+barH > w.sourceArea.Bottom()-4 {
+	if y+barH > w.sourceArea.Bottom() {
 		return
 	}
-	x := min(max(bounds.X, w.sourceArea.X+4), w.sourceArea.Right()-wBar-4)
+	x := max(bounds.X-4, w.sourceArea.X)
+	right := min(bounds.Right()+5, w.sourceArea.Right())
+	if t := w.toolsButtonRect; t.Width > 0 && y < t.Bottom() && y+barH > t.Y {
+		right = min(right, t.X-4) // the button of the page covers what is below it
+	}
+	width := right - x
 	c := look.Colors
 	curAlign := markdown.AlignLeft
-	if colIdx >= 0 && colIdx < len(grid.align) {
+	if colIdx >= 0 && colIdx < len(grid.align) && grid.align[colIdx] != 0 {
 		curAlign = grid.align[colIdx]
 	}
-	canDelRow := rowIdx > 0 && len(grid.cells)/grid.columns > 2
-	canDelCol := grid.columns > 1
-
-	tablePillBtn := func(id, short, tip string, active, disabled bool) bool {
+	button := func(id string, icon gfx.Icon, tip string, active bool) ui.Box {
 		ui.Part(id)
-		btn := ui.Row().Height(20).PadX(6).Center().Shrink(0).Radius(4).
-			HitWith(ui.ID(), tip, gfx.HitOptions{Role: gfx.RoleButton, Disabled: disabled, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
-			Tooltip(tip)
-		ink := c.Subtle
-		if !disabled {
-			btn.Hover(ui.Look{}.Background(c.Hover))
-			ink = c.Text
-		}
+		ink := c.Text.WithAlpha(0.75)
 		if active {
-			btn.Background(c.Selection)
 			ink = c.Accent
 		}
-		btn.Children(func() {
-			ui.Text(short).FontSize(11).Weight(gfx.WeightMedium).Color(ink).Shrink(0)
-		})
-		return !disabled && btn.Clicked()
+		btn := ui.Row().Size(22, barH).Center().Shrink(0).Radius(3).
+			HitWith(ui.ID(), tip, gfx.HitOptions{Role: gfx.RoleButton, Selected: active, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
+			Hover(ui.Look{}.Background(c.Hover)).Tooltip(tip)
+		btn.Children(func() { ui.Icon(icon).Size(13, 13).Color(ink) })
+		return btn
 	}
 
 	ui.Key("live-table-bar-" + strconv.Itoa(b.first))
-	writingPanel(ui.Rect{X: x, Y: y, Width: wBar, Height: barH}, c).Pad(2).Children(func() {
-		ui.Row().Fill().Gap(2).Items(ui.Center).Children(func() {
-			if tablePillBtn("tbl-al", tr(w.lang, "table.alignLeftShort"), tr(w.lang, "table.alignLeft"), curAlign == markdown.AlignLeft || curAlign == 0, false) {
-				w.setTableColumnAlign(markdown.AlignLeft)
+	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.Rect{X: x, Y: y, Width: width, Height: barH}}).Children(func() {
+		ui.Row().Fill().Items(ui.Center).Children(func() {
+			size := button("tbl-size", icons.LayoutGrid, tr(w.lang, "table.resize"), w.tableSizeOpen)
+			if size.Clicked() {
+				w.tableSizeOpen = !w.tableSizeOpen
+				w.tableSizeRow, w.tableSizeCol = 0, 0
 			}
-			if tablePillBtn("tbl-ac", tr(w.lang, "table.alignCenterShort"), tr(w.lang, "table.alignCenter"), curAlign == markdown.AlignCenter, false) {
-				w.setTableColumnAlign(markdown.AlignCenter)
-			}
-			if tablePillBtn("tbl-ar", tr(w.lang, "table.alignRightShort"), tr(w.lang, "table.alignRight"), curAlign == markdown.AlignRight, false) {
-				w.setTableColumnAlign(markdown.AlignRight)
-			}
-			ui.Row().Size(1, 13).Shrink(0).Background(c.Line)
-			if tablePillBtn("tbl-add-row", tr(w.lang, "table.addRowShort"), tr(w.lang, "table.addRow"), false, false) {
-				w.addTableRowBelow()
-			}
-			if tablePillBtn("tbl-del-row", tr(w.lang, "table.deleteRowShort"), tr(w.lang, "table.deleteRow"), false, !canDelRow) {
-				w.deleteActiveTableRow()
-			}
-			if tablePillBtn("tbl-add-col", tr(w.lang, "table.addColShort"), tr(w.lang, "table.addCol"), false, grid.columns >= 16) {
-				w.addTableColumnRight()
-			}
-			if tablePillBtn("tbl-del-col", tr(w.lang, "table.deleteColShort"), tr(w.lang, "table.deleteCol"), false, !canDelCol) {
-				w.deleteActiveTableColumn()
+			w.declareTableSizeBoard(size, grid, rowIdx, c)
+			ui.Row().Size(3, 1).Shrink(0)
+			for _, a := range []struct {
+				id, tip string
+				icon    gfx.Icon
+				align   markdown.Align
+			}{
+				{"tbl-al", "table.alignLeft", iconAlignLeft, markdown.AlignLeft},
+				{"tbl-ac", "table.alignCenter", iconAlignCenter, markdown.AlignCenter},
+				{"tbl-ar", "table.alignRight", iconAlignRight, markdown.AlignRight},
+			} {
+				if button(a.id, a.icon, tr(w.lang, a.tip), curAlign == a.align).Clicked() {
+					w.setTableColumnAlign(a.align)
+				}
 			}
 			ui.Spacer()
-			ui.Part("tbl-del")
-			delTip := tr(w.lang, "table.delete")
-			delBtn := ui.Row().Size(20, 20).Center().Shrink(0).Radius(4).
-				HitWith(ui.ID(), delTip, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand}).
-				Hover(ui.Look{}.Background(c.Hover)).Tooltip(delTip)
-			delBtn.Children(func() { ui.Icon(icons.Trash2).Size(12, 12).Color(c.Subtle) })
-			if delBtn.Clicked() {
+			if button("tbl-del", icons.Trash2, tr(w.lang, "table.delete"), false).Clicked() {
 				w.deleteActiveTable()
 			}
 		})
 	})
+}
+
+const (
+	tableBoardCols = 8
+	tableBoardRows = 10
+)
+
+// declareTableSizeBoard is the grid that gives the table another size, with
+// the row and column commands below it.
+func (w *previewWindow) declareTableSizeBoard(anchor ui.Box, grid *tableProjection, row int, c palette) {
+	open := w.tableSizeOpen
+	ui.Popover(anchor, &open, ui.PopoverSpec{Align: ui.Start, Width: 158, ConsumeOutsidePress: true, Title: tr(w.lang, "table.resize")}, func() {
+		rows, cols := len(grid.cells)/grid.columns, grid.columns
+		if w.tableSizeRow > 0 {
+			rows, cols = w.tableSizeRow, w.tableSizeCol
+		}
+		ui.Column().FillWidth().Pad(8).Gap(6).Children(func() {
+			ui.Column().Gap(3).Children(func() {
+				for r := 1; r <= tableBoardRows; r++ {
+					ui.Key("size-row-" + strconv.Itoa(r))
+					ui.Row().Gap(3).Children(func() {
+						for col := 1; col <= tableBoardCols; col++ {
+							ui.Key("size-col-" + strconv.Itoa(col))
+							cell := ui.Row().Size(14, 14).Shrink(0).Border(1, c.Line).
+								HitWith(ui.ID(), tableSizeLabel(col, r), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Cursor: gfx.PointerCursorHand})
+							if cell.State().Hovered && ui.Canvas().HoverCrossed() && (w.tableSizeRow != r || w.tableSizeCol != col) {
+								w.tableSizeRow, w.tableSizeCol = r, col
+								w.wakes.Invalidate()
+							}
+							switch {
+							case r <= rows && col <= cols:
+								cell.Background(c.Selection)
+							case r == 1:
+								cell.Background(c.Hover)
+							}
+							if cell.Clicked() {
+								open = false
+								w.resizeActiveTable(r, col)
+							}
+						}
+					})
+				}
+			})
+			ui.Row().FillWidth().Center().Children(func() {
+				ui.Text(tableSizeLabel(cols, rows)).FontSize(11).Color(c.Subtle)
+			})
+			ui.Row().FillWidth().Height(1).Background(c.Line)
+			for _, item := range []struct {
+				label   string
+				run     func() bool
+				enabled bool
+			}{
+				{"table.addRow", w.addTableRowBelow, true},
+				{"table.addCol", w.addTableColumnRight, grid.columns < 16},
+				{"table.deleteRow", w.deleteActiveTableRow, len(grid.cells) > grid.columns},
+				{"table.deleteCol", w.deleteActiveTableColumn, grid.columns > 1},
+			} {
+				ui.Key(item.label)
+				label := tr(w.lang, item.label)
+				ink := c.Text
+				if !item.enabled {
+					ink = c.Subtle.WithAlpha(0.6)
+				}
+				entry := ui.ButtonBase(label).FillWidth().Height(24).PadX(6).Radius(4).Disabled(!item.enabled).
+					Hover(ui.Look{}.Background(c.Hover))
+				entry.Children(func() {
+					ui.Row().Fill().Items(ui.Center).Children(func() {
+						ui.Text(label).FontSize(12).Color(ink).Ellipsis()
+					})
+				})
+				if entry.Clicked() {
+					open = false
+					item.run()
+				}
+			}
+		})
+	})
+	if !open {
+		w.tableSizeOpen = false
+	}
+}
+
+func tableSizeLabel(cols, rows int) string {
+	return strconv.Itoa(cols) + " × " + strconv.Itoa(rows)
 }
 
 func (w *previewWindow) declareLiveAlertBadge(line int, kind string, top float32, c palette) {

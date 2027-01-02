@@ -20,9 +20,18 @@ import (
 
 // Private to the module: Viva passes span styles through to DecorateSpan.
 const (
+	underlineStyle markdown.Style = 1 << 4
 	alertStyle     markdown.Style = 1 << 5
 	syntaxStyle    markdown.Style = 1 << 6
 	highlightStyle markdown.Style = 1 << 7
+
+	// Viva has no bits left. An alert title never combines with these.
+	footnoteStyle = alertStyle | syntaxStyle
+	keyStyle      = alertStyle | highlightStyle
+	// definitionStyle is the label of a link or footnote definition.
+	definitionStyle = syntaxStyle | highlightStyle
+	// imageSourceStyle is an image shown as its source.
+	imageSourceStyle = alertStyle | syntaxStyle | highlightStyle
 )
 
 func (w *previewWindow) alertKindForLabel(label string) string {
@@ -35,12 +44,20 @@ func (w *previewWindow) alertKindForLabel(label string) string {
 }
 
 func (w *previewWindow) decorateInline(s markdown.Span) (components.MarkdownSpanDecoration, bool) {
-	if s.Style&alertStyle != 0 {
-		kind := w.alertKindForLabel(s.Text)
-		accent, fill := alertPalette(kind, w.around.dark())
-		c := lookFromSurroundings(&w.around).Colors
-		border := c.Editor.Mix(accent, 0.30)
-		return components.MarkdownSpanDecoration{Fill: fill, Border: border, BorderWidth: 1, Color: accent, Radius: 4, PadX: 6, PadY: 1}, true
+	c := flowPalette(w.liveColors)
+	switch {
+	case s.Style&imageSourceStyle == imageSourceStyle:
+		return components.MarkdownSpanDecoration{Color: c.ink, Lead: missingImageLead}, true
+	case s.Style&footnoteStyle == footnoteStyle:
+		return components.MarkdownSpanDecoration{Fill: c.fill, Color: c.muted, Radius: 4, PadX: 4, PadY: 1, Size: flowSupSize, Raise: flowSupRaise, NoUnderline: true}, true
+	case s.Style&definitionStyle == definitionStyle:
+		return components.MarkdownSpanDecoration{PadX: 5}, true
+	case s.Style&keyStyle == keyStyle:
+		return components.MarkdownSpanDecoration{Fill: w.liveColors.Panel, Border: c.marker, BorderWidth: 1, Radius: 3, PadX: 7, PadY: 0.5, Size: flowKeySize}, true
+	case s.Style&alertStyle != 0:
+		// Leave room for the icon painted in front of the title.
+		accent, _ := alertPalette(w.alertKindForLabel(s.Text), w.around.dark())
+		return components.MarkdownSpanDecoration{Color: accent, PadX: 21}, true
 	}
 	if s.Style&highlightStyle != 0 {
 		fill := gfx.RGB24(0xffdf65)
@@ -50,8 +67,7 @@ func (w *previewWindow) decorateInline(s markdown.Span) (components.MarkdownSpan
 		return components.MarkdownSpanDecoration{Fill: fill, Radius: 3, PadX: 2}, true
 	}
 	if s.Style&syntaxStyle != 0 {
-		c := lookFromSurroundings(&w.around).Colors
-		return components.MarkdownSpanDecoration{Fill: c.Editor.Mix(c.Subtle, 0.14), Radius: 2}, true
+		return components.MarkdownSpanDecoration{Color: c.marker}, true
 	}
 	return components.MarkdownSpanDecoration{}, false
 }
@@ -66,6 +82,8 @@ const (
 	runDelim                            // paired inline delimiter belonging to a revealGroup
 	runEscape                           // backslash escape pair (e.g. \*): start..body is `\`, body..end is escaped byte
 	runNewline                          // intra-block newline
+	runReplace                          // source shown as other text, such as an emoji name
+	runBreak                            // a <br> tag: the tag, then a new line
 )
 
 type revealGroupKind uint8
@@ -99,6 +117,10 @@ type inlineProjection struct {
 	quoteGroup    int // index of shared groupQuote, or -1
 	leadPrefixGrp int // index of leading heading/list/task groupPrefix, or -1
 	task, checked bool
+	definition    bool   // a link or footnote definition
+	note          string // the label of a footnote definition
+	noteEmpty     bool
+	noteHint      string // shown in place of an empty footnote
 	alertKind     string
 	alertLabel    string
 	alertStart    int
@@ -126,7 +148,7 @@ const (
 )
 
 var inlineASTParser = goldmark.New(
-	goldmark.WithExtensions(extension.Strikethrough),
+	goldmark.WithExtensions(extension.Strikethrough, extension.Linkify),
 	goldmark.WithParserOptions(parser.WithInlineParsers(util.Prioritized(inlineMathParser{}, 150))),
 ).Parser()
 
@@ -240,7 +262,10 @@ func newInlineProjection(doc *markdown.Document, src string, refDefs string) *in
 	}
 
 	// Fast path: no inline markup characters, math delimiters, or entities.
-	if !strings.ContainsAny(bl.plain, "*_~=`[\\&<$") {
+	if p.buildDefinition(&bl, refDefs) {
+		return p
+	}
+	if !strings.ContainsAny(bl.plain, "*_~=`[\\&<$:.@") {
 		if !p.buildFlatLines(&bl) {
 			return nil
 		}
@@ -302,7 +327,7 @@ func (p *inlineProjection) appendInlineCell(cellStart, cellEnd int, refDefs stri
 			plainEnd:   len(cellText),
 		}},
 	}
-	if !strings.ContainsAny(cellText, "*_~=`[\\&<$") {
+	if !strings.ContainsAny(cellText, "*_~=`[\\&<$:.@") {
 		p.runs = append(p.runs, inlineRun{
 			start: cellStart, body: cellStart, end: cellEnd,
 			span: markdown.Span{Text: cellText},
@@ -645,14 +670,71 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 		if depth > maxNestedDepth {
 			return false
 		}
+		var tags []htmlTagScope
 		for node := parent.FirstChild(); node != nil; node = node.NextSibling() {
 			if len(p.runs) >= maxInlineRuns {
 				return false
 			}
 			switch v := node.(type) {
+			case *ast.RawHTML:
+				if v.Segments.Len() != 1 {
+					return false
+				}
+				seg := v.Segments.At(0)
+				if seg.Start != plainAt || seg.Stop > len(plain) {
+					return false
+				}
+				tag := parseInlineTag(plain[seg.Start:seg.Stop])
+				switch {
+				case tag.lineBreak:
+					s0, s1 := bl.toSource(seg.Start), bl.toSource(seg.Stop)
+					p.runs = append(p.runs, inlineRun{start: s0, body: s0, end: s1, kind: runBreak, group: parentGrp})
+				case tag.name == "" && !tag.comment:
+					return false
+				case tag.closing:
+					n := len(tags)
+					if n == 0 || tags[n-1].name != tag.name {
+						return false
+					}
+					g := &p.groups[tags[n-1].group]
+					g.bodyEnd = bl.toSource(seg.Start)
+					g.end = bl.toSource(seg.Stop)
+					emitDelim(seg.Start, seg.Stop, tags[n-1].group)
+					style, parentGrp = tags[n-1].style, tags[n-1].parent
+					tags = tags[:n-1]
+				default:
+					gIdx := len(p.groups)
+					g := revealGroup{
+						kind: groupInline, start: bl.toSource(seg.Start), bodyStart: bl.toSource(seg.Stop), parent: parentGrp,
+					}
+					paired := !tag.comment && closesInlineTag(node, tag.name, plain)
+					if !paired {
+						if !tag.comment {
+							return false
+						}
+						g.bodyEnd, g.end = g.bodyStart, g.bodyStart
+					}
+					p.groups = append(p.groups, g)
+					emitDelim(seg.Start, seg.Stop, gIdx)
+					if paired {
+						tags = append(tags, htmlTagScope{name: tag.name, group: gIdx, parent: parentGrp, style: style})
+						style |= tag.style
+						parentGrp = gIdx
+					}
+				}
+				plainAt = seg.Stop
 			case *ast.Text:
 				segStart := v.Segment.Start
 				segStop := v.Segment.Stop
+				// An unmatched bracket splits plain text. Join it again so
+				// shorthands such as [^1] are seen whole.
+				for !v.SoftLineBreak() && !v.HardLineBreak() {
+					next, ok := node.NextSibling().(*ast.Text)
+					if !ok || next.Segment.Start != segStop || next.Segment.Padding != 0 {
+						break
+					}
+					node, v, segStop = next, next, next.Segment.Stop
+				}
 				if segStop > len(plain) || segStart > segStop || v.Segment.Padding != 0 {
 					return false
 				}
@@ -780,7 +862,19 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 				p.groups[gIdx].end = bl.toSource(plainAt)
 			case *extast.Strikethrough:
 				if !strings.HasPrefix(plain[plainAt:], "~~") {
-					return false
+					// Strikethrough takes two tildes. One is ordinary text.
+					tilde := func() bool {
+						if plainAt >= len(plain) || plain[plainAt] != '~' {
+							return false
+						}
+						s0 := bl.toSource(plainAt)
+						plainAt++
+						return p.emitTextWithEscapes(s0, s0+1, style, link, parentGrp)
+					}
+					if !tilde() || !walk(v, style, link, parentGrp, depth+1) || !tilde() {
+						return false
+					}
+					continue
 				}
 				gIdx := len(p.groups)
 				p.groups = append(p.groups, revealGroup{
@@ -890,10 +984,7 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 				}
 				// Keep raw Markdown as alternate text so broken, missing, or
 				// blocked remote images always preserve editable source visibly.
-				sp := markdown.Span{Text: rawImg, Image: imageDest, Style: style, Link: link}
-				if imageDest == "" {
-					sp.Style = style | markdown.Mono
-				}
+				sp := markdown.Span{Text: rawImg, Image: imageDest, Style: style | markdown.Mono | imageSourceStyle, Link: link}
 				p.runs = append(p.runs, inlineRun{
 					start: s0, body: s0, end: s1,
 					span: sp,
@@ -901,6 +992,24 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 				})
 				plainAt = imgEnd
 			case *ast.AutoLink:
+				if plainAt < len(plain) && plain[plainAt] != '<' {
+					label := string(v.Label([]byte(input)))
+					if label == "" || !strings.HasPrefix(plain[plainAt:], label) {
+						return false
+					}
+					dest := string(v.URL([]byte(input)))
+					if v.AutoLinkType == ast.AutoLinkEmail && !strings.HasPrefix(strings.ToLower(dest), "mailto:") {
+						dest = "mailto:" + dest
+					}
+					s0 := bl.toSource(plainAt)
+					p.runs = append(p.runs, inlineRun{
+						start: s0, body: s0, end: s0 + len(label),
+						span: markdown.Span{Text: label, Style: style, Link: dest},
+						kind: runText, group: parentGrp,
+					})
+					plainAt += len(label)
+					continue
+				}
 				if plainAt >= len(plain) || plain[plainAt] != '<' {
 					return false
 				}
@@ -939,7 +1048,7 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 				return false
 			}
 		}
-		return true
+		return len(tags) == 0
 	}
 
 	if !walk(root, 0, "", -1, 0) {
@@ -995,6 +1104,24 @@ func (p *inlineProjection) emitTextWithEscapes(s0, s1 int, style markdown.Style,
 				return false
 			}
 			continue
+		}
+		if style&markdown.Mono == 0 && link == "" && (p.source[i] == ':' || p.source[i] == '[') {
+			if sp, n := shorthandSpan(p.source[i:s1], style); n > 0 {
+				if i > cur {
+					p.runs = append(p.runs, inlineRun{
+						start: cur, body: cur, end: i,
+						span: markdown.Span{Text: p.source[cur:i], Style: style, Link: link},
+						kind: runText, group: group,
+					})
+				}
+				p.runs = append(p.runs, inlineRun{start: i, body: i, end: i + n, span: sp, kind: runReplace, group: group})
+				i += n
+				cur = i
+				if len(p.runs) > maxInlineRuns {
+					return false
+				}
+				continue
+			}
 		}
 		i++
 	}
@@ -1479,6 +1606,21 @@ func matchInline(src string, at int, s markdown.Span) (inlineRun, bool) {
 	return r, true
 }
 
+// soleImage reports a block that holds one image and nothing else.
+func (p *inlineProjection) soleImage() bool {
+	found := false
+	for i := range p.runs {
+		switch r := &p.runs[i]; {
+		case r.kind == runPrefix || r.kind == runQuotePrefix:
+		case r.span.Image != "" && !found:
+			found = true
+		default:
+			return false
+		}
+	}
+	return found
+}
+
 func (p *inlineProjection) bytes() int {
 	return int(unsafe.Sizeof(*p)) +
 		cap(p.groups)*int(unsafe.Sizeof(revealGroup{})) +
@@ -1534,16 +1676,8 @@ func (p *inlineProjection) updateActive(caret int) bool {
 
 	nextRun := -1
 	if caret >= 0 {
-		// 1. Check quote prefixes on any line of a multi-line blockquote.
-		if p.quoteGroup >= 0 {
-			for _, r := range p.runs {
-				if r.kind == runQuotePrefix && caret >= r.start && caret < r.end {
-					markGroup(p.quoteGroup)
-					break
-				}
-			}
-		}
-		// 2. Check block prefixes (heading `# `, trailing ` ##`, list `- `, task `- [ ] `).
+		// Block markers (`# `, `> `, `- `, `- [ ] `) never show: the page already
+		// shows what they mean, and SnapCaret keeps the caret out of them.
 		for gi, g := range p.groups {
 			if g.kind != groupPrefix {
 				continue
@@ -1552,8 +1686,6 @@ func (p *inlineProjection) updateActive(caret int) bool {
 				if caret > g.start && caret <= g.end {
 					markGroup(gi)
 				}
-			} else if caret >= g.start && caret < g.end {
-				markGroup(gi)
 			}
 		}
 		// 3. Check inline groups (innermost match activates its full ancestor chain
@@ -1587,6 +1719,10 @@ func (p *inlineProjection) updateActive(caret int) bool {
 				break
 			}
 			if r.span.Image != "" && caret > r.start && caret < r.end {
+				nextRun = i
+				break
+			}
+			if r.kind == runReplace && caret > r.start && caret < r.end {
 				nextRun = i
 				break
 			}
@@ -1690,7 +1826,6 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 		compInserted = true
 	}
 
-	prefixShown := p.prefixRevealed()
 	lineHasContent := false
 	lineAt := len(p.source)
 	if len(p.runs) > 0 {
@@ -1731,8 +1866,7 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 		if r.span.Image != "" {
 			sp := r.span
 			if i == p.active {
-				sp.Image = ""
-				sp.Style = markdown.Mono | syntaxStyle
+				sp.Image, sp.Link = "", ""
 				if !compInserted && p.compCaret > r.start && p.compCaret < r.end {
 					left := sp
 					left.Text = p.source[r.start:p.compCaret]
@@ -1741,10 +1875,14 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 					right := sp
 					right.Text = p.source[p.compCaret:r.end]
 					out = l.appendSpan(out, p.compCaret, r.end, right)
-					lineHasContent = true
-					continue
+				} else {
+					out = l.appendSpan(out, r.start, r.end, sp)
 				}
-				sp.Text = p.source[r.start:r.end]
+				// The image stays in view under its source.
+				out = l.appendPlaceholder(out, r.end, markdown.Newline)
+				out = append(out, markdown.Span{Image: r.span.Image})
+				lineHasContent = true
+				continue
 			}
 			out = l.appendSpan(out, r.start, r.end, sp)
 			lineHasContent = true
@@ -1767,15 +1905,27 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 			}
 		case runEscape:
 			sp := r.span
-			if p.checked && !prefixShown {
-				sp.Style |= markdown.Strike
-			}
 			if i == p.active {
 				out = l.appendSpan(out, r.start, r.body, markdown.Span{Text: p.source[r.start:r.body], Style: syntaxStyle})
 				emitCompIfDue(r.body)
 				out = l.appendSpan(out, r.body, r.end, sp)
 			} else {
 				out = l.appendSpan(out, r.body, r.end, sp)
+			}
+			lineHasContent = true
+		case runReplace:
+			sp := r.span
+			if i == p.active {
+				sp = markdown.Span{Text: p.source[r.start:r.end], Style: r.span.Style &^ (alertStyle | syntaxStyle)}
+			}
+			out = l.appendSpan(out, r.start, r.end, sp)
+			lineHasContent = true
+		case runBreak:
+			if i+1 < len(p.runs) && p.runs[i+1].kind == runNewline {
+				// The source breaks here as well.
+				out = l.appendSpan(out, r.start, r.end, markdown.Span{Text: p.source[r.start:r.end], Style: syntaxStyle})
+			} else {
+				out = l.appendBreak(out, p.source, r, i+1 == len(p.runs))
 			}
 			lineHasContent = true
 		case runNewline:
@@ -1787,9 +1937,6 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 			lineAt = r.end
 		case runText:
 			sp := r.span
-			if p.checked && !prefixShown {
-				sp.Style |= markdown.Strike
-			}
 			if !compInserted && p.compCaret > r.body && p.compCaret < r.end {
 				left := sp
 				left.Text = p.source[r.body:p.compCaret]
@@ -1804,15 +1951,21 @@ func (p *inlineProjection) rebuildDoc(doc *markdown.Document) {
 			lineHasContent = true
 		default: // runInline (legacy flat runs)
 			sp := r.span
-			if p.checked && !prefixShown {
-				sp.Style |= markdown.Strike
-			}
 			r.span = sp
 			out = l.appendInline(out, p.source, r, i == p.active)
 			lineHasContent = true
 		}
 	}
 	emitCompIfDue(len(p.source))
+	if p.note != "" {
+		if p.noteEmpty && p.noteHint != "" {
+			l.addPlaceholder(len(p.source), len(p.noteHint))
+			out = append(out, markdown.Span{Text: p.noteHint, Style: syntaxStyle})
+		}
+		out = l.appendPlaceholder(out, len(p.source), " ")
+		l.addPlaceholder(len(p.source), len(noteBackText))
+		out = append(out, markdown.Span{Text: noteBackText, Link: noteBackScheme + p.note})
+	}
 	if !lineHasContent && p.compText == "" {
 		out = l.appendPlaceholder(out, lineAt, "\u200b")
 	}
@@ -1851,6 +2004,19 @@ func (l *liveLocator) appendSpan(out []markdown.Span, start, end int, s markdown
 func (l *liveLocator) appendPlaceholder(out []markdown.Span, at int, text string) []markdown.Span {
 	l.addPlaceholder(at, len(text))
 	return append(out, markdown.Span{Text: text})
+}
+
+// appendBreak shows a <br> tag and ends the line. The place after the tag is
+// the start of the next line, which needs something to hold the caret when
+// nothing follows.
+func (l *liveLocator) appendBreak(out []markdown.Span, src string, r inlineRun, last bool) []markdown.Span {
+	l.add(r.start, r.end-1, r.end-1-r.start)
+	l.add(r.end-1, r.end, 1+len(markdown.Newline))
+	out = append(out, markdown.Span{Text: src[r.start:r.end], Style: syntaxStyle}, markdown.Span{Text: markdown.Newline})
+	if last {
+		out = l.appendPlaceholder(out, r.end, "\u200b")
+	}
+	return out
 }
 
 func (l *liveLocator) appendInline(out []markdown.Span, src string, r inlineRun, active bool) []markdown.Span {
@@ -1907,6 +2073,18 @@ func (p *inlineProjection) SourceOffset(visible int, upstream bool) int {
 func (p *inlineProjection) StepSource(source int, dir int, extend bool) (int, bool) {
 	if len(p.parts) == 0 {
 		return 0, false
+	}
+	if dir < 0 {
+		if from, ok := p.prefixBefore(source); ok {
+			if from == 0 {
+				return -1, true
+			}
+			from--
+			if from > 0 && p.source[from-1] == '\r' {
+				from--
+			}
+			return from, true
+		}
 	}
 	if !extend {
 		return p.stepCaretAcrossDelimiters(source, dir)

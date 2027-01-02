@@ -335,7 +335,7 @@ func alertIcon(kind string) gfx.Icon {
 	case "important":
 		return icons.MessageSquare
 	case "warning":
-		return icons.CircleAlert
+		return iconWarning
 	case "caution":
 		return icons.CircleX
 	default:

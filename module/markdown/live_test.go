@@ -55,14 +55,17 @@ func TestLiveBlockIndexMatchesFullParse(t *testing.T) {
 		l := liveEditor{seed: maphash.MakeSeed()}
 		l.blocks = l.index(&doc, computeLineStarts(body), 0)
 		src := rope.FromString(body)
+		l.linkFlowBlocks(src, 0)
 		src = src.Replace(src.LineStart(edit.StartLine), src.LineEnd(edit.EndLine), []byte(edit.Text))
 		if !l.reparse(src, edit, 0) {
 			t.Fatalf("unexpected full parse for %+v", edit)
 		}
 		doc.Parse(src.String())
-		want := l.index(&doc, computeLineStarts(doc.Source()), 0)
-		if !slices.Equal(l.blocks, want) {
-			t.Errorf("edit %+v: got %+v, want %+v", edit, l.blocks, want)
+		got := l.blocks
+		l.blocks = l.index(&doc, computeLineStarts(doc.Source()), 0)
+		l.linkFlowBlocks(src, 0)
+		if !slices.Equal(got, l.blocks) {
+			t.Errorf("edit %+v: got %+v, want %+v", edit, got, l.blocks)
 		}
 	}
 }
@@ -169,15 +172,14 @@ func TestInlineProjectionHeadingsQuotesEscapesNestedAndLinks(t *testing.T) {
 			if doc.Blocks[0].Kind != markdown.Heading || doc.Blocks[0].Level != level {
 				t.Fatalf("level %d block kind/level mismatch: %+v", level, doc.Blocks[0])
 			}
-			// Moving into leading `# ` reveals `# ` while preserving heading level.
-			p.SetCaret(&doc, 0)
-			if got := renderPlainSpans(&doc); got != strings.Repeat("#", level)+" Heading Title" {
-				t.Fatalf("level %d leading reveal: got %q", level, got)
+			// The opening marker stays hidden wherever the caret is.
+			for at := 0; at < level+len(" Heading Title"); at++ {
+				p.SetCaret(&doc, at)
+				if got := renderPlainSpans(&doc); got != "Heading Title" || doc.Blocks[0].Level != level {
+					t.Fatalf("level %d with caret %d: got %q, %+v", level, at, got, doc.Blocks[0])
+				}
 			}
-			if doc.Blocks[0].Kind != markdown.Heading || doc.Blocks[0].Level != level {
-				t.Fatalf("level %d lost heading style on reveal: %+v", level, doc.Blocks[0])
-			}
-			// Moving into trailing ` ##` reveals closing hashes.
+			// Closing hashes show at the caret, so "# C#" can be typed.
 			p.SetCaret(&doc, len(src))
 			if got := renderPlainSpans(&doc); got != "Heading Title ##" {
 				t.Fatalf("level %d trailing reveal: got %q", level, got)
@@ -185,7 +187,7 @@ func TestInlineProjectionHeadingsQuotesEscapesNestedAndLinks(t *testing.T) {
 		}
 	})
 
-	t.Run("multiline and nested blockquote prefix reveal syncs Quote=0", func(t *testing.T) {
+	t.Run("multiline and nested blockquote prefixes stay hidden", func(t *testing.T) {
 		src := "> First **bold**\n> Second *italic*"
 		var doc markdown.Document
 		doc.Parse(src)
@@ -197,16 +199,11 @@ func TestInlineProjectionHeadingsQuotesEscapesNestedAndLinks(t *testing.T) {
 		if got := renderPlainSpans(&doc); got != "First bold\nSecond italic" || doc.Blocks[0].Quote != 1 {
 			t.Fatalf("hidden multiline quote: text=%q quote=%d", got, doc.Blocks[0].Quote)
 		}
-		// Entering line 2's `> ` prefix reveals ALL quote prefixes and drops Quote bar.
-		line2Prefix := strings.Index(src, "\n> ") + 1
-		p.SetCaret(&doc, line2Prefix)
-		if got := renderPlainSpans(&doc); got != "> First bold\n> Second italic" || doc.Blocks[0].Quote != 0 {
-			t.Fatalf("line2 quote prefix reveal: text=%q quote=%d", got, doc.Blocks[0].Quote)
-		}
-		// Leaving back to body text restores Quote=1 and hides `> `.
-		p.SetCaret(&doc, -1)
-		if doc.Blocks[0].Quote != 1 || strings.Contains(renderPlainSpans(&doc), "> ") {
-			t.Fatalf("quote did not restore: text=%q quote=%d", renderPlainSpans(&doc), doc.Blocks[0].Quote)
+		for _, at := range []int{0, 1, 2, strings.Index(src, "\n> ") + 1, strings.Index(src, "\n> ") + 3} {
+			p.SetCaret(&doc, at)
+			if got := renderPlainSpans(&doc); got != "First bold\nSecond italic" || doc.Blocks[0].Quote != 1 {
+				t.Fatalf("caret %d: text=%q quote=%d", at, got, doc.Blocks[0].Quote)
+			}
 		}
 
 		// Nested blockquote `> > nested`.
@@ -221,8 +218,8 @@ func TestInlineProjectionHeadingsQuotesEscapesNestedAndLinks(t *testing.T) {
 			t.Fatalf("hidden nested quote: text=%q quote=%d", got, doc.Blocks[0].Quote)
 		}
 		pn.SetCaret(&doc, 1)
-		if got := renderPlainSpans(&doc); got != "> > Nested quote" || doc.Blocks[0].Quote != 0 {
-			t.Fatalf("revealed nested quote: text=%q quote=%d", got, doc.Blocks[0].Quote)
+		if got := renderPlainSpans(&doc); got != "Nested quote" || doc.Blocks[0].Quote != 2 {
+			t.Fatalf("nested quote with the caret in its prefix: text=%q quote=%d", got, doc.Blocks[0].Quote)
 		}
 	})
 

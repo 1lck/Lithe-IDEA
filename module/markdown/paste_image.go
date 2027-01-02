@@ -69,6 +69,16 @@ type pastedImageTarget struct {
 }
 
 func resolveImagePasteTarget(s moduleSettings, rootPath, docPath string, now time.Time) (pastedImageTarget, error) {
+	fileName := "Pasted image " + now.Format("20060102150405") + ".png"
+	if normalizeImagePasteMode(s.ImagePasteMode) == imagePasteModeCustom {
+		fileName = "image-" + now.Format("20060102-150405") + ".png"
+	}
+	return resolveImageTarget(s, rootPath, docPath, fileName, "Pasted image")
+}
+
+// resolveImageTarget is where an image added to a document is kept, and the
+// Markdown that shows it.
+func resolveImageTarget(s moduleSettings, rootPath, docPath, fileName, alt string) (pastedImageTarget, error) {
 	if strings.TrimSpace(rootPath) == "" {
 		return pastedImageTarget{}, errors.New("missing workspace root path")
 	}
@@ -112,10 +122,6 @@ func resolveImagePasteTarget(s moduleSettings, rootPath, docPath string, now tim
 		}
 	}
 
-	fileName := "Pasted image " + now.Format("20060102150405") + ".png"
-	if mode == imagePasteModeCustom {
-		fileName = "image-" + now.Format("20060102-150405") + ".png"
-	}
 	wsRel := path.Join(targetDirRel, fileName)
 	absRoot, err := filepath.Abs(rootPath)
 	if err != nil {
@@ -126,17 +132,7 @@ func resolveImagePasteTarget(s moduleSettings, rootPath, docPath string, now tim
 		return pastedImageTarget{}, errors.New("escapes workspace root")
 	}
 
-	// Compute relative Markdown link from docDir to wsRel.
-	fromDir := docDir
-	if fromDir == "" {
-		fromDir = "."
-	}
-	relFromDoc, err := filepath.Rel(filepath.FromSlash(fromDir), filepath.FromSlash(wsRel))
-	if err != nil {
-		relFromDoc = wsRel
-	}
-	relSlash := filepath.ToSlash(relFromDoc)
-	encoded := encodeMarkdownPath(relSlash)
+	encoded := relativeLink(cleanDoc, wsRel)
 
 	var md string
 	if normalizeImagePasteSyntax(s.ImagePasteSyntax) == imageSyntaxWikilink {
@@ -146,7 +142,7 @@ func resolveImagePasteTarget(s moduleSettings, rootPath, docPath string, now tim
 			md = "![[" + wsRel + "]]"
 		}
 	} else {
-		md = "![Pasted image](" + encoded + ")"
+		md = "![" + alt + "](" + encoded + ")"
 	}
 
 	return pastedImageTarget{
@@ -155,6 +151,16 @@ func resolveImagePasteTarget(s moduleSettings, rootPath, docPath string, now tim
 		markdownLink:  md,
 		fileName:      fileName,
 	}, nil
+}
+
+// relativeLink is the link from a document to a file, both relative to the
+// workspace.
+func relativeLink(doc, file string) string {
+	rel, err := filepath.Rel(filepath.FromSlash(path.Dir(doc)), filepath.FromSlash(file))
+	if err != nil {
+		rel = file
+	}
+	return encodeMarkdownPath(filepath.ToSlash(rel))
 }
 
 func encodeMarkdownPath(rel string) string {

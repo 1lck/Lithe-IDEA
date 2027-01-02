@@ -27,6 +27,7 @@ type moduleSettings struct {
 	ShowSourceLineNumbers    bool            `json:"showSourceLineNumbers,omitempty"`
 	ShowFormattingToolbar    bool            `json:"showFormattingToolbar,omitempty"`
 	HideFloatingBar          bool            `json:"hideFloatingBar,omitempty"`
+	HideEquationNumbers      bool            `json:"hideEquationNumbers,omitempty"`
 	DisableSlashMenu         bool            `json:"disableSlashMenu,omitempty"`
 	FocusMode                bool            `json:"focusMode,omitempty"`
 	TypewriterMode           bool            `json:"typewriterMode,omitempty"`

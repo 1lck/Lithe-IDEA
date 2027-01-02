@@ -10,7 +10,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -294,8 +293,11 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
 			result, _ := v.Key(e)
-			if w.slash != nil && !e.Release && !v.IsComposing() && e.Key == gfx.KeyBackspace {
-				w.updateSlash(false)
+			if !e.Release && !v.IsComposing() && e.Key == gfx.KeyBackspace {
+				if w.slash != nil {
+					w.updateSlash(false)
+				}
+				w.updateEmojiMenu()
 			}
 			return result
 		},
@@ -306,6 +308,7 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 			}
 			if e.Kind == gfx.PointerDown {
 				w.slash = nil
+				w.emoji = nil
 				w.formatTurnOpen = false
 				w.formatLinkOpen = false
 				if e.Button == gfx.PointerButtonPrimary && w.mode == modePreview && w.tryToggleTaskAtPoint(pt) {
@@ -317,6 +320,7 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 		},
 		Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
 			w.slash = nil
+			w.emoji = nil
 			_, before := v.ScrollOffset()
 			result, _ := v.Scroll(e)
 			if _, after := v.ScrollOffset(); before != after {
@@ -375,7 +379,12 @@ func (w *previewWindow) declareModeSwitch(look windowLook) {
 
 func (w *previewWindow) declareSourcePane(look windowLook) {
 	v := w.ensureSourceEditor()
-	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
+	w.takeDroppedFiles()
+	page := ui.Column().Fill().Background(look.Colors.Editor).Clip()
+	if !w.isReadOnly() {
+		page.DropFiles(&w.drop)
+	}
+	page.Children(func() {
 		if w.m.settings.get().ShowFormattingToolbar && !v.ReadOnly() {
 			ui.Part("markdown-toolbar")
 			ui.Row().FillWidth().Height(34).Shrink(0).PadX(4).Gap(2).Items(ui.Center).Clip().Children(func() {
@@ -393,11 +402,11 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 				v.BindWithoutMinimap(hit, w.sourceInput.Parts())
 				prefs := w.m.settings.get()
 				if w.mode == modePreview {
-					v.SetFont(editorview.Font{Face: w.around.mono, Size: 15, LineSpacing: 1.5})
+					w.liveColors = look.Colors
+					v.SetFont(liveFont(dc.Canvas, w.around.mono))
 					w.prepareLiveEditing(v)
 					images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
 					v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
-					w.paintLiveHeadingRules(dc.Canvas, dc.Rect, look)
 					finishMarkdownPaint(dc.Canvas, images, texts)
 					if len(w.videos) > 0 && oldArea != w.sourceArea {
 						dc.Canvas.RequestFrame()
@@ -425,40 +434,6 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 			}
 		})
 	})
-}
-
-// paintLiveHeadingRules draws subtle Typora-style bottom hairlines under
-// visible H1 and H2 blocks in Preview mode with zero heap allocations.
-func (w *previewWindow) paintLiveHeadingRules(canvas *gfx.Canvas, clip gfx.Rect, look windowLook) {
-	v, l := w.sourceView, w.live
-	if v == nil || l == nil || len(l.blocks) == 0 {
-		return
-	}
-	firstVis, lastVis, ok := v.VisibleLineRange()
-	if !ok {
-		return
-	}
-	ruleColor := look.Colors.Line
-	ruleColor.Alpha *= 0.65
-	canvas.Clip(clip)
-	defer canvas.Unclip()
-	for i := l.lowerBound(firstVis); i < len(l.blocks); i++ {
-		b := l.blocks[i]
-		if b.first > lastVis {
-			break
-		}
-		if b.kind != markdown.Heading || (b.level != 1 && b.level != 2) || !v.DocBlockRendered(b.first) {
-			continue
-		}
-		bounds, ok := v.DocBlockBounds(b.first)
-		if !ok || bounds.Width <= 0 {
-			continue
-		}
-		y := bounds.Bottom() + 4
-		if y >= clip.Y && y <= clip.Bottom() {
-			canvas.Fill(gfx.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 1}, ruleColor)
-		}
-	}
 }
 
 func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {

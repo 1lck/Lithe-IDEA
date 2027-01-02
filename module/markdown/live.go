@@ -28,6 +28,14 @@ type liveBlock struct {
 	first, last int
 	kind        markdown.Kind
 	level       int
+	quote       int
+	number      int
+	indent      int // list levels the block is indented by
+	ordered     bool
+	task        bool
+	toc         bool
+	definition  bool // one link or footnote definition
+	alert       string
 	hash        uint64
 }
 
@@ -150,8 +158,6 @@ func (w *previewWindow) collapseFrontMatterInLive(v *editorview.View) {
 	v.SetHiddenPrefixLines(w.fmLines)
 }
 
-const liveCodeHeaderHeight float32 = 28
-
 func (w *previewWindow) liveContentMargins(paneWidth float32) (padLeft, padRight float32) {
 	layout := resolveLayout(w.m.settings.get(), float64(paneWidth), float64(previewPadding), 0, "")
 	padLeft = float32(layout.OffsetX) + previewPadding
@@ -170,6 +176,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		w.syncPreview()
 		l := &liveEditor{seed: maphash.MakeSeed()}
 		l.blocks = l.index(&w.parsed, w.lineStarts, w.fmLines)
+		l.linkFlowBlocks(v.TextSnapshot(), 0)
 		l.headings = countLiveHeadings(l.blocks)
 		l.refDefs, l.refLines = collectLinkRefDefs(w.parsed.Source(), w.fmLines)
 		w.live = l
@@ -178,14 +185,24 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		v.SetDocBlockCallbacks(editorview.DocBlockCallbacks{
 			DecorateSpan:              w.decorateInline,
 			Inline:                    true,
+			Flow:                      true,
 			FillTables:                true,
-			CodeHeaderHeight:          liveCodeHeaderHeight,
+			LayoutBlock:               w.layoutFlowBlock,
+			LookBlock:                 w.lookFlowBlock,
+			PaintBlock:                w.paintFlowBlock,
 			LinkClickRequiresModifier: true,
 			RequestParse:              w.parseLiveBlock,
 			SourceOffset:              liveSourceOffset,
-			OnLinkClick:               func(dest string, _ uint64) { w.followLink(dest) },
-			HighlightCode:             w.highlightLiveCodeLine,
-			Image:                     w.previewImage,
+			OnLinkClick: func(dest string, _ uint64) {
+				if !w.followTOC(dest) && !w.followNote(dest) {
+					w.followLink(dest)
+				}
+			},
+			PlainClickLink: func(dest string) bool {
+				return strings.HasPrefix(dest, tocScheme) || strings.HasPrefix(dest, noteBackScheme)
+			},
+			HighlightCode: w.highlightPreviewCodeLine,
+			Image:         w.previewImage,
 		})
 		v.SetFocusRangeFunc(w.liveFocusRange)
 		w.collapseFrontMatterInLive(v)
@@ -198,8 +215,12 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		TypewriterMode:  prefs.TypewriterMode,
 		ContentPadLeft:  padLeft,
 		ContentPadRight: padRight,
+		// Typora's page margins. A short pane keeps them too.
+		ContentPadTop:    flowPadTop,
+		ContentPadBottom: flowPadBottom,
 	})
 	w.syncCodeHighlights()
+	w.codeHL.palette.Use(w.liveColors.Dark, nil)
 	l := w.live
 	first, last, ok := v.VisibleLineRange()
 	if !ok {
@@ -209,17 +230,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 		return
 	}
 	l.first, l.last = first-liveMargin, last+liveMargin
-	l.candidates = l.candidates[:0]
-	for _, block := range l.blocks[l.lowerBound(l.first):] {
-		if block.first > l.last {
-			break
-		}
-		if block.hash != 0 {
-			l.candidates = append(l.candidates, editorview.DocBlockCandidate{
-				StartLine: block.first, EndLine: block.last, ContentHash: block.hash,
-			})
-		}
-	}
+	w.buildFlowCandidates(v.TextSnapshot())
 	v.SetDocBlockCandidates(1, v.Revision(), l.candidates)
 	l.installed = true
 }
@@ -230,7 +241,15 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
 	var doc markdown.Document
 	_, _, _, _, fenced := parseFenceLine(text)
-	if !fenced && (strings.ContainsRune(text, '<') || strings.Contains(text, "![[") || containsVideoSyntax(text)) {
+	refDefs := w.live.refDefs
+	// Simple inline tags stay editable in place. Other HTML needs the whole
+	// block rewritten, which has no exact mapping to the source.
+	inline := false
+	if !fenced && strings.ContainsRune(text, '<') {
+		doc.Parse(text)
+		inline = newInlineProjection(&doc, text, refDefs) != nil || newTableProjection(&doc, text, refDefs) != nil
+	}
+	if !fenced && !inline && (strings.ContainsRune(text, '<') || strings.Contains(text, "![[") || containsVideoSyntax(text)) {
 		processed := preprocessRichMarkdown(text)
 		var rawDoc markdown.Document
 		markdownhtml.Parse(&rawDoc, processed)
@@ -260,15 +279,19 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	prepared := editorview.PreparedDocBlock{
 		DocGeneration: gen, Revision: rev, BlockID: id, ContentHash: hash, Doc: doc,
 	}
-	refDefs := ""
-	if w.live != nil {
-		refDefs = w.live.refDefs
+	if isTOCMarker(text) {
+		toc := newTOCProjection(&prepared.Doc, text, w.live.tocEntries(src))
+		prepared.Projection = toc
+		prepared.EstimatedIRBytes = 2 * prepared.Doc.AllocatedBytes()
+		v.InstallPreparedDocBlock(prepared)
+		return
 	}
 	projection := newInlineProjection(&doc, text, refDefs)
 	if projection != nil {
 		if projection.alertKind != "" {
 			projection.setAlertLabel(alertDisplayLabel(w.lang, projection.alertKind))
 		}
+		projection.noteHint = tr(w.lang, "footnote.hint")
 		projection.SetCaret(&prepared.Doc, -1)
 		prepared.Projection = projection
 		prepared.EstimatedIRBytes = projection.bytes() + prepared.Doc.AllocatedBytes()
@@ -287,16 +310,10 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 		prepared.EstimatedIRBytes = table.bytes() + prepared.Doc.AllocatedBytes()
 	} else if len(doc.Blocks) == 1 && doc.Blocks[0].Kind == markdown.Item {
 		// Even when complex markup needs source editing, strip the raw
-		// checkbox marker (rendered by the interactive checkbox overlay) and
-		// strike completed tasks in reading mode.
+		// checkbox marker. The interactive checkbox overlay draws it.
 		spans := doc.Spans(&doc.Blocks[0])
 		if m := taskLineRe.FindStringSubmatchIndex(text); m != nil && len(spans) > 0 && strings.HasPrefix(spans[0].Text, text[m[3]:m[5]+1]) {
 			spans[0].Text = strings.TrimLeft(spans[0].Text[3:], " \t")
-			if text[m[4]] != ' ' {
-				for i := range spans {
-					spans[i].Style |= markdown.Strike
-				}
-			}
 		}
 	}
 	v.InstallPreparedDocBlock(prepared)
@@ -336,10 +353,20 @@ func countLiveHeadings(blocks []liveBlock) int {
 func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liveBlock {
 	blocks := make([]liveBlock, 0, len(doc.Blocks))
 	for _, b := range doc.Blocks {
+		if b.Kind == markdown.Paragraph && b.Quote == 0 {
+			if l.indexDefinitions(&blocks, doc.Source()[b.Start:b.End], base+lineOfOffset(starts, b.Start)) {
+				continue
+			}
+		}
 		block := liveBlock{
 			first: base + lineOfOffset(starts, b.Start),
 			last:  base + lineOfOffset(starts, b.End),
-			kind:  b.Kind, level: b.Level,
+			kind:  b.Kind, level: b.Level, quote: b.Quote, number: b.Number,
+		}
+		if b.Kind == markdown.Item {
+			line, _, _ := strings.Cut(doc.Source()[b.Start:b.End], "\n")
+			block.task = taskLineRe.MatchString(strings.TrimSuffix(line, "\r"))
+			block.ordered = b.Number > 0 || orderedItemRe.MatchString(line)
 		}
 		if b.End-b.Start <= maxLiveBlockBytes {
 			block.hash = maphash.String(l.seed, doc.Source()[b.Start:b.End]) ^ uint64(b.Level)
@@ -347,6 +374,27 @@ func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liv
 		blocks = append(blocks, block)
 	}
 	return blocks
+}
+
+// indexDefinitions gives each line of a run of link and footnote definitions a
+// block of its own.
+func (l *liveEditor) indexDefinitions(blocks *[]liveBlock, text string, line int) bool {
+	text = strings.TrimRight(text, "\r\n")
+	if !strings.HasPrefix(strings.TrimLeft(text, " "), "[") || len(text) > maxLiveBlockBytes {
+		return false
+	}
+	for s := range strings.SplitSeq(text, "\n") {
+		if !isDefinition(strings.TrimSuffix(s, "\r")) {
+			return false
+		}
+	}
+	for s := range strings.SplitSeq(text, "\n") {
+		*blocks = append(*blocks, liveBlock{
+			first: line, last: line, kind: markdown.Paragraph, definition: true, hash: maphash.String(l.seed, s),
+		})
+		line++
+	}
+	return true
 }
 
 func (w *previewWindow) liveEdited(edit editorview.Edit) {
@@ -375,6 +423,7 @@ func (w *previewWindow) rebuildLiveIndex() {
 	prevFM := w.fmLines
 	w.syncPreview()
 	l.blocks = l.index(&w.parsed, w.lineStarts, w.fmLines)
+	l.linkFlowBlocks(w.sourceView.TextSnapshot(), 0)
 	l.headings = countLiveHeadings(l.blocks)
 	l.refDefs, l.refLines = collectLinkRefDefs(w.parsed.Source(), w.fmLines)
 	l.installed = false
@@ -428,6 +477,17 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	if hi < len(l.blocks) && l.blocks[hi].first == edit.EndLine+1 {
 		hi++
 	}
+	// Without its marker a definition's line joins those around it.
+	for lo > 0 && lo < len(l.blocks) && l.blocks[lo-1].definition && l.blocks[lo-1].last == l.blocks[lo].first-1 {
+		lo--
+	}
+	for hi > 0 && hi < len(l.blocks) && l.blocks[hi].definition && l.blocks[hi-1].last == l.blocks[hi].first-1 {
+		hi++
+	}
+	// An indented paragraph can belong to a list before the blank line.
+	if lo > 0 && l.blocks[lo-1].inList() && strings.IndexAny(src.Line(first), " \t>") == 0 {
+		lo--
+	}
 	for lo > 0 && lo < len(l.blocks) && l.blocks[lo].nested() {
 		lo--
 	}
@@ -452,6 +512,7 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	}
 	l.headings += countLiveHeadings(next) - countLiveHeadings(l.blocks[lo:hi])
 	l.blocks = slices.Replace(l.blocks, lo, hi, next...)
+	l.linkFlowBlocks(src, lo)
 	l.installed = false
 	return true
 }

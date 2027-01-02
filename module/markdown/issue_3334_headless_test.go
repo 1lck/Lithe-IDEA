@@ -337,18 +337,12 @@ func TestIssue3334RichBlocksVisualAndRemoteGate(t *testing.T) {
 	if w.imageStates["docs/broken.png"] != imgStateFailed {
 		t.Fatalf("broken image state = %v, want failed", w.imageStates["docs/broken.png"])
 	}
-	if runs := w.highlightLiveCodeLine("go", "func square(n int) int { return n * n }", nil); len(runs) == 0 {
-		t.Fatal("live Go code block missing syntax highlighting runs")
-	} else {
-		hasKw := false
-		for _, r := range runs {
-			if r.Class == components.CodeKeyword {
-				hasKw = true
-			}
-		}
-		if !hasKw {
-			t.Fatalf("expected keyword highlight run, got %+v", runs)
-		}
+	line := strings.Count(w.draftText()[:strings.Index(w.draftText(), "func square")], "\n")
+	runs := w.highlightPreviewCodeLine("go", "func square(n int) int { return n * n }", nil)
+	var codeLook components.MarkdownLook
+	w.lookFlowBlock(line, &codeLook)
+	if len(runs) == 0 || codeLook.Code[runs[0].Class].Alpha == 0 {
+		t.Fatalf("live Go code has no colors: %+v", runs)
 	}
 
 	if dir := os.Getenv("LITHE_MD_VISUAL_OUT"); dir != "" {
