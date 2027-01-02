@@ -72,15 +72,40 @@ func TestServicesWindowFollowsTheResolvedConfigurations(t *testing.T) {
 	}
 }
 
-// A newly discovered large service group is folded without a manual close.
-// The toolbar must set the requested state even on the very first click.
-func TestServicesLargeGroupActions(t *testing.T) {
-	h, p := openBuildTree(t, &testKernel{Client: core.NewClient()}, twoEngines())
+func largeServiceGroup() []core.RunConfiguration {
 	configs := make([]core.RunConfiguration, runConfigAutoCollapseThreshold+1)
 	for i := range configs {
 		id := fmt.Sprintf("service%04d", i)
 		configs[i] = core.RunConfiguration{ID: id, Name: id, Execution: "service", Provider: "process.program"}
 	}
+	return configs
+}
+
+// Launching from the title can precede the first Services frame. The browser
+// has neither collected the groups nor recorded a manual collapse yet.
+func TestServicesRevealBeforeFirstPaint(t *testing.T) {
+	h, p := openBuildTree(t, &testKernel{Client: core.NewClient()}, twoEngines())
+	configs := largeServiceGroup()
+	target := configs[1].ID
+	h.app.post(func(a *App) {
+		a.finishRunConfigurations(p, p.runConfigs.generation, core.RunConfigResolution{Configurations: configs}, nil)
+		a.showService(p, p.runConfigs.configuration(target))
+	})
+	h.settle()
+	panel := &p.panels.services
+	if got := len(panel.browser.configRows); got != len(configs) {
+		t.Fatalf("first launch revealed %d services, want %d", got, len(configs))
+	}
+	if panel.selected != target || panel.browser.selectedRunConfigRow(target) != 2 || p.runConfigs.selected != target {
+		t.Fatal("first launch did not select the requested service in both the panel and the title")
+	}
+}
+
+// A newly discovered large service group is folded without a manual close.
+// The toolbar must set the requested state even on the very first click.
+func TestServicesLargeGroupActions(t *testing.T) {
+	h, p := openBuildTree(t, &testKernel{Client: core.NewClient()}, twoEngines())
+	configs := largeServiceGroup()
 	h.app.post(func(a *App) {
 		a.finishRunConfigurations(p, p.runConfigs.generation, core.RunConfigResolution{Configurations: configs}, nil)
 		a.openToolWindow(itemServices)
