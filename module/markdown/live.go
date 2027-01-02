@@ -179,7 +179,7 @@ func (w *previewWindow) prepareLiveEditing(v *editorview.View) {
 	if w.live == nil {
 		w.syncPreview()
 		l := &liveEditor{seed: maphash.MakeSeed()}
-		l.blocks = l.index(&w.parsed, w.lineStarts, w.fmLines)
+		l.blocks = l.indexDocument(w)
 		l.linkFlowBlocks(v.TextSnapshot(), 0)
 		l.headings = countLiveHeadings(l.blocks)
 		l.refDefs, l.refLines = collectLinkRefDefs(w.parsed.Source(), w.fmLines)
@@ -245,7 +245,8 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
 	var doc markdown.Document
 	quoted, quoteLine := quoteOnly(text)
-	if b := w.flowBlock(first); quoteLine && quoted > 0 || b != nil && b.literal {
+	b := w.flowBlock(first)
+	if quoteLine && quoted > 0 || b != nil && b.literal {
 		projection := newFlatProjection(text, quoted)
 		if projection == nil {
 			return
@@ -274,6 +275,16 @@ func (w *previewWindow) parseLiveBlock(gen uint64, rev int, id uint64, first, la
 		applyStudioHTML(&doc, &rawDoc, processed)
 	} else {
 		doc.Parse(text)
+		// The isolated block must keep the same quote depth as the index.
+		if w.correctedFences != nil && b != nil && b.kind == markdown.Code && b.quote > 0 &&
+			len(doc.Blocks) > 0 && doc.Blocks[0].Kind == markdown.Code {
+			var body strings.Builder
+			if readQuotedFence(strings.Lines(text), b.quote, &body) == len(text) {
+				doc.Blocks = doc.Blocks[:1]
+				doc.Blocks[0].Text = body.String()
+				doc.Blocks[0].End = len(text)
+			}
+		}
 		w.restoreWorkspaceLinks(&doc, text)
 	}
 	// Format GitHub Alert marker lines cleanly in live preview blocks too.
@@ -367,7 +378,21 @@ func countLiveHeadings(blocks []liveBlock) int {
 	return count
 }
 
+func (l *liveEditor) indexDocument(w *previewWindow) []liveBlock {
+	if w.correctedFences == nil {
+		return l.index(&w.parsed, w.lineStarts, w.fmLines)
+	}
+	var doc markdown.Document
+	parseAroundQuotedFences(&doc, w.source, w.lineStarts, w.correctedFences)
+	// Fingerprint the actual code, including the quote markers.
+	return l.indexSource(&doc, w.source, w.lineStarts, w.fmLines)
+}
+
 func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liveBlock {
+	return l.indexSource(doc, doc.Source(), starts, base)
+}
+
+func (l *liveEditor) indexSource(doc *markdown.Document, source string, starts []int, base int) []liveBlock {
 	blocks := make([]liveBlock, 0, len(doc.Blocks))
 	for i, b := range doc.Blocks {
 		if b.Kind == markdown.Paragraph && b.Quote == 0 {
@@ -386,7 +411,7 @@ func (l *liveEditor) index(doc *markdown.Document, starts []int, base int) []liv
 			block.ordered = b.Number > 0 || orderedItemRe.MatchString(line)
 		}
 		if b.End-b.Start <= maxLiveBlockBytes {
-			block.hash = maphash.String(l.seed, doc.Source()[b.Start:b.End]) ^ uint64(b.Level)
+			block.hash = maphash.String(l.seed, source[b.Start:b.End]) ^ uint64(b.Level)
 		}
 		if l.bareMarker(doc, starts, i) {
 			block.kind, block.level, block.number = markdown.Paragraph, 0, 0
@@ -466,7 +491,7 @@ func (w *previewWindow) rebuildLiveIndex() {
 	}
 	prevFM := w.fmLines
 	w.syncPreview()
-	l.blocks = l.index(&w.parsed, w.lineStarts, w.fmLines)
+	l.blocks = l.indexDocument(w)
 	l.linkFlowBlocks(w.sourceView.TextSnapshot(), 0)
 	l.headings = countLiveHeadings(l.blocks)
 	l.refDefs, l.refLines = collectLinkRefDefs(w.parsed.Source(), w.fmLines)
@@ -496,11 +521,32 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 		return false
 	}
 	lo := l.lowerBound(first)
+	// Restoring a missing prefix can extend a quoted fence that previously
+	// stopped just before the edit. The fragment below skips that fence.
+	if lo > 0 && l.blocks[lo-1].last == first-1 {
+		prev := l.blocks[lo-1]
+		if prev.kind == markdown.Code && prev.quote > 0 &&
+			(lo == len(l.blocks) || l.blocks[lo].first > first || l.blocks[lo].quote < prev.quote) {
+			if _, depth := stripBlockquotePrefixes(src.Line(first)); depth >= prev.quote {
+				return false
+			}
+		}
+	}
 	hi := lo
 	for hi < len(l.blocks) && l.blocks[hi].first <= edit.EndLine {
 		b := l.blocks[hi]
-		if b.kind == markdown.Code && (first <= b.first || edit.EndLine >= b.last) {
-			return false
+		if b.kind == markdown.Code {
+			if first <= b.first || edit.EndLine >= b.last {
+				return false
+			}
+			// Viva can keep the same closing marker even when the quote ends early.
+			if b.quote > 0 {
+				for line := first; line <= last; line++ {
+					if _, depth := stripBlockquotePrefixes(src.Line(line)); depth < b.quote {
+						return false
+					}
+				}
+			}
 		}
 		hi++
 	}
@@ -515,10 +561,14 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	if isLinkRefDefCandidate(changed) {
 		return false
 	}
-	if lo > 0 && l.blocks[lo-1].last == first-1 {
+	// A closed fence cannot join the following paragraph. A fence below
+	// the edit can only become part of a table through a pipe row.
+	if lo > 0 && l.blocks[lo-1].last == first-1 &&
+		(l.blocks[lo-1].kind != markdown.Code || lo == len(l.blocks)) {
 		lo--
 	}
-	if hi < len(l.blocks) && l.blocks[hi].first == edit.EndLine+1 {
+	if hi < len(l.blocks) && l.blocks[hi].first == edit.EndLine+1 &&
+		(l.blocks[hi].kind != markdown.Code || strings.Contains(changed, "|")) {
 		hi++
 	}
 	// Without its marker a definition's line joins those around it.
@@ -545,6 +595,18 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	text, _ := src.Substring(src.LineStart(first), src.LineEnd(last))
 	markdownhtml.Parse(&l.fragment, text)
 	next := l.index(&l.fragment, computeLineStarts(text), first)
+	// Breaking a table can expose a fence in an untouched row. Its end
+	// in the fragment may be artificial, so re-index before splicing.
+	// Restoring a table heading can absorb a pipe row beyond the
+	// separator, even if that row used to start an independent fence.
+	if len(next) != 0 && next[len(next)-1].kind == markdown.Table &&
+		hi < len(l.blocks) && l.blocks[hi].first+delta == last+1 &&
+		strings.Contains(src.Line(last+1), "|") {
+		return false
+	}
+	if !sameLiveFences(l.blocks[lo:hi], next, edit.EndLine, delta) {
+		return false
+	}
 	if delta != 0 {
 		for i := ref; i < len(l.refLines); i++ {
 			l.refLines[i] += delta
@@ -559,6 +621,27 @@ func (l *liveEditor) reparse(src rope.Rope, edit editorview.Edit, body int) bool
 	l.linkFlowBlocks(src, lo)
 	l.installed = false
 	return true
+}
+
+func sameLiveFences(before, after []liveBlock, endLine, delta int) bool {
+	isCode := func(b liveBlock) bool { return b.kind == markdown.Code }
+	for {
+		i, j := slices.IndexFunc(before, isCode), slices.IndexFunc(after, isCode)
+		if i < 0 || j < 0 {
+			return i == j
+		}
+		old, next := before[i], after[j]
+		if old.first > endLine {
+			old.first += delta
+		}
+		if old.last > endLine {
+			old.last += delta
+		}
+		if old.first != next.first || old.last != next.last || old.quote != next.quote {
+			return false
+		}
+		before, after = before[i+1:], after[j+1:]
+	}
 }
 
 func (b liveBlock) nested() bool {

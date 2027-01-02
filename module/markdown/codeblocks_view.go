@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -50,7 +51,7 @@ func (w *previewWindow) codeBlockHeader(info codeBlockInfo, width float32, full 
 			w.copyCodeBlock(info)
 		}
 
-		if !opt.folded && !narrow {
+		if full || !opt.folded && !narrow {
 			numLabel := tr(w.lang, "code.showNumbers")
 			if opt.numbers {
 				numLabel = tr(w.lang, "code.hideNumbers")
@@ -128,7 +129,7 @@ func (w *previewWindow) codeBlockHeader(info codeBlockInfo, width float32, full 
 
 		if full {
 			if w.codeButton("exit", tr(w.lang, "code.exitFullscreen"), icons.X, false, false, look).Clicked() {
-				w.exitCodeFullscreen()
+				ui.After(w.exitCodeFullscreen)
 			}
 		}
 	})
@@ -162,10 +163,12 @@ func (w *previewWindow) declareCodeOverlays(look windowLook) {
 		}
 		name := strconv.Itoa(info.key.start) + "-" + strconv.Itoa(info.key.ordinal)
 		ui.Key("md-code-" + name)
-		ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.Rect{
-			X: originX + bounds.X, Y: w.area.Y + y, Width: bounds.Width, Height: codeHeaderHeight,
-		}}).Background(look.Colors.Editor).Clip().Children(func() {
-			w.codeBlockHeader(info, bounds.Width, false, look)
+		header := ui.Rect{X: originX + bounds.X, Y: w.area.Y + y, Width: bounds.Width, Height: codeHeaderHeight}
+		if tools := w.toolsButtonRect; tools.Width > 0 && header.Y < tools.Bottom() && header.Bottom() > tools.Y && tools.X >= header.X {
+			header.Width = min(header.Width, max(0, tools.X-4-header.X))
+		}
+		ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: header}).Background(look.Colors.Editor).Clip().Children(func() {
+			w.codeBlockHeader(info, header.Width, false, look)
 		})
 		if code.ContentWidth > code.Body.Width && code.Body.Width > 0 && bottom-y > codeHeaderHeight+12 {
 			ui.Key("md-scroll-" + name)
@@ -192,6 +195,11 @@ func (w *previewWindow) declareCodeFullscreen(look windowLook) {
 	if !fs.open || fs.view == nil {
 		return
 	}
+	// Toolbar buttons can take focus away from the reader's key handler.
+	if ui.Shortcut(0, "escape") {
+		w.exitCodeFullscreen()
+		return
+	}
 	view := fs.view
 	info := codeBlockInfo{key: fs.key, language: fs.language, text: fs.text}
 	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
@@ -200,8 +208,16 @@ func (w *previewWindow) declareCodeFullscreen(look windowLook) {
 			w.codeBlockHeader(info, w.area.Width, true, look)
 		})
 		ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
+		label := tr(w.lang, "code.fullscreen")
 		ui.Part("fullscreen-code")
-		ui.Control(tr(w.lang, "code.fullscreen"), &fs.input).Fill().Draw(func(dc *ui.DrawContext) {
+		reader := ui.Control(label, &fs.input).Fill().AutoFocus()
+		hit := reader.N().ID
+		// View.Paint registers the focusable text area with this same ID.
+		reader.HitWith(hit, label, gfx.HitOptions{Role: gfx.RoleTerminal, SkipFocus: true}).Draw(func(dc *ui.DrawContext) {
+			opt := w.codeOptions(info.key)
+			view.BindWithoutMinimap(hit, fs.input.Parts())
+			view.SetPresentation(editorview.Presentation{HideLineNumbers: !opt.numbers})
+			view.SetWrap(!opt.nowrap)
 			view.Paint(dc.Canvas, dc.Rect, look.editorLook())
 		})
 	})
