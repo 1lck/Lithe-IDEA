@@ -49,7 +49,12 @@ func updateAgentModelPicker(conversation *Conversation, setting *agents.ConfigOp
 	st.indices = searchNames(st.query, names)
 }
 
-func (a *Chat) agentModelList(p *Project, conversation *Conversation, model *agents.ConfigOption) {
+// agentPickerSearchHeight is the height of the row with the search field.
+const agentPickerSearchHeight float32 = 30.5
+
+// agentModelList declares the models under a search field. In the wide picker they fill its
+// height; otherwise they take the room they need, up to agentModelListMax.
+func (a *Chat) agentModelList(p *Project, conversation *Conversation, model *agents.ConfigOption, wide bool) {
 	st := &conversation.models
 	lang := a.language()
 	ui.Column().FillWidth().Children(func() {
@@ -59,7 +64,7 @@ func (a *Chat) agentModelList(p *Project, conversation *Conversation, model *age
 		ui.Part("search")
 		ui.Column().FillWidth().Shrink(0).Children(func() {
 			ui.Part("search-row")
-			ui.Row().FillWidth().PadSides(7, 10, 7, 10).Gap(6).Items(ui.Center).Children(func() {
+			ui.Row().FillWidth().Height(agentPickerSearchHeight).PadX(10).Gap(6).Items(ui.Center).Children(func() {
 				ui.Icon(icons.Search).Size(12, 12).Color(tokens.textMuted).Shrink(0)
 				ui.Part("search-field")
 				field = ui.TextFieldBase(&st.query, label, label).FillWidth().Height(16.5).AutoFocus().FontSize(12).LineHeight(16.5).Color(tokens.textPrimary)
@@ -72,7 +77,13 @@ func (a *Chat) agentModelList(p *Project, conversation *Conversation, model *age
 		st.fieldID = field.N().ID
 		updateAgentModelPicker(conversation, model)
 		if len(st.indices) == 0 {
-			ui.Text(i18n.Shared(lang, "desktop.agents.session.noModels")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Pad(8)
+			empty := ui.Column().FillWidth().Pad(8)
+			if wide {
+				empty = empty.Height(agentPickerListHeight)
+			}
+			empty.Children(func() {
+				ui.Text(i18n.Shared(lang, "desktop.agents.session.noModels")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			})
 			return
 		}
 		visibleOptions := make([]agents.ConfigValue, len(st.indices))
@@ -80,9 +91,16 @@ func (a *Chat) agentModelList(p *Project, conversation *Conversation, model *age
 			visibleOptions[i] = model.Options[index]
 		}
 		listContentHeight := agentModelListHeight(visibleOptions)
-		listHeight := min(listContentHeight+10, float32(agentModelListMax))
+		most := float32(agentModelListMax)
+		if wide {
+			most = agentPickerListHeight
+		}
+		listHeight := min(listContentHeight+10, most)
+		if wide {
+			listHeight = most
+		}
 		listRightPad := float32(5)
-		if listContentHeight+10 > float32(agentModelListMax) {
+		if listContentHeight+10 > most {
 			listRightPad += agentPopupScrollGutter
 		}
 		ui.Part("models")

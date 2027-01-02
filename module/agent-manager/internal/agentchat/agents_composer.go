@@ -48,7 +48,9 @@ type agentComposerState struct {
 	spans                      [][2]int
 	spanPaths                  map[int]string
 	shellWidth                 float32
-	shellDraw                  func(*ui.DrawContext)
+	// shellLeft and pillLeft are where the prompt card and its settings pill were last painted.
+	shellLeft, pillLeft float32
+	shellDraw           func(*ui.DrawContext)
 }
 
 type agentFileMention struct {
@@ -397,6 +399,7 @@ func (a *Chat) agentComposerPopover(p *Project, conversation *Conversation, shel
 	if st.shellDraw == nil {
 		// Box.Rect is zero before f.End() lays out the frame; record the shell's laid-out width on Draw.
 		st.shellDraw = func(d *ui.DrawContext) {
+			st.shellLeft = d.Rect.X
 			if d.Rect.Width > 0 && d.Rect.Width != st.shellWidth {
 				st.shellWidth = d.Rect.Width
 				if st.open {

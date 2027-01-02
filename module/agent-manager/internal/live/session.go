@@ -190,6 +190,9 @@ type launchParams struct {
 	// Unattended asks for a CLI that does not ask for permission. Only the plugin knows how its CLI
 	// is told that; one that does not know the field starts as usual.
 	Unattended bool `json:"unattended,omitempty"`
+	// Permissions is StartRequest's. Only the plugin knows how its CLI is told that; one that does
+	// not know the field, or whose CLI has no such mode, starts as the CLI is set.
+	Permissions string `json:"permissions,omitempty"`
 	*startedParams
 }
 
@@ -198,6 +201,8 @@ type startedParams struct {
 	// ToolCommands and ComposerItems say that Lithe takes those.
 	ToolCommands  bool `json:"toolCommands"`
 	ComposerItems bool `json:"composerItems"`
+	// SettingAccess says that the values of a setting may carry access (agents.ConfigValue).
+	SettingAccess bool `json:"settingAccess"`
 }
 
 func (r *Runtime) start(ctx context.Context, request agents.StartRequest) (agents.Started, error) {
@@ -234,7 +239,7 @@ func (r *Runtime) startSession(ctx context.Context, request *agents.StartRequest
 	if err != nil {
 		return none, invalid("agents.backendUnavailable", "The agent plugin's backend is not running.")
 	}
-	params := launchParams{AgentID: agent.AgentID, Cwd: request.Cwd, Resume: request.Resume, Unattended: request.Unattended}
+	params := launchParams{AgentID: agent.AgentID, Cwd: request.Cwd, Resume: request.Resume, Unattended: request.Unattended, Permissions: request.Permissions}
 	var answer jsontext.Value
 	timeout := cmp.Or(time.Duration(native.TimeoutMilliseconds)*time.Millisecond, launchTimeout)
 	if err := link.Call(native.Function, params, &answer, timeout); err != nil {
@@ -297,7 +302,7 @@ func (r *Runtime) startSession(ctx context.Context, request *agents.StartRequest
 	}
 	r.lastSession++
 	s.id = "agent-" + strconv.Itoa(r.lastSession)
-	params.startedParams = &startedParams{Session: s.id, ToolCommands: true, ComposerItems: true}
+	params.startedParams = &startedParams{Session: s.id, ToolCommands: true, ComposerItems: true, SettingAccess: true}
 	if link.Notify("lithe/host/agents/didStart", params) != nil {
 		close(s.writes)
 		s.process.Kill()

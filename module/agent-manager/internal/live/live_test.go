@@ -189,7 +189,7 @@ func (f *fixture) ok(err error) {
 func (f *fixture) request() agents.StartRequest {
 	return agents.StartRequest{
 		PluginID: pluginID, AgentID: "sample", Cwd: f.work, ToolPath: os.Args[0], WorkspaceTrusted: true,
-		Environment: map[string]string{cliScript: "1"},
+		Environment: map[string]string{cliScript: "1"}, Permissions: agents.StartAuto,
 	}
 }
 
@@ -331,9 +331,9 @@ func TestASessionRelaysItsCLI(t *testing.T) {
 		return launch(params)
 	}
 	id := f.start()
-	f.equal(asked, object{"agentID": "sample", "cwd": f.work})
+	f.equal(asked, object{"agentID": "sample", "cwd": f.work, "permissions": agents.StartAuto})
 	f.equal(read[object](f, "didStart"), object{
-		"agentID": "sample", "cwd": f.work, "session": id, "toolCommands": true, "composerItems": true,
+		"agentID": "sample", "cwd": f.work, "session": id, "toolCommands": true, "composerItems": true, "settingAccess": true, "permissions": agents.StartAuto,
 	})
 	f.equal(f.output(1), list{`arguments ["--stream"]`})
 	f.say(id, `raw "{\"a\":1}\r\n\n中\nlast"`, "print x")

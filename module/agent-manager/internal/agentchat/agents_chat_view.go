@@ -50,8 +50,6 @@ const (
 	agentRingSize = 14
 	// agentPopupWidth is the width of the settings menu and the usage card.
 	agentPopupWidth = 280
-	// agentModelPopupMaxWidth matches the model picker in the dock prototype.
-	agentModelPopupMaxWidth = 286
 	// agentPermissionPopupWidth matches the permission-mode popup in the dock prototype.
 	agentPermissionPopupWidth = 270
 	// Permission option geometry from CSS 1512–1536 and
@@ -1577,9 +1575,7 @@ func (a *Chat) agentPromptCard(p *Project, conversation *Conversation, layout ag
 				ui.Row().Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
 					ui.Part("attach")
 					a.agentAttachButton(conversation)
-					width := ui.State[float32]("composer-width")
-					shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
-					a.agentSettingsPills(p, conversation, wide, *width)
+					a.agentSettingsPills(p, conversation, wide, conversation.composer.shellWidth)
 				})
 				ui.Spacer()
 				ui.Row().Shrink(0).Gap(4).Items(ui.Center).Children(func() {
@@ -1658,9 +1654,7 @@ func (a *Chat) agentDormantPromptCard(p *Project, conversation *Conversation, wi
 						a.agentAttachButton(conversation)
 					}
 					if agentDockHasSettings(t) {
-						width := ui.State[float32]("composer-width")
-						shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
-						a.agentSettingsPills(p, conversation, wide, *width)
+						a.agentSettingsPills(p, conversation, wide, conversation.composer.shellWidth)
 					} else if !resuming {
 						ui.Text(i18n.Shared(lang, "desktop.agents.continueHint")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
 							Ellipsis().Shrink(1).MinWidth(0)
@@ -1707,8 +1701,8 @@ func (a *Chat) agentContinuingStatus() {
 	})
 }
 
-// agentSettingsPills keeps permission modes behind one shield icon. Model and
-// effort share a pill so both settings stay together in narrow and wide hosts.
+// agentSettingsPills declares the pill that opens the picker, which names the model and effort.
+// Permission modes the picker has no icons for stay behind a shield icon of their own.
 // A backend without settings shows only the model and effort it reported.
 func (a *Chat) agentSettingsPills(p *Project, conversation *Conversation, wide bool, composerWidth float32) {
 	t := conversation.transcript
@@ -1726,7 +1720,8 @@ func (a *Chat) agentSettingsPills(p *Project, conversation *Conversation, wide b
 	tokens := a.agentTokens()
 	help := i18n.Shared(a.language(), "desktop.agents.session.menu")
 	var anchor ui.Box
-	if mode := t.Setting("mode"); mode != nil {
+	mode := t.Setting("mode")
+	if mode != nil && !agentHasAccess(mode) {
 		label := agentSettingHeading(a.language(), mode)
 		open := conversation.settingsOpen && conversation.settingsFrom == "mode"
 		ui.Part("mode")
@@ -1766,9 +1761,20 @@ func (a *Chat) agentSettingsPills(p *Project, conversation *Conversation, wide b
 	} else {
 		main = name
 	}
+	if agentHasAccess(mode) {
+		// The picker sets the permissions too, so the pill says which are in force on hover.
+		shown := agentShownName(conversation, mode)
+		if main == "" {
+			main, name = shown, shown
+		} else {
+			name += " · " + shown
+		}
+		help = name
+	}
 	open := conversation.settingsOpen && conversation.settingsFrom == "settings"
 	ui.Part("settings")
 	box := a.agentPill(name, main, suffix, conversation.agent.Key(), open, wide).Tooltip(help)
+	box.Draw(func(d *ui.DrawContext) { conversation.composer.pillLeft = d.Rect.X })
 	if box.Clicked() {
 		ui.After(func() {
 			conversation.settingsOpen, conversation.settingsFrom, conversation.settingsPage = true, "settings", ""
@@ -1837,7 +1843,7 @@ func (a *Chat) agentChip(label, key string, wide bool) {
 }
 
 // agentSettingsLabel names the model and effort of the prompt card's settings pill, its name for
-// assistive technology. The permission mode always has its own icon-sized entry.
+// assistive technology, without the permission mode.
 func agentSettingsLabel(conversation *Conversation) string {
 	t := conversation.transcript
 	var parts []string
@@ -1890,8 +1896,8 @@ func agentSettingHeading(lang i18n.Language, setting *agents.ConfigOption) strin
 	return setting.ID
 }
 
-// agentSettingsMenu places searchable models above effort and other session
-// controls. The permission icon opens its values directly, without a second page.
+// agentSettingsMenu opens the picker over the model pill, and the permission modes alone over
+// their own button, where they have one.
 func (a *Chat) agentSettingsMenu(p *Project, conversation *Conversation, anchor ui.Box, composerWidth float32) {
 	if !conversation.settingsOpen {
 		return
@@ -1900,8 +1906,12 @@ func (a *Chat) agentSettingsMenu(p *Project, conversation *Conversation, anchor 
 	lang := a.language()
 	open := true
 	width := float32(agentPopupWidth)
+	wide := composerWidth >= agentPickerWideFrom
 	if conversation.settingsFrom == "settings" {
-		width = agentPopupWidthForComposer(agentModelPopupMaxWidth, composerWidth)
+		width = agentPopupWidthForComposer(int(agentPickerNarrowMax), composerWidth)
+		if wide {
+			width = agentPickerWidth
+		}
 	}
 	if conversation.settingsFrom == "mode" {
 		width = agentPopupWidthForComposer(agentPermissionPopupWidth, composerWidth)
@@ -1909,6 +1919,10 @@ func (a *Chat) agentSettingsMenu(p *Project, conversation *Conversation, anchor 
 	spec := ui.PopoverSpec{
 		Side: components.PopoverTop, Align: ui.Start, Offset: 6, Width: width,
 		ConsumeOutsidePress: true, Instant: true,
+	}
+	if composer := &conversation.composer; conversation.settingsFrom == "settings" && composerWidth > 0 {
+		// The picker starts at its pill, or further left where it would leave the prompt card.
+		spec.AlignOffset = min(0, composer.shellLeft+composerWidth-8-width-composer.pillLeft)
 	}
 	// Viva treats zero popover padding as its theme default. Keep the content flush to the 1pt
 	// border with a negligible positive inset, as the prototype's .popover has no extra padding.
@@ -1940,28 +1954,7 @@ func (a *Chat) agentSettingsMenu(p *Project, conversation *Conversation, anchor 
 				a.agentSettingPage(p, lang, conversation, page)
 				return
 			}
-			model, effort := t.Setting("model"), t.Setting("thoughtLevel")
-			ui.Column().FillWidth().Children(func() {
-				if model != nil {
-					ui.Part("model")
-					a.agentModelList(p, conversation, model)
-				}
-				if effort != nil && len(effort.Options) >= 2 {
-					ui.Part("effort")
-					a.agentEffortSlider(p, lang, conversation, effort)
-				}
-				ui.Part("options")
-				ui.Flow().FillWidth().Gap(6).Children(func() {
-					for i := range t.ConfigOptions {
-						setting := &t.ConfigOptions[i]
-						if setting == model || setting == effort && len(setting.Options) >= 2 || setting.Category == "mode" {
-							continue
-						}
-						ui.KeyInt(i)
-						a.agentSessionOptionPill(lang, conversation, setting)
-					}
-				})
-			})
+			a.agentPicker(p, conversation, wide)
 		}
 		if conversation.settingsFrom == "settings" {
 			a.agentPopover(anchor, &open, spec, show)

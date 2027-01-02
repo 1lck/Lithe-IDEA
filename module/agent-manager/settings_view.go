@@ -8,6 +8,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
 
@@ -22,6 +23,8 @@ const (
 
 // The controls of the settings page, by node ID.
 const (
+	settingPlace      = "place"
+	settingPermission = "permissions"
 	settingAlerts     = "alerts"
 	settingIdle       = "idle"
 	settingVersions   = "versions"
@@ -65,6 +68,10 @@ func (m *module) changeSetting(name string, value any) error {
 	choice, _ := value.(string)
 	on, _ := value.(bool)
 	switch name {
+	case settingPlace:
+		return m.changeSettings(func(s *agentSettings) { s.Place = choice })
+	case settingPermission:
+		return m.changeSettings(func(s *agentSettings) { s.Permissions = choice })
 	case settingAlerts:
 		return m.changeSettings(func(s *agentSettings) { s.Alerts = choice })
 	case settingIdle:
@@ -92,6 +99,13 @@ func (m *module) settingsNodes(language i18n.Language, failure error) []any {
 	option := func(value, label string) viewNode { return viewNode{"value": value, "label": label} }
 	s := m.settings.get()
 
+	place, permissions := s.Place, s.Permissions
+	if place != placeSidebar {
+		place = placeEditor
+	}
+	if permissions != agents.StartFull && permissions != permissionsAgent {
+		permissions = agents.StartAuto
+	}
 	alerts := s.Alerts
 	if alerts != alertsPanel && alerts != alertsToast {
 		alerts = alertsIndicators
@@ -148,6 +162,14 @@ func (m *module) settingsNodes(language i18n.Language, failure error) []any {
 		nodes = append(nodes, viewNode{"type": "banner", "tone": "error", "text": string(message[:min(len(message), viewTextLimit)])})
 	}
 	nodes = append(nodes,
+		viewNode{
+			"type": "select", "id": m.settingID(settingPlace), "label": text("placeTitle"), "info": text("placeHelp"), "value": place,
+			"options": []any{option(placeEditor, text("placeEditor")), option(placeSidebar, text("placeSidebar"))},
+		},
+		viewNode{
+			"type": "select", "id": m.settingID(settingPermission), "label": text("permissionsTitle"), "info": text("permissionsHelp"), "value": permissions,
+			"options": []any{option(agents.StartAuto, text("permissionsAuto")), option(agents.StartFull, text("permissionsFull")), option(permissionsAgent, text("permissionsAgent"))},
+		},
 		viewNode{
 			"type": "select", "id": m.settingID(settingAlerts), "label": text("alertsTitle"), "info": text("alertsHelp"), "value": alerts,
 			"options": []any{option(alertsPanel, text("alertsPanel")), option(alertsIndicators, text("alertsIndicators")), option(alertsToast, text("alertsToast"))},
