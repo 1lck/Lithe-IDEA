@@ -555,7 +555,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #449: localize agent display names and build-system labels (#2493, #2139).
 # Core main #451: local branch protection defaults, override precedence, draft validation, and write gates (includes #452).
 # Core main #453: opt-in IDE MCP diagnostics, definitions, and references (Refs #3662).
-PINNED_CORE_REVISION="d99ce10d9364d0bb8ffd77506f7735729e203d95"
+PINNED_CORE_REVISION="b676a2b387101a6624587e560aa9fa072d303431"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
