@@ -24,6 +24,9 @@ Markdown 预览有两条路径：网页渲染（Core 的 `markdown.render` 输�
 - **行内标签与 Viva 的 Markdown 行内结果合并。** 标签可以跨 Viva 的 span 开闭；`<b>**x**</b>` 中的 Markdown 仍按 Viva 规则加粗。
 - **HTML 块中的 Markdown 文字用 Viva 再解析一次**，这样 `<p>**粗体**</p>` 也能显示粗体。
 
+- **分栏默认按源码位置联动。** 同步开关作用于当前标签。关闭后，只在用户明确选择标题时同时移动两侧。网页目录用 `jumped` 区分标题选择和一般的 `scrolled`，目录仍在网页内绘制。重新开启联动时以源码的当前位置为准。
+- **原生行号取自块起点。** 只画视口内的行号，折行和一块原文生成的多段布局共用一个行号。切窗时加上文件起始行，跨窗围栏用原始开栏行。图片重排前保留旧布局中的源码位置。
+
 ## 考虑过的备选方案
 
 - **原生渲染失败再回退网页。** 未采用。解析器不报错，失败条件无法检测；静态判断是否“可原生”需要白名单，留到用户给出具体问题后再做。
@@ -44,13 +47,15 @@ Markdown 预览有两条路径：网页渲染（Core 的 `markdown.render` 输�
 
 ## 验证
 
-尚未做：原生绘制和设置开关的无头截图验收（UI 改动要求截图证据，下一步补）。
+- 用 `TestMarkdownSplitScrollSwitch` 检查原生和模拟网页消息的分栏切换、目录选择和重新联动。用 `TestVisualMarkdownSplitScroll` 检查原生分栏开关和行号画面。真实系统 WebView 的交互仍需在目标系统验收。
 
 - `scripts/desktop/desktop-go.sh test ./internal/markdownhtml/ -count=1`：标签到样式、链接安全规则、未知标签保留源码、表格、列表起始编号、代码块、源码字节范围保持不变。
 - `scripts/desktop/desktop-go.sh test ./internal/workbench/ ./internal/settingswindow/ -run 'Markdown|markdown|AutoSave|Autosave|Editor' -count=1`：通过。
 - `node scripts/i18n/generate-i18n.mjs --check`、`node scripts/i18n/verify-app-language-localization.mjs`：通过。
 
 ## 适用范围
+
+- `desktop/internal/workbench/markdown_window.go`、`desktop/internal/webpreview/assets/markdown.js`
 
 - `desktop/internal/markdownhtml/`（新增）
 - `desktop/internal/workbench/markdown_preview.go`、`markdown_web.go`、`app.go`、`settings.go`

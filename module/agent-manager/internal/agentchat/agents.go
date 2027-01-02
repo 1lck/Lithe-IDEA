@@ -65,6 +65,9 @@ type agentsState struct {
 	// menu is the header menu that is open.
 	menu          agentsMenu
 	switcherQuery string
+	// nextConversationID numbers conversations for stable Viva tab identities.
+	nextConversationID int
+	tabStrip           agentSidebarTabStrip
 
 	conversations []*Conversation
 	// current is the index of the conversation the window shows.
@@ -162,6 +165,8 @@ const (
 
 // Conversation is one session the window started.
 type Conversation struct {
+	// id uniquely identifies this conversation for stable Viva keys across closures.
+	id           int
 	recordTicket uint64
 	// A failed view read retries independently. A withheld history ticket also requires a full snapshot.
 	clearRecordTicket uint64
@@ -903,22 +908,172 @@ func (a *Chat) trimConversations(p *Project, keep *Conversation) {
 	}
 }
 
+// ensureConversationIDs assigns stable non-zero IDs to every conversation in the window,
+// including test fixtures added directly to conversations.
+func (v *agentsState) ensureConversationIDs() {
+	for _, conversation := range v.conversations {
+		if conversation.id == 0 {
+			v.nextConversationID++
+			conversation.id = v.nextConversationID
+		}
+	}
+}
+
 // forgetConversation takes the conversation out of the window with its editor
-// tab. The next conversation takes its place if the removed one was shown.
+// tab. Closing the active sidebar tab selects the adjacent sidebar tab; closing
+// an inactive sidebar tab or an editor tab keeps the active sidebar tab shown.
 func (a *Chat) forgetConversation(p *Project, conversation *Conversation) {
+	wasSidebar := conversation.tab == 0
+	prevSidebar := a.SidebarConversation()
 	a.closeAgentTab(p, conversation)
 	v := &a.agentsView
 	at := slices.Index(v.conversations, conversation)
 	if at < 0 {
 		return
 	}
+	var nextSidebar *Conversation
+	if wasSidebar && prevSidebar == conversation {
+		for i := at + 1; i < len(v.conversations); i++ {
+			if v.conversations[i].tab == 0 {
+				nextSidebar = v.conversations[i]
+				break
+			}
+		}
+		if nextSidebar == nil {
+			for i := at - 1; i >= 0; i-- {
+				if v.conversations[i].tab == 0 {
+					nextSidebar = v.conversations[i]
+					break
+				}
+			}
+		}
+	}
 	a.endRun(conversation.run, RunStopped, "")
 	a.releaseConversationView(conversation)
 	v.conversations = slices.Delete(v.conversations, at, at+1)
-	if at < v.current {
-		v.current--
+	switch {
+	case wasSidebar && prevSidebar == conversation && nextSidebar != nil:
+		a.selectConversation(nextSidebar)
+	case prevSidebar != nil && prevSidebar != conversation && (wasSidebar || at == v.current):
+		a.selectConversation(prevSidebar)
+	default:
+		if at < v.current {
+			v.current--
+		}
+		v.current = min(v.current, len(v.conversations)-1)
 	}
-	v.current = min(v.current, len(v.conversations)-1)
+}
+
+// sidebarConversations lists the window's conversations shown in the Agent tool window,
+// in conversation order.
+func (a *Chat) sidebarConversations() []*Conversation {
+	var list []*Conversation
+	for _, conversation := range a.agentsView.conversations {
+		if conversation.tab == 0 {
+			list = append(list, conversation)
+		}
+	}
+	return list
+}
+
+// isEmptyDraft reports whether conversation is an untouched empty draft with nothing typed or attached.
+func (a *Chat) isEmptyDraft(conversation *Conversation) bool {
+	if conversation == nil || !conversation.draft {
+		return false
+	}
+	return strings.TrimSpace(conversation.prompt) == "" && len(conversation.attachments) == 0 &&
+		len(conversation.references) == 0 && !conversation.busy && !conversation.continuing
+}
+
+// canCloseConversation reports whether a user close button should close conversation:
+// editor tabs and multi-tab sidebar conversations can always be closed; a single sidebar tab
+// can be closed unless it is already an untouched empty draft.
+func (a *Chat) canCloseConversation(conversation *Conversation) bool {
+	if conversation == nil {
+		return false
+	}
+	if conversation.tab != 0 {
+		return true
+	}
+	sidebarCount := 0
+	for _, each := range a.agentsView.conversations {
+		if each.tab == 0 {
+			sidebarCount++
+			if sidebarCount > 1 {
+				return true
+			}
+		}
+	}
+	return !a.isEmptyDraft(conversation)
+}
+
+// closeSidebarConversation closes a sidebar conversation and keeps a fresh empty draft ready
+// when the last sidebar tab is closed while the user is in the chat view.
+func (a *Chat) closeSidebarConversation(p *Project, conversation *Conversation) {
+	if conversation == nil || !a.canCloseConversation(conversation) {
+		return
+	}
+	wasChat := a.agentsView.tab == agentsTabChat
+	a.closeConversation(p, conversation)
+	if wasChat && a.SidebarConversation() == nil && p != nil && !p.Remote && a.agentKernel != nil {
+		a.newDraftConversation(p, false)
+	}
+}
+
+// closeOtherSidebarConversations closes every sidebar conversation except keep.
+func (a *Chat) closeOtherSidebarConversations(p *Project, keep *Conversation) {
+	if keep == nil || keep.tab != 0 {
+		return
+	}
+	others := make([]*Conversation, 0, len(a.agentsView.conversations))
+	for _, each := range a.agentsView.conversations {
+		if each.tab == 0 && each != keep {
+			others = append(others, each)
+		}
+	}
+	for _, each := range others {
+		a.closeConversation(p, each)
+	}
+	a.selectConversation(keep)
+}
+
+// closeConversationFromUI closes a conversation from a tab or list close button.
+func (a *Chat) closeConversationFromUI(p *Project, conversation *Conversation) {
+	if conversation == nil {
+		return
+	}
+	if conversation.tab == 0 {
+		a.closeSidebarConversation(p, conversation)
+		return
+	}
+	a.closeConversation(p, conversation)
+}
+
+// CloseSidebarTabShortcut handles Command+W while the Agent tool window has focus:
+// in History it closes an open record preview or returns to the chat view; in Chat it closes
+// the active sidebar conversation (switching to the adjacent tab or keeping a fresh empty draft).
+// It reports whether the tool window has an active Agent surface that owns the chord.
+func (a *Chat) CloseSidebarTabShortcut(p *Project) bool {
+	if !a.HeaderShown(p) {
+		return false
+	}
+	v := &a.agentsView
+	if v.tab == agentsTabHistory {
+		if v.history.record != nil {
+			a.closeRecord()
+		} else {
+			a.chooseAgentsTab(p, agentsTabChat)
+		}
+		return true
+	}
+	conversation := a.SidebarConversation()
+	if conversation == nil {
+		return false
+	}
+	if a.canCloseConversation(conversation) {
+		a.closeSidebarConversation(p, conversation)
+	}
+	return true
 }
 
 // liveConversations reports whether any conversation still runs.

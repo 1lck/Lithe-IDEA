@@ -143,7 +143,9 @@ func (w *previewWindow) sourceEdited(edit editorview.Edit) {
 	}
 	if w.mode == modePreview {
 		w.previewDirty = true
+		w.code.moveOptions(w.sourceView.TextSnapshot())
 		w.liveEdited(edit)
+		w.noteLiveVideoEdit(edit)
 	} else if w.sourceView != nil && w.sourceView.TextSnapshot().Len() > splitSyncImmediateMaxBytes {
 		w.previewDirty = true
 		w.scheduleSplitRebuild()

@@ -236,75 +236,93 @@ func isLazyContinuationBreaker(line string) bool {
 		strings.Trim(trimmed, "-*_ \t") == "" {
 		return true
 	}
-	return strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "+ ")
+	return listPrefix.MatchString(trimmed)
+}
+
+func alertTableBoundary(header, separator string) bool {
+	separator = strings.TrimSuffix(separator, "\r")
+	if !strings.Contains(separator, "|") || strings.Trim(separator, " \t:|-") != "" {
+		return false
+	}
+	var pair markdown.Document
+	pair.Parse(header + "\n" + separator)
+	return len(pair.Blocks) == 1 && pair.Blocks[0].Kind == markdown.Table
+}
+
+// A paragraph can continue a quote without its own marker. Only walk
+// backwards for a recognized tag, stopping at the first block boundary.
+func continuesQuote(at int, lineAt func(int) string, inFence func(int) bool) bool {
+	for i := at - 1; i >= 0; i-- {
+		line := strings.TrimSuffix(lineAt(i), "\r")
+		if rest, ok := stripQuotePrefix(line); ok {
+			return i == at-1 || (!inFence(i) && strings.TrimSpace(rest) != "" && !isLazyContinuationBreaker(rest))
+		}
+		if strings.TrimSpace(line) == "" || isLazyContinuationBreaker(line) {
+			return false
+		}
+		// A table doesn't need a blank line before the next quote. Ask
+		// the same parser about a possible separator, not ordinary pipes.
+		if i > 0 && alertTableBoundary(lineAt(i-1), line) {
+			return false
+		}
+	}
+	return false
 }
 
 // scanGitHubAlerts finds the five GitHub Alert blockquotes outside fenced code blocks.
-func scanGitHubAlerts(source string) []alertBlock {
+func scanGitHubAlerts(source string, fences []fenceBlock) []alertBlock {
 	lines := splitSourceLines(source, 0)
 	var alerts []alertBlock
-	var active *fenceSpec
-
+	var previous fenceBlock
+	inFence := func(i int) bool {
+		return lines[i].start >= previous.Start && lines[i].start < previous.End
+	}
 	for i := 0; i < len(lines); {
 		line := lines[i]
-		marker, length, rest, quoted, isFence := parseFenceLine(line.text)
-		if active != nil {
-			if active.quoted && !quoted {
-				active = nil
-			} else if isFence && marker == active.marker && length >= active.length && strings.Trim(rest, " \t") == "" {
-				active = nil
-				i++
-				continue
-			} else {
-				i++
-				continue
-			}
+		for len(fences) > 0 && line.start >= fences[0].End {
+			previous, fences = fences[0], fences[1:]
 		}
-		if isFence && (marker != '`' || strings.IndexByte(rest, '`') < 0) {
-			active = &fenceSpec{marker: marker, length: length, quoted: quoted}
+		if len(fences) > 0 && line.start >= fences[0].Start {
 			i++
 			continue
 		}
-		prevQuoted := false
-		if i > 0 {
-			_, prevQuoted = stripQuotePrefix(lines[i-1].text)
-		}
-		if !prevQuoted {
-			if kind, ok := parseAlertTag(line.text); ok {
-				start := line.start
-				end := line.contentEnd
-				var alertFence *fenceSpec
-				j := i + 1
-				for j < len(lines) {
-					nl := lines[j]
-					if _, q := stripQuotePrefix(nl.text); q {
-						m, l, r, qf, okf := parseFenceLine(nl.text)
-						if alertFence != nil {
-							if okf && m == alertFence.marker && l >= alertFence.length && strings.Trim(r, " \t") == "" {
-								alertFence = nil
-							}
-						} else if okf && (m != '`' || strings.IndexByte(r, '`') < 0) {
-							alertFence = &fenceSpec{marker: m, length: l, quoted: qf}
+		if kind, ok := parseAlertTag(line.text); ok && !continuesQuote(i, func(n int) string { return lines[n].text }, inFence) {
+			start := line.start
+			end := line.contentEnd
+			var alertFence *fenceSpec
+			j := i + 1
+			for j < len(lines) {
+				nl := lines[j]
+				if _, q := stripQuotePrefix(nl.text); q {
+					m, l, r, qf, okf := parseFenceLine(nl.text)
+					if alertFence != nil {
+						if okf && m == alertFence.marker && l >= alertFence.length && strings.Trim(r, " \t") == "" {
+							alertFence = nil
 						}
-						end = nl.contentEnd
-						j++
-					} else if alertFence == nil && strings.TrimSpace(nl.text) != "" && !isLazyContinuationBreaker(nl.text) {
-						end = nl.contentEnd
-						j++
-					} else {
+					} else if okf && (m != '`' || strings.IndexByte(r, '`') < 0) {
+						alertFence = &fenceSpec{marker: m, length: l, quoted: qf}
+					}
+					end = nl.contentEnd
+					j++
+				} else if alertFence == nil && strings.TrimSpace(nl.text) != "" && !isLazyContinuationBreaker(nl.text) {
+					if j+1 < len(lines) && alertTableBoundary(nl.text, lines[j+1].text) {
 						break
 					}
+					end = nl.contentEnd
+					j++
+				} else {
+					break
 				}
-				alerts = append(alerts, alertBlock{
-					Kind:        kind,
-					Start:       start,
-					End:         end,
-					MarkerStart: line.start,
-					MarkerEnd:   line.next,
-				})
-				i = j
-				continue
 			}
+			alerts = append(alerts, alertBlock{
+				Kind:        kind,
+				Start:       start,
+				End:         end,
+				MarkerStart: line.start,
+				MarkerEnd:   line.next,
+			})
+			i = j
+			continue
 		}
 		i++
 	}
@@ -360,16 +378,18 @@ func alertPalette(kind string, dark bool) (accent, fill gfx.Color) {
 	}
 	switch kind {
 	case "tip":
-		return gfx.RGB(0x2e, 0x9b, 0x75), gfx.RGBA(0x2e, 0x9b, 0x75, 0.08)
+		fill = gfx.RGBA(0x2e, 0x9b, 0x75, 0.08)
 	case "important":
-		return gfx.RGB(0x8a, 0x63, 0xd2), gfx.RGBA(0x8a, 0x63, 0xd2, 0.08)
+		fill = gfx.RGBA(0x8a, 0x63, 0xd2, 0.08)
 	case "warning":
-		return gfx.RGB(0xc8, 0x87, 0x23), gfx.RGBA(0xc8, 0x87, 0x23, 0.09)
+		fill = gfx.RGBA(0xc8, 0x87, 0x23, 0.09)
 	case "caution":
-		return gfx.RGB(0xd4, 0x55, 0x55), gfx.RGBA(0xd4, 0x55, 0x55, 0.09)
+		fill = gfx.RGBA(0xd4, 0x55, 0x55, 0.09)
 	default:
-		return gfx.RGB(0x4d, 0x83, 0xd1), gfx.RGBA(0x4d, 0x83, 0xd1, 0.08)
+		fill = gfx.RGBA(0x4d, 0x83, 0xd1, 0.08)
 	}
+	// Keep the pale fill, but give the small title and icon enough contrast on it.
+	return fill.WithAlpha(1).Mix(defaultPalette(false).Text, 0.38), fill
 }
 
 func (w *previewWindow) applyFrontMatterAndAlerts() {
@@ -389,8 +409,12 @@ func (w *previewWindow) applyFrontMatterAndAlerts() {
 }
 
 func (w *previewWindow) applyAlertBlocks() {
-	w.alerts = scanGitHubAlerts(w.source)
+	w.alerts = nil
 	w.alertGroups = w.alertGroups[:0]
+	if strings.Contains(w.source, "[!") {
+		// Only parsed code blocks hide examples. A table cell can start with a fence marker.
+		w.alerts = scanGitHubAlerts(w.source, parsedFences(w.source, &w.parsed))
+	}
 	if len(w.alerts) == 0 || len(w.doc.Blocks) == 0 {
 		return
 	}
@@ -413,15 +437,15 @@ func (w *previewWindow) applyAlertBlocks() {
 		if first < 0 {
 			continue
 		}
-		spans := w.doc.Spans(&w.doc.Blocks[first])
-		if len(spans) > 0 {
-			marker := "[!" + strings.ToUpper(al.Kind) + "]"
-			if strings.EqualFold(strings.TrimSpace(spans[0].Text), marker) {
-				spans[0].Text = "\u200b\u2003\u2003" + alertDisplayLabel(w.lang, al.Kind)
-				spans[0].Style |= markdown.Bold
-			}
-		}
+		w.formatAlertTitle(w.doc.Spans(&w.doc.Blocks[first]), al.Kind)
 		w.alertGroups = append(w.alertGroups, alertGroup{kind: al.Kind, firstBlock: first, lastBlock: last})
+	}
+}
+
+func (w *previewWindow) formatAlertTitle(spans []markdown.Span, kind string) {
+	if len(spans) > 0 && strings.EqualFold(strings.TrimSpace(spans[0].Text), "[!"+kind+"]") {
+		spans[0].Text = alertDisplayLabel(w.lang, kind)
+		spans[0].Style |= markdown.Bold | alertStyle
 	}
 }
 
@@ -720,7 +744,7 @@ func (w *previewWindow) paintAlertFrames(dc *ui.DrawContext, look windowLook, co
 		border := look.Colors.Editor.Mix(accent, borderMix)
 		box := gfx.Rect{X: contentX, Y: top, Width: contentWidth, Height: max(bottom-top, 24)}
 		// Rounded soft-bordered card (adapted from MarkStack callout.go; avoids colored left stripe).
-		dc.Canvas.RoundedBorder(box, 8, 1, border, fill)
+		dc.Canvas.RoundedBorder(box, 8, 1, border, fill.Over(look.Colors.Editor))
 	}
 }
 

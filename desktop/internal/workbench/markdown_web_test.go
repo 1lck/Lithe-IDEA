@@ -165,7 +165,7 @@ func TestMarkdownWebPageRendersCoreHTMLAndScrollsWithTheSource(t *testing.T) {
 		}
 	}
 	// Part 12 chosen in the outline, the page scrolls itself there and leads the source.
-	page.config.OnMessage(webpreview.Message{Type: "scrolled", Line: 56})
+	page.config.OnMessage(webpreview.Message{Type: "jumped", Line: 56})
 	h.settle()
 	if line := editorTopLine(d); line != 55 {
 		t.Fatalf("the source's top line is %d, want the heading's line 55", line)

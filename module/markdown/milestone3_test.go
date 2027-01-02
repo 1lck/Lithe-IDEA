@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/markdownhtml"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/themeslot"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 )
@@ -35,6 +36,7 @@ func TestMilestone3WebPDecodeAndCachedDimensionPlaceholder(t *testing.T) {
 	}
 
 	w := &previewWindow{}
+	w.around.theme = &themeslot.Snapshot{} // Without one, the placeholder asks the system for its look.
 	w.cacheImageBitmap("hero.png", gfx.Bitmap{ID: 42, Width: 320, Height: 180, Stride: 320 * 4, Pix: make([]byte, 320*180*4)})
 	w.resetImages() // Drops decoded pixels but preserves cached dimensions.
 	ph, ok := w.loadingImagePlaceholder("hero.png", 0)

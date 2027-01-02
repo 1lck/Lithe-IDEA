@@ -171,10 +171,53 @@ func TestMilestone2CodeHeaderAndFrontMatterGuard(t *testing.T) {
 		check(s.Frame())
 		check(s.ClickLabel(tr(w.lang, "code.wrap")))
 		check(s.Frame())
-		codeLine := v.TextSnapshot().LineOf(strings.Index(src, "```go"))
-		opt := w.codeOptions(codeBlockKey{start: codeLine})
+		opt := w.codeOptions(codeBlockKey{start: strings.Index(src, "```go")})
 		if !opt.numbers || !opt.nowrap {
 			t.Fatalf("code options after header toggles = %+v, want numbers=true nowrap=true", opt)
+		}
+
+		// The choice belongs to the block, so writing above it must not reset it.
+		above := strings.Index(src, "\n```go")
+		v.SetSelection(above, above)
+		w.focusSource = true
+		check(s.Frame())
+		for _, text := range []string{"新", "x"} {
+			check(s.Type(text))
+			check(s.Frame())
+		}
+		moved := strings.Index(w.draftText(), "```go")
+		if moved <= strings.Index(src, "```go") {
+			t.Fatalf("typing did not move the code block: %q", w.draftText())
+		}
+		if opt := w.codeOptions(codeBlockKey{start: moved}); !opt.numbers || !opt.nowrap {
+			t.Fatalf("typing above the code block reset its options to %+v", opt)
+		}
+	})
+}
+
+func TestLongCodeBlockKeepsActionsWhenScrolled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		src := "# Title\n\n```go\n" + strings.Repeat("fmt.Println(1)\n", 120) + "```\n\nAfter\n"
+		h, s := openLiveEditor(t, src)
+		w := h.w
+		check := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		caret := strings.Index(src, "fmt.Println") + 80*len("fmt.Println(1)\n")
+		w.sourceView.SetSelection(caret, caret)
+		check(s.Frame())
+		check(s.Frame())
+		bounds, ok := w.sourceView.DocBlockBounds(2)
+		if !ok || bounds.Y >= w.sourceArea.Y {
+			t.Fatalf("the top of the block is still on screen: %+v in %+v", bounds, w.sourceArea)
+		}
+		button, err := s.Locate(tr(w.lang, "code.copy"))
+		check(err)
+		if button.Bounds.Y < w.sourceArea.Y || button.Bounds.Y > w.sourceArea.Y+40 {
+			t.Fatalf("copy is at %+v, want the top of %+v", button.Bounds, w.sourceArea)
 		}
 	})
 }

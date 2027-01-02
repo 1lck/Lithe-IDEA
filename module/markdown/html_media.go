@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	obsidianImgRe   = regexp.MustCompile(`!\[\[([^\]|]+?)(?:\|([0-9]{2,4}))?\]\]`)
+	obsidianImgRe   = regexp.MustCompile(`!\[\[([^\]|\r\n]+?)(?:\|([0-9]{2,4}))?\]\]`)
 	htmlImgAttrRe   = regexp.MustCompile(`(?i)<img\b[^>]*>`)
 	htmlSrcAttrRe   = regexp.MustCompile(`(?i)\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))`)
 	htmlWidthAttrRe = regexp.MustCompile(`(?i)\bwidth\s*=\s*(?:"([0-9]+)(?:px)?"|'([0-9]+)(?:px)?'|([0-9]+))`)
@@ -80,12 +80,22 @@ func videoSlotMarkdown(src string) string {
 // preprocessRichMarkdown rewrites Obsidian image embeds and inline video blocks
 // into forms Viva + markdownhtml lay out cleanly without mutating the user's buffer.
 func preprocessRichMarkdown(source string) string {
-	out := source
-	if containsVideoSyntax(out) {
-		out = preprocessVideoBlocks(out)
+	videos := containsVideoSyntax(source)
+	if !videos && !strings.Contains(source, "![[") {
+		return source
 	}
-	if strings.Contains(out, "![[") {
-		out = obsidianImgRe.ReplaceAllStringFunc(out, func(match string) string {
+	return expandMediaOutsideFences(source, videos, scanFenceBlocks(source))
+}
+
+func expandMediaOutsideFences(source string, videos bool, fences []fenceBlock) string {
+	expand := func(text string) string {
+		if videos {
+			text = preprocessVideoBlocks(text)
+		}
+		if !strings.Contains(text, "![[") {
+			return text
+		}
+		return obsidianImgRe.ReplaceAllStringFunc(text, func(match string) string {
 			sub := obsidianImgRe.FindStringSubmatch(match)
 			if len(sub) < 2 {
 				return match
@@ -97,34 +107,29 @@ func preprocessRichMarkdown(source string) string {
 			return "![" + dest + "](" + encodeMarkdownPath(dest) + ")"
 		})
 	}
-	return out
+	// Keep the same literal code ranges for both image and video embeds.
+	var result strings.Builder
+	start := 0
+	for _, fence := range fences {
+		result.WriteString(expand(source[start:fence.Start]))
+		result.WriteString(source[fence.Start:fence.End])
+		start = fence.End
+	}
+	if start == 0 {
+		return expand(source)
+	}
+	result.WriteString(expand(source[start:]))
+	return result.String()
 }
 
 // preprocessVideoBlocks replaces standalone video URLs, video embeds, and <video>
-// tags outside fenced code blocks with synthetic ![video](lithe-video://...) slots
+// tags in a non-code fragment with synthetic ![video](lithe-video://...) slots
 // while preserving line counts so heading and anchor line numbers stay aligned.
 func preprocessVideoBlocks(source string) string {
 	lines := strings.Split(source, "\n")
-	var active *fenceSpec
 	changed := false
 	for i := 0; i < len(lines); i++ {
-		raw := strings.TrimSuffix(lines[i], "\r")
-		m, l, rest, quoted, isFence := parseFenceLine(raw)
-		if active != nil {
-			if active.quoted && !quoted {
-				active = nil
-			} else if isFence && m == active.marker && l >= active.length && strings.Trim(rest, " \t") == "" {
-				active = nil
-				continue
-			} else {
-				continue
-			}
-		}
-		if isFence && (m != '`' || strings.IndexByte(rest, '`') < 0) {
-			active = &fenceSpec{marker: m, length: l, quoted: quoted}
-			continue
-		}
-		trimmed := strings.TrimSpace(raw)
+		trimmed := strings.TrimSpace(lines[i])
 		if trimmed == "" {
 			continue
 		}
@@ -146,7 +151,7 @@ func preprocessVideoBlocks(source string) string {
 		if strings.Contains(strings.ToLower(trimmed), "<video") {
 			chunk := trimmed
 			j := i
-			for !strings.Contains(strings.ToLower(chunk), "</video>") && !strings.HasSuffix(trimmed, "/>") && j+1 < len(lines) && j-i < 8 {
+			for !strings.Contains(strings.ToLower(chunk), "</video>") && !strings.HasSuffix(trimmed, "/>") && j+1 < len(lines) && j-i < videoLookahead {
 				j++
 				chunk += "\n" + strings.TrimSpace(strings.TrimSuffix(lines[j], "\r"))
 			}

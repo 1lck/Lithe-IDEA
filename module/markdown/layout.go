@@ -20,8 +20,9 @@ const (
 	widthCustomMinPx           = 360
 	widthCustomMaxPx           = 2400
 	splitMinPanePx     float32 = 180
+	splitBarPx                 = 8
 	splitMinRatio              = 0.15
-	splitMaxRatio              = 0.85
+	splitMaxRatio              = 1 - splitMinRatio
 	maxRememberedFiles         = 256
 )
 
@@ -39,10 +40,31 @@ type fileModeEntry struct {
 }
 
 type splitPaneTrack struct {
-	state        ui.SplitterState
-	dragging     bool
-	initialized  bool
-	previewFirst bool
+	state          ui.SplitterState
+	dragStartRatio float32
+	dragStartPos   float32
+	initialized    bool
+	previewFirst   bool
+}
+
+// Viva recalculates Ratio even when a pane minimum prevents the splitter from moving.
+func (t *splitPaneTrack) dragChanged() bool {
+	if t.state.Dragging() {
+		if t.dragStartRatio == 0 {
+			t.dragStartRatio = t.state.Ratio
+			t.dragStartPos = t.state.Pos
+		}
+		return false
+	}
+	start := t.dragStartRatio
+	t.dragStartRatio = 0
+	// A clamped position can round by a fraction of a pixel when Viva
+	// recalculates the ratio and converts it back to a screen position.
+	if start > 0 && math.Abs(float64(t.state.Pos-t.dragStartPos)) < 0.01 {
+		t.state.Ratio = start
+		return false
+	}
+	return start > 0 && start != t.state.Ratio
 }
 
 type resolvedLayout struct {
@@ -477,28 +499,28 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	}
 
 	layout := resolveLayout(w.m.settings.get(), 0, float64(previewPadding), 0, "")
-	if bounds.Width < 2*splitMinPanePx+8 {
+	if bounds.Width < 2*splitMinPanePx+splitBarPx {
 		layout.Vertical = true
 	}
-	paneMin := splitMinPanePx
-	if layout.Vertical {
-		paneMin = min(paneMin, max(0, (bounds.Height-34-1-8)/2))
-	}
+	span := bounds.Width - splitBarPx
 	track := &w.splitH
 	storedRatio := float32(layout.HorizontalRatio)
 	if layout.Vertical {
+		span = max(0, bounds.Height-splitBarPx)
 		track = &w.splitV
 		storedRatio = float32(layout.VerticalRatio)
 	}
+	// The drag limits must match the ratio restored on reopen, even on wide displays.
+	paneMin := min(max(splitMinPanePx, span*splitMinRatio), span/2)
+	// A forced equal split must leave the preferred ratio intact for a taller or wider window.
+	canResize := span > 2*paneMin
 	split := &track.state
 	firstRatio := storedRatio
 	if layout.PreviewFirst {
 		firstRatio = 1 - storedRatio
 	}
-	// Persist ratio only once after drag finishes — never per frame while dragging.
-	// Use track.previewFirst (the pane order active during the drag) before applying any
-	// placement flip below so an orientation change cannot invert the saved source share.
-	if track.dragging && !split.Dragging() && split.Ratio > 0 && split.Ratio < 1 {
+	// Save once on release, using the pane order active during the drag.
+	if track.dragChanged() && canResize && split.Ratio > 0 && split.Ratio < 1 {
 		sourceRatio := float64(split.Ratio)
 		if track.previewFirst {
 			sourceRatio = 1 - sourceRatio
@@ -531,7 +553,6 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 		split.Pos = 0
 		track.previewFirst = layout.PreviewFirst
 	}
-	track.dragging = split.Dragging()
 
 	renderSource := func() ui.Box {
 		ui.Part("source")
@@ -540,6 +561,9 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	renderPreview := func() ui.Box {
 		ui.Part("preview")
 		return ui.Column().Clip().Children(func() { w.declarePreviewCanvas(look) })
+	}
+	renderSplitter := func() {
+		ui.Splitter(split).Mins(paneMin, paneMin).Disabled(!canResize).Label(tr(w.lang, "layout.resize"))
 	}
 
 	var first, second ui.Box
@@ -550,7 +574,7 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 			} else {
 				first = renderSource()
 			}
-			ui.Splitter(split).Mins(paneMin, paneMin).Label(tr(w.lang, "layout.resize"))
+			renderSplitter()
 			if layout.PreviewFirst {
 				second = renderSource()
 			} else {
@@ -567,13 +591,13 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 		} else {
 			first = renderSource()
 		}
-		ui.Splitter(split).Mins(paneMin, paneMin).Label(tr(w.lang, "layout.resize"))
+		renderSplitter()
 		if layout.PreviewFirst {
 			second = renderSource()
 		} else {
 			second = renderPreview()
 		}
 	})
-	first.FillHeight().MinWidth(splitMinPanePx).Shrink(1)
-	second.Fill().MinWidth(splitMinPanePx)
+	first.FillHeight().MinWidth(paneMin).Shrink(1)
+	second.Fill().MinWidth(paneMin)
 }
