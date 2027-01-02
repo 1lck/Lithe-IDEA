@@ -86,9 +86,7 @@ func (a *App) openEditorFind(replace bool, surface actionSurface) {
 	if v := d.custom.view; v != nil {
 		// The find bar works on the text editor; a plugin's editor has its own, if any.
 		if v.native != nil {
-			if v.native.native.Find() {
-				v.input.findFrom, v.input.findNext = v.focus, true
-			}
+			a.beginNativeFind(v)
 		} else if v.process != nil {
 			v.process.body.OpenFind(replace)
 		}

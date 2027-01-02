@@ -166,3 +166,71 @@ func TestNativeCustomEditorTabLimitPreservesQueuedInput(t *testing.T) {
 		t.Fatal("tab limit did not evict the now-idle editor")
 	}
 }
+
+func TestNativeCustomEditorPluginTrashKeepsPendingInput(t *testing.T) {
+	trashed := stubTreeTrash(t)
+	h, d, editor := openDelayedEditor(t)
+	p := h.app.project
+	view := &queuedCloseEditor{delayedEditor: editor, pending: true}
+	d.custom.view.native.native = view
+	defer func() { view.pending = false }()
+	w := pluginWorkbench{app: h.app}
+	err := changeOnWindow(h, "trash during native input", func(ctx context.Context) error {
+		return w.TrashEntry(ctx, p.root, "a.md")
+	})
+	if hostErrorCode(err) != pluginservice.CodeBusy || len(*trashed) != 0 || p.docs.find(d.id) != d || editor.calls != 0 {
+		t.Fatalf("trash with input in flight: err=%v trashed=%v saves=%d", err, *trashed, editor.calls)
+	}
+	if data, err := os.ReadFile(d.path); err != nil || string(data) != "# Title\n" {
+		t.Fatalf("disk=%q err=%v", data, err)
+	}
+}
+
+// Post the new input ahead of the disk result, after the plugin's
+// initial save has finished. Only the user may start a new interactive save.
+func TestNativeCustomEditorPluginCloseDuringDiskCheck(t *testing.T) {
+	for _, step := range []string{"queued", "applied"} {
+		t.Run(step, func(t *testing.T) {
+			h, d, editor := openDelayedEditor(t)
+			a, p := h.app, h.app.project
+			view := &queuedCloseEditor{delayedEditor: editor}
+			d.custom.view.native.native = view
+			h.await("idle file watcher", func() bool { return !d.checking && !d.checkPending })
+			read, path := a.documentReader, d.path
+			defer func() {
+				a.documentReader = read
+				view.pending = false
+			}()
+			injected := false
+			a.documentReader = func(name string) ([]byte, error) {
+				if name == path {
+					a.post(func(*App) {
+						if injected || len(d.checkWaiters) == 0 {
+							return
+						}
+						injected = true
+						if step == "queued" {
+							view.pending = true
+						} else {
+							insertFirst(t, d, "late ")
+						}
+					})
+				}
+				return read(name)
+			}
+			w, root, id := pluginWorkbench{app: a}, p.root, documentPublicID(d)
+			// If an interactive save is started by mistake it can complete,
+			// so the test fails on the result instead of a timeout.
+			editor.reply <- nil
+			err := changeOnWindow(h, "close during native input", func(ctx context.Context) error {
+				return w.CloseDocument(ctx, root, id)
+			})
+			if !injected || hostErrorCode(err) != pluginservice.CodeBusy || p.docs.find(d.id) != d || editor.calls != 0 || len(a.prompts.queue) != 0 {
+				t.Fatalf("injected=%v err=%v saves=%d prompts=%d", injected, err, editor.calls, len(a.prompts.queue))
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "# Title\n" || !d.hasUnsettledEdits() {
+				t.Fatalf("disk=%q err=%v pending=%v", data, err, d.hasUnsettledEdits())
+			}
+		})
+	}
+}

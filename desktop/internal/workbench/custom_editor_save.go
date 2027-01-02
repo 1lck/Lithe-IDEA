@@ -3,8 +3,11 @@ package workbench
 import (
 	"context"
 	"errors"
+	"slices"
+	"time"
 	"weak"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/vivaui/viva/app"
@@ -17,8 +20,8 @@ type nativeEditorInput struct {
 	writes            editorWriteSource
 	composing, failed bool
 	unconfirmed       bool // rejected document edits must be resubmitted, even across a retry
-	findNext          bool
-	findFrom, find    gfx.ID
+	autoFocus         gfx.ID
+	find              gfx.ID
 }
 
 type editorWriteSource interface {
@@ -31,15 +34,60 @@ type editorWriteSource interface {
 	End()
 }
 
-func (a *App) noteNativeEditorInput(v *customEditorView) {
+// A view may paint its search box several frames after handling Find.
+// Stop looking on the next user action. The view must actually acquire
+// the focus it requested before that field may bypass the IME guard.
+type nativeEditorFind struct {
+	view         weak.Pointer[customEditorView]
+	from, target gfx.ID
+	until        time.Time
+}
+
+func (a *App) beginNativeFind(v *customEditorView) {
+	a.nativeFind = nil
+	if v.native.native.Find() {
+		a.nativeFind = &nativeEditorFind{view: weak.Make(v), from: v.focus, until: a.now().Add(250 * time.Millisecond)}
+	}
+}
+
+func (a *App) noteNativeFindFocus(v *customEditorView, canvas *gfx.Canvas, hits []gfx.Hit) {
+	f := a.nativeFind
+	if f == nil || f.view.Value() != v {
+		return
+	}
+	if !a.now().Before(f.until) {
+		a.nativeFind = nil
+		return
+	}
+	if v.focus != f.from {
+		if !v.focus.IsZero() && v.focus == f.target {
+			v.input.find = v.focus
+		}
+		a.nativeFind = nil
+		return
+	}
+	// AutoFocus is declared on every paint even after the user moved
+	// elsewhere. Only a new declaration or an explicit request is relevant.
+	target := canvas.FocusOnce()
+	if target.IsZero() && canvas.FocusRequest() != v.input.autoFocus {
+		target = canvas.FocusRequest()
+	}
+	if target.IsZero() || target == f.from {
+		return
+	}
+	if slices.ContainsFunc(hits, func(hit gfx.Hit) bool { return hit.ID == target }) {
+		f.target = target
+	}
+}
+
+func (a *App) noteNativeEditorInput(v *customEditorView, canvas *gfx.Canvas, hits []gfx.Hit) {
 	in := &v.input
 	in.composing = false
-	if in.findNext {
-		if !v.focus.IsZero() && v.focus != in.findFrom {
-			in.find = v.focus
-		}
-		in.findNext = false
+	if !in.find.IsZero() && !slices.ContainsFunc(hits, func(hit gfx.Hit) bool { return hit.ID == in.find }) {
+		in.find = gfx.ID{}
 	}
+	a.noteNativeFindFocus(v, canvas, hits)
+	in.autoFocus = canvas.FocusRequest()
 	if v.focus.IsZero() || v.focus == in.find {
 		return
 	}
@@ -47,6 +95,9 @@ func (a *App) noteNativeEditorInput(v *customEditorView) {
 		in.composing = field.State.Composing
 		if field.Editor != nil {
 			in.composing = field.Editor.CompositionActive()
+		}
+		if in.composing && a.nativeFind != nil && a.nativeFind.view.Value() == v {
+			a.nativeFind = nil
 		}
 	}
 }
@@ -97,6 +148,7 @@ type customEditorSave struct {
 	prior    chan struct{}
 	again    bool
 	mode     saveMode
+	consent  *documentio.HardLinkConsent
 	stop     func()
 }
 
@@ -138,7 +190,7 @@ func waitEditorSave(ctx context.Context, ready <-chan error, writes func(context
 	return ctx.Err()
 }
 
-func (a *App) saveCustomEditor(p *project, d *document, v *customEditorView, mode saveMode) {
+func (a *App) saveCustomEditor(p *project, d *document, v *customEditorView, mode saveMode, consent *documentio.HardLinkConsent) {
 	if v.composing() || d.view.IsComposing() {
 		a.customEditorSaveFailed(d, errComposing)
 		return
@@ -147,6 +199,9 @@ func (a *App) saveCustomEditor(p *project, d *document, v *customEditorView, mod
 		v.save.again = true
 		if mode == saveUser {
 			v.save.mode = saveUser
+			if consent != nil {
+				v.save.consent = consent
+			}
 		}
 		return
 	}
@@ -157,7 +212,7 @@ func (a *App) saveCustomEditor(p *project, d *document, v *customEditorView, mod
 	ready, release := v.native.native.BeginEditorSave()
 	d.cancelAutoSave()
 	d.saveAgain = false
-	s := &customEditorSave{revision: d.view.Revision(), mode: mode}
+	s := &customEditorSave{revision: d.view.Revision(), mode: mode, consent: consent}
 	if d.saving {
 		s.prior = make(chan struct{})
 	}
@@ -191,7 +246,7 @@ func (a *App) saveCustomEditor(p *project, d *document, v *customEditorView, mod
 				a.customEditorSaveFailed(d, errComposing)
 			case s.again:
 				v.cancelSave()
-				a.saveCustomEditor(p, d, v, s.mode)
+				a.saveCustomEditor(p, d, v, s.mode, s.consent)
 			case v.input.unconfirmed || v.input.writes != nil && v.input.writes.Pending():
 				a.customEditorSaveFailed(d, errEditorConflict)
 			default:
@@ -200,7 +255,7 @@ func (a *App) saveCustomEditor(p *project, d *document, v *customEditorView, mod
 				v.input.failed = false
 				defer s.stop()
 				if d.dirtySnapshot() {
-					a.saveAfterEditor(p, d.id, mode, true)
+					a.saveAfterEditor(p, d.id, s.mode, true, s.consent)
 				} else {
 					a.finishDocumentSave(d, nil)
 				}

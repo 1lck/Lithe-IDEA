@@ -98,10 +98,8 @@ type document struct {
 	sync      documentSync
 	saving    bool
 	saveAgain bool
-	// linkConsent is the user's answer for the next save of a hard-linked file, used once.
 	// linkedAutoSaveOff stops auto-save for a file that is still hard-linked: only a save
 	// the user asks for may write it (document_autosave.go).
-	linkConsent       *documentio.HardLinkConsent
 	linkedAutoSaveOff bool
 	// autoSave counts the edits that scheduled an auto-save; a timer saves only when no
 	// later edit came.
@@ -1020,13 +1018,19 @@ func (a *App) focusDocument(id int) { a.focus = focusTarget{doc: id} }
 // saveDocument serializes writes for a document. A repeated request is coalesced,
 // and close waiters resume only after the latest editor contents are persisted.
 func (a *App) saveDocument(p *project, id int) {
+	a.saveUserDocument(p, id, nil)
+}
+
+// Consent travels only with the save that asked for it. A failed, cancelled
+// or empty save must not leave a later writer permission to update all links.
+func (a *App) saveUserDocument(p *project, id int, consent *documentio.HardLinkConsent) {
 	if d := p.docs.find(id); d != nil && d.custom.detachedInput == nil {
 		if v := d.custom.view; v != nil && v.native != nil && v.native.native != nil {
-			a.saveCustomEditor(p, d, v, saveUser)
+			a.saveCustomEditor(p, d, v, saveUser, consent)
 			return
 		}
 	}
-	a.saveDocumentMode(p, id, saveUser)
+	a.saveAfterEditor(p, id, saveUser, false, consent)
 }
 
 // saveMode says who asked for a save.
@@ -1057,12 +1061,12 @@ func saveActor(d *document, mode saveMode) *core.HistoryActor {
 
 // saveDocumentMode is saveDocument for whoever mode names.
 func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
-	a.saveAfterEditor(p, id, mode, false)
+	a.saveAfterEditor(p, id, mode, false, nil)
 }
 
 // Recheck disk guards after asynchronous input, keeping the original
 // mode so auto-save cannot ask for consent or overwrite a conflict.
-func (a *App) saveAfterEditor(p *project, id int, mode saveMode, ready bool) {
+func (a *App) saveAfterEditor(p *project, id int, mode saveMode, ready bool, consent *documentio.HardLinkConsent) {
 	auto := mode == saveAuto
 	d := p.docs.find(id)
 	if d == nil || d.virtual {
@@ -1115,7 +1119,7 @@ func (a *App) saveAfterEditor(p *project, id int, mode saveMode, ready bool) {
 	if v := d.custom.view; auto && !ready && v != nil && v.native != nil && v.native.native != nil {
 		// Even if the current disk write leaves the buffer clean, the
 		// view can still owe the host another edit.
-		a.saveCustomEditor(p, d, v, saveAuto)
+		a.saveCustomEditor(p, d, v, saveAuto, nil)
 		return
 	}
 	if d.saving {
@@ -1157,8 +1161,6 @@ func (a *App) saveAfterEditor(p *project, id int, mode saveMode, ready bool) {
 	writeLinked := a.documentLinkedWriter
 	create := a.documentCreator
 	missing := d.recreateMissing
-	consent := d.linkConsent
-	d.linkConsent = nil
 	d.saving = true
 	actor := saveActor(d, mode)
 	remote := a.remoteDocuments(p)
@@ -1386,9 +1388,25 @@ func (a *App) saveBeforeClose(p *project, d *document, done func(bool)) {
 	}
 }
 
-// checkBeforeClose makes a fresh bounded disk check even if the watcher has not
-// yet delivered an external deletion. Waiters run only after queued checks settle.
+// A user closing a tab can start another save if input arrives during
+// the disk check. A plugin close must never inherit that permission.
 func (a *App) checkBeforeClose(p *project, d *document, done func(bool)) {
+	a.checkDiskForClose(p, d, func(ok bool) {
+		if !ok || d.virtual || !d.hasUnsettledEdits() {
+			done(ok)
+			return
+		}
+		if d.checkFailed {
+			done(false)
+			return
+		}
+		a.saveBeforeClose(p, d, done)
+	})
+}
+
+// Make a fresh bounded disk check even if the watcher has not yet
+// delivered an external deletion. Wait for queued checks to settle.
+func (a *App) checkDiskForClose(p *project, d *document, done func(bool)) {
 	d.checkWaiters = append(d.checkWaiters, done)
 	d.checkPending = true
 	a.scheduleDocumentChecks(p)

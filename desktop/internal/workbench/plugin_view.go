@@ -201,18 +201,25 @@ func (a *App) runPluginViewTask(work func()) {
 func (a *App) pluginViewBody(p *project, window *pluginservice.ToolWindow) {
 	v := a.pluginView(p, window)
 	v.shown = true
-	a.pluginViewStateBody(v)
+	a.pluginViewStateBody(v, nil)
 }
 
 // pluginViewStateBody declares the body of one showing of a view: the plugin's native surface,
 // or the view the backend answers. A tool window and an editor tab showing the same window draw
-// their own showings here.
-func (a *App) pluginViewStateBody(v *pluginViewState) {
+// their own showings here. Only a custom editor owns a document whose IME
+// protection must distinguish search from editing.
+func (a *App) pluginViewStateBody(v *pluginViewState, editor *customEditorView) {
 	if v.native != nil {
 		ui.Key("plugin-native-view")
 		box := ui.Column().Fill().Background(a.colors.Editor).Children(func() { v.native.Draw(a.pluginViewPalette(), true) })
 		if a.elementShortcut(box, "editor.find") {
-			ui.After(func() { v.native.Find() })
+			ui.After(func() {
+				if editor != nil {
+					a.beginNativeFind(editor)
+				} else {
+					v.native.Find()
+				}
+			})
 		}
 		return
 	}

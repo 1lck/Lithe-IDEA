@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginlsp"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -227,6 +229,7 @@ type syncErrorTestKernel struct {
 	mu            sync.Mutex
 	openErr       error
 	openText      string
+	changes       []core.PluginTextChange
 	changeErr     error
 	saveErr       error
 	calls         []string
@@ -270,6 +273,7 @@ func (k *syncErrorTestKernel) SyncPluginDocument(ctx context.Context, request co
 		k.awaitCancelIfConfigured(ctx)
 		k.mu.Lock()
 		k.openText = request.Text
+		k.changes = nil
 		err := k.openErr
 		k.mu.Unlock()
 		if err != nil {
@@ -282,6 +286,9 @@ func (k *syncErrorTestKernel) SyncPluginDocument(ctx context.Context, request co
 	k.mu.Lock()
 	k.calls = append(k.calls, "change")
 	err := k.changeErr
+	if err == nil {
+		k.changes = append(k.changes, request.ContentChanges...)
+	}
 	k.mu.Unlock()
 	if err != nil {
 		return core.PluginDocumentSync{}, err
@@ -390,6 +397,30 @@ func assertDocumentSyncCalls(t *testing.T, h *harness, sk *syncErrorTestKernel, 
 	if !slices.Equal(sk.calls, want) {
 		t.Fatalf("document notifications = %q, want %q", sk.calls, want)
 	}
+	// Reconstruct the server's buffer from the actual Open and Change
+	// payloads. A matching Save argument alone cannot prove it caught up.
+	if len(want) == 0 || !strings.HasPrefix(want[len(want)-1], "save ") {
+		return
+	}
+	buf := rope.FromString(sk.openText)
+	offset := func(p core.PluginDocumentPosition) int {
+		t.Helper()
+		at, err := editorview.OffsetOfSnapshot(buf, p.Line, p.UTF16Column)
+		if err != nil {
+			t.Fatalf("invalid change position %+v: %v", p, err)
+		}
+		return at
+	}
+	for _, change := range sk.changes {
+		if r := change.Range; r != nil {
+			buf = buf.Replace(offset(r.Start), offset(r.End), []byte(change.Text))
+		} else {
+			buf = rope.FromString(change.Text)
+		}
+	}
+	if saved := strings.TrimPrefix(want[len(want)-1], "save "); buf.String() != saved {
+		t.Fatalf("server saw %q after Change, Save received %q", buf.String(), saved)
+	}
 }
 
 func TestDocumentSyncExternalReloadBeforeServerRegistration(t *testing.T) {
@@ -469,11 +500,11 @@ func TestDocumentSyncExternalReloadBeforeServerRegistration(t *testing.T) {
 }
 
 func TestDocumentSyncExternalReloadSavesOnlyTheAcceptedRevision(t *testing.T) {
-	for _, scenario := range []string{"reload", "superseded", "waiting for ready", "local edit", "change failed", "conflict", "conflict cleared", "read failed"} {
+	for _, scenario := range []string{"reload", "superseded", "waiting for ready", "pending editor save", "local edit", "change failed", "conflict", "conflict cleared", "read failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, p, d, server, sk := openDocumentForSyncTest(t)
 			ready := core.BackendEvent{Type: "stateChanged", State: "ready"}
-			if scenario != "waiting for ready" {
+			if scenario != "waiting for ready" && scenario != "pending editor save" {
 				server.forwardBuild(ready)
 			}
 			reload := func(text string) {
@@ -483,6 +514,20 @@ func TestDocumentSyncExternalReloadSavesOnlyTheAcceptedRevision(t *testing.T) {
 			}
 			var want []string
 			switch scenario {
+			case "pending editor save":
+				reload("external")
+				awaitDocumentState(t, h, func() bool { return !d.sync.running })
+				assertDocumentSyncCalls(t, h, sk, "change")
+				view := d.custom.view
+				d.custom.view = &customEditorView{save: &customEditorSave{stop: func() {}}}
+				if !d.dirty() || d.dirtySnapshot() {
+					t.Fatal("pending save should protect the tab without changing the snapshot")
+				}
+				server.forwardBuild(ready)
+				h.app.recordPluginServerReady(server)
+				d.custom.view = view
+				h.app.recordPluginServerReady(server)
+				want = []string{"change", "save external"}
 			case "waiting for ready":
 				reload("first")
 				awaitDocumentState(t, h, func() bool { return !d.sync.running })

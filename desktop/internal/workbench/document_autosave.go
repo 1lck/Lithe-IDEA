@@ -50,6 +50,7 @@ func (d *document) needsFocusSave() bool {
 // without waiting for the auto-save delay. A file an input method is still composing waits
 // for its own auto-save.
 func (a *App) onFocusLost() gfx.EventResult {
+	a.nativeFind = nil
 	cleared := a.clearHoveredLink()
 	p := a.project
 	if p != nil {
@@ -131,8 +132,7 @@ func (a *App) hardLinkSaveRequired(p *project, d *document, identity string, aut
 				return
 			}
 			a.performed("editor.save.hardLink", surfaceButton)
-			d.linkConsent = &documentio.HardLinkConsent{Identity: identity, Mode: modes[*choice]}
-			a.saveDocument(p, d.id)
+			a.saveUserDocument(p, d.id, &documentio.HardLinkConsent{Identity: identity, Mode: modes[*choice]})
 		},
 	})
 }

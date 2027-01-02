@@ -303,17 +303,7 @@ func (a *App) finishDocumentCheck(p *project, d *document, path string, missing 
 			waiters := d.checkWaiters
 			d.checkWaiters = nil
 			for _, done := range waiters {
-				if d.conflicted {
-					done(false)
-				} else if d.hasUnsettledEdits() {
-					if d.checkFailed {
-						done(false)
-					} else {
-						a.saveBeforeClose(p, d, done)
-					}
-				} else {
-					done(true)
-				}
+				done(!d.conflicted)
 			}
 		}
 	}

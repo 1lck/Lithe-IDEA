@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -852,7 +853,7 @@ func TestNativeCustomEditorNativeFailureNeedsResubmission(t *testing.T) {
 }
 
 func TestNativeCustomEditorFocusLossDuringSave(t *testing.T) {
-	for _, stage := range []string{"callback", "disk"} {
+	for _, stage := range []string{"callback", "disk", "hard link"} {
 		t.Run(stage, func(t *testing.T) {
 			h, d, editor := openDelayedEditor(t)
 			a, p := h.app, h.app.project
@@ -895,8 +896,23 @@ func TestNativeCustomEditorFocusLossDuringSave(t *testing.T) {
 			if failure := writeBackEditor(t, h, d, d.view.Revision(), "late "); failure != nil {
 				t.Fatal(failure)
 			}
+			if stage == "hard link" {
+				a.documentWriter = func(string, []byte, []byte) error {
+					return &documentio.HardLinkRequired{Identity: "linked"}
+				}
+				defer func() { a.documentWriter = write }()
+			}
 			editor.reply <- nil
 			h.await("auto save without returning to the tab", func() bool { return editor.released && !d.saving })
+			if stage == "hard link" {
+				if !d.linkedAutoSaveOff || len(a.prompts.queue) != 0 || !d.dirty() {
+					t.Fatalf("automatic retry asked for consent or lost edits: stopped=%v prompts=%d dirty=%v", d.linkedAutoSaveOff, len(a.prompts.queue), d.dirty())
+				}
+				if data, err := os.ReadFile(d.path); err != nil || string(data) != "# Title\n" {
+					t.Fatalf("automatic retry wrote a linked file: disk=%q error=%v", data, err)
+				}
+				return
+			}
 			if data, err := os.ReadFile(d.path); err != nil || string(data) != "late old # Title\n" || d.dirty() || editor.calls != 2 {
 				t.Fatalf("disk=%q error=%v dirty=%v saves=%d", data, err, d.dirty(), editor.calls)
 			}
@@ -1058,5 +1074,86 @@ func TestNativeCustomEditorFilterFailureCanBeDiscarded(t *testing.T) {
 	h.await("close after discard", func() bool { return closed })
 	if data, err := os.ReadFile(d.path); err != nil || string(data) != "# Title\n" || d.dirty() {
 		t.Fatalf("discard changed text: disk=%q err=%v dirty=%v", data, err, d.dirty())
+	}
+}
+
+func TestNativeCustomEditorHardLinkChoiceIsForOneSave(t *testing.T) {
+	for _, outcome := range []string{"timeout", "no changes", "success"} {
+		t.Run(outcome, func(t *testing.T) {
+			h, d, editor := openDelayedEditor(t)
+			a, p := h.app, h.app.project
+			trackEditorWrites(t, h, d)
+			// Use a real pair of hard links, including a path the editor never opens.
+			other := d.path + ".linked"
+			if err := os.Link(d.path, other); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := os.Remove(other); err != nil {
+					t.Error(err)
+				}
+			}()
+			checkLinks := func(want string) {
+				t.Helper()
+				for _, path := range []string{d.path, other} {
+					if data, err := os.ReadFile(path); err != nil || string(data) != want {
+						t.Fatalf("link %s: disk=%q error=%v, want %q", path, data, err, want)
+					}
+				}
+			}
+			ask := func() {
+				t.Helper()
+				a.saveDocument(p, d.id)
+				editor.reply <- nil
+				h.await("hard link choice", func() bool { return editor.released && !d.saving })
+				if len(a.prompts.queue) != 1 {
+					t.Fatalf("expected a new hard link prompt, got %d", len(a.prompts.queue))
+				}
+			}
+			insertFirst(t, d, "old ")
+			ask()
+			if outcome == "no changes" && (!d.view.Undo() || d.dirtySnapshot()) {
+				t.Fatal("undo did not restore the saved snapshot")
+			}
+			choice := 1 // update all links
+			a.answerPrompt(&choice)
+			if editor.released || editor.calls != 2 {
+				t.Fatal("the user's choice must still wait for the editor")
+			}
+			switch outcome {
+			case "timeout":
+				editor.reply <- context.DeadlineExceeded
+				h.await("native reply timeout", func() bool { return editor.released })
+				list := a.notifications.list
+				if len(list) == 0 || list[0].act == nil || list[0].actLabel != "Discard unconfirmed input" {
+					t.Fatalf("missing recovery action: %q", lastNotification(h))
+				}
+				list[0].act(a)
+			case "no changes":
+				editor.reply <- nil
+				h.await("cancelled save", func() bool { return editor.released && !d.saving })
+			case "success":
+				editor.reply <- nil
+				h.await("authorized write", func() bool { return editor.released && !d.saving })
+				checkLinks("old # Title\n")
+				if d.dirty() || len(a.prompts.queue) != 0 {
+					t.Fatal("the authorized write did not complete")
+				}
+				return
+			}
+			checkLinks("# Title\n")
+			insertFirst(t, d, "later ")
+			var result error
+			replies := 0
+			a.pluginSave(p, d, "other", func(err error) { result = err; replies++ })
+			h.await("plugin save refused", func() bool { return replies != 0 })
+			checkLinks("# Title\n")
+			if replies != 1 || hostErrorCode(result) != pluginservice.CodePreconditionFailed || !d.dirty() || len(a.prompts.queue) != 0 {
+				t.Fatalf("plugin save: err=%v replies=%d dirty=%v prompts=%d", result, replies, d.dirty(), len(a.prompts.queue))
+			}
+			ask()
+			a.answerPrompt(nil)
+			checkLinks("# Title\n")
+		})
 	}
 }

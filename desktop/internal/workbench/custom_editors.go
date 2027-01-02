@@ -245,14 +245,14 @@ func (a *App) customEditorBody(id string, p *project, d *document, editor *plugi
 			v.focus, p.docs.group = focused, d.group
 		}
 		if v.native != nil {
-			a.noteNativeEditorInput(v)
+			a.noteNativeEditorInput(v, dc.Canvas, dc.Canvas.Hits()[before:])
 		}
 	}).Children(func() {
 		if v.process != nil {
 			a.drawProcessView(v.process)
 			return
 		}
-		a.pluginViewStateBody(v.native)
+		a.pluginViewStateBody(v.native, v)
 	})
 }
 
