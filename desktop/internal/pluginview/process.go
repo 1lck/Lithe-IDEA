@@ -100,6 +100,10 @@ type (
 		Type    string `json:"type"`
 		Visible bool   `json:"visible"`
 	}
+	processFindMessage struct {
+		Type    string `json:"type"`
+		Replace bool   `json:"replace,omitempty"`
+	}
 )
 
 // Process is one showing of a window body that the plugin draws in its own process. Only the
@@ -360,6 +364,14 @@ func (v *Process) SetVisible(visible bool) {
 	}
 	v.told.hidden = !visible
 	v.send(processVisibilityMessage{Type: "visibility", Visible: visible})
+}
+
+// OpenFind asks the plugin's view to open its find (or find-and-replace) bar.
+func (v *Process) OpenFind(replace bool) {
+	if v == nil || v.view == nil || !v.told.configured {
+		return
+	}
+	v.send(processFindMessage{Type: "find", Replace: replace})
 }
 
 func (v *Process) send(message any) {

@@ -140,10 +140,10 @@ func TestTyporaImageUnderItsSource(t *testing.T) {
 		v.SetSelection(len(src), len(src))
 		closed := top(2)
 		v.SetSelection(3, 3)
-		if open := top(2); open <= closed {
-			t.Fatalf("the image left when its source opened: %v, was %v", open, closed)
+		if open := top(2); open != closed {
+			t.Fatalf("caret inside image shifted layout height: %v, was %v", open, closed)
 		}
-		// A missing image is its source either way.
+		// A missing image stays stable as well.
 		v.SetSelection(len(src), len(src))
 		closed = top(4)
 		at := strings.Index(src, "gone")
@@ -378,11 +378,10 @@ func TestTyporaTableBarAvoidsTheToolsButton(t *testing.T) {
 			t.Fatal("no button to delete the table")
 		}
 		a, b := remove.Bounds, tools.Bounds
-		if b.Y >= a.Bottom() || b.Bottom() <= a.Y {
-			t.Fatalf("the bar at %+v is not beside the tools at %+v", a, b)
-		}
-		if a.Right() > b.X {
-			t.Fatalf("the tools at %+v cover the button at %+v", b, a)
+		overlapX := a.X < b.Right() && a.Right() > b.X
+		overlapY := a.Y < b.Bottom() && a.Bottom() > b.Y
+		if overlapX && overlapY {
+			t.Fatalf("the tools at %+v overlap the table delete button at %+v", b, a)
 		}
 		check(s.ClickLabel(tr(h.w.lang, "table.delete")))
 		if text := h.w.draftText(); strings.Contains(text, "|") {

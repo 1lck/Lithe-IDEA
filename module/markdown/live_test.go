@@ -307,15 +307,19 @@ func TestInlineProjectionHeadingsQuotesEscapesNestedAndLinks(t *testing.T) {
 		if got := renderPlainSpans(&doc); !strings.Contains(got, "==**hlbold**==") {
 			t.Fatalf("highlight+bold reveal = %q", got)
 		}
-		// Caret inside `boldlink` reveals both `**` and `[` + `](https://example.org)`.
+		// Caret inside `boldlink` reveals nested short `**` delimiters while keeping `](url)` hidden (zero-jump).
 		p.SetCaret(&doc, strings.Index(src, "boldlink")+2)
-		if got := renderPlainSpans(&doc); !strings.Contains(got, "[**boldlink**](https://example.org)") {
+		if got := renderPlainSpans(&doc); !strings.Contains(got, "**boldlink**") || strings.Contains(got, "https://example.org") {
 			t.Fatalf("nested link reveal = %q", got)
 		}
-		// Caret inside `ref` reveals `[ref][id]`.
-		p.SetCaret(&doc, strings.Index(src, "[ref]")+2)
-		if got := renderPlainSpans(&doc); !strings.Contains(got, "[ref][id]") {
-			t.Fatalf("ref link reveal = %q", got)
+		// Caret inside `ref` keeps `[id]` hidden and exposes the link target for the anchored inspector.
+		refAt := strings.Index(src, "[ref]") + 2
+		p.SetCaret(&doc, refAt)
+		if got := renderPlainSpans(&doc); strings.Contains(got, "[id]") {
+			t.Fatalf("ref link unexpectedly expanded inline = %q", got)
+		}
+		if target, ok := p.targetAt(refAt); !ok || target.kind != "link" || target.label != "ref" {
+			t.Fatalf("ref link targetAt = %+v, ok=%v", target, ok)
 		}
 	})
 

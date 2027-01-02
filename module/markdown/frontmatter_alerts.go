@@ -638,13 +638,38 @@ func (w *previewWindow) updateFrontMatterProperty(key, value string) bool {
 			continue
 		}
 		if strings.EqualFold(strings.TrimSpace(raw[:colon]), key) {
+			// Guard multi-line YAML lists/maps (indented child lines below `key:`)
+			// from being flattened into a single line: open raw YAML source instead.
+			if strings.TrimSpace(raw[colon+1:]) == "" && ln+1 < w.fmLines {
+				nextRaw := strings.TrimSuffix(src.Line(ln+1), "\r")
+				if strings.HasPrefix(nextRaw, " ") || strings.HasPrefix(nextRaw, "\t") || strings.HasPrefix(strings.TrimSpace(nextRaw), "-") {
+					v.SetHiddenPrefixLines(0)
+					v.SetSelection(src.LineStart(ln), src.LineEnd(ln))
+					w.focusSource = true
+					return false
+				}
+			}
 			from := src.LineStart(ln)
 			to := trimCR(src, src.LineEnd(ln))
 			nextLine := key + ": " + value
 			if value == "" {
 				nextLine = key + ":"
 			}
-			ok := w.replaceSource(from, to, nextLine, from+len(nextLine), from+len(nextLine))
+			// Preserve caret in the visible document body instead of moving into hidden lines.
+			anchor, caret := v.SelectionOffsets()
+			delta := len(nextLine) - (to - from)
+			newAnchor, newCaret := anchor, caret
+			if newAnchor >= to {
+				newAnchor += delta
+			} else if newAnchor >= from {
+				newAnchor = src.LineStart(min(w.fmLines, src.LineCount()-1)) + delta
+			}
+			if newCaret >= to {
+				newCaret += delta
+			} else if newCaret >= from {
+				newCaret = src.LineStart(min(w.fmLines, src.LineCount()-1)) + delta
+			}
+			ok := w.replaceSource(from, to, nextLine, max(0, newAnchor), max(0, newCaret))
 			if ok {
 				w.syncPreview()
 			}

@@ -114,15 +114,31 @@ func lookFromSurroundings(s *surroundings) windowLook {
 // surroundings tracks host theme, editor font, and visibility messages sent over the processView
 // connection. It belongs to the Viva window thread.
 type surroundings struct {
-	theme  *themeslot.Snapshot
-	mono   gfx.MonoFace
-	hidden bool
+	theme    *themeslot.Snapshot
+	mono     gfx.MonoFace
+	fontSize float32
+	hidden   bool
 }
 
 type sharedTheme struct {
-	message string
-	theme   *themeslot.Snapshot
-	mono    gfx.MonoFace
+	message  string
+	theme    *themeslot.Snapshot
+	mono     gfx.MonoFace
+	fontSize float32
+}
+
+func (s *surroundings) bodyFontSize() float32 {
+	if s.fontSize > 0 {
+		return min(max(s.fontSize+1, 12), 26)
+	}
+	return liveFontSize
+}
+
+func (s *surroundings) codeFontSize() float32 {
+	if s.fontSize > 0 {
+		return min(max(s.fontSize, 11), 24)
+	}
+	return flowCodeSize
 }
 
 func (s *surroundings) dark() bool {
@@ -132,12 +148,26 @@ func (s *surroundings) dark() bool {
 	return app.SystemAppearance() == app.AppearanceDark
 }
 
+func parseHostFindMessage(data []byte) (string, bool, bool) {
+	var msg struct {
+		Type    string
+		Replace bool
+	}
+	if err := json.Unmarshal(data, &msg); err != nil || msg.Type != "find" {
+		return "", false, false
+	}
+	return msg.Type, msg.Replace, true
+}
+
 func (m *module) hearMessage(data []byte, s *surroundings) {
 	var msg struct {
 		Type       string
 		Visible    bool
 		Theme      coreapi.ThemeSlot
-		EditorFont struct{ Family string }
+		EditorFont struct {
+			Family string
+			Size   float32
+		}
 	}
 	if err := json.Unmarshal(data, &msg); err != nil {
 		return
@@ -157,7 +187,8 @@ func (m *module) hearMessage(data []byte, s *surroundings) {
 			if msg.EditorFont.Family != "" {
 				m.theme.mono = gfx.MonoFamily(msg.EditorFont.Family)
 			}
+			m.theme.fontSize = msg.EditorFont.Size
 		}
-		s.theme, s.mono = m.theme.theme, m.theme.mono
+		s.theme, s.mono, s.fontSize = m.theme.theme, m.theme.mono, m.theme.fontSize
 	}
 }

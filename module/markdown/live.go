@@ -64,6 +64,7 @@ func (w *previewWindow) draftText() string {
 }
 
 func (w *previewWindow) syncPreview() {
+	w.cancelSplitRebuild()
 	if w.previewDirty {
 		w.setSource(w.draftText())
 	}

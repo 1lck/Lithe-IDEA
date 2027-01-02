@@ -255,6 +255,10 @@ func TestAProcessViewTellsThePluginItsSurroundings(t *testing.T) {
 	g.hears(`{"type":"visibility","visible":false}`)
 	f.view.SetVisible(true)
 	g.hears(`{"type":"visibility","visible":true}`)
+	f.view.OpenFind(false)
+	g.hears(`{"type":"find"}`)
+	f.view.OpenFind(true)
+	g.hears(`{"type":"find","replace":true}`)
 
 	// Another process knows nothing of what the first was told, and is in sight.
 	f.view.SetVisible(false)

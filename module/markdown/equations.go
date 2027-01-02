@@ -104,7 +104,7 @@ func (w *previewWindow) firstEquation(line int) int {
 // paintEquationNumbers puts the numbers at the right edge, level with the
 // formula, which is the last thing in its block.
 func (w *previewWindow) paintEquationNumbers(canvas *gfx.Canvas, p editorview.DocBlockPaint, math *mathBlockProjection) {
-	if math.body == "" || w.m.settings.get().HideEquationNumbers {
+	if math.kind == "mermaid" || math.body == "" || w.m.settings.get().HideEquationNumbers {
 		return
 	}
 	formula, ok := w.previewImage(technicalSpan("math", math.body, "").Image)
@@ -118,17 +118,16 @@ func (w *previewWindow) paintEquationNumbers(canvas *gfx.Canvas, p editorview.Do
 	}
 	rows := equationRows(math.body)
 	top := p.Content.Bottom() - height - 4
+	style := gfx.TextStyle{Size: liveFontSize * 0.92, Color: dimFlow(w.liveColors.Subtle, p.Dimmed)}
 	for i, numbered := range rows {
 		if !numbered {
 			continue
 		}
-		label, ok := w.previewImage(technicalSpan("inline", "("+strconv.Itoa(number)+")", "").Image)
+		text := "(" + strconv.Itoa(number) + ")"
 		number++
-		if !ok {
-			continue
-		}
-		lw, lh := float32(label.Width), float32(label.Height)
+		lw := canvas.TextWidthStyle(text, style)
+		lh := liveFontSize * 1.2
 		y := top + height*(float32(i)+0.5)/float32(len(rows)) - lh/2
-		canvas.DrawBitmap(label, gfx.Rect{X: p.Content.Right() - lw, Y: y, Width: lw, Height: lh})
+		canvas.Label(text, gfx.Rect{X: p.Content.Right() - lw - 2, Y: y, Width: lw + 2, Height: lh}, style)
 	}
 }

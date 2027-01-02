@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"log"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -43,7 +44,7 @@ const (
 	maxTechnicalLines  = 128
 	maxTechnicalSide   = 2048
 	maxTechnicalJobs   = 2
-	maxTechnicalItems  = 64
+	maxTechnicalItems  = 128
 	maxTechnicalBytes  = 24 << 20
 	technicalScheme    = "lithe-technical:"
 )
@@ -55,17 +56,45 @@ type technicalKey struct {
 type technicalCache struct {
 	labels         map[*gfx.Bitmap][]diagramLabel
 	items          map[technicalKey]*gfx.Bitmap
+	errors         map[technicalKey]string
+	lastUsed       map[technicalKey]uint64
+	clock          uint64
 	descents       map[*gfx.Bitmap]float32 // how far inline formulas reach below the baseline
 	bytes, running int
 	cancel         context.CancelFunc
 	ctx            context.Context
 }
 
-// Do not evict during layout: a page with more formulas than the budget
-// would otherwise continuously replace entries and request new frames.
+// Reclaim least-recently-used entries down to 75% of budget on edit instead of
+// wiping the whole cache and forcing every visible formula/diagram to re-render.
 func (c *technicalCache) trimOnEdit() {
-	if len(c.items) >= maxTechnicalItems || c.bytes >= maxTechnicalBytes/2 {
-		c.clear()
+	if len(c.items) < maxTechnicalItems && c.bytes < maxTechnicalBytes*3/4 {
+		return
+	}
+	targetItems := maxTechnicalItems * 3 / 4
+	targetBytes := maxTechnicalBytes * 3 / 4
+	type entry struct {
+		key  technicalKey
+		used uint64
+	}
+	entries := make([]entry, 0, len(c.items))
+	for k := range c.items {
+		entries = append(entries, entry{key: k, used: c.lastUsed[k]})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].used < entries[j].used })
+	for _, e := range entries {
+		if len(c.items) <= targetItems && c.bytes <= targetBytes {
+			break
+		}
+		slot := c.items[e.key]
+		if slot != nil {
+			c.bytes = max(0, c.bytes-len(slot.Pix))
+			delete(c.labels, slot)
+			delete(c.descents, slot)
+		}
+		delete(c.items, e.key)
+		delete(c.errors, e.key)
+		delete(c.lastUsed, e.key)
 	}
 }
 
@@ -74,11 +103,21 @@ func (c *technicalCache) clear() {
 		c.cancel()
 	}
 	c.items = nil
+	c.errors = nil
+	c.lastUsed = nil
+	c.clock = 0
 	c.labels = nil
 	c.descents = nil
 	c.bytes = 0
 	c.ctx = nil
 	c.cancel = nil
+}
+
+func (w *previewWindow) technicalError(kind, body string) string {
+	if kind == "" || body == "" || w.technical.errors == nil {
+		return ""
+	}
+	return w.technical.errors[technicalKey{kind: kind, body: body, dark: w.around.dark()}]
 }
 
 // Rendering is requested by layout, never by parsing the entire file. Cache
@@ -91,6 +130,11 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 	key := technicalKey{kind, body, w.around.dark()}
 	c := &w.technical
 	if slot := c.items[key]; slot != nil {
+		c.clock++
+		if c.lastUsed == nil {
+			c.lastUsed = make(map[technicalKey]uint64)
+		}
+		c.lastUsed[key] = c.clock
 		if labels := c.labels[slot]; len(labels) > 0 {
 			full := pixelBitmap(*slot)
 			paintDiagramLabels(ui.Canvas(), &full, labels)
@@ -106,18 +150,21 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 	}
 	if c.items == nil {
 		c.items = make(map[technicalKey]*gfx.Bitmap)
+		c.lastUsed = make(map[technicalKey]uint64)
 		c.ctx, c.cancel = context.WithCancel(context.Background())
 	}
 	key.body = strings.Clone(body)
 	key.kind = strings.Clone(kind)
 	slot := new(gfx.Bitmap)
 	c.items[key] = slot
+	c.clock++
+	c.lastUsed[key] = c.clock
 	c.running++
 	ctx := c.ctx
 	go func() {
 		var labels []diagramLabel
 		descent := float32(0)
-		bmp := renderTechnical(ctx, key, &labels, &descent)
+		bmp, errMsg := renderTechnicalWithError(ctx, key, &labels, &descent)
 		w.post(func() {
 			c.running--
 			if w.closed {
@@ -125,6 +172,14 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 			}
 			if c.items[key] == slot && c.bytes+len(bmp.Pix) <= maxTechnicalBytes {
 				*slot = bmp
+				if errMsg != "" {
+					if c.errors == nil {
+						c.errors = make(map[technicalKey]string)
+					}
+					c.errors[key] = errMsg
+				} else {
+					delete(c.errors, key)
+				}
 				if key.kind == "inline" && bmp.Width > 0 {
 					if c.descents == nil {
 						c.descents = make(map[*gfx.Bitmap]float32)
@@ -139,17 +194,30 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 				}
 				c.bytes += len(bmp.Pix)
 			}
-			w.invalidateImageLayouts()
+			w.invalidateTechnicalBlockLayouts(key.kind)
 			w.wakes.Invalidate()
 		})
 	}()
 	return gfx.Bitmap{}, false
 }
 
+func trimTechnicalError(msg string) string {
+	msg = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(msg, "\r\n", " "), "\n", " "))
+	if len(msg) > 160 {
+		msg = msg[:157] + "..."
+	}
+	return msg
+}
+
 // Invalid or incomplete input keeps the original Markdown as alternate text.
 func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLabel, descent *float32) gfx.Bitmap {
+	bmp, _ := renderTechnicalWithError(parent, k, labels, descent)
+	return bmp
+}
+
+func renderTechnicalWithError(parent context.Context, k technicalKey, labels *[]diagramLabel, descent *float32) (gfx.Bitmap, string) {
 	if len(k.body) > maxTechnicalSource || strings.Count(k.body, "\n") >= maxTechnicalLines || parent.Err() != nil {
-		return gfx.Bitmap{}
+		return gfx.Bitmap{}, ""
 	}
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
@@ -157,7 +225,7 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 	case "math", "inline":
 		renderer, err := mathRenderer()
 		if err != nil {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, trimTechnicalError(err.Error())
 		}
 		// Typora's formulas are as tall as the text around them, by x-height.
 		req := untie.RenderRequest{Mode: untie.Display, Style: untie.Style{Size: liveFontSize * 1.16}}
@@ -173,18 +241,25 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 		result, err := renderer.Render(ctx, k.body, req)
 		if err != nil || result.Box == nil {
 			log.Printf("markdown: math render failed kind=%s reason=render_error", k.kind)
-			return gfx.Bitmap{}
+			if err != nil {
+				return gfx.Bitmap{}, trimTechnicalError(err.Error())
+			}
+			return gfx.Bitmap{}, "LaTeX render error"
 		}
 		for _, d := range result.Diagnostics {
 			if d.Severity == source.SeverityError {
 				log.Printf("markdown: math render failed kind=%s reason=syntax_error", k.kind)
-				return gfx.Bitmap{}
+				msg := trimTechnicalError(d.Message)
+				if msg == "" {
+					msg = "LaTeX syntax error"
+				}
+				return gfx.Bitmap{}, msg
 			}
 		}
 		b := result.Box.Bounds()
 		if b.Width > maxTechnicalSide || b.Height > maxTechnicalSide {
 			log.Printf("markdown: math render failed kind=%s reason=oversized", k.kind)
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, "Formula exceeds maximum render size"
 		}
 		*descent = b.Y + b.Height + options.Padding
 		if max(b.Width, b.Height)+2*options.Padding <= maxTechnicalSide/imageDensity {
@@ -192,12 +267,12 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 		}
 		img, err := mathdraw.Encode(result.Box, &options)
 		if err != nil {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, trimTechnicalError(err.Error())
 		}
 		bitmap := bgra.Bitmap(img, nextImageID.Add(1))
 		bitmap.Width = int(math.Ceil(float64(bitmap.Width) / float64(options.Scale)))
 		bitmap.Height = int(math.Ceil(float64(bitmap.Height) / float64(options.Scale)))
-		return bitmap
+		return bitmap, ""
 	case "mermaid":
 		theme := mermaid.Default
 		if k.dark {
@@ -205,42 +280,48 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 		}
 		svg, err := mermaid.Render(k.body, mermaid.WithTheme(theme), mermaid.WithTransparentBackground())
 		if err != nil || ctx.Err() != nil {
-			return gfx.Bitmap{}
+			if err != nil {
+				return gfx.Bitmap{}, trimTechnicalError(err.Error())
+			}
+			return gfx.Bitmap{}, ""
 		}
 		var root struct {
 			ViewBox string `xml:"viewBox,attr"`
 		}
 		if err := xml.Unmarshal(svg, &root); err != nil {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, trimTechnicalError(err.Error())
 		}
 		box := strings.Fields(root.ViewBox)
 		if len(box) != 4 {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, "Invalid Mermaid SVG viewBox"
 		}
 		var width, height float64
 		if _, err := fmt.Sscan(box[2], &width); err != nil {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, ""
 		}
 		if _, err := fmt.Sscan(box[3], &height); err != nil {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, ""
 		}
 		if !(width > 0 && height > 0 && width < 1e6 && height < 1e6) {
-			return gfx.Bitmap{}
+			return gfx.Bitmap{}, ""
 		}
 		scale := min(imageDensity, maxTechnicalSide/math.Max(width, height))
 		svg = extractDiagramLabels(svg, float32(scale), labels)
 		png, err := raster.RasterizeSVG(svg, scale)
 		if err != nil || ctx.Err() != nil {
-			return gfx.Bitmap{}
+			if err != nil {
+				return gfx.Bitmap{}, trimTechnicalError(err.Error())
+			}
+			return gfx.Bitmap{}, ""
 		}
 		bitmap := decodeImageBytes(png, "image/png", "", 0)
 		if bitmap.Width > 0 && scale > 1 {
 			bitmap.Width = max(1, int(width))
 			bitmap.Height = max(1, int(height))
 		}
-		return bitmap
+		return bitmap, ""
 	}
-	return gfx.Bitmap{}
+	return gfx.Bitmap{}, ""
 }
 
 // imageDescent stands inline formulas on the baseline of the text around them.

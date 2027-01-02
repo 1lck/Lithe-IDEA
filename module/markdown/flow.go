@@ -33,7 +33,8 @@ const (
 
 	flowParagraphGap         = liveFontSize * 0.8
 	flowItemGap              = liveFontSize * 0.5
-	flowTableGap             = liveFontSize * 1.2
+	flowTableGap     float32 = 22
+	flowCodeHeaderH  float32 = 28
 	flowTOCGap       float32 = 20
 	flowTOCTail      float32 = 39
 	// Viva centers a rule in 13 points. Together they make 16 above and below.
@@ -339,18 +340,28 @@ func (w *previewWindow) flowBlock(line int) *liveBlock {
 	return &l.blocks[i]
 }
 
-func numberedCode(int) components.MarkdownCodeStyle {
-	return components.MarkdownCodeStyle{FirstLine: 1}
+func (w *previewWindow) liveCodeStyle(startLine int) components.MarkdownCodeStyle {
+	key := codeBlockKey{start: startLine, ordinal: 0}
+	opt := w.codeOptions(key)
+	style := components.MarkdownCodeStyle{
+		HeaderHeight: flowCodeHeaderH,
+		NoWrap:       opt.nowrap,
+	}
+	if opt.numbers {
+		style.FirstLine = 1
+	}
+	return style
 }
-func plainCode(int) components.MarkdownCodeStyle { return components.MarkdownCodeStyle{} }
 
 // layoutFlowBlock sets the type of one block. Indentation is the editor's, so
 // every text block is laid out as a plain paragraph.
 func (w *previewWindow) layoutFlowBlock(_ *gfx.Canvas, l editorview.DocBlockLayout) {
 	b := &l.Doc.Blocks[0]
 	style := l.Style
-	style.Size, style.LineHeight = liveFontSize, liveLineHeight
-	style.CodeSize, style.CodeLineHeight = flowCodeSize, flowCodeSize*1.6
+	bodySize := w.around.bodyFontSize()
+	codeSize := w.around.codeFontSize()
+	style.Size, style.LineHeight = bodySize, bodySize*1.6
+	style.CodeSize, style.CodeLineHeight = codeSize, codeSize*1.6
 	style.InlineCodePadX, style.InlineCodePadY = 4, 2.5
 	style.CodePadX, style.CodePadY = 8, 8
 	style.CellPadX, style.CellPadY = flowCellPadX, flowCellPadY
@@ -359,20 +370,25 @@ func (w *previewWindow) layoutFlowBlock(_ *gfx.Canvas, l editorview.DocBlockLayo
 		layoutMathBlock(style)
 		return
 	}
+	if align := w.htmlBlockAlign(l.StartLine); align != markdown.AlignLeft {
+		style.HeadingAlign = align
+		style.TextAlign = align
+		style.ImageAlign = align
+	}
 	switch b.Kind {
 	case markdown.Heading:
 		t := headingType[min(max(b.Level, 1), 6)]
-		size := liveFontSize * t.size
+		size := bodySize * t.size
 		style.Size = size / vivaHeadingScale
 		style.LineHeight = size * t.line / vivaHeadingScale
 		style.CodeSize = size
 		b.Level, b.Quote = 1, 0
 	case markdown.Item, markdown.Paragraph:
 		if toc, ok := l.Projection.(*tocProjection); ok && !toc.editing {
-			style.Size = flowCodeSize
+			style.Size = codeSize
 			style.LineHeight = style.Size * 1.6
 		} else if p, ok := l.Projection.(*inlineProjection); ok && p.definition {
-			style.Size = liveFontSize * 0.9
+			style.Size = bodySize * 0.9
 		}
 		b.Kind, b.Level, b.Quote, b.Number = markdown.Paragraph, 0, 0, 0
 		if p, ok := l.Projection.(*inlineProjection); ok && p.soleImage() {
@@ -380,9 +396,9 @@ func (w *previewWindow) layoutFlowBlock(_ *gfx.Canvas, l editorview.DocBlockLayo
 		}
 	case markdown.Code:
 		b.Quote = 0
-		style.CodeBlock = plainCode
-		if w.m.settings.get().CodeLineNumbersByDefault {
-			style.CodeBlock = numberedCode
+		line := l.StartLine
+		style.CodeBlock = func(int) components.MarkdownCodeStyle {
+			return w.liveCodeStyle(line)
 		}
 	case markdown.Table:
 		b.Quote = 0
@@ -395,10 +411,37 @@ func (w *previewWindow) layoutFlowBlock(_ *gfx.Canvas, l editorview.DocBlockLayo
 	}
 }
 
+// htmlBlockAlign reads common GitHub README alignment attributes on opening
+// HTML block tags (<p align="center">, <div align="center">, <center>, <h1 align="center">).
+func (w *previewWindow) htmlBlockAlign(startLine int) markdown.Align {
+	if w.sourceView == nil {
+		return markdown.AlignLeft
+	}
+	src := w.sourceView.TextSnapshot()
+	if startLine < 0 || startLine >= src.LineCount() {
+		return markdown.AlignLeft
+	}
+	line := strings.TrimSpace(strings.TrimSuffix(src.Line(startLine), "\r"))
+	if !strings.HasPrefix(line, "<") {
+		return markdown.AlignLeft
+	}
+	lower := strings.ToLower(line)
+	if strings.HasPrefix(lower, "<center") {
+		return markdown.AlignCenter
+	}
+	if strings.Contains(lower, `align="center"`) || strings.Contains(lower, `align='center'`) {
+		return markdown.AlignCenter
+	}
+	if strings.Contains(lower, `align="right"`) || strings.Contains(lower, `align='right'`) {
+		return markdown.AlignRight
+	}
+	return markdown.AlignLeft
+}
+
 // layoutMathBlock centers a formula, and keeps it in view under its source
 // while the source is edited.
 func layoutMathBlock(style *components.MarkdownStyle) {
-	style.CodeBlock = plainCode
+	style.CodeBlock = func(int) components.MarkdownCodeStyle { return components.MarkdownCodeStyle{} }
 	style.TextAlign = markdown.AlignCenter
 	style.ImageDescent = nil
 }
@@ -427,6 +470,7 @@ func (w *previewWindow) lookFlowBlock(line int, look *components.MarkdownLook) {
 	c := flowPalette(w.liveColors)
 	look.InlineCodeFill, look.CodeFill = c.fill, c.fill
 	look.Line = c.border
+	look.Link = w.liveColors.Accent
 	look.InlineCodeBorder, look.InlineCodeRadius, look.Radius = 1, 3, 3
 	switch {
 	case b.quote > 0 && b.alert == "":
@@ -481,10 +525,11 @@ func (w *previewWindow) paintFlowBlock(canvas *gfx.Canvas, p editorview.DocBlock
 		case markdown.Table:
 			w.paintTableGrid(canvas, p, dimFlow(c.border, p.Dimmed))
 		case markdown.Code:
-			if p.View != nil && w.m.settings.get().CodeLineNumbersByDefault {
+			if p.View != nil && w.liveCodeStyle(p.StartLine).FirstLine > 0 {
 				if codes := p.View.Codes(); len(codes) > 0 {
 					x := area.X + codes[0].Body.X - 8
-					canvas.Fill(gfx.Rect{X: x, Y: area.Y + 7, Width: 1, Height: max(area.Height-14, 0)}, dimFlow(c.rule, p.Dimmed))
+					topY := area.Y + flowCodeHeaderH + 4
+					canvas.Fill(gfx.Rect{X: x, Y: topY, Width: 1, Height: max(area.Bottom()-topY-6, 0)}, dimFlow(c.rule, p.Dimmed))
 				}
 			}
 		}
@@ -555,6 +600,11 @@ func (w *previewWindow) paintQuoteBars(canvas *gfx.Canvas, p editorview.DocBlock
 			shared = min(depth, l.blocks[i-1].quote)
 		}
 	}
+	if depth > 0 && alert != "" {
+		_, fill := alertPalette(alert, w.around.dark())
+		card := gfx.Rect{X: p.Bounds.X, Y: p.Bounds.Y, Width: max(p.Bounds.Width, p.Content.Right()-p.Bounds.X), Height: p.Bounds.Height}
+		canvas.Fill(card, dimFlow(fill, p.Dimmed))
+	}
 	for level := range depth {
 		color := c.border
 		if level == 0 && alert != "" {
@@ -598,6 +648,9 @@ func (w *previewWindow) paintListMarker(canvas *gfx.Canvas, p editorview.DocBloc
 func (w *previewWindow) paintHeadingBadge(canvas *gfx.Canvas, b *liveBlock, area gfx.Rect, c flowColors) {
 	v := w.sourceView
 	if b.level < 3 || v.ReadOnly() {
+		return
+	}
+	if w.gutter.hoverValid && w.gutter.hoverLine >= b.first && w.gutter.hoverLine <= b.last {
 		return
 	}
 	_, caret := v.SelectionOffsets()
@@ -690,10 +743,7 @@ func (w *previewWindow) underlineSpans(canvas *gfx.Canvas, p editorview.DocBlock
 			color = flowPalette(w.liveColors).muted
 		}
 		if sp.Link != "" {
-			color = gfx.RGB24(0x3B76D1)
-			if w.liveColors.Dark {
-				color = gfx.RGB24(0x589DF6)
-			}
+			color = w.liveColors.Accent
 		}
 		w.underlineRange(canvas, p.View, base.TextRange{Anchor: start, Focus: at}, sp.Text, dimFlow(color, p.Dimmed))
 	}
@@ -736,9 +786,13 @@ func (w *previewWindow) underlineRange(canvas *gfx.Canvas, view *components.Mark
 // liveFont makes a source row, such as an empty paragraph, as tall as a line of
 // body text whatever the code font's own height is.
 func liveFont(canvas *gfx.Canvas, face gfx.MonoFace) editorview.Font {
-	f := editorview.Font{Face: face, Size: liveFontSize, LineSpacing: 1.5}
-	if _, h := canvas.MonoCellSize(liveFontSize, face); h > 0 {
-		f.LineSpacing = liveLineHeight / h
+	return liveFontSized(canvas, face, liveFontSize)
+}
+
+func liveFontSized(canvas *gfx.Canvas, face gfx.MonoFace, bodySize float32) editorview.Font {
+	f := editorview.Font{Face: face, Size: bodySize, LineSpacing: 1.5}
+	if _, h := canvas.MonoCellSize(bodySize, face); h > 0 {
+		f.LineSpacing = (bodySize * 1.6) / h
 	}
 	return f
 }

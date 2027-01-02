@@ -1701,12 +1701,20 @@ func (p *inlineProjection) updateActive(caret int) bool {
 	}
 	markGroup := func(idx int) {
 		for idx >= 0 && idx < len(p.groups) {
+			g := p.groups[idx]
+			// Keep long link URLs hidden while editing inside the label so
+			// paragraphs never jump or re-wrap; short marks inside links
+			// (`[**bold**](url)`) still reveal their muted delimiters.
+			if g.kind == groupInline && g.isLink && g.bodyEnd > g.bodyStart && caret >= g.bodyStart && caret <= g.bodyEnd {
+				idx = g.parent
+				continue
+			}
 			if idx < 64 {
 				nextMask |= 1 << uint(idx)
 			} else {
 				nextExtra[idx-64] = true
 			}
-			idx = p.groups[idx].parent
+			idx = g.parent
 		}
 	}
 
@@ -1724,9 +1732,9 @@ func (p *inlineProjection) updateActive(caret int) bool {
 				}
 			}
 		}
-		// 3. Check inline groups (innermost match activates its full ancestor chain
-		// so `[**link**](url)` reveals both `**` and `[` + `](url)`, and `***x***`
-		// reveals both `*` and `**`).
+		// 3. Check inline groups (innermost match activates short formatting
+		// delimiters in muted gray, while link URLs stay hidden and editable
+		// via the stable anchored inspector popover).
 		innermost := -1
 		innerSpan := int(^uint(0) >> 1)
 		for gi, g := range p.groups {
@@ -1741,21 +1749,17 @@ func (p *inlineProjection) updateActive(caret int) bool {
 			}
 		}
 		if innermost >= 0 {
-			// Keep table columns stable while editing inside a link label;
-			// moving to `[` or past the label into `](url)` still reveals it.
-			g := p.groups[innermost]
-			if !(p.block.Kind == markdown.Table && g.isLink && g.bodyEnd > g.bodyStart && caret >= g.bodyStart && caret <= g.bodyEnd) {
-				markGroup(innermost)
-			}
+			markGroup(innermost)
 		}
-		// 4. Check standalone runs: escape pairs (`\*`), inline math (`$...$`),
-		// and flat inline runs (used by tableProjection).
+		// 4. Check standalone runs: escape pairs (`\*`), emoji replacements,
+		// and flat inline runs (used by tableProjection). Images and inline
+		// formulas (`r.span.Image != ""`) stay stably rendered in place so the
+		// paragraph never jumps height; they are edited via the anchored inspector.
 		for i, r := range p.runs {
 			if caret < r.start {
 				break
 			}
 			if r.span.Image != "" && caret > r.start && caret < r.end {
-				nextRun = i
 				break
 			}
 			if r.kind == runReplace && caret > r.start && caret < r.end {
@@ -1767,9 +1771,7 @@ func (p *inlineProjection) updateActive(caret int) bool {
 				break
 			}
 			if r.kind == runInline && r.group < 0 && caret < r.end && r.start != r.body && (caret > r.start || r.span.Text == "") {
-				// Keep table columns stable while editing a label. Moving past
-				// the label into its destination still exposes the source.
-				if p.block.Kind == markdown.Table && r.span.Link != "" && r.span.Text != "" && caret <= r.body+len(r.span.Text) {
+				if r.span.Link != "" && r.span.Text != "" && caret <= r.body+len(r.span.Text) {
 					break
 				}
 				nextRun = i
@@ -1788,6 +1790,69 @@ func (p *inlineProjection) updateActive(caret int) bool {
 	p.activeExtra = nextExtra
 	p.alertActive = nextAlertActive
 	return true
+}
+
+// inlineTarget describes a long-source inline element (link, image, or inline
+// math) at the caret so the UI can offer a stable anchored inspector popover
+// without expanding raw syntax inline.
+type inlineTarget struct {
+	kind  string // "link", "image", "math"
+	start int    // block-local source start byte
+	end   int    // block-local source end byte
+	label string // link text or image alt
+	dest  string // URL, image path, or LaTeX formula body
+}
+
+func (p *inlineProjection) targetAt(local int) (inlineTarget, bool) {
+	if p == nil || local < 0 || local > len(p.source) {
+		return inlineTarget{}, false
+	}
+	// Check images & inline math runs first (touching or inside).
+	for _, r := range p.runs {
+		if r.span.Image == "" {
+			continue
+		}
+		if local >= r.start && local <= r.end {
+			raw := p.source[r.start:r.end]
+			if body, ok := strings.CutPrefix(r.span.Image, technicalScheme+"inline:"); ok {
+				return inlineTarget{kind: "math", start: r.start, end: r.end, dest: body}, true
+			}
+			alt := ""
+			if strings.HasPrefix(raw, "![") {
+				if closeBracket := strings.Index(raw[2:], "]("); closeBracket >= 0 {
+					alt = raw[2 : 2+closeBracket]
+				}
+			}
+			return inlineTarget{kind: "image", start: r.start, end: r.end, label: alt, dest: r.span.Image}, true
+		}
+	}
+	// Check link groups (caret inside label or delimiters).
+	for _, g := range p.groups {
+		if g.kind == groupInline && g.isLink && local >= g.start && local <= g.end {
+			label := ""
+			if g.bodyStart >= 0 && g.bodyEnd >= g.bodyStart && g.bodyEnd <= len(p.source) {
+				label = p.source[g.bodyStart:g.bodyEnd]
+			}
+			dest := ""
+			for _, r := range p.runs {
+				if r.start >= g.start && r.end <= g.end && r.span.Link != "" {
+					dest = r.span.Link
+					break
+				}
+			}
+			if dest == "" && g.bodyEnd+2 <= g.end && strings.HasPrefix(p.source[g.bodyEnd:g.end], "](") && strings.HasSuffix(p.source[g.bodyEnd:g.end], ")") {
+				dest = strings.TrimSpace(p.source[g.bodyEnd+2 : g.end-1])
+			}
+			return inlineTarget{kind: "link", start: g.start, end: g.end, label: label, dest: dest}, true
+		}
+	}
+	// Check flat link runs (e.g. table cells).
+	for _, r := range p.runs {
+		if r.span.Link != "" && !strings.HasPrefix(r.span.Link, noteScheme) && !strings.HasPrefix(r.span.Link, noteBackScheme) && local >= r.start && local <= r.end {
+			return inlineTarget{kind: "link", start: r.start, end: r.end, label: r.span.Text, dest: r.span.Link}, true
+		}
+	}
+	return inlineTarget{}, false
 }
 
 func (p *inlineProjection) SetCaret(doc *markdown.Document, caret int) bool {

@@ -492,16 +492,16 @@ func TestLiveIssue3333HeadingsQuotesEscapesSelectionAndIME(t *testing.T) {
 		}
 		v.SetSelection(2, 2)
 
-		// 3. Backslash escapes, nested highlight+bold, and nested bold link URL reveal.
+		// 3. Backslash escapes, nested highlight+bold, and zero-jump nested bold link editing.
 		const pLine = 7
 		expect(pLine, "普通 *转义* 与 ==非高亮== 以及 高亮加粗 和 链接文字")
-		// Caret inside nested bold link reveals both `**` and `[` + `](url)`.
+		// Caret inside nested bold link reveals short `**` delimiters while keeping `](url)` hidden (zero-jump).
 		linkAt := strings.Index(src, "链接文字") + len("链接")
 		v.SetSelection(linkAt, linkAt)
-		expect(pLine, "普通 *转义* 与 ==非高亮== 以及 高亮加粗 和 [**链接文字**](https://example.org/very/long/path/docs)")
-		// Starting intra-block Shift+Left inside revealed link must NOT collapse and jump text.
+		expect(pLine, "普通 *转义* 与 ==非高亮== 以及 高亮加粗 和 **链接文字**")
+		// Starting intra-block Shift+Left inside link keeps layout stable without jumping URL text.
 		check(s.Keys("shift+left"))
-		expect(pLine, "普通 *转义* 与 ==非高亮== 以及 高亮加粗 和 [**链接文字**](https://example.org/very/long/path/docs)")
+		expect(pLine, "普通 *转义* 与 ==非高亮== 以及 高亮加粗 和 **链接文字**")
 
 		// 4. Keyboard Shift+Left across hidden long URL skips hidden URL in one keypress (no dead keys).
 		afterLink := strings.Index(src, "docs)") + len("docs)")

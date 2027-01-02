@@ -155,10 +155,15 @@ const (
 	// Cache ceilings and per-frame / per-block time budgets.
 	// docLayoutFrameLimit slices multi-block layout across frames; docLayoutSlowLimit
 	// bounds any single pathological block while tolerating cold OS/CJK font shaping.
-	docCacheMaxBytes    = 512 << 10
-	docCacheMaxEntries  = 32
-	docLayoutFrameLimit = 500 * time.Microsecond
-	docLayoutSlowLimit  = 16 * time.Millisecond
+	// Flow documents (e.g. live Markdown) render the whole viewport as blocks, so they
+	// use a wider per-frame slice and slow-block ceiling to avoid multi-frame pop-in or
+	// permanent rejection on cold CJK/table shaping.
+	docCacheMaxBytes        = 512 << 10
+	docCacheMaxEntries      = 32
+	docLayoutFrameLimit     = 500 * time.Microsecond
+	docFlowLayoutFrameLimit = 4 * time.Millisecond
+	docLayoutSlowLimit      = 16 * time.Millisecond
+	docFlowLayoutSlowLimit  = 48 * time.Millisecond
 )
 
 // displayRowKind distinguishes a normal source row (possibly wrapped) from a
@@ -346,6 +351,30 @@ func (v *View) SetDocRenderDefault(on bool) {
 // with rendered mode requested.
 func (v *View) DocRenderDefault() bool {
 	return v.docs.renderDefault
+}
+
+// InvalidateDocBlockLayouts forces matching doc blocks to re-measure on the
+// next paint while keeping their active views and geometry intact until the
+// new layout completes. A nil predicate invalidates all blocks.
+func (v *View) InvalidateDocBlockLayouts(match func(startLine, endLine int) bool) {
+	d := &v.docs
+	if len(d.blocks) == 0 {
+		return
+	}
+	changed := false
+	for i := range d.blocks {
+		e := &d.blocks[i]
+		if match != nil && !match(e.startLine, e.endLine) {
+			continue
+		}
+		e.measuredWidth = 0
+		e.rejectedSlow = false
+		e.deferredEpoch = 0
+		changed = true
+	}
+	if changed {
+		d.activeDirty = true
+	}
 }
 
 // ClearDocBlocks drops all document-scoped doc block candidates, active
@@ -1895,7 +1924,11 @@ func (v *View) prepareDocBlocks(canvas *gfx.Canvas, cols int, wasPainted bool, w
 		if e.deferredEpoch == d.budgetEpoch {
 			continue
 		}
-		if layoutsDone > 0 && v.docNow().Sub(frameStart) >= docLayoutFrameLimit {
+		frameLimit := docLayoutFrameLimit
+		if d.cb.Flow {
+			frameLimit = docFlowLayoutFrameLimit
+		}
+		if layoutsDone > 0 && v.docNow().Sub(frameStart) >= frameLimit {
 			hasMorePending = true
 			break
 		}
@@ -1944,8 +1977,12 @@ func (v *View) layoutDocBlockEntry(canvas *gfx.Canvas, entry *docBlockEntry, sty
 	height := v.layoutFlowBlock(canvas, entry, style, contentWidth)
 	elapsed := v.docNow().Sub(start)
 
-	// Per-block circuit breaker (> docLayoutSlowLimit): permanently reject for this (blockID, hash, width, fontKey).
-	if elapsed > docLayoutSlowLimit {
+	// Per-block circuit breaker (> slowLimit): reject for this (blockID, hash, width, fontKey).
+	slowLimit := docLayoutSlowLimit
+	if d.cb.Flow {
+		slowLimit = docFlowLayoutSlowLimit
+	}
+	if elapsed > slowLimit {
 		entry.view = nil
 		entry.rejectedSlow = true
 		entry.rejectedSlowHash = entry.contentHash
@@ -2542,9 +2579,14 @@ func (v *View) projectedIntraBlockVertical(ab activeDocBlock, e *docBlockEntry, 
 	if !ok {
 		return 0, false
 	}
-	step := max(curR.Height*0.5, 4)
+	// Cap probe step at 10px so tall inline images or formulas cannot step
+	// right over adjacent wrapped prose lines.
+	step := min(max(curR.Height*0.35, 4), 10)
 	topLimit := e.paintedY
-	botLimit := e.paintedY + max(e.measuredHeight, curR.Height)
+	if firstR, ok := e.view.CaretAt(0); ok {
+		topLimit = min(topLimit, firstR.Y)
+	}
+	botLimit := max(e.paintedY+max(e.measuredHeight, curR.Height), curR.Y+curR.Height)
 	if dir > 0 {
 		for y := curR.Y + max(curR.Height, 1) + 2; y <= botLimit+1; y += step {
 			vis, ok := e.view.OffsetAt(gfx.Point{X: goalX, Y: min(y, botLimit)})
@@ -2617,9 +2659,18 @@ func (v *View) moveVerticalToRow(nextRow, dir int, goalX float32, extend bool) {
 		ab := v.docs.active[dr.block]
 		e := &v.docs.blocks[ab.blockIdx]
 		if e.projection != nil && e.view != nil && e.measuredHeight > 0 {
-			probeY := e.paintedY + 2
-			if dir < 0 {
-				probeY = e.paintedY + max(e.measuredHeight-2, 1)
+			probeY := e.paintedY + 4
+			if dir > 0 {
+				if firstR, ok := e.view.CaretAt(0); ok {
+					probeY = firstR.Y + max(firstR.Height*0.5, 2)
+				}
+			} else {
+				probeY = e.paintedY + max(e.measuredHeight-4, 1)
+				base := v.text.LineStart(ab.startLine)
+				lastVis := e.projection.VisibleOffset(v.lineEnd(ab.endLine) - base)
+				if lastR, ok := e.view.CaretAt(lastVis); ok {
+					probeY = lastR.Y + max(lastR.Height*0.5, 2)
+				}
 			}
 			if vis, ok := e.view.OffsetAt(gfx.Point{X: goalX, Y: probeY}); ok {
 				v.moveTo(v.projectedBlockOffset(ab, e, vis, false), extend)
@@ -2628,9 +2679,9 @@ func (v *View) moveVerticalToRow(nextRow, dir int, goalX float32, extend bool) {
 			}
 		}
 		if dir > 0 {
-			v.moveTo(v.text.LineStart(ab.startLine), extend)
+			v.moveTo(v.snapHiddenMarker(v.text.LineStart(ab.startLine)), extend)
 		} else {
-			v.moveTo(v.lineEnd(ab.endLine), extend)
+			v.moveTo(v.snapHiddenMarker(v.lineEnd(ab.endLine)), extend)
 		}
 		v.goalX = goalX
 		return

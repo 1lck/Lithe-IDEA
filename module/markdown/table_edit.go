@@ -18,11 +18,66 @@ import (
 type tableProjection struct {
 	inline  inlineProjection
 	columns int
+	quote   int
 	cells   []locatorSpan
 	align   []markdown.Align
 }
 
+// skipQuotePrefix advances past up to quote leading blockquote markers ('>'
+// with optional surrounding spaces) on a single table line.
+func skipQuotePrefix(line string, quote int) int {
+	if quote <= 0 {
+		return 0
+	}
+	i := 0
+	for q := 0; q < quote; q++ {
+		j := i
+		for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
+			j++
+		}
+		if j >= len(line) || line[j] != '>' {
+			break
+		}
+		j++
+		if j < len(line) && line[j] == ' ' {
+			j++
+		}
+		i = j
+	}
+	return i
+}
+
+// tableQuotePrefix extracts the leading blockquote marker prefix (e.g. "> ")
+// from the first line of a raw table block.
+func tableQuotePrefix(raw string) string {
+	first := raw
+	if nl := strings.IndexByte(first, '\n'); nl >= 0 {
+		first = first[:nl]
+	}
+	first = strings.TrimSuffix(first, "\r")
+	i := 0
+	for {
+		j := i
+		for j < len(first) && (first[j] == ' ' || first[j] == '\t') {
+			j++
+		}
+		if j >= len(first) || first[j] != '>' {
+			break
+		}
+		j++
+		if j < len(first) && first[j] == ' ' {
+			j++
+		}
+		i = j
+	}
+	return first[:i]
+}
+
 func tableRanges(src string, cols int) []locatorSpan {
+	return tableRangesQuoted(src, cols, 0)
+}
+
+func tableRangesQuoted(src string, cols, quote int) []locatorSpan {
 	if cols <= 0 || len(src) > maxLiveBlockBytes {
 		return nil
 	}
@@ -31,7 +86,8 @@ func tableRanges(src string, cols int) []locatorSpan {
 	for raw := range strings.SplitSeq(src, "\n") {
 		if row != 1 {
 			line := strings.TrimSuffix(raw, "\r")
-			start := len(line) - len(strings.TrimLeft(line, " \t"))
+			start := skipQuotePrefix(line, quote)
+			start += len(line[start:]) - len(strings.TrimLeft(line[start:], " \t"))
 			hasLeadPipe := start < len(line) && line[start] == '|'
 			if hasLeadPipe {
 				start++
@@ -75,12 +131,12 @@ func tableRanges(src string, cols int) []locatorSpan {
 }
 
 func newTableProjection(doc *markdown.Document, src string, refDefs string) *tableProjection {
-	if len(doc.Blocks) != 1 || doc.Blocks[0].Kind != markdown.Table || doc.Blocks[0].Quote != 0 || doc.Source() != src {
+	if len(doc.Blocks) != 1 || doc.Blocks[0].Kind != markdown.Table || doc.Source() != src {
 		return nil
 	}
 	b := doc.Blocks[0]
 	parsed := doc.Cells(&b)
-	ranges := tableRanges(src, b.Columns)
+	ranges := tableRangesQuoted(src, b.Columns, b.Quote)
 	if len(ranges) == 0 || len(ranges) != len(parsed) {
 		return nil
 	}
@@ -94,7 +150,7 @@ func newTableProjection(doc *markdown.Document, src string, refDefs string) *tab
 			compCaret:     -1,
 			runs:          make([]inlineRun, 0, len(parsed)*2),
 		},
-		columns: b.Columns, cells: ranges, align: make([]markdown.Align, b.Columns),
+		columns: b.Columns, quote: b.Quote, cells: ranges, align: make([]markdown.Align, b.Columns),
 	}
 	for i, cell := range parsed {
 		if i < b.Columns {
@@ -187,13 +243,9 @@ func (t *tableProjection) rebuildTableDoc(doc *markdown.Document) {
 			r := t.inline.runs[j]
 			emitCompIfDue(r.start)
 			if r.span.Image != "" {
-				sp := r.span
-				if j == t.inline.active {
-					sp.Image = ""
-					sp.Style = markdown.Mono | syntaxStyle
-					sp.Text = t.inline.source[r.start:r.end]
-				}
-				out = l.appendSpan(out, r.start, r.end, sp)
+				// Keep inline images and inline math rendered inside table cells
+				// (zero-jump); edit via the anchored inline inspector.
+				out = l.appendSpan(out, r.start, r.end, r.span)
 				j++
 				continue
 			}
@@ -552,8 +604,9 @@ func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
 			return true
 		}
 		at := trimCR(src, src.LineEnd(b.last))
-		row := w.newline() + "|" + strings.Repeat("  |", grid.columns)
-		caret := at + len(w.newline()) + 2 + 4*(next-len(grid.cells))
+		prefix := tableQuotePrefix(src.Line(b.first))
+		row := w.newline() + prefix + "|" + strings.Repeat("  |", grid.columns)
+		caret := at + len(w.newline()) + len(prefix) + 2 + 4*(next-len(grid.cells))
 		return w.replaceSource(at, at, row, caret, caret)
 	}
 	target := grid.cells[next]
@@ -570,7 +623,8 @@ func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
 }
 
 // escapeTableTextInput sanitizes pipes and newlines typed or pasted inside a
-// live table cell so column alignment and row structure stay intact.
+// live table cell, and expands multi-cell TSV or Markdown table pastes across
+// the table grid in a single undoable edit.
 func (w *previewWindow) escapeTableTextInput(start, end int, text string) bool {
 	if w.isReadOnly() {
 		return false
@@ -583,6 +637,17 @@ func (w *previewWindow) escapeTableTextInput(start, end int, text string) bool {
 	if start < base+cell.start || end > base+grid.paddingEnd(cell.end) {
 		return false
 	}
+	if pasted := parsePastedTableGrid(text); len(pasted) > 1 || (len(pasted) == 1 && len(pasted[0]) > 1) {
+		return w.mutateActiveTable(func(raw string, cols, rIdx, cIdx int, nl string) (string, int, bool) {
+			next, nextCols, changed := tablePasteGrid(raw, cols, rIdx, cIdx, pasted, nl)
+			if !changed {
+				return "", 0, false
+			}
+			endRow := rIdx + len(pasted) - 1
+			endCol := min(cIdx+len(pasted[len(pasted)-1])-1, nextCols-1)
+			return next, tableCellCaretOffset(next, nextCols, endRow, endCol), true
+		})
+	}
 	if text == "|" && start > base+cell.start && isEscapedAt(grid.inline.source, start-base) {
 		return false
 	}
@@ -591,6 +656,112 @@ func (w *previewWindow) escapeTableTextInput(start, end int, text string) bool {
 		return false
 	}
 	return w.replaceSource(start, end, sanitized, start+len(sanitized), start+len(sanitized))
+}
+
+// parsePastedTableGrid parses tab-separated (spreadsheet TSV) or Markdown
+// pipe-table text into a 2D grid of cell strings. Returns nil for single-cell
+// plain text.
+func parsePastedTableGrid(text string) [][]string {
+	normalized := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	trimmed := strings.TrimRight(normalized, "\n")
+	if trimmed == "" {
+		return nil
+	}
+	lines := strings.Split(trimmed, "\n")
+	if strings.ContainsRune(trimmed, '\t') {
+		grid := make([][]string, 0, len(lines))
+		for _, line := range lines {
+			cols := strings.Split(line, "\t")
+			for i := range cols {
+				cols[i] = sanitizeTableCellText(strings.TrimSpace(cols[i]))
+			}
+			grid = append(grid, cols)
+		}
+		return grid
+	}
+	if len(lines) < 2 {
+		return nil
+	}
+	// Check for Markdown pipe-table paste (every non-empty line contains '|').
+	var grid [][]string
+	for idx, line := range lines {
+		s := strings.TrimSpace(line)
+		if s == "" || !strings.ContainsRune(s, '|') {
+			return nil
+		}
+		cells := splitTableRowCells(s)
+		if len(cells) < 2 {
+			return nil
+		}
+		// Skip the alignment separator row if pasting a full Markdown table.
+		if idx == 1 && isMarkdownTableSeparatorRow(cells) {
+			continue
+		}
+		for i := range cells {
+			cells[i] = sanitizeTableCellText(cells[i])
+		}
+		grid = append(grid, cells)
+	}
+	if len(grid) == 0 {
+		return nil
+	}
+	return grid
+}
+
+func isMarkdownTableSeparatorRow(cells []string) bool {
+	if len(cells) == 0 {
+		return false
+	}
+	for _, c := range cells {
+		s := strings.Trim(strings.TrimSpace(c), ":")
+		if len(s) < 1 || strings.Trim(s, "-") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func tablePasteGrid(raw string, cols, startRow, startCol int, pasted [][]string, nl string) (string, int, bool) {
+	rows := parseTableRows(raw, cols)
+	if len(rows) < 2 || len(pasted) == 0 {
+		return "", cols, false
+	}
+	prefix := tableQuotePrefix(raw)
+	maxCols := cols
+	for _, pr := range pasted {
+		if need := startCol + len(pr); need > maxCols {
+			maxCols = min(need, 16)
+		}
+	}
+	if maxCols > cols {
+		for i := range rows {
+			for len(rows[i]) < maxCols {
+				val := ""
+				if i == 1 {
+					val = "---"
+				}
+				rows[i] = append(rows[i], val)
+			}
+		}
+	}
+	for dr, pr := range pasted {
+		logicalRow := startRow + dr
+		physRow := logicalRow
+		if logicalRow >= 1 {
+			physRow = logicalRow + 1 // skip alignment separator row
+		}
+		for len(rows) <= physRow {
+			rows = append(rows, make([]string, maxCols))
+		}
+		for dc, val := range pr {
+			c := startCol + dc
+			if c >= maxCols {
+				break
+			}
+			rows[physRow][c] = val
+		}
+	}
+	return joinTableRowsPrefixed(rows, prefix, nl), maxCols, true
 }
 
 func sanitizeTableCellText(text string) string {
@@ -671,8 +842,12 @@ func parseTableRows(raw string, cols int) [][]string {
 	if len(lines) < 2 {
 		return nil
 	}
+	quote := strings.Count(tableQuotePrefix(raw), ">")
 	rows := make([][]string, 0, len(lines))
 	for _, line := range lines {
+		if quote > 0 {
+			line = line[skipQuotePrefix(line, quote):]
+		}
 		cells := splitTableRowCells(line)
 		for len(cells) < cols {
 			cells = append(cells, "")
@@ -686,9 +861,13 @@ func parseTableRows(raw string, cols int) [][]string {
 }
 
 func joinTableRows(rows [][]string, nl string) string {
+	return joinTableRowsPrefixed(rows, "", nl)
+}
+
+func joinTableRowsPrefixed(rows [][]string, prefix, nl string) string {
 	out := make([]string, len(rows))
 	for i, r := range rows {
-		out[i] = formatTableRow(r)
+		out[i] = prefix + formatTableRow(r)
 	}
 	return strings.Join(out, nl)
 }
@@ -699,7 +878,7 @@ func tableSetColumnAlign(raw string, cols, col int, align markdown.Align, nl str
 		return "", false
 	}
 	rows[1][col] = tableAlignSeparator(align)
-	return joinTableRows(rows, nl), true
+	return joinTableRowsPrefixed(rows, tableQuotePrefix(raw), nl), true
 }
 
 func tableInsertRow(raw string, cols, afterRow int, nl string) (string, int, bool) {
@@ -707,18 +886,19 @@ func tableInsertRow(raw string, cols, afterRow int, nl string) (string, int, boo
 	if len(rows) < 2 {
 		return "", 0, false
 	}
+	prefix := tableQuotePrefix(raw)
 	insertPhys := 2
 	if afterRow >= 1 {
 		insertPhys = min(afterRow+2, len(rows))
 	}
 	blank := make([]string, cols)
 	rows = append(rows[:insertPhys], append([][]string{blank}, rows[insertPhys:]...)...)
-	joined := joinTableRows(rows, nl)
+	joined := joinTableRowsPrefixed(rows, prefix, nl)
 	off := 0
 	for i := 0; i < insertPhys; i++ {
-		off += len(formatTableRow(rows[i])) + len(nl)
+		off += len(prefix) + len(formatTableRow(rows[i])) + len(nl)
 	}
-	return joined, off + 2, true
+	return joined, off + len(prefix) + 2, true
 }
 
 func tableDeleteRow(raw string, cols, rowIdx int, nl string) (string, bool) {
@@ -732,7 +912,7 @@ func tableDeleteRow(raw string, cols, rowIdx int, nl string) (string, bool) {
 		rows[0], phys = rows[2], 2
 	}
 	rows = append(rows[:phys], rows[phys+1:]...)
-	return joinTableRows(rows, nl), true
+	return joinTableRowsPrefixed(rows, tableQuotePrefix(raw), nl), true
 }
 
 func tableInsertColumn(raw string, cols, afterCol int, headerLabel, nl string) (string, bool) {
@@ -751,7 +931,7 @@ func tableInsertColumn(raw string, cols, afterCol int, headerLabel, nl string) (
 		r := rows[i]
 		rows[i] = append(r[:idx], append([]string{val}, r[idx:]...)...)
 	}
-	return joinTableRows(rows, nl), true
+	return joinTableRowsPrefixed(rows, tableQuotePrefix(raw), nl), true
 }
 
 func tableDeleteColumn(raw string, cols, col int, nl string) (string, bool) {
@@ -762,7 +942,7 @@ func tableDeleteColumn(raw string, cols, col int, nl string) (string, bool) {
 	for i := range rows {
 		rows[i] = append(rows[i][:col], rows[i][col+1:]...)
 	}
-	return joinTableRows(rows, nl), true
+	return joinTableRowsPrefixed(rows, tableQuotePrefix(raw), nl), true
 }
 
 // tableResize cuts or extends a table to rows by cols, with its header row
@@ -786,7 +966,7 @@ func tableResize(raw string, cols, toRows, toCols int, nl string) (string, bool)
 		}
 		rows[i] = r[:toCols]
 	}
-	return joinTableRows(rows, nl), true
+	return joinTableRowsPrefixed(rows, tableQuotePrefix(raw), nl), true
 }
 
 func (w *previewWindow) resizeActiveTable(toRows, toCols int) bool {
@@ -820,7 +1000,8 @@ func (w *previewWindow) mutateActiveTable(fn func(raw string, cols, rowIdx, colI
 }
 
 func tableCellCaretOffset(raw string, cols, rowIdx, colIdx int) int {
-	cells := tableRanges(raw, cols)
+	quote := strings.Count(tableQuotePrefix(raw), ">")
+	cells := tableRangesQuoted(raw, cols, quote)
 	if len(cells) == 0 || cols <= 0 {
 		return 2
 	}

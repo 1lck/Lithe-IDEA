@@ -97,8 +97,8 @@ func TestTechnicalVisual(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The two formulas, the number of the second and the diagram.
-	if len(w.technical.items) != 4 {
+	// The two formulas and the diagram (equation numbers render natively as text).
+	if len(w.technical.items) != 3 {
 		t.Fatalf("render count %d", len(w.technical.items))
 	}
 	for k, b := range w.technical.items {
@@ -144,7 +144,7 @@ func TestTechnicalLiveEditing(t *testing.T) {
 		for _, tc := range []struct {
 			line       int
 			word, want string
-		}{{2, "inside", "**outer *inside* end** and link"}, {2, "link", "outer inside end and [**link**](url)"}, {4, "println", "var x = 1\n\tprintln(x)"}} {
+		}{{2, "inside", "**outer *inside* end** and link"}, {2, "link", "outer inside end and **link**"}, {4, "println", "var x = 1\n\tprintln(x)"}} {
 			at := strings.Index(src, tc.word) + 1
 			v.SetSelection(at, at)
 			if err := s.Frame(); err != nil {

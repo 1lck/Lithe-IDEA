@@ -289,6 +289,9 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 		Role: gfx.RoleTerminal,
 		Text: w.writingInput(v),
 		Key: func(e gfx.KeyEvent) gfx.EventResult {
+			if w.findShortcut(e) {
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 			if w.writingKey(e) {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
@@ -335,6 +338,9 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 func (w *previewWindow) sourceShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if w.sourceView == nil || w.code.fullscreen.open {
 		return gfx.EventResult{}
+	}
+	if w.findShortcut(event) {
+		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if w.writingShortcut(event) {
 		return gfx.EventResult{Handled: true, Repaint: true}
@@ -403,7 +409,12 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 				prefs := w.m.settings.get()
 				if w.mode == modePreview {
 					w.liveColors = look.Colors
-					v.SetFont(liveFont(dc.Canvas, w.around.mono))
+					bodySize := w.around.bodyFontSize()
+					if w.lastFontSize != 0 && w.lastFontSize != bodySize {
+						v.InvalidateDocBlockLayouts(nil)
+					}
+					w.lastFontSize = bodySize
+					v.SetFont(liveFontSized(dc.Canvas, w.around.mono, bodySize))
 					w.prepareLiveEditing(v)
 					images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
 					v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
@@ -412,7 +423,7 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 						dc.Canvas.RequestFrame()
 					}
 				} else {
-					v.SetFont(editorview.Font{Face: w.around.mono})
+					v.SetFont(editorview.Font{Face: w.around.mono, Size: w.around.fontSize})
 					v.SetPresentation(editorview.Presentation{
 						FocusMode:      prefs.FocusMode,
 						TypewriterMode: prefs.TypewriterMode,
@@ -440,8 +451,19 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	switch w.mode {
 	case modePreview:
 		layout := resolveLayout(w.m.settings.get(), float64(bounds.Width), float64(previewPadding), 0, "")
+		showFM := w.frontMatter != nil
+		if showFM && w.sourceView != nil {
+			_, sy := w.sourceView.ScrollOffset()
+			limit := float32(24)
+			if w.fmExpanded {
+				limit = 120
+			}
+			if sy > limit {
+				showFM = false
+			}
+		}
 		ui.Column().Fill().Clip().Children(func() {
-			if w.frontMatter != nil {
+			if showFM {
 				w.declareFrontMatterCard(look, float32(layout.MaxWidth))
 			}
 			ui.Column().Fill().PadSides(8, 0, 8, 0).Children(func() {
