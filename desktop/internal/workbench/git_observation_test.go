@@ -506,23 +506,28 @@ func checkGitHeadDuringStatus(t *testing.T, statusErr error) {
 		testKernel: &testKernel{Client: core.NewClient(), status: old},
 		started:    make(chan struct{}), release: make(chan struct{}),
 	}
-	h, p, _, _, _ := newObservationStubHarness(t, k)
 	logger := &treeRecordingLog{}
-	h.app.logSink = logger
-	release := sync.OnceFunc(func() { close(k.release) })
-	t.Cleanup(release)
 	gate := &gitStatusGate{Kernel: k, requests: make(chan chan gitStatusAnswer, 2)}
-	h.app.kernel = struct {
+	kernel := struct {
 		*gitStatusGate
 		gitObserveKernel
 	}{gate, k}
+	h := newHarnessWithOptions(t, Options{Kernel: kernel, Logs: logger, Store: newBuildReloadStore(t)})
+	release := sync.OnceFunc(func() { close(k.release) })
+	t.Cleanup(release)
+	h.app.openProject(t.TempDir())
+	p := h.app.project
 	t.Cleanup(p.cancel)
+	gate.next(t) <- gitStatusAnswer{status: old}
+	h.await("initial status", func() bool { return p.git.branch() == "main" })
 	// A linked worktree's HEAD can be outside the project and the common directory.
 	dir := t.TempDir()
-	p.observe.metadata.GitDirectory = dir
+	p.observe.metadata = &core.GitMetadataContext{
+		RepositoryRoot: p.root, WorkspaceRoot: p.root, GitDirectory: dir, GitCommonDirectory: t.TempDir(),
+	}
 	watch := &stubGitDirWatch{}
 	slot := &documentWatch{watch: watch}
-	p.observe.watches[dir] = slot
+	p.observe.watches = map[string]*documentWatch{dir: slot}
 	h.app.loadGit(p)
 	running := gate.next(t)
 	switchBranch := func(branch string) {
