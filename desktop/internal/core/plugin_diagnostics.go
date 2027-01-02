@@ -92,9 +92,8 @@ func (d PluginDiagnostic) DisplaySeverity() string {
 
 // PluginDiagnosticsEvent is the payload of the session's diagnostics event.
 //
-// Core accepts diagnostics only for documents open in the current session and only
-// when a versioned payload matches the document's current version, so a payload
-// that reaches the host already belongs to the document it names.
+// Versioned reports belong to a matching open buffer. Unversioned reports may
+// also describe an included workspace file without an open editor.
 type PluginDiagnosticsEvent struct {
 	// URI is the document the diagnostics belong to.
 	URI string `json:"uri"`

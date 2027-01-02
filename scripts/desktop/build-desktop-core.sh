@@ -555,7 +555,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #448: Before Launch behavior booleans on run configurations (Refs #2173).
 # Core main #449: localize agent display names and build-system labels (#2493, #2139).
 # Core main #451: local branch protection defaults, override precedence, draft validation, and write gates (includes #452).
-PINNED_CORE_REVISION="c345ff1a949e1971b18353c7bd86e54bd51bb895"
+# Core #458: backport LSP workspace diagnostics onto #451 until the IDE host migration (#3668).
+PINNED_CORE_REVISION="062b029628ac7fcd483592708a8c52775563532d"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
