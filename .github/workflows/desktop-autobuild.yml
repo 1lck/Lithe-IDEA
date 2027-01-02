@@ -178,8 +178,7 @@ jobs:
         uses: ./.github/actions/resolve-desktop-core-pin
 
       # Desktop CI on Windows saves this staged Core too. enableCrossOsArchive lets the Windows-built
-      # and the Linux-built copy share one key: both are the same Windows static library and
-      # lithe-mcp.exe.
+      # and the Linux-built copy share one key: both are the same Windows static library.
       - name: Restore staged Windows release Core
         id: core-stage
         uses: actions/cache/restore@v6
@@ -288,10 +287,6 @@ jobs:
         with:
           name: core-windows-amd64-release
           path: .artifacts/desktop/lithe-core/x86_64-pc-windows-gnu/release
-
-      - name: Restore Windows helper executable mode
-        if: matrix.os == 'windows'
-        run: chmod 0755 .artifacts/desktop/lithe-core/x86_64-pc-windows-gnu/release/bin/lithe-mcp.exe
 
       - name: Set up Go
         uses: actions/setup-go@v7

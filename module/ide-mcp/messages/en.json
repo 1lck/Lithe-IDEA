@@ -1,0 +1,14 @@
+{
+  "title": "Connect an external assistant to this project",
+  "noProject": "Open one trusted local project to use this connection.",
+  "enable": "Enable IDE connection",
+  "help": "Clients can inspect build models, run configurations and console output for this project. Logs can contain sensitive information. Closing the project revokes access.",
+  "configure": "Allow changes to build options",
+  "configureHelp": "Writes local build configuration overrides for this project and reloads the build model.",
+  "execute": "Allow build, run, restart and stop",
+  "executeHelp": "These actions can run project code and use the network.",
+  "copy": "Copy MCP configuration",
+  "text": "Copy for a text-only client",
+  "copied": "Configuration copied.",
+  "failed": "The operation failed. Check project trust, host compatibility and other open windows."
+}

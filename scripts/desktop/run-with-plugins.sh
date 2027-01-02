@@ -118,8 +118,9 @@ for p in data.get("plugins", []):
         if not hits:
             continue
         matched_filters.update(hits)
-    # bundle-plugins embeds only default modules. Only this staging copy is changed.
-    p["defaultBundled"] = True
+    # Optional archives stay installable on demand in development too.
+    if not p.get("optional"):
+        p["defaultBundled"] = True
     selected.append(p)
 if filters:
     missing = [f for f in filters if f not in matched_filters]

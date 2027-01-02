@@ -15,6 +15,7 @@
 
 | 路径 | 内容 | 能否复制 |
 | --- | --- | --- |
+| `module/ide-mcp/.artifacts/build.*/`、`module/ide-mcp/dist/` | 可选插件的本次构建临时目录和分发包 | 临时目录退出即删。仅在源版本、GOOS、GOARCH、Go 工具链与签名身份相同时可复制完整分发包 |
 | `.artifacts/desktop/` | Core 源码检出与 Cargo 目录（`lithe-core-rust/`）、暂存的静态库和头文件（`lithe-core/<profile>/`）、桌面程序（`bin/`） | 可复制。两边的 `PINNED_CORE_REVISION`、固定的 Viva、平台、架构和工具链都相同，源检出没有在编译，并且没有使用 `LITHE_CORE_RUST_DIR` |
 | `.artifacts/desktop/tools/viva-<版本>/` | 打包和签名更新源用的 `viva` 命令 | 随上一行复制，前提相同。不满足时删掉重建 |
 | `.artifacts/desktop/remote-server/` | 远端服务程序与清单，由 `build-remote-server.sh` 生成 | 随第一行复制，另要求 Rust 目标相同。使用前运行 `scripts/desktop/verify/verify-remote-server-artifacts.mjs` |
@@ -51,7 +52,6 @@ Core 构建的几个要点：
 
 | 生成文件 | 构建标签 | 运行时去向 |
 | --- | --- | --- |
-| `desktop/internal/idehelp/lithe-mcp.bin` | `lithe_bundled_helper` | 应用数据目录的 `ide-host/bin/`。开发运行改用 `LITHE_IDE_HELPER` |
 | `desktop/internal/remoteserver/<目标>.bin` 与清单 | `lithe_bundled_remote_server` | 用户缓存的 `Lithe/remote-server/<目标>/`，再上传到远程主机。开发运行改用 `LITHE_REMOTE_SERVER_STAGE` |
 | `desktop/internal/buildinfo/package_info.go` | `lithe_package_info` | 编进程序。记录更新渠道、构建时间、提交和更新公钥 |
 
@@ -75,6 +75,7 @@ Core 构建的几个要点：
 
 | 位置 | 内容与生命周期 |
 | --- | --- |
+| IDE MCP 插件私有状态目录 `connections/` | 按项目存放回环连接描述文件与互斥锁。授权终止后删除描述文件，进程退出释放锁。含临时凭据，禁止复制。运行时只读插件包，不改变签名与补丁基线。 |
 | `<配置>/Lithe Desktop/` | 设置、最近项目（`recent-projects-v2.json`）、主题、搜索偏好、工具链登记与信任记录、编辑器最近文件。只在用户操作时写入 |
 | `<配置>/Lithe Desktop/EditorRecovery/` | 未保存内容和 Scratch 的恢复副本。保存成功后删除，Scratch 保留到另存或丢弃 |
 | `<配置>/Lithe/cli/bin/` | 用户注册的 `lithe` 命令，随注册移除 |

@@ -130,6 +130,9 @@ type MarketplacePlugin struct {
 	Dependencies []PluginDependency `json:"dependencies"`
 	// Bundled is native-only provenance, never a claim from a remote index.
 	Bundled bool `json:"-"`
+	// Optional marks an official packaged plugin that is available in the offline
+	// official catalog for on-demand install without being pre-installed on startup.
+	Optional bool `json:"-"`
 	// Overview is a bundled plugin's introduction in Markdown, and LocalizedOverviews its
 	// translations by language tag. No remote index carries one.
 	Overview           string            `json:"-"`
