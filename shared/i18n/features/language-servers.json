@@ -558,15 +558,46 @@
       ]
     },
     {
-      "id": "desktop.languageServers.noDownloads",
-      "description": "Language Servers page: no more packages match this platform and language",
+      "id": "desktop.languageServers.more",
+      "description": "Expandable list of other servers and plugin packages for a configured language",
       "platforms": [
         "desktop"
       ]
     },
     {
-      "id": "desktop.languageServers.pluginTip",
-      "description": "Visible on the Language Servers form when no language plugin provides the selected server.",
+      "id": "desktop.languageServers.diagnostics",
+      "description": "Server role for a diagnostic provider",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.lintFormat",
+      "description": "Server role for a linter and formatter",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.framework",
+      "description": "Server role for a framework-specific provider",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.languageServers.specialized",
+      "description": "Notice before choosing a specialized server in place of a general one",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "focus": "string"
+      }
+    },
+    {
+      "id": "desktop.languageServers.noDownloads",
+      "description": "Language Servers page: no more packages match this platform and language",
       "platforms": [
         "desktop"
       ]
@@ -774,8 +805,12 @@
       "desktop.languageServers.browse": "Choose an executable",
       "desktop.languageServers.workspaceHelp": "The server receives these settings for this workspace. Apply restarts the affected server.",
       "desktop.languageServers.downloads": "Find language servers and plugins",
+      "desktop.languageServers.more": "More servers",
+      "desktop.languageServers.diagnostics": "Diagnostics",
+      "desktop.languageServers.lintFormat": "Linting and formatting",
+      "desktop.languageServers.framework": "Framework support",
+      "desktop.languageServers.specialized": "This server specializes in {focus}. Applying it switches this language to a single specialized server, which may limit completion and navigation.",
       "desktop.languageServers.noDownloads": "No other language support packages are available for this platform.",
-      "desktop.languageServers.pluginTip": "If a plugin is available for this language, try it first. Language plugins usually come preconfigured and can make completion and navigation faster.",
       "desktop.languageServers.basicHelp": "Basic language support varies by project and server. Language plugins usually come preconfigured. Choose “Optimize with AI” to have AI write a tuning script for your project and preferences.",
       "desktop.languageServers.argumentHint": "One argument per line",
       "desktop.languageServers.initHelp": "Sent as initializationOptions when the server starts. The server defines which JSON fields it accepts.",
@@ -867,8 +902,12 @@
       "desktop.languageServers.browse": "选择可执行文件",
       "desktop.languageServers.workspaceHelp": "这些设置会发给当前工作区的语言服务器。应用后会重启受影响的服务器。",
       "desktop.languageServers.downloads": "查找可下载的语言服务器和插件",
+      "desktop.languageServers.more": "更多服务器",
+      "desktop.languageServers.diagnostics": "诊断",
+      "desktop.languageServers.lintFormat": "检查与格式化",
+      "desktop.languageServers.framework": "框架支持",
+      "desktop.languageServers.specialized": "这个服务器侧重{focus}。应用后会替换这门语言当前使用的服务器，补全和跳转可能受限。",
       "desktop.languageServers.noDownloads": "当前平台暂无其他可下载的语言支持包。",
-      "desktop.languageServers.pluginTip": "如果有对应的语言插件，建议优先安装。语言插件通常开箱即用，经过调优后，补全和跳转也可能更快。",
       "desktop.languageServers.basicHelp": "这里提供基础语言服务，实际体验因项目和服务器而异。语言插件通常已做过调优。点「让 AI 优化」，可以让 AI 根据当前项目和个人习惯编写调优脚本。",
       "desktop.languageServers.argumentHint": "每行一个参数",
       "desktop.languageServers.initHelp": "启动时以 initializationOptions 发送给服务器。可用的 JSON 字段由服务器决定。",

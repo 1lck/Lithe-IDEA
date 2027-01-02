@@ -64,6 +64,8 @@ func TestVisualLanguageServersPage(t *testing.T) {
 		{"language-servers-light", "light", i18n.English, nil},
 		{"language-servers-light-zh", "light", i18n.Chinese, nil},
 		{"language-servers-narrow", "dark", i18n.English, nil},
+		{"language-servers-alternatives", "light", i18n.Chinese, nil},
+		{"language-servers-alternatives-narrow", "dark", i18n.English, nil},
 		{"language-servers-file-dark", "dark", i18n.Chinese, func(l *languageServersState) { l.tab = serverTabFile }},
 		{"language-servers-file-light", "light", i18n.Chinese, func(l *languageServersState) { l.tab = serverTabFile }},
 		{"language-servers-script-dark", "dark", i18n.Chinese, func(l *languageServersState) { l.tab, l.script = serverTabFile, "scripts/tune.py" }},
@@ -108,7 +110,23 @@ func TestVisualLanguageServersPage(t *testing.T) {
 				ServerReleases: func(context.Context) (marketplace.ServerCatalog, error) {
 					server := marketplace.ServerOffer{ID: "typescript", Name: "TypeScript Native", Releases: []marketplace.ServerRelease{{Version: "7.1.2"}, {Version: "7.0.2"}}}
 					server.Plugin.ID, server.Plugin.Version, server.Plugin.ServerVersion = listing.ID, "0.1.0", "7.1.1-rc"
-					return marketplace.ServerCatalog{"typescript": {server}, "zig": {{ID: "zls", Name: "ZLS", Probe: []string{"zig", "version"}, ToolVersion: "0.16.0", Requires: "Zig", Releases: []marketplace.ServerRelease{{Version: "0.17.1", Compatible: "0.17"}, {Version: "0.16.1", Compatible: "0.16"}}}}}, nil
+					return marketplace.ServerCatalog{
+						"typescript": {server,
+							{ID: "vtsls", Name: "vtsls", Requires: "Node.js 18+ · npm", Releases: []marketplace.ServerRelease{{Version: "0.3.0"}}},
+							{ID: "tsls", Name: "TypeScript Language Server", Requires: "Node.js 22.22.2+ · npm", Releases: []marketplace.ServerRelease{{Version: "6.1.0"}}},
+							{ID: "deno", Name: "Deno LSP", Releases: []marketplace.ServerRelease{{Version: "2.9.10"}}},
+						},
+						"python": {
+							{ID: "pyrefly", Name: "Pyrefly", Releases: []marketplace.ServerRelease{{Version: "1.5.3"}}},
+							{ID: "ty", Name: "ty", Releases: []marketplace.ServerRelease{{Version: "1.5.0"}}},
+							{ID: "basedpyright", Name: "basedpyright", Requires: "Node.js · npm", Releases: []marketplace.ServerRelease{{Version: "1.40.3"}}},
+							{ID: "pyright", Name: "Pyright", Requires: "Node.js · npm", Releases: []marketplace.ServerRelease{{Version: "1.1.414"}}},
+							{ID: "jedi", Name: "Jedi Language Server", Requires: "Python 3.10+ · venv · pip", Releases: []marketplace.ServerRelease{{Version: "0.47.0"}}},
+							{ID: "pylsp", Name: "Python LSP Server (pylsp)", Requires: "Python 3.9+ · venv · pip", Releases: []marketplace.ServerRelease{{Version: "1.15.0"}}},
+							{ID: "ruff", Name: "Ruff", Focus: "lint-format", Releases: []marketplace.ServerRelease{{Version: "0.17.8"}}},
+						},
+						"zig": {{ID: "zls", Name: "ZLS", Probe: []string{"zig", "version"}, ToolVersion: "0.16.0", Requires: "Zig", Releases: []marketplace.ServerRelease{{Version: "0.17.1", Compatible: "0.17"}, {Version: "0.16.1", Compatible: "0.16"}}}},
+					}, nil
 				},
 				DownloadServer: func(context.Context, marketplace.ServerRelease, func(commandinstall.Progress)) (string, error) {
 					return "", context.Canceled
@@ -127,7 +145,7 @@ func TestVisualLanguageServersPage(t *testing.T) {
 			w.sess.open[pageLanguages] = true
 			config := w.config()
 			config.Width, config.Height = 1280, 960
-			if look.name == "language-servers-narrow" {
+			if look.name == "language-servers-narrow" || look.name == "language-servers-alternatives-narrow" {
 				config.Width, config.Height = windowMinWidth, windowMinHeight
 			}
 			session, err := headless.Open(config, nil, headless.Options{})
@@ -137,7 +155,7 @@ func TestVisualLanguageServersPage(t *testing.T) {
 			t.Cleanup(session.Close)
 			d := &windowDriver{t: t, w: w, driver: session.Driver()}
 			l := w.languageServers
-			d.until("the language servers", func() bool { return l.viewed })
+			d.until("the language servers", func() bool { return l.viewed && l.downloads.upstream.status == marketReady })
 			l.show("python")
 			l.showLayer(core.ServerLayerProject)
 			d.until("the project's choice", func() bool { return l.rows["python"].Script != nil && len(l.stale) == 0 })
@@ -161,6 +179,10 @@ func TestVisualLanguageServersPage(t *testing.T) {
 				d.until("highlighted form", func() bool {
 					return serverJSONColored(d, `"indexing": true`)
 				})
+			case "language-servers-alternatives", "language-servers-alternatives-narrow":
+				d.click(i18n.Shared(look.language, "desktop.languageServers.more"))
+				d.until("available alternatives", func() bool { return l.downloads.status == marketReady && d.text("Pyrefly") })
+				settleVisualTransitions(t, d)
 			case "language-servers-help":
 				d.until("highlighted options", func() bool { return serverJSONColored(d, `"indexing": true`) })
 				d.showServerHelp(look.language)

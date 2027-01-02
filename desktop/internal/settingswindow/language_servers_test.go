@@ -2,6 +2,7 @@ package settingswindow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -576,6 +577,64 @@ func TestLanguageServersChooseOfficialVersion(t *testing.T) {
 	}
 	if drafts := l.drafts(); l.layer != core.ServerLayerLocal || len(drafts) != 1 || drafts[0].Document.Layer != core.ServerLayerLocal || source.saves != 0 {
 		t.Fatalf("drafts = %+v, saves = %d", drafts, source.saves)
+	}
+}
+
+func TestLanguageServersBrowseAlternativesWithActiveProvider(t *testing.T) {
+	source := newServerSource(t)
+	first := marketplace.ServerOffer{ID: "first", Name: "First LS", Releases: []marketplace.ServerRelease{{Version: "2.0"}}}
+	second := marketplace.ServerOffer{
+		ID: "second", Name: "Second LS", Focus: "diagnostics",
+		InitializationOptions:  json.RawMessage(`{"check":true}`),
+		WorkspaceConfiguration: json.RawMessage(`{"level":"warn"}`),
+		Releases: []marketplace.ServerRelease{
+			{Version: "2.0"}, {Version: "1.0", URL: "https://downloads.example.org/second.zip", SHA256: fixtureDigest},
+		},
+	}
+	path := filepath.Join(t.TempDir(), "second")
+	w := newWindow(NewController(Options{
+		LanguageServers: source,
+		ServerReleases: func(context.Context) (marketplace.ServerCatalog, error) {
+			return marketplace.ServerCatalog{"alpha": {first, {ID: "unsupported", Name: "Unsupported"}, second}}, nil
+		},
+		DownloadServer: func(_ context.Context, release marketplace.ServerRelease, _ func(commandinstall.Progress)) (string, error) {
+			if release != second.Releases[1] {
+				return "", errors.New("wrong server or version")
+			}
+			return path, nil
+		},
+	}), Values{})
+	w.sess.page = pageLanguageServers
+	d := openWindow(t, w, func(config *app.Config) { config.Height = 1000 })
+	l := w.languageServers
+	d.until("configured server and catalog", func() bool { return d.has("Alpha Support") && l.downloads.upstream.status == marketReady })
+	if !d.text("First LS · Second LS") {
+		t.Fatal("configured language does not preview the servers available for this platform")
+	}
+	d.click(i18n.Shared(i18n.English, "desktop.languageServers.more"))
+	d.until("both alternatives", func() bool { return d.text(first.Name) && d.text(second.Name) })
+	d.click(i18n.Shared(i18n.English, "desktop.languageServers.version"))
+	d.click("1.0")
+	d.until("second server version", func() bool { return l.downloads.upstream.selected[second.ID] == "1.0" })
+	d.click(i18n.Shared(i18n.English, "native.download"))
+	d.until("second archive", func() bool { return d.wrapped(second.Releases[1].URL) })
+	warning := i18n.SharedFormat(i18n.English, "desktop.languageServers.specialized", map[string]string{"focus": i18n.Shared(i18n.English, "desktop.languageServers.diagnostics")})
+	if !d.wrapped(warning) || l.downloads.upstream.selected[first.ID] != "" {
+		t.Fatal("missing role warning or version choice leaked to another server")
+	}
+	d.click(i18n.Shared(i18n.English, "desktop.marketplace.install"))
+	d.until("second server draft", func() bool { return l.rows["alpha"].Overrides.Command == path && d.has("Second LS 1.0") })
+	defaults := l.rows["alpha"].Overrides
+	if defaults.InitializationOptions["check"] != true || defaults.WorkspaceConfiguration["level"] != "warn" {
+		t.Fatalf("selected server defaults = %+v", defaults)
+	}
+	d.click("Alpha Support")
+	d.until("switch back to the plugin", func() bool {
+		row := l.rows["alpha"]
+		return row.Server != nil && row.Server.PluginID != "" && !l.writing() && row.Overrides.Empty()
+	})
+	if !d.has("Second LS 1.0") || source.saves != 0 {
+		t.Fatal("switching should keep both choices without saving")
 	}
 }
 

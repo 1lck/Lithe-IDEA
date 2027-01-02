@@ -16,10 +16,21 @@ func TestLanguageServerReleasesMatchHostAndKeepOrder(t *testing.T) {
             {"version":"2","downloads":[{"platforms":["other"]},{"platforms":["host"],"url":"https://example.org/file.zip","archive":"zip","executable":"server"}]},
             {"version":"1","downloads":[{"platforms":["host","other"]}]}
         ]
+    },{
+        "id":"other","name":"Other LS","languages":["alpha"],"focus":"diagnostics",
+        "initializationOptions":{"check":true},"workspaceConfiguration":{"mode":"project"},
+        "releases":[{"version":"1","downloads":[{"platforms":["host"],"executable":"alternative"}]}]
     }]}`)
 	catalog, err := serverOffers(data, "host")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(catalog["alpha"]) != 2 || len(catalog["beta"]) != 1 {
+		t.Fatalf("candidates by language: %+v", catalog)
+	}
+	other := catalog["alpha"][1]
+	if other.ID != "other" || other.Focus != "diagnostics" || string(other.InitializationOptions) != `{"check":true}` || string(other.WorkspaceConfiguration) != `{"mode":"project"}` {
+		t.Fatalf("alternative lost its role or defaults: %+v", other)
 	}
 	for _, lang := range []string{"alpha", "beta"} {
 		offer := catalog[lang][0]

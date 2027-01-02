@@ -11,20 +11,21 @@ import (
 
 // The executable catalog is independent of marketplace sources and project files.
 // Review a new revision and its digest together before enabling new downloads.
-const serverCatalogURL = "https://raw.githubusercontent.com/Lithe-IDEA/Lithe-store/e6657a2bc8c74d9be2298ce43957f6ade41a6470/lithe-language-servers.json"
-const serverCatalogSHA256 = "29ae59ccac155359bce2f1785a0c318f6ecd7553e4240438d65be54430a41610"
+const serverCatalogURL = "https://raw.githubusercontent.com/Lithe-IDEA/Lithe-store/97f09f7519fa3e2eba5b0430bd0e6f0a00183b4f/lithe-language-servers.json"
+const serverCatalogSHA256 = "2ae6db513ea5a211236eeec8abc7fe8488fe011939ae3ec72d2e3d87a6f160ef"
 
 // ServerCatalog lists upstream binaries for this host and optional plugin integrations.
 type ServerCatalog map[string][]ServerOffer
 
 type ServerOffer struct {
-	ID, Name, Icon, Requires string
-	Arguments, Probe         []string
-	Environment              map[string]string
-	Method, Runtime, Package string
-	ToolVersion              string
-	Plugin                   struct{ ID, Version, ServerVersion string }
-	Releases                 []ServerRelease
+	ID, Name, Icon, Requires, Focus               string
+	InitializationOptions, WorkspaceConfiguration json.RawMessage
+	Arguments, Probe                              []string
+	Environment                                   map[string]string
+	Method, Runtime, Package                      string
+	ToolVersion                                   string
+	Plugin                                        struct{ ID, Version, ServerVersion string }
+	Releases                                      []ServerRelease
 }
 
 type ServerRelease struct {

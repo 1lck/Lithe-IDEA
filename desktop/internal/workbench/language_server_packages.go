@@ -31,10 +31,16 @@ func (s settingsLanguageServers) projectRoot() string {
 // the project toolchain resolver. Run PATH probes outside the workspace.
 func (s settingsLanguageServers) matchToolchains(ctx context.Context, catalog marketplace.ServerCatalog) {
 	workspace := s.projectRoot()
+	// Alternatives may share the same probe. Keep one result for this catalog load.
+	versions := make(map[string]string)
 	for _, offers := range catalog {
 		for i, offer := range offers {
 			if len(offer.Probe) > 0 {
-				offers[i].ToolVersion = s.toolVersion(ctx, workspace, offer.Probe)
+				key := strings.Join(offer.Probe, "\x00")
+				if _, ok := versions[key]; !ok {
+					versions[key] = s.toolVersion(ctx, workspace, offer.Probe)
+				}
+				offers[i].ToolVersion = versions[key]
 			}
 			if slices.ContainsFunc(offer.Arguments, func(arg string) bool { return strings.Contains(arg, "{state}") }) {
 				for j := range offer.Releases {
