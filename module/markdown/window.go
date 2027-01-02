@@ -477,11 +477,11 @@ func (w *previewWindow) rebuildDocument() {
 	w.restoreWorkspaceLinks(&richParsed, processed)
 	applyStudioHTML(&w.doc, &richParsed, processed)
 	technicalBlocks(&w.doc, processed, true)
+	w.restorePreviewSourceRanges(processed)
 	bindVideoDocBlocks(&w.doc, w.videos)
 	w.applyAlertBlocks()
 	w.indexCodeBlocks()
 	w.scheduleDocCodeHighlights(&w.doc)
-	procStarts := computeLineStarts(processed)
 	w.headings = w.headings[:0]
 	for i := range w.doc.Blocks {
 		b := &w.doc.Blocks[i]
@@ -494,7 +494,7 @@ func (w *previewWindow) rebuildDocument() {
 				title.WriteString(sp.Text)
 			}
 		}
-		line := w.fileLine(lineOfOffset(procStarts, b.Start)) + 1
+		line := w.fileLine(lineOfOffset(w.lineStarts, b.Start)) + 1
 		w.headings = append(w.headings, headingItem{
 			level: b.Level,
 			text:  title.String(),
@@ -820,16 +820,19 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 		return
 	}
 	w.contentX = dc.Rect.X + previewPadding + gutterSpace + float32(layout.OffsetX)
-	w.contentW = width
 	gutterX := w.contentX - gutterSpace
 	w.syncCodeHighlights()
 	w.codeHL.palette.Use(look.Colors.Dark, nil)
 	relaid := false
 	if w.laidSeq != w.docSeq || w.laidWidth != width {
 		keep := -1
-		if w.laidSeq == w.docSeq && w.laidWidth > 0 {
+		// Images can change the layout even at the same width. Preserve the
+		// distance to the source anchor since SourceAtY rounds to a character.
+		var oldY float32
+		if w.laidSeq == w.docSeq && w.scroll > 0 {
 			if offset, ok := w.view.SourceAtY(w.source, w.scroll); ok {
 				keep = offset
+				oldY, _ = w.view.YAtSource(w.source, offset)
 			}
 		}
 		style := components.MarkdownStyle{
@@ -847,10 +850,11 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 		relaid = true
 		if keep >= 0 {
 			if y, ok := w.view.YAtSource(w.source, keep); ok {
-				w.scroll = y
+				w.scroll += y - oldY
 			}
 		}
 	}
+	w.contentW = width
 	w.scroll = w.clampScroll(w.scroll)
 	if (len(w.code.blocks) > 0 || len(w.videos) > 0) && (relaid || oldArea != w.area || oldScroll != w.scroll) {
 		w.wakes.Invalidate()
