@@ -21,6 +21,8 @@ type Presentation struct {
 	TypewriterMode     bool
 	ContentPadLeft     float32
 	ContentPadRight    float32
+	// ContentPadTop and ContentPadBottom scroll with a flowing document.
+	ContentPadTop, ContentPadBottom float32
 }
 
 func (v *View) SetPresentation(value Presentation) {

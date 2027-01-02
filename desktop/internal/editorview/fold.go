@@ -550,7 +550,7 @@ func (v *View) paintFoldArrows(canvas *gfx.Canvas, area gfx.Rect, look Look, fir
 		if _, folded := f.collapsed[line]; folded {
 			icon, color = f.folded, look.Subtle
 		}
-		top := area.Y + float32(v.lineRow(line))*v.lineH - v.scroll
+		top := area.Y + v.rowTop(v.lineRow(line)) - v.scroll
 		canvas.DrawIcon(icon, gfx.Rect{X: f.x + (foldWidth-side)/2, Y: top + (v.lineH-side)/2, Width: side, Height: side}, color)
 	}
 }
@@ -595,7 +595,7 @@ func (v *View) foldPointer(event gfx.PointerEvent) bool {
 	if v.foldColumn() == 0 || event.X < f.x || event.X >= f.x+foldWidth {
 		return false
 	}
-	row := int((event.Y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	row := v.contentRowAt(event.Y - v.area.Y + v.scroll)
 	row = min(max(row, 0), v.rowCount()-1)
 	dr := v.displayRowAt(row)
 	if dr.kind == displayDocBlock && dr.sub > 0 {

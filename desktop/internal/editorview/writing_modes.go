@@ -188,7 +188,7 @@ func (v *View) applyTypewriter(canvas *gfx.Canvas) {
 			center = caret.Y - v.area.Y + v.scroll + caret.Height/2
 		} else {
 			l, _, k := v.caretPlace()
-			center = float32(v.lineRow(l.line)+k)*v.lineH + v.lineH/2
+			center = v.rowTop(v.lineRow(l.line)+k) + v.lineH/2
 		}
 		target := min(max(center-v.rowsHeight()/2, 0), maxY)
 		delta := target - v.scroll

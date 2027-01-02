@@ -1,166 +1,200 @@
 package agentchat
 
 import (
-	"slices"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/listfield"
-	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
-// This state owns only the picker presentation. A search reads opaque backend model names; the
-// view never infers a model's provider or permissions from its ID.
+// agentModelPicker owns only the presentation state of the unified T3-style model picker:
+// current rail tab (pickerTabFavorites or an agent key), search filter, resolved rows, virtual
+// list scroll state, and active keyboard row.
 type agentModelPicker struct {
-	query, searched, optionID string
-	options                   []agents.ConfigValue
-	indices                   []int
-	list                      ui.ListState
-	initialized               bool
-	fieldID                   gfx.ID
-	active                    int
+	tab         string
+	query       string
+	searched    string
+	searchedTab string
+	agentKey    string
+	activeModel string
+	items       []pickerModelItem
+	list        ui.ListState
+	initialized bool
+	loading     bool
+	fieldID     gfx.ID
+	active      int
 }
 
-func updateAgentModelPicker(conversation *Conversation, setting *agents.ConfigOption) {
+func (a *Chat) updateAgentModelPicker(conversation *Conversation) {
 	st := &conversation.models
-	if st.initialized && st.searched == st.query && st.optionID == setting.ID && slices.Equal(st.options, setting.Options) {
+	activeTab := st.tab
+	if activeTab == "" {
+		activeTab = conversation.agent.Key()
+		st.tab = activeTab
+	}
+	modelOpt, _, _, _, _ := a.activePickerOptions(conversation)
+	activeModel := conversation.shownOptionValue(modelOpt)
+	loading := a.pickerTabLoading(conversation, activeTab)
+	if st.initialized && st.searched == st.query && st.searchedTab == activeTab && st.agentKey == conversation.agent.Key() && st.activeModel == activeModel && st.loading == loading {
 		return
 	}
-	st.initialized, st.searched, st.optionID = true, st.query, setting.ID
-	st.options = slices.Clone(setting.Options)
-	st.indices = nil
+	st.initialized = true
+	st.loading = loading
+	st.searched = st.query
+	st.searchedTab = activeTab
+	st.agentKey = conversation.agent.Key()
+	st.activeModel = activeModel
+	st.items = a.pickerItemsForTab(conversation, activeTab, st.query)
 	st.active = 0
 	st.list.ScrollTo(0, ui.ListStart)
-	if st.query == "" {
-		// Every model is listed in order; the keys start on the one in effect.
-		for i := range setting.Options {
-			st.indices = append(st.indices, i)
+	if strings.TrimSpace(st.query) == "" {
+		for i, item := range st.items {
+			if item.agent.Key() == conversation.agent.Key() && item.value == activeModel && !item.fallback {
+				st.active = i
+				st.list.ScrollIntoView(i)
+				break
+			}
 		}
-		st.active = max(conversation.shownIndex(setting), 0)
-		st.list.ScrollIntoView(st.active)
-		return
 	}
-	names := make([]string, len(setting.Options))
-	for i, option := range setting.Options {
-		names[i] = agentValueName(option)
-	}
-	st.indices = searchNames(st.query, names)
 }
 
-// agentPickerSearchHeight is the height of the row with the search field.
-const agentPickerSearchHeight float32 = 30.5
-
-// agentModelList declares the models under a search field. In the wide picker they fill its
-// height; otherwise they take the room they need, up to agentModelListMax.
-func (a *Chat) agentModelList(p *Project, conversation *Conversation, model *agents.ConfigOption, wide bool) {
+// agentModelList declares T3 Code's search input header + virtualized model list. Each row
+// displays its agent icon on the left, model name + inline checkmark (when active) in the middle,
+// and a favorite star toggle on the right (always visible when starred, revealed on hover
+// otherwise).
+func (a *Chat) agentModelList(p *Project, conversation *Conversation, wide bool) {
 	st := &conversation.models
 	lang := a.language()
-	ui.Column().FillWidth().Children(func() {
+	tokens := a.agentTokens()
+	modelOpt, _, _, _, _ := a.activePickerOptions(conversation)
+	activeModel := conversation.shownOptionValue(modelOpt)
+
+	ui.Column().FillWidth().FillHeight().Children(func() {
 		label := i18n.Shared(lang, "desktop.agents.session.searchModels")
-		tokens := a.agentTokens()
 		var field ui.Box
 		ui.Part("search")
-		ui.Column().FillWidth().Shrink(0).Children(func() {
+		ui.Column().FillWidth().Shrink(0).PadSides(10, 12, 0, 12).Children(func() {
 			ui.Part("search-row")
-			ui.Row().FillWidth().Height(agentPickerSearchHeight).PadX(10).Gap(6).Items(ui.Center).Children(func() {
-				ui.Icon(icons.Search).Size(12, 12).Color(tokens.textMuted).Shrink(0)
+			ui.Row().FillWidth().Height(32).PadSides(0, 0, 6, 0).Gap(6).Items(ui.Center).Children(func() {
+				ui.Icon(icons.Search).Size(14, 14).Color(tokens.textMuted).Shrink(0)
 				ui.Part("search-field")
-				field = ui.TextFieldBase(&st.query, label, label).FillWidth().Height(16.5).AutoFocus().FontSize(12).LineHeight(16.5).Color(tokens.textPrimary)
+				field = ui.TextFieldBase(&st.query, label, label).FillWidth().Grow(1).Shrink(1).MinWidth(0).
+					Height(24).AutoFocus().FontSize(12.5).LineHeight(18).Color(tokens.textPrimary)
 			})
-			ui.Divider().FillWidth().Height(1).Background(tokens.borderSubtle)
+			ruleColor := tokens.borderSubtle
+			if field.State().Focused {
+				ruleColor = tokens.accent
+			}
+			ui.Row().FillWidth().Height(1).Background(ruleColor)
 		})
-		// The field claims Up, Down and Enter, before its caret or the page's routes see them,
-		// so the arrows move the list's keys while the user types a filter.
 		field.OnKey(func(event gfx.KeyEvent) gfx.EventResult { return a.agentModelPickerKey(p, conversation, event) })
 		st.fieldID = field.N().ID
-		updateAgentModelPicker(conversation, model)
-		if len(st.indices) == 0 {
-			empty := ui.Column().FillWidth().Pad(8)
-			if wide {
-				empty = empty.Height(agentPickerListHeight)
+
+		a.updateAgentModelPicker(conversation)
+
+		listHeight := agentPickerNarrowListH
+		if wide {
+			listHeight = agentPickerBodyHeight
+		}
+
+		if len(st.items) == 0 {
+			emptyText := i18n.Shared(lang, "desktop.agents.session.noModels")
+			switch {
+			case strings.TrimSpace(st.query) == "" && st.tab == pickerTabFavorites:
+				emptyText = i18n.Shared(lang, "desktop.agents.picker.noFavorites")
+			case a.pickerTabLoading(conversation, st.tab):
+				emptyText = i18n.Shared(lang, "desktop.agents.picker.loadingModels")
 			}
-			empty.Children(func() {
-				ui.Text(i18n.Shared(lang, "desktop.agents.session.noModels")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Part("empty")
+			ui.Column().FillWidth().Height(listHeight).Pad(16).Items(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(emptyText).FontSize(12).Color(tokens.textMuted)
 			})
 			return
 		}
-		visibleOptions := make([]agents.ConfigValue, len(st.indices))
-		for i, index := range st.indices {
-			visibleOptions[i] = model.Options[index]
-		}
-		listContentHeight := agentModelListHeight(visibleOptions)
-		most := float32(agentModelListMax)
-		if wide {
-			most = agentPickerListHeight
-		}
-		listHeight := min(listContentHeight+10, most)
-		if wide {
-			listHeight = most
-		}
-		listRightPad := float32(5)
-		if listContentHeight+10 > most {
-			listRightPad += agentPopupScrollGutter
-		}
+
 		ui.Part("models")
-		ui.List(&st.list, len(st.indices), func(row ui.ListRow) {
-			value := model.Options[st.indices[row.Index]]
-			chosen := value.Value == conversation.shownValue(model)
-			button := ui.ButtonBase(agentValueName(value)).FillWidth().Shrink(0).PadSides(agentSettingRowPadY, 8, agentSettingRowPadY, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
-				Tooltip(value.Description).Hover(ui.Look{}.Background(tokens.surfaceHover))
+		ui.List(&st.list, len(st.items), func(row ui.ListRow) {
+			item := st.items[row.Index]
+			chosen := item.agent.Key() == conversation.agent.Key() && ((!item.fallback && item.value == activeModel) || (item.fallback && activeModel == ""))
+			fav := !item.fallback && a.isFavoriteModel(item.agent.Key(), item.value)
+			inFavoritesTab := strings.TrimSpace(st.query) == "" && st.tab == pickerTabFavorites
+
+			rowBox := ui.Row().FillWidth().MinHeight(32).Shrink(0).Radius(agentRadiusSM).Items(ui.Center).
+				PadSides(0, 4, 0, 0).Hover(ui.Look{}.Background(tokens.surfaceHover)).
+				HitWith(func() gfx.ID {
+					ui.Part("row-hit")
+					return ui.ID()
+				}(), item.name, gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true})
 			if field.State().Focused && row.Index == st.active {
-				button = button.Background(tokens.surfaceHover)
+				rowBox = rowBox.Background(tokens.surfaceHover)
 			}
-			if row.Index < len(st.indices)-1 {
-				button = button.MarginBottom(2)
+			if row.Index < len(st.items)-1 {
+				rowBox = rowBox.MarginBottom(2)
 			}
-			if chosen {
-				button = button.Background(tokens.accentSoft).Hover(ui.Look{}.Background(tokens.accentSoft))
-			}
-			button.Children(func() {
-				ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(0).Children(func() {
-					ink := tokens.textPrimary
-					if chosen {
-						ink = a.agentTokens().accentText
-					}
-					ui.Text(agentValueName(value)).FontSize(12).LineHeight(agentModelTitleLine).Weight(gfx.WeightMedium).Color(ink).Ellipsis().FillWidth()
-					if value.Description != "" {
-						ui.Text(value.Description).FontSize(11).LineHeight(agentSettingDescLine).Color(tokens.textMuted).Ellipsis().FillWidth()
-					}
+			rowBox.Children(func() {
+				ui.Part("pick")
+				pick := ui.ButtonBase(item.name).Grow(1).Shrink(1).MinWidth(0).MinHeight(32).
+					PadSides(5, 6, 5, 8).Gap(8).Radius(agentRadiusSM).Items(ui.Center).
+					Tooltip(item.description)
+				pick.Children(func() {
+					ui.Icon(a.Icon(item.agent.Key())).Size(15, 15).
+						Color(a.agentBadgeTintOf(item.agent.Key()).ink).Shrink(0)
+					ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+						ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+							weight := gfx.WeightRegular
+							if chosen {
+								weight = gfx.WeightMedium
+							}
+							ui.Text(item.name).FontSize(12.5).LineHeight(17).Weight(weight).
+								Color(tokens.textPrimary).Ellipsis().Shrink(1).MinWidth(0)
+							if chosen {
+								ui.Icon(icons.Check).Size(13, 13).Color(tokens.textPrimary).Shrink(0)
+							}
+						})
+						if item.description != "" {
+							ui.Text(item.description).FontSize(11).LineHeight(14.5).Color(tokens.textMuted).
+								Ellipsis().FillWidth()
+						}
+					})
 				})
-				if chosen {
-					ui.Icon(icons.Check).Size(12, 12).Color(tokens.accentText).Shrink(0)
+				if pick.Clicked() {
+					picked := item
+					ui.After(func() { a.pickAgentModel(p, conversation, picked, false) })
+				}
+
+				if !item.fallback {
+					starLabel := i18n.Shared(lang, "desktop.agents.picker.addFavorite")
+					starIcon := icons.Star
+					starInk := tokens.textMuted
+					if fav {
+						starLabel = i18n.Shared(lang, "desktop.agents.picker.removeFavorite")
+						starIcon = agentStarFilledIcon
+						starInk = tokens.warning
+					}
+					ui.Part("favorite")
+					starBtn := ui.ButtonBase(starLabel+" · "+item.name).Size(24, 24).Shrink(0).Radius(agentRadiusXS).
+						Items(ui.Center).Justify(ui.Center).Tooltip(starLabel).
+						Hover(ui.Look{}.Background(tokens.surfaceActive))
+					if !fav || inFavoritesTab {
+						starBtn = starBtn.Opacity(0).StateFrom(rowBox).Hover(ui.Look{}.Opacity(1)).Focus(ui.Look{}.Opacity(1))
+					}
+					starBtn.Children(func() {
+						ui.Icon(starIcon).Size(12.5, 12.5).Color(starInk)
+					})
+					if starBtn.Clicked() {
+						agKey, val := item.agent.Key(), item.value
+						ui.After(func() { a.toggleFavoriteModel(agKey, val) })
+					}
 				}
 			})
-			if button.Clicked() {
-				ui.After(func() {
-					a.setAgentOption(p, conversation, model.ID, value.Value)
-					conversation.settingsOpen = false
-				})
-			}
-		}).Scrollbars().PadSides(5, listRightPad, 5, 5).FillWidth().Height(listHeight).Clip()
+		}).Scrollbars().PadSides(6, 8, 6, 8).FillWidth().Height(listHeight).Clip()
 	})
 }
 
-func agentModelListHeight(options []agents.ConfigValue) float32 {
-	height := float32(0)
-	for i, option := range options {
-		if i > 0 {
-			height += agentSettingRowGap
-		}
-		height += 2*agentSettingRowPadY + agentModelTitleLine
-		if option.Description != "" {
-			height += agentSettingDescLine
-		}
-	}
-	return height
-}
-
-// agentModelPickerKey is the model search field's key handler: Up and Down move the list's keys,
-// wrapping at either end, and Enter picks the model they are on. Keys during IME composition stay
-// with the input method, and modified Up/Down restore caret and selection movement inside the
-// field while NavigationKeys is active.
+// agentModelPickerKey handles keyboard navigation while typing in the unified model search box.
 func (a *Chat) agentModelPickerKey(p *Project, conversation *Conversation, event gfx.KeyEvent) gfx.EventResult {
 	if conversation == nil {
 		return gfx.EventResult{}
@@ -169,38 +203,29 @@ func (a *Chat) agentModelPickerKey(p *Project, conversation *Conversation, event
 	if res, stop := listfield.Key(a.host.TextInput(st.fieldID), event); stop {
 		return res
 	}
-	if len(st.indices) == 0 {
+	if event.Key == gfx.KeyEscape && event.Modifiers == 0 {
+		if conversation.permissionsOpen {
+			conversation.permissionsOpen = false
+		} else {
+			conversation.settingsOpen = false
+		}
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
+	if len(st.items) == 0 {
 		return gfx.EventResult{}
 	}
 	switch event.Key {
 	case gfx.KeyUp:
-		st.active = (st.active - 1 + len(st.indices)) % len(st.indices)
+		st.active = (st.active - 1 + len(st.items)) % len(st.items)
 	case gfx.KeyDown:
-		st.active = (st.active + 1) % len(st.indices)
+		st.active = (st.active + 1) % len(st.items)
 	case gfx.KeyEnter:
-		if model := conversation.transcript.Setting("model"); model != nil && st.active >= 0 && st.active < len(st.indices) {
-			if idx := st.indices[st.active]; idx >= 0 && idx < len(model.Options) {
-				a.setAgentOption(p, conversation, model.ID, model.Options[idx].Value)
-				conversation.settingsOpen = false
-			}
+		if st.active >= 0 && st.active < len(st.items) {
+			a.pickAgentModel(p, conversation, st.items[st.active], false)
 		}
 	default:
 		return gfx.EventResult{}
 	}
 	st.list.ScrollIntoView(st.active)
 	return gfx.EventResult{Handled: true, Repaint: true}
-}
-
-func (a *Chat) agentSessionOptionPill(lang i18n.Language, conversation *Conversation, setting *agents.ConfigOption) {
-	tones := a.agentTones()
-	heading := agentSettingHeading(lang, setting)
-	button := ui.ButtonBase(heading).Height(26).PadX(8).Gap(5).Radius(6).Border(1, tones.lineStrong).
-		Shrink(1).MinWidth(0).Items(ui.Center).Tooltip(heading).Hover(ui.Look{}.Background(tones.hover))
-	button.Children(func() {
-		ui.Text(agentShownName(conversation, setting)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis().Shrink(1).MinWidth(0)
-		ui.Icon(icons.ChevronDown).Size(11, 11).Color(a.colors.Subtle).Shrink(0)
-	})
-	if button.Clicked() {
-		ui.After(func() { conversation.settingsPage = setting.ID })
-	}
 }

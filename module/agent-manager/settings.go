@@ -34,7 +34,7 @@ const (
 )
 
 // agentSettingKeys are the fields of the file the settings page changes.
-var agentSettingKeys = [...]string{"agentSessionsMcpSearch", "agentAlertsMode", "agentIdleMinutes", "agentVersionCheckOff", "providerKeyStorage", "agentConversationPlace", "agentStartPermissions"}
+var agentSettingKeys = [...]string{"agentSessionsMcpSearch", "agentAlertsMode", "agentIdleMinutes", "agentVersionCheckOff", "providerKeyStorage", "agentConversationPlace", "agentStartPermissions", "agentFavoriteModels", "agentLastAgent"}
 
 var errKeySwitchRunning = errors.New("the keys are still being moved")
 

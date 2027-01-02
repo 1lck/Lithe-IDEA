@@ -95,7 +95,7 @@ func TestTyporaParagraphEnterShiftEnterSmartBackspaceAndOrderedList(t *testing.T
 			{"## Title", "Title"},
 			{"- Item", "Item"},
 			{"1. Item", "Item"},
-			{"- [ ] Task", "- Task"},
+			{"- [ ] Task", "Task"},
 			{"- [ ] ", ""},
 			{"> Quote", "Quote"},
 		} {
@@ -189,13 +189,22 @@ func TestTyporaShortcutsWordWrapAndExitBlock(t *testing.T) {
 			t.Fatalf("word-at-caret bold = %q", got)
 		}
 
-		// Cmd/Ctrl+E wraps inline code and Cmd/Ctrl+Shift+H wraps highlight.
+		// Cmd/Ctrl+E selects the formatted text around the caret, then Ctrl+`
+		// (Ctrl+Shift+` elsewhere) makes inline code.
+		check(s.Keys(primary + "e"))
+		if got := v.SelectedText(); got != "Hello" {
+			t.Fatalf("Cmd+E selected %q", got)
+		}
 		at := strings.Index(w.draftText(), "world")
 		v.SetSelection(at, at+len("world"))
-		check(s.Keys(primary + "e"))
+		code := "ctrl+shift+`"
+		if runtime.GOOS == "darwin" {
+			code = "ctrl+`"
+		}
+		check(s.Keys(code))
 		h.acceptEdit()
 		if !strings.Contains(w.draftText(), "`world`") {
-			t.Fatalf("Cmd+E inline code = %q", w.draftText())
+			t.Fatalf("%s inline code = %q", code, w.draftText())
 		}
 
 		// Cmd/Ctrl+Enter exits a fenced code block cleanly into a new paragraph below.
@@ -269,7 +278,9 @@ func TestTyporaTableProtectionToolbarAndCodeLangPicker(t *testing.T) {
 		if !strings.Contains(w.draftText(), "| :---: | --- |") {
 			t.Fatalf("table align center button failed: %q", w.draftText())
 		}
-		check(s.ClickLabel(tr(w.lang, "table.addRow")))
+		check(s.ClickLabel(tr(w.lang, "table.resize")))
+		check(s.Frame())
+		check(s.ClickLabel("2 × 3"))
 		h.acceptEdit()
 		check(s.Frame())
 		if !strings.Contains(w.draftText(), "| one | two |\n|   |   |") {
@@ -285,7 +296,10 @@ func TestTyporaTableProtectionToolbarAndCodeLangPicker(t *testing.T) {
 			t.Fatalf("Left at cell 0 remained trapped at %d", caret)
 		}
 
-		// Switch code block language via the live code header picker without tearing down live mode.
+		// The language shows while the caret is in the code. Switch it there
+		// without tearing down live mode.
+		at = strings.Index(w.draftText(), "Println")
+		v.SetSelection(at, at)
 		check(s.Frame())
 		check(s.ClickLabel(tr(w.lang, "code.language")))
 		check(s.Frame())

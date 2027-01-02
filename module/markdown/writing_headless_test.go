@@ -194,7 +194,9 @@ func TestLiveSlashKeyboardAndClick(t *testing.T) {
 	check(s.Compose("biao"))
 	check(s.Type("标题"))
 	h.acceptEdit()
-	check(s.Keys("down"))
+	check(s.Keys("enter"))
+	h.acceptEdit()
+	check(s.Frame())
 	check(s.Type("/"))
 	h.acceptEdit()
 	check(s.Compose("biao"))
@@ -213,7 +215,7 @@ func TestLiveSlashKeyboardAndClick(t *testing.T) {
 	check(s.ClickLabel("表格"))
 	h.acceptEdit()
 	check(s.Frame())
-	if !strings.Contains(w.draftText(), "## 标题\r\n| 列 1 | 列 2 | 列 3 | 列 4 |\r\n| --- | --- | --- | --- |\r\n") {
+	if !strings.Contains(w.draftText(), "## 标题\r\n\r\n| 列 1 | 列 2 | 列 3 | 列 4 |\r\n| --- | --- | --- | --- |\r\n") {
 		t.Fatalf("table %q", w.draftText())
 	}
 	if got := v.SelectedText(); got != "列 1" {
@@ -231,7 +233,7 @@ func TestLiveSlashKeyboardAndClick(t *testing.T) {
 		h.acceptEdit()
 	}
 	check(s.Frame())
-	if w.slash != nil || v.TextSnapshot().Line(3) != "/表格\r" {
+	if w.slash != nil || v.TextSnapshot().Line(4) != "/表格\r" {
 		t.Fatalf("undo did not restore literal query: %q", w.draftText())
 	}
 }

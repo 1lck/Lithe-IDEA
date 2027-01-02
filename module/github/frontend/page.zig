@@ -115,32 +115,33 @@ fn header(u: *Ui, _: void) void {
     if (u.s.compact) {
         u.middle();
         u.call(.row, 1, 6, compactTop, {});
-        if (u.s.model.detail != null) {
+        if (u.s.model.about()) |d| {
             u.middle();
-            u.call(.row, 2, 7, compactMeta, {});
+            u.call(.row, 2, 7, compactMeta, d);
         }
         return;
     }
     const m = &u.s.model;
     u.middle();
     u.call(.row, 1, 6, fullTop, {});
-    const d = (m.detail orelse return).value;
+    const d = m.about() orelse return;
     u.pad(0, 1);
-    u.call(.column, 2, 0, title, {});
+    u.call(.column, 2, 0, title, d.title);
     u.layout(.{ .mask = c.VIVA_LAYOUT_MIN_HEIGHT | c.VIVA_LAYOUT_ITEMS, .min_height = 28, .items = c.VIVA_ALIGN_CENTER });
     u.call(.row, 3, 6, authorLine, d);
-    if (m.kind != .pulls) return;
+    if (m.kind != .pulls or d.headRef.len == 0) return;
     u.layout(.{ .mask = c.VIVA_LAYOUT_MIN_HEIGHT | c.VIVA_LAYOUT_ITEMS, .min_height = 34, .items = c.VIVA_ALIGN_CENTER });
     u.call(.row, 4, 7, branchLine, d);
 }
-fn title(u: *Ui, _: void) void {
-    u.textColor(u.s.model.detail.?.value.title, 16, ui.semibold, 3, tok(fg));
+fn title(u: *Ui, text: Str) void {
+    u.textColor(text, 16, ui.semibold, 3, tok(fg));
 }
 fn number(u: *Ui, long: bool) void {
     const m = &u.s.model;
     const name = if (long) u.fmt("{s} #{d}", .{ m.repo(), m.editor_number }) else u.fmt("#{d}", .{m.editor_number});
-    const state = if (m.detail) |d| d.value.state else "";
-    const url = if (m.detail) |d| d.value.url else "";
+    const about = m.about();
+    const state = if (about) |d| d.state else "";
+    const url = if (about) |d| d.url else "";
     var text = ui.label(name, 13, 0, tok(muted));
     text.shrink = 1;
     text.hot = tok(fg);
@@ -156,7 +157,7 @@ fn fullTop(u: *Ui, _: void) void {
 fn compactTop(u: *Ui, _: void) void {
     number(u, false);
     u.flex();
-    u.textColor(u.s.model.detail.?.value.title, 13, ui.semibold, 1, tok(fg));
+    if (u.s.model.about()) |d| u.textColor(d.title, 13, ui.semibold, 1, tok(fg));
     actions(u);
 }
 fn authorLine(u: *Ui, d: model.Detail) void {
@@ -180,6 +181,12 @@ fn branches(u: *Ui, key: u32, d: model.Detail) void {
     if (u.press(key, u.fmt("{s} ← {s}", .{ d.baseRef, d.headRef }), &.{ base, if (conflict) ui.glyph(.alert, 14, ui.amber) else ui.gap(0), ui.glyph(.arrow_left, 13, ui.faint), head }, .{ .pad = 0, .height = 24, .tip = if (conflict) u.fmt("{s}{s}{s}", .{ u.l.conflict_with, d.baseRef, u.l.conflict_end }) else u.l.copy_branch })) u.copy(d.headRef);
 }
 fn size(u: *Ui, d: model.Detail, long: bool) void {
+    if (u.s.model.detail == null) {
+        // The list does not know how many files there are, nor always the lines.
+        if (d.additions + d.deletions == 0) return;
+        const counts = ui.changes(u, d.additions, d.deletions, 12.5);
+        return u.line(u.fmt("{s} {s}", .{ counts[0].text, counts[1].text }), &counts, .{ .pad = 4, .height = 24 });
+    }
     const counts = ui.changes(u, d.additions, d.deletions, 12.5);
     const files = if (long) u.fmt("{d}{s}", .{ d.changedFiles, if (d.changedFiles == 1) u.l.one_file else u.l.many_files }) else u.fmt("{d}", .{d.changedFiles});
     u.line(u.fmt("{s} {s} {s}", .{ files, counts[0].text, counts[1].text }), &.{ ui.glyph(.file, 14, tok(muted)), ui.label(files, 13, 0, tok(muted)), counts[0], counts[1] }, .{ .pad = 4, .height = 24 });
@@ -189,11 +196,10 @@ fn branchLine(u: *Ui, d: model.Detail) void {
     u.spacer();
     size(u, d, true);
 }
-fn compactMeta(u: *Ui, _: void) void {
-    const d = u.s.model.detail.?.value;
+fn compactMeta(u: *Ui, d: model.Detail) void {
     const when = u.ago(d.updatedAt);
     u.line(when, &.{ u.face(d.author, 15), ui.label(when, 12.5, 0, tok(muted)) }, .{ .pad = 0, .height = 22 });
-    if (u.s.model.kind != .pulls) return;
+    if (u.s.model.kind != .pulls or d.headRef.len == 0) return;
     u.line("", &.{ui.gap(1)}, .{ .pad = 0, .height = 14, .width = 1, .back = tok(c.VIVA_COLOR_BORDER) });
     branches(u, 8, d);
     u.spacer();

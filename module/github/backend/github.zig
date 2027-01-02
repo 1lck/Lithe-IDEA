@@ -9,6 +9,7 @@ const eq = rpc.eq;
 const Str = []const u8;
 const Value = std.json.Value;
 const Allocator = std.mem.Allocator;
+const Lasts = @import("cache.zig").Lasts;
 const fmt = std.fmt.allocPrint;
 const page_size = 20;
 const max_comments = 100;
@@ -16,6 +17,8 @@ const issue_page_size = 10;
 const file_page_size = 100;
 // Files of a commit come with their patches, so that only few fit in one response.
 const commit_page_size = 10;
+// So many patches are read at once. The view counts with the same number.
+const patch_page_size = 10;
 const timeline_size = 20;
 const max_runs = 20;
 const max_files = 1500;
@@ -26,7 +29,7 @@ const max_branches = 1000;
 const max_diff_side = 128 * 1024;
 const max_id = 9007199254740991;
 pub const Mode = enum { list, detail, act, compare, account, repos, branch, openEditor, page, openUrl, openFile, notify, showDiff, review, avatar, options, commits };
-const Kind = enum { pulls, issues, notifications, checks, files, inbox, timeline, artifacts };
+const Kind = enum { pulls, issues, notifications, checks, files, patches, inbox, timeline, artifacts };
 const Action = enum {
     comment,
     review,
@@ -123,6 +126,9 @@ const Detail = struct {
     commits: []const Commit = &.{},
     moreCommits: bool = false,
 };
+// The changes of one file, numbered as in the list of files.
+const FilePatch = struct { number: i64, title: Str, body: Str };
+const Patches = struct { patches: []const FilePatch };
 const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
 const Branch = struct { branch: Str, published: bool, base: Str, branches: []const Str = &.{} };
@@ -141,6 +147,7 @@ const Result = union(enum) {
     publication: struct { ok: bool = true, branch: Str, headSha: Str, previewToken: Str },
     branch: Branch,
     timeline: Timeline,
+    patches: Patches,
     options: Options,
     commits: Commits,
 
@@ -525,7 +532,13 @@ fn restNames(a: Allocator, v: Value, key: Str, leaf: Str) ![]const Str {
 
 // messageHeadline is truncated by GitHub at 72 characters, so read the full
 // message and keep its first line. parents lets the UI draw the commit graph.
-const review_query = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { headRefOid head: commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:1) { totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } } closingIssuesReferences(first:10) { nodes { number title repository { nameWithOwner } } } commits(last:100) { pageInfo { hasPreviousPage } nodes { commit { oid abbreviatedOid message parents(first:8) { nodes { oid } } } } } } } }";
+const review_fields = "headRefOid head: commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:1) { totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } } closingIssuesReferences(first:10) { nodes { number title repository { nameWithOwner } } } commits(last:100) { pageInfo { hasPreviousPage } nodes { commit { oid abbreviatedOid message parents(first:8) { nodes { oid } } } } }";
+const review_query = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { " ++ review_fields ++ " } } }";
+// Everything a page opens with in one round trip. REST answers the same with two,
+// one after the other, and stays for what GitHub does not answer here.
+const shared_fields = "id title body state updatedAt author { __typename login } labels(first:50) { nodes { name color } } assignees(first:20) { nodes { login } } milestone { title } ";
+const pull_query = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { " ++ shared_fields ++ "isDraft mergeable additions deletions changedFiles headRefName baseRefName headRepositoryOwner { login } reviewRequests(first:100) { nodes { requestedReviewer { ... on User { login } } } } " ++ review_fields ++ " } } }";
+const issue_query = std.fmt.comptimePrint("query($owner:String!, $name:String!, $number:Int!) {{ repository(owner:$owner,name:$name) {{ issue(number:$number) {{ {s}comments(first:{d}) {{ pageInfo {{ hasNextPage }} nodes {{ body createdAt author {{ __typename login }} }} }} }} }} }}", .{ shared_fields, issue_page_size });
 
 // Ends at the newest entry; `before` walks back from there. The sign-in asks for
 // repo and read:user only. A field of Team needs read:org, and GitHub refuses the
@@ -610,6 +623,13 @@ fn event(a: Allocator, node: Value) !?Event {
     var about = text(get(get(node, "label"), "name"));
     for ([_]Str{ actorOf(node, "assignee"), text(get(asked, "login")), text(get(node, "currentTitle")), text(get(node, "mergeRefName")) }) |value| about = first(about, value);
     return .{ .kind = kind, .actor = actorOf(node, "actor"), .created = text(get(node, "createdAt")), .text = about, .sha = text(get(get(node, "afterCommit"), "oid")) };
+}
+
+// REST marks the accounts of apps, which GraphQL names by their type.
+fn authorOf(a: Allocator, node: Value) !Str {
+    const author = get(node, "author");
+    const login = text(get(author, "login"));
+    return if (eq(text(get(author, "__typename")), "Bot")) fmt(a, "{s}[bot]", .{login}) else login;
 }
 
 fn firstLine(text_value: Str) Str {
@@ -721,6 +741,11 @@ pub const Query = struct {
     extra: usize = 0,
     created: Outcome = .{ .ok = true },
     branch_published: bool = false,
+    // Whether an answer that was kept will do, and the commit its patches are of.
+    cached: bool = false,
+    head_sha: Str = "",
+    // What was read lacks something, so it is not kept.
+    partial: bool = false,
 
     pub fn beginPublish(q: *Query, a: Allocator, key: *const [32]u8, context: Value, path: Str) !void {
         q.checkout.key = key;
@@ -785,13 +810,16 @@ pub const Query = struct {
         const pr = try intParam(p, "pr", 0);
         if (page < 1 or page > 10000 or n < 0 or n > max_id or pr < 0 or pr > max_id) return error.Invalid;
         if (mode == .detail and (n == 0 or kind == .inbox or kind == .timeline or kind == .artifacts or (kind == .files and pr == 0))) return error.Invalid;
-        if (mode == .list and (kind == .timeline or kind == .artifacts) and (n == 0 or repo.len == 0)) return error.Invalid;
+        if (mode == .detail and kind == .patches) return error.Invalid;
+        if (mode == .list and (kind == .timeline or kind == .artifacts or kind == .patches) and (n == 0 or repo.len == 0)) return error.Invalid;
         const commit = try strParam(p, "sha", 40);
-        if (commit.len != 0 and (kind != .files or !validHex(commit, 40))) return error.Invalid;
+        if (commit.len != 0 and ((kind != .files and kind != .patches) or !validHex(commit, 40))) return error.Invalid;
+        const head_sha = if (kind == .patches) try strParam(p, "headSha", 40) else "";
+        if (head_sha.len != 0 and !validHex(head_sha, 40)) return error.Invalid;
         if (mode == .list and (kind == .issues or kind == .inbox) and page > 1000 / page_size) return error.Invalid;
         if (mode == .list and kind == .files and n == 0) return error.Invalid;
         if (mode == .list and kind == .files and page != 1) return error.Invalid;
-        var q = Query{ .stage = .capabilities, .mode = mode, .repo = repo, .kind = kind, .state = state, .page = page, .n = n, .pr = pr, .commit = commit, .cursor = try strParam(p, "before", 1024) };
+        var q = Query{ .stage = .capabilities, .mode = mode, .repo = repo, .kind = kind, .state = state, .page = page, .n = n, .pr = pr, .commit = commit, .cursor = try strParam(p, "before", 1024), .cached = flag(p, "cached"), .head_sha = head_sha };
         // A repository inbox is one GraphQL page of open PRs and issues with review state.
         if (mode == .list and kind == .inbox) {
             if (page != 1) return error.Invalid;
@@ -820,6 +848,7 @@ pub const Query = struct {
         if (q.mode == .list and (q.kind == .checks or q.kind == .artifacts) and q.n > 0) q.stage = .head;
         // The pull request knows its files without their patches, and which of them were viewed.
         if (q.mode == .list and ((q.kind == .files and q.commit.len == 0) or q.kind == .timeline)) q.graphql = true;
+        if (q.mode == .detail and q.page == 1 and (q.kind == .pulls or q.kind == .issues)) q.graphql = true;
         if (q.act) |act| {
             if (act.action == .create and act.base.len == 0) q.stage = .base;
             if (act.action == .merge) q.stage = .head;
@@ -854,8 +883,10 @@ pub const Query = struct {
                 fmt(a, "repos/{s}/commits/{s}?per_page=1&page={d}", .{ q.repo, q.commit, q.n })
             else
                 fmt(a, "repos/{s}/pulls/{d}/files?per_page=1&page={d}", .{ q.repo, q.pr, q.n }),
-            .inbox, .timeline, .artifacts => unreachable,
+            .inbox, .timeline, .artifacts, .patches => unreachable,
         };
+        if (q.kind == .patches and q.commit.len == 0) return fmt(a, "repos/{s}/pulls/{d}/files?per_page={d}&page={d}", .{ q.repo, q.n, patch_page_size, q.page });
+        if (q.kind == .patches) return fmt(a, "repos/{s}/commits/{s}?per_page={d}&page={d}", .{ q.repo, q.commit, patch_page_size, q.page });
         if (q.kind == .files) return fmt(a, "repos/{s}/commits/{s}?per_page={d}&page={d}", .{ q.repo, q.commit, commit_page_size, q.page });
         const path = switch (q.kind) {
             .pulls => try fmt(a, "repos/{s}/pulls?state={s}", .{ q.repo, @tagName(q.state) }),
@@ -867,7 +898,7 @@ pub const Query = struct {
             },
             .notifications => try fmt(a, "repos/{s}/notifications?all=true", .{q.repo}),
             .checks => try fmt(a, "repos/{s}/commits/{s}/check-runs?filter=latest", .{ q.repo, q.sha }),
-            .files, .timeline, .artifacts => unreachable,
+            .files, .patches, .timeline, .artifacts => unreachable,
             .inbox => if (q.repo.len == 0)
                 try fmt(a, "search/issues?q=involves%3A%40me+is%3Aopen+archived%3Afalse&sort=updated&order=desc", .{})
             else
@@ -909,6 +940,8 @@ pub const Query = struct {
                 try json(a, .{ .query = commits_query, .variables = .{ .owner = owner, .name = name, .base = try fmt(a, "refs/heads/{s}", .{q.compare_base}), .head = q.compare_head } }, .{})
             else if (q.stage == .review_info)
                 try json(a, .{ .query = review_query, .variables = .{ .owner = owner, .name = name, .number = q.n } }, .{})
+            else if (q.mode == .detail)
+                try json(a, .{ .query = if (q.kind == .pulls) pull_query else issue_query, .variables = .{ .owner = owner, .name = name, .number = q.n } }, .{})
             else if (q.kind == .files)
                 try json(a, .{ .query = files_query, .variables = .{ .owner = owner, .name = name, .number = q.n, .after = cursor } }, .{})
             else if (q.kind == .timeline)
@@ -948,8 +981,44 @@ pub const Query = struct {
         };
         return .{ .method = method, .path = path, .body = body };
     }
+    /// cacheKey names what is read, or is empty for what is not kept. Everything
+    /// of one pull request or issue starts with itemKey.
+    pub fn cacheKey(q: Query, a: Allocator) !Str {
+        if (q.repo.len == 0 or q.partial) return "";
+        const item = try q.itemKey(a);
+        if (q.mode == .detail and q.page == 1 and (q.kind == .pulls or q.kind == .issues)) return fmt(a, "{s}{s}", .{ item, @tagName(q.kind) });
+        if (q.mode != .list) return "";
+        return switch (q.kind) {
+            .files => fmt(a, "{s}files/{s}", .{ item, q.commit }),
+            // Without the commit an older patch could stand next to a newer list.
+            .patches => if (q.commit.len + q.head_sha.len == 0) "" else fmt(a, "{s}patches/{s}/{s}/{d}", .{ item, q.commit, q.head_sha, q.page }),
+            else => "",
+        };
+    }
+    pub fn itemKey(q: Query, a: Allocator) !Str {
+        // A new pull request, or a push, may concern any of them.
+        if (q.n == 0) return "";
+        const key = try fmt(a, "{s}#{d}/", .{ q.repo, q.n });
+        return std.ascii.lowerString(key, key);
+    }
+    pub fn lasts(q: Query, result: Result) Lasts {
+        if (q.kind == .patches or q.commit.len != 0) return .commit;
+        // GitHub is still finding out whether it can be merged.
+        return if (result == .detail and eq(result.detail.mergeable, "unknown")) .unsettled else .minute;
+    }
+    /// tooLarge is the answer when a page of patches does not fit in one response:
+    /// none of them, so that the view reads them one by one.
+    pub fn tooLarge(q: *Query) ?Result {
+        if (q.kind != .patches or q.mode != .list) return null;
+        q.partial = true;
+        return .{ .patches = .{ .patches = &.{} } };
+    }
     // shrink asks for fewer entries when a page of them is too large for one response.
     pub fn shrink(q: *Query) bool {
+        if (q.mode == .detail and q.graphql) {
+            q.graphql = false;
+            return true;
+        }
         if (q.kind != .timeline or q.size == 1) return false;
         q.size = if (q.size > 5) 5 else 1;
         return true;
@@ -1052,6 +1121,11 @@ pub const Query = struct {
             q.stage = .extras;
             return q.nextExtra();
         };
+        if (q.stage == .fetch and q.graphql and q.mode == .detail) {
+            if (!failed) if (try q.whole(a, bytes)) |d| return .{ .detail = d };
+            q.graphql = false;
+            return null;
+        }
         if (q.stage == .fetch and q.graphql) {
             if (failed) return error.Upstream;
             const v = rpc.parse(a, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
@@ -1067,8 +1141,12 @@ pub const Query = struct {
         if (q.stage == .review_info) {
             // Optional GraphQL information cannot invalidate the REST conversation.
             var d = q.found.?;
+            q.partial = failed;
             if (!failed) {
-                const graph = rpc.parse(a, bytes) catch return .{ .detail = d };
+                const graph = rpc.parse(a, bytes) catch {
+                    q.partial = true;
+                    return .{ .detail = d };
+                };
                 try addReviewInfo(a, &d, q.repo, graph);
             }
             return .{ .detail = d };
@@ -1083,7 +1161,7 @@ pub const Query = struct {
         // The files of a commit keep only normalized metadata, never the patches or JSON trees.
         var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer scratch.deinit();
-        const parser = if (q.kind == .files and q.mode == .list and q.commit.len != 0) scratch.allocator() else a;
+        const parser = if ((q.kind == .files or q.kind == .patches) and q.mode == .list) scratch.allocator() else a;
         const v = rpc.parse(parser, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
         if (q.mode == .compare and q.stage == .fetch) return try comparison(a, q.compare_base, v, next);
         switch (q.stage) {
@@ -1186,6 +1264,7 @@ pub const Query = struct {
             else => return error.Response,
         }
         if (q.mode == .detail) return q.detail(a, v);
+        if (q.kind == .patches) return .{ .patches = .{ .patches = try q.patchesOf(a, if (q.commit.len != 0) get(v, "files") else v) } };
         const rows = switch (q.kind) {
             .checks => get(v, "check_runs"),
             .issues, .inbox => get(v, "items"),
@@ -1261,6 +1340,65 @@ pub const Query = struct {
             it.partial = true;
         };
         return .{ .list = .{ .repo = q.repo, .items = q.file_items.items, .hasNext = false } };
+    }
+    // The patches outlive the parsed response, so they are copied.
+    fn patchesOf(q: *const Query, a: Allocator, rows: Value) ![]const FilePatch {
+        if (rows != .array) return error.Response;
+        if (rows.array.items.len > patch_page_size) return error.Limit;
+        const out = try a.alloc(FilePatch, rows.array.items.len);
+        for (out, rows.array.items, 1..) |*to, row, i| {
+            const title = try string(row, "filename");
+            if (title.len == 0) return error.Response;
+            to.* = .{ .number = (q.page - 1) * patch_page_size + @as(i64, @intCast(i)), .title = try a.dupe(u8, title), .body = try a.dupe(u8, try string(row, "patch")) };
+        }
+        return out;
+    }
+    // The detail of pull_query or issue_query, or null when GitHub did not answer it whole.
+    fn whole(q: *const Query, a: Allocator, bytes: Str) !?Detail {
+        const v = rpc.parse(a, bytes) catch return null;
+        const errors = get(v, "errors");
+        if (errors == .array and !onlyChecksMissing(errors.array.items)) return null;
+        const pull = q.kind == .pulls;
+        const node = get(get(get(v, "data"), "repository"), if (pull) "pullRequest" else "issue");
+        const title = text(get(node, "title"));
+        const state = lowerState(text(get(node, "state")));
+        if (title.len == 0 or state.len == 0) return null;
+        var d = Detail{
+            .id = text(get(node, "id")),
+            .title = title,
+            .body = text(get(node, "body")),
+            .state = if (flag(node, "isDraft") and eq(state, "open")) "draft" else state,
+            .url = try fmt(a, "https://github.com/{s}/{s}/{d}", .{ q.repo, if (pull) @as(Str, "pull") else "issues", q.n }),
+            .author = try authorOf(a, node),
+            .updatedAt = text(get(node, "updatedAt")),
+            .labels = try names(a, node, "labels", "name"),
+            .labelColors = try names(a, node, "labels", "color"),
+            .assignees = try names(a, node, "assignees", "login"),
+            .milestone = text(get(get(node, "milestone"), "title")),
+        };
+        if (!pull) {
+            const comments = get(node, "comments");
+            const rows = nodesOf(comments, "nodes") orelse return null;
+            const out = try a.alloc(Comment, @min(rows.len, issue_page_size));
+            for (out, rows[0..out.len]) |*to, row| to.* = .{ .author = try authorOf(a, row), .body = text(get(row, "body")), .created = text(get(row, "createdAt")) };
+            d.comments = out;
+            d.moreComments = flag(get(comments, "pageInfo"), "hasNextPage");
+            return d;
+        }
+        d.headSha = text(get(node, "headRefOid"));
+        if (!validHex(d.headSha, 40)) return null;
+        d.headRef = text(get(node, "headRefName"));
+        d.baseRef = text(get(node, "baseRefName"));
+        const owner = text(get(get(node, "headRepositoryOwner"), "login"));
+        d.branch = try fmt(a, "{s}{s}{s} → {s}", .{ owner, if (owner.len == 0) "" else ":", d.headRef, d.baseRef });
+        d.reviewers = try askedReviewers(a, node);
+        d.additions = changedLines(node, "additions");
+        d.deletions = changedLines(node, "deletions");
+        d.changedFiles = changedLines(node, "changedFiles");
+        const mergeable = text(get(node, "mergeable"));
+        d.mergeable = if (eq(mergeable, "MERGEABLE")) "mergeable" else if (eq(mergeable, "CONFLICTING")) "conflicting" else if (eq(d.state, "open")) "unknown" else "";
+        try addReviewInfo(a, &d, q.repo, v);
+        return d;
     }
     fn history(q: *Query, a: Allocator, v: Value) !?Result {
         const items = get(get(get(get(v, "data"), "repository"), "pullRequest"), "timelineItems");
@@ -1461,7 +1599,7 @@ pub const Query = struct {
                     }
                 }
             },
-            .files, .timeline, .artifacts => unreachable,
+            .files, .patches, .timeline, .artifacts => unreachable,
         }
         if (item.title.len == 0 or item.state.len == 0) return error.Response;
         return item;
@@ -1529,6 +1667,15 @@ fn names(a: Allocator, parent: Value, key: Str, leaf: Str) ![]const Str {
     for (nodes) |node| {
         const value = text(get(node, leaf));
         if (value.len != 0) try list.append(a, value);
+    }
+    return list.items;
+}
+// Who was asked for a review. Teams have no login.
+fn askedReviewers(a: Allocator, node: Value) ![]const Str {
+    var list: std.ArrayList(Str) = .empty;
+    for (childNodes(node, "reviewRequests") orelse &.{}) |row| {
+        const login = text(get(get(row, "requestedReviewer"), "login"));
+        if (login.len != 0) try list.append(a, login);
     }
     return list.items;
 }
@@ -1621,11 +1768,6 @@ fn graphqlPull(a: Allocator, node: Value, viewer: Str, repo: Str) !Item {
     var partial = false;
     const status = try reviewStatus(a, node, viewer, &partial);
     if (flag(get(get(node, "assignees"), "pageInfo"), "hasNextPage") or flag(get(get(node, "labels"), "pageInfo"), "hasNextPage")) partial = true;
-    var reviewers: std.ArrayList(Str) = .empty;
-    if (childNodes(node, "reviewRequests")) |requests| for (requests) |r| {
-        const login = text(get(get(r, "requestedReviewer"), "login"));
-        if (login.len != 0) try reviewers.append(a, login);
-    };
     return .{
         .number = try number(get(node, "number")),
         .title = title,
@@ -1640,7 +1782,7 @@ fn graphqlPull(a: Allocator, node: Value, viewer: Str, repo: Str) !Item {
         .labels = try names(a, node, "labels", "name"),
         .labelColors = try names(a, node, "labels", "color"),
         .assignees = try names(a, node, "assignees", "login"),
-        .reviewers = reviewers.items,
+        .reviewers = try askedReviewers(a, node),
         .reviewStatus = status,
         .draft = flag(node, "isDraft"),
         .partial = partial,

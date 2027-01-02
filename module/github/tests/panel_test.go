@@ -50,7 +50,9 @@ type panel struct {
 	*headless.Session
 	native   OpenedView
 	requests chan requestProbe
-	wake     chan struct{}
+	// What is read before anyone looks at it: the files of a pull request and their first patches.
+	ahead chan requestProbe
+	wake  chan struct{}
 }
 
 func receive[T any](t *testing.T, ch <-chan T) T {
@@ -89,7 +91,7 @@ func newSurface(t *testing.T, locale string, dark bool, title string) *panel {
 	t.Helper()
 	runtime.LockOSThread()
 	t.Cleanup(runtime.UnlockOSThread)
-	p := &panel{requests: make(chan requestProbe, 8), wake: make(chan struct{}, 1)}
+	p := &panel{requests: make(chan requestProbe, 8), ahead: make(chan requestProbe, 64), wake: make(chan struct{}, 1)}
 	o := options(t, locale)
 	o.EditorTitle = title
 	p.locale, p.dark = locale, dark
@@ -118,8 +120,13 @@ func newSurface(t *testing.T, locale string, dark bool, title string) *panel {
 			return json.RawMessage(p.picture), nil
 		}
 		r := requestProbe{name, args, make(chan string, 1), make(chan bool, 1)}
+		to := p.requests
+		var read struct{ Cached bool }
+		if name == "github.list" && json.Unmarshal(args, &read) == nil && read.Cached {
+			to = p.ahead
+		}
 		select {
-		case p.requests <- r:
+		case to <- r:
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(5 * time.Second):

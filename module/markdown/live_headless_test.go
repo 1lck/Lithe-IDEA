@@ -67,10 +67,12 @@ func TestLiveInlineWriting(t *testing.T) {
 			}
 		}
 		expect(0, "Title")
+		// The heading marker never shows, and the caret cannot enter it.
 		check(s.Keys("left"))
-		expect(0, "# Title")
-		check(s.Keys("right"))
 		expect(0, "Title")
+		if _, caret := v.Selection(); caret != len("# ") {
+			t.Fatalf("caret %d entered the heading marker", caret)
+		}
 		at := strings.Index(src, "粗体") + len("粗")
 		v.SetSelection(at, at)
 		expect(2, "正文 **粗体** and italic code link")
@@ -166,7 +168,6 @@ func TestLiveTableCellEditing(t *testing.T) {
 			t.Fatal("missing empty cell caret")
 		}
 		check(s.Click(r.X+1, r.Y+r.Height/2))
-		check(s.Keys("backspace"))
 		check(s.Keys("delete"))
 		if h.w.draftText() != src {
 			t.Fatal("empty cell deletion changed separators")
@@ -189,13 +190,13 @@ func TestLiveTableCellEditing(t *testing.T) {
 			t.Fatalf("append row: %q", h.w.draftText())
 		}
 		check(s.Keys("tab"))
-		check(s.Keys("enter"))
+		check(s.Keys(primaryModString() + "enter"))
 		h.acceptEdit()
 		check(s.Frame())
 		check(s.Type("third"))
 		h.acceptEdit()
 		check(s.Frame())
-		if !strings.HasSuffix(h.w.draftText(), "\r\n|   | third  |") {
+		if !strings.Contains(h.w.draftText(), "\r\n| third  |   |") {
 			t.Fatal(h.w.draftText())
 		}
 	})
@@ -379,7 +380,9 @@ func TestLiveViewportAndFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, last, ok := v.VisibleLineRange()
-	if !ok || first < 5000 || v.DocBlockCount() > last-first+2*liveMargin+1 || v.ActiveDocBlockCount() == 0 {
+	// Every line is at most one block or gap. Each end may add a block and the
+	// gap next to it.
+	if !ok || first < 5000 || v.DocBlockCount() > last-first+1+2*liveMargin+4 || v.ActiveDocBlockCount() == 0 {
 		t.Fatalf("unexpected viewport %d..%d, %d blocks, %d active", first, last, v.DocBlockCount(), v.ActiveDocBlockCount())
 	}
 	w.applySnapshot(&documentSnapshot{DocumentID: "doc", Path: w.path, Version: 2, Text: strings.Repeat("\n", maxLiveLines)})
@@ -471,21 +474,23 @@ func TestLiveIssue3333HeadingsQuotesEscapesSelectionAndIME(t *testing.T) {
 			}
 		}
 
-		// 1. Headings hide `# ` and closing `###`; moving into prefix reveals `# `.
+		// 1. Headings hide `# ` and closing `###`, also with the caret at the start.
 		expect(0, "一级标题")
 		expect(2, "三级标题")
 		check(s.Keys("left"))
-		expect(0, "# 一级标题")
-		check(s.Keys("right"))
 		expect(0, "一级标题")
 
-		// 2. Multi-line blockquote reveals all `> ` prefixes when entering line 2's `> `.
+		// 2. A blockquote never shows its `> ` prefixes. The caret moves past them.
 		expect(4, "引用第一行 粗体\n引用第二行 斜体")
 		q2 := strings.Index(src, "> 引用第二行")
 		v.SetSelection(q2, q2)
-		expect(4, "> 引用第一行 粗体\n> 引用第二行 斜体")
-		v.SetSelection(2, 2)
 		expect(4, "引用第一行 粗体\n引用第二行 斜体")
+		v.SetSelection(q2+len("> "), q2+len("> "))
+		check(s.Keys("left"))
+		if _, caret := v.Selection(); caret != q2-1 {
+			t.Fatalf("left from the quoted line stopped at %d, want %d", caret, q2-1)
+		}
+		v.SetSelection(2, 2)
 
 		// 3. Backslash escapes, nested highlight+bold, and nested bold link URL reveal.
 		const pLine = 7

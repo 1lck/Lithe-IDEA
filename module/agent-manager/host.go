@@ -515,6 +515,33 @@ func (w *workspace) StartPermissions() string {
 	return agents.StartAuto
 }
 
+func (w *workspace) FavoriteModels() []string {
+	return slices.Clone(w.m.settings.get().FavoriteModels)
+}
+
+func (w *workspace) SaveFavoriteModels(models []string) {
+	kept := slices.Clone(models)
+	w.Background(w.project.Context, hostTimeout, func(ctx context.Context) func() {
+		if err := w.m.changeSettings(func(s *agentSettings) { s.FavoriteModels = kept }); err != nil {
+			w.BackgroundFailedIn(ctx, "chat_favorite_models", err)
+		}
+		return nil
+	})
+}
+
+func (w *workspace) LastAgent() string {
+	return w.m.settings.get().LastAgent
+}
+
+func (w *workspace) SaveLastAgent(agentKey string) {
+	w.Background(w.project.Context, hostTimeout, func(ctx context.Context) func() {
+		if err := w.m.changeSettings(func(s *agentSettings) { s.LastAgent = agentKey }); err != nil {
+			w.BackgroundFailedIn(ctx, "chat_last_agent", err)
+		}
+		return nil
+	})
+}
+
 func (w *workspace) Icon(agent agents.CatalogAgent) (light, dark gfx.Icon) {
 	if icon := w.m.plugins.Load().icons[agent.Key()]; icon != nil {
 		return icon.light, icon.dark

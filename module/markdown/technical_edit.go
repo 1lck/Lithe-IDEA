@@ -296,7 +296,11 @@ func (p *mathBlockProjection) mapSourceLines() {
 	at := 0
 	for line := range strings.SplitSeq(p.source, "\n") {
 		size := len(strings.TrimSuffix(line, "\r"))
-		l.add(at, at+size, size)
+		if size == 0 {
+			l.addPlaceholder(at, len("\u200b"))
+		} else {
+			l.add(at, at+size, size)
+		}
 		at += len(line) + 1
 		l.visible++
 	}
@@ -317,8 +321,11 @@ func (p *mathBlockProjection) SetCaret(doc *markdown.Document, at int) bool {
 	p.state = next
 	doc.Reset()
 	if next == 1 {
-		doc.AppendCode(0, "latex", p.source)
+		doc.AppendCode(0, "latex", codeDisplayWithEmptyPlaceholders(p.source))
 		p.mapSourceLines()
+		if p.body != "" {
+			doc.AppendParagraph(0, 0, []markdown.Span{technicalSpan("math", p.body, " ")})
+		}
 		return true
 	}
 	doc.AppendParagraph(0, 0, []markdown.Span{technicalSpan("math", p.body, p.source)})
@@ -351,4 +358,81 @@ func (p *mathBlockProjection) SourceOffset(at int, _ bool) int {
 		}
 	}
 	return p.parts[len(p.parts)-1].source.end
+}
+
+// The fences are never shown, so the caret stays in the code between them. The
+// language has its own field.
+func (p *fenceProjection) SnapCaret(at int) int { return min(max(at, p.first), max(p.last, p.first)) }
+
+func (p *fenceProjection) StepSource(at, dir int, _ bool) (int, bool) {
+	return stepInside(at, dir, p.first, max(p.last, p.first), len(p.source))
+}
+
+func stepInside(at, dir, first, last, size int) (int, bool) {
+	if dir < 0 && at <= first {
+		return -1, true
+	}
+	if dir > 0 && at >= last {
+		return size + 1, true
+	}
+	return 0, false
+}
+
+// formulaSpan is the part of a formula between delimiters on their own lines.
+func (p *mathBlockProjection) formulaSpan() (int, int, bool) {
+	first := strings.IndexByte(p.source, '\n') + 1
+	last := strings.LastIndexByte(p.source, '\n')
+	if first <= 0 || last < first {
+		return 0, 0, false
+	}
+	if last > first && p.source[last-1] == '\r' {
+		last--
+	}
+	return first, last, true
+}
+
+func (p *mathBlockProjection) SnapCaret(at int) int {
+	if first, last, ok := p.formulaSpan(); ok {
+		return min(max(at, first), last)
+	}
+	return at
+}
+
+func (p *mathBlockProjection) StepSource(at, dir int, _ bool) (int, bool) {
+	if first, last, ok := p.formulaSpan(); ok {
+		return stepInside(at, dir, first, last, len(p.source))
+	}
+	return 0, false
+}
+
+// fencedKey keeps Backspace and Delete from eating the hidden line break next
+// to a fence. In an empty block they remove the block.
+func (w *previewWindow) fencedKey(back bool) bool {
+	v := w.sourceView
+	if w.mode != modePreview || v.ReadOnly() {
+		return false
+	}
+	start, end := v.Selection()
+	src := v.TextSnapshot()
+	block := w.flowBlock(src.LineOf(start))
+	if start != end || block == nil {
+		return false
+	}
+	base := src.LineStart(block.first)
+	var first, last int
+	switch p := v.DocProjectionAt(block.first).(type) {
+	case *fenceProjection:
+		first, last = p.first, max(p.last, p.first)
+	case *mathBlockProjection:
+		var ok bool
+		if first, last, ok = p.formulaSpan(); !ok {
+			return false
+		}
+	default:
+		return false
+	}
+	if first == last {
+		return w.replaceSource(base, trimCR(src, src.LineEnd(block.last)), "", base, base)
+	}
+	return back && start <= base+first || !back && start >= base+last
 }

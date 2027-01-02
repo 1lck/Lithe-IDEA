@@ -123,7 +123,7 @@ func (v *View) paintSticky(canvas *gfx.Canvas, look Look, firstRow, lastRow int)
 	selStart, selEnd := v.Selection()
 	// A fractional scroll leaves two source rows partially under each header slot.
 	_, caretY, hasCaret := v.caretPoint()
-	partial := v.scroll > float32(firstRow)*v.lineH
+	partial := v.scroll > v.rowTop(firstRow)
 	visibleFrom, visibleTo := v.visibleCells()
 	oldColors, oldBase := v.decor.colorLine, v.decor.colorBase
 	lastHeader := -1

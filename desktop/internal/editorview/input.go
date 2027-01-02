@@ -286,6 +286,14 @@ func (v *View) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	case gfx.KeyPageUp, gfx.KeyPageDown:
 		v.wheel = wheelMotion{}
 		v.pauseTypewriter()
+		if v.docs.cb.Flow {
+			if event.Key == gfx.KeyPageUp {
+				v.pageFlow(-1, extend)
+			} else {
+				v.pageFlow(1, extend)
+			}
+			break
+		}
 		rows := max(int(v.area.Height/max(v.lineH, 1))-1, 1)
 		dir := 1
 		if event.Key == gfx.KeyPageUp {
@@ -743,8 +751,10 @@ func (v *View) captureProjectedDragAnchor(x, y float32) {
 	if !v.docs.cb.Inline || v.docs.cb.SourceOffset == nil || !v.hasActiveDocBlocks() {
 		return
 	}
-	lineH := max(v.lineH, 1)
-	row := min(max(int((y-v.area.Y+v.scroll)/lineH), 0), max(v.rowCount()-1, 0))
+	row := min(max(v.contentRowAt(y-v.area.Y+v.scroll), 0), max(v.rowCount()-1, 0))
+	if v.docs.cb.Flow {
+		row = v.flowSpacerHit(row, y-v.area.Y+v.scroll)
+	}
 	dr := v.displayRowAt(row)
 	if dr.kind != displayDocBlock {
 		return
@@ -804,9 +814,10 @@ func (v *View) offsetAt(x, y float32) int {
 }
 
 func (v *View) offsetAtWithKind(x, y float32) (int, bool) {
-	lineH := max(v.lineH, 1)
-	row := int((y - v.area.Y + v.scroll) / lineH)
-	row = min(max(row, 0), v.rowCount()-1)
+	row := min(max(v.contentRowAt(y-v.area.Y+v.scroll), 0), v.rowCount()-1)
+	if v.docs.cb.Flow {
+		row = v.flowSpacerHit(row, y-v.area.Y+v.scroll)
+	}
 	dr := v.displayRowAt(row)
 	if dr.kind == displayDocBlock {
 		ab := v.docs.active[dr.block]
@@ -835,8 +846,8 @@ func (v *View) offsetAtWithKind(x, y float32) (int, bool) {
 			}
 			return off, false
 		}
-		blockTop := v.area.Y + float32(ab.displayStartRow)*lineH - v.scroll
-		blockMid := blockTop + float32(ab.rows)*lineH*0.5
+		blockTop := v.area.Y + v.rowTop(ab.displayStartRow) - v.scroll
+		blockMid := blockTop + ab.height*0.5
 		if y >= blockMid {
 			if ab.endLine+1 < v.text.LineCount() {
 				return v.text.LineStart(ab.endLine + 1), true

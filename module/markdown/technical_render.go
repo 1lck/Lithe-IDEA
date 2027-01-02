@@ -23,9 +23,11 @@ import (
 	"github.com/zkrebbekx/go-mermaid/raster"
 )
 
-// Google Fonts ofl/notosansmath, blob 7e505c9bad286732f4d6daf0165e6b6cbbe57079.
+// New Computer Modern, the family MathJax and LaTeX set formulas in. From CTAN
+// fonts/newcomputermodern, sha256
+// d66ac1cc91c55c24d3636ae2df1238076debdff51841f9893fc5419cc2df3df7.
 //
-//go:embed assets/NotoSansMath-Regular.ttf
+//go:embed assets/NewCMMath-Regular.otf
 var mathFont []byte
 
 var mathRenderer = sync.OnceValues(func() (*untie.Renderer, error) {
@@ -53,6 +55,7 @@ type technicalKey struct {
 type technicalCache struct {
 	labels         map[*gfx.Bitmap][]diagramLabel
 	items          map[technicalKey]*gfx.Bitmap
+	descents       map[*gfx.Bitmap]float32 // how far inline formulas reach below the baseline
 	bytes, running int
 	cancel         context.CancelFunc
 	ctx            context.Context
@@ -72,6 +75,7 @@ func (c *technicalCache) clear() {
 	}
 	c.items = nil
 	c.labels = nil
+	c.descents = nil
 	c.bytes = 0
 	c.ctx = nil
 	c.cancel = nil
@@ -112,7 +116,8 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 	ctx := c.ctx
 	go func() {
 		var labels []diagramLabel
-		bmp := renderTechnical(ctx, key, &labels)
+		descent := float32(0)
+		bmp := renderTechnical(ctx, key, &labels, &descent)
 		w.post(func() {
 			c.running--
 			if w.closed {
@@ -120,6 +125,12 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 			}
 			if c.items[key] == slot && c.bytes+len(bmp.Pix) <= maxTechnicalBytes {
 				*slot = bmp
+				if key.kind == "inline" && bmp.Width > 0 {
+					if c.descents == nil {
+						c.descents = make(map[*gfx.Bitmap]float32)
+					}
+					c.descents[slot] = descent
+				}
 				if len(labels) > 0 && bmp.Width > 0 {
 					if c.labels == nil {
 						c.labels = make(map[*gfx.Bitmap][]diagramLabel)
@@ -136,7 +147,7 @@ func (w *previewWindow) technicalImage(dest string) (gfx.Bitmap, bool) {
 }
 
 // Invalid or incomplete input keeps the original Markdown as alternate text.
-func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLabel) gfx.Bitmap {
+func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLabel, descent *float32) gfx.Bitmap {
 	if len(k.body) > maxTechnicalSource || strings.Count(k.body, "\n") >= maxTechnicalLines || parent.Err() != nil {
 		return gfx.Bitmap{}
 	}
@@ -148,12 +159,13 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 		if err != nil {
 			return gfx.Bitmap{}
 		}
-		req := untie.RenderRequest{Mode: untie.Display, Style: untie.Style{Size: 22}}
+		// Typora's formulas are as tall as the text around them, by x-height.
+		req := untie.RenderRequest{Mode: untie.Display, Style: untie.Style{Size: liveFontSize * 1.16}}
 		options := mathdraw.DefaultOptions()
+		options.Padding = 8 // scaled with the formula
 		if k.kind == "inline" {
 			req.Mode = untie.Inline
-			req.Style.Size = 16
-			options.Padding = 2
+			options.Padding = 0.5
 		}
 		if k.dark {
 			options.Palette.Ink = color.NRGBA{R: 233, G: 236, B: 241, A: 255}
@@ -174,9 +186,9 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 			log.Printf("markdown: math render failed kind=%s reason=oversized", k.kind)
 			return gfx.Bitmap{}
 		}
+		*descent = b.Y + b.Height + options.Padding
 		if max(b.Width, b.Height)+2*options.Padding <= maxTechnicalSide/imageDensity {
 			options.Scale = imageDensity
-			options.Padding *= imageDensity
 		}
 		img, err := mathdraw.Encode(result.Box, &options)
 		if err != nil {
@@ -229,6 +241,17 @@ func renderTechnical(parent context.Context, k technicalKey, labels *[]diagramLa
 		return bitmap
 	}
 	return gfx.Bitmap{}
+}
+
+// imageDescent stands inline formulas on the baseline of the text around them.
+func (w *previewWindow) imageDescent(dest string) (float32, bool) {
+	kind, body, ok := strings.Cut(strings.TrimPrefix(dest, technicalScheme), ":")
+	if !ok || kind != "inline" || !strings.HasPrefix(dest, technicalScheme) {
+		return 0, false
+	}
+	slot := w.technical.items[technicalKey{kind, body, w.around.dark()}]
+	descent, ok := w.technical.descents[slot]
+	return descent, ok
 }
 
 func technicalSpan(kind, body, raw string) markdown.Span {

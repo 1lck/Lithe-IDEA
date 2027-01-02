@@ -117,22 +117,12 @@ func (a *Chat) Actions(p *Project) {
 		}
 		startable := slices.ContainsFunc(v.catalog, a.canStartConversation)
 		ui.Part("new")
-		_, hit := a.agentHeaderButton(label, icons.AgentNew, agentHeaderLook{on: v.menu == agentsMenuNew, disabled: !startable, wide: showLabels, text: i18n.Shared(lang, "desktop.agents.new")})
+		_, hit := a.agentHeaderButton(label, icons.AgentNew, agentHeaderLook{disabled: !startable, wide: showLabels, text: i18n.Shared(lang, "desktop.agents.new")})
 		if hit {
 			ui.After(func() {
-				if catalog := a.agentsView.catalog; len(catalog) == 1 {
-					a.startNew(p, catalog[0])
-					return
-				}
-				v.menu, v.newMenuInSidebarList = agentsMenuNew, false
+				v.menu, v.newMenuInSidebarList = agentsMenuNone, false
+				a.newDraftConversation(p, a.host.StartsInEditor())
 			})
-		}
-		// A menu that is not open declares nothing, so it takes no name.
-		if v.menu == agentsMenuNew && !v.newMenuInSidebarList {
-			ui.Part("picker-anchor")
-			pickerAnchor := ui.Row().Absolute().Top(25).Right(-32).Size(1, 1)
-			ui.Part("new-menu")
-			a.agentsNewMenu(p, pickerAnchor, nil)
 		}
 		if conversation != nil && !inHistory {
 			count := ""
@@ -316,8 +306,12 @@ func (a *Chat) agentsChat(p *Project) {
 			a.agentsEditorSessionsOverview(p, editorList)
 			return
 		}
-		a.agentsLauncher(p)
-		return
+		if draft := a.ensureInitialDraft(p); draft != nil {
+			conversation = draft
+		} else {
+			a.agentsLauncher(p)
+			return
+		}
 	}
 	ui.Column().Fill().Children(func() {
 		a.Body(p, conversation, false)
@@ -405,15 +399,14 @@ func (a *Chat) agentsEditorSessionsOverview(p *Project, sessions []*Conversation
 				label = i18n.Shared(lang, "desktop.agents.editorList.newInEditor")
 			}
 			ui.Part("start")
-			anchor, clicked := a.agentButtonBox(agentButtonSecondary, label, agentButtonStyle{
+			_, clicked := a.agentButtonBox(agentButtonSecondary, label, agentButtonStyle{
 				fillWidth: true, marginTop: 4, disabled: !slices.ContainsFunc(v.catalog, a.canStartConversation),
 			})
 			if clicked {
-				ui.After(func() { v.menu, v.newMenuInSidebarList = agentsMenuNew, true })
-			}
-			if v.menu == agentsMenuNew && v.newMenuInSidebarList {
-				ui.Part("new-menu")
-				a.agentsNewMenu(p, anchor, nil)
+				ui.After(func() {
+					v.menu, v.newMenuInSidebarList = agentsMenuNone, false
+					a.newDraftConversation(p, a.host.StartsInEditor())
+				})
 			}
 		})
 	})

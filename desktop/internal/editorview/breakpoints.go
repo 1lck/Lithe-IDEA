@@ -111,7 +111,7 @@ func (v *View) breakpointPointer(event gfx.PointerEvent) bool {
 	if event.X < v.area.X+gutterBarX+gutterBarWidth+gutterBarX || event.X >= v.numbersRight {
 		return false
 	}
-	row := int((event.Y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	row := v.contentRowAt(event.Y - v.area.Y + v.scroll)
 	if row < 0 || row >= v.rowCount() {
 		return false
 	}

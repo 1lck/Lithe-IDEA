@@ -226,40 +226,6 @@ func (w *previewWindow) scheduleDocCodeHighlights(doc *markdown.Document) {
 	}
 }
 
-// highlightLiveCodeLine supplies zero-allocation syntax runs for editorview
-// DocBlocks using the fixed MarkdownCodeClass palette slots.
-func (w *previewWindow) highlightLiveCodeLine(info, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun {
-	lang := markdowncode.Language(info, "")
-	if lang == "" {
-		return dst
-	}
-	w.codeHL.mu.RLock()
-	tokens := w.codeHL.tokens[markdowncode.Key{Language: lang, Line: line}]
-	w.codeHL.mu.RUnlock()
-	if len(tokens) == 0 {
-		return dst
-	}
-	for i, token := range tokens {
-		start, end := int(token.Start), len(line)
-		if i+1 < len(tokens) {
-			end = int(tokens[i+1].Start)
-		}
-		if start < 0 || start >= end || end > len(line) {
-			continue
-		}
-		class := markdownCodeClassForScope(token.Name)
-		if class == 0 {
-			continue
-		}
-		if n := len(dst); n > 0 && dst[n-1].Class == class && dst[n-1].End == start {
-			dst[n-1].End = end
-			continue
-		}
-		dst = append(dst, components.MarkdownCodeRun{Start: start, End: end, Class: class})
-	}
-	return dst
-}
-
 // highlightPreviewCodeLine supplies syntax runs for the split/preview
 // MarkdownView using the dynamic Lithe theme palette.
 func (w *previewWindow) highlightPreviewCodeLine(info, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun {
@@ -272,28 +238,4 @@ func (w *previewWindow) highlightPreviewCodeLine(info, line string, dst []compon
 		return dst
 	}
 	return w.codeHL.palette.Runs(w.codeHL.tokens, "", info, line, dst)
-}
-
-func markdownCodeClassForScope(name syntax.Name) components.MarkdownCodeClass {
-	scope := name.String()
-	switch {
-	case strings.HasPrefix(scope, "comment"):
-		return components.CodeComment
-	case strings.HasPrefix(scope, "string"):
-		return components.CodeString
-	case strings.HasPrefix(scope, "constant.numeric"):
-		return components.CodeNumber
-	case strings.HasPrefix(scope, "keyword"), strings.HasPrefix(scope, "storage"):
-		return components.CodeKeyword
-	case strings.HasPrefix(scope, "entity.name.function"), strings.HasPrefix(scope, "support.function"):
-		return components.CodeFunction
-	case strings.HasPrefix(scope, "entity.other.attribute-name"):
-		return components.CodeFlag
-	case strings.HasPrefix(scope, "support.type.property-name"), strings.HasPrefix(scope, "entity.name.tag"):
-		return components.CodeKey
-	case strings.HasPrefix(scope, "variable"), strings.HasPrefix(scope, "entity.name.type"), strings.HasPrefix(scope, "support.type"), strings.HasPrefix(scope, "constant.language"):
-		return components.CodeVariable
-	default:
-		return 0
-	}
 }

@@ -24,6 +24,7 @@ const (
 	settingSourceLineNums  = "sourceLineNumbers"
 	settingToolbar         = "formattingToolbar"
 	settingFloatingBar     = "floatingBar"
+	settingEquationNumbers = "equationNumbers"
 	settingSlashMenu       = "slashMenu"
 	settingFocusMode       = "focusMode"
 	settingTypewriterMode  = "typewriterMode"
@@ -74,6 +75,8 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			saveErr = m.settings.update(func(s *moduleSettings) { s.ShowFormattingToolbar = on })
 		case settingFloatingBar:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.HideFloatingBar = !on })
+		case settingEquationNumbers:
+			saveErr = m.settings.update(func(s *moduleSettings) { s.HideEquationNumbers = !on })
 		case settingSlashMenu:
 			saveErr = m.settings.update(func(s *moduleSettings) { s.DisableSlashMenu = !on })
 		case settingFocusMode:
@@ -159,6 +162,7 @@ func (m *module) settingsNodes(lang i18n.Language, saveErr error) []any {
 		control("toggle", settingSlashMenu, "settings.slashMenu", !cur.DisableSlashMenu),
 		control("toggle", settingToolbar, "settings.toolbar", cur.ShowFormattingToolbar),
 		control("toggle", settingFloatingBar, "settings.floatingBar", !cur.HideFloatingBar),
+		control("toggle", settingEquationNumbers, "settings.equationNumbers", !cur.HideEquationNumbers),
 		focusToggle,
 		typewriterToggle,
 	)

@@ -222,6 +222,8 @@ func (t *tableProjection) rebuildTableDoc(doc *markdown.Document) {
 				} else {
 					out = l.appendSpan(out, r.body, r.end, r.span)
 				}
+			case runBreak:
+				out = l.appendBreak(out, t.inline.source, r, j+1 == len(t.inline.runs) || t.inline.runs[j+1].start >= c.end)
 			default:
 				out = l.appendInline(out, t.inline.source, r, t.inline.isRunActive(j))
 			}
@@ -355,7 +357,16 @@ func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
 			return false
 		}
 		if start <= cellStart {
-			return true
+			if index == 0 {
+				for _, c := range grid.cells {
+					if c.end > c.start {
+						return true
+					}
+				}
+				return w.deleteActiveTable()
+			}
+			at := base + grid.cells[index-1].end
+			return v.SetSelection(at, at)
 		}
 		if edge || mods == primary {
 			return w.replaceSource(cellStart, start, "", cellStart, cellStart)
@@ -452,7 +463,7 @@ func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
 		}
 		if index == 0 {
 			if b.first > w.fmLines {
-				at := trimCR(src, src.LineEnd(b.first-1))
+				at := v.TextOffsetNear(start, trimCR(src, src.LineEnd(b.first-1)))
 				return v.SetSelection(at, at)
 			}
 			return true
@@ -486,7 +497,7 @@ func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
 		}
 		if index+1 == len(grid.cells) {
 			if b.last+1 < src.LineCount() {
-				at := src.LineStart(b.last + 1)
+				at := v.TextOffsetNear(start, src.LineStart(b.last+1))
 				return v.SetSelection(at, at)
 			}
 			return true
@@ -495,6 +506,10 @@ func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
 		return v.SetSelection(at, at)
 	}
 
+	if e.Key == gfx.KeyEnter && mods == gfx.ModifierShift {
+		const br = "<br />"
+		return !w.isReadOnly() && w.replaceSource(start, end, br, start+len(br), start+len(br))
+	}
 	if mods != 0 && !(e.Key == gfx.KeyTab && mods == gfx.ModifierShift) {
 		return false
 	}
@@ -511,15 +526,18 @@ func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
 	}
 	if next < 0 {
 		if e.Key == gfx.KeyUp && b.first > w.fmLines {
-			at := trimCR(src, src.LineEnd(b.first-1))
+			at := v.TextOffsetNear(start, trimCR(src, src.LineEnd(b.first-1)))
 			return v.SetSelection(at, at)
 		}
 		return true
 	}
 	if next >= len(grid.cells) {
-		if e.Key == gfx.KeyDown {
+		if e.Key == gfx.KeyDown || e.Key == gfx.KeyEnter {
+			if w.leaveLastBlock() {
+				return true
+			}
 			if b.last+1 < src.LineCount() {
-				at := src.LineStart(b.last + 1)
+				at := v.TextOffsetNear(start, src.LineStart(b.last+1))
 				return v.SetSelection(at, at)
 			}
 			return true
@@ -533,6 +551,14 @@ func (w *previewWindow) tableKey(e gfx.KeyEvent) bool {
 		return w.replaceSource(at, at, row, caret, caret)
 	}
 	target := grid.cells[next]
+	if e.Key == gfx.KeyUp || e.Key == gfx.KeyDown {
+		// The arrows move the caret. Tab and Enter select what they come to.
+		at := min(base+target.start+max(caret-cellStart, 0), base+target.end)
+		for at > base+target.start && !utf8.RuneStart(src.ByteAt(at)) {
+			at--
+		}
+		return v.SetSelection(at, at)
+	}
 	v.SetSelection(base+target.start, base+target.end)
 	return true
 }
@@ -695,12 +721,13 @@ func tableInsertRow(raw string, cols, afterRow int, nl string) (string, int, boo
 
 func tableDeleteRow(raw string, cols, rowIdx int, nl string) (string, bool) {
 	rows := parseTableRows(raw, cols)
-	if len(rows) <= 3 || rowIdx <= 0 {
-		return "", false
+	if len(rows) <= 2 || rowIdx < 0 || rowIdx+1 >= len(rows) {
+		return "", false // The only row stays.
 	}
 	phys := rowIdx + 1
-	if phys >= len(rows) {
-		return "", false
+	if rowIdx == 0 {
+		// The row below becomes the header.
+		rows[0], phys = rows[2], 2
 	}
 	rows = append(rows[:phys], rows[phys+1:]...)
 	return joinTableRows(rows, nl), true
@@ -734,6 +761,40 @@ func tableDeleteColumn(raw string, cols, col int, nl string) (string, bool) {
 		rows[i] = append(rows[i][:col], rows[i][col+1:]...)
 	}
 	return joinTableRows(rows, nl), true
+}
+
+// tableResize cuts or extends a table to rows by cols, with its header row
+// counted.
+func tableResize(raw string, cols, toRows, toCols int, nl string) (string, bool) {
+	rows := parseTableRows(raw, cols)
+	if len(rows) < 2 || toRows < 1 || toCols < 1 || toCols > 16 {
+		return "", false
+	}
+	for len(rows) < toRows+1 {
+		rows = append(rows, nil)
+	}
+	rows = rows[:toRows+1]
+	for i, r := range rows {
+		for len(r) < toCols {
+			cell := ""
+			if i == 1 {
+				cell = "---"
+			}
+			r = append(r, cell)
+		}
+		rows[i] = r[:toCols]
+	}
+	return joinTableRows(rows, nl), true
+}
+
+func (w *previewWindow) resizeActiveTable(toRows, toCols int) bool {
+	return w.mutateActiveTable(func(raw string, cols, rowIdx, colIdx int, nl string) (string, int, bool) {
+		next, ok := tableResize(raw, cols, toRows, toCols, nl)
+		if !ok {
+			return "", 0, false
+		}
+		return next, tableCellCaretOffset(next, toCols, rowIdx, colIdx), true
+	})
 }
 
 func (w *previewWindow) mutateActiveTable(fn func(raw string, cols, rowIdx, colIdx int, nl string) (next string, relCaret int, ok bool)) bool {
@@ -778,12 +839,12 @@ func (w *previewWindow) setTableColumnAlign(align markdown.Align) bool {
 }
 
 func (w *previewWindow) addTableRowBelow() bool {
-	return w.mutateActiveTable(func(raw string, cols, rowIdx, colIdx int, nl string) (string, int, bool) {
+	return w.mutateActiveTable(func(raw string, cols, rowIdx, _ int, nl string) (string, int, bool) {
 		next, _, ok := tableInsertRow(raw, cols, rowIdx, nl)
 		if !ok {
 			return "", 0, false
 		}
-		return next, tableCellCaretOffset(next, cols, rowIdx+1, colIdx), true
+		return next, tableCellCaretOffset(next, cols, rowIdx+1, 0), true
 	})
 }
 
@@ -793,7 +854,8 @@ func (w *previewWindow) deleteActiveTableRow() bool {
 		if !ok {
 			return "", 0, false
 		}
-		return next, tableCellCaretOffset(next, cols, max(rowIdx-1, 0), colIdx), true
+		// The row that moves up, or the new last one. The offset is clamped.
+		return next, tableCellCaretOffset(next, cols, rowIdx, colIdx), true
 	})
 }
 

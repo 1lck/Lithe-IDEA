@@ -15,6 +15,18 @@ import (
 	"github.com/vivaui/viva/headless"
 )
 
+// hoverLine moves the pointer over a line, which brings up its block controls.
+func hoverLine(t *testing.T, h *testHost, s *headless.Session, line int) {
+	t.Helper()
+	v := h.w.sourceView
+	if err := s.Move(v.TextLeft()+60, v.LineTop(line)+v.LineHeight()/2); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Frame(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	const original = "Alpha\n\nBeta\n\nGamma"
 	h, s := openLiveEditor(t, original)
@@ -31,6 +43,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	// Place caret on "Alpha" (line 0) and convert it to H2 via block menu.
 	v.SetSelection(0, 0)
 	check(s.Frame())
+	hoverLine(t, h, s, 0)
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	if !w.gutter.menuOpen || !s.HasText(tr(w.lang, "block.turnInto")) {
@@ -46,6 +59,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	// Move line 0 ("## Alpha") down past "Beta".
 	v.SetSelection(0, 0)
 	check(s.Frame())
+	hoverLine(t, h, s, 0)
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "block.moveDown")))
@@ -56,6 +70,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	}
 
 	// Move "## Alpha" back up.
+	hoverLine(t, h, s, 2)
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "block.moveUp")))
@@ -66,6 +81,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	}
 
 	// Duplicate "## Alpha".
+	hoverLine(t, h, s, 0)
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "block.duplicate")))
@@ -79,6 +95,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	at := v.TextSnapshot().LineStart(2)
 	v.SetSelection(at, at)
 	check(s.Frame())
+	hoverLine(t, h, s, 2)
 	check(s.ClickLabel(tr(w.lang, "block.actions")))
 	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "block.delete")))
@@ -91,6 +108,7 @@ func TestBlockGutterTurnIntoMoveDuplicateDeleteAndInsert(t *testing.T) {
 	// Click "+" gutter button on line 0 to insert a block below and open slash menu.
 	v.SetSelection(0, 0)
 	check(s.Frame())
+	hoverLine(t, h, s, 0)
 	check(s.ClickLabel(tr(w.lang, "block.add")))
 	h.acceptEdit()
 	check(s.Frame())
@@ -251,8 +269,7 @@ func TestNotionInputRulesAndListIndent(t *testing.T) {
 	// Typing "[] " converts automatically to "- [ ] ".
 	check(s.Type("["))
 	h.acceptEdit()
-	check(s.Type("]"))
-	h.acceptEdit()
+	check(s.Type("]")) // Steps over the bracket that "[" closed.
 	check(s.Type(" "))
 	h.acceptEdit()
 	h.acceptEdit() // input rule rewrite
@@ -261,26 +278,35 @@ func TestNotionInputRulesAndListIndent(t *testing.T) {
 		t.Fatalf("task input rule = %q, want '- [ ] '", got)
 	}
 
-	// Tab indents list item, Shift+Tab outdents it.
+	// Tab nests an item under the one above it. Shift+Tab takes it out again.
+	check(s.Keys("tab"))
+	if got := w.draftText(); got != "- [ ] " {
+		t.Fatalf("tab nested the first item: %q", got)
+	}
+	check(s.Type("top"))
+	h.acceptEdit()
+	check(s.Keys("enter"))
+	h.acceptEdit()
+	check(s.Frame())
 	check(s.Keys("tab"))
 	h.acceptEdit()
-	if got := v.TextSnapshot().Line(0); got != "  - [ ] " {
+	if got := v.TextSnapshot().Line(1); got != "  - [ ] " {
 		t.Fatalf("tab indent = %q", got)
 	}
 	check(s.Keys("shift+tab"))
 	h.acceptEdit()
-	if got := v.TextSnapshot().Line(0); got != "- [ ] " {
+	if got := v.TextSnapshot().Line(1); got != "- [ ] " {
 		t.Fatalf("shift+tab outdent = %q", got)
 	}
 
 	// Wrap selection with parentheses.
 	check(s.Type("note"))
 	h.acceptEdit()
-	start := len("- [ ] ")
+	start := v.TextSnapshot().LineStart(1) + len("- [ ] ")
 	v.SetSelection(start, start+len("note"))
 	check(s.Type("("))
 	h.acceptEdit()
-	if got := v.TextSnapshot().Line(0); got != "- [ ] (note)" {
+	if got := v.TextSnapshot().Line(1); got != "- [ ] (note)" {
 		t.Fatalf("pair wrap = %q", got)
 	}
 
@@ -310,6 +336,8 @@ func TestBlockDragReorderLiveOverlaysAndFrontMatterEdit(t *testing.T) {
 	}
 	check(s.Frame())
 
+	hoverLine(t, h, s, w.fmLines+4)
+
 	// Click live alert badge to cycle [!TIP] -> [!IMPORTANT].
 	check(s.ClickLabel(tr(w.lang, "alert.changeKind")))
 	h.acceptEdit()
@@ -330,7 +358,7 @@ func TestBlockDragReorderLiveOverlaysAndFrontMatterEdit(t *testing.T) {
 	firstLine := w.fmLines + 1
 	at := v.TextSnapshot().LineStart(firstLine)
 	v.SetSelection(at, at)
-	check(s.Frame())
+	hoverLine(t, h, s, firstLine)
 	handle, err := s.Locate(tr(w.lang, "block.actions"))
 	check(err)
 	hx := handle.Bounds.X + handle.Bounds.Width/2

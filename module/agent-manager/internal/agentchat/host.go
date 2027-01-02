@@ -128,6 +128,12 @@ type Host interface {
 	// allowed to do (agents.StartRequest.Permissions). StartPermissions may run on any goroutine.
 	StartsInEditor() bool
 	StartPermissions() string
+	// FavoriteModels and LastAgent remember the user's starred models ("<agentKey>\x00<modelID>")
+	// and last chosen agent across sessions; Save* persist them off the window thread.
+	FavoriteModels() []string
+	SaveFavoriteModels(models []string)
+	LastAgent() string
+	SaveLastAgent(agentKey string)
 	// Icon is an agent's icon on the light and on the dark look.
 	Icon(agent agents.CatalogAgent) (light, dark gfx.Icon)
 	// Grammars are the editor's.

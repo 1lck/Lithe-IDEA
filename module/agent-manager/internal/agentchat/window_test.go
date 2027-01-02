@@ -68,6 +68,8 @@ type window struct {
 	// startsInEditor and startPermissions are where new conversations open and what they may do.
 	startsInEditor   bool
 	startPermissions string
+	favoriteModels   []string
+	lastAgent        string
 	others           []*Chat
 	backends         Backends
 	// tool resolves an agent's CLI; without it none is installed.
@@ -503,10 +505,14 @@ func (w *window) OpenAIWindow(recovery *agents.CLIRecovery) {
 
 func (w *window) ResumeElsewhere(resume aiwindow.Resume) { w.resumed = append(w.resumed, resume) }
 
-func (w *window) Alerts() Alerts           { return w.alerts }
-func (w *window) IdleAfter() time.Duration { return w.idle }
-func (w *window) StartsInEditor() bool     { return w.startsInEditor }
-func (w *window) StartPermissions() string { return w.startPermissions }
+func (w *window) Alerts() Alerts                { return w.alerts }
+func (w *window) IdleAfter() time.Duration      { return w.idle }
+func (w *window) StartsInEditor() bool          { return w.startsInEditor }
+func (w *window) StartPermissions() string      { return w.startPermissions }
+func (w *window) FavoriteModels() []string      { return slices.Clone(w.favoriteModels) }
+func (w *window) SaveFavoriteModels(m []string) { w.favoriteModels = slices.Clone(m) }
+func (w *window) LastAgent() string             { return w.lastAgent }
+func (w *window) SaveLastAgent(agentKey string) { w.lastAgent = agentKey }
 
 func (w *window) Icon(agents.CatalogAgent) (light, dark gfx.Icon) { return icons.Bot, icons.Bot }
 

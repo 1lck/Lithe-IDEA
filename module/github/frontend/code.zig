@@ -220,7 +220,7 @@ fn fileRow(u: *Ui, value: struct { u32, reader.Row }) void {
     }, .{ .height = 32, .grow = true, .pad = indent(row.depth) + 4, .radius = 0, .variant = c.VIVA_BUTTON_LINK })) u.s.press_row = index;
     if (p.open and !narrow) {
         if (r.sha_len == 0 and !ui.eq(it.state, "removed") and small(u, 2, .out, u.l.open_file)) m.openFile(it.title, firstChange(p));
-        if (p.state == .ready and p.lines.len != 0 and small(u, 3, .columns, u.l.open_diff)) m.showDiff(it.title, p.data.?.value.body, m.editor_number);
+        if (p.state == .ready and p.lines.len != 0 and small(u, 3, .columns, u.l.open_diff)) m.showDiff(it.title, p.body, m.editor_number);
     }
     const counts = ui.changes(u, it.additions, it.deletions, 12);
     u.line(u.fmt("{s} {s}", .{ counts[0].text, counts[1].text }), &counts, .{ .pad = 6 });

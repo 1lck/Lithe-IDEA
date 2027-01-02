@@ -142,16 +142,14 @@ func TestAgentModelMenuSearchesAndKeepsSessionControls(t *testing.T) {
 		_, stale := h.findPageHit("Model A")
 		return found && !stale
 	})
-	if _, ok := h.findPageHit("Reasoning effort"); !ok {
+	if _, ok := h.findPageHit("High"); !ok {
 		t.Fatal("search hid the effort control")
 	}
 	composerKey(t, h, gfx.KeyEnter, 0)
-	h.await("model picked with keyboard", func() bool { return !c.settingsOpen && c.picks["model"] == "model-b" })
-	h.clickNamed("Mode")
+	h.await("model picked with keyboard", func() bool { return c.settingsOpen && c.picks["model"] == "model-b" })
+	h.clickNamed("Permissions: Ask")
+	h.settle()
 	h.shownText("Auto")
-	if hit := h.pageHit("Mode"); hit.Bounds.Width != agentPillHeight {
-		t.Fatalf("permission entry width = %v", hit.Bounds.Width)
-	}
 }
 
 func TestAgentModelPickerSearchFieldModifiedArrowsAndComposition(t *testing.T) {
@@ -166,7 +164,7 @@ func TestAgentModelPickerSearchFieldModifiedArrowsAndComposition(t *testing.T) {
 	}
 	h.settleChain()
 	h.await("matching models listed", func() bool {
-		return len(st.indices) == 2 && st.searched == "Model"
+		return len(st.items) == 2 && st.searched == "Model"
 	})
 	composerKey(t, h, gfx.KeyDown, 0)
 	if st.active != 1 {
@@ -227,7 +225,7 @@ func TestAgentModelPickerSearchFieldModifiedArrowsAndComposition(t *testing.T) {
 	}
 	h.settleChain()
 	h.await("empty model matches", func() bool {
-		return st.searched == "Modelzzz" && len(st.indices) == 0
+		return st.searched == "Modelzzz" && len(st.items) == 0
 	})
 	emptyEnd := editor.RuneCount()
 	editor.MoveTo(3, false)
@@ -244,13 +242,13 @@ func TestAgentModelPickerSearchFieldModifiedArrowsAndComposition(t *testing.T) {
 	h.window.post(func() { st.query = "" })
 	h.redraw()
 	h.await("cleared model filter", func() bool {
-		return st.searched == "" && len(st.indices) == 2
+		return st.searched == "" && len(st.items) == 2
 	})
 	if err := h.driver.Compose("Model"); err != nil {
 		t.Fatal(err)
 	}
 	h.await("composing query matched models", func() bool {
-		return len(st.indices) == 2
+		return len(st.items) == 2
 	})
 	for _, ev := range []gfx.KeyEvent{
 		{Target: st.fieldID, Key: gfx.KeyUp},

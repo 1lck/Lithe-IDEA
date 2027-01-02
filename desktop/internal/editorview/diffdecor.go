@@ -244,11 +244,11 @@ func (v *View) DocBlockBounds(startLine int) (gfx.Rect, bool) {
 	if entry.measuredHeight <= 0 {
 		return gfx.Rect{}, false
 	}
-	top := v.area.Y + float32(ab.displayStartRow)*v.lineH - v.scroll + v.docPaddingY()
+	top := v.area.Y + v.rowTop(ab.displayStartRow) - v.scroll + v.docPaddingY() + entry.flow.Before
 	return gfx.Rect{
-		X:      v.textLeft + v.docInsetX() - v.scrollX,
+		X:      v.textLeft + v.docInsetX() + entry.flow.InsetLeft - v.scrollX,
 		Y:      top,
-		Width:  v.docContentWidth(),
+		Width:  max(v.docContentWidth()-entry.flow.InsetLeft-entry.flow.InsetRight, 0),
 		Height: entry.measuredHeight,
 	}, true
 }
@@ -263,7 +263,13 @@ func (v *View) LineTop(line int) float32 {
 	case line > 0:
 		row = v.lineRow(line)
 	}
-	return v.area.Y + float32(row)*v.lineH - v.scroll
+	y := v.area.Y + v.rowTop(row) - v.scroll
+	if v.docs.cb.Flow && line < v.text.LineCount() {
+		if i := v.activeDocBlockAtLine(line); i >= 0 {
+			y += v.docs.blocks[v.docs.active[i].blockIdx].flow.Before
+		}
+	}
+	return y
 }
 
 // LineAt is the line at window y, at the current scroll. It reports false before the first paint
@@ -276,7 +282,7 @@ func (v *View) LineAt(y float32) (int, bool) {
 	if at < 0 {
 		return 0, false
 	}
-	row := int(at / v.lineH)
+	row := v.contentRowAt(at)
 	if row >= v.rowCount() {
 		return 0, false
 	}
@@ -300,7 +306,7 @@ func (v *View) applyCenter() {
 	}
 	line := min(d.center-1, v.text.LineCount()-1)
 	d.center = 0
-	v.scroll = float32(v.lineRow(line))*v.lineH + v.lineH/2 - v.rowsHeight()/2
+	v.scroll = v.rowTop(v.lineRow(line)) + v.lineH/2 - v.rowsHeight()/2
 }
 
 // paintHighlights fills the highlights that reach the lines firstLine to lastLine, across the
@@ -345,7 +351,7 @@ func (v *View) paintLineBand(canvas *gfx.Canvas, width float32, lines int, h Lin
 		return
 	}
 	top := v.LineTop(h.StartLine)
-	bottom := v.area.Y + float32(v.lineRowEnd(min(h.EndLine, lines-1)))*v.lineH - v.scroll
+	bottom := v.area.Y + v.rowTop(v.lineRowEnd(min(h.EndLine, lines-1))) - v.scroll
 	canvas.Fill(gfx.Rect{X: v.area.X, Y: top, Width: width, Height: bottom - top}, h.Color)
 }
 
