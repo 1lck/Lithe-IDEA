@@ -723,14 +723,20 @@ func commitProblems(sets []*plugindiag.Set, root string, paths []string) []commi
 			byPath[resolved] = entry
 		}
 	}
+	// A file has up to a thousand diagnostics and resolving its links reads the disk, so each file
+	// is looked up once.
+	byKey := make(map[string]*commitProblemFile)
 	for _, set := range sets {
 		for _, d := range set.All() {
-			cleanKey := filepath.Clean(d.FileKey)
-			file := byPath[cleanKey]
-			if file == nil {
-				if resolved, err := filepath.EvalSymlinks(cleanKey); err == nil {
-					file = byPath[resolved]
+			file, known := byKey[d.FileKey]
+			if !known {
+				cleanKey := filepath.Clean(d.FileKey)
+				if file = byPath[cleanKey]; file == nil {
+					if resolved, err := filepath.EvalSymlinks(cleanKey); err == nil {
+						file = byPath[resolved]
+					}
 				}
+				byKey[d.FileKey] = file
 			}
 			if file == nil {
 				continue
