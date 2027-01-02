@@ -502,12 +502,10 @@ func (c *Client) startPluginServer(ctx context.Context, request PluginBackendSta
 	return response, err
 }
 
-// Keep the anonymous shape for the original JSON field paths on errors.
-type backendEventsPayload = struct {
+// backendEventsResponse has no name of its own, so errors keep the plain JSON field paths.
+type backendEventsResponse = struct {
 	Events []BackendEvent `json:"events"`
 }
-
-type backendEventsResponse backendEventsPayload
 
 // WaitBackendEvents blocks until events are available or Core's timeout elapses.
 func (c *Client) WaitBackendEvents(ctx context.Context, session string, timeoutMilliseconds int) ([]BackendEvent, error) {

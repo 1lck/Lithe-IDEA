@@ -306,9 +306,6 @@ type Graph struct {
 	CurrentBranchHashes []string `json:"currentBranchHashes"`
 }
 
-// graphResult opts a fresh GitGraph destination into direct envelope decoding.
-type graphResult Graph
-
 // GitGraph lays out the commit graph of the commits in request. It runs no process.
 func (c *Client) GitGraph(ctx context.Context, request GraphRequest) (Graph, error) {
 	mode := "compact"
@@ -324,13 +321,13 @@ func (c *Client) GitGraph(ctx context.Context, request GraphRequest) (Graph, err
 		CurrentBranch:     request.CurrentBranch,
 		CheckedOutHeads:   request.CheckedOutHeads,
 	}
-	var graph graphResult
+	var graph Graph
 	if err := c.Execute(ctx, "git.graphProjection", wire, &graph); err != nil {
 		return Graph{}, err
 	}
 	graph.Rows = nonNil(graph.Rows)
 	graph.CurrentBranchHashes = nonNil(graph.CurrentBranchHashes)
-	return Graph(graph), nil
+	return graph, nil
 }
 
 // ReferenceTreeNode is one node of the reference tree: a folder made of a name part

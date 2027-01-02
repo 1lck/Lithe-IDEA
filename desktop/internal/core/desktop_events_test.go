@@ -22,15 +22,11 @@ func TestBackendBatchDecoding(t *testing.T) {
 		`{"ok":true,"data":`,
 	}
 	for _, raw := range cases {
-		// The unnamed result exercises the generic two-step decoder.
-		var want struct {
-			Events []BackendEvent `json:"events"`
-		}
-		var got backendEventsResponse
+		var want, got backendEventsResponse
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		wire := []byte(raw)
-		expected := decodeResponse(ctx, "lsp.waitEvents", wire, &want)
+		expected := decodeEnvelope(ctx, "lsp.waitEvents", wire, &want)
 		err := decodeResponse(ctx, "lsp.waitEvents", wire, &got)
 		clear(wire)
 		if !reflect.DeepEqual(got.Events, want.Events) || !reflect.DeepEqual(err, expected) {

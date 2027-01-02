@@ -63,27 +63,27 @@ func TestFileEncodingSharedFixtures(t *testing.T) {
 	}
 }
 
-// The typed reply path must agree with ordinary Execute, including error classification.
+// Decoding in one pass agrees with decoding the envelope first, including error classification.
 func TestFileEncodingResponse(t *testing.T) {
-	type ordinaryEncoded encodedFileResponse
+	type encodedFile struct {
+		Bytes    []byte `json:"bytes"`
+		Encoding string `json:"encoding"`
+		HasBOM   bool   `json:"hasBom"`
+	}
 	for _, wire := range []string{
 		`{"ok":true,"data":{"text":"中\r\n","bytes":"5LitDQo=","encoding":"utf-8","hasBom":true,"lossy":true,"identity":"abc"}}`,
 		`{"ok":true,"data":null}`, `{"ok":true}`, `{"ok":true,"data":`,
 		`{"ok":false,"data":{},"error":{"code":"encoding_unmappable","details":"offset"}}`,
 	} {
-		var decoded decodedFileResponse
-		var want DecodedFile
-		gotErr := decodeResponse(t.Context(), "text.decode", []byte(wire), &decoded)
-		wantErr := decodeResponse(t.Context(), "text.decode", []byte(wire), &want)
-		if DecodedFile(decoded) != want || !reflect.DeepEqual(gotErr, wantErr) {
-			t.Fatalf("decode %s: (%+v, %v), want (%+v, %v)", wire, decoded, gotErr, want, wantErr)
-		}
-		var encoded encodedFileResponse
-		var ordinary ordinaryEncoded
-		gotErr = decodeResponse(t.Context(), "text.encode", []byte(wire), &encoded)
-		wantErr = decodeResponse(t.Context(), "text.encode", []byte(wire), &ordinary)
-		if !reflect.DeepEqual(ordinaryEncoded(encoded), ordinary) || !reflect.DeepEqual(gotErr, wantErr) {
-			t.Fatalf("encode %s: (%+v, %v), want (%+v, %v)", wire, encoded, gotErr, ordinary, wantErr)
+		for _, result := range []struct{ got, want any }{
+			{new(DecodedFile), new(DecodedFile)},
+			{new(encodedFile), new(encodedFile)},
+		} {
+			gotErr := decodeResponse(t.Context(), "text.decode", []byte(wire), result.got)
+			wantErr := decodeEnvelope(t.Context(), "text.decode", []byte(wire), result.want)
+			if !reflect.DeepEqual(result.got, result.want) || !reflect.DeepEqual(gotErr, wantErr) {
+				t.Fatalf("decode %s: (%+v, %v), want (%+v, %v)", wire, result.got, gotErr, result.want, wantErr)
+			}
 		}
 	}
 }

@@ -78,6 +78,7 @@ export const scenarios = {
     ...cases('GutterViewport', ['Paint100000', 'Hit100000', 'Replace100000']),
     'BenchmarkCollapseWithCarets512', 'BenchmarkFirstFold1000000',
     ...cases('DesktopEvents', ['Write64KiB', 'Backend1', 'Backend128', 'Watch2048', 'terminal64KiB', 'process64KiB']),
+    ...cases('DecodeResponse', ['1lines', '2000lines']),
     ...cases('SnapshotText', ['original2MiB', 'edited2MiB']), ...cases('PositionRoundTrip', ['ascii2MiB', 'mixed2MiB']),
     ...cases('MatchSelection', ['next4096', 'all4096']), ...cases('SelectionPaint', ['4096', '65536']), 'BenchmarkStreamSelection',
     'BenchmarkOccurrenceSequence', ...cases('Reselect', ['first', 'repeat', 'alternate']), 'BenchmarkMirrorLongLine',

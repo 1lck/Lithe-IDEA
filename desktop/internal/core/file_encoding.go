@@ -44,9 +44,6 @@ type EncodedText struct {
 // apply the same encoding rules as file.read and file.write without touching a file. No
 // encoding rule is repeated here.
 
-// Private result types opt these two commands into single-pass response decoding.
-type decodedFileResponse DecodedFile
-
 // DecodeFileBytes decodes data with encoding, or detects the encoding when it is empty.
 // Detection fails with parse_failed for bytes that are valid in none of the supported
 // encodings; an explicit encoding never fails for that reason and reports Lossy instead.
@@ -58,15 +55,9 @@ func (c *Client) DecodeFileBytes(ctx context.Context, data []byte, encoding stri
 		Bytes    []byte `json:"bytes"`
 		Encoding string `json:"encoding,omitempty"`
 	}{data, encoding}
-	var decoded decodedFileResponse
+	var decoded DecodedFile
 	err := c.Execute(ctx, "text.decode", payload, &decoded)
-	return DecodedFile(decoded), err
-}
-
-type encodedFileResponse struct {
-	Bytes    []byte `json:"bytes"`
-	Encoding string `json:"encoding"`
-	HasBOM   bool   `json:"hasBom"`
+	return decoded, err
 }
 
 // EncodeFileText encodes text with encoding. bom, when not nil, overrides whether the Unicode
@@ -78,7 +69,11 @@ func (c *Client) EncodeFileText(ctx context.Context, text, encoding string, bom 
 		Encoding string `json:"encoding,omitempty"`
 		BOM      *bool  `json:"bom,omitempty"`
 	}{text, encoding, bom}
-	var encoded encodedFileResponse
+	var encoded struct {
+		Bytes    []byte `json:"bytes"`
+		Encoding string `json:"encoding"`
+		HasBOM   bool   `json:"hasBom"`
+	}
 	if err := c.Execute(ctx, "text.encode", payload, &encoded); err != nil {
 		return EncodedText{}, err
 	}

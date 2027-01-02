@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sync/atomic"
 	"time"
 )
@@ -225,49 +226,42 @@ func cancelUntilRegistered(release <-chan struct{}, retry <-chan time.Time, canc
 	}
 }
 
-// Large successful replies need not copy data into a RawMessage and scan it again.
-// Decode into a fresh value; leave errors, cancellation and malformed replies to the
-// common decoder without publishing a partially decoded result.
-func decodeSuccess[T any](response []byte, out *T) bool {
-	var reply struct {
-		OK    bool       `json:"ok"`
-		Data  *T         `json:"data"`
-		Error *wireError `json:"error"`
-	}
-	if err := json.Unmarshal(response, &reply); err != nil || !reply.OK || reply.Data == nil {
+// decodeSuccess decodes a successful reply into result in one pass. The envelope decoder copies
+// the data out of the reply and reads it twice. It reports false, and leaves result as it was,
+// for anything but data that decodes into a result without a value of its own: the envelope
+// decoder answers those, so there is one place that describes what is wrong with a reply.
+func decodeSuccess(response []byte, result any) bool {
+	out := reflect.ValueOf(result)
+	if out.Kind() != reflect.Pointer || out.IsNil() || !out.Elem().IsZero() {
 		return false
 	}
-	*out = *reply.Data
+	// A pointer that stays nil tells data that is missing or null.
+	data := reflect.New(out.Type())
+	reply := struct {
+		OK    bool       `json:"ok"`
+		Data  any        `json:"data"`
+		Error *wireError `json:"error"`
+	}{Data: data.Interface()}
+	if err := json.Unmarshal(response, &reply); err != nil || !reply.OK || data.Elem().IsNil() {
+		return false
+	}
+	out.Elem().Set(data.Elem().Elem())
 	return true
 }
 
 // decodeResponse turns the kernel's response into the result of a call. ctx is only consulted
 // to translate a cancellation the kernel reports into the context's own error.
 func decodeResponse(ctx context.Context, command string, response []byte, result any) error {
+	if decodeSuccess(response, result) {
+		return nil
+	}
+	return decodeEnvelope(ctx, command, response, result)
+}
+
+// decodeEnvelope decodes the envelope of a reply first and its data after that.
+func decodeEnvelope(ctx context.Context, command string, response []byte, result any) error {
 	if len(response) == 0 {
 		return newParseError(command, "core returned no response", "")
-	}
-	switch out := result.(type) {
-	case *graphResult:
-		if decodeSuccess(response, (*Graph)(out)) {
-			return nil
-		}
-		// Preserve Graph's type name in JSON diagnostics on the fallback path.
-		result = (*Graph)(out)
-	case *decodedFileResponse:
-		if decodeSuccess(response, (*DecodedFile)(out)) {
-			return nil
-		}
-		result = (*DecodedFile)(out)
-	case *backendEventsResponse:
-		if decodeSuccess(response, out) {
-			return nil
-		}
-		result = (*backendEventsPayload)(out)
-	case *encodedFileResponse:
-		if decodeSuccess(response, out) {
-			return nil
-		}
 	}
 	var envelope responseEnvelope
 	if err := json.Unmarshal(response, &envelope); err != nil {
