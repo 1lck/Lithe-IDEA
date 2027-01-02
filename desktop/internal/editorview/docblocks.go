@@ -33,6 +33,7 @@ type DocBlockCandidate struct {
 	StartLine, EndLine int
 	ContentHash        uint64
 	ShellKind, Dialect string
+	Flow               DocBlockFlow
 }
 
 // DocBlockAnchor maps a local anchor identifier inside a rendered doc block to
@@ -101,6 +102,14 @@ func (v *View) DocProjectionAt(line int) DocProjection {
 // DocBlockCallbacks wires host-side parsing, link activation, and fenced-code
 // syntax highlighting for rendered doc blocks.
 type DocBlockCallbacks struct {
+	// Flow gives rendered blocks their own pixel height; see DocBlockFlow.
+	Flow bool
+	// LayoutBlock may restyle a block just before it is laid out.
+	LayoutBlock func(canvas *gfx.Canvas, l DocBlockLayout)
+	// LookBlock may recolor one block.
+	LookBlock func(startLine int, look *components.MarkdownLook)
+	// PaintBlock paints a block's own decorations, below and then above its text.
+	PaintBlock func(canvas *gfx.Canvas, p DocBlockPaint)
 	// Inline enables synchronous layout of editable projections on typing frames.
 	Inline           bool
 	FillTables       bool
@@ -109,11 +118,13 @@ type DocBlockCallbacks struct {
 	// LinkClickRequiresModifier limits link activation in editable views to
 	// Cmd/Ctrl+Click so plain clicks place the caret inside links for editing.
 	LinkClickRequiresModifier bool
-	DecorateSpan              func(markdown.Span) (components.MarkdownSpanDecoration, bool)
-	RequestParse              func(docGen uint64, revision int, blockID uint64, startLine, endLine int, contentHash uint64, shellKind, dialect string)
-	OnLinkClick               func(dest string, blockID uint64)
-	HighlightCode             func(language, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun
-	Image                     func(destination string) (gfx.Bitmap, bool)
+	// PlainClickLink exempts a destination from LinkClickRequiresModifier.
+	PlainClickLink func(dest string) bool
+	DecorateSpan   func(markdown.Span) (components.MarkdownSpanDecoration, bool)
+	RequestParse   func(docGen uint64, revision int, blockID uint64, startLine, endLine int, contentHash uint64, shellKind, dialect string)
+	OnLinkClick    func(dest string, blockID uint64)
+	HighlightCode  func(language, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun
+	Image          func(destination string) (gfx.Bitmap, bool)
 	// SourceOffset enables editable projections. Map a rendered byte offset to
 	// a byte offset relative to the first source line of the block. A selection
 	// ending at a formatting boundary prefers the preceding text (upstream).
@@ -178,6 +189,9 @@ type activeDocBlock struct {
 	baseEndRow      int
 	displayStartRow int
 	rows            int
+	// height is the painted height. shift is how much taller than their rows
+	// the blocks above it are.
+	height, shift float32
 }
 
 type docFontKey struct {
@@ -223,6 +237,7 @@ type docBlockEntry struct {
 	pinned      bool
 	lastUsed    uint64
 
+	flow            DocBlockFlow
 	measuredHeight  float32
 	measuredRows    int
 	measuredWidth   float32
@@ -280,6 +295,8 @@ type docBlocksState struct {
 	linkScope    gfx.Scope
 	paintedLinks []docLinkSpan
 	probeCanvas  gfx.Canvas
+	blockLook    components.MarkdownLook
+	savedBlocks  []markdown.Block
 
 	paletteTheme        *syntax.Theme
 	codePalette         [components.MarkdownCodeClasses]gfx.Color
@@ -470,7 +487,7 @@ func (v *View) SetDocBlockCandidates(docGen uint64, revision int, candidates []D
 			entry.shellKind = c.ShellKind
 			entry.dialect = c.Dialect
 			entry.invalidated = false
-			if !sameContent {
+			if !sameContent || entry.flow.Spacer != c.Flow.Spacer {
 				if entry.inCache {
 					v.evictDocBlockCache(&entry)
 					freed = true
@@ -490,6 +507,7 @@ func (v *View) SetDocBlockCandidates(docGen uint64, revision int, candidates []D
 				entry.measuredFontKey = docFontKey{}
 				entry.active = false
 			}
+			entry.setFlow(c.Flow)
 			next[ci] = entry
 			continue
 		}
@@ -503,6 +521,7 @@ func (v *View) SetDocBlockCandidates(docGen uint64, revision int, candidates []D
 			dialect:      c.Dialect,
 			wantRendered: d.renderDefault,
 		}
+		next[ci].setFlow(c.Flow)
 	}
 	d.blocks = next
 	v.rebuildDocBlockIndex()
@@ -526,15 +545,28 @@ func (v *View) refreshInlineCandidates(candidates []DocBlockCandidate) bool {
 	}
 	for i, c := range candidates {
 		e := &blocks[i]
-		if e.startLine != c.StartLine || e.endLine != c.EndLine || e.shellKind != c.ShellKind || e.dialect != c.Dialect || !e.invalidated && e.contentHash != c.ContentHash {
+		if e.startLine != c.StartLine || e.endLine != c.EndLine || e.shellKind != c.ShellKind || e.dialect != c.Dialect || e.flow.Spacer != c.Flow.Spacer || !e.invalidated && e.contentHash != c.ContentHash {
 			return false
 		}
 	}
+	var anchor docScrollAnchor
+	moved := false
 	for i, c := range candidates {
+		if blocks[i].flow != c.Flow && !moved {
+			moved = true
+			if v.painted {
+				// Blocks above the viewport may grow without a new layout.
+				anchor = v.captureDocScrollAnchor(v.lineH, v.area.Y, v.textLeft, v.scrollX)
+			}
+		}
 		if blocks[i].invalidated {
 			blocks[i].invalidated = false
 			blocks[i].contentHash = c.ContentHash
 		}
+		blocks[i].setFlow(c.Flow)
+	}
+	if moved && v.rebuildActiveDocBlocks() && anchor.valid {
+		v.restoreDocScrollAnchor(anchor)
 	}
 	return true
 }
@@ -782,7 +814,7 @@ func (v *View) DocBlockAtPoint(x, y float32) (startLine int, rendered bool, ok b
 	if y < v.area.Y || y >= v.area.Y+v.area.Height || x < v.area.X || x >= v.textRight {
 		return 0, false, false
 	}
-	row := int((y - v.area.Y + v.scroll) / v.lineH)
+	row := v.contentRowAt(y - v.area.Y + v.scroll)
 	if row < 0 || row >= v.rowCount() {
 		return 0, false, false
 	}
@@ -814,12 +846,11 @@ func (v *View) JumpToDocAnchorFrom(originBlockID uint64, anchorID string) bool {
 	v.ensureActiveDocBlocks()
 	jumpTo := func(entry *docBlockEntry, a DocBlockAnchor) bool {
 		v.wheel = wheelMotion{}
-		lineH := max(v.lineH, 1)
 		if entry.active {
 			abIdx := v.activeDocBlockByStartLine(entry.startLine)
 			if abIdx >= 0 {
 				ab := v.docs.active[abIdx]
-				target := float32(ab.displayStartRow) * lineH
+				target := v.rowTop(ab.displayStartRow) + entry.flow.Before
 				if entry.view != nil {
 					if y, ok := entry.view.BlockAnchorTop(a.BlockIndex); ok {
 						target += v.docPaddingY() + y
@@ -842,7 +873,7 @@ func (v *View) JumpToDocAnchorFrom(originBlockID uint64, anchorID string) bool {
 			}
 			v.refold()
 		}
-		v.scroll = float32(v.lineRow(entry.startLine)) * lineH
+		v.scroll = v.rowTop(v.lineRow(entry.startLine))
 		v.reveal = false
 		if v.painted {
 			v.clampScroll()
@@ -1032,6 +1063,10 @@ func (v *View) stepRowAcrossDocBlocks(row, dir int) int {
 			return row
 		}
 		ab := v.docs.active[dr.block]
+		if v.docs.blocks[ab.blockIdx].flow.Spacer {
+			row += dir
+			continue
+		}
 		if v.docs.cb.SourceOffset != nil {
 			if v.docs.blocks[ab.blockIdx].projection != nil {
 				// A large heading can occupy several editor rows but only
@@ -1325,11 +1360,12 @@ func (v *View) rebuildActiveDocBlocks() bool {
 	// Keep 0 allocs by comparing element-by-element while rewriting or hashing.
 	var oldHash uint64
 	for _, ab := range d.active {
-		oldHash = mixDocHash(oldHash, ab.blockID, ab.startLine, ab.endLine, ab.baseStartRow, ab.baseEndRow, ab.displayStartRow, ab.rows)
+		oldHash = mixDocHash(oldHash, ab.blockID, ab.startLine, ab.endLine, ab.baseStartRow, ab.baseEndRow, ab.displayStartRow, flowHeightKey(ab.rows, ab.height))
 	}
 
 	d.active = d.active[:0]
 	delta := 0
+	shift := float32(0)
 	lines := v.text.LineCount()
 	for i := range d.blocks {
 		entry := &d.blocks[i]
@@ -1363,7 +1399,10 @@ func (v *View) rebuildActiveDocBlocks() bool {
 			baseEndRow:      baseEnd,
 			displayStartRow: baseStart + delta,
 			rows:            entry.measuredRows,
+			height:          v.flowHeight(entry),
+			shift:           shift,
 		}
+		shift += ab.height - float32(ab.rows)*v.lineH
 		d.active = append(d.active, ab)
 		entry.active = true
 		delta += ab.rows - (baseEnd - baseStart)
@@ -1372,7 +1411,7 @@ func (v *View) rebuildActiveDocBlocks() bool {
 
 	var newHash uint64
 	for _, ab := range d.active {
-		newHash = mixDocHash(newHash, ab.blockID, ab.startLine, ab.endLine, ab.baseStartRow, ab.baseEndRow, ab.displayStartRow, ab.rows)
+		newHash = mixDocHash(newHash, ab.blockID, ab.startLine, ab.endLine, ab.baseStartRow, ab.baseEndRow, ab.displayStartRow, flowHeightKey(ab.rows, ab.height))
 	}
 	changed := prevLen != len(d.active) || prevDelta != d.totalRowDelta || oldHash != newHash
 	if changed {
@@ -1442,15 +1481,22 @@ func (v *View) docCacheBudgetBytes() int {
 	if remaining <= 0 {
 		return 0
 	}
+	if v.docs.cb.Flow {
+		return min(docFlowMaxBytes, max(remaining, 0))
+	}
 	return min(docCacheMaxBytes, remaining/4)
 }
 
 func (v *View) makeDocCacheRoom(needBytes, needEntries, budgetCap int, skipBlockID uint64) bool {
 	d := &v.docs
-	if budgetCap <= 0 || needBytes > budgetCap || needEntries > docCacheMaxEntries {
+	maxEntries := docCacheMaxEntries
+	if d.cb.Flow {
+		maxEntries = docFlowMaxEntries
+	}
+	if budgetCap <= 0 || needBytes > budgetCap || needEntries > maxEntries {
 		return false
 	}
-	for d.cacheBytes+needBytes > budgetCap || d.cacheEntries+needEntries > docCacheMaxEntries {
+	for d.cacheBytes+needBytes > budgetCap || d.cacheEntries+needEntries > maxEntries {
 		victim := -1
 		for i := range d.blocks {
 			e := &d.blocks[i]
@@ -1575,12 +1621,23 @@ func (v *View) visibleDocLineBounds() (firstLine, lastLine int, ok bool) {
 }
 
 func (v *View) visibleDocLineBoundsAt(lineH float32) (firstLine, lastLine int, ok bool) {
+	if v.docs.cb.Flow && lineH > 0 {
+		// The blocks were placed with this row height.
+		defer func(now float32) { v.lineH = now }(v.lineH)
+		v.lineH = lineH
+	}
 	rows := v.rowCount()
 	if rows <= 0 || lineH <= 0 || v.area.Height <= 0 {
 		return 0, 0, false
 	}
-	firstRow := min(max(int(v.scroll/lineH), 0), rows-1)
-	lastRow := min(max(int((v.scroll+v.area.Height)/lineH), firstRow), rows-1)
+	rowAt := func(y float32) int {
+		if v.docs.cb.Flow {
+			return v.contentRowAt(y)
+		}
+		return int(y / lineH)
+	}
+	firstRow := min(max(rowAt(v.scroll), 0), rows-1)
+	lastRow := min(max(rowAt(v.scroll+v.area.Height), firstRow), rows-1)
 	firstDR := v.displayRowAt(firstRow)
 	lastDR := v.displayRowAt(lastRow)
 	firstLine = firstDR.line
@@ -1603,7 +1660,7 @@ func (v *View) requestVisibleDocBlockParses() {
 	i := sort.Search(len(d.blocks), func(k int) bool { return d.blocks[k].endLine >= firstLine })
 	for ; i < len(d.blocks) && d.blocks[i].startLine <= lastLine; i++ {
 		entry := &d.blocks[i]
-		if !entry.wantRendered || entry.invalidated || entry.rejectedAdmission || entry.hasDoc || entry.parseRequested {
+		if entry.flow.Spacer || !entry.wantRendered || entry.invalidated || entry.rejectedAdmission || entry.hasDoc || entry.parseRequested {
 			continue
 		}
 		if entry.deferredEpoch == d.budgetEpoch || v.docBlockBlockedByFold(entry) {
@@ -1625,7 +1682,7 @@ func (v *View) syncEditableDocBlocks() {
 	for i := range v.docs.blocks {
 		e := &v.docs.blocks[i]
 		outside := e.endLine < first || e.startLine > last
-		if v.docs.cb.Inline && !outside && visible && e.endLine >= visFirst && e.startLine <= visLast && !e.hasDoc && !e.invalidated && !e.rejectedAdmission && !e.parseRequested && e.deferredEpoch != v.docs.budgetEpoch && v.docs.cb.RequestParse != nil {
+		if v.docs.cb.Inline && !e.flow.Spacer && !outside && visible && e.endLine >= visFirst && e.startLine <= visLast && !e.hasDoc && !e.invalidated && !e.rejectedAdmission && !e.parseRequested && e.deferredEpoch != v.docs.budgetEpoch && v.docs.cb.RequestParse != nil {
 			e.parseRequested = true
 			v.docs.cb.RequestParse(v.docs.docGen, v.revision, e.blockID, e.startLine, e.endLine, e.contentHash, e.shellKind, e.dialect)
 		}
@@ -1660,7 +1717,7 @@ func (v *View) syncEditableDocBlocks() {
 				}
 			}
 		}
-		show := !e.invalidated && !v.HasExtraCarets() && (outside || v.readOnly && start == end || e.projection != nil)
+		show := !e.invalidated && !v.HasExtraCarets() && (outside || v.readOnly && start == end || e.projection != nil || e.flow.Spacer && start != end)
 		if e.wantRendered != show {
 			e.wantRendered = show
 			e.deferredEpoch = 0
@@ -1728,7 +1785,7 @@ func (v *View) prepareDocBlocks(canvas *gfx.Canvas, cols int, wasPainted bool, w
 	hasPendingParse := false
 	for i := visIdxLo; i < visIdxHi; i++ {
 		e := &d.blocks[i]
-		if !e.wantRendered || e.invalidated || e.rejectedAdmission || v.docBlockBlockedByFold(e) {
+		if e.flow.Spacer || !e.wantRendered || e.invalidated || e.rejectedAdmission || v.docBlockBlockedByFold(e) {
 			continue
 		}
 		if e.rejectedSlow && e.rejectedSlowHash == e.contentHash && e.rejectedSlowWidth == contentWidth && e.rejectedSlowFont == fontKey {
@@ -1811,7 +1868,7 @@ func (v *View) prepareDocBlocks(canvas *gfx.Canvas, cols int, wasPainted bool, w
 
 	for i := visIdxLo; i < visIdxHi && i < len(d.blocks); i++ {
 		e := &d.blocks[i]
-		if !e.wantRendered || e.invalidated || e.rejectedAdmission || v.docBlockBlockedByFold(e) {
+		if e.flow.Spacer || !e.wantRendered || e.invalidated || e.rejectedAdmission || v.docBlockBlockedByFold(e) {
 			continue
 		}
 		if !e.hasDoc {
@@ -1884,7 +1941,7 @@ func (v *View) layoutDocBlockEntry(canvas *gfx.Canvas, entry *docBlockEntry, sty
 		entry.view = new(components.MarkdownView)
 	}
 	start := v.docNow()
-	height := entry.view.Layout(canvas, style, &entry.doc, contentWidth)
+	height := v.layoutFlowBlock(canvas, entry, style, contentWidth)
 	elapsed := v.docNow().Sub(start)
 
 	// Per-block circuit breaker (> docLayoutSlowLimit): permanently reject for this (blockID, hash, width, fontKey).
@@ -1931,6 +1988,9 @@ func (v *View) layoutDocBlockEntry(canvas *gfx.Canvas, entry *docBlockEntry, sty
 
 	entry.measuredHeight = height
 	entry.measuredRows = max(1, int(math.Ceil(float64(height+2*v.docPaddingY())/float64(max(v.lineH, 1)))))
+	if v.docs.cb.Flow {
+		entry.measuredRows = 1
+	}
 	entry.measuredWidth = contentWidth
 	entry.measuredFontKey = fontKey
 	entry.deferredEpoch = 0
@@ -1947,7 +2007,10 @@ func (v *View) captureDocScrollAnchor(oldLineH, oldAreaY, oldTextLeft, oldScroll
 	if rows <= 0 {
 		return docScrollAnchor{}
 	}
-	row := min(max(int(v.scroll/lineH), 0), rows-1)
+	// The rows were placed with the old height.
+	defer func(now float32) { v.lineH = now }(v.lineH)
+	v.lineH = lineH
+	row := min(max(v.contentRowAt(v.scroll), 0), rows-1)
 	dr := v.displayRowAt(row)
 	if dr.kind == displayTextRow {
 		l := v.ref(dr.line)
@@ -1961,7 +2024,7 @@ func (v *View) captureDocScrollAnchor(oldLineH, oldAreaY, oldTextLeft, oldScroll
 			isDoc:        false,
 			startLine:    dr.line,
 			sourceOffset: l.start + byteAt,
-			pixelOff:     v.scroll - float32(row)*lineH,
+			pixelOff:     v.scroll - v.rowTop(row),
 			oldLineH:     lineH,
 		}
 	}
@@ -1975,8 +2038,12 @@ func (v *View) captureDocScrollAnchor(oldLineH, oldAreaY, oldTextLeft, oldScroll
 		startLine: ab.startLine,
 		oldLineH:  lineH,
 	}
-	blockTop := float32(ab.displayStartRow) * lineH
-	blockH := max(float32(ab.rows)*lineH, 1)
+	blockTop := v.rowTop(ab.displayStartRow)
+	blockH := max(ab.height, 1)
+	if v.docs.cb.Flow {
+		anchor.pixelOff = v.scroll - blockTop
+		return anchor
+	}
 
 	// An editable block may be entering the viewport during this scroll.
 	// Its last painted caret still uses the previous frame's coordinates.
@@ -2006,7 +2073,7 @@ func (v *View) restoreDocScrollAnchor(anchor docScrollAnchor) {
 		line := v.text.LineOf(offset)
 		if abIdx := v.activeDocBlockAtLine(line); abIdx >= 0 {
 			ab := v.docs.active[abIdx]
-			v.scroll = float32(ab.displayStartRow)*v.lineH + min(max(anchor.pixelOff*scale, 0), float32(ab.rows)*v.lineH)
+			v.scroll = v.rowTop(ab.displayStartRow) + v.flowAnchorOffset(anchor.pixelOff*scale, ab.height)
 			return
 		}
 		l := v.ref(line)
@@ -2015,7 +2082,7 @@ func (v *View) restoreDocScrollAnchor(anchor docScrollAnchor) {
 		if len(wraps) > 1 {
 			sub = rowIndex(wraps, offset-l.start)
 		}
-		v.scroll = float32(v.lineRow(line)+sub)*v.lineH + anchor.pixelOff*scale
+		v.scroll = v.rowTop(v.lineRow(line)+sub) + anchor.pixelOff*scale
 		return
 	}
 
@@ -2025,8 +2092,12 @@ func (v *View) restoreDocScrollAnchor(anchor docScrollAnchor) {
 		if entry.active {
 			if abIdx := v.activeDocBlockByStartLine(entry.startLine); abIdx >= 0 {
 				ab := v.docs.active[abIdx]
-				blockTop := float32(ab.displayStartRow) * v.lineH
-				blockH := float32(ab.rows) * v.lineH
+				blockTop := v.rowTop(ab.displayStartRow)
+				blockH := ab.height
+				if v.docs.cb.Flow {
+					v.scroll = blockTop + v.flowAnchorOffset(anchor.pixelOff*scale, blockH)
+					return
+				}
 				if !anchor.useProportional && entry.view != nil && entry.view.TextLen() > 0 {
 					if localY, ok := v.docCaretLocalY(entry.view, anchor.renderedOffset); ok {
 						v.scroll = blockTop + v.docPaddingY() + localY + anchor.pixelOff*scale
@@ -2038,10 +2109,10 @@ func (v *View) restoreDocScrollAnchor(anchor docScrollAnchor) {
 			}
 		}
 		// Block switched to source mode: anchor at its StartLine.
-		v.scroll = float32(v.lineRow(entry.startLine)) * v.lineH
+		v.scroll = v.rowTop(v.lineRow(entry.startLine))
 		return
 	}
-	v.scroll = float32(v.lineRow(min(max(anchor.startLine, 0), max(v.text.LineCount()-1, 0)))) * v.lineH
+	v.scroll = v.rowTop(v.lineRow(min(max(anchor.startLine, 0), max(v.text.LineCount()-1, 0))))
 }
 
 // docCaretLocalY returns the y coordinate of offset inside mv (relative to mv's
@@ -2159,6 +2230,10 @@ func (v *View) docBlockSelected(ab activeDocBlock, selStart, selEnd int) bool {
 // its displayStartRow top Y and textArea clip.
 func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, ab activeDocBlock, top, blockH float32, selected, dimmed bool, linkBase *int) {
 	entry := &v.docs.blocks[ab.blockIdx]
+	v.paintFlowBlock(canvas, ab, top, dimmed, false)
+	if entry.flow.Spacer {
+		return
+	}
 
 	var selection base.TextRange
 	if selected && entry.projection != nil {
@@ -2208,11 +2283,17 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 	if v.docs.cb.SourceOffset != nil {
 		mdLook.CodeFill = mdLook.CodeFill.Over(look.Background)
 	}
+	if v.docs.cb.Flow && v.docs.cb.LookBlock != nil {
+		// A kept value, so that painting does not allocate.
+		v.docs.blockLook = mdLook
+		v.docs.cb.LookBlock(ab.startLine, &v.docs.blockLook)
+		mdLook = v.docs.blockLook
+	}
 	if dimmed {
 		mdLook = dimMarkdownLook(mdLook, focusDimAlpha)
 	}
-	paintX := v.textLeft + v.docInsetX() - v.scrollX
-	paintY := top + v.docPaddingY()
+	paintX := v.textLeft + v.docInsetX() + entry.flow.InsetLeft - v.scrollX
+	paintY := top + v.docPaddingY() + entry.flow.Before
 	entry.paintedY = paintY
 
 	var linksScope gfx.Scope
@@ -2239,6 +2320,7 @@ func (v *View) paintDocBlock(canvas *gfx.Canvas, textArea gfx.Rect, look Look, a
 		})
 		*linkBase = baseIdx + count
 	}
+	v.paintFlowBlock(canvas, ab, top, dimmed, true)
 }
 
 func (v *View) projectedCaret(offset int) (gfx.Rect, bool) {
@@ -2255,7 +2337,7 @@ func (v *View) projectedCaret(offset int) (gfx.Rect, bool) {
 		return gfx.Rect{}, false
 	}
 	r, ok := e.view.CaretAt(e.projection.VisibleOffset(offset - v.text.LineStart(ab.startLine)))
-	r.Y += v.area.Y + float32(ab.displayStartRow)*v.lineH - v.scroll - e.paintedY
+	r.Y += v.area.Y + v.rowTop(ab.displayStartRow) + e.flow.Before - v.scroll - e.paintedY
 	return r, ok
 }
 
@@ -2287,7 +2369,7 @@ func (v *View) projectedCompositionRect() (gfx.Rect, bool) {
 	if !ok0 {
 		return gfx.Rect{}, false
 	}
-	dy := v.area.Y + float32(ab.displayStartRow)*v.lineH - v.scroll - e.paintedY
+	dy := v.area.Y + v.rowTop(ab.displayStartRow) + e.flow.Before - v.scroll - e.paintedY
 	r0.Y += dy
 	if ok1 {
 		r1.Y += dy
@@ -2371,7 +2453,7 @@ func (v *View) projectedLineEdge(toEnd bool) (int, bool) {
 		return 0, false
 	}
 	// OffsetAt uses the painted coordinate space of entry.view.
-	queryY := r.Y - (v.area.Y + float32(ab.displayStartRow)*v.lineH - v.scroll - e.paintedY) + r.Height/2
+	queryY := r.Y - (v.area.Y + v.rowTop(ab.displayStartRow) + e.flow.Before - v.scroll - e.paintedY) + r.Height/2
 	queryX := v.textLeft - v.scrollX - 10000
 	if toEnd {
 		queryX = v.textRight + 10000
@@ -2512,6 +2594,12 @@ func (v *View) moveVerticalToRow(nextRow, dir int, goalX float32, extend bool) {
 		return
 	}
 	targetRow := v.stepRowAcrossDocBlocks(nextRow, dir)
+	if targetRow < 0 && v.docs.cb.Flow {
+		if target, ok := v.projectedLineEdge(dir > 0); ok {
+			v.moveTo(target, extend)
+		}
+		return
+	}
 	if targetRow < 0 {
 		if dir < 0 {
 			topOff := 0
@@ -2590,7 +2678,7 @@ func (v *View) paintDocGutterIcons(canvas *gfx.Canvas, area gfx.Rect, look Look,
 		if icon.ViewBox <= 0 {
 			continue
 		}
-		top := area.Y + float32(v.lineRow(entry.startLine))*v.lineH - v.scroll
+		top := area.Y + v.rowTop(v.lineRow(entry.startLine)) - v.scroll
 		canvas.DrawIcon(icon, gfx.Rect{
 			X:      d.gutterX + (docToggleWidth-side)/2,
 			Y:      top + (v.lineH-side)/2,
@@ -2625,7 +2713,7 @@ func (v *View) docLinkPointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 		return gfx.EventResult{}, false
 	}
 	if v.docs.cb.LinkClickRequiresModifier && !v.readOnly {
-		if event.Button != gfx.PointerButtonPrimary || event.Modifiers&commandKey() == 0 {
+		if event.Button != gfx.PointerButtonPrimary || event.Modifiers&commandKey() == 0 && !v.plainClickLink(idx) {
 			return gfx.EventResult{}, false
 		}
 	}
@@ -2656,6 +2744,20 @@ func (v *View) docLinkPointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	return gfx.EventResult{Handled: true, Focus: v.cfg.HitID}, true
 }
 
+func (v *View) plainClickLink(idx int) bool {
+	if v.docs.cb.PlainClickLink == nil {
+		return false
+	}
+	for _, span := range v.docs.paintedLinks {
+		if idx < span.base || idx >= span.base+span.count || span.blockIdx < 0 || span.blockIdx >= len(v.docs.blocks) {
+			continue
+		}
+		e := &v.docs.blocks[span.blockIdx]
+		return e.blockID == span.blockID && e.view != nil && v.docs.cb.PlainClickLink(e.view.Link(idx-span.base))
+	}
+	return false
+}
+
 // docGutterPointer handles primary clicks on a doc comment's gutter toggle icon.
 func (v *View) docGutterPointer(event gfx.PointerEvent) bool {
 	if event.Button != gfx.PointerButtonPrimary || v.docGutterColumn() == 0 {
@@ -2664,7 +2766,7 @@ func (v *View) docGutterPointer(event gfx.PointerEvent) bool {
 	if event.X < v.docs.gutterX || event.X >= v.docs.gutterX+docToggleWidth {
 		return false
 	}
-	row := int((event.Y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	row := v.contentRowAt(event.Y - v.area.Y + v.scroll)
 	if row < 0 || row >= v.rowCount() {
 		return false
 	}
@@ -2686,7 +2788,7 @@ func (v *View) docBodyPointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 	if event.X < v.textLeft-textPad || event.X >= v.textRight || event.Y < v.area.Y || event.Y >= v.area.Y+v.area.Height {
 		return gfx.EventResult{}, false
 	}
-	row := int((event.Y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	row := v.contentRowAt(event.Y - v.area.Y + v.scroll)
 	if row < 0 || row >= v.rowCount() {
 		return gfx.EventResult{}, false
 	}

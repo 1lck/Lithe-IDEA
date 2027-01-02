@@ -211,7 +211,7 @@ func (v *View) setWrapCols(cols int, wasLineH float32) {
 		part = (v.scroll - float32(row)*lineH) * (v.lineH / lineH)
 	}
 	v.setWrapColsNoScroll(cols)
-	v.scroll = float32(v.lineRow(top))*v.lineH + part
+	v.scroll = v.rowTop(v.lineRow(top)) + part
 }
 
 // setWrapColsNoScroll updates wrapCols, wraps, rowStart, and inlay rows without
@@ -401,6 +401,9 @@ func (v *View) settleRows(canvas *gfx.Canvas) {
 	}
 	row := int(v.scroll / v.lineH)
 	top, _ := v.baseRowLine(row)
+	if v.docs.cb.Flow {
+		top, _ = v.rowLine(v.contentRowAt(v.scroll))
+	}
 	was := x.rowsBefore(top)
 	// The lines in view: block after block from the top line's, until their rows fill the view.
 	need := int(v.area.Height/v.lineH) + 2
@@ -620,7 +623,7 @@ func (v *View) caretPlace() (lineRef, []wrapRow, int) {
 // caretRow is the row the caret is on.
 func (v *View) caretRow() int {
 	if r, ok := v.projectedCaret(v.caret); ok {
-		return int((r.Y - v.area.Y + v.scroll) / v.lineH)
+		return v.contentRowAt(r.Y - v.area.Y + v.scroll)
 	}
 	l, _, k := v.caretPlace()
 	return v.lineRow(l.line) + k

@@ -135,7 +135,7 @@ func (v *View) gutterContext(event gfx.PointerEvent) {
 	if g.onContext == nil || event.Button != gfx.PointerButtonSecondary || event.X >= v.textLeft-textPad || event.X < v.area.X {
 		return
 	}
-	row := int((event.Y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	row := v.contentRowAt(event.Y - v.area.Y + v.scroll)
 	row = min(max(row, 0), v.rowCount()-1)
 	line, _ := v.rowLine(row)
 	g.onContext(line)
@@ -209,7 +209,7 @@ func (v *View) paintGutterDecorations(canvas *gfx.Canvas, area gfx.Rect, look Lo
 		if d.EndLine < firstLine || d.StartLine >= lines {
 			continue
 		}
-		top := area.Y + float32(v.lineRow(d.StartLine))*v.lineH - v.scroll
+		top := area.Y + v.rowTop(v.lineRow(d.StartLine)) - v.scroll
 		color := gutterColor(look, d.Kind)
 		if d.Kind == GutterDeleted {
 			// A wedge between two lines: a bar as wide as the others, a few pixels tall,
@@ -217,7 +217,7 @@ func (v *View) paintGutterDecorations(canvas *gfx.Canvas, area gfx.Rect, look Lo
 			canvas.Fill(gfx.Rect{X: area.X + gutterBarX, Y: top - 2, Width: gutterBarWidth + 4, Height: 4}, color)
 			continue
 		}
-		bottom := area.Y + float32(v.lineRowEnd(min(d.EndLine, lines-1)))*v.lineH - v.scroll
+		bottom := area.Y + v.rowTop(v.lineRowEnd(min(d.EndLine, lines-1))) - v.scroll
 		canvas.Fill(gfx.Rect{X: area.X + gutterBarX, Y: top, Width: gutterBarWidth, Height: bottom - top}, color)
 	}
 }
@@ -232,7 +232,7 @@ func (v *View) gutterPointer(event gfx.PointerEvent) bool {
 	if event.X >= v.textLeft-textPad || event.X < v.area.X {
 		return false
 	}
-	row := int((event.Y - v.area.Y + v.scroll) / max(v.lineH, 1))
+	row := v.contentRowAt(event.Y - v.area.Y + v.scroll)
 	row = min(max(row, 0), v.rowCount()-1)
 	line, _ := v.rowLine(row)
 	d, ok := g.decorationAt(line)
@@ -246,7 +246,7 @@ func (v *View) gutterPointer(event gfx.PointerEvent) bool {
 	}
 	g.onClick(GutterClick{
 		Line: line, Kind: d.Kind, X: event.X, Y: event.Y,
-		LineTop: v.area.Y + float32(v.lineRow(line))*v.lineH - v.scroll,
+		LineTop: v.area.Y + v.rowTop(v.lineRow(line)) - v.scroll,
 	})
 	return true
 }

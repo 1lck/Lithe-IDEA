@@ -14,7 +14,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/markdowncode"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 )
 
@@ -186,7 +186,7 @@ func TestInlineMathHandlesEscapesCurrencySubscriptsAndErrors(t *testing.T) {
 	}
 	// Invalid LaTeX produces empty bitmap so raw source remains visible without panic.
 	var labels []diagramLabel
-	if bmp := renderTechnical(t.Context(), technicalKey{kind: "inline", body: `\frac{1}{`}, &labels); bmp.Width != 0 {
+	if bmp := renderTechnical(t.Context(), technicalKey{kind: "inline", body: `\frac{1}{`}, &labels, new(float32)); bmp.Width != 0 {
 		t.Fatalf("invalid formula unexpectedly rendered bitmap: %+v", bmp)
 	}
 }
@@ -383,27 +383,21 @@ func TestCodeHighlightProducesSyntaxRunsForLiveAndPreview(t *testing.T) {
 	if !w.codeHL.waitIdle(ctx) {
 		t.Fatal("background syntax highlighting timed out")
 	}
-	runs := w.highlightLiveCodeLine("go", "func add(a, b int) int { return a + b } // sum", nil)
-	if len(runs) == 0 {
-		t.Fatal("highlightLiveCodeLine returned no syntax runs for Go code")
-	}
-	hasKeyword := false
-	hasComment := false
-	for _, r := range runs {
-		if r.Class == components.CodeKeyword {
-			hasKeyword = true
-		}
-		if r.Class == components.CodeComment {
-			hasComment = true
-		}
-	}
-	if !hasKeyword || !hasComment {
-		t.Fatalf("expected keyword and comment runs, got %+v", runs)
-	}
 	w.codeHL.palette.Use(false, nil)
-	previewRuns := w.highlightPreviewCodeLine("go", "func add(a, b int) int { return a + b } // sum", nil)
-	if len(previewRuns) == 0 {
-		t.Fatal("highlightPreviewCodeLine returned no syntax runs")
+	const line = "func add(a, b int) int { return a + b } // sum"
+	runs := w.highlightPreviewCodeLine("go", line, nil)
+	colorOf := func(text string) gfx.Color {
+		at := strings.Index(line, text)
+		for _, r := range runs {
+			if r.Start <= at && at < r.End {
+				return w.codeHL.palette.Colors[r.Class]
+			}
+		}
+		return gfx.Color{}
+	}
+	keyword, comment := colorOf("func"), colorOf("// sum")
+	if keyword.Alpha == 0 || comment.Alpha == 0 || keyword == comment {
+		t.Fatalf("keyword %v, comment %v in %+v", keyword, comment, runs)
 	}
 }
 
@@ -422,9 +416,10 @@ func TestCodeHighlightQueuesEveryPreviewFence(t *testing.T) {
 	if !w.codeHL.waitIdle(ctx) {
 		t.Fatal("preview highlighting did not drain")
 	}
+	w.codeHL.palette.Use(false, nil)
 	for i := range 12 {
 		line := fmt.Sprintf("var name%d = 1", i)
-		if len(w.highlightLiveCodeLine("go", line, nil)) == 0 {
+		if len(w.highlightPreviewCodeLine("go", line, nil)) == 0 {
 			t.Fatalf("preview fence %d has no tokens", i)
 		}
 	}

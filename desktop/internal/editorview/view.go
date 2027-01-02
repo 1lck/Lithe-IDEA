@@ -1188,7 +1188,11 @@ func (v *View) SelectedText() string {
 // moveTo puts the caret at offset; extend keeps the anchor where it is, so the selection
 // grows or shrinks, and otherwise the selection collapses to the caret.
 func (v *View) moveTo(offset int, extend bool) {
-	v.caret = min(max(offset, 0), v.text.Len())
+	offset = min(max(offset, 0), v.text.Len())
+	if v.docs.cb.Flow {
+		offset = v.snapHiddenMarker(v.skipSpacers(v.caret, offset))
+	}
+	v.caret = offset
 	if !extend {
 		v.anchor = v.caret
 	}
@@ -1390,7 +1394,7 @@ func (v *View) verticalTarget(row int) int {
 	dr := v.displayRowAt(row)
 	if dr.kind == displayDocBlock {
 		if v.docs.blocks[v.docs.active[dr.block].blockIdx].projection != nil {
-			return v.offsetAt(v.textLeft+float32(v.goal)*v.cellW, v.area.Y+(float32(row)+0.5)*v.lineH-v.scroll)
+			return v.offsetAt(v.textLeft+float32(v.goal)*v.cellW, v.area.Y+v.rowTop(row)+0.5*v.lineH-v.scroll)
 		}
 		return v.text.LineStart(dr.line)
 	}

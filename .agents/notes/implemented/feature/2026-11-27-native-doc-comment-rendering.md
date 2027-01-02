@@ -50,12 +50,20 @@ TextMate 完整词法扫描 -> 后台提交单段注释字节给 Core editor.ren
 
 滚动时，新进入视口的块可能还保留上一帧的屏幕坐标。拿这个坐标恢复视口会把刚滚过的内容拉回来。可编辑块按块标识和块内的相对高度定位，重新折行时允许块内位置有少量偏移。普通注释仍按文字位置保持阅读行。
 
+### 流式排版
+
+整篇都由可编辑文档块组成时（例如 Markdown 的实时预览），按整行取高会让段间距只能是行高的整数倍，标题和列表之间忽松忽紧。调用方开启 `DocBlockCallbacks.Flow` 后，每个块按自己的像素高度排列，只用来分隔段落的空行变成间隔，光标会跳过它。默认不开启，代码文件和文档注释仍然按行高计算位置。
+
+- **要这样做**：间距、缩进和块背景由调用方通过 `DocBlockFlow`、`LayoutBlock` 和 `PaintBlock` 提供。在 `editorview` 里换算行与纵坐标时用 `rowTop`、`contentRowAt` 和 `contentHeight`。
+- **不要这样做**：不要在 `editorview` 里写 Markdown 的间距或样式，也不要用 `行号 × lineH` 推算位置，开启流式排版后两者对不上。
+
 ## 考虑过的备选方案
 
 1. **嵌入 WebView 渲染注释卡片**：可复用浏览器排版，但会引入独立渲染进程与数百 MB 内存开销、滚动同步撕裂以及跨平台原生句柄复杂性，违背“性能好、内存少、原生渲染”的产品底线。
 2. **在 Rust Core 中写简化正则/C 风格注释边界扫描器**：无法正确处理 JavaScript/TypeScript 正则字面量（如 `const r = /[/*]/;`）和各语言字符串规则，容易误把代码当注释吞掉，因此改为由桌面端已有的 TextMate 完整词法通道确认边界。
 3. **仅靠 `foldingRange`（`kind == "comment"`）识别文档注释**：语言服务器不区分普通注释与文档注释，且在未启动 LSP 或单文件模式下不可用。
 4. **用比例滚动锚点（`scroll / height`）在展开/收起时保持视口位置**：当阅读点下方内容高度大幅变化时，比例锚点会产生明显漂移；改用文本偏移锚点（源码 `sourceOffset` / 渲染文本 `renderedTextOffset`）可准确稳住当前阅读行。
+5. **用 Viva 的 `MarkdownView` 另写一个整篇编辑器，不经过 `editorview`**：排版最自由，但撤销、多光标、输入法、查找、Vim 和只读状态都要重做一遍，行为也会和文本编辑器分叉。改为只让 `editorview` 支持按块取高。
 
 ## 后果
 
@@ -74,6 +82,7 @@ TextMate 完整词法扫描 -> 后台提交单段注释字节给 Core editor.ren
 ## 验证
 
 - 可编辑文档块的点击、拖选和键盘导航用 `./scripts/desktop/desktop-go.sh test -tags dev -run '^TestDocBlockEditablePositionAndSelection$' ./internal/editorview` 验证。用 `BenchmarkDocBlockNavigate20` 对比进入和离开缓存块的整帧开销。
+- 流式排版用 `./scripts/desktop/desktop-go.sh test -tags dev -run '^TestDocFlow' ./internal/editorview` 验证。
 - Rust Core：`cargo test --manifest-path rust/Cargo.toml -p lithe-editor -p lithe-core`、`cargo clippy --manifest-path rust/Cargo.toml -p lithe-editor -p lithe-core --all-targets -- -D warnings`
 - Viva：`go test ./markdown/... ./components/...` 与 `BenchmarkMarkdownViewClippedPaintSteady`
 - 桌面端：`scripts/desktop/desktop-go.sh test ./internal/core/... ./internal/editor/... ./internal/editorview/... ./internal/settingswindow/... ./internal/workbench/...`
@@ -85,6 +94,7 @@ TextMate 完整词法扫描 -> 后台提交单段注释字节给 Core editor.ren
 - `desktop/internal/core/doc_render.go`
 - `desktop/internal/editor/syntax/doc_comments.go`
 - `desktop/internal/editorview/docblocks.go`
+- `desktop/internal/editorview/docflow.go`
 - `desktop/internal/editorview/input.go`
 - `desktop/internal/editorview/docblocks_test.go`
 - `desktop/internal/workbench/doc_markdown.go`

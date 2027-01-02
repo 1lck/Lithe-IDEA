@@ -125,8 +125,8 @@ func (w *previewWindow) currentGutterBlockSpan() (int, int, bool) {
 	} else if w.gutter.hoverValid && w.gutter.hoverLine >= w.fmLines {
 		targetLine = w.gutter.hoverLine
 	} else {
-		_, caret := v.SelectionOffsets()
-		targetLine = v.TextSnapshot().LineOf(caret)
+		// Writing stays free of controls. They wait for the pointer.
+		return 0, 0, false
 	}
 	return w.activeBlockSpan(targetLine)
 }

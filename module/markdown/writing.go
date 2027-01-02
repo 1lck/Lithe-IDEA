@@ -12,7 +12,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
 )
 
 // Keep the editor's native IME and clipboard handling. Only committed input can
@@ -24,6 +23,9 @@ func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputConte
 		start, end := v.SelectionOffsets()
 		direct := !v.IsComposing() && !w.isReadOnly() && !v.HasExtraCarets()
 		if direct && start != end && w.wrapInput(event) {
+			return app.TextState{Redraw: true}, nil
+		}
+		if direct && w.autoPair(event) {
 			return app.TextState{Redraw: true}, nil
 		}
 		if direct && (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.ContainsAny(event.Text, "|\n\r") && w.escapeTableTextInput(start, end, event.Text) {
@@ -41,6 +43,9 @@ func (w *previewWindow) writingInput(v *editorview.View) func(app.TextInputConte
 			}
 			if v.Revision() != revision && (w.slash != nil || startQuery) {
 				w.updateSlash(false)
+			}
+			if v.Revision() != revision {
+				w.updateEmojiMenu()
 			}
 		}
 		return state, err
@@ -126,8 +131,8 @@ func (w *previewWindow) tryTaskInputRule() bool {
 	return w.replaceSource(from, start, next, from+len(next), from+len(next))
 }
 
-// indentListItem handles Tab / Shift+Tab on list lines for Notion-style nesting.
-func (w *previewWindow) indentListItem(outdent bool) bool {
+// indentSourceItem handles Tab and Shift+Tab on a list line of a source pane.
+func (w *previewWindow) indentSourceItem(outdent bool) bool {
 	v := w.sourceView
 	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
 		return false
@@ -250,6 +255,9 @@ func (w *previewWindow) writingShortcut(e gfx.KeyEvent) bool {
 		_, err := input.OnEvent(app.TextEvent{Kind: app.TextInsert, Text: key})
 		return err == nil
 	}
+	if e.Modifiers != 0 && w.typoraShortcut(e.Modifiers, key) {
+		return true
+	}
 	if e.Modifiers == primary|gfx.ModifierShift {
 		switch key {
 		case "x":
@@ -290,13 +298,16 @@ func (w *previewWindow) writingShortcut(e gfx.KeyEvent) bool {
 		return w.formatSelection("*", "")
 	case "k":
 		return w.formatSelection("link", "")
-	case "`", "e":
+	case "`":
 		return w.formatSelection("`", "")
 	case "v":
 		if start, end := v.Selection(); start != end {
 			if value, err := app.ClipboardText(); err == nil && w.pasteLink(value) {
 				return true
 			}
+		}
+		if w.pasteHTML() {
+			return true
 		}
 		if value, err := app.ClipboardText(); err == nil && value != "" {
 			if strings.ContainsAny(value, "|\n\r") {
@@ -837,44 +848,7 @@ func (w *previewWindow) exitCurrentBlock() bool {
 	return w.replaceSource(at, at, insert, caret, caret)
 }
 
-// typoraParagraphEnter implements Typora's signature Enter behavior in Preview mode:
-// pressing Enter in a non-empty paragraph or heading opens a new Markdown paragraph (\n\n).
-// Pressing Enter on an already-empty line keeps single \n.
-func (w *previewWindow) typoraParagraphEnter() bool {
-	if w.mode != modePreview {
-		return false
-	}
-	v := w.sourceView
-	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
-		return false
-	}
-	start, end := v.Selection()
-	src := v.TextSnapshot()
-	line := src.LineOf(start)
-	if !w.proseLine(line) {
-		return false
-	}
-	raw := strings.TrimSuffix(src.Line(line), "\r")
-	if strings.TrimSpace(raw) == "" {
-		return false
-	}
-	nl := w.newline()
-	// Caret right at the start of heading body (`# |Title`): insert an empty paragraph above
-	// and keep the heading intact below (Typora behavior).
-	if start == end {
-		if hm := headingPrefix.FindStringSubmatchIndex(raw); hm != nil {
-			from := src.LineStart(line)
-			if start == from+hm[1] {
-				insert := nl + nl
-				return w.replaceSource(from, from, insert, from+len(insert)+hm[1], from+len(insert)+hm[1])
-			}
-		}
-	}
-	insert := nl + nl
-	caret := start + len(insert)
-	return w.replaceSource(start, end, insert, caret, caret)
-}
-
+// continueList continues a list in a source pane.
 func (w *previewWindow) continueList() bool {
 	v := w.sourceView
 	start, end := v.Selection()
@@ -952,97 +926,22 @@ func (w *previewWindow) continueList() bool {
 	return w.replaceSource(start, end, text, start+len(text), start+len(text))
 }
 
-// smartBackspace implements Typora-grade Backspace in Preview mode:
-//   - at the start of a heading/list/task/quote body, cleanly strips/outdents the prefix in one edit;
-//   - at the start of a paragraph after a blank separator line (or on an empty paragraph after \n\n),
-//     collapses the paragraph break cleanly in one edit (symmetric with Typora Enter);
-//   - between an empty delimiter pair (`()`, `[]`, `""`, ```` “ ````), deletes both characters.
-func (w *previewWindow) smartBackspace() bool {
-	if w.mode != modePreview {
+// deleteEmptyPair removes both halves of an empty pair such as `(|)`.
+func (w *previewWindow) deleteEmptyPair() bool {
+	p, ok := w.editPoint()
+	if !ok || p.start != p.end {
 		return false
 	}
-	v := w.sourceView
-	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+	col := p.start - p.from
+	if col <= 0 || col >= len(p.text) {
 		return false
 	}
-	start, end := v.Selection()
-	if start != end {
+	before, sz := utf8.DecodeLastRuneInString(p.text[:col])
+	after, next := utf8.DecodeRuneInString(p.text[col:])
+	if pairs[before] != after || after == 0 {
 		return false
 	}
-	src := v.TextSnapshot()
-	line := src.LineOf(start)
-	if !w.proseLine(line) {
-		return false
-	}
-	from := src.LineStart(line)
-	to := trimCR(src, src.LineEnd(line))
-	if to-from > maxLiveBlockBytes {
-		return false
-	}
-	raw, _ := src.Substring(from, to)
-	col := start - from
-
-	// 1. Delete empty pair (`(|)`, `[|]`, `"|"`, `` `|` ``).
-	if col > 0 && col < len(raw) {
-		a, b := raw[col-1], raw[col]
-		if (a == '(' && b == ')') || (a == '[' && b == ']') || (a == '"' && b == '"') || (a == '`' && b == '`') {
-			return w.replaceSource(start-1, start+1, "", start-1, start-1)
-		}
-	}
-
-	// 2. Right after a heading prefix (`# |Title` or `# |`): strip prefix cleanly.
-	if hm := headingPrefix.FindStringSubmatchIndex(raw); hm != nil && col == hm[1] {
-		indentEnd := hm[3]
-		return w.replaceSource(from+indentEnd, start, "", from+indentEnd, from+indentEnd)
-	}
-
-	// 3. Right after a task/list/quote prefix.
-	if lm := listPrefix.FindStringSubmatchIndex(raw); lm != nil && col == lm[1] {
-		indentLen := lm[3] - lm[2]
-		marker := raw[lm[4]:lm[5]]
-		hasTask := lm[8] >= 0 && lm[9] > lm[8]
-		restEmpty := strings.TrimSpace(raw[col:]) == ""
-		if hasTask {
-			if restEmpty {
-				if indentLen > 0 {
-					return w.indentListItem(true)
-				}
-				return w.replaceSource(from, start, "", from, from)
-			}
-			// Convert `- [ ] |Task` -> `- |Task` so one more Backspace converts to plain text.
-			return w.replaceSource(from+lm[8], start, "", from+lm[8], from+lm[8])
-		}
-		if marker == ">" {
-			return w.replaceSource(from+indentLen, start, "", from+indentLen, from+indentLen)
-		}
-		if indentLen > 0 {
-			return w.indentListItem(true)
-		}
-		return w.replaceSource(from, start, "", from, from)
-	}
-
-	// 4. Symmetric paragraph-break Backspace:
-	//    - `Para 1\n\n|` (empty line after blank line) -> `Para 1|`
-	//    - `Para 1\n\n|Para 2` (start of paragraph after single blank separator) -> `Para 1|Para 2`
-	if col == 0 && line >= 2 && line-2 >= w.fmLines {
-		prevLine := strings.TrimSuffix(src.Line(line-1), "\r")
-		prevPrev := strings.TrimSuffix(src.Line(line-2), "\r")
-		if strings.TrimSpace(prevLine) == "" && strings.TrimSpace(prevPrev) != "" && w.proseLine(line-2) {
-			// Do not merge into a table, horizontal rule, or closing fence.
-			if w.live != nil {
-				idx := w.live.lowerBound(line - 2)
-				if idx < len(w.live.blocks) && w.live.blocks[idx].last == line-2 {
-					k := w.live.blocks[idx].kind
-					if k == markdown.Table || k == markdown.Code || k == markdown.Rule {
-						return false
-					}
-				}
-			}
-			joinAt := trimCR(src, src.LineEnd(line-2))
-			return w.replaceSource(joinAt, start, "", joinAt, joinAt)
-		}
-	}
-	return false
+	return w.replaceSource(p.start-sz, p.start+next, "", p.start-sz, p.start-sz)
 }
 
 // deleteExpandedLink removes hidden `[` and `](url)` delimiters together with

@@ -111,8 +111,8 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	canvas.HitWithOptions(v.cfg.HitID, area, v.cfg.Label, gfx.HitOptions{Role: gfx.RoleTerminal, Cursor: cursor})
 
 	rows := v.rowCount()
-	firstRow := min(int(v.scroll/v.lineH), rows-1)
-	lastRow := min(int((v.scroll+area.Height)/v.lineH), rows-1)
+	firstRow := min(v.contentRowAt(v.scroll), rows-1)
+	lastRow := min(v.contentRowAt(v.scroll+area.Height), rows-1)
 	firstDR := v.displayRowAt(firstRow)
 	lastDR := v.displayRowAt(lastRow)
 	firstLine, firstSub := firstDR.line, firstDR.sub
@@ -148,7 +148,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	v.paintHighlights(canvas, v.textRight, firstLine, lastLine)
 	canvas.Clip(textArea)
 	annotation := 0
-	top := area.Y + float32(firstRow-firstSub)*v.lineH - v.scroll
+	top := area.Y + v.rowTop(firstRow) - float32(firstSub)*v.lineH - v.scroll
 	activeIdx := len(v.docs.active)
 	if len(v.docs.paintedLinks) > 0 {
 		v.docs.paintedLinks = v.docs.paintedLinks[:0]
@@ -156,7 +156,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	if len(v.docs.active) > 0 {
 		if firstDR.kind == displayDocBlock {
 			activeIdx = firstDR.block
-			top = area.Y + float32(v.docs.active[activeIdx].displayStartRow)*v.lineH - v.scroll
+			top = area.Y + v.rowTop(v.docs.active[activeIdx].displayStartRow) - v.scroll
 		} else {
 			activeIdx = sort.Search(len(v.docs.active), func(i int) bool { return v.docs.active[i].endLine >= firstLine })
 		}
@@ -192,9 +192,10 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	for line := firstLine; line <= lastLine; {
 		if activeIdx < len(v.docs.active) && line >= v.docs.active[activeIdx].startLine {
 			ab := v.docs.active[activeIdx]
-			blockH := float32(ab.rows) * v.lineH
-			if top+v.lineH > area.Y {
-				v.numbers = append(v.numbers, gutterNumber{line: ab.startLine, y: top})
+			blockH := ab.height
+			flow := v.docs.blocks[ab.blockIdx].flow
+			if top+flow.Before+v.lineH > area.Y && !flow.Spacer {
+				v.numbers = append(v.numbers, gutterNumber{line: ab.startLine, y: top + flow.Before})
 			}
 			dimmed := focusOn && (ab.endLine < focusStart || ab.startLine > focusEnd)
 			v.paintDocBlock(canvas, textArea, look, ab, top, blockH, v.docBlockSelected(ab, selStart, selEnd), dimmed, &linkBase)
@@ -984,7 +985,7 @@ func (v *View) caretPoint() (float32, float32, bool) {
 		return 0, 0, false
 	}
 	cells := v.cellsAt(l, v.caret-l.start) - rows[k].cells
-	return v.textLeft + float32(cells)*v.cellW - v.scrollX, v.area.Y + float32(v.lineRow(l.line)+k)*v.lineH - v.scroll, true
+	return v.textLeft + float32(cells)*v.cellW - v.scrollX, v.area.Y + v.rowTop(v.lineRow(l.line)+k) - v.scroll, true
 }
 
 // blinkOn says whether the caret shows in this frame, and asks for the frame that turns it
@@ -1005,7 +1006,7 @@ func (v *View) revealCaret() {
 	if len(rows) == 0 {
 		return
 	}
-	top := float32(v.lineRow(l.line)+k) * v.lineH
+	top := v.rowTop(v.lineRow(l.line) + k)
 	bottom := top + v.lineH
 	if r, ok := v.projectedCaret(v.caret); ok {
 		top = r.Y - v.area.Y + v.scroll

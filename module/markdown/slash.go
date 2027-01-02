@@ -103,28 +103,45 @@ func (w *previewWindow) writingKey(e gfx.KeyEvent) bool {
 	if e.Release || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
 		return false
 	}
+	if w.emojiKey(e) {
+		return true
+	}
 	m := w.slash
 	if m == nil || !m.visible || !m.current(v) {
 		primary := gfx.ModifierControl
 		if runtime.GOOS == "darwin" {
 			primary = gfx.ModifierMeta
 		}
+		if _, _, _, _, _, _, inTable := w.activeTableCell(); inTable {
+			switch {
+			case e.Key == gfx.KeyEnter && e.Modifiers == primary:
+				return w.addTableRowBelow()
+			case e.Key == gfx.KeyBackspace && e.Modifiers == primary|gfx.ModifierShift:
+				return w.deleteActiveTableRow()
+			}
+		}
 		if e.Key == gfx.KeyEnter && e.Modifiers == primary {
 			return w.exitCurrentBlock()
 		}
-		if w.tableKey(e) {
+		if w.moveKey(e) || w.tableKey(e) {
 			return true
 		}
 		if (e.Key == gfx.KeyBackspace || e.Key == gfx.KeyDelete) && e.Modifiers == 0 {
-			if w.deleteExpandedLink() {
+			if w.deleteExpandedLink() || w.fencedKey(e.Key == gfx.KeyBackspace) {
 				return true
 			}
-			if e.Key == gfx.KeyBackspace && w.smartBackspace() {
+			if e.Key == gfx.KeyBackspace && (w.deleteEmptyPair() || w.backspaceKey()) {
+				return true
+			}
+			if e.Key == gfx.KeyDelete && w.deleteKey() {
 				return true
 			}
 		}
 		if e.Key == gfx.KeyTab && (e.Modifiers == 0 || e.Modifiers == gfx.ModifierShift) {
 			return w.indentListItem(e.Modifiers == gfx.ModifierShift)
+		}
+		if e.Key == gfx.KeyDown && e.Modifiers == 0 && w.leaveLastBlock() {
+			return true
 		}
 		if e.Key == gfx.KeyEnter && e.Modifiers == gfx.ModifierShift {
 			return w.softLineBreak()
@@ -136,13 +153,13 @@ func (w *previewWindow) writingKey(e gfx.KeyEvent) bool {
 			if w.completeMathBlock() {
 				return true
 			}
-			if w.continueList() {
+			if w.enterKey() {
 				return true
 			}
-			if w.indentCodeNewline() {
+			if w.mode != modePreview && w.continueList() {
 				return true
 			}
-			return w.typoraParagraphEnter()
+			return w.indentCodeNewline()
 		}
 		return false
 	}
@@ -178,10 +195,7 @@ func (w *previewWindow) slashKey(e gfx.KeyEvent) bool {
 		// A query may be a literal path. Only an explicit choice arms Enter.
 		if e.Key == gfx.KeyEnter && m.selected < 0 {
 			w.slash = nil
-			if w.continueList() {
-				return true
-			}
-			return w.typoraParagraphEnter()
+			return w.enterKey() || w.mode != modePreview && w.continueList()
 		}
 		w.insertSlash(m.matches[max(m.selected, 0)])
 	case gfx.KeyUp, gfx.KeyDown:

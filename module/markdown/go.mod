@@ -9,6 +9,7 @@ require (
 	github.com/caelyreth/untie v0.5.3
 	github.com/yuin/goldmark v1.8.8
 	github.com/zkrebbekx/go-mermaid v0.4.3
+	golang.org/x/net v0.63.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 

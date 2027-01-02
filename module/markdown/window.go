@@ -125,6 +125,10 @@ type previewWindow struct {
 	remoteImgCancel context.CancelFunc
 	technical       technicalCache
 	codeHL          codeHighlightState
+	notes           footnoteIndex
+	drop            ui.FileDropState
+	emoji           *emojiMenu
+	equations       equationIndex
 	paintDark       bool
 	imageWidths     map[string]int
 	imageBytes      int
@@ -137,36 +141,42 @@ type previewWindow struct {
 	splitH, splitV   splitPaneTrack
 	sourceView       *editorview.View
 	sourceArea       gfx.Rect
+	liveColors       palette
 	slash            *slashMenu
 	live             *liveEditor
 	previewDirty     bool
 	lastSourceScroll float32
 
 	// Notion-style block gutter, enhanced bubble bar, outline and stats.
-	gutter         blockGutterState
-	formatTurnOpen bool
-	formatLinkOpen bool
-	formatLinkURL  ui.Field
-	formatLinkSpan formatRange
-	codeLangOpen   bool
-	codeLangLine   int
-	codeLangInput  ui.Field
-	outlinePinned  bool
-	outlineList    ui.ListState
-	widthMenuOpen  bool
-	stats          docStats
-	statsJob       statsWorker
-	statsOpen      bool
-	statsInfoOpen  bool
+	gutter                     blockGutterState
+	formatTurnOpen             bool
+	formatLinkOpen             bool
+	formatLinkURL              ui.Field
+	formatLinkSpan             formatRange
+	codeLangOpen               bool
+	tableSizeOpen              bool
+	tableGeometry              components.MarkdownTable // scratch
+	tableSizeRow, tableSizeCol int                      // pointed at, 0 for none
+	codeLangLine               int
+	codeLangInput              ui.Field
+	outlinePinned              bool
+	outlineList                ui.ListState
+	widthMenuOpen              bool
+	stats                      docStats
+	statsJob                   statsWorker
+	statsOpen                  bool
+	statsInfoOpen              bool
 
-	contents       ui.ListState
-	contentsOpen   bool
-	toolsOpen      bool
-	loading        bool
-	refreshPending bool
-	closed         bool
-	loadError      string
-	saveError      string
+	contents     ui.ListState
+	contentsOpen bool
+	toolsOpen    bool
+	// Where the closed tools button is.
+	toolsButtonRect gfx.Rect
+	loading         bool
+	refreshPending  bool
+	closed          bool
+	loadError       string
+	saveError       string
 
 	// Optional hooks for deterministic unit and headless tests.
 	fetchSnapshot       func(lithe.WorkspaceContext, string) (*documentSnapshot, error)
@@ -635,6 +645,7 @@ func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction 
 }
 
 func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
+	w.toolsButtonRect = gfx.Rect{}
 	if region.Width < 52 || region.Height < 50 || w.slash != nil {
 		return
 	}
@@ -650,6 +661,7 @@ func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
 	if r.Bottom() > region.Bottom() {
 		return
 	}
+	w.toolsButtonRect = r
 	headings := len(w.headings)
 	if w.previewDirty && w.live != nil {
 		headings = w.live.headings
@@ -826,6 +838,7 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 			CodeBlock:    w.codeStyleFor,
 			Highlight:    w.highlightPreviewCodeLine,
 			Image:        w.previewImage,
+			ImageDescent: w.imageDescent,
 			DecorateSpan: w.decorateInline,
 		}
 		w.height = w.view.Layout(dc.Canvas, style, &w.doc, width) + 2*previewPadding
