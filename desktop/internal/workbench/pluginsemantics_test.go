@@ -688,6 +688,10 @@ func TestTypingIdentifierStartsDebouncedCompletion(t *testing.T) {
 	if !f.h.app.semantics.completion.open {
 		t.Fatal("the automatic completion list did not open")
 	}
+	server, ok := f.h.app.semanticServer(f.d)
+	if !ok || server.completionPace.Wait(time.Hour) == time.Hour {
+		t.Fatal("the next key still waits as if the server had never answered")
+	}
 }
 
 func TestAutoCompletionSettingKeepsManualCompletion(t *testing.T) {

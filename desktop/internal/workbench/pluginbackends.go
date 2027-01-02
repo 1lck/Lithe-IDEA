@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pacing"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -97,6 +98,9 @@ type pluginServer struct {
 	signatureHelpRetriggers []string
 	workspaceEdits          map[string]context.CancelFunc
 	codeActionCommand       *deferredCodeActionCommand
+	// completionPace and signaturePace are how long the server takes to answer, which is how long
+	// typing waits before it asks.
+	completionPace, signaturePace pacing.Pace
 	// features are the features the server offers, from Core's featuresChanged event
 	// (documentSymbols, semanticTokens and so on). Only the window thread reads or writes it.
 	features map[string]bool

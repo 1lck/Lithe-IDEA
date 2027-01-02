@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pacing"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -48,6 +49,8 @@ type marketplaceSearch struct {
 	requested                       bool
 	// Negative means no debounce in deterministic tests.
 	delay time.Duration
+	// pace is how long a ranking takes, which is how long typing waits for it.
+	pace pacing.Pace
 }
 
 // bind makes the effect once the search has its final address.
@@ -102,7 +105,7 @@ func (s *marketplaceSearch) run(ctx context.Context) ([]int, error) {
 	s.jobMu.Unlock()
 	delay := s.delay
 	if delay == 0 {
-		delay = 180 * time.Millisecond
+		delay = s.pace.Wait(180 * time.Millisecond)
 	}
 	if delay > 0 {
 		timer := time.NewTimer(delay)
@@ -116,7 +119,9 @@ func (s *marketplaceSearch) run(ctx context.Context) ([]int, error) {
 	}
 	operation, done := context.WithTimeout(ctx, 10*time.Second)
 	defer done()
+	began := time.Now()
 	indices, err := s.rank(operation, job.query, job.candidates)
+	s.pace.Took(time.Since(began), err == nil)
 	if err == nil {
 		seen := make(map[int]bool, len(indices))
 		for _, index := range indices {

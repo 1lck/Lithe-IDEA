@@ -60,6 +60,7 @@ export const scenarios = {
     ...cases('MarkdownEditing', ['selection/5actions', 'slashInput/6headings', 'slashPaint/13items']),
     ...cases('GitLogSteady', ['Rows10k/query=', 'Rows10k/query=topic09', 'Selection10k', 'Paint10kRefs50kCommits']),
     ...cases('GitLogAppend100', ['Projection', 'Page'], ['1000', '5000', '10000']),
+    ...cases('TypingAnswer', ['findInFiles', 'searchEverywhere', 'selectCommit']),
     ...cases('ChromeEditorScroll', ['default', 'rebound']), 'BenchmarkChromeTooltips',
     'BenchmarkProjectTreeResize1000', 'BenchmarkProjectTreeFirstExpand500', 'BenchmarkOpenProjectWithSyntheticBuildBackend',
     ...cases('VcsChangeLists', ['Paint', 'Scroll'], ['1000changes']),

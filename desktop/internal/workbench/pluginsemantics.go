@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/markdowncode"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pacing"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
@@ -107,8 +108,9 @@ const (
 	// repeated answers (#1995). Negative lets tests exercise it without a
 	// clock wait.
 	semanticHoverDelay = 300 * time.Millisecond
-	// semanticAutoCompletionDelay is the typing pause before automatic
-	// completion asks. Negative lets tests skip the clock wait.
+	// semanticAutoCompletionDelay is the longest typing pause before automatic
+	// completion asks; a server that answers sooner is asked sooner
+	// (typingPace).
 	semanticAutoCompletionDelay = 120 * time.Millisecond
 )
 
@@ -166,6 +168,8 @@ func (k semanticKind) method() string {
 // generation is checked on every hand-off so a result from a replaced document,
 // session or trigger cannot change the window.
 type semanticPending struct {
+	// started is when the request was made.
+	started      time.Time
 	kind         semanticKind
 	generation   uint64
 	project      *project
@@ -1159,6 +1163,9 @@ func (a *App) scheduleAutoCompletion(p *project, d *document, edit editorview.Ed
 	delay := a.semantics.autoDelay
 	if delay == 0 {
 		delay = semanticAutoCompletionDelay
+		if pace := server.typingPace(pluginSemanticCompletion); !providerOnly && pace != nil {
+			delay = pace.Wait(delay)
+		}
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	a.semantics.autoCancel = cancel
@@ -1223,6 +1230,7 @@ func (a *App) newSemanticPending(kind semanticKind, p *project, d *document, ser
 	a.semantics.project = p
 	a.semantics.documentID = d.id
 	return &semanticPending{
+		started:      time.Now(),
 		kind:         kind,
 		generation:   a.semantics.generation,
 		project:      p,
@@ -1322,6 +1330,7 @@ func (a *App) applyPluginSemanticEvent(server *pluginServer, event core.BackendE
 		return
 	}
 	a.removePending(pending)
+	pending.recordPace(len(event.Error) == 0 || string(event.Error) == "null")
 	if pending.project != a.project || !a.isCurrentPluginServer(server.session.PluginID, server) {
 		a.settleMergeSide(pending.join, true, nil, false)
 		return
@@ -2714,6 +2723,7 @@ func (a *App) cancelSemantic(pending *semanticPending) {
 	if pending == nil || !a.removePending(pending) {
 		return
 	}
+	pending.recordPace(false)
 	if pending.cancelProvider != nil {
 		pending.cancelProvider()
 	}
@@ -2747,6 +2757,26 @@ func (a *App) hasPending(pending *semanticPending) bool {
 		}
 	}
 	return false
+}
+
+// typingPace is how long s takes to answer a request that typing makes, nil for any other kind.
+func (s *pluginServer) typingPace(kind semanticKind) *pacing.Pace {
+	switch {
+	case s == nil:
+		return nil
+	case kind == pluginSemanticCompletion:
+		return &s.completionPace
+	case kind == pluginSemanticSignatureHelp:
+		return &s.signaturePace
+	}
+	return nil
+}
+
+// recordPace notes how long the request took once it was answered, or was given up.
+func (p *semanticPending) recordPace(answered bool) {
+	if pace := p.server.typingPace(p.kind); pace != nil {
+		pace.Took(time.Since(p.started), answered)
+	}
 }
 
 func (a *App) removePending(pending *semanticPending) bool {

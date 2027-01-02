@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pacing"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
@@ -24,8 +25,9 @@ var (
 )
 
 const (
-	searchResultHeight      = 24
-	searchMaxResults        = 200
+	searchResultHeight = 24
+	searchMaxResults   = 200
+	// searchDebounce is the longest wait for another key before a search.
 	searchDebounce          = 250 * time.Millisecond
 	searchTimeout           = 30 * time.Second
 	searchEventLimit        = 4096
@@ -151,6 +153,10 @@ type projectSearch struct {
 	warmInvalidated            *warmInvalidation
 	warmFailedInv              *warmInvalidation
 	warmFailedEverywhereInv    *warmInvalidation
+
+	// pace and openPace are how long a search of the folder and of the open files takes, which
+	// is how long typing waits for it.
+	pace, openPace pacing.Pace
 }
 
 func (p *project) hasInteractiveWatchConsumer() bool {
@@ -343,6 +349,24 @@ func (a *App) queueSearchChanges(pending *[]string, full *bool, names []string) 
 	}
 }
 
+// requeueSearchChanges puts the changes of a search cancelled before it touched the index back in
+// front of those that arrived since; full says that the next search reads the whole folder anyway.
+func requeueSearchChanges(paths, pending []string, full bool) []string {
+	if full || len(paths) == 0 {
+		return pending
+	}
+	return append(slices.Clip(paths), pending...)
+}
+
+// searchWait is how long a search waits for another key: about as long as the last one took, and
+// limit for one that first has to read the whole folder again.
+func searchWait(pace *pacing.Pace, limit time.Duration, full bool) time.Duration {
+	if full {
+		return limit
+	}
+	return pace.Wait(limit)
+}
+
 // projectSearchOutdated drops the Find in Files query and counts running after the folder
 // changed; the caller runs the query again.
 func (a *App) projectSearchOutdated(p *project) {
@@ -464,7 +488,7 @@ func (a *App) runProjectSearch(p *project) {
 	s.done = finished
 	delay := a.searchView.delay
 	if delay < 0 {
-		delay = searchDebounce
+		delay = searchWait(&s.pace, searchDebounce, full)
 	}
 	kernel, root := a.kernel, p.root
 	previous := slices.Clone(s.currentMatches())
@@ -493,15 +517,19 @@ func (a *App) runProjectSearch(p *project) {
 	a.background(p, 0, func(context.Context) func(*App) {
 		defer close(finished)
 		defer cancel()
-		if delay > 0 {
+		if !next && delay > 0 {
 			timer := time.NewTimer(delay)
 			defer timer.Stop()
 			select {
 			case <-timer.C:
 			case <-ctx.Done():
-				return func(a *App) { a.finishProjectSearch(p, generation, nil, ctx.Err(), full || len(paths) > 0) }
+				return func(a *App) {
+					s.pending = requeueSearchChanges(paths, s.pending, full || s.fullResync)
+					a.finishProjectSearch(p, generation, nil, ctx.Err(), full)
+				}
 			}
 		}
+		began := time.Now()
 		if !next {
 			request.TextOverrides = materializeSearchText(snapshots)
 		}
@@ -524,6 +552,7 @@ func (a *App) runProjectSearch(p *project) {
 			page, pageErr := kernel.SearchWorkspacePage(operation, request)
 			matches, cursor, err = page.Matches, page.NextCursor, pageErr
 		}
+		took := time.Since(began)
 		if next && err == nil {
 			if cursor != nil && ((request.Cursor != nil && *cursor == *request.Cursor) || len(matches) == 0) {
 				err = errors.New("search page did not advance")
@@ -549,6 +578,9 @@ func (a *App) runProjectSearch(p *project) {
 			presentation, err = core.NewClient().SearchPresentation(operation, identities, collapsed)
 		}
 		return func(a *App) {
+			if !next && !full {
+				s.pace.Took(took, err == nil)
+			}
 			if generation == s.generation && excludeGen != s.excludeGen {
 				s.running, s.cancel = false, nil
 				s.loading = false

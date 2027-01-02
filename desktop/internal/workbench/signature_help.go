@@ -193,6 +193,9 @@ func (a *App) queueDebouncedSignatureHelp(p *project, d *document, line, column 
 	delay := a.semantics.sigDelay
 	if delay == 0 {
 		delay = semanticAutoSignatureDelay
+		if server, ok := a.semanticServer(d); ok {
+			delay = server.typingPace(pluginSemanticSignatureHelp).Wait(delay)
+		}
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	a.semantics.sigCancel = cancel

@@ -83,7 +83,7 @@ func (a *App) syncLogFilters(p *project) {
 	if text := strings.TrimSpace(a.logView.search.Text()); text != l.text {
 		l.text = text
 		if !l.loading {
-			a.reproject(p, a.delays.filter)
+			a.reproject(p, l.filterPace.Wait(a.delays.filter))
 		}
 	}
 }

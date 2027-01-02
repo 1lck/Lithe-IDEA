@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pacing"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
@@ -30,7 +31,8 @@ const everywhereScopeCount = 6
 var everywhereKinds = []string{"file", "type", "symbol", "content"}
 
 const (
-	everywherePageSize   = 50
+	everywherePageSize = 50
+	// everywhereDebounce is the longest wait for another key before a search.
 	everywhereDebounce   = 180 * time.Millisecond
 	everywhereFileHeight = 24
 	everywhereTextHeight = 40
@@ -189,6 +191,8 @@ type everywhereSearch struct {
 	watchAvailable           bool
 	fullResync               bool
 	pending                  []string
+	// pace is how long a search takes, which is how long typing waits for it.
+	pace pacing.Pace
 }
 
 // everywhereActionsOnly reports whether Search Everywhere offers only actions in p: a file
@@ -426,7 +430,7 @@ func (a *App) runEverywhere(p *project, next bool) {
 	s.done = finished
 	delay := a.everywhereView.delay
 	if delay < 0 {
-		delay = everywhereDebounce
+		delay = searchWait(&s.pace, everywhereDebounce, full)
 	}
 	kernel := a.kernel
 	a.background(p, 0, func(context.Context) func(*App) {
@@ -439,10 +443,12 @@ func (a *App) runEverywhere(p *project, next bool) {
 			case <-timer.C:
 			case <-ctx.Done():
 				return func(a *App) {
-					a.finishEverywhere(p, generation, next, core.EverywhereSearchPage{}, ctx.Err(), full || len(paths) > 0)
+					s.pending = requeueSearchChanges(paths, s.pending, full || s.fullResync)
+					a.finishEverywhere(p, generation, next, core.EverywhereSearchPage{}, ctx.Err(), full)
 				}
 			}
 		}
+		began := time.Now()
 		if !next {
 			request.TextOverrides = materializeSearchText(snapshots)
 		}
@@ -463,7 +469,11 @@ func (a *App) runEverywhere(p *project, next bool) {
 		if err == nil {
 			page, err = kernel.SearchEverywherePage(operation, request)
 		}
+		took := time.Since(began)
 		return func(a *App) {
+			if !next && !full {
+				s.pace.Took(took, err == nil)
+			}
 			if err == nil && !next && generation == s.generation && waitInv != nil && p.search.warmFailedEverywhereInv == waitInv {
 				p.search.warmFailedEverywhereInv = nil
 				s.fullResync = false

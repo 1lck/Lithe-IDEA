@@ -14,6 +14,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pacing"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -45,6 +46,8 @@ type editorFind struct {
 	backwards                              bool
 	// A negative debounce lets tests drive completion without elapsed-time synchronization.
 	debounce time.Duration
+	// pace is how long a search of the document takes, which is how long typing waits for it.
+	pace pacing.Pace
 	// reveal is set by opening the bar, changing the query or its options, and completing a
 	// replacement: the next result then selects its match. A result produced only because the
 	// document text changed refreshes highlights and the count and leaves the editor selection
@@ -181,7 +184,7 @@ func (a *App) refreshEditorFind(p *project, d *document) {
 	}
 	delay := f.debounce
 	if delay == 0 {
-		delay = 80 * time.Millisecond
+		delay = f.pace.Wait(80 * time.Millisecond)
 	}
 	f.timer = time.AfterFunc(delay, func() {
 		a.post(func(a *App) {
@@ -226,6 +229,7 @@ func (a *App) runEditorFind(p *project, d *document, replacement *string, replac
 		defer cancel()
 		var result core.EditorFindResult
 		var err error
+		began := time.Now()
 		if large {
 			if chunkKernel, ok := kernel.(editorFindChunkKernel); ok {
 				result, err = chunkKernel.FindEditorTextChunks(ctx, editorFindSource{before}, input)
@@ -234,6 +238,9 @@ func (a *App) runEditorFind(p *project, d *document, replacement *string, replac
 			}
 		} else {
 			result, err = kernel.FindEditorText(ctx, before.Bytes(), input)
+		}
+		if replacement == nil {
+			f.pace.Took(time.Since(began), err == nil)
 		}
 		var prepared editorview.PreparedEdit
 		if err == nil && replacement != nil && len(result.Edits) > 0 {
