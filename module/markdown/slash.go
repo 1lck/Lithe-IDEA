@@ -127,7 +127,7 @@ func (w *previewWindow) writingKey(e gfx.KeyEvent) bool {
 			return true
 		}
 		if (e.Key == gfx.KeyBackspace || e.Key == gfx.KeyDelete) && e.Modifiers == 0 {
-			if w.deleteExpandedLink() || w.fencedKey(e.Key == gfx.KeyBackspace) {
+			if w.deleteExpandedLink() || w.deleteFormattedText(e.Key == gfx.KeyBackspace) || w.fencedKey(e.Key == gfx.KeyBackspace) {
 				return true
 			}
 			if e.Key == gfx.KeyBackspace && (w.deleteEmptyPair() || w.backspaceKey()) {

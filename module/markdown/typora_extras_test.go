@@ -253,7 +253,13 @@ func TestTyporaInlineForms(t *testing.T) {
 		"a :smile: :nosuch:":           "a 😄 :nosuch:",
 		"a[^1]":                        "a1",
 		"[x]: http://a.b \"T\"":        "[x]: http://a.b \"T\"",
-		"a <u>b":                       "",
+		"a <u>b":                       "a <u>b",
+		"a </u>b":                      "a </u>b",
+		"List<String> **x**":           "List<String> x",
+		"a [b]( **x**":                 "a [b]( x",
+		"a [b]() **x**":                "a [b]() x",
+		"a [**b**](https:) c":          "a [b](https:) c",
+		"<u>":                          "<u>",
 		"a <span style=\"x\">b</span>": "",
 	} {
 		var doc markdown.Document

@@ -181,7 +181,7 @@ func buildTable(colLabel string, rows, columns int, newline string) string {
 			case 1:
 				table.WriteString(" --- |")
 			default:
-				table.WriteString("   |")
+				table.WriteString("  |")
 			}
 		}
 	}

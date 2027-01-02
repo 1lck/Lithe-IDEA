@@ -273,6 +273,14 @@ func newInlineProjection(doc *markdown.Document, src string, refDefs string) *in
 		return p
 	}
 
+	if loneInlineTag(bl.plain) {
+		// An opening tag on its own line is an HTML block to the parser until
+		// its text follows.
+		if !p.buildFlatLines(&bl) {
+			return nil
+		}
+		return p
+	}
 	if !p.buildASTLines(&bl, refDefs) {
 		return nil
 	}
@@ -283,6 +291,20 @@ func newInlineProjection(doc *markdown.Document, src string, refDefs string) *in
 		return nil
 	}
 	p.detectAlertHeader(&bl)
+	return p
+}
+
+// newFlatProjection shows a paragraph's text as it is, without its quote
+// markers.
+func newFlatProjection(src string, quote int) *inlineProjection {
+	p := &inlineProjection{
+		source: src, block: markdown.Block{Kind: markdown.Paragraph, Quote: quote},
+		quoteGroup: -1, leadPrefixGrp: -1, active: -2, compCaret: -1,
+	}
+	bl, ok := p.stripBlockLines()
+	if !ok || !p.buildFlatLines(&bl) {
+		return nil
+	}
 	return p
 }
 
@@ -665,6 +687,18 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 		})
 	}
 
+	// emitLiteral shows syntax that means nothing yet as the text it is, so the
+	// rest of the block keeps its formatting while the syntax is being typed.
+	emitLiteral := func(plainStart, plainEnd int, style markdown.Style, link string, grp int) {
+		s0, s1 := bl.toSource(plainStart), bl.toSource(plainEnd)
+		p.runs = append(p.runs, inlineRun{
+			start: s0, body: s0, end: s1,
+			span: markdown.Span{Text: p.source[s0:s1], Style: style, Link: link},
+			kind: runText, group: grp,
+		})
+		plainAt = plainEnd
+	}
+
 	var walk func(ast.Node, markdown.Style, string, int, int) bool
 	walk = func(parent ast.Node, style markdown.Style, link string, parentGrp int, depth int) bool {
 		if depth > maxNestedDepth {
@@ -685,6 +719,10 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 					return false
 				}
 				tag := parseInlineTag(plain[seg.Start:seg.Stop])
+				if literalTag(node, tag, len(tags) > 0 && tags[len(tags)-1].name == tag.name, plain) {
+					emitLiteral(seg.Start, seg.Stop, style, link, parentGrp)
+					continue
+				}
 				switch {
 				case tag.lineBreak:
 					s0, s1 := bl.toSource(seg.Start), bl.toSource(seg.Stop)
@@ -897,12 +935,22 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 				plainAt += 2
 				p.groups[gIdx].end = bl.toSource(plainAt)
 			case *ast.Link:
-				if plainAt >= len(plain) || plain[plainAt] != '[' || len(v.Destination) == 0 {
+				if plainAt >= len(plain) || plain[plainAt] != '[' {
 					return false
 				}
 				dest := string(v.Destination)
-				if !isSafeRelativeHref(dest) && !isRemoteHTTPURL(dest) && !strings.HasPrefix(dest, "mailto:") && !strings.HasPrefix(dest, "#") {
-					return false
+				if v.FirstChild() == nil || dest == "" || !isSafeRelativeHref(dest) && !isRemoteHTTPURL(dest) && !strings.HasPrefix(dest, "mailto:") && !strings.HasPrefix(dest, "#") {
+					// No label or address yet, or one that must not open.
+					emitLiteral(plainAt, plainAt+1, style, link, parentGrp)
+					if !walk(v, style, link, parentGrp, depth+1) {
+						return false
+					}
+					n := linkTail(plain[plainAt:])
+					if n < 0 {
+						return false
+					}
+					emitLiteral(plainAt, plainAt+n, style, link, parentGrp)
+					continue
 				}
 				gIdx := len(p.groups)
 				p.groups = append(p.groups, revealGroup{
@@ -919,26 +967,8 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 					return false
 				}
 				p.groups[gIdx].bodyEnd = bl.toSource(plainAt)
-				closeLen := 0
-				switch {
-				case strings.HasPrefix(plain[plainAt:], "]("):
-					end := linkEnd(plain[plainAt+2:])
-					if end < 0 {
-						return false
-					}
-					closeLen = end + 3
-				case strings.HasPrefix(plain[plainAt:], "]["):
-					// Reference link: [text][ref] or [text][]
-					tail := plain[plainAt+2:]
-					close := strings.IndexByte(tail, ']')
-					if close < 0 || strings.ContainsAny(tail[:close], "[\n\r") {
-						return false
-					}
-					closeLen = close + 3
-				case strings.HasPrefix(plain[plainAt:], "]"):
-					// Shortcut reference link: [text]
-					closeLen = 1
-				default:
+				closeLen := linkTail(plain[plainAt:])
+				if closeLen < 0 {
 					return false
 				}
 				emitDelim(plainAt, plainAt+closeLen, gIdx)
@@ -1051,6 +1081,12 @@ func (p *inlineProjection) buildASTLines(bl *blockLines, refDefs string) bool {
 		return len(tags) == 0
 	}
 
+	// An item whose first line is empty starts with its marker alone.
+	for plainAt < len(plain) && plain[plainAt] == '\n' {
+		if !advanceNewline() {
+			return false
+		}
+	}
 	if !walk(root, 0, "", -1, 0) {
 		return false
 	}
@@ -2037,6 +2073,10 @@ func (l *liveLocator) appendInline(out []markdown.Span, src string, r inlineRun,
 func (p *inlineProjection) VisibleOffset(source int) int {
 	if len(p.parts) == 0 {
 		return 0
+	}
+	// Input methods place their window at the start of what is being composed.
+	if start, _, ok := p.CompositionRange(); ok && source == p.compCaret {
+		return start
 	}
 	for _, part := range p.parts {
 		if part.placeholder && source <= part.source.end {

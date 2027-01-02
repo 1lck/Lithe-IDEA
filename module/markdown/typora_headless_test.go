@@ -283,7 +283,7 @@ func TestTyporaTableProtectionToolbarAndCodeLangPicker(t *testing.T) {
 		check(s.ClickLabel("2 × 3"))
 		h.acceptEdit()
 		check(s.Frame())
-		if !strings.Contains(w.draftText(), "| one | two |\n|   |   |") {
+		if !strings.Contains(w.draftText(), "| one | two |\n|  |  |") {
 			t.Fatalf("table add row button failed: %q", w.draftText())
 		}
 

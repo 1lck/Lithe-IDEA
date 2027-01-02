@@ -434,5 +434,9 @@ func (w *previewWindow) fencedKey(back bool) bool {
 	if first == last {
 		return w.replaceSource(base, trimCR(src, src.LineEnd(block.last)), "", base, base)
 	}
+	if back && start > base+last {
+		// The closing marker is not text. Go on with what it closes.
+		return v.SetSelection(base+last, base+last)
+	}
 	return back && start <= base+first || !back && start >= base+last
 }

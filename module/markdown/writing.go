@@ -583,8 +583,11 @@ func wordBoundsInLine(line string, col int) (int, int, bool) {
 }
 
 func (w *previewWindow) formatSelection(marker, dest string) bool {
+	if w.stepOverFormatEnd(marker) {
+		return true
+	}
 	r := w.formatRange()
-	if !r.allowed || r.codeWidth > 0 && marker != "`" {
+	if !r.allowed {
 		return false
 	}
 	v := w.sourceView
@@ -600,7 +603,7 @@ func (w *previewWindow) formatSelection(marker, dest string) bool {
 	}
 	selected, _ := src.Substring(start, end)
 	w.slash = nil
-	if r.codeWidth > 0 {
+	if r.codeWidth > 0 && marker == "`" {
 		plain := selected[r.codeWidth : len(selected)-r.codeWidth]
 		return w.replaceSource(start, end, plain, start, start+len(plain))
 	}
@@ -942,6 +945,91 @@ func (w *previewWindow) deleteEmptyPair() bool {
 		return false
 	}
 	return w.replaceSource(p.start-sz, p.start+next, "", p.start-sz, p.start-sz)
+}
+
+// inlineAt is the inline mapping of the block at a source offset, and where
+// that block starts. A table's covers all of its cells.
+func (w *previewWindow) inlineAt(at int) (*inlineProjection, int) {
+	v := w.sourceView
+	if w.mode != modePreview || w.live == nil || v == nil {
+		return nil, 0
+	}
+	src := v.TextSnapshot()
+	line := src.LineOf(at)
+	b := w.flowBlock(line)
+	if b == nil {
+		return nil, 0
+	}
+	switch p := v.DocProjectionAt(line).(type) {
+	case *inlineProjection:
+		return p, src.LineStart(b.first)
+	case *tableProjection:
+		return &p.inline, src.LineStart(b.first)
+	}
+	return nil, 0
+}
+
+// stepOverFormatEnd turns a format off or on again at the end of text that
+// already has it, by moving the caret across the closing marker.
+func (w *previewWindow) stepOverFormatEnd(marker string) bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() || marker == "link" {
+		return false
+	}
+	start, end := v.Selection()
+	p, base := w.inlineAt(start)
+	if p == nil || start != end {
+		return false
+	}
+	at := start - base
+	for _, g := range p.groups {
+		if g.kind != groupInline || g.isLink || g.bodyEnd <= g.bodyStart || g.end > len(p.source) || p.source[g.bodyEnd:g.end] != marker {
+			continue
+		}
+		switch at {
+		case g.end:
+			return v.SetSelection(base+g.bodyEnd, base+g.bodyEnd)
+		case g.bodyEnd:
+			return v.SetSelection(base+g.end, base+g.end)
+		}
+	}
+	return false
+}
+
+// deleteFormattedText takes the markers away together with the last of the text
+// between them, which would leave `****` behind.
+func (w *previewWindow) deleteFormattedText(back bool) bool {
+	v := w.sourceView
+	if v == nil || v.ReadOnly() || v.IsComposing() || v.HasExtraCarets() {
+		return false
+	}
+	start, end := v.Selection()
+	p, base := w.inlineAt(start)
+	if p == nil {
+		return false
+	}
+	from, to := start-base, end-base
+	if to > len(p.source) {
+		return false
+	}
+	if from == to {
+		if back {
+			_, n := utf8.DecodeLastRuneInString(p.source[:from])
+			from -= n
+		} else {
+			_, n := utf8.DecodeRuneInString(p.source[to:])
+			to += n
+		}
+	}
+	grown := false
+	for i := len(p.groups) - 1; i >= 0; i-- {
+		// Inner groups come after the ones around them.
+		g := p.groups[i]
+		if g.kind == groupInline && from < to && g.bodyStart == from && g.bodyEnd == to {
+			from, to, grown = g.start, g.end, true
+		}
+	}
+	return grown && w.replaceSource(base+from, base+to, "", base+from, base+from)
 }
 
 // deleteExpandedLink removes hidden `[` and `](url)` delimiters together with
