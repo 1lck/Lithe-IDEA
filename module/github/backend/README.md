@@ -11,7 +11,7 @@
 - 浏览需要 GitHub 身份能读取目标仓库及其 Pull requests、Issues、Checks；按 PR 查检查还须读 PR。通知读取的是当前用户的通知和线程，需支持该端点的用户授权（classic token 的 `notifications` 或 `repo` scope，不能假设细粒度令牌支持通知）。指定仓库的开放列表使用 GraphQL，个人搜索使用 `involves:@me`。私库还需相应仓库访问，组织可能要求 SSO。
 - `github.act` 是写操作：评论需 Issues 写权限，评审、合并、新建 PR 需 Pull requests 写权限（合并还需 Contents 写权限并满足分支保护）。权限不足或 GitHub 拒绝时返回 `ok:false` 和 GitHub 给出的原因。检出由 Git 从 `origin` 获取 PR，并且只创建新分支，不复用或重置已有分支。已读标记只在前端，不修改 GitHub 通知。
 - `github.avatar` 从 `avatars.githubusercontent.com` 取用户头像，不带 Authorization。
-- `github.openEditor` 接受 `repo`、`kind`（`issues` 或 `pulls`）和 `number`，使用宿主附加的上下文调用 `lithe/host/editor/openView`，只能打开本插件声明的窗口。带 `onPage:true` 时在共用的阅读页打开，否则单独开标签。PR 的 `headRef` 和 `headSha` 均来自详情响应。
+- `github.openEditor` 接受 `repo`、`kind`（`issues` 或 `pulls`）和 `number`，使用宿主附加的上下文调用 `lithe/host/editor/openView`，只能打开本插件声明的窗口。带 `onPage:true` 时在共用的阅读页打开，否则单独开标签；此时可带 `item`（列表里已有的标题、作者、分支等，序列化后超过 8 KiB 则忽略），由 `github.page` 原样交给阅读页，在详情到达前先显示。PR 的 `headRef` 和 `headSha` 均来自详情响应。
 
 ## 账号及本机偏好
 
@@ -34,7 +34,7 @@
 1. 先等 `initialize` 响应，两个实验能力均须包含版本 0，返回协商版本和函数列表；locale 以 zh 开头时使用中文错误消息，否则英文。
 2. 请求 `id` 为整数或 ≤128 字节的字符串，`2` 与 `"2"` 不同。未完成的 ID 不得重复（重复返回 `id:null`、`-32600`，不替换原任务）。`operationID` 是日志关联标识，不用于取消；与 `contextID` 一样须为 1–128 个 ASCII 字母、数字或 `._:/-$`，不要包含敏感信息。
 3. 除 `github.repos` 外必须提供有效 `params.context`（contextID 和正整数 generation）。显式仓库使用 `owner/name`。自动识别和 Git 操作先用 `lithe/host/getCapabilities` 确认 `lithe/host/workspace/getContext` 可用，核对 ID、代际、local authority 和唯一目录绝对路径。缺少授权或工作区立即失败，不尝试个人搜索。Git 使用 `remote get-url origin`。
-4. `github.list` 返回 `{repo,items,hasNext}`。REST 只看 Link 的 next 标记，不跟随链接；默认 20 项，搜索最多 50 页。GraphQL 两类各 10 条，独立游标最多各 100 条，更多标记 partial。`labelColors` 与 `labels` 顺序一致，为不带 `#` 的六位色值。变更文件按页合并，至多 1500 个。`github.detail` 的 `number` 为 1–9007199254740991。评论每页 10 条，page 为 1–10000；从第 2 页起仅请求评论。PR 首次同时返回评审线程和可选元数据，`section:"threads"` 单独请求指定页，`moreComments` 与 `moreThreads` 互相独立。
+4. `github.list` 返回 `{repo,items,hasNext}`。REST 只看 Link 的 next 标记，不跟随链接；默认 20 项，搜索最多 50 页。GraphQL 两类各 10 条，独立游标最多各 100 条，更多标记 partial。`labelColors` 与 `labels` 顺序一致，为不带 `#` 的六位色值。变更文件按页合并，至多 1500 个。`github.detail` 的 `number` 为 1–9007199254740991。PR 和 Issue 的详情各用一次 GraphQL 取全；GraphQL 拒绝、缺数据或超过响应上限时退回 REST，分两次取。Issue 评论每页 10 条，page 为 1–10000；从第 2 页起仅用 REST 请求评论。
 
 | kind | 列表 | 详情 number / body |
 |---|---|---|
@@ -43,6 +43,7 @@
 | notifications | 当前用户在该仓库的通知，含已读 | 线程 ID / reason，校验所属仓库 |
 | checks | 最新 check runs；正数 number 先解析 PR head SHA，否则用远端 HEAD | check run ID / summary 或 text |
 | files | `number` 指定 PR 的变更文件，含 `additions`、`deletions` 和 `viewed`；带 `sha`（40 位）时为该提交的文件，没有 `viewed` | `pr` 为 PR 编号、`number` 为文件序号（从 1 起）/ patch |
+| patches | `number` 指定 PR、`page` 指定第几批（每批 10 个文件），返回 `{patches:[{number,title,body}]}`，`number` 与 `files` 的文件序号一致；`sha` 同上，`headSha` 是所读 PR 的提交，只用于区分缓存。整批超过响应上限时返回空数组，由前端逐个读取 | 不支持 |
 | timeline | `number` 指定 PR 的动态，返回 `{events,before}`；请求团队评审时 `text` 为空，因为读取团队名称需要 `read:org`；`before` 非空时原样传回可取更早的内容 | 不支持 |
 | artifacts | `number` 指定 PR 最新提交的 Actions 构件，`author` 为工作流名称 | 不支持 |
 | inbox | 指定仓库查 GraphQL 开放 PR/Issue；有效本地工作区找不到 GitHub origin 时查 `involves:@me` | 不支持；按项内 repo 和 pull 查详情 |
@@ -91,6 +92,21 @@
 
 评审先读 PR 和变更文件（最多 300 个，差异约 140 KiB，其余只列名称），再通过 `lithe/host/functions/invoke` 调用 Agent Manager 的 [`agent.run.*`](../../agent-manager/protocol/agent-run.md)。最多同时进行 2 个，不设总时限。`ask` 为 `false` 时评审以 `unattended: true` 启动，讲解、提问和修复不带它。自动发送固定使用 `COMMENT`；发送失败时正文留作 `ready`，不自动重试。
 
+## 缓存
+
+打开看过的 PR 时先显示上次的内容，再在后台更新。只有参数带 `cached:true` 的请求才可能由缓存回答，手动刷新和写操作之后的重读都不带。
+
+| 内容 | 多久内直接使用 | 之后 |
+|---|---|---|
+| PR、Issue 详情和变更文件 | 60 秒；GitHub 还在判断能否合并时为 0 | 30 分钟内返回旧内容并带 `stale:true`，前端显示后立即重读 |
+| 某个提交的文件、差异 | 10 分钟 | 文件同上；差异直接重读 |
+| 登录名 | 直到退出、令牌更换或 GitHub 返回 401 | 重新查询 `GET /user` |
+
+- 内容只在内存里，最多 64 项、共 8 MiB，单项超过 512 KiB 不存，按最近使用淘汰。
+- 每次先从宿主取得凭据再查缓存；凭据变化、缺失或返回 401 时全部清空。
+- 写操作开始和结束（含失败和取消）时清除该 PR 或 Issue 的缓存，新建和发布清除全部；写入期间返回的旧读取不存。合并和检出始终向 GitHub 重新核对，不看缓存。
+- 登录名保存在状态目录的 `github-identity.json`，新窗口不必先等一次网络请求。文件里另有令牌摘要的前 8 字节，用来识别令牌是否更换，不含令牌。账号弹窗里的刷新仍会查询 GitHub。
+
 ## 并发、取消与关闭
 
 单后端最多 **64** 个未完成任务，满时返回 `github.busy`。常规 Git、取凭据和 API 任务共用 **4** 个运行位，按 ticket 排队；同一调用的连续步骤复用位置。设备码等待不占 Git 位置，授权变更与写入互斥。`github.repos` 以独立文件锁同步处理。协议无整体业务超时；托管网络每次最多 30 秒。
@@ -125,6 +141,7 @@ zig fmt --check backend/*.zig
 zig test backend/sys.zig -lc
 zig test backend/github.zig -lc
 zig test backend/device.zig -lc
+zig test backend/cache.zig -lc
 mkdir -p backend/.build
 zig build-exe backend/main.zig -lc -O ReleaseSafe -femit-bin=backend/.build/check
 python3 backend/test_async.py backend/.build/check -v

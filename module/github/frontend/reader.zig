@@ -12,10 +12,13 @@ const alloc = model.alloc;
 pub const Tab = enum { summary, activity, code, artifacts, checks };
 pub const Note = struct { path: Str, line: i64, author: Str, body: Str, created: Str, reply: bool };
 pub const Event = struct { kind: Str, actor: Str, created: Str, body: Str = "", text: Str = "", state: Str = "", sha: Str = "", url: Str = "", notes: []const Note = &.{}, moreNotes: bool = false };
+const Patches = struct { patches: []const struct { number: u64, title: Str, body: Str } };
 const Timeline = struct { events: []const Event, before: Str = "" };
 
 const max_history = 50;
 const max_loading = 4;
+// The backend reads the patches of so many files at once.
+const batch = 10;
 const max_folded = 256;
 pub const tab_width = 4;
 
@@ -63,9 +66,13 @@ pub const Pair = struct { left: ?u32 = null, right: ?u32 = null };
 pub const Patch = struct {
     open: bool = false,
     state: enum { none, loading, ready, failed, outdated } = .none,
+    // Files that were asked for together share the request.
     request: ?u64 = null,
+    // Asked for by itself, because the files around it are too large together.
+    alone: bool = false,
+    // The commit it was asked for with.
     head: [40]u8 = undefined,
-    data: ?std.json.Parsed(model.Detail) = null,
+    body: Str = "",
     arena: std.heap.ArenaAllocator.State = .{},
     lines: []const Line = &.{},
     pairs: []const Pair = &.{},
@@ -77,8 +84,7 @@ pub const Patch = struct {
     saving: ?u64 = null,
 
     fn forget(p: *Patch) void {
-        if (p.data) |old| old.deinit();
-        p.data = null;
+        p.body = "";
         p.arena.promote(alloc).deinit();
         p.arena = .{};
         p.lines = &.{};
@@ -106,6 +112,8 @@ pub const Reader = struct {
     history_failed: bool = false,
     history_stale: bool = false,
     patches: []Patch = &.{},
+    // Whether the backend may answer with what it kept. A refresh wants new patches.
+    cached: bool = true,
     // The commit whose changes are shown, or every change of the pull request.
     sha: [40]u8 = undefined,
     sha_len: usize = 0,
@@ -149,16 +157,26 @@ pub const Reader = struct {
             .summary => {},
             .activity => if (r.history_len == 0 and !r.history_failed and r.history_pending == null) r.loadHistory(m, false),
             .code => {
-                if (r.files.data == null and !r.files.failed and r.files.pending == null) r.loadFiles(m);
+                r.ahead(m);
                 r.pump(m);
             },
             .artifacts => if (r.artifacts.data == null and !r.artifacts.failed and r.artifacts.pending == null) r.loadArtifacts(m),
             .checks => if (r.checks.data == null and !r.checks.failed and r.checks.pending == null) r.loadChecks(m),
         }
     }
+    /// ahead loads the files unless that was done. Their first patches follow.
+    pub fn ahead(r: *Reader, m: *Model) void {
+        if (r.files.data == null and !r.files.failed and r.files.pending == null) r.loadFiles(m, true);
+    }
+    /// arrived goes on with what needs the pull request itself. `moved` tells that it has other commits now.
+    pub fn arrived(r: *Reader, m: *Model, moved: bool) void {
+        if (moved and r.files.data != null and r.files.pending == null) r.loadFiles(m, false);
+        r.pump(m);
+    }
     /// refresh asks again for everything that was loaded before.
     pub fn refresh(r: *Reader, m: *Model) void {
-        if (r.files.data != null or r.files.failed) r.loadFiles(m);
+        r.cached = false;
+        if (r.files.data != null or r.files.failed or r.files.pending != null) r.loadFiles(m, false);
         if (r.checks.data != null or r.checks.failed) r.loadChecks(m);
         if (r.artifacts.data != null or r.artifacts.failed) r.loadArtifacts(m);
         if (r.history_len != 0 or r.history_failed) r.loadHistory(m, false);
@@ -167,8 +185,8 @@ pub const Reader = struct {
     pub fn busy(r: *const Reader) bool {
         return r.files.pending != null or r.checks.pending != null or r.artifacts.pending != null or r.history_pending != null;
     }
-    fn loadFiles(r: *Reader, m: *Model) void {
-        r.files.ask(m, "github.list", .{ .repo = m.repo(), .kind = "files", .number = m.editor_number, .sha = r.commit() });
+    fn loadFiles(r: *Reader, m: *Model, cached: bool) void {
+        r.files.ask(m, "github.list", .{ .repo = m.repo(), .kind = "files", .number = m.editor_number, .sha = r.commit(), .cached = cached });
     }
     pub fn loadChecks(r: *Reader, m: *Model) void {
         r.checks.ask(m, "github.list", .{ .repo = m.repo(), .kind = "checks", .number = m.editor_number });
@@ -227,10 +245,13 @@ pub const Reader = struct {
         r.dropPatches(m);
         r.files.clear(m);
         r.rows_ready = false;
-        r.loadFiles(m);
+        r.loadFiles(m, true);
     }
     pub fn toggle(r: *Reader, file: usize) void {
-        r.patches[file].open = !r.patches[file].open;
+        const p = &r.patches[file];
+        p.open = !p.open;
+        // It failed before anyone looked at it.
+        if (p.open and p.state == .failed) p.state = .none;
         r.rows_ready = false;
     }
     pub fn openAll(r: *Reader, open: bool) void {
@@ -266,10 +287,18 @@ pub const Reader = struct {
         return std.mem.indexOfScalar(u64, r.folded[0..r.folded_len], std.hash.Wyhash.hash(0, dir)) != null;
     }
 
-    // Requests the open patches and sends the ticks, a few at a time.
+    // Requests the first patches and the open ones, and sends the ticks, a few at a time.
     fn pump(r: *Reader, m: *Model) void {
+        // Patches are of the commit that the pull request names.
+        if (m.detail == null) return;
         var loading: usize = 0;
-        for (r.patches) |p| loading += @as(usize, @intFromBool(p.request != null)) + @intFromBool(p.saving != null);
+        var last: ?u64 = null;
+        for (r.patches) |p| {
+            loading += @intFromBool(p.saving != null);
+            if (p.request == null or p.request == last) continue;
+            last = p.request;
+            loading += 1;
+        }
         const items = r.fileItems();
         for (r.patches, 0..) |*p, i| {
             if (loading >= max_loading) return;
@@ -283,23 +312,41 @@ pub const Reader = struct {
                 p.saving = m.seq;
                 loading += 1;
             }
-            if (!p.open or p.state != .none) continue;
-            const status = m.send("github.detail", .{ .repo = m.repo(), .kind = "files", .number = items[i].number, .pr = m.editor_number, .sha = r.commit() }) orelse return;
-            p.state = if (status == c.LITHE_NATIVE_OK) .loading else .failed;
-            if (p.state == .loading) {
-                p.request = m.seq;
-                loading += 1;
-            }
+            // Only the first batch goes ahead of the reader.
+            if (p.state != .none or (!p.open and (i >= batch or p.alone))) continue;
+            const first = i - i % batch;
+            const status = (if (p.alone)
+                m.send("github.detail", .{ .repo = m.repo(), .kind = "files", .number = items[i].number, .pr = m.editor_number, .sha = r.commit() })
+            else
+                m.send("github.list", .{ .repo = m.repo(), .kind = "patches", .number = m.editor_number, .sha = r.commit(), .headSha = m.head(), .page = first / batch + 1, .cached = r.cached })) orelse return;
+            const sent = status == c.LITHE_NATIVE_OK;
+            const group = if (p.alone) r.patches[i..][0..1] else r.patches[first..@min(first + batch, r.patches.len)];
+            const alone = p.alone;
+            for (group) |*q| if (q.state == .none and q.alone == alone) {
+                q.state = if (sent) .loading else .failed;
+                q.request = if (sent) m.seq else null;
+                q.head = m.head()[0..40].*;
+            };
+            loading += @intFromBool(sent);
             r.rows_ready = false;
         }
     }
     pub fn retry(r: *Reader, m: *Model, file: usize) void {
-        r.patches[file].state = .none;
+        // What failed together is asked for together.
+        const first = file - file % batch;
+        for (r.patches[first..@min(first + batch, r.patches.len)]) |*p| if (p.state == .failed) {
+            p.state = .none;
+        };
         if (r.files.data == null or r.files.pending == null) r.pump(m);
     }
     fn dropPatches(r: *Reader, m: *Model) void {
+        var last: ?u64 = null;
         for (r.patches) |*p| {
-            m.drop(&p.request);
+            if (p.request != last) {
+                last = p.request;
+                m.drop(&p.request);
+            }
+            p.request = null;
             p.saving = null;
             p.forget();
         }
@@ -334,7 +381,7 @@ pub const Reader = struct {
                     p.saving = was.saving;
                     was.saving = null;
                 }
-                if (was.state == .ready and std.mem.eql(u8, &was.head, head) and it.number == before.value.items[i].number) {
+                if ((was.state == .ready or was.state == .loading) and std.mem.eql(u8, &was.head, head) and it.number == before.value.items[i].number) {
                     const open = .{ p.open, p.viewed, p.saved, p.saving };
                     p.* = was.*;
                     p.open, p.viewed, p.saved, p.saving = open;
@@ -342,27 +389,61 @@ pub const Reader = struct {
                 }
             }
         }
+        // A request that goes on for one of these files is not cancelled with the others.
+        for (r.patches) |*was| if (was.request) |id| {
+            for (next) |p| if (p.request == id) {
+                was.request = null;
+                break;
+            };
+        };
         r.dropPatches(m);
         r.patches = next;
         r.rows_ready = false;
     }
-    fn setPatch(r: *Reader, m: *Model, p: *Patch, path: Str, bytes: ?Str) void {
-        r.rows_ready = false;
-        p.request = null;
-        p.state = .failed;
-        const parsed = std.json.parseFromSlice(model.Detail, alloc, bytes orelse return, .{ .allocate = .alloc_always }) catch return;
+    fn setPatch(p: *Patch, path: Str, title: Str, body: Str) void {
         // The list and the patch are separate answers: a push may lie between.
-        if (!std.mem.eql(u8, parsed.value.title, path)) {
+        if (!std.mem.eql(u8, title, path)) {
             p.state = .outdated;
-            return parsed.deinit();
+            return;
         }
         p.forget();
-        p.data = parsed;
+        p.state = if (fill(p, body)) .ready else |_| .failed;
+        if (p.state == .failed) p.forget();
+    }
+    fn fill(p: *Patch, body: Str) !void {
         var arena = p.arena.promote(alloc);
         defer p.arena = arena.state;
-        parse(arena.allocator(), p, parsed.value.body) catch return p.forget();
-        p.head = m.head()[0..40].*;
-        p.state = .ready;
+        p.body = try arena.allocator().dupe(u8, body);
+        try parse(arena.allocator(), p, p.body);
+    }
+    // One answer has a file that was asked for alone, or those of a batch.
+    fn setPatches(r: *Reader, id: u64, bytes: ?Str) void {
+        r.rows_ready = false;
+        const items = r.fileItems();
+        var single: ?std.json.Parsed(model.Detail) = null;
+        defer if (single) |parsed| parsed.deinit();
+        var many: ?std.json.Parsed(Patches) = null;
+        defer if (many) |parsed| parsed.deinit();
+        for (r.patches, 0..) |*p, i| {
+            if (p.request != id) continue;
+            p.request = null;
+            p.state = .failed;
+            const answer = bytes orelse continue;
+            if (p.alone) {
+                if (single == null) single = std.json.parseFromSlice(model.Detail, alloc, answer, .{}) catch continue;
+                setPatch(p, items[i].title, single.?.value.title, single.?.value.body);
+                continue;
+            }
+            if (many == null) many = std.json.parseFromSlice(Patches, alloc, answer, .{}) catch continue;
+            for (many.?.value.patches) |row| {
+                if (row.number != items[i].number) continue;
+                setPatch(p, items[i].title, row.title, row.body);
+                break;
+            } else {
+                p.alone = true;
+                p.state = .none;
+            }
+        }
     }
 
     pub fn receive(r: *Reader, m: *Model, id: u64, bytes: ?Str) bool {
@@ -376,7 +457,8 @@ pub const Reader = struct {
                 r.files.data = old;
                 r.files.failed = true;
             }
-            if (r.files.stale) r.loadFiles(m);
+            // Either this was asked for again meanwhile, or the backend had kept it.
+            if (r.files.stale or (!r.files.failed and r.files.data.?.value.stale)) r.loadFiles(m, false);
             r.pump(m);
         } else if (r.checks.pending == id) {
             _ = r.checks.take(bytes);
@@ -398,9 +480,9 @@ pub const Reader = struct {
             } else |_| {};
             if (r.history_stale) r.loadHistory(m, false);
         } else {
-            for (r.patches, 0..) |*p, i| {
+            for (r.patches) |*p| {
                 if (p.request == id) {
-                    r.setPatch(m, p, r.fileItems()[i].title, bytes);
+                    r.setPatches(id, bytes);
                 } else if (p.saving == id) {
                     p.saving = null;
                     const ok = if (bytes) |b| if (std.json.parseFromSlice(model.Outcome, alloc, b, .{})) |out| ok: {

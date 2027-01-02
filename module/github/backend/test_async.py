@@ -672,15 +672,154 @@ class Backend(unittest.IsolatedAsyncioTestCase):
                   'Link: <https://api.github.com/repos/demo/repo/issues/4/comments?per_page=10&page=2>; rel="next"\r\n\r\n[' +
                   '{"user":{"login":"lee"},"body":"first page","created_at":"2026-12-18T02:00:00Z"}]', 0],
                  ['repos/demo/repo/issues/4', 'HTTP/2 200 OK\r\n\r\n{"number":4,"title":"Broken tab",' +
-                  '"state":"open","body":"desc","user":{"login":"lee"},"html_url":"https://github.com/demo/repo/issues/4"}', 0])
+                  '"state":"open","body":"desc","user":{"login":"lee"},"html_url":"https://github.com/demo/repo/issues/4"}', 0],
+                 # GraphQL refuses it, so REST answers.
+                 ['POST graphql', json.dumps({'data': {'repository': {'issue': None}}, 'errors': [{'type': 'FORBIDDEN'}]}), 0])
         first = (await self.call('detail', repo='demo/repo', kind='issues', number=4))['result']
         self.assertEqual(([c['body'] for c in first['comments']], first['moreComments']), (['first page'], True))
         self.assertIn('page=1', self.requests[-1][1])
         second = (await self.call('detail', 3, repo='demo/repo', kind='issues', number=4, page=2))['result']
         self.assertEqual(([c['body'] for c in second['comments']], second['moreComments']), (['second page'], False))
         # Loading page > 1 only fetches the next comment page without re-fetching detail.
-        self.assertEqual(len(self.requests), 3)
+        self.assertEqual(len(self.requests), 4)
         self.assertIn('page=2', self.requests[-1][1])
+
+    async def test_issue_opens_with_one_request(self):
+        issue = {'id': 'I_4', 'title': 'Broken tab', 'state': 'OPEN', 'body': 'desc', 'updatedAt': 't', 'author': {'__typename': 'User', 'login': 'lee'},
+                 'labels': {'nodes': [{'name': 'bug', 'color': 'd73a4a'}]}, 'assignees': {'nodes': [{'login': 'maya'}]}, 'milestone': {'title': '1.0'},
+                 'comments': {'pageInfo': {'hasNextPage': True}, 'nodes': [
+                     {'body': 'first page', 'createdAt': 'c', 'author': {'__typename': 'Bot', 'login': 'helper'}},
+                     {'body': 'ghost', 'createdAt': 'c', 'author': None}]}}
+        self.can(['POST graphql', json.dumps({'data': {'repository': {'issue': issue}}}), 0])
+        detail = (await self.call('detail', repo='demo/repo', kind='issues', number=4))['result']
+        self.assertEqual([detail[k] for k in ('id', 'title', 'state', 'author', 'url', 'labelColors', 'assignees', 'milestone', 'moreComments')],
+                         ['I_4', 'Broken tab', 'open', 'lee', 'https://github.com/demo/repo/issues/4', ['d73a4a'], ['maya'], '1.0', True])
+        self.assertEqual(detail['comments'], [{'author': 'helper[bot]', 'body': 'first page', 'created': 'c'},
+                                              {'author': '', 'body': 'ghost', 'created': 'c'}])
+        self.assertEqual(len(self.requests), 1)
+
+    def pull(self, **changes):
+        nodes = lambda *rows: {'nodes': list(rows)}
+        counts = {'totalCount': 2, 'checkRunCountsByState': [{'state': 'FAILURE', 'count': 1}], 'statusContextCountsByState': []}
+        return {'id': 'PR_7', 'title': 'Review', 'state': 'OPEN', 'body': 'Why', 'updatedAt': 't', 'isDraft': False, 'mergeable': 'MERGEABLE',
+                'author': {'__typename': 'User', 'login': 'dev'}, 'additions': 3, 'deletions': 2, 'changedFiles': 1, 'headRefOid': 'a' * 40,
+                'headRefName': 'topic', 'baseRefName': 'main', 'headRepositoryOwner': {'login': 'fork'}, 'milestone': {'title': 'Release'},
+                'labels': nodes({'name': 'ui', 'color': '0075ca'}), 'assignees': nodes({'login': 'lee'}),
+                'reviewRequests': nodes({'requestedReviewer': {'login': 'maya'}}, {'requestedReviewer': {}}),
+                'head': nodes({'commit': {'statusCheckRollup': {'contexts': counts}}}), 'closingIssuesReferences': nodes(),
+                'commits': nodes({'commit': {'oid': 'a' * 40, 'abbreviatedOid': 'abc1234', 'message': 'Focus', 'parents': nodes()}}), **changes}
+
+    async def test_pull_request_opens_with_one_request(self):
+        self.can(['POST graphql', self.graph(**self.pull()), 0])
+        detail = (await self.call('detail', repo='demo/repo', kind='pulls', number=7))['result']
+        self.assertEqual({k: detail[k] for k in ('id', 'title', 'state', 'body', 'author', 'url', 'branch', 'headRef', 'baseRef', 'headSha', 'mergeable',
+                                                 'additions', 'deletions', 'changedFiles', 'reviewers', 'assignees', 'milestone', 'labels',
+                                                 'labelColors', 'checksTotal', 'checksFailed', 'linkedIssues', 'moreCommits')},
+                         {'id': 'PR_7', 'title': 'Review', 'state': 'open', 'body': 'Why', 'author': 'dev', 'url': 'https://github.com/demo/repo/pull/7',
+                          'branch': 'fork:topic → main', 'headRef': 'topic', 'baseRef': 'main', 'headSha': 'a' * 40, 'mergeable': 'mergeable',
+                          'additions': 3, 'deletions': 2, 'changedFiles': 1, 'reviewers': ['maya'], 'assignees': ['lee'], 'milestone': 'Release',
+                          'labels': ['ui'], 'labelColors': ['0075ca'], 'checksTotal': 2, 'checksFailed': 1, 'linkedIssues': [], 'moreCommits': False})
+        self.assertEqual([c['sha'] for c in detail['commits']], ['abc1234'])
+        for changes, state, mergeable in [({'isDraft': True, 'mergeable': 'CONFLICTING'}, 'draft', 'conflicting'),
+                                          ({'state': 'MERGED', 'mergeable': 'UNKNOWN', 'headRepositoryOwner': None}, 'merged', '')]:
+            self.can(['POST graphql', self.graph(**self.pull(**changes)), 0])
+            detail = (await self.call('detail', repo='demo/repo', kind='pulls', number=7))['result']
+            self.assertEqual((detail['state'], detail['mergeable']), (state, mergeable))
+        self.assertEqual(detail['branch'], 'topic → main')
+        self.assertEqual(len(self.requests), 3)
+
+    async def test_what_was_read_shows_again_at_once(self):
+        read = dict(repo='demo/repo', kind='pulls', number=7)
+        self.can(['POST graphql', self.graph(**self.pull()), 0], ['issues/7/comments', '{}', 0])
+        first = (await self.call('detail', **read, cached=True))['result']
+        self.assertEqual((await self.call('detail', **{**read, 'repo': 'Demo/Repo'}, cached=True))['result'], first)
+        self.assertEqual(len(self.requests), 1)
+        # A refresh always asks GitHub.
+        await self.call('detail', **read)
+        self.assertEqual(len(self.requests), 2)
+        # So does everything after a write to it, and a write to another leaves it alone.
+        await self.call('act', repo='demo/repo', action='comment', number=7, body='x')
+        await self.call('detail', **read, cached=True)
+        self.assertEqual(len(self.requests), 4)
+        self.can(['issues/70/comments', '{}', 0])
+        await self.call('act', repo='demo/repo', action='comment', number=70, body='x')
+        await self.call('detail', **read, cached=True)
+        self.assertEqual(len(self.requests), 5)
+        # Another sign-in never sees it, and neither does one that was revoked.
+        self.can(['', 'HTTP/2 401 Unauthorized\n\n{}', 1])
+        self.assertEqual((await self.call('detail', **read))['result'], {'signedOut': True})
+        self.assertEqual((await self.call('detail', **read, cached=True))['result'], {'signedOut': True})
+        self.assertEqual(len(self.requests), 7)
+
+    async def test_unsettled_answer_is_stale(self):
+        self.can(['POST graphql', self.graph(**self.pull(mergeable='UNKNOWN')), 0])
+        first = (await self.call('detail', repo='demo/repo', kind='pulls', number=7, cached=True))['result']
+        self.assertNotIn('stale', first)
+        self.assertEqual((await self.call('detail', repo='demo/repo', kind='pulls', number=7, cached=True))['result'], {'stale': True, **first})
+
+    async def test_read_that_a_write_overtook_is_not_kept(self):
+        read = dict(repo='demo/repo', kind='pulls', number=7)
+        self.send('lithe/function/invoke', 2, functionID='github.detail', operationID='slow', context=self.context, params=read)
+        self.respond(await self.receive(), {'secret': self.secret})
+        waiting = await self.receive()
+        self.can(['issues/7/comments', '{}', 0])
+        await self.call('act', 3, repo='demo/repo', action='comment', number=7, body='x')
+        self.respond(waiting, {'status': 200, 'headers': {}, 'encoding': 'utf8', 'body': self.graph(**self.pull(title='Before'))})
+        self.assertEqual((await self.reply(2))['result']['title'], 'Before')
+        self.can(['POST graphql', self.graph(**self.pull(title='After')), 0])
+        self.assertEqual((await self.call('detail', **read, cached=True))['result']['title'], 'After')
+
+    async def test_patches_come_by_the_page(self):
+        rows = [{'filename': f'src/{i}.zig', 'patch': f'@@ -1 +1 @@\n+{i}'} for i in range(2)]
+        del rows[1]['patch']
+        want = [{'number': 11, 'title': 'src/0.zig', 'body': '@@ -1 +1 @@\n+0'}, {'number': 12, 'title': 'src/1.zig', 'body': ''}]
+        read = dict(repo='demo/repo', kind='patches', number=7, page=2, cached=True)
+        self.can(['pulls/7/files?per_page=10&page=2', json.dumps(rows), 0], [f'commits/{"c" * 40}?per_page=10&page=2', json.dumps({'files': rows}), 0])
+        for sha, requests in [('a', 1), ('a', 1), ('b', 2)]:  # kept for the commit they are of
+            self.assertEqual((await self.call('list', **read, headSha=sha * 40))['result'], {'patches': want})
+            self.assertEqual(len(self.requests), requests)
+        self.assertEqual((await self.call('list', **read, sha='c' * 40))['result'], {'patches': want})
+        for bad in (dict(headSha='x'), dict(number=0), dict(sha='x')):
+            self.assertEqual((await self.call('list', **{**read, **bad}))['error']['code'], -32602)
+
+    async def test_too_large_page_of_patches_is_empty(self):
+        self.send('lithe/function/invoke', 2, functionID='github.list', operationID='big', context=self.context,
+                  params=dict(repo='demo/repo', kind='patches', number=7, headSha='a' * 40, cached=True))
+        self.respond(await self.receive(), {'secret': self.secret})
+        req = await self.receive()
+        self.write({'jsonrpc': '2.0', 'id': req['id'], 'error': {'code': -32000, 'message': 'x', 'data': {'code': 'plugin.host.limitExceeded'}}})
+        self.assertEqual((await self.reply(2))['result'], {'patches': []})
+
+    async def test_too_large_detail_falls_back(self):
+        self.send('lithe/function/invoke', 2, functionID='github.detail', operationID='big', context=self.context,
+                  params=dict(repo='demo/repo', kind='pulls', number=7))
+        self.respond(await self.receive(), {'secret': self.secret})
+        req = await self.receive()
+        self.assertTrue(req['params']['url'].endswith('/graphql'))
+        self.write({'jsonrpc': '2.0', 'id': req['id'], 'error': {'code': -32000, 'message': 'x', 'data': {'code': 'plugin.host.limitExceeded'}}})
+        self.assertEqual((await self.api_reply(2))['result']['title'], 'slow')
+        self.assertEqual(self.requests[0][:2], ('GET', 'repos/demo/repo/pulls/7'))
+
+    async def test_login_is_known_without_asking_again(self):
+        self.can(['GET user', '{"login":"octo"}', 0])
+        for _ in range(2):
+            self.assertEqual((await self.call('account', action='status'))['result'], {'login': 'octo'})
+        self.assertEqual(len(self.requests), 1)
+        path = self.root / 'github-identity.json'
+        self.assertNotIn('fixture-only', path.read_text())
+        # A refresh asks, and so does another sign-in or a file that is broken.
+        await self.call('account', action='status', previousLogin='octo')
+        self.assertEqual(len(self.requests), 2)
+        path.write_text(json.dumps({'login': 'octo', 'mark': '0' * 16}))
+        await self.call('account', action='status')
+        self.assertEqual(len(self.requests), 3)
+        path.write_text('{')
+        await self.call('account', action='status')
+        self.assertEqual(len(self.requests), 4)
+        # Without a sign-in there is nobody to remember.
+        self.secret = None
+        self.assertEqual((await self.call('account', action='status'))['result'], {'login': ''})
+        self.assertFalse(path.exists())
 
     async def test_review_metadata_and_commits(self):
         pull = {'number': 7, 'title': 'Review', 'state': 'open', 'head': {'sha': 'a' * 40}, 'base': {'ref': 'main'},
@@ -701,6 +840,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
                                  'parents': {'nodes': []}}},
                  ], 'pageInfo': {'hasPreviousPage': True}}}
         ok = 'HTTP/2 200 OK\r\n\r\n'
+        # This GraphQL answer has no title, so REST reads the pull request and GraphQL only the rest.
         self.can(['repos/demo/repo/pulls/7', ok + json.dumps(pull), 0],
                  ['POST graphql', json.dumps({'data': {'repository': {'pullRequest': graph}}}), 0])
         detail = (await self.call('detail', repo='demo/repo', kind='pulls', number=7))['result']
@@ -1231,14 +1371,16 @@ class Backend(unittest.IsolatedAsyncioTestCase):
                       params={}, context={'contextID': context_id, 'generation': 4})
             return (await self.reply(i))['result']
 
-        await open_page(11, 1, repo='Demo/Repo', kind='pulls', number=73)
+        # What the list knew goes with it, unless it is too long to keep.
+        item = {'title': 'Keyboard "keys"', 'labels': ['ui']}
+        await open_page(11, 1, repo='Demo/Repo', kind='pulls', number=73, item=item)
         self.write({'jsonrpc': '2.0', 'id': 1, 'result': {'opened': True}})
         # A page that is already open learns about it only from this.
         notice = await self.reply(2)
         self.assertEqual((notice['method'], notice['params']), ('lithe/host/views/notify', {'topic': 'page'}))
         self.assertTrue((await self.reply(11))['result']['ok'])
         self.assertEqual(await collect(12, 'other'), empty)
-        self.assertEqual(await collect(13), {'repo': 'Demo/Repo', 'kind': 'pulls', 'number': 73})
+        self.assertEqual(await collect(13), {'item': item, 'repo': 'Demo/Repo', 'kind': 'pulls', 'number': 73})
         self.assertEqual(await collect(14), empty)
 
         await open_page(15, 3)
@@ -1247,9 +1389,15 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.reply(15))['result']['ok'])
         self.assertEqual(await collect(16), empty)
 
+        await open_page(19, 5, repo='demo/repo', kind='issues', number=8, item={'title': 'x' * 8192})
+        self.write({'jsonrpc': '2.0', 'id': 5, 'result': {'opened': True}})
+        self.assertEqual((await self.reply(6))['params'], {'topic': 'page'})
+        self.assertTrue((await self.reply(19))['result']['ok'])
+        self.assertEqual(await collect(20), {'item': {}, 'repo': 'demo/repo', 'kind': 'issues', 'number': 8})
+
         # A page that did not open must not jump there later.
-        await open_page(17, 5, repo='demo/repo', kind='issues', number=8)
-        self.write({'jsonrpc': '2.0', 'id': 5, 'error': {'code': -32000, 'message': 'no window'}})
+        await open_page(17, 7, repo='demo/repo', kind='issues', number=8)
+        self.write({'jsonrpc': '2.0', 'id': 7, 'error': {'code': -32000, 'message': 'no window'}})
         self.assertEqual((await self.receive())['method'], 'lithe/log')
         self.assertIn('error', await self.reply(17))
         self.assertEqual(await collect(18), empty)

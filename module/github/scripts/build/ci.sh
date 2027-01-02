@@ -7,6 +7,7 @@ zig fmt --check backend/*.zig frontend/*.zig
 zig test backend/sys.zig -lc
 zig test backend/github.zig -lc
 zig test backend/device.zig -lc
+zig test backend/cache.zig -lc
 zig test frontend/markdown.zig
 zig test frontend/syntax.zig
 bash scripts/build/plugin.sh package

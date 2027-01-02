@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -328,9 +327,10 @@ func TestActivity(t *testing.T) {
 	}
 	p.expect(t, "nit here")
 	// A commit leads to its own changes.
+	p.early(t, files("", true))
 	p.press(t, "Initial import")
 	check(t, p.Frame())
-	p.answer(t, p.request(t, "github.list", files(firstSHA)), fileRows, "src/list.go")
+	p.answer(t, p.early(t, files(firstSHA, true)), fileRows, "src/list.go")
 	p.expect(t, "9b7d011")
 
 	// A failed reload says so and leaves what was there.
@@ -342,7 +342,7 @@ func TestActivity(t *testing.T) {
 	if decode(t, changed)["kind"] == "timeline" {
 		changed, events = events, changed
 	}
-	if got := []any{decode(t, changed), decode(t, events)}; !reflect.DeepEqual(got, []any{files(firstSHA), timeline("")}) {
+	if got := []any{decode(t, changed), decode(t, events)}; !reflect.DeepEqual(got, []any{files(firstSHA, false), timeline("")}) {
 		t.Fatalf("unexpected reload: %v", got)
 	}
 	p.answer(t, changed, fileRows, "")
@@ -578,10 +578,30 @@ const fileRows = `{"repo":"demo/repo","hasNext":false,"items":[
  {"number":1,"title":"src/list.go","state":"modified","url":"","author":"","additions":2,"deletions":1},
  {"number":2,"title":"src/list_test.go","state":"added","url":"","author":"","additions":9,"viewed":true},
  {"number":3,"title":"docs/guide/keys.md","state":"renamed","oldPath":"keys.md","url":"","author":""}]}`
-const listPatch = `{"title":"src/list.go","body":"@@ -1,2 +1,3 @@\n package list\n-var a int\n+var a int64\n+var b int","state":"modified","author":"","url":""}`
 
-func files(sha string) map[string]any {
-	return map[string]any{"repo": "demo/repo", "kind": "files", "number": 73.0, "sha": sha}
+const filePatches = `{"patches":[
+ {"number":1,"title":"src/list.go","body":"@@ -1,2 +1,3 @@\n package list\n-var a int\n+var a int64\n+var b int"},
+ {"number":2,"title":"src/list_test.go","body":"@@ -0,0 +1 @@\n+package list"},
+ {"number":3,"title":"docs/guide/keys.md","body":""}]}`
+
+func files(sha string, cached bool) map[string]any {
+	return map[string]any{"repo": "demo/repo", "kind": "files", "number": 73.0, "sha": sha, "cached": cached}
+}
+func patches(sha, head string, page float64, cached bool) map[string]any {
+	return map[string]any{"repo": "demo/repo", "kind": "patches", "number": 73.0, "sha": sha, "headSha": head, "page": page, "cached": cached}
+}
+
+// early is the next request for what nobody looks at yet.
+func (p *panel) early(t *testing.T, want map[string]any) requestProbe {
+	t.Helper()
+	r := receive(t, p.ahead)
+	if got := decode(t, r); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s: got %v, want %v", r.name, got, want)
+	}
+	return r
+}
+func pullDetail(cached bool) map[string]any {
+	return map[string]any{"repo": "demo/repo", "kind": "pulls", "number": 73.0, "pr": 0.0, "cached": cached}
 }
 func patch(number float64, sha string) map[string]any {
 	return map[string]any{"repo": "demo/repo", "kind": "files", "number": number, "pr": 73.0, "sha": sha}
@@ -593,8 +613,10 @@ func tick(action, path string) map[string]any {
 func openCode(t *testing.T, locale string, dark bool, name string) *panel {
 	t.Helper()
 	p := openTab(t, locale, dark, commented)
+	// The files are on their way before their tab is opened.
+	list := p.early(t, files("", true))
 	p.press(t, name)
-	p.answer(t, p.request(t, "github.list", files("")), fileRows, "src/list.go")
+	p.answer(t, list, fileRows, "src/list.go")
 	return p
 }
 
@@ -609,8 +631,9 @@ func TestCode(t *testing.T) {
 		t.Run(tc.locale, func(t *testing.T) {
 			p := openCode(t, tc.locale, tc.dark, tc.code)
 			p.expect(t, tc.counts)
+			// So are the first patches, which one answer brings together.
+			p.answer(t, p.early(t, patches("", headSHA, 1, true)), filePatches, "")
 			p.press(t, "src/list.go")
-			p.answer(t, p.request(t, "github.detail", patch(1, "")), listPatch, "")
 			check(t, p.Rest())
 			capture(t, p, tc.locale+"-code")
 			for _, text := range []string{"package list", "var a int", "var a int64", "var b int"} {
@@ -679,40 +702,92 @@ func TestCodeFolders(t *testing.T) {
 }
 
 func TestCodeLoads(t *testing.T) {
+	const failed, changed = "Could not load this file. Click to retry.", "The pull request changed. Refresh to see this file."
 	p := openCode(t, "en-US", false, "Code")
+	first := p.early(t, patches("", headSHA, 1, true))
 	p.icon(t, "Expand all")
-	first, second, third := receive(t, p.requests), receive(t, p.requests), receive(t, p.requests)
-	numbers := []any{decode(t, first)["number"], decode(t, second)["number"], decode(t, third)["number"]}
-	if !slices.Contains(numbers, 1.0) || !slices.Contains(numbers, 2.0) || !slices.Contains(numbers, 3.0) {
-		t.Fatal("not every file is loaded", numbers)
-	}
-	for _, r := range []requestProbe{first, second, third} {
-		switch decode(t, r)["number"] {
-		case 1.0: // The list has moved on.
-			p.answer(t, r, strings.Replace(listPatch, "src/list.go", "src/other.go", 1), "The pull request changed. Refresh to see this file.")
-		case 2.0:
-			p.answer(t, r, "", "Could not load this file. Click to retry.")
-		case 3.0:
-			p.answer(t, r, `{"title":"docs/guide/keys.md","body":"","state":"renamed","author":"","url":""}`, "No text diff for this file.")
-		}
-	}
-	p.press(t, "Could not load this file. Click to retry.")
+	// They were asked for before, and fail together.
+	p.answer(t, first, "", failed)
+	p.press(t, failed)
+	// The list has moved on, and the second file is not in the answer.
+	p.answer(t, p.early(t, patches("", headSHA, 1, true)), `{"patches":[{"number":1,"title":"src/other.go","body":""},{"number":3,"title":"docs/guide/keys.md","body":""}]}`, changed)
+	p.expect(t, "No text diff for this file.")
+	alone := p.request(t, "github.detail", patch(2, ""))
+	p.answer(t, alone, "", failed)
+	p.press(t, failed)
 	p.answer(t, p.request(t, "github.detail", patch(2, "")), `{"title":"src/list_test.go","body":"@@ -0,0 +1 @@\n+package list","state":"added","author":"","url":""}`, "package list")
-	p.press(t, "The pull request changed. Refresh to see this file.")
+	p.press(t, changed)
 	p.answer(t, p.take(t, "github.detail"), strings.ReplaceAll(commented, headSHA, reviewedHead), "")
 	p.answer(t, p.take(t, "github.list"), fileRows, "")
-	// Newer commits: every open file is read again.
-	for range 3 {
-		r := receive(t, p.requests)
-		number := decode(t, r)["number"].(float64)
-		title := map[float64]string{1: "src/list.go", 2: "src/list_test.go", 3: "docs/guide/keys.md"}[number]
-		p.answer(t, r, fmt.Sprintf(`{"title":%q,"body":"@@ -0,0 +1 @@\n+newer %d","state":"modified","author":"","url":""}`, title, int(number)), fmt.Sprintf("newer %d", int(number)))
+	// Newer commits: every open file is read again, and not from what the backend kept.
+	p.answer(t, p.request(t, "github.list", patches("", reviewedHead, 1, false)), `{"patches":[
+ {"number":1,"title":"src/list.go","body":"@@ -0,0 +1 @@\n+newer 1"},
+ {"number":2,"title":"src/list_test.go","body":"@@ -0,0 +1 @@\n+newer 2"},
+ {"number":3,"title":"docs/guide/keys.md","body":"@@ -0,0 +1 @@\n+newer 3"}]}`, "newer 1")
+	p.expect(t, "newer 2")
+	p.expect(t, "newer 3")
+	p.quiet(t)
+}
+
+// Files beyond the first patches are read when they are opened, by the page.
+func TestCodeLoadsByThePage(t *testing.T) {
+	var rows, more []string
+	for i := 1; i <= 12; i++ {
+		rows = append(rows, fmt.Sprintf(`{"number":%d,"title":"f%02d.txt","state":"modified","url":"","author":""}`, i, i))
+		more = append(more, fmt.Sprintf(`{"number":%d,"title":"f%02d.txt","body":"@@ -0,0 +1 @@\n+text %d"}`, i, i, i))
 	}
+	p := openTab(t, "en-US", false, commented)
+	list := p.early(t, files("", true))
+	p.press(t, "Code")
+	p.answer(t, list, `{"repo":"demo/repo","hasNext":false,"items":[`+strings.Join(rows, ",")+`]}`, "f01.txt")
+	p.answer(t, p.early(t, patches("", headSHA, 1, true)), `{"patches":[`+strings.Join(more[:10], ",")+`]}`, "")
+	if len(p.ahead) != 0 {
+		t.Fatal("reads files that nobody opened")
+	}
+	p.press(t, "f12.txt")
+	p.answer(t, p.early(t, patches("", headSHA, 2, true)), `{"patches":[`+strings.Join(more[10:], ",")+`]}`, "text 12")
+	p.press(t, "f11.txt")
+	p.expect(t, "text 11")
+	p.press(t, "f01.txt")
+	p.expect(t, "text 1")
+	p.quiet(t)
+}
+
+// Patches that are too large together are read one by one, but only for who opens them.
+func TestLargePatchesWaitToBeOpened(t *testing.T) {
+	p := openCode(t, "en-US", false, "Code")
+	p.answer(t, p.early(t, patches("", headSHA, 1, true)), `{"patches":[]}`, "")
+	p.quiet(t)
+	p.press(t, "src/list_test.go")
+	p.answer(t, p.request(t, "github.detail", patch(2, "")), `{"title":"src/list_test.go","body":"@@ -0,0 +1 @@\n+package list","state":"added","author":"","url":""}`, "package list")
+	p.quiet(t)
+}
+
+// What the backend had kept shows at once, and gives way to what it reads behind it.
+func TestStaleAnswersAreReadAgain(t *testing.T) {
+	stale := func(data string) string { return strings.Replace(data, "{", `{"stale":true,`, 1) }
+	p := openSurface(t, "en-US", false, tabTitle)
+	p.answer(t, p.request(t, "github.detail", pullDetail(true)), stale(commented), "Navigate the list with arrow keys.")
+	again := p.request(t, "github.detail", pullDetail(false))
+	p.answer(t, p.early(t, files("", true)), stale(fileRows), "")
+	list := p.request(t, "github.list", files("", false))
+	p.answer(t, p.early(t, patches("", headSHA, 1, true)), filePatches, "")
+	p.press(t, "Code")
+	p.press(t, "src/list.go")
+	p.expect(t, "var a int64")
+	// The same commit: the patches stay.
+	p.answer(t, list, fileRows, "")
+	p.expect(t, "var a int64")
+	// Other commits: the list and the patches are of the past.
+	p.answer(t, again, strings.ReplaceAll(commented, headSHA, reviewedHead), "")
+	p.answer(t, p.request(t, "github.list", files("", false)), fileRows, "")
+	p.answer(t, p.early(t, patches("", reviewedHead, 1, true)), strings.Replace(filePatches, "int64", "int32", 1), "var a int32")
 	p.quiet(t)
 }
 
 func TestCodeOfOneCommit(t *testing.T) {
 	p := openCode(t, "en-US", false, "Code")
+	p.early(t, patches("", headSHA, 1, true))
 	p.press(t, "All commits")
 	check(t, p.Rest())
 	capture(t, p, "en-US-commits")
@@ -723,13 +798,13 @@ func TestCodeOfOneCommit(t *testing.T) {
 	p.press(t, "Initial import")
 	check(t, p.Frame())
 	one := `{"repo":"demo/repo","hasNext":false,"items":[{"number":1,"title":"README.md","state":"added","url":"","author":"","additions":1}]}`
-	p.answer(t, p.request(t, "github.list", files(firstSHA)), one, "README.md")
+	p.answer(t, p.early(t, files(firstSHA, true)), one, "README.md")
 	p.expect(t, "9b7d011")
 	if p.shows(t, "src/list.go") {
 		t.Fatal("files of another commit")
 	}
 	p.press(t, "README.md")
-	p.answer(t, p.request(t, "github.detail", patch(1, firstSHA)), `{"title":"README.md","body":"@@ -0,0 +1 @@\n+hello","state":"added","author":"","url":""}`, "hello")
+	p.answer(t, p.early(t, patches(firstSHA, headSHA, 1, true)), `{"patches":[{"number":1,"title":"README.md","body":"@@ -0,0 +1 @@\n+hello"}]}`, "hello")
 	// The project has the newest version, not this one.
 	if p.hasButton("Open in editor") {
 		t.Fatal("opens another version")
@@ -814,13 +889,42 @@ func TestSidebarOpensThePage(t *testing.T) {
 	side := openPanel(t, "en-US", false)
 	side.answer(t, side.answerRepos(t, noRepos), pageRows, "Add keyboard navigation")
 	side.open(t, "Add keyboard navigation")
-	want := map[string]any{"onPage": true, "repo": "demo/repo", "kind": "pulls", "number": 73.0}
+	item := map[string]any{"title": "Add keyboard navigation", "state": "open", "author": "alex", "url": "", "headRef": "", "baseRef": "", "updatedAt": "", "additions": 687.0, "deletions": 65.0}
+	want := map[string]any{"onPage": true, "repo": "demo/repo", "kind": "pulls", "number": 73.0, "item": item}
 	side.answer(t, side.request(t, "github.openEditor", want), `{"ok":true}`, "")
 	side.icon(t, "View")
 	side.icon(t, "Issues")
 	side.open(t, "Broken tab")
-	want = map[string]any{"onPage": true, "repo": "demo/repo", "kind": "issues", "number": 91.0}
+	item["title"], item["author"], item["additions"], item["deletions"] = "Broken tab", "lee", 0.0, 0.0
+	want = map[string]any{"onPage": true, "repo": "demo/repo", "kind": "issues", "number": 91.0, "item": item}
 	side.answer(t, side.request(t, "github.openEditor", want), `{"ok":true}`, "")
+}
+
+// The page says what the list knew while it reads the rest.
+func TestPageShowsTheListEntryFirst(t *testing.T) {
+	for _, tc := range []struct{ locale, loading string }{{"en-US", "Loading…"}, {"zh-CN", "正在加载…"}} {
+		t.Run(tc.locale, func(t *testing.T) {
+			p := openPage(t, tc.locale, tc.locale == "zh-CN", noTarget)
+			p.turnTo(t, strings.Replace(pageTarget, "{", `{"item":{"title":"Add keyboard navigation","state":"open","author":"alex","url":"https://github.com/demo/repo/pull/73","headRef":"keys","baseRef":"main","updatedAt":"2026-12-19T10:00:00Z","additions":687,"deletions":65},`, 1))
+			for _, text := range []string{"Add keyboard navigation", "alex", "main", "keys", "+687", tc.loading} {
+				p.expect(t, text)
+			}
+			// Nothing can be done with it before it was read.
+			if p.hasButton("Merge") || p.hasButton("合并") {
+				t.Fatal("offers to merge what was not read")
+			}
+			capture(t, p, tc.locale+"-page-first")
+			p.answerPull(t, 73, commented, "Navigate the list with arrow keys.")
+			p.expect(t, "Add keyboard navigation")
+			// Without a usable entry the page waits as before.
+			p.turnTo(t, `{"item":{"title":7},"repo":"demo/repo","kind":"pulls","number":88}`)
+			p.expect(t, tc.loading)
+			if p.shows(t, "Add keyboard navigation") {
+				t.Fatal("the title of another pull request")
+			}
+			p.answerPull(t, 88, otherDetail, "Focus returns to the editor.")
+		})
+	}
 }
 
 func TestPageKeepsEachPullRequest(t *testing.T) {
@@ -880,7 +984,7 @@ func TestPageMenu(t *testing.T) {
 		{"More actions", "Ask", "github.review", call("ask"), `{"ok":true}`, ""},
 		{"More actions", "Explain this PR", "github.review", call("explain"), `{"ok":true}`, ""},
 		{"More actions", "Fix problems in a conversation", "github.review", call("fix"), `{"ok":true}`, ""},
-		{"More actions", "Refresh", "github.detail", map[string]any{"repo": "demo/repo", "kind": "pulls", "number": 73.0, "pr": 0.0}, commented, ""},
+		{"More actions", "Refresh", "github.detail", pullDetail(false), commented, ""},
 	} {
 		p.icon(t, tc.menu)
 		check(t, p.Rest())
