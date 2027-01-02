@@ -23,6 +23,7 @@ type agentModelPicker struct {
 	items       []pickerModelItem
 	list        ui.ListState
 	initialized bool
+	loading     bool
 	fieldID     gfx.ID
 	active      int
 }
@@ -36,10 +37,12 @@ func (a *Chat) updateAgentModelPicker(conversation *Conversation) {
 	}
 	modelOpt, _, _, _, _ := a.activePickerOptions(conversation)
 	activeModel := conversation.shownOptionValue(modelOpt)
-	if st.initialized && st.searched == st.query && st.searchedTab == activeTab && st.agentKey == conversation.agent.Key() && st.activeModel == activeModel {
+	loading := a.pickerTabLoading(conversation, activeTab)
+	if st.initialized && st.searched == st.query && st.searchedTab == activeTab && st.agentKey == conversation.agent.Key() && st.activeModel == activeModel && st.loading == loading {
 		return
 	}
 	st.initialized = true
+	st.loading = loading
 	st.searched = st.query
 	st.searchedTab = activeTab
 	st.agentKey = conversation.agent.Key()
@@ -102,7 +105,7 @@ func (a *Chat) agentModelList(p *Project, conversation *Conversation, wide bool)
 			switch {
 			case strings.TrimSpace(st.query) == "" && st.tab == pickerTabFavorites:
 				emptyText = i18n.Shared(lang, "desktop.agents.picker.noFavorites")
-			case a.agentsView.providersLoading:
+			case a.pickerTabLoading(conversation, st.tab):
 				emptyText = i18n.Shared(lang, "desktop.agents.picker.loadingModels")
 			}
 			ui.Part("empty")

@@ -134,6 +134,7 @@ type agentsState struct {
 	// Unified model picker catalog cache and user favorites (agents_picker_catalog.go).
 	providerModels   map[string]agents.ProvidersAgent
 	liveOptions      map[string][]agents.ConfigOption
+	liveModelProbed  map[string]bool
 	providersLoading bool
 	providersLoaded  bool
 	providersGen     uint64
@@ -574,6 +575,8 @@ func (a *Chat) SetCatalog(catalog []agents.CatalogAgent, known bool) {
 	v := &a.agentsView
 	if known {
 		v.catalog, v.configured = catalog, true
+		v.providersLoaded = false
+		v.liveModelProbed = nil
 	}
 	readable := v.readableAgents()
 	v.history.forgetUnreadable(readable)
@@ -600,6 +603,9 @@ func (a *Chat) SetCatalog(catalog []agents.CatalogAgent, known bool) {
 		a.syncAgentRecords(true)
 	}
 	if p := a.project(); p != nil {
+		if known && len(v.conversations) > 0 {
+			a.refreshPickerProviders(p, true)
+		}
 		a.pumpAgentEvents(p)
 	}
 }
@@ -641,6 +647,11 @@ func (v *agentsState) beginStart(key string, quiet bool) {
 }
 
 func (v *agentsState) endStart(key string) { delete(v.starts, key) }
+
+func (v *agentsState) isStarting(key string) bool {
+	_, ok := v.starts[key]
+	return ok
+}
 
 // canStartConversation reports whether agent may start a new conversation from the header.
 func (a *Chat) canStartConversation(agent agents.CatalogAgent) bool {
@@ -1109,12 +1120,15 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		}
 		t := c.transcript
 		working, known := t.ActiveTurn != 0, t.AgentSessionID != ""
+		wasReady, prevOptions := t.CanPrompt, len(t.ConfigOptions)
 		if t.Install(update) {
 			if len(t.ConfigOptions) > 0 {
 				v.cacheLiveConfigOptions(c.agent.Key(), t.ConfigOptions)
 				if c.draftRestore != nil {
 					c.draftRestore.reported = true
 				}
+			} else if t.CanPrompt != wasReady || len(t.ConfigOptions) != prevOptions {
+				c.models.initialized = false
 			}
 			c.keepRestedHeader()
 			c.usedAt = now

@@ -287,6 +287,7 @@ func (a *Chat) agentPickerRail(p *Project, conversation *Conversation) {
 						ui.After(func() {
 							conversation.models.tab = target
 							conversation.models.initialized = false
+							a.ensurePickerTabModels(p, conversation)
 						})
 					}
 				})
