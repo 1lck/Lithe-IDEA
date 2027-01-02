@@ -190,6 +190,7 @@ var paintCases = []paintCase{
 	}},
 	// Provider colors on the brackets around the viewport, as a rainbow-bracket plugin sets them.
 	{name: "colors", kind: editorperf.Go, highlight: true, arrange: rainbowBrackets},
+	{name: "line-bands", kind: editorperf.Go, highlight: true, arrange: providerLineBands},
 	{name: "gutter", kind: editorperf.Go, highlight: true, arrange: func(v *View) {
 		// What the Git integration sets: a change bar over every few lines of the viewport and
 		// an annotation on each line, as a file full of blame has. The decorations and the
@@ -298,6 +299,20 @@ func rainbowBrackets(v *View) {
 	}
 }
 
+// providerLineBands gives every other line of the text a background and a gutter bar, up to the
+// most Core sends, as a coverage plugin does for a file whose covered lines alternate.
+func providerLineBands(v *View) {
+	lines := v.text.LineCount()
+	first := max(v.text.LineOf(v.caret)-benchColorDecorations, 0)
+	var bands []LineDecoration
+	for line := first; line < lines && len(bands) < benchColorDecorations; line += 2 {
+		bands = append(bands, LineDecoration{StartLine: line, EndLine: line, Light: "#E6F4EA", Dark: "#1E3A2A"})
+	}
+	if !v.SetPreparedLineDecorations(PrepareLineDecorations(v.TextSnapshot(), bands, bands)) {
+		panic("line bands were rejected")
+	}
+}
+
 // BenchmarkEditorViewPaint is one frame of a view that nothing has changed since its last, as the
 // window paints it for the caret to blink. It is the floor of every other benchmark here: the work
 // of a frame that shows the same text, at a size of file, in a language and in a mode of the view.
@@ -342,6 +357,7 @@ var typeCases = []typeCase{
 	// Provider colors on the brackets around the caret: each keystroke moves the colors after it,
 	// so that they stay on their brackets until the provider answers for the new text.
 	{name: "colors", kind: editorperf.Go, layout: rainbowBrackets},
+	{name: "line-bands", kind: editorperf.Go, layout: providerLineBands},
 	// Prose with soft wrap on, as a Markdown file is edited: the view keeps how many rows each
 	// line takes, and a keystroke must not walk the rows of every line to find where one starts.
 	{name: "wrap", kind: editorperf.Markdown, layout: func(v *View) { v.SetWrap(true) }},

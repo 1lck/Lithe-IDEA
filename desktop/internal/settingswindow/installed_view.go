@@ -1444,6 +1444,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionEditorActions")
 	case "editor.providers":
 		return i18n.Shared(language, "desktop.marketplace.permissionEditorProviders")
+	case "themes.register":
+		return i18n.Shared(language, "desktop.marketplace.permissionThemesRegister")
 	case "languageServer.request":
 		return i18n.Shared(language, "desktop.marketplace.permissionLanguageServerRequest")
 	case "credentials.store":

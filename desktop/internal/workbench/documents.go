@@ -837,7 +837,7 @@ func (a *App) placeDocumentWith(p *project, path, name string, content editorvie
 	if !virtual {
 		a.startDocumentSync(p, d)
 		a.scheduleEditorActions(p, d)
-		a.scheduleColorDecorations(p, d, 0)
+		a.schedulePluginDecorations(p, d, 0)
 		if a.plugins != nil && a.plugins.HasSemanticTokensProvider(p.root, d.path, d.languageID) {
 			a.scheduleSemanticTokens(p, d, 0)
 		}
@@ -1402,7 +1402,7 @@ func (a *App) removeDocument(p *project, d *document) {
 				d.markdown.cancelImages()
 			}
 			a.semanticTokensDropped(d)
-			a.dropColorDecorations(d)
+			a.dropPluginDecorations(d)
 			a.clearDocumentInlayHints(d)
 			a.clearDocumentDocComments(d)
 			d.closeEditorView()
@@ -1425,7 +1425,7 @@ func (a *App) removeDocument(p *project, d *document) {
 		d.markdown.cancelImages()
 	}
 	a.semanticTokensDropped(d)
-	a.dropColorDecorations(d)
+	a.dropPluginDecorations(d)
 	a.clearDocumentInlayHints(d)
 	a.clearDocumentDocComments(d)
 	d.closeEditorView()
@@ -1544,7 +1544,7 @@ func (a *App) closeDocuments(p *project) {
 		a.flushCheckpoint(p, d, false)
 		d.find.dispose()
 		d.cancelAutoSave()
-		a.dropColorDecorations(d)
+		a.dropPluginDecorations(d)
 		a.clearDocumentInlayHints(d)
 		a.clearDocumentDocComments(d)
 		d.closeEditorView()

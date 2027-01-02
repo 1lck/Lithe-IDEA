@@ -1742,8 +1742,9 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 	}
 	generation := a.semantics.autoGeneration
 	revision, id, path, language, root, plugins := d.view.Revision(), documentPublicID(d), d.path, d.languageID, p.root, a.plugins
+	prefix := linePrefix(d, line, column)
 	cancel := a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
-		items, err := plugins.PluginCompletions(ctx, root, path, language, id, revision, line, column)
+		items, err := plugins.PluginCompletions(ctx, root, path, language, id, revision, line, column, prefix)
 		return func(a *App) {
 			if standalone != nil {
 				// log-exempt: 用户取消：光标移动、切换标签或新请求会取消旧候选。
@@ -1768,8 +1769,11 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 				if !errors.Is(err, context.Canceled) {
 					a.backgroundFailed("plugin_provider", err)
 				}
-				a.settleMergeSide(join, false, nil, false)
-				return
+				// Declared snippets come without the provider, so they survive its failure.
+				if len(items) == 0 {
+					a.settleMergeSide(join, false, nil, false)
+					return
+				}
 			}
 			// Provider data is not owned by this document's server.
 			for i := range items {
@@ -1787,6 +1791,10 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 			}
 			if len(items) == 0 {
 				a.closeSemanticCompletion()
+				if !automatic && !plugins.HasRunningCompletionProvider(root, path, language) {
+					// Only declared snippets serve the file and none fits here.
+					a.startBuiltinCompletion(p, d, line, column)
+				}
 				return
 			}
 			a.semantics.completion = completionState{
@@ -1801,6 +1809,21 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 		join.cancelProvider = cancel
 	}
 	return true
+}
+
+// maxLinePrefixBytes bounds the text before the caret that snippets are matched with.
+const maxLinePrefixBytes = 64 << 10
+
+// linePrefix is the text of the line before a zero-based UTF-16 position, or the end of it on a
+// line too long to read on the window thread.
+func linePrefix(d *document, line, column int) string {
+	start, startOK := d.view.ByteOffset(line, 0)
+	end, endOK := d.view.ByteOffset(line, column)
+	if !startOK || !endOK {
+		return ""
+	}
+	tail := d.view.TextSnapshot().AppendRange(nil, max(start, end-maxLinePrefixBytes), end)
+	return strings.ToValidUTF8(string(tail), "")
 }
 
 func builtinSemanticPath(d *document) string {
@@ -2161,10 +2184,10 @@ func (a *App) commitCompletion(p *project, d *document, item core.PluginSemantic
 		return
 	}
 	a.background(p, semanticEditTimeout, func(ctx context.Context) func(*App) {
-		applied, caret, err := a.applyCompletionEdits(ctx, snapshot.String(), edits)
+		applied, caret, stops, err := a.applyCompletionEdits(ctx, snapshot.String(), edits)
 		var change editorview.TextChange
 		if err == nil {
-			change = editorview.PrepareTextChange(snapshot, applied, caret)
+			change = editorview.PrepareTextChange(snapshot, applied, caret).WithStops(stops)
 		}
 		return func(a *App) {
 			current, document := a.currentSemanticDocument(documentID)
@@ -2231,8 +2254,8 @@ func (a *App) prepareCompletionEdits(d *document, item core.PluginSemanticComple
 
 // applyCompletionEdits converts snippets and applies the batch through Core.
 // The caret is the primary edit's start shifted by every edit before it and the
-// primary replacement itself.
-func (a *App) applyCompletionEdits(ctx context.Context, text string, prepared []preparedEdit) (string, int, error) {
+// primary replacement itself; stops are the tab stops of a snippet, in the applied text.
+func (a *App) applyCompletionEdits(ctx context.Context, text string, prepared []preparedEdit) (applied string, caret int, stops []editorview.TextSpan, err error) {
 	edits := make([]core.PluginTextEdit, 0, len(prepared))
 	replacements := make([]string, len(prepared))
 	primaryStart := -1
@@ -2242,9 +2265,12 @@ func (a *App) applyCompletionEdits(ctx context.Context, text string, prepared []
 		if edit.snippet {
 			converted, err := a.kernel.PlainPluginSnippet(ctx, replacement)
 			if err != nil {
-				return "", 0, err
+				return "", 0, nil, err
 			}
-			replacement = converted
+			replacement = converted.Text
+			for _, stop := range converted.Stops {
+				stops = append(stops, editorview.TextSpan{Start: stop.Start, End: stop.End})
+			}
 		}
 		replacements[i] = replacement
 		if edit.primary {
@@ -2253,16 +2279,18 @@ func (a *App) applyCompletionEdits(ctx context.Context, text string, prepared []
 		edits = append(edits, core.PluginTextEdit{Range: edit.editRange, NewText: replacement})
 	}
 	if primaryStart < 0 {
-		return "", 0, errors.New("completion has no primary edit")
+		return "", 0, nil, errors.New("completion has no primary edit")
 	}
-	applied, err := a.kernel.ApplyPluginTextEdits(ctx, text, edits)
+	applied, err = a.kernel.ApplyPluginTextEdits(ctx, text, edits)
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, err
 	}
-	caret := primaryStart
+	caret = primaryStart
+	inserted := 0
 	for i := range prepared {
 		if prepared[i].primary {
-			caret = primaryStart + len(replacements[i])
+			inserted = len(replacements[i])
+			caret = primaryStart + inserted
 			break
 		}
 	}
@@ -2283,7 +2311,11 @@ func (a *App) applyCompletionEdits(ctx context.Context, text string, prepared []
 		caret += len(replacements[i]) - (prepared[i].end - prepared[i].start)
 	}
 	caret = min(max(caret, 0), len(applied))
-	return applied, caret, nil
+	for i := range stops {
+		stops[i].Start += caret - inserted
+		stops[i].End += caret - inserted
+	}
+	return applied, caret, stops, nil
 }
 
 func (a *App) semanticDocumentReady(d *document) bool {

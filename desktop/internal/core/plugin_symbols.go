@@ -45,14 +45,6 @@ type SemanticTokens struct {
 	Tokens         []SemanticToken `json:"tokens"`
 }
 
-// PluginColorLegendEntry is a stable color ID with its light- and dark-theme colors.
-// Core validates each color against the provider's legend before returning it.
-type PluginColorLegendEntry struct {
-	ID    string `json:"id"`
-	Light string `json:"light"`
-	Dark  string `json:"dark"`
-}
-
 // PluginColorPosition is a zero-based LSP position with a UTF-16 character column.
 type PluginColorPosition struct {
 	Line      int `json:"line"`
@@ -72,6 +64,21 @@ type PluginColorDecoration struct {
 	Light    string           `json:"light"`
 	Dark     string           `json:"dark"`
 	Range    PluginColorRange `json:"range"`
+}
+
+// PluginLineDecoration colors the whole lines StartLine to EndLine, zero-based and both included.
+type PluginLineDecoration struct {
+	StartLine int    `json:"startLine"`
+	EndLine   int    `json:"endLine"`
+	Light     string `json:"light"`
+	Dark      string `json:"dark"`
+}
+
+// PluginLineDecorations is the line backgrounds and gutter bars Core merged from every provider,
+// each sorted and without overlap.
+type PluginLineDecorations struct {
+	Backgrounds []PluginLineDecoration `json:"backgrounds"`
+	Gutters     []PluginLineDecoration `json:"gutters"`
 }
 
 // PluginSemanticTokens decodes a completed semanticTokens event.

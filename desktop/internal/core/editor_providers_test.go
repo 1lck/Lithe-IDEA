@@ -19,6 +19,7 @@ func TestEditorHostProviderTypesPassCoreRegistration(t *testing.T) {
 	}
 	options := map[string]map[string]any{
 		"colorDecorations": {"function": "keys.colors", "colorLegend": []map[string]string{{"id": "accent", "light": "#000000", "dark": "#FFFFFF"}}},
+		"lineDecorations":  {"function": "keys.lines", "styleLegend": []map[string]any{{"id": "covered", "gutter": map[string]string{"light": "#000000", "dark": "#FFFFFF"}}}},
 		"completion":       {"function": "keys.completion", "triggerCharacters": []string{"."}},
 		"semanticTokens":   {"function": "keys.semanticTokens", "legend": map[string]any{"tokenTypes": []string{"property"}, "tokenModifiers": []string{}}},
 	}

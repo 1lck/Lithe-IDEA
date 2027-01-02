@@ -114,6 +114,13 @@
       ]
     },
     {
+      "id": "desktop.marketplace.permissionThemesRegister",
+      "description": "Plugin permission list (installed plugin details and install review): what the themes.register permission lets the plugin do",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.marketplace.permissionEditorOpen",
       "description": "Plugin permission list (installed plugin details and install review): what the editor.open permission lets the plugin do",
       "platforms": [
@@ -461,6 +468,7 @@
       "desktop.marketplace.permissionEditorEdit": "Edit text in open files",
       "desktop.marketplace.permissionEditorActions": "Show its own actions in the editor, such as run icons beside lines",
       "desktop.marketplace.permissionEditorProviders": "Provide completion, hover and other language features in the editor",
+      "desktop.marketplace.permissionThemesRegister": "Offer themes you can select while the plugin runs",
       "desktop.marketplace.permissionEditorOpen": "Open files in the editor and go to locations in them",
       "desktop.marketplace.permissionPreviewOpen": "Preview Markdown and HTML files or read-only content",
       "desktop.marketplace.permissionToolchainsProvide": "Find installed tools, such as SDKs, and list them in Toolchains",
@@ -526,6 +534,7 @@
       "desktop.marketplace.permissionEditorEdit": "修改已打开文件中的文本",
       "desktop.marketplace.permissionEditorActions": "在编辑器中显示插件自己的操作，例如行旁的运行图标",
       "desktop.marketplace.permissionEditorProviders": "在编辑器中提供补全、悬停提示等语言功能",
+      "desktop.marketplace.permissionThemesRegister": "在插件运行期间提供可选择的主题",
       "desktop.marketplace.permissionEditorOpen": "在编辑器中打开文件并跳转到其中的位置",
       "desktop.marketplace.permissionPreviewOpen": "预览 Markdown、HTML 文件或只读内容",
       "desktop.marketplace.permissionToolchainsProvide": "查找已安装的工具（例如 SDK），并列在“工具链”中",
