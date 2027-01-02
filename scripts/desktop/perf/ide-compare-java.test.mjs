@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import {
-  checkRelease, importStatus, reduceLaunch, serverUsage, summarizeNative, summary, wincConfig,
+  prepareLitheProfile, sameLitheProfiles, checkRelease, importStatus, litheProfiles, reduceLaunch, serverUsage, summarizeNative, summary, wincConfig,
 } from './ide-compare-java.mjs';
 import { frames, summarizeServer, validate } from './ide-compare-java-lsp.mjs';
 
-test('published desktop tables match the archived Nacos samples in both languages', () => {
-  const read = name => readFileSync(new URL('../../../docs/benchmarks/' + name, import.meta.url), 'utf8');
-  const { records } = JSON.parse(read('0.9.2-shared.json'));
-  const results = summary(records, true);
+test('offline report matches both published tables without plugin inputs', () => {
+  const archive = path.resolve(import.meta.dirname, '../../../docs/benchmarks');
+  const results = JSON.parse(execFileSync(process.execPath, [
+    path.join(import.meta.dirname, 'ide-compare-java.mjs'), 'report', path.join(archive, '0.9.2-shared.json'),
+  ], { encoding: 'utf8', timeout: 10000 }));
   const labels = {
     full: 'Lithe 0.9.2 + Java Support 4.5.2', lite: 'Lithe 0.9.2 + Java Support Lite 0.2.3',
     idea: 'IntelliJ IDEA 2026.2.4 + JDT LS', native: 'IntelliJ IDEA 2026.2.4 (built-in Java)',
@@ -20,7 +23,7 @@ test('published desktop tables match the archived Nacos samples in both language
   assert.deepEqual(results.map(row => row.id).sort(), Object.keys(labels).sort());
   const mebibytes = bytes => Math.round(bytes / 1048576);
   for (const file of ['0.9.2.md', '0.9.2.en.md']) {
-    const lines = read(file).replace('（内置 Java）', '(built-in Java)').split('\n');
+    const lines = readFileSync(path.join(archive, file), 'utf8').replace('（内置 Java）', '(built-in Java)').split('\n');
     for (const result of results) {
       const label = labels[result.id];
       const row = lines.find(line => line.startsWith('| ' + label + ' |'));
@@ -47,6 +50,55 @@ test('both configurations require the requested stable release', () => {
   const idea = '55784569d028407c2bdeb925920dc49e8d2438f79679031bdb2c88f34c081bf8';
   checkRelease('native', '2026.2.4', [], idea);
   checkRelease('idea', '2026.2.4', [], idea);
+});
+
+test('only selected Lithe profiles require distinct opaque fingerprints', () => {
+  const full = 'a'.repeat(64);
+  const lite = 'b'.repeat(64);
+  const provider = { 'prepare-lithe': 'provider.mjs' };
+  assert.deepEqual(litheProfiles(['native', 'zed'], {}), {});
+  assert.deepEqual(litheProfiles(['lite'], { ...provider, 'lite-profile': lite }), { lite });
+  assert.deepEqual(litheProfiles(['lite', 'full'], { ...provider, 'full-profile': full, 'lite-profile': lite }), { full, lite });
+  assert.throws(() => litheProfiles(['full', 'lite'], { 'full-profile': full }), /--lite-profile/);
+  assert.throws(() => litheProfiles(['full', 'lite'], { 'full-profile': full, 'lite-profile': full }), /distinct/);
+  assert.throws(() => litheProfiles(['full'], { 'full-profile': full }), /--prepare-lithe/);
+  for (const fingerprint of ['', 'test.fixture', 'a'.repeat(63), 'z'.repeat(64)]) {
+    assert.throws(() => litheProfiles(['full'], { ...provider, 'full-profile': fingerprint }), /--full-profile/);
+  }
+});
+
+test('the external provider prepares each home and confirms only its profile and fingerprint', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ide-compare-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const provider = path.join(root, 'test provider.mjs');
+  const expected = 'a'.repeat(64);
+  writeFileSync(provider, `
+    import { writeFileSync } from 'node:fs';
+    import path from 'node:path';
+    const [profile, home] = process.argv.slice(2);
+    writeFileSync(path.join(home, 'receipt'), profile);
+    console.log(JSON.stringify({ profile: 'full', fingerprint: 'a'.repeat(64) }));
+  `);
+  prepareLitheProfile(provider, 'full', root, expected);
+  assert.equal(readFileSync(path.join(root, 'receipt'), 'utf8'), 'full');
+  assert.throws(() => prepareLitheProfile(provider, 'lite', root, expected), /does not match/);
+  assert.throws(() => prepareLitheProfile(provider, 'full', root, 'b'.repeat(64)), /does not match/);
+  writeFileSync(provider, 'console.log(JSON.stringify({ profile: "full", fingerprint: "a".repeat(64), extra: "" }))');
+  assert.throws(() => prepareLitheProfile(provider, 'full', root, expected), /does not match/);
+  writeFileSync(provider, 'console.log("invalid")');
+  assert.throws(() => prepareLitheProfile(provider, 'full', root, expected), SyntaxError);
+  writeFileSync(provider, 'process.exit(1)');
+  assert.throws(() => prepareLitheProfile(provider, 'full', root, expected), /Command failed/);
+});
+
+test('retries reject changed or unrecorded Lithe profiles but allow old non-Lithe runs', () => {
+  const full = 'a'.repeat(64);
+  const results = { profileFingerprints: { full } };
+  assert.ok(sameLitheProfiles(results, { full }));
+  assert.ok(sameLitheProfiles({}, {}));
+  assert.equal(sameLitheProfiles({}, { full }), false);
+  assert.equal(sameLitheProfiles(results, { full: 'b'.repeat(64) }), false);
+  assert.equal(sameLitheProfiles(results, { lite: full }), false);
 });
 
 test('Winc starts the configured JDT LS with Git and Maven enabled', () => {
