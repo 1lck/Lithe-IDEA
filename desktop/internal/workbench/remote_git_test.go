@@ -570,16 +570,20 @@ func TestRemoteReconnectRechecksWorkspaceTrust(t *testing.T) {
 
 type reconnectLogKernel struct {
 	*remoteHostKernel
-	connectStarted  chan struct{}
-	releaseConnect  <-chan struct{}
-	firstSession    string
-	workspaceRoot   string
-	reconnectedRepo string
-	failDiscovery   bool
-	failSelection   bool
-	discoveries     int
-	rootStatusReads int
-	history         []reconnectLogRead
+	connectStarted       chan struct{}
+	releaseConnect       <-chan struct{}
+	firstSession         string
+	workspaceRoot        string
+	reconnectedRepo      string
+	failDiscovery        bool
+	failSelection        bool
+	discoveries          int
+	rootStatusReads      int
+	rootStatusAfterWatch int
+	gitWatchStarted      bool
+	gitWatchReached      bool
+	releaseGitWatch      <-chan struct{}
+	history              []reconnectLogRead
 }
 
 type reconnectLogRead struct{ session, root string }
@@ -615,10 +619,39 @@ func (k *reconnectLogKernel) DiscoverWorkspaceRepositories(ctx context.Context, 
 	}, nil
 }
 
+func (k *reconnectLogKernel) RemoteRunWatch(ctx context.Context, session, root string, excludes []string, events core.RemoteWatchEvents) error {
+	if session != k.firstSession && root == remoteTestFolder+"/.git" {
+		k.mu.Lock()
+		k.gitWatchReached = true
+		release := k.releaseGitWatch
+		k.mu.Unlock()
+		if release != nil {
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		origStarted := events.Started
+		events.Started = func() {
+			k.mu.Lock()
+			k.gitWatchStarted = true
+			k.mu.Unlock()
+			if origStarted != nil {
+				origStarted()
+			}
+		}
+	}
+	return k.remoteHostKernel.RemoteRunWatch(ctx, session, root, excludes, events)
+}
+
 func (k *reconnectLogKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
 	if root == k.workspaceRoot && logRemoteSession(ctx) != k.firstSession {
 		k.mu.Lock()
 		k.rootStatusReads++
+		if k.gitWatchStarted {
+			k.rootStatusAfterWatch++
+		}
 		k.mu.Unlock()
 	}
 	return k.remoteHostKernel.GitStatus(ctx, root)
@@ -749,12 +782,6 @@ func TestGitLogRestartsNestedHistoryAfterRemoteReconnect(t *testing.T) {
 				t.Error("the Git view still presents the trusted session as safe mode")
 			}
 			wantDiscoveries := 1
-			wantStatusReads := 1
-			if test.watchRepository {
-				// Resolving Git metadata requests a status read, and the watch startup triggers
-				// another status read; repository discovery runs once and is cached across both.
-				wantStatusReads = 2
-			}
 			if test.retryDiscovery || test.retrySelection {
 				if p.log.hasMore || p.nested.logRepo != "nested" {
 					t.Fatal("the failed repository refresh changed the selection or resumed paging")
@@ -770,9 +797,15 @@ func TestGitLogRestartsNestedHistoryAfterRemoteReconnect(t *testing.T) {
 			history := slices.Clone(k.history[beforeReconnect:])
 			discoveries := k.discoveries
 			rootStatusReads := k.rootStatusReads
+			rootStatusAfterWatch := k.rootStatusAfterWatch
 			k.mu.Unlock()
-			if test.watchRepository && rootStatusReads != wantStatusReads {
-				t.Errorf("the watched workspace refreshed Git status %d times, want %d", rootStatusReads, wantStatusReads)
+			if test.watchRepository {
+				// Resolving Git metadata and watch startup coalesce into one status read when the
+				// watch starts within the debounce window, or two if watch startup arrives after
+				// the initial read; either way a status read must run after the watch is active.
+				if rootStatusReads < 1 || rootStatusReads > 2 || rootStatusAfterWatch < 1 {
+					t.Errorf("the watched workspace refreshed Git status %d times (%d after watch started), want 1-2 reads with at least 1 after watch startup", rootStatusReads, rootStatusAfterWatch)
+				}
 			}
 			if discoveries != wantDiscoveries {
 				t.Errorf("new session discovered repositories %d times, want %d", discoveries, wantDiscoveries)
@@ -788,6 +821,81 @@ func TestGitLogRestartsNestedHistoryAfterRemoteReconnect(t *testing.T) {
 				t.Fatalf("nested history reads after reconnect %q, selected repository %q, cursor %q, can load more %v", history, p.nested.logRepo, p.log.cursor, p.log.hasMore)
 			}
 		})
+	}
+}
+
+// When a remote Git watch finishes installing only after the initial post-reconnect status read,
+// reporting watch startup must still trigger a follow-up status read to close the installation gap.
+func TestRemoteGitWatchStartupAfterInitialStatusRescansGap(t *testing.T) {
+	h, host, _, _ := remoteWorkspaceHarness(t)
+	host.trustAtHost(core.WorkspaceTrusted, ".")
+	p := h.openRemoteTestProject(t)
+	releaseConnect, unblockConnect := context.WithCancel(t.Context())
+	defer unblockConnect()
+	releaseWatch, unblockWatch := context.WithCancel(t.Context())
+	defer unblockWatch()
+	firstSession := p.remote.session
+	k := &reconnectLogKernel{
+		remoteHostKernel: host,
+		connectStarted:   make(chan struct{}),
+		releaseConnect:   releaseConnect.Done(),
+		firstSession:     firstSession,
+		workspaceRoot:    p.root,
+		reconnectedRepo:  "nested",
+		releaseGitWatch:  releaseWatch.Done(),
+	}
+	h.app.kernel = k
+	h.app.loadNestedRepos(p)
+	h.await("the nested repository selected for Git Log", func() bool { return p.nested.logRepo == "nested" })
+	h.app.loadLog(p)
+	h.settleReconnectLog(t)
+
+	h.app.loseRemote(p, p.remote.session, &core.Error{Code: core.CodeConnectionClosed})
+	h.app.reconnectRemote(p, true)
+	wait, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	select {
+	case <-k.connectStarted:
+	case <-wait.Done():
+		t.Fatal("the second connection did not reach its gate")
+	}
+	unblockConnect()
+	h.await("the trusted second session", func() bool {
+		return p.remote.session != "" && p.remote.session != firstSession && !p.safeMode()
+	})
+	h.await("the replacement Git watch reached its gate", func() bool {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		return k.gitWatchReached
+	})
+	h.await("initial status read before remote watch starts", func() bool {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		return k.rootStatusReads == 1
+	})
+	h.settleReconnectLog(t)
+	k.mu.Lock()
+	initialReads := k.rootStatusReads
+	initialAfterWatch := k.rootStatusAfterWatch
+	k.mu.Unlock()
+	if initialReads != 1 || initialAfterWatch != 0 {
+		t.Fatalf("before watch startup: status reads = %d (%d after watch), want 1 (0 after watch)", initialReads, initialAfterWatch)
+	}
+
+	unblockWatch()
+	h.awaitRemoteGit(p)
+	h.settleReconnectLog(t)
+
+	k.mu.Lock()
+	totalReads := k.rootStatusReads
+	afterWatchReads := k.rootStatusAfterWatch
+	discoveries := k.discoveries
+	k.mu.Unlock()
+	if totalReads != 2 || afterWatchReads != 1 {
+		t.Fatalf("after delayed watch startup: status reads = %d (%d after watch), want 2 (1 after watch)", totalReads, afterWatchReads)
+	}
+	if discoveries != 1 {
+		t.Fatalf("new session discovered repositories %d times, want 1", discoveries)
 	}
 }
 
