@@ -71,10 +71,11 @@ func (h sdkHost) call(ctx context.Context, method string, params object) (json.R
 }
 
 type module struct {
-	host   sdkHost
-	state  string
-	mu     sync.Mutex
-	active *connection
+	host     sdkHost
+	state    string
+	mu       sync.Mutex
+	active   *connection
+	reverted uint64
 }
 
 func (m *module) close() {
@@ -150,10 +151,12 @@ func (m *module) view(event *lithe.ViewEvent, call *lithe.Context) (lithe.ViewRe
 		}
 		return lithe.View(object{"type": "label", "text": msg}), nil
 	}
-	// Bind control identities to the displayed context. Delayed clicks from
-	// an older settings view can never authorize the newly opened project.
-	suffix := fmt.Sprintf(".%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d", ws.ID, ws.Generation))))[:17]
-	node, valid := strings.CutSuffix(event.Node, suffix)
+	// Bind control identities to the displayed context and revert epoch. Delayed clicks
+	// from an older settings view can never authorize the newly opened project, and a
+	// failed toggle enable issues a fresh node ID so pluginview resets the switch OFF.
+	ctxHash := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d", ws.ID, ws.Generation))))[:16]
+	idSuffix := func() string { return fmt.Sprintf(".%s.%d", ctxHash, m.reverted) }
+	node, valid := strings.CutSuffix(event.Node, idSuffix())
 	copied := false
 	if valid && event.Kind == lithe.ViewChange {
 		if value, ok := event.Value.(bool); ok {
@@ -163,6 +166,9 @@ func (m *module) view(event *lithe.ViewEvent, call *lithe.Context) (lithe.ViewRe
 					m.disable()
 				} else if m.active == nil {
 					m.active, err = openConnection(m.state, ws, m.host)
+					if err != nil {
+						m.reverted++
+					}
 				}
 			case "configure", "execute":
 				if m.active != nil {
@@ -190,6 +196,7 @@ func (m *module) view(event *lithe.ViewEvent, call *lithe.Context) (lithe.ViewRe
 			}
 		}
 	}
+	suffix := idSuffix()
 	toggle := func(key string, on bool, help string) object {
 		n := object{"type": "toggle", "id": key + suffix, "label": text[key], "value": on}
 		if help != "" {
@@ -200,7 +207,7 @@ func (m *module) view(event *lithe.ViewEvent, call *lithe.Context) (lithe.ViewRe
 	nodes := []any{object{"type": "label", "text": text["title"]}, object{"type": "label", "text": ws.Name}, toggle("enable", m.active != nil, "help")}
 	if m.active != nil {
 		_, g := m.active.snapshot()
-		nodes = append(nodes, toggle("configure", g.Configure, ""), toggle("execute", g.Execute, "executeHelp"))
+		nodes = append(nodes, toggle("configure", g.Configure, "configureHelp"), toggle("execute", g.Execute, "executeHelp"))
 		for _, key := range []string{"copy", "text"} {
 			nodes = append(nodes, object{"type": "button", "id": key + suffix, "text": text[key]})
 		}

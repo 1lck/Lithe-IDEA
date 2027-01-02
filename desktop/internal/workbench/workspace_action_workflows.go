@@ -24,6 +24,7 @@ func (a *App) workspaceWaitForCompletion(ctx context.Context, conn *workspaceAcc
 	type completion struct {
 		status      map[string]any
 		diagnostics *plugindiag.Set
+		failure     string
 	}
 	reply := a.onWorkspaceProject(ctx, conn, func(p *project) any {
 		if _, failure := p.workspaceOperationByID(op.ID); failure != nil {
@@ -34,7 +35,7 @@ func (a *App) workspaceWaitForCompletion(ctx context.Context, conn *workspaceAcc
 		if !op.terminal() {
 			return result
 		}
-		return completion{result, op.diagnostics}
+		return completion{result, op.diagnostics, op.failure}
 	})
 	done, ok := reply.(completion)
 	if !ok {
@@ -46,8 +47,17 @@ func (a *App) workspaceWaitForCompletion(ctx context.Context, conn *workspaceAcc
 	if done.status["state"] == "cancelled" {
 		done.status["failureKind"] = "cancelled"
 	} else if done.status["state"] == "failed" {
+		count, _ := done.status["errorCount"].(int)
+		if done.failure != "" {
+			if count > 0 {
+				done.status["failureKind"] = "diagnostics"
+				done.status["message"] = done.failure
+				return done.status
+			}
+			return workspaceActionFailure("LAUNCH_FAILED", done.failure)
+		}
 		done.status["failureKind"] = "execution"
-		if count, _ := done.status["errorCount"].(int); count > 0 {
+		if count > 0 {
 			done.status["failureKind"] = "diagnostics"
 		}
 	}
@@ -142,7 +152,7 @@ func (q workspaceOutputQuery) filter(lines []string) (string, bool) {
 				continue
 			}
 		}
-		if remaining <= 0 || q.TailLines > 0 && len(selected) == q.TailLines {
+		if remaining <= 1 || q.TailLines > 0 && len(selected) == q.TailLines {
 			truncated = true
 			break
 		}

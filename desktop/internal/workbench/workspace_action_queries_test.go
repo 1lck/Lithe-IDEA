@@ -226,3 +226,42 @@ func TestWorkspaceActionRejectChangedDocument(t *testing.T) {
 		t.Fatalf("stale query=%+v dirty=%t", result, d.dirty())
 	}
 }
+
+func TestWorkspaceActionPublishedDiagnosticsSymlinkAlias(t *testing.T) {
+	realRoot := filepath.Join(t.TempDir(), "real-project")
+	aliasRoot := filepath.Join(t.TempDir(), "alias-project")
+	if err := os.MkdirAll(filepath.Join(realRoot, "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realRoot, "src", "main.c"), []byte("int x;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realRoot, aliasRoot); err != nil {
+		t.Skipf("symlink unavailable on this host: %v", err)
+	}
+	canonicalRoot, err := filepath.EvalSymlinks(realRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(aliasRoot)
+	p := h.app.project
+	p.trust.codeAllowed.Store(true)
+	request := connectWorkspaceActionClient(t, h, p)
+
+	// Publish diagnostics under the canonical target path while the workspace root
+	// is opened via a symlink alias (as macOS /var -> /private/var).
+	set, err := buildDiagnosticsSet(canonicalRoot, "builder", []core.BuildDiagnostic{
+		{Path: "src/main.c", Line: 1, Severity: "error", Message: "aliased error"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.buildDiagnostics = map[string]*plugindiag.Set{"fixture": set}
+
+	filtered := callIDEQuery(t, request, workspaceDiagnostics, map[string]any{"path": "src/main.c"}, "")
+	if filtered.State != "snapshot" || filtered.Truncated || len(filtered.Diagnostics) != 1 ||
+		filtered.Diagnostics[0].Path != "src/main.c" || filtered.Diagnostics[0].Message != "aliased error" {
+		t.Fatalf("symlink-aliased diagnostics = %+v", filtered)
+	}
+}

@@ -358,6 +358,11 @@ jobs:
         id: check
         run: ./scripts/desktop/check.sh
 
+      - name: Verify IDE MCP module
+        run: |
+          trap 'rm -rf module/ide-mcp/dist module/ide-mcp/.artifacts' EXIT
+          bash module/ide-mcp/scripts/build/ci.sh
+
       - name: Upload native verification reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -794,6 +799,11 @@ jobs:
           trap 'kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true' EXIT
           /usr/bin/time -l ./scripts/desktop/check.sh
 
+      - name: Verify IDE MCP module
+        run: |
+          trap 'rm -rf module/ide-mcp/dist module/ide-mcp/.artifacts' EXIT
+          bash module/ide-mcp/scripts/build/ci.sh
+
       - name: Capture native settings screenshots
         id: native-settings-visual
         env:
@@ -946,6 +956,11 @@ jobs:
 
       - name: Vet and test
         run: ./scripts/desktop/check.sh
+
+      - name: Verify IDE MCP module
+        run: |
+          trap 'rm -rf module/ide-mcp/dist module/ide-mcp/.artifacts' EXIT
+          bash module/ide-mcp/scripts/build/ci.sh
 
       - name: Capture native settings screenshots
         id: native-settings-visual

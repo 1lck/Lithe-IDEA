@@ -54,7 +54,7 @@ const (
 	pageConsole
 	pageTrustedLocations
 	pageRemoteWorkspace
-	// pageAI is the group "AI"; the two pages after it belong to it.
+	// pageAI is the group "AI"; pageAIGeneration belongs to it.
 	pageAI
 	pageAIGeneration
 	// pageAbout is the last entry of the top level: the application itself, its version,

@@ -86,7 +86,12 @@ func response(raw json.RawMessage, format string) object {
 	if raw == nil {
 		raw, _ = json.Marshal(failure("CONNECTION_FAILED"))
 	}
-	var result struct{ Error *struct{ Code string } }
+	var result struct {
+		Error *struct {
+			Code    string
+			Message string
+		}
+	}
 	if json.Unmarshal(raw, &result) != nil {
 		raw, _ = json.Marshal(failure("INVALID_RESPONSE"))
 		return response(raw, format)
@@ -98,7 +103,11 @@ func response(raw json.RawMessage, format string) object {
 		out["structuredContent"] = raw
 		out["content"] = []object{}
 		if result.Error != nil {
-			out["content"] = []object{{"type": "text", "text": result.Error.Code}}
+			message := result.Error.Code
+			if result.Error.Message != "" {
+				message += ": " + result.Error.Message
+			}
+			out["content"] = []object{{"type": "text", "text": message}}
 		}
 	}
 	return out
@@ -158,19 +167,29 @@ func serveStdio(ctx context.Context, b *bridge, format string, input io.Reader, 
 				}
 				reply["result"] = list
 			case "tools/call":
-				var args struct {
-					Name      string
-					Arguments object
-					Meta      json.RawMessage `json:"_meta"`
-				}
+				// Allow MCP 2025-11-25 optional extension fields (such as task or _meta)
+				// on params while still validating name and arguments strictly.
+				var rawParams map[string]json.RawMessage
 				dec := json.NewDecoder(bytes.NewReader(req.Params))
-				dec.DisallowUnknownFields()
-				dec.UseNumber()
-				if dec.Decode(&args) != nil || args.Name == "" || args.Name == "tools/list" {
+				if dec.Decode(&rawParams) != nil || dec.Decode(&struct{}{}) != io.EOF || rawParams == nil {
 					fail(-32602, "Invalid params")
 					break
 				}
-				reply["result"] = response(b.send(ctx, call{Name: args.Name, Arguments: args.Arguments}), format)
+				var name string
+				if rawName, ok := rawParams["name"]; !ok || json.Unmarshal(rawName, &name) != nil || name == "" || name == "tools/list" {
+					fail(-32602, "Invalid params")
+					break
+				}
+				var arguments object
+				if rawArgs, ok := rawParams["arguments"]; ok && string(bytes.TrimSpace(rawArgs)) != "null" {
+					argDec := json.NewDecoder(bytes.NewReader(rawArgs))
+					argDec.UseNumber()
+					if argDec.Decode(&arguments) != nil || argDec.Decode(&struct{}{}) != io.EOF || arguments == nil {
+						fail(-32602, "Invalid params")
+						break
+					}
+				}
+				reply["result"] = response(b.send(ctx, call{Name: name, Arguments: arguments}), format)
 			default:
 				fail(-32601, "Method not found")
 			}

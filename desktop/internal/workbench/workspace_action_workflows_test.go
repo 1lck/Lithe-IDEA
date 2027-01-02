@@ -9,7 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
 func TestIDEOutputFilters(t *testing.T) {
@@ -33,6 +35,13 @@ func TestIDEOutputFilters(t *testing.T) {
 	text, cut := (workspaceOutputQuery{TailLines: 1}).filter([]string{strings.Repeat("界", 40000) + "end"})
 	if !cut || !utf8.ValidString(text) || !strings.HasSuffix(text, "end\n") || len(text) > 32768 {
 		t.Fatal("tail did not keep a valid bounded suffix")
+	}
+	// When remaining budget is exactly 1 byte, do not truncate the prior line to ""
+	// and prepend a spurious leading newline.
+	exact := strings.Repeat("a", 32*1024-2)
+	text, cut = (workspaceOutputQuery{TailLines: 10}).filter([]string{"earlier error", exact})
+	if !cut || text != exact+"\n" {
+		t.Fatalf("budget edge produced leading newline or wrong text: len=%d cut=%v prefix=%q", len(text), cut, text[:min(len(text), 8)])
 	}
 }
 
@@ -72,6 +81,92 @@ func TestIDEOperationWaitOutcome(t *testing.T) {
 	p.recordWorkspaceOperation("run", "New", "")
 	if expired := wait(0); workspaceActionFailureCode(expired) != "OPERATION_EXPIRED" {
 		t.Fatalf("older operation: %+v", expired)
+	}
+}
+
+func TestIDEOperationWaitPreservesLaunchFailureAndDiagnostics(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p, conn := workspaceActionProject(t, h)
+	wait := func(op *workspaceOperation) map[string]any {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		answer := make(chan any, 1)
+		go func() { answer <- h.app.workspaceWaitForCompletion(ctx, conn, op, 100) }()
+		return workspaceActionObject(t, awaitValueWithin(t, h, 4*time.Second, answer, "workspace operation wait"))
+	}
+
+	// Launch failure without structured diagnostics reports LAUNCH_FAILED with the failure reason.
+	noDiag := p.recordWorkspaceOperation("run", "Broken", "cfg")
+	noDiag.settle("failed", nil, 0, "executable not found")
+	launchErr := wait(noDiag)
+	if workspaceActionFailureCode(launchErr) != "LAUNCH_FAILED" {
+		t.Fatalf("launch failure without diagnostics = %+v, want LAUNCH_FAILED", launchErr)
+	}
+	if errObj, _ := launchErr["error"].(map[string]string); errObj["message"] != "executable not found" {
+		t.Fatalf("launch failure message = %+v", launchErr)
+	}
+
+	// Launch failure with decoded compile diagnostics preserves diagnostics, failureKind and message.
+	withDiag := p.recordWorkspaceOperation("run", "CompileFail", "cfg")
+	set, err := buildDiagnosticsSet(p.root, "builder", []core.BuildDiagnostic{
+		{Path: "src/App.java", Line: 12, Severity: "error", Message: "cannot find symbol"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withDiag.diagnostics = set
+	withDiag.settle("failed", nil, 0, "Compilation failed during run preparation")
+	diagRes := wait(withDiag)
+	if diagRes["failureKind"] != "diagnostics" || diagRes["message"] != "Compilation failed during run preparation" || diagRes["finished"] != true {
+		t.Fatalf("launch failure with diagnostics = %+v", diagRes)
+	}
+	n, ok := workspaceActionIntValue(t, diagRes["errorCount"])
+	if !ok || n != 1 {
+		t.Fatalf("errorCount = %+v", diagRes)
+	}
+}
+
+func TestFinishBuildErrorMapsPluginFunctionCancelled(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p, _ := workspaceActionProject(t, h)
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"function cancelled", &pluginservice.FunctionError{Code: "plugin.function.cancelled", Message: "build cancelled"}},
+		{"provider cancelled", &buildprovider.ProviderError{Code: "cancelled", Message: "cancelled"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			op := h.app.beginBuildOperation(p, "run", "App", "cfg", nil)
+			h.app.post(func(a *App) { a.finishBuildError(p, op, tc.err) })
+			h.settle()
+			if op.ide.State != "cancelled" {
+				t.Fatalf("state = %q, want cancelled", op.ide.State)
+			}
+		})
+	}
+}
+
+func TestWorkspaceActionDispatchRejectsInvalidWaitAndDualTaskIDs(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p, conn := workspaceActionProject(t, h)
+	_ = p
+	for _, tc := range []struct {
+		method string
+		args   map[string]any
+	}{
+		{"build/execute", map[string]any{"instanceID": "b"}},
+		{"build/execute", map[string]any{"instanceID": "b", "taskID": "build", "modelTaskID": "compile"}},
+		{"build/execute", map[string]any{"instanceID": "b", "taskID": "build", "waitMilliseconds": -1}},
+		{"build/execute", map[string]any{"instanceID": "b", "taskID": "build", "waitMilliseconds": 5001}},
+		{"run/startConfiguration", map[string]any{"configurationID": "cfg", "waitMilliseconds": 5001}},
+		{"run/restartOperation", map[string]any{"operationID": "op-1", "waitMilliseconds": -5}},
+	} {
+		got := workspaceActionCall(t, h, conn, tc.method, tc.args)
+		if code := workspaceActionFailureCode(got); code != "INVALID_ARGUMENTS" {
+			t.Fatalf("%s(%v) = %+v, want INVALID_ARGUMENTS", tc.method, tc.args, got)
+		}
 	}
 }
 

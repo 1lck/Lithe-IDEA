@@ -54,7 +54,7 @@ func inventory() []tool {
 		{"lithe_build_inspect", "build/inspect", read, "Summarize build instances. For details select instanceID and section, then page with offset and limit.", nil, fields{"instanceID": text, "projectID": text, "section": choices("summary", "projects", "targets", "modelTasks", "declaredTasks", "options"), "offset": number(0, math.MaxInt32), "limit": limit}},
 		{"lithe_build_reload", "build/reload", execute, "Reload an existing build model. May execute project code.", []string{"instanceID"}, fields{"instanceID": text}},
 		{"lithe_build_configure", "build/setOption", configure, "Set one declared build option. Null resets it. Inspect the effective value before retrying.", []string{"instanceID", "optionID", "value"}, fields{"instanceID": text, "optionID": text, "value": option}},
-		{"lithe_build_execute", "build/execute", execute, "Execute an existing build task. Optionally wait up to five seconds for its result.", []string{"instanceID", "taskID"}, fields{"instanceID": text, "taskID": text, "projectID": text, "targetID": text, "modelTaskID": text, "userArguments": tokens, "waitMilliseconds": wait}},
+		{"lithe_build_execute", "build/execute", execute, "Execute an existing build task. Optionally wait up to five seconds for its result.", []string{"instanceID"}, fields{"instanceID": text, "taskID": text, "projectID": text, "targetID": text, "modelTaskID": text, "userArguments": tokens, "waitMilliseconds": wait}},
 		{"lithe_run_list", "run/listConfigurations", read, "List existing configurations and readiness without command arguments or environment.", nil, fields{}},
 		{"lithe_run_start", "run/startConfiguration", execute, "Start an existing run configuration and optionally wait for its result.", []string{"configurationID"}, fields{"configurationID": text, "waitMilliseconds": wait}},
 		{"lithe_run_restart", "run/restartOperation", execute, "Restart the exact retained run. Replaced operations expire.", []string{"operationID"}, fields{"operationID": text, "waitMilliseconds": wait}},
@@ -131,6 +131,13 @@ func (t tool) valid(args object) bool {
 			return false
 		}
 		if key != "value" && spec.Type == "string" && strings.TrimSpace(value.(string)) == "" {
+			return false
+		}
+	}
+	if t.method == "build/execute" {
+		_, hasTask := args["taskID"]
+		_, hasModel := args["modelTaskID"]
+		if hasTask == hasModel || (hasModel && args["targetID"] != nil) {
 			return false
 		}
 	}

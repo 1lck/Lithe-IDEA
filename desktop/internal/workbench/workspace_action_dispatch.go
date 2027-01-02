@@ -226,11 +226,14 @@ func (a *App) dispatchWorkspaceAction(ctx context.Context, conn *workspaceAccess
 		if err := workspaceActionDecodeArguments(arguments, &args); err != nil {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "The arguments are not valid")
 		}
-		if args.InstanceID == "" || args.TaskID == "" && args.ModelTaskID == "" {
-			return workspaceActionFailure("INVALID_ARGUMENTS", "instanceID and a task identity are required")
+		if args.InstanceID == "" || (args.TaskID == "") == (args.ModelTaskID == "") {
+			return workspaceActionFailure("INVALID_ARGUMENTS", "instanceID and exactly one of taskID or modelTaskID are required")
 		}
 		if args.ModelTaskID != "" && args.TargetID != "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "A target cannot be supplied with a model task")
+		}
+		if args.WaitMilliseconds != nil && (*args.WaitMilliseconds < 0 || *args.WaitMilliseconds > 5000) {
+			return workspaceActionFailure("INVALID_ARGUMENTS", "waitMilliseconds must be between 0 and 5000")
 		}
 		if args.WaitMilliseconds != nil {
 			return a.awaitWorkspaceLaunch(ctx, conn, args.WaitMilliseconds, func(p *project) (*workspaceOperation, any) {
@@ -254,6 +257,9 @@ func (a *App) dispatchWorkspaceAction(ctx context.Context, conn *workspaceAccess
 		if err := workspaceActionDecodeArguments(arguments, &args); err != nil || args.ConfigurationID == "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "configurationID is required")
 		}
+		if args.WaitMilliseconds != nil && (*args.WaitMilliseconds < 0 || *args.WaitMilliseconds > 5000) {
+			return workspaceActionFailure("INVALID_ARGUMENTS", "waitMilliseconds must be between 0 and 5000")
+		}
 		return a.awaitWorkspaceLaunch(ctx, conn, args.WaitMilliseconds, func(p *project) (*workspaceOperation, any) {
 			return a.workspaceActionRunStart(p, args.ConfigurationID)
 		})
@@ -264,6 +270,9 @@ func (a *App) dispatchWorkspaceAction(ctx context.Context, conn *workspaceAccess
 		}
 		if err := workspaceActionDecodeArguments(arguments, &args); err != nil || args.OperationID == "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "operationID is required")
+		}
+		if args.WaitMilliseconds != nil && (*args.WaitMilliseconds < 0 || *args.WaitMilliseconds > 5000) {
+			return workspaceActionFailure("INVALID_ARGUMENTS", "waitMilliseconds must be between 0 and 5000")
 		}
 		return a.awaitWorkspaceLaunch(ctx, conn, args.WaitMilliseconds, func(p *project) (*workspaceOperation, any) {
 			return a.workspaceActionRunRestart(p, args.OperationID)

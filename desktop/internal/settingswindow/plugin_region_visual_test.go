@@ -149,3 +149,119 @@ func TestVisualPluginRegion(t *testing.T) {
 		}
 	}
 }
+
+// TestVisualWorkspaceConnectionRegion renders a view-only plugin settings region with toggles,
+// ⓘ tooltips and action buttons (and an active hovered ⓘ tip) in English and Chinese and in both
+// themes. Opt in with -tags 'vivahead lithevisual' and LITHE_VISUAL_OUTPUT_DIR.
+func TestVisualWorkspaceConnectionRegion(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR to capture the workspace connection settings region")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const pluginID = "dev.lithe.test.workspace-connection"
+	manifest := json.RawMessage(`{
+		"schemaVersion": 0,
+		"id": "dev.lithe.test.workspace-connection",
+		"displayName": "Workspace Connection",
+		"version": "1.0.0",
+		"pluginAPIVersion": 0,
+		"vendor": {"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
+		"requires": {"backend": 0, "settings": 0, "ui": 0},
+		"permissions": ["backend.launch", "ui.contribute"],
+		"settingRegions": [{
+			"id": "connection",
+			"keywords": ["MCP", "IDE"],
+			"view": {"function": "settings.view"}
+		}],
+		"backend": {"launch": {"kind": "packaged", "path": "bin/backend"}}
+	}`)
+	fetch := func(context.Context) (marketplace.Snapshot, error) {
+		return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: pluginID, Name: "Workspace Connection", LatestVersion: "1.0.0"}}}}, nil
+	}
+	viewFor := func(language i18n.Language) (json.RawMessage, string, string) {
+		if language == i18n.Chinese {
+			help := "修改当前项目的本机构建配置覆盖并重新加载构建模型。"
+			view, _ := json.Marshal([]map[string]any{
+				{"type": "label", "text": "连接外部编程助手到当前项目"},
+				{"type": "label", "text": "demo-project"},
+				{"type": "toggle", "id": "enable.fixture.0", "label": "启用 IDE 连接", "value": true,
+					"info": "授权后客户端可读取本项目的诊断、代码位置、构建信息和控制台输出。日志可能包含敏感内容。关闭项目后授权失效。"},
+				{"type": "toggle", "id": "configure.fixture.0", "label": "允许修改构建选项", "value": false, "info": help},
+				{"type": "toggle", "id": "execute.fixture.0", "label": "允许构建、运行、重启和停止", "value": false,
+					"info": "这些操作可以执行项目代码并使用网络。"},
+				{"type": "button", "id": "copy.fixture.0", "text": "复制 MCP 配置"},
+				{"type": "button", "id": "text.fixture.0", "text": "复制仅返回文本的客户端配置"},
+			})
+			return view, "复制 MCP 配置", help
+		}
+		help := "Writes local build configuration overrides for this project and reloads the build model."
+		view, _ := json.Marshal([]map[string]any{
+			{"type": "label", "text": "Connect an external assistant to this project"},
+			{"type": "label", "text": "demo-project"},
+			{"type": "toggle", "id": "enable.fixture.0", "label": "Enable IDE connection", "value": true,
+				"info": "Clients can read diagnostics, code locations, build information and console output for this project. Logs can contain sensitive information. Closing the project revokes access."},
+			{"type": "toggle", "id": "configure.fixture.0", "label": "Allow changes to build options", "value": false, "info": help},
+			{"type": "toggle", "id": "execute.fixture.0", "label": "Allow build, run, restart and stop", "value": false,
+				"info": "These actions can run project code and use the network."},
+			{"type": "button", "id": "copy.fixture.0", "text": "Copy MCP configuration"},
+			{"type": "button", "id": "text.fixture.0", "text": "Copy for a text-only client"},
+		})
+		return view, "Copy MCP configuration", help
+	}
+	for _, language := range []i18n.Language{i18n.English, i18n.Chinese} {
+		for _, theme := range []string{"dark", "light"} {
+			t.Run(language.Code()+"/"+theme, func(t *testing.T) {
+				view, readyLabel, configureHelp := viewFor(language)
+				source := regionViewSource{
+					settingsFormSource: settingsFormSource{store: pluginsettings.New(core.NewClient(), "/fixture/preferences"), manifest: manifest, workspace: t.TempDir()},
+					view:               view,
+				}
+				if _, err := source.Load(context.Background(), pluginID, language); err != nil {
+					t.Fatalf("Core did not load the synthetic workspace connection region: %v", err)
+				}
+				w := newWindow(NewController(Options{
+					Text: func() *i18n.Messages { return i18n.For(language) }, Language: func() i18n.Language { return language },
+					SystemDark:  func() bool { return theme == "dark" },
+					Marketplace: fetch, MarketplaceInstalled: fetch, PluginSettings: source,
+					PluginState: func(string) PluginState { return PluginState{Installed: true, Enabled: true, Version: "1.0.0"} },
+					InstalledPlugins: func() []PluginFacts {
+						return []PluginFacts{{ID: pluginID, Name: "Workspace Connection", Vendor: "Test", Version: "1.0.0", Interfaces: []string{PluginInterfaceView}}}
+					},
+				}), Values{Theme: theme, Language: language.Code()})
+				w.sess.page = pagePlugins
+				w.installed.tab = installedSettings
+				config := w.config()
+				config.Height = 860
+				session, err := headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(session.Close)
+				d := &windowDriver{t: t, w: w, driver: session.Driver()}
+				d.until("the workspace connection region", func() bool {
+					return d.has(readyLabel)
+				})
+				d.pump()
+				if err := session.Screenshot(filepath.Join(out, "workspace-connection-region-"+language.Code()+"-"+theme+".png")); err != nil {
+					t.Fatal(err)
+				}
+				info := d.hintHit(configureHelp).Bounds
+				if err := d.driver.Move(info.X+info.Width/2, info.Y+info.Height/2); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Advance(time.Second); err != nil {
+					t.Fatal(err)
+				}
+				if !d.showsHelp(configureHelp) {
+					t.Fatal("resting on the configure ⓘ did not show its tooltip")
+				}
+				if err := session.Screenshot(filepath.Join(out, "workspace-connection-region-info-"+language.Code()+"-"+theme+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}

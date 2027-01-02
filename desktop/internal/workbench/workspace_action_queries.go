@@ -205,24 +205,34 @@ func (r *workspaceQueryResult) diagnosticField(text string) string {
 // order used by Problems. Stop at the first extra match, even in a large project.
 func (a *App) workspacePublishedDiagnostics(ctx context.Context, s workspaceQueryScope, q workspaceQuery) any {
 	out := workspaceQueryResult{Items: []workspaceQueryItem{}, Building: s.building, Available: len(s.sets) > 0}
+	resolve := a.workspaceLocationResolver(ctx, s.root)
+	wantBase := ""
+	if s.file != "" {
+		wantBase = filepath.Base(s.file)
+	}
 	for _, set := range s.sets {
 		for _, file := range set.Files() {
 			if ctx.Err() != nil {
 				return workspaceActionTimeout()
 			}
-			if s.file != "" && !winpath.Equal(file, s.file) {
+			if wantBase != "" && !winpath.Equal(filepath.Base(file), wantBase) {
 				continue
 			}
 			records := set.ForFile(file, plugindiag.Severity(q.Severity), q.Limit-len(out.Items)+1)
 			if len(records) == 0 {
 				continue
 			}
-			identity, err := a.kernel.ResolvePluginDocumentIdentity(ctx, s.root, file, "auto")
+			identity, err := resolve(file)
 			if err != nil {
 				return a.workspaceQueryError(ctx, err)
 			}
 			if identity == nil {
-				out.Truncated = true
+				if s.file == "" {
+					out.Truncated = true
+				}
+				continue
+			}
+			if q.Path != "" && identity.RelativePath != q.Path {
 				continue
 			}
 			if out.addDiagnostics(identity.RelativePath, records, q.Limit) {

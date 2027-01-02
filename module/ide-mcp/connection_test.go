@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -12,11 +13,14 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
 
 type fakeHost struct {
-	mu    sync.Mutex
-	calls []object
+	mu      sync.Mutex
+	calls   []object
+	nextErr error
 }
 
 func (f *fakeHost) methods() (map[string]bool, error) {
@@ -30,6 +34,11 @@ func (f *fakeHost) call(ctx context.Context, method string, args object) (json.R
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, args)
+	if f.nextErr != nil {
+		err := f.nextErr
+		f.nextErr = nil
+		return nil, err
+	}
 	return json.Marshal(object{"method": method, "sample": "one-copy-only"})
 }
 func openTest(t *testing.T) (*connection, *fakeHost, *bridge) {
@@ -231,6 +240,116 @@ func TestProjectWorkflowGrants(t *testing.T) {
 				}
 			} else if len(h.calls) != before+1 || h.calls[before]["context"] != c.workspace.reference {
 				t.Fatalf("missing or wrong context for %s", test.method)
+			}
+		}
+	}
+}
+
+type codedError struct{ code string }
+
+func (e codedError) Error() string { return e.code }
+func (e codedError) Code() string  { return e.code }
+
+func TestBuildExecuteModelTaskAndValidation(t *testing.T) {
+	c, h, _ := openTest(t)
+	c.allow(grants{Execute: true})
+
+	for _, tool := range inventory() {
+		if tool.name == "lithe_build_execute" {
+			if len(tool.required) != 1 || tool.required[0] != "instanceID" {
+				t.Fatalf("lithe_build_execute required = %v, want [instanceID]", tool.required)
+			}
+		}
+	}
+	for _, bad := range []object{
+		{"instanceID": "b"},
+		{"instanceID": "b", "taskID": "build", "modelTaskID": "compile"},
+		{"instanceID": "b", "modelTaskID": "compile", "targetID": "app"},
+	} {
+		data, _ := json.Marshal(c.invoke(t.Context(), call{"lithe_build_execute", bad}))
+		if !strings.Contains(string(data), "INVALID_ARGUMENTS") {
+			t.Fatalf("args %v returned %s, want INVALID_ARGUMENTS", bad, data)
+		}
+	}
+	if len(h.calls) != 0 {
+		t.Fatalf("invalid build/execute calls reached host: %+v", h.calls)
+	}
+	data, _ := json.Marshal(c.invoke(t.Context(), call{"lithe_build_execute", object{"instanceID": "b", "modelTaskID": "compile"}}))
+	if strings.Contains(string(data), `"error"`) || len(h.calls) != 1 || h.calls[0]["modelTaskID"] != "compile" {
+		t.Fatalf("modelTaskID-only call failed: %s, calls=%+v", data, h.calls)
+	}
+}
+
+func TestHostFailureCodeMapping(t *testing.T) {
+	c, h, _ := openTest(t)
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{codedError{"plugin.host.contextExpired"}, "WORKSPACE_CLOSED"},
+		{codedError{lithe.CodeSessionClosed}, "WORKSPACE_CLOSED"},
+		{codedError{"plugin.host.permissionDenied"}, "PERMISSION_DENIED"},
+		{errors.New("boom"), "OPERATION_FAILED"},
+	} {
+		h.mu.Lock()
+		h.nextErr = tc.err
+		h.mu.Unlock()
+		data, _ := json.Marshal(c.invoke(t.Context(), call{"lithe_diagnostics", object{}}))
+		if !strings.Contains(string(data), `"`+tc.want+`"`) {
+			t.Fatalf("%v mapped to %s, want %s", tc.err, data, tc.want)
+		}
+	}
+}
+
+func TestStdioStructuredErrorsAndExtensions(t *testing.T) {
+	withMsg := response(json.RawMessage(`{"error":{"code":"LAUNCH_FAILED","message":"executable missing"}}`), "structured")
+	content := withMsg["content"].([]object)
+	if withMsg["isError"] != true || len(content) != 1 || content[0]["text"] != "LAUNCH_FAILED: executable missing" {
+		t.Fatalf("structured error with message = %+v", withMsg)
+	}
+	codeOnly := response(json.RawMessage(`{"error":{"code":"PERMISSION_DENIED"}}`), "structured")
+	content = codeOnly["content"].([]object)
+	if codeOnly["isError"] != true || len(content) != 1 || content[0]["text"] != "PERMISSION_DENIED" {
+		t.Fatalf("structured error without message = %+v", codeOnly)
+	}
+
+	_, _, b := openTest(t)
+	requests := []string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lithe_project_inspect","arguments":{},"task":{"ttl":5000}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"lithe_project_inspect","arguments":[]}}`,
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	var out bytes.Buffer
+	if err := serveStdio(ctx, b, "structured", strings.NewReader(strings.Join(requests, "\n")), &out); err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(&out)
+	var okReply, badReply struct {
+		ID     int
+		Result object
+		Error  *struct{ Code int }
+	}
+	if err := dec.Decode(&okReply); err != nil {
+		t.Fatal(err)
+	}
+	if err := dec.Decode(&badReply); err != nil {
+		t.Fatal(err)
+	}
+	if okReply.ID != 1 || okReply.Error != nil || okReply.Result["isError"] != false {
+		t.Fatalf("2025-11-25 extension field rejected: %+v", okReply)
+	}
+	if badReply.ID != 2 || badReply.Error == nil || badReply.Error.Code != -32602 {
+		t.Fatalf("non-object arguments accepted: %+v", badReply)
+	}
+}
+
+func TestEmbeddedTranslationsIncludeConfigureHelp(t *testing.T) {
+	for _, lang := range []string{"en", "zh-Hans"} {
+		m := labels(lang)
+		for _, key := range []string{"help", "configureHelp", "executeHelp"} {
+			if strings.TrimSpace(m[key]) == "" {
+				t.Fatalf("%s missing %s translation", lang, key)
 			}
 		}
 	}

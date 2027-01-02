@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
 
 const maxRequest = 64 << 10
@@ -193,6 +195,23 @@ type call struct {
 
 func failure(code string) object { return object{"error": object{"code": code}} }
 
+func hostFailureCode(err error) string {
+	var code string
+	var sdk *lithe.SdkError
+	if errors.As(err, &sdk) {
+		code = sdk.Code()
+	} else if coded, ok := err.(interface{ Code() string }); ok {
+		code = coded.Code()
+	}
+	switch code {
+	case "plugin.host.contextExpired", lithe.CodeSessionClosed:
+		return "WORKSPACE_CLOSED"
+	case "plugin.host.permissionDenied":
+		return "PERMISSION_DENIED"
+	}
+	return "OPERATION_FAILED"
+}
+
 func (c *connection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || r.URL.Path != "/call" || r.Header.Get("Origin") != "" ||
 		subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+c.key)) != 1 {
@@ -268,7 +287,7 @@ func (c *connection) invoke(parent context.Context, req call) any {
 			return failure("TIMEOUT")
 		}
 		if err != nil {
-			return failure("OPERATION_FAILED")
+			return failure(hostFailureCode(err))
 		}
 		if len(raw) > 256<<10 || !json.Valid(raw) || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 			return failure("INVALID_RESPONSE")
