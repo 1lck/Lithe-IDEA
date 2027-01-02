@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,5 +155,46 @@ func TestMinimapPictureIsDrawnOnlyWhenItChanges(t *testing.T) {
 	canvas := paintIn(v, area)
 	if images := canvas.Images(); len(images) != 1 || float32(images[0].Bitmap.Width) != images[0].Bounds.Width*canvas.PixelScale() {
 		t.Fatalf("a canvas without a display scale has %d pictures", len(images))
+	}
+}
+
+// An open tab keeps its view, so the views shown longest ago must give up the pixels of their
+// minimap. A frame that was painted keeps what it shows, and the view draws the same picture
+// under a newer version when it is shown again.
+func TestOnlyRecentViewsKeepMinimapPixels(t *testing.T) {
+	area := gfx.Rect{Width: 800, Height: 400}
+	views := make([]*View, minimapPictureLimit+1)
+	for i := range views {
+		views[i] = newChromeView(t, coloredLines(400))
+	}
+	frame := paintAt(views[0], area, 2, Look{}).Images()[0].Bitmap
+	shown := bytes.Clone(frame.Pix)
+	if len(bytes.Trim(shown, "\x00")) == 0 {
+		t.Fatal("the minimap painted no bar")
+	}
+	for _, v := range views[1:] {
+		paintAt(v, area, 2, Look{})
+	}
+	first := views[0].mm.picture
+	if first.pix[0] != nil || first.pix[1] != nil || first.bitmap.Pix != nil {
+		t.Fatal("the view painted longest ago keeps its pixels")
+	}
+	for i, v := range views[1:] {
+		if v.mm.picture.bitmap.Pix == nil {
+			t.Fatalf("view %d lost its pixels within the limit", i+1)
+		}
+	}
+	if !bytes.Equal(frame.Pix, shown) {
+		t.Fatal("releasing the pixels changed a painted frame")
+	}
+	again := paintAt(views[0], area, 2, Look{}).Images()[0].Bitmap
+	if !bytes.Equal(again.Pix, shown) || again.ID != frame.ID || again.Version == frame.Version {
+		t.Fatalf("shown again: same pixels %v, id %x to %x, version %d to %d", bytes.Equal(again.Pix, shown), frame.ID, again.ID, frame.Version, again.Version)
+	}
+	last := views[len(views)-1]
+	picture := last.mm.picture
+	last.Close()
+	if last.mm.picture != nil || picture.bitmap.Pix != nil || slices.Contains(minimapPictures.recent, picture) {
+		t.Fatal("a closed view keeps its minimap picture")
 	}
 }
