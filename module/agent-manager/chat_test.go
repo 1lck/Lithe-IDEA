@@ -188,7 +188,8 @@ func TestAConversationWithoutItsCLI(t *testing.T) {
 				return pluginservice.ToolInstallation{}, test.reason
 			}
 			lithe.service.Contexts.OpenWithTrust(root, true)
-			lithe.conversations(root).click("New Sample Agent conversation")
+			window := lithe.conversations(root)
+			window.prompt("hello")
 			select {
 			case shown := <-lithe.window.messages:
 				if !strings.Contains(shown, test.shown) {

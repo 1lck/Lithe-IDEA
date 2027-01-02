@@ -96,7 +96,7 @@ func (a *Chat) Body(p *Project, conversation *Conversation, inEditor bool) {
 // agentDropArea makes box take the files dragged from the system onto a live or resumable
 // conversation, which attaches them to the next prompt.
 func (a *Chat) agentDropArea(box ui.Box, conversation *Conversation) ui.Box {
-	if !conversation.transcript.Live() && !a.canContinueDormant(conversation) {
+	if !conversation.draft && !conversation.transcript.Live() && !a.canContinueDormant(conversation) {
 		return box
 	}
 	a.dropAttachments(conversation)
@@ -307,16 +307,13 @@ func (a *Chat) agentTabHeader(p *Project, conversation *Conversation, layout age
 				label := i18n.Shared(lang, "desktop.agents.new")
 				startable := slices.ContainsFunc(v.catalog, a.canStartConversation)
 				ui.Part("new")
-				newButton, hit := a.agentHeaderButton(label, icons.AgentNew,
-					agentHeaderLook{text: label, wide: showLabels, on: v.menu == agentsMenuTabNew, disabled: !startable})
+				_, hit := a.agentHeaderButton(label, icons.AgentNew,
+					agentHeaderLook{text: label, wide: showLabels, disabled: !startable})
 				if hit {
 					ui.After(func() {
-						v.menu, v.menuFor = agentsMenuTabNew, conversation
+						v.menu, v.menuFor = agentsMenuNone, nil
+						a.newDraftConversation(p, true)
 					})
-				}
-				if v.menu == agentsMenuTabNew && v.menuFor == conversation {
-					ui.Part("new-menu")
-					a.agentsNewMenu(p, newButton, conversation)
 				}
 				count := ""
 				if n := len(conversation.transcript.Files.Session); n > 0 {

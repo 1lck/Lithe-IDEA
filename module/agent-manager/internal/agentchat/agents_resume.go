@@ -594,7 +594,8 @@ func (a *Chat) SendReady() {
 			a.continueConversation(p, conversation, surface)
 		}
 		a.advanceAgentRest(p, conversation)
-		if conversation.rest == nil && conversation.sendWhenReady && conversation.canSendPrompt() {
+		a.advanceDraftRestore(p, conversation)
+		if conversation.rest == nil && conversation.draftRestore == nil && conversation.sendWhenReady && conversation.canSendPrompt() {
 			conversation.sendWhenReady = false
 			a.sendPrompt(p, conversation, SurfaceButton)
 		}
