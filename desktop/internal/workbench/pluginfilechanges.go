@@ -78,6 +78,8 @@ func (a *App) finishSaveWaiters(d *document, err error) {
 	}
 }
 
+var errEditorBusy = errors.New("a native editor save is already in progress")
+
 // pluginSave writes d's current text the way the user's Save does, with the edits made while a
 // save ran, and calls done when d is clean or the save failed. It never asks the user: an
 // untitled or virtual document, a disk conflict and an input-method composition are refused
@@ -91,8 +93,11 @@ func (a *App) pluginSave(p *project, d *document, plugin string, done func(error
 		done(hostError(pluginservice.CodePreconditionFailed, "An untitled document is saved with documents/saveAs."))
 	case d.recoveredConflict || d.conflicted || d.recreateMissing:
 		done(hostError(pluginservice.CodeDiskChanged, "The file changed on disk; the user chooses which version to keep."))
-	case d.view.IsComposing():
+	case d.view.IsComposing() || d.custom.view.composing():
 		done(hostError(pluginservice.CodeBusy, "An input method composition is active."))
+	case d.custom.view != nil && d.custom.view.save != nil:
+		// The native save may itself be waiting for the caller's reply.
+		done(pluginSaveError(errEditorBusy))
 	case !d.saving && !d.dirty():
 		done(nil)
 	default:
@@ -118,6 +123,8 @@ func pluginSaveError(err error) error {
 		return hostError(pluginservice.CodeDiskChanged, "The file changed on disk; the user chooses which version to keep.")
 	case errors.Is(err, errComposing):
 		return hostError(pluginservice.CodeBusy, "An input method composition is active.")
+	case errors.Is(err, errEditorBusy):
+		return hostError(pluginservice.CodeBusy, "A native editor save is in progress.")
 	}
 	return hostError(pluginservice.CodeFailed, "The save failed: "+err.Error())
 }

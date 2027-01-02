@@ -626,7 +626,7 @@ func TestAnswerSettlesReceiptWhenHandlerPanics(t *testing.T) {
 				t.Fatalf("unexpected panic: %v", got)
 			}
 		}()
-		_ = New(&fakeKernel{}, services).answer(t.Context(), Session{ID: "session", Granted: []string{method}}, core.BackendEvent{
+		_ = New(&fakeKernel{}, services).answer(t.Context(), Session{ID: "session", Granted: []string{method}}, nil, core.BackendEvent{
 			Method: method, Result: json.RawMessage(`{"hostRequestID":"request","service":"workspace"}`),
 		})
 	}()
@@ -967,7 +967,7 @@ func TestServeDeniesAndReportsWhenHostAPIAuthorizeFails(t *testing.T) {
 		runner := New(kernel, newServices(&calls))
 		var reported int
 		runner.SetHostAPIFailed(func(context.Context, string, error) { reported++ })
-		err := runner.answer(ctx, Session{ID: "session-1", Granted: []string{stat}}, core.BackendEvent{
+		err := runner.answer(ctx, Session{ID: "session-1", Granted: []string{stat}}, nil, core.BackendEvent{
 			Method: stat, Result: json.RawMessage(`{"hostRequestID":"req-cancel","service":"workspace","params":{}}`),
 		})
 		if !errors.Is(err, context.Canceled) {
@@ -996,7 +996,7 @@ func TestServeDeniesAndReportsWhenHostAPIAuthorizeFails(t *testing.T) {
 				gotErr = err
 			}
 		})
-		if err := runner.answer(ctx, Session{ID: "session-1", Granted: []string{stat}}, core.BackendEvent{
+		if err := runner.answer(ctx, Session{ID: "session-1", Granted: []string{stat}}, nil, core.BackendEvent{
 			Method: stat, Result: json.RawMessage(`{"hostRequestID":"req-deadline-cancel","service":"workspace","params":{}}`),
 		}); err != nil {
 			t.Fatalf("answer: %v", err)

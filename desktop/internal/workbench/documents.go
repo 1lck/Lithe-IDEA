@@ -204,7 +204,13 @@ type document struct {
 	large bool
 }
 
-func (d *document) dirty() bool { return d.view.Dirty() || d.recreateMissing || d.encodingChanged }
+func (d *document) dirty() bool {
+	return d.dirtySnapshot() || d.custom.detachedInput != nil || d.custom.view.pendingInput()
+}
+
+func (d *document) dirtySnapshot() bool {
+	return d.view.Dirty() || d.recreateMissing || d.encodingChanged
+}
 
 // documentLocation is where a document should place its caret once it has
 // opened. line is one-based, as the editor and search results use; column is
@@ -1013,7 +1019,15 @@ func (a *App) focusDocument(id int) { a.focus = focusTarget{doc: id} }
 
 // saveDocument serializes writes for a document. A repeated request is coalesced,
 // and close waiters resume only after the latest editor contents are persisted.
-func (a *App) saveDocument(p *project, id int) { a.saveDocumentMode(p, id, saveUser) }
+func (a *App) saveDocument(p *project, id int) {
+	if d := p.docs.find(id); d != nil && d.custom.detachedInput == nil {
+		if v := d.custom.view; v != nil && v.native != nil && v.native.native != nil {
+			a.saveCustomEditor(p, d, v, saveUser)
+			return
+		}
+	}
+	a.saveDocumentMode(p, id, saveUser)
+}
 
 // saveMode says who asked for a save.
 type saveMode int
@@ -1043,9 +1057,24 @@ func saveActor(d *document, mode saveMode) *core.HistoryActor {
 
 // saveDocumentMode is saveDocument for whoever mode names.
 func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
+	a.saveAfterEditor(p, id, mode, false)
+}
+
+// Recheck disk guards after asynchronous input, keeping the original
+// mode so auto-save cannot ask for consent or overwrite a conflict.
+func (a *App) saveAfterEditor(p *project, id int, mode saveMode, ready bool) {
 	auto := mode == saveAuto
 	d := p.docs.find(id)
 	if d == nil || d.virtual {
+		return
+	}
+	if d.custom.detachedInput != nil {
+		switch mode {
+		case saveUser:
+			a.customEditorSaveFailed(d, errEditorConflict)
+		case savePlugin:
+			a.finishSaveWaiters(d, errEditorConflict)
+		}
 		return
 	}
 	if d.recoveredConflict {
@@ -1063,6 +1092,16 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 	if auto && (d.conflicted || d.recreateMissing || d.linkedAutoSaveOff) {
 		return
 	}
+	if v := d.custom.view; mode != saveUser && v.busy() {
+		if mode == savePlugin {
+			a.finishSaveWaiters(d, errEditorConflict)
+		} else if v.save == nil && !v.input.failed && d.dirtySnapshot() {
+			// Losing focus may cancel the timer just as a write is
+			// applied. Retry once the pending response or IME settles.
+			a.scheduleAutoSave(p, d)
+		}
+		return
+	}
 	if d.view.IsComposing() {
 		a.saveFailed(id, d.view.Revision(), d.name, errComposing)
 		return
@@ -1071,7 +1110,11 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 		d.saveAgain = true
 		return
 	}
-	if !d.dirty() {
+	if v := d.custom.view; auto && !ready && v != nil && v.native != nil && v.native.native != nil {
+		a.saveCustomEditor(p, d, v, saveAuto)
+		return
+	}
+	if !d.dirtySnapshot() {
 		return
 	}
 	// A large document is written from its rope and compared with the disk as the file is
@@ -1170,6 +1213,7 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			d.saving = false
 			defer a.scheduleDocumentChecks(p)
 			if err != nil {
+				d.custom.view.cancelSave()
 				d.saveAgain = false
 				a.finishSaveWaiters(d, err)
 				var required *documentio.HardLinkRequired
@@ -1237,6 +1281,17 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			if rel, relErr := filepath.Rel(p.root, path); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				a.refreshIndexingForChangedFiles(p, []string{filepath.ToSlash(rel)})
 			}
+			if v := d.custom.view; v != nil && v.save != nil && v.save.prior != nil {
+				close(v.save.prior)
+				// A native callback can be waiting for documents/save. Settle
+				// that write before asking the callback for its next snapshot.
+				if d.dirtySnapshot() || v.composing() || d.view.IsComposing() {
+					a.finishSaveWaiters(d, errEditorBusy)
+				} else {
+					a.finishSaveWaiters(d, nil)
+				}
+				return // Only the native save owns the close waiters.
+			}
 			if d.view.IsComposing() && d.dirty() && len(d.saveWaiters) > 0 {
 				// The text typed during the write is not settled; a plugin's save fails as busy.
 				a.finishSaveWaiters(d, errComposing)
@@ -1253,23 +1308,28 @@ func (a *App) saveDocumentMode(p *project, id int, mode saveMode) {
 			}
 			if (d.saveAgain || len(d.closeWaiters) > 0 || len(d.saveWaiters) > 0) && d.dirty() {
 				// Only a plugin waiting keeps the next write a plugin's, which asks nothing.
-				next := saveUser
-				if !d.saveAgain && len(d.closeWaiters) == 0 {
-					next = savePlugin
-				}
+				user := d.saveAgain || len(d.closeWaiters) > 0
 				d.saveAgain = false
-				a.saveDocumentMode(p, id, next)
+				if user {
+					a.saveDocument(p, id)
+				} else {
+					a.saveDocumentMode(p, id, savePlugin)
+				}
 				return
 			}
 			d.saveAgain = false
-			a.finishSaveWaiters(d, nil)
-			waiters := d.closeWaiters
-			d.closeWaiters = nil
-			for _, done := range waiters {
-				done(true)
-			}
+			a.finishDocumentSave(d, nil)
 		}
 	})
+}
+
+func (a *App) finishDocumentSave(d *document, err error) {
+	a.finishSaveWaiters(d, err)
+	waiters := d.closeWaiters
+	d.closeWaiters = nil
+	for _, done := range waiters {
+		done(err == nil)
+	}
 }
 
 // saveBeforeClose waits asynchronously for any in-flight save and the latest edits.
@@ -1282,7 +1342,7 @@ func (a *App) saveBeforeClose(p *project, d *document, done func(bool)) {
 		done(false)
 		return
 	}
-	if d.view.IsComposing() {
+	if d.view.IsComposing() || d.custom.view.composing() {
 		a.saveFailed(d.id, d.view.Revision(), d.name, errComposing)
 		done(false)
 		return
@@ -1296,7 +1356,11 @@ func (a *App) saveBeforeClose(p *project, d *document, done func(bool)) {
 		done(true)
 		return
 	}
-	if !d.saving && !d.dirty() {
+	// Even a clean native tab may have its first input queued in the
+	// view, before any backend request has reached the workbench.
+	v := d.custom.view
+	native := v != nil && v.native != nil && v.native.native != nil
+	if !d.saving && !d.dirty() && !native {
 		a.checkBeforeClose(p, d, done)
 		return
 	}
@@ -1307,7 +1371,9 @@ func (a *App) saveBeforeClose(p *project, d *document, done func(bool)) {
 		}
 		a.checkBeforeClose(p, d, done)
 	})
-	if !d.saving {
+	// Even during a disk write or an earlier drain, Close needs its
+	// own boundary for input received since the previous Save.
+	if native || !d.saving {
 		a.saveDocument(p, d.id)
 	}
 }
@@ -1438,12 +1504,15 @@ func (a *App) removeDocument(p *project, d *document) {
 	a.refreshOpenFilesSearchIfActive(p)
 }
 
-// Once the document is removed, a queued or in-flight disk check can no
-// longer deliver its result. Release its callers after teardown is complete.
+// Removal can cancel a native save before it ever reaches the disk
+// check. Detach both lists before callbacks can re-enter project close.
 func (d *document) abortPendingChecks() {
-	waiters := d.checkWaiters
-	d.checkWaiters = nil
-	for _, done := range waiters {
+	checks, saves := d.checkWaiters, d.closeWaiters
+	d.checkWaiters, d.closeWaiters = nil, nil
+	for _, done := range checks {
+		done(false)
+	}
+	for _, done := range saves {
 		done(false)
 	}
 }

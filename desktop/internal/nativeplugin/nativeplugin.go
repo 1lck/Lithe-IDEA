@@ -25,7 +25,7 @@ type Dependency struct {
 
 // Options identifies one explicitly approved library and one surface. Invoke
 // must already be scoped to PluginID, honor cancellation and support concurrent
-// calls for v2. Wake and Failed must be worker-safe;
+// calls for v2. Wake, Failed and EditorFailed must be worker-safe;
 // Wake schedules a frame, never synchronously entering View or Close.
 type Options struct {
 	EditorTitle                                         string // Visible document title, empty outside an editor tab.
@@ -35,9 +35,15 @@ type Options struct {
 	MaxPending                                          uint32 // v2: 1..256; zero means unspecified. v1 always permits one.
 	Dependencies                                        []Dependency
 	Wake                                                func()
-	Invoke                                              func(context.Context, string, json.RawMessage) (json.RawMessage, error)
-	Failed                                              func(error)
-	Execution                                           Execution
+	// Post schedules a callback on the window thread even for a hidden editor.
+	// It must enqueue the callback without invoking it synchronously.
+	Post   func(func())
+	Invoke func(context.Context, string, json.RawMessage) (json.RawMessage, error)
+	Failed func(error)
+	// EditorFailed takes ownership of each backend failure before the plugin
+	// receives its completion, even outside a save. Only the category is sent.
+	EditorFailed func(error)
+	Execution    Execution
 }
 
 // Session owns one Viva instance, not the process-lifetime library mapping.
@@ -177,7 +183,7 @@ func (s *Session) View() error {
 		}
 	}
 	if !s.slot.Active() {
-		return errors.Join(viewStep("inactive instance"), s.closeLocked())
+		return s.drawFailedLocked("inactive instance")
 	}
 	if reply := b.take(); reply != nil {
 		b.complete(s.slot.InstancePointer(), reply)
@@ -193,7 +199,7 @@ func (s *Session) View() error {
 	}
 	s.slot.View()
 	if !s.slot.Active() {
-		return errors.Join(viewStep("draw failed"), s.closeLocked())
+		return s.drawFailedLocked("draw failed")
 	}
 	b.wakePending()
 	return nil
@@ -245,6 +251,20 @@ func (s *Session) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.closeLocked()
+}
+
+func (s *Session) drawFailedLocked(step string) error {
+	b := s.bridge
+	// Stop admission and sample before cancelled workers can remove their
+	// calls. Normal Close deliberately discards the queue without rejection.
+	b.mu.Lock()
+	lost := len(b.pending) != 0
+	b.cancel()
+	b.mu.Unlock()
+	if lost && b.opts.EditorFailed != nil {
+		b.opts.EditorFailed(errEditorCall)
+	}
+	return errors.Join(viewStep(step), s.closeLocked())
 }
 
 func (s *Session) closeLocked() error {

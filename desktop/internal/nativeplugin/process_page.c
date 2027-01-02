@@ -153,7 +153,8 @@ static Page *file(uint64_t owner, uint64_t generation, uint32_t op, void *user, 
 }
 
 static void on_edit(uint64_t owner, uint64_t generation, const VEditEvent *event, void *user) {
-    (void)file(owner, generation, V_OP_TEXT_FIELD, user, &event->action, sizeof event->action, &event->value, NULL);
+    Page *page = file(owner, generation, V_OP_TEXT_FIELD, user, &event->action, sizeof event->action, &event->value, NULL);
+    if (page && event->action == V_EDIT_SUBMIT) page->submitted = true;
 }
 
 static void on_focus(uint64_t owner, uint64_t generation, const VFocusEvent *event, void *user) {
@@ -382,6 +383,7 @@ static void report(Page *page, const ProcOp *o, uint64_t id, int32_t status, uin
     w.text = text.len;
     uint32_t *edge = (uint32_t *)(out + o->edge);
     w.edges = *edge & o->edges;
+    if (w.edges && (proc_is_input(o->op) || proc_is_choice(o->op))) page->edited = true;
     *edge &= ~o->edges;
     put(&page->widgets, &w, sizeof w);
     put(&page->widgets, out, o->out);
@@ -515,6 +517,7 @@ static int32_t draw_page(uint64_t ctx, void *instance) {
     Page *page = instance;
     Walk all = {page, page->calls.p, page->calls.n};
     page->widgets.n = 0;
+    page->edited = false;
     page->drawn = true;
     page->frame = -1;
     proc_orders_begin(page, ctx);
@@ -588,13 +591,14 @@ void proc_page_renew(uintptr_t instance) {
     proc_orders_free(page);
     page->process++;
     page->theme = (VTheme){0};
-    page->other = page->other_theme = false;
+    page->other = page->other_theme = page->submitted = false;
 }
 
-const uint8_t *proc_page_widgets(uintptr_t instance, size_t *n) {
+const uint8_t *proc_page_widgets(uintptr_t instance, size_t *n, bool *edited) {
     Page *page = (Page *)instance;
     if (!page->drawn) return NULL;
     page->drawn = false;
+    *edited = page->edited;
     *n = page->widgets.n;
     return page->widgets.n ? page->widgets.p : (const uint8_t *)"";
 }
@@ -606,7 +610,7 @@ bool proc_page_moved(uintptr_t instance) {
     return moved;
 }
 
-const uint8_t *proc_page_news(uintptr_t instance, uint32_t sizes[4], size_t *n) {
+const uint8_t *proc_page_news(uintptr_t instance, uint32_t sizes[4], size_t *n, bool *submitted) {
     Page *page = (Page *)instance;
     if (!page->other) return NULL;
     page->news.n = 0;
@@ -621,6 +625,8 @@ const uint8_t *proc_page_news(uintptr_t instance, uint32_t sizes[4], size_t *n) 
     }
     sizes[2] = (uint32_t)page->news.n - sizes[0] - sizes[1];
     sizes[3] = (uint32_t)page->events.n;
+    *submitted = page->submitted;
+    page->submitted = false;
     put(&page->news, page->events.p, page->events.n);
     page->events.n = 0;
     page->other = page->other_theme = false;

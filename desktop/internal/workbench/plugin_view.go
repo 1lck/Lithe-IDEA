@@ -9,6 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/vivaui/viva/gfx"
@@ -22,13 +23,20 @@ import (
 // not, because the window closed, the project closed or the plugin changed, closes it. What the
 // view shows lives in memory only and ends with the showing; nothing is saved for it.
 
+type nativePluginView interface {
+	nativeplugin.EditorView
+	Draw(pluginview.Palette, bool)
+	Find() bool
+	Close()
+}
+
 // pluginViewState is one tool window's view in the open project.
 type pluginViewState struct {
 	window pluginservice.ToolWindow
 	// language is the interface language the view was opened in: the plugin returns its
 	// text in it, so a language change opens the view anew.
 	language i18n.Language
-	native   *pluginview.Native
+	native   nativePluginView
 	session  *pluginview.Session
 	images   *pluginview.Images
 	host     pluginview.Host
@@ -58,7 +66,9 @@ func pluginViewKey(window *pluginservice.ToolWindow) string {
 
 // close ends the showing and drops the images it read.
 func (v *pluginViewState) close() {
-	v.native.Close()
+	if v.native != nil {
+		v.native.Close()
+	}
 	v.session.Close()
 	v.images.Close()
 }
@@ -95,6 +105,7 @@ type pluginViewPlace struct {
 	// title is that of the editor tab a view of a tool window is in, and document the one a custom
 	// editor shows (EditedDocument.NativeDocument).
 	title, document string
+	editorFailed    func(error)
 	// refused is NativeOptions.Refused.
 	refused func(reason string)
 }
@@ -111,9 +122,10 @@ func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, place 
 		current.NativeView = &declaration
 		v := &pluginViewState{window: current, language: language}
 		v.native = pluginview.NewNative(pluginview.NativeOptions{
-			EditorTitle: place.title, EditorDocument: place.document, Source: current.NativeSource(root),
+			EditorTitle: place.title, EditorDocument: place.document, EditorFailed: place.editorFailed, Source: current.NativeSource(root),
 			Host: plugins, Context: ctx, Language: language, Refused: place.refused,
 			Wake: wake, Go: a.runPluginViewTask,
+			Post: func(apply func()) { a.post(func(*App) { apply() }) },
 			Failed: func(err error) {
 				a.backgroundFailedIn(pluginview.NativeFailureContext(ctx, err), "plugin_native_view", err)
 			},

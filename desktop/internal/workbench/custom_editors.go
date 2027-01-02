@@ -42,6 +42,8 @@ type customEditorState struct {
 	refused  string
 	view     *customEditorView
 	menuOpen bool
+	// A unique token for input lost on replacement, without retaining the view.
+	detachedInput *byte
 }
 
 // customEditorView is one showing of a custom editor. It lasts until the tab closes or shows the
@@ -52,9 +54,15 @@ type customEditorView struct {
 	process *processViewState
 	// focus is the control in the view that had the keyboard in the last paint, zero when none had.
 	focus gfx.ID
+	input nativeEditorInput
+	save  *customEditorSave
 }
 
 func (v *customEditorView) close() {
+	v.cancelSave()
+	if v.input.writes != nil {
+		v.input.writes.End()
+	}
 	if v.native != nil {
 		v.native.close()
 	}
@@ -175,7 +183,12 @@ func (a *App) customEditorOf(p *project, d *document) *pluginservice.CustomEdito
 // nil, and reports whether editor shows it.
 func (a *App) settleCustomEditor(d *document, editor *pluginservice.CustomEditor) bool {
 	if v := d.custom.view; v != nil && (editor == nil || !sameToolWindow(&v.editor.View, &editor.View) || v.language() != a.language()) {
+		unconfirmed := v.native != nil && v.leavesUnconfirmedInput()
 		d.custom.close()
+		if unconfirmed {
+			d.custom.detachedInput = new(byte)
+			a.customEditorSaveFailed(d, errEditorConflict)
+		}
 	}
 	return editor != nil
 }
@@ -231,6 +244,9 @@ func (a *App) customEditorBody(id string, p *project, d *document, editor *plugi
 		if !focused.IsZero() && slices.ContainsFunc(dc.Canvas.Hits()[before:], func(hit gfx.Hit) bool { return hit.ID == focused }) {
 			v.focus, p.docs.group = focused, d.group
 		}
+		if v.native != nil {
+			a.noteNativeEditorInput(v)
+		}
 	}).Children(func() {
 		if v.process != nil {
 			a.drawProcessView(v.process)
@@ -248,16 +264,22 @@ func (a *App) newCustomEditorView(p *project, d *document, editor pluginservice.
 		if !current() {
 			return
 		}
-		d.custom.close()
+		a.settleCustomEditor(d, nil)
 		d.custom.refused = editor.ID
 		a.notifyError(i18n.SharedFormat(a.language(), "desktop.customEditor.refused",
 			map[string]string{"editor": editor.View.Title, "file": d.name, "reason": reason}))
 	}
 	if editor.View.ProcessView == nil {
-		v.native = a.newPluginView(p, &editor.View, pluginViewPlace{
+		place := pluginViewPlace{
 			document: document.NativeDocument(),
 			refused:  func(reason string) { a.post(func(*App) { refused(reason) }) },
-		})
+		}
+		if a.plugins != nil && a.plugins.Backend != nil {
+			writes := a.plugins.Backend.BeginEditorSave(editor.View.PluginID, document.DocumentID)
+			v.input.writes = writes
+			place.editorFailed = writes.Reject
+		}
+		v.native = a.newPluginView(p, &editor.View, place)
 		return v
 	}
 	v.process = a.newProcessView(p, processViewOpening{

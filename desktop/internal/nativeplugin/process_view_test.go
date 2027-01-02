@@ -14,8 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/capi"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/desktop"
@@ -29,9 +31,11 @@ type viewPage struct {
 	restarts int
 	err      error
 	failed   chan error // the backend's
+	slow     chan struct{}
 	release  chan struct{}
 	stopped  chan struct{}
 	hidden   bool
+	before   func()
 	ticks    atomic.Int32
 	followed atomic.Int32
 }
@@ -51,13 +55,21 @@ func viewOptions(t testing.TB, flags ...string) Options {
 
 func openViewPage(t testing.TB, o Options) *viewPage {
 	t.Helper()
-	p := &viewPage{t: t, failed: make(chan error, 100), release: make(chan struct{}, 1), stopped: make(chan struct{}, 100)}
+	p := &viewPage{t: t, failed: make(chan error, 100), slow: make(chan struct{}, 1), release: make(chan struct{}, 1), stopped: make(chan struct{}, 100)}
 	o.Failed = func(err error) { p.failed <- err }
+	invoke := o.Invoke
 	o.Invoke = func(ctx context.Context, function string, params json.RawMessage) (json.RawMessage, error) {
 		switch function {
 		case "slow":
 			select {
+			case p.slow <- struct{}{}:
+			default:
+			}
+			select {
 			case <-p.release:
+				if invoke != nil {
+					return invoke(ctx, function, params)
+				}
 				return json.RawMessage(`"slow"`), nil
 			case <-ctx.Done():
 				p.stopped <- struct{}{}
@@ -84,6 +96,9 @@ func openViewPage(t testing.TB, o Options) *viewPage {
 }
 
 func (p *viewPage) view() {
+	if p.before != nil {
+		p.before()
+	}
 	if p.err != nil || p.hidden {
 		return
 	}
@@ -357,6 +372,380 @@ func TestCustomEditorIsToldItsDocument(t *testing.T) {
 	if err == nil || InitializationStep(err) != "editor document" {
 		t.Fatal(err)
 	}
+}
+
+// B is already in the editor when Save is pressed, but only A's completion
+// can submit it. C is independent and must wait for the window's snapshot.
+func TestCustomEditorSaveOrdersNativeCalls(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t, "-DEDITOR_INPUT")
+	o.Surface, o.EditorTitle, o.EditorDocument = "customEditor:test", "", `{"documentID":"d1","path":"a.md"}`
+	for _, execution := range []Execution{{Mode: InProcess}, isolated(t)} {
+		o.Execution = execution
+		window := make(chan func(), 1)
+		o.Post = func(f func()) { window <- f }
+		p := openViewPage(t, o)
+		p.untilText("customEditor:test, zh-CN, 64 calls, " + o.EditorDocument)
+		p.click("Focus")
+		p.untilText("|")
+		checkTerminal(t, p.h.Type("A"))
+		receive(t, p.slow)
+		checkTerminal(t, p.h.Type("B"))
+		ready, release := p.OpenedView.(EditorView).BeginEditorSave()
+		t.Cleanup(release)
+		checkTerminal(t, p.h.Type("C"))
+		p.untilText("ABC|")
+		waiting := func(input string) {
+			t.Helper()
+			select {
+			case err := <-ready:
+				t.Fatalf("mode %d: save overtook %s: %v", execution.Mode, input, err)
+			default:
+			}
+			if len(p.failed) != 0 {
+				t.Fatalf("mode %d: C ran before the snapshot", execution.Mode)
+			}
+		}
+		waiting("A")
+		p.hidden = true
+		p.release <- struct{}{}
+		if execution.Mode == InProcess {
+			receive(t, window)()
+		}
+		select {
+		case <-p.slow:
+		case err := <-ready:
+			t.Fatalf("mode %d: save finished before B started: %v", execution.Mode, err)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("mode %d: A's callback did not dispatch B", execution.Mode)
+		}
+		waiting("B")
+		p.release <- struct{}{}
+		if execution.Mode == InProcess {
+			receive(t, window)()
+		}
+		// Both modes must deliver replies while another tab owns the frame.
+		if err := receive(t, ready); err != nil {
+			t.Fatalf("mode %d: later failure reached the save: %v", execution.Mode, err)
+		}
+		if len(p.failed) != 0 {
+			t.Fatal("later call ran before the save snapshot")
+		}
+		p.hidden = false
+		p.untilText(`answer 2 to 102: 0 "slow"`)
+		release()
+		if err := receive(t, p.failed); !strings.Contains(err.Error(), "backend failed") {
+			t.Fatal(err)
+		}
+		p.untilText("answer 3 to 101: 4 ")
+	}
+}
+
+func TestCustomEditorSaveCallbackRetry(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t, "-DEDITOR_RETRY")
+	o.Surface, o.EditorTitle, o.EditorDocument = "customEditor:test", "", `{"documentID":"d1","path":"a.md"}`
+	for _, execution := range []Execution{{Mode: InProcess}, isolated(t)} {
+		for _, observe := range []bool{true, false} {
+			o.Execution = execution
+			failures := make(chan error, 3)
+			o.EditorFailed = nil
+			if observe {
+				o.EditorFailed = func(err error) { failures <- err }
+			}
+			o.Invoke = func(_ context.Context, _ string, params json.RawMessage) (json.RawMessage, error) {
+				if string(params) == "[]" {
+					return nil, errors.Join(errors.New("private detail"), context.DeadlineExceeded)
+				}
+				return json.RawMessage("true"), nil
+			}
+			p := openViewPage(t, o)
+			p.untilText("customEditor:test, zh-CN, 64 calls, " + o.EditorDocument)
+			p.click("Fail")
+			p.untilText("answer 1 to 101: 4 ")
+			if observe && (len(failures) != 1 || receive(t, failures) != errEditorCall) {
+				t.Fatalf("mode %d: delivered failure was invisible before save", execution.Mode)
+			}
+
+			p.click("Slow")
+			receive(t, p.slow)
+			ready, release := p.OpenedView.(EditorView).BeginEditorSave()
+			t.Cleanup(release)
+			p.release <- struct{}{}
+			p.untilText("answer 2 to 100: 4 ")
+			receive(t, p.slow)
+			if observe && (len(failures) != 1 || receive(t, failures) != context.DeadlineExceeded) {
+				t.Fatalf("mode %d: retry overtook failure notification", execution.Mode)
+			}
+			select {
+			case err := <-ready:
+				t.Fatalf("mode %d: save overtook retry: %v", execution.Mode, err)
+			default:
+			}
+			p.release <- struct{}{}
+			p.untilText("answer 3 to 102: 0 true")
+			var want error
+			if !observe {
+				want = context.DeadlineExceeded
+			}
+			if len(failures) != 0 {
+				t.Fatalf("mode %d: repeated failure after successful retry", execution.Mode)
+			}
+			if err := receive(t, ready); err != want {
+				t.Fatalf("mode %d, observe %t: save returned %v, want %v", execution.Mode, observe, err, want)
+			}
+			release()
+		}
+	}
+}
+
+func TestCustomEditorSaveDrainsSubmitBeforeNextFrame(t *testing.T) {
+	lockSettingsTest(t)
+	for _, unsupported := range []bool{false, true} {
+		flags := []string{"-DEDITOR_SUBMIT"}
+		if unsupported {
+			flags = append(flags, "-DUNSUPPORTED")
+		}
+		o := viewOptions(t, flags...)
+		o.Surface, o.EditorTitle, o.EditorDocument = "customEditor:test", "", `{"documentID":"d1","path":"a.md"}`
+		o.Execution = isolated(t)
+		p := openViewPage(t, o)
+		p.untilText("customEditor:test, zh-CN, 64 calls, " + o.EditorDocument)
+		p.click("Focus")
+		p.untilText("|")
+		checkTerminal(t, p.h.Type("edit"))
+		p.untilText("edit|")
+
+		// Key may repaint synchronously. Switch tabs before that repaint
+		// can forward the submit to the helper through View.
+		edits := capi.Stats().EditCallbacks
+		p.before = func() { p.hidden = capi.Stats().EditCallbacks != edits }
+		checkTerminal(t, p.h.Driver().Key(gfx.KeyEnter, 0))
+		if capi.Stats().EditCallbacks == edits {
+			t.Fatal("Enter did not submit the field")
+		}
+		ready, release := p.process().BeginEditorSave()
+		t.Cleanup(release)
+		p.hidden = true
+		select {
+		case <-p.slow:
+		case err := <-ready:
+			t.Fatalf("save overtook submit: %v", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("submit did not dispatch the edit")
+		}
+		select {
+		case err := <-ready:
+			t.Fatalf("save overtook the pending edit: %v", err)
+		default:
+		}
+		p.release <- struct{}{}
+		err := receive(t, ready)
+		release()
+		if unsupported {
+			if e, ok := errors.AsType[*UnsupportedError](err); !ok || e.Operation != vivaCustomLayout {
+				t.Fatalf("save missed the failed redraw: %v", err)
+			}
+		} else {
+			checkTerminal(t, err)
+			if p.process().EditorInputPending() {
+				t.Fatal("hidden page still holds the acknowledged submit")
+			}
+		}
+	}
+}
+
+func TestCustomEditorPendingUntilHelperCompletion(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t, "-DEDITOR_INPUT")
+	o.Surface, o.EditorTitle, o.EditorDocument = "customEditor:test", "", `{"documentID":"d1","path":"a.md"}`
+	o.Execution = isolated(t)
+	returned := make(chan context.Context, 2)
+	o.Invoke = func(ctx context.Context, _ string, _ json.RawMessage) (json.RawMessage, error) {
+		returned <- ctx
+		return json.RawMessage("null"), nil
+	}
+	p := openViewPage(t, o)
+	p.untilText("Package 0")
+	p.click("Focus")
+	p.untilText("|")
+	checkTerminal(t, p.h.Type("A"))
+	receive(t, p.slow)
+	checkTerminal(t, p.h.Type("B"))
+	p.untilText("AB|")
+
+	// Leave a fresh page unconsumed so the helper cannot deliver A until Save.
+	v := p.process()
+	p.hidden = true
+	if _, ok := v.link.ask(5*time.Second, true, procNotify, appendWords(nil, 1, 0), []byte("x")); !ok {
+		t.Fatal("helper did not publish the hidden page")
+	}
+	p.release <- struct{}{}
+	waitClosed(t, "A to leave backend admission", receive(t, returned).Done())
+	if len(v.held) != 0 || !v.EditorInputPending() {
+		t.Fatal("replacement would lose B queued behind A's completion")
+	}
+	ready, release := v.BeginEditorSave()
+	defer release()
+	receive(t, p.slow)
+	p.release <- struct{}{}
+	checkTerminal(t, receive(t, ready))
+	release()
+	if v.EditorInputPending() {
+		t.Fatal("completed callbacks still prevent replacement")
+	}
+}
+
+func TestCustomEditorCrashBeforeInvoke(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t, "-DEDITOR_INPUT", "-DCRASH_BEFORE_INVOKE")
+	o.Surface, o.EditorTitle, o.EditorDocument = "customEditor:test", "", `{"documentID":"d1","path":"a.md"}`
+	o.Execution = isolated(t)
+	writes := new(pluginbackend.Runner).BeginEditorSave(o.PluginID, "d1")
+	defer writes.End()
+	o.EditorFailed = writes.Reject
+	p := openViewPage(t, o)
+	p.untilText("Package 0")
+	for i, input := range []string{"test", "A"} {
+		p.click("Focus")
+		p.untilText("|")
+		checkTerminal(t, p.h.Type(input))
+		if i == 0 {
+			// An ordinary page acknowledged the text. The button itself
+			// remains held when the helper dies, but isn't an edit.
+			p.untilText("test|")
+			p.click("Crash")
+		}
+		p.until("replacement editor", func() bool {
+			return p.restarts == i+1 && p.process().link != nil && !p.process().renewed && slices.Contains(p.h.Texts(), "Package 0")
+		})
+		ready, release := p.process().BeginEditorSave()
+		t.Cleanup(release)
+		err := receive(t, ready)
+		release()
+		checkTerminal(t, err)
+		if writes.Pending() != (i == 1) {
+			t.Fatalf("after %q, unexpected rejection generation %d", input, writes.Rejection())
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := writes.Wait(ctx); !errors.Is(err, errEditorCall) {
+		t.Fatalf("save after restart forgot the lost input: %v", err)
+	}
+	if !writes.DiscardRejected(writes.Rejection()) || writes.Pending() {
+		t.Fatal("lost input still blocks close after explicit discard")
+	}
+}
+
+func TestCustomEditorDrawFailureBeforeCompletion(t *testing.T) {
+	o := viewOptions(t, "-DEDITOR_INPUT", "-DFAIL_DRAW_ON_NOTIFY")
+	o.Surface, o.EditorTitle, o.EditorDocument = "customEditor:test", "", `{"documentID":"d1","path":"a.md"}`
+	t.Run("inProcess", func(t *testing.T) {
+		o.Execution = Execution{Mode: InProcess}
+		checkEditorDrawFailure(t, o)
+	})
+	t.Run("isolated", func(t *testing.T) {
+		o.Execution = isolated(t)
+		checkEditorDrawFailure(t, o)
+	})
+}
+
+func checkEditorDrawFailure(t *testing.T, o Options) {
+	t.Helper()
+	lockSettingsTest(t)
+	writes := new(pluginbackend.Runner).BeginEditorSave(o.PluginID, "d1")
+	defer writes.End()
+	o.EditorFailed = writes.Reject
+	p := openViewPage(t, o)
+	p.untilText("Package 0")
+	p.click("Focus")
+	p.untilText("|")
+	checkTerminal(t, p.h.Type("A"))
+	receive(t, p.slow)
+	// The page has acknowledged A, but its backend call is still blocked.
+	p.untilText("A|")
+	if !p.Notify("redraw", nil) {
+		t.Fatal("redraw notification refused")
+	}
+	p.untilError()
+	if o.Execution.Mode == Isolated {
+		if !strings.Contains(p.err.Error(), "could not draw") {
+			t.Fatalf("unexpected isolated view failure: %v", p.err)
+		}
+	} else if InitializationStep(p.err) != "draw failed" {
+		t.Fatalf("unexpected view failure: %v", p.err)
+	}
+	receive(t, p.stopped)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for range 2 {
+		if err := writes.Wait(ctx); !errors.Is(err, errEditorCall) || !writes.Pending() {
+			t.Fatalf("save retry forgot the undelivered callback: %v", err)
+		}
+	}
+	if !writes.DiscardRejected(writes.Rejection()) || writes.Pending() {
+		t.Fatal("lost input still blocks close after explicit discard")
+	}
+}
+
+func TestCustomEditorCrashBeforeSave(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t, "-DEDITOR_INPUT")
+	o.Surface, o.EditorTitle, o.EditorDocument = "customEditor:test", "", `{"documentID":"d1","path":"a.md"}`
+	o.Execution = isolated(t)
+	writes := new(pluginbackend.Runner).BeginEditorSave(o.PluginID, "d1")
+	defer writes.End()
+	o.EditorFailed = writes.Reject
+	p := openViewPage(t, o)
+	p.untilText("Package 0")
+	p.click("Focus")
+	p.untilText("|")
+	checkTerminal(t, p.h.Type("A"))
+	receive(t, p.slow)
+	p.untilText("A|")
+	p.click("Crash")
+	p.until("replacement editor", func() bool {
+		return p.restarts == 1 && p.process().link != nil && !p.process().renewed && slices.Contains(p.h.Texts(), "Package 0")
+	})
+	ready, release := p.process().BeginEditorSave()
+	defer release()
+	checkTerminal(t, receive(t, ready))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := writes.Wait(ctx); !errors.Is(err, errEditorCall) || !writes.Pending() {
+		t.Fatalf("save or close forgot the previous process's input: %v", err)
+	}
+	if !writes.DiscardRejected(writes.Rejection()) || writes.Pending() {
+		t.Fatal("explicit discard did not clear the lost input")
+	}
+}
+
+func TestCustomEditorSaveDoesNotCrossRestart(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t)
+	o.Surface, o.EditorTitle, o.EditorDocument = "customEditor:test", "", `{"documentID":"d1","path":"a.md"}`
+	o.Execution = isolated(t)
+	p := openViewPage(t, o)
+	const old = `answer 1 to 1: 0 {"function":"list","params":{"page":1}}`
+	p.untilText("Package 0")
+	p.click("Reload")
+	p.untilText(old)
+	p.click("Slow")
+	receive(t, p.slow)
+	ready, release := p.process().BeginEditorSave()
+	defer release()
+	p.click("Crash")
+	if err := receive(t, ready); !errors.Is(err, context.Canceled) {
+		t.Fatalf("save survived its process: %v", err)
+	}
+	p.until("replacement editor", func() bool {
+		return p.restarts == 1 && !slices.Contains(p.h.Texts(), old) && slices.Contains(p.h.Texts(), "Package 0")
+	})
+	next, releaseNext := p.process().BeginEditorSave()
+	defer releaseNext()
+	release() // a late release belongs to the dead process
+	checkTerminal(t, receive(t, next))
 }
 
 // Both in-process and isolated views deliver lithe_native_notify on the UI thread,
