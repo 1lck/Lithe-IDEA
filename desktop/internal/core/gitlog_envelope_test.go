@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Compare against the ordinary Execute path, including error classification.
+// Decoding in one pass agrees with decoding the envelope first, including error classification.
 func TestGraphResultEnvelope(t *testing.T) {
 	const command = "git.graphProjection"
 	for _, tc := range []struct {
@@ -28,10 +28,10 @@ func TestGraphResultEnvelope(t *testing.T) {
 				cancel()
 			}
 			var want Graph
-			var got graphResult
-			wantErr := decodeResponse(ctx, command, []byte(tc.wire), &want)
+			var got Graph
+			wantErr := decodeEnvelope(ctx, command, []byte(tc.wire), &want)
 			gotErr := decodeResponse(ctx, command, []byte(tc.wire), &got)
-			if !reflect.DeepEqual(gotErr, wantErr) || !reflect.DeepEqual(Graph(got), want) {
+			if !reflect.DeepEqual(gotErr, wantErr) || !reflect.DeepEqual(got, want) {
 				t.Fatalf("graph reply = (%+v, %v), generic = (%+v, %v)", got, gotErr, want, wantErr)
 			}
 		})
