@@ -87,6 +87,10 @@ func ActivateWithLogger(emitter coreapi.LogEmitter) func() error {
 // captureLoginEnvironment starts the user's shell as an interactive login shell and returns its
 // environment, or nil when it fails or does not finish within timeout. A shell that runs too long
 // is ended with every job its profile left in its process group.
+//
+// The shell gets its own session. In the session of a terminal Lithe was started from, an
+// interactive shell outside the foreground process group is stopped as soon as it asks for that
+// terminal, and would stay so until the timeout.
 func captureLoginEnvironment(ctx context.Context, emitter coreapi.LogEmitter, source string, timeout time.Duration) map[string]string {
 	shell := os.Getenv("SHELL")
 	if !strings.HasPrefix(shell, "/") {
@@ -100,7 +104,7 @@ func captureLoginEnvironment(ctx context.Context, emitter coreapi.LogEmitter, so
 	defer cancel()
 	command := exec.CommandContext(runCtx, shell, "-ilc", "printf '"+marker+"'; /usr/bin/env -0; printf '"+marker+"'")
 	command.Env = append(RestoreInheritedPath(os.Environ()), SkipVariable+"=1")
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	command.Cancel = func() error {
 		if command.Process == nil {
 			return nil
