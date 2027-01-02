@@ -189,7 +189,7 @@ func (a *App) drainRemoteGitWatch(p *project, w *remoteGitWatch) {
 		a.addGitPath(p, path)
 	}
 	if lost || (p.observe.full && len(p.observe.paths) != 0) {
-		// A full status read skips classification of all pending paths.
+		// A partial remote batch cannot rule out structural changes.
 		p.observe.nestedResync = true
 	}
 	a.scheduleGitObservation(p)

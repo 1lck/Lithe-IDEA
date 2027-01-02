@@ -54,6 +54,11 @@ func ReadBranch(ctx context.Context, kernel Interpreter, root string) (string, e
 			gitdir = filepath.Join(root, gitdir)
 		}
 	}
+	return ReadHead(ctx, kernel, gitdir)
+}
+
+// ReadHead reads the checkout's own HEAD when the watcher already knows its Git directory.
+func ReadHead(ctx context.Context, kernel Interpreter, gitdir string) (string, error) {
 	text, err := readMetadata(ctx, filepath.Join(gitdir, "HEAD"))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil

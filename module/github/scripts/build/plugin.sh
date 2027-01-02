@@ -156,6 +156,7 @@ fi
 if [[ $mode != package ]]; then
     "$zig" fmt --check frontend/*.zig
     "$zig" test frontend/markdown.zig
+    "$zig" test frontend/syntax.zig
     git -C "$core" show "$core_rev:shared/plugins/contract/v1/plugin-manifest.schema.json" > "$work/schema.json"
     "$python" -c 'import json,jsonschema,sys; jsonschema.validate(*[json.load(open(p)) for p in sys.argv[1:]])' "$pkg/plugin.json" "$work/schema.json"
     native_libs=$(cat "$cache/native-static-libs.txt")
@@ -165,17 +166,19 @@ if [[ $mode != package ]]; then
     cp tests/*_test.go "$work/"
     export GITHUB_PANEL_SHOTS="$PWD/.artifacts/screenshots"
     before=$(find "$pkg" -type f -exec shasum -a 256 {} + | sort)
-    # Keep the two screenshot-heavy groups and remaining race tests bounded.
+    # Each group stays well under its time limit. Names that match nothing pass silently, so go by prefix.
     (
         cd "$work"
         go mod verify
         race=(go test -mod=readonly -race -p 3 -tags "$tags" -count=1 -timeout=60s -v)
         panels='TestAccountAndPalette|TestPanelCancelRetry|TestMixedReviewRows'
-        reviews='TestReviewResize|TestReviewLayout'
+        pages='Test(Page|Code|Review).*'
+        creates='TestCreate.*'
         "${race[@]}" -run "^($panels)$" .
-        "${race[@]}" -run "^($reviews)$" .
-        "${race[@]}" -skip "^($panels|$reviews)$" .
-        GITHUB_PANEL_ISOLATED=1 "${race[@]}" -run '^Test(AccountChangeDropsDraft|RevocationWakesOtherSurface|PreferenceSyncKeepsCreateTarget|HiddenSurfaceSkipsRefresh|HiddenViewRechecksIdentity)$' .
+        "${race[@]}" -run "^($pages)$" .
+        "${race[@]}" -run "^($creates)$" .
+        "${race[@]}" -skip "^($panels|$pages|$creates)$" .
+        GITHUB_PANEL_ISOLATED=1 "${race[@]}" -run '^Test(AccountChangeDropsDraft|RevocationWakesOtherSurface|PreferenceSyncKeepsCreateTarget|HiddenSurfaceSkipsRefresh|HiddenViewRechecksIdentity|PageWidths|CodeFolders|MixedReviewRows|CreatePullRequest|CreateKeepsWhatWasWritten|AccountLifecycle)$' .
     )
     if [[ $mode == check ]]; then
         "$zig" fmt --check backend/*.zig

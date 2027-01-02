@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -9,6 +10,40 @@ import (
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/desktop"
 )
+
+func TestCollapsedBackgroundTaskDoesNotContinuouslyRepaint(t *testing.T) {
+	p := &project{}
+	a := &App{project: p, text: i18n.For(i18n.English), systemLanguage: i18n.English}
+	a.theme, a.colors = lightLook()
+	a.pluginServers = map[string]*pluginServer{
+		"fixture": {project: p, preparingProject: true},
+	}
+	page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+		ui.Column().Fill().Children(func() {
+			ui.Spacer()
+			a.backgroundTasksStatus()
+		})
+	}})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 300}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	h := &harness{t: t, app: a, driver: driver}
+	if err := driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if driver.Transitioning() {
+		t.Fatal("collapsed task still requests display-rate frames")
+	}
+	h.sendNamed(h.shared("desktop.status.preparingProject"))
+	if err := driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if !h.shows("fixture") || !driver.Transitioning() {
+		t.Fatal("the task did not open its progress details")
+	}
+}
 
 func TestChromeButtonLabelReuse(t *testing.T) {
 	a := &App{chrome: newChromeState(), text: i18n.For(i18n.English)}

@@ -25,7 +25,7 @@ VOLUME = re.compile(r'official-plugins-([1-9]\d*)')
 TARGETS = ('darwin-arm64', 'darwin-amd64', 'linux-amd64', 'linux-arm64', 'windows-amd64')
 BUILD_INPUTS = ['scripts/ci/common/module-target.sh', 'scripts/ci/common/module_image.py',
                 'scripts/ci/common/official_plugins.py', 'scripts/ci/common/desktop-packages.mjs',
-                '.github/workflows/official-plugins.yml',
+                'scripts/ci/common/apple_sdk.py', '.github/workflows/official-plugins.yml',
                 '.github/actions/setup-module-build', '.github/actions/setup-macos-cross',
                 'scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh',
                 'scripts/desktop/build-desktop-core.sh', 'desktop/go.mod', 'desktop/go.sum',

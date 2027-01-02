@@ -187,6 +187,9 @@ type launchParams struct {
 	AgentID string `json:"agentID"`
 	Cwd     string `json:"cwd"`
 	Resume  string `json:"resume,omitempty"`
+	// Unattended asks for a CLI that does not ask for permission. Only the plugin knows how its CLI
+	// is told that; one that does not know the field starts as usual.
+	Unattended bool `json:"unattended,omitempty"`
 	*startedParams
 }
 
@@ -231,7 +234,7 @@ func (r *Runtime) startSession(ctx context.Context, request *agents.StartRequest
 	if err != nil {
 		return none, invalid("agents.backendUnavailable", "The agent plugin's backend is not running.")
 	}
-	params := launchParams{AgentID: agent.AgentID, Cwd: request.Cwd, Resume: request.Resume}
+	params := launchParams{AgentID: agent.AgentID, Cwd: request.Cwd, Resume: request.Resume, Unattended: request.Unattended}
 	var answer jsontext.Value
 	timeout := cmp.Or(time.Duration(native.TimeoutMilliseconds)*time.Millisecond, launchTimeout)
 	if err := link.Call(native.Function, params, &answer, timeout); err != nil {

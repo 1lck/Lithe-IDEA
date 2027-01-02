@@ -58,7 +58,7 @@ func (a *Chat) CheckCLI(ctx context.Context, agent agents.CatalogAgent, root, ve
 	ctx, cancel := context.WithTimeout(ctx, agentCallTimeout)
 	defer cancel()
 	kernel := a.agentKernel
-	session, cursor, _, err := a.startAgentSession(ctx, kernel, a.host.Backends(), agent, root, "", "", loginenv.Environ())
+	session, cursor, _, err := a.startAgentSession(ctx, kernel, a.host.Backends(), agent, root, "", "", false, loginenv.Environ())
 	if err != nil {
 		return err
 	}

@@ -221,6 +221,21 @@ func TestAgentRestWakesOnTypingAndRestoresSettingsBeforeSending(t *testing.T) {
 
 // A setting that does not come back holds the message, since it may be the one that says what
 // the agent does without asking.
+// A conversation that runs unattended is started the same way again, and no other one is.
+func TestAgentRestKeepsAConversationUnattended(t *testing.T) {
+	for _, unattended := range []bool{false, true} {
+		f := newRestFixture(t)
+		f.conversation.unattended = unattended
+		f.rest()
+		f.app.wakeForInput(f.app.project(), f.conversation)
+		f.awake()
+		var request agents.StartRequest
+		if sent := f.core.Sent("agents.start"); len(sent) != 1 || json.Unmarshal(sent[0], &request) != nil || request.Resume != "recorded-1" || request.Unattended != unattended {
+			t.Errorf("unattended %v: started with %s", unattended, sent)
+		}
+	}
+}
+
 func TestAgentRestHoldsTheMessageWhenASettingIsLost(t *testing.T) {
 	f := newRestFixture(t)
 	f.rest()

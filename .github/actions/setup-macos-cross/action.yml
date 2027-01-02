@@ -1,12 +1,16 @@
 name: Set up macOS cross-compilation
-description: Install LLVM, the configured SDK and rcodesign on Ubuntu x64.
+description: Install LLVM, the macOS SDK and rcodesign on Ubuntu.
 inputs:
+  sdk-sha256:
+    description: Expected digest of the private SDK archive
+    default: ''
   sdk-url:
     description: Private macOS SDK archive URL
-    required: true
-  sdk-sha256:
-    description: Expected digest of the SDK archive
-    required: true
+    default: ''
+outputs:
+  sdk-id:
+    description: SDK source for the shared desktop Core cache key
+    value: ${{ inputs.sdk-sha256 || 'apple' }}
 runs:
   using: composite
   steps:
@@ -16,22 +20,36 @@ runs:
         SDK_SHA256: ${{ inputs.sdk-sha256 }}
       run: |
         set -euo pipefail
-        [[ "$SDK_URL" == https://* && "$SDK_SHA256" =~ ^[a-f0-9]{64}$ ]] || {
-          echo 'Configure LITHE_MACOS_SDK_URL and LITHE_MACOS_SDK_SHA256 (docs/ci-builds.md).' >&2
+        [[ ( -z "$SDK_URL" && -z "$SDK_SHA256" ) || ( "$SDK_URL" == https://* && "$SDK_SHA256" =~ ^[a-f0-9]{64}$ ) ]] || {
+          echo 'Configure both private SDK inputs or clear both to use Apple (docs/ci-builds.md).' >&2
           exit 1
         }
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19
+        sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libarchive-tools python3 curl
         echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+        if [[ -z "$SDK_SHA256" ]]; then
+          python3 scripts/ci/common/apple_sdk.py "$RUNNER_TEMP/MacOSX.sdk"
+        else
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --retry 3 -fsSL "$SDK_URL" -o sdk.tar
+          echo "$SDK_SHA256  sdk.tar" | sha256sum -c -
+          mkdir MacOSX.sdk
+          # Ignore macOS file flag metadata (SCHILY.fflags) in bsdtar archives.
+          tar --warning=no-unknown-keyword -xf sdk.tar -C MacOSX.sdk
+        fi
+        echo "SDKROOT=$RUNNER_TEMP/MacOSX.sdk" >> "$GITHUB_ENV"
+    - shell: bash
+      run: |
+        set -euo pipefail
         cd "$RUNNER_TEMP"
-        curl --proto '=https' --retry 3 -fsSL "$SDK_URL" -o sdk.tar
-        echo "$SDK_SHA256  sdk.tar" | sha256sum -c -
-        mkdir MacOSX.sdk
-        # Ignore macOS file flag metadata (SCHILY.fflags) in bsdtar archives.
-        tar --warning=no-unknown-keyword -xf sdk.tar -C MacOSX.sdk
-        echo "SDKROOT=$PWD/MacOSX.sdk" >> "$GITHUB_ENV"
+        cpu=$(uname -m)
+        case "$cpu" in
+          x86_64) digest=dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002 ;;
+          aarch64) digest=4af92c87ddf52f5f2d1258a3b4e56c7dcb8f1b2468df744976c5f139e031961f ;;
+          *) echo "Unsupported rcodesign host: $cpu" >&2; exit 1 ;;
+        esac
         mkdir mac-tools
-        curl --retry 3 -fsSL https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz -o rcodesign.tar.gz
-        echo 'dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  rcodesign.tar.gz' | sha256sum -c -
+        curl --proto '=https' --retry 3 -fsSL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-$cpu-unknown-linux-musl.tar.gz" -o rcodesign.tar.gz
+        echo "$digest  rcodesign.tar.gz" | sha256sum -c -
         tar -xzf rcodesign.tar.gz --strip-components=1 -C mac-tools --wildcards '*/rcodesign'
         echo "$PWD/mac-tools" >> "$GITHUB_PATH"

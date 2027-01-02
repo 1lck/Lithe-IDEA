@@ -30,6 +30,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  LITHE_APPLE_SDK_URL: ${{ vars.LITHE_APPLE_SDK_URL }}
+  LITHE_APPLE_TOOLS_URL: ${{ vars.LITHE_APPLE_TOOLS_URL }}
   RELEASE_TAG: desktop-AutoBuild
   SOURCE_BRANCH: ${{ github.event_name == 'workflow_dispatch' && inputs.source_branch || 'main' }}
 
@@ -244,7 +246,7 @@ jobs:
     name: Package ${{ matrix.os }} ${{ matrix.arch }}
     needs: [prepare, remote-server]
     if: needs.prepare.outputs.skip != 'true'
-    runs-on: ${{ matrix.os == 'darwin' && matrix.arch == 'amd64' && 'macos-15-intel' || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     defaults:
       run:
@@ -298,32 +300,35 @@ jobs:
         with:
           targets: ${{ matrix.rust-target }}
 
-      - name: Ensure Windows build tools
-        if: matrix.os == 'windows'
-        uses: ./.github/actions/setup-desktop-windows-build-tools
+      - uses: ./.github/actions/setup-desktop-cross
+        if: matrix.os != 'linux'
+        with:
+          os: ${{ matrix.os }}
+          rust-target: ${{ matrix.rust-target }}
+          rust-key: ${{ steps.rust.outputs.cachekey }}
+          revision: ${{ env.LITHE_CORE_REVISION }}
+          sdk-url: ${{ matrix.os == 'darwin' && secrets.LITHE_MACOS_SDK_URL || '' }}
+          sdk-sha256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
 
       - name: Resolve pinned Core revision
         id: core-pin
-        if: matrix.os != 'windows'
+        if: matrix.os == 'linux'
         uses: ./.github/actions/resolve-desktop-core-pin
         with:
           linux-glibc: '2.28'
 
-      # Each target's staged release Core has one key that Desktop CI, Desktop Core cache, AutoBuild and
-      # Desktop Release share, so a Core that main already built is restored instead of compiled.
+      # Native Linux packages use the glibc 2.28 Core shared with Desktop CI.
       - name: Restore staged release Core
         id: core-stage
-        if: matrix.os != 'windows'
+        if: matrix.os == 'linux'
         uses: actions/cache/restore@v6
         with:
           path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
           key: desktop-core-staged-${{ matrix.rust-target }}-${{ steps.core-pin.outputs.libc }}${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}
 
-      # Each non-Windows job builds one target and uses the Cargo build key Desktop CI and Desktop
-      # Core cache keep for it.
       - name: Restore the core build
         id: core-build
-        if: matrix.os != 'windows' && steps.core-stage.outputs.cache-hit != 'true'
+        if: matrix.os == 'linux' && steps.core-stage.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -346,15 +351,10 @@ jobs:
         env:
           GOARCH: ${{ matrix.arch }}
           LITHE_DESKTOP_CORE_PROFILE: release
-        run: |
-          if [[ "${{ matrix.os }}" == "linux" ]]; then
-            ./scripts/ci/common/linux-glibc228-env.sh exec ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
-          else
-            ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
-          fi
+        run: ./scripts/ci/common/linux-glibc228-env.sh exec ./scripts/desktop/desktop-go.sh --print-core-stage > /dev/null
 
       - name: Save staged release Core
-        if: matrix.os != 'windows' && steps.core-stage.outputs.cache-hit != 'true'
+        if: matrix.os == 'linux' && steps.core-stage.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
@@ -379,11 +379,8 @@ jobs:
         env:
           TARGET: ${{ matrix.os }}-${{ matrix.arch }}
         run: |
-          if command -v cygpath >/dev/null 2>&1; then
-            export BASH_EXE="$(cygpath -w "$BASH")"
-          else
-            export BASH_EXE="$BASH"
-          fi
+          export BASH_EXE="$BASH"
+          if [[ $TARGET != linux-* ]]; then export LITHE_MODULE_TARGET="$TARGET"; fi
           node scripts/ci/desktop-autobuild/preview-modules.mjs "$TARGET"
 
       # The bundled modules above build against the pinned Viva; follow-viva.sh accepts only a commit
@@ -398,7 +395,7 @@ jobs:
         env:
           APPLE_CERTIFICATE: ${{ matrix.os == 'darwin' && secrets.MACOS_SIGNING_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ matrix.os == 'darwin' && secrets.MACOS_SIGNING_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ matrix.os == 'darwin' && vars.MACOS_SIGNING_IDENTITY || '' }}
+          DESKTOP_OS: ${{ matrix.os }}
           WINDOWS_CERTIFICATE: ${{ matrix.os == 'windows' && secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 || '' }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ matrix.os == 'windows' && secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD || '' }}
           WINDOWS_TIMESTAMP_URL: ${{ matrix.os == 'windows' && secrets.WINDOWS_TIMESTAMP_SERVER || '' }}
@@ -412,7 +409,10 @@ jobs:
           LITHE_SKIP_FILE_ASSOCIATIONS_CHECK: ${{ matrix.os == 'darwin' && matrix.arch != 'arm64' && '1' || '0' }}
           LITHE_LINUX_BUILD_ENV: ${{ matrix.os == 'linux' && format('{0}/scripts/ci/common/linux-glibc228-env.sh', github.workspace) || '' }}
           LITHE_LINUX_MAX_GLIBC: ${{ matrix.os == 'linux' && '2.28' || '' }}
-        run: bash scripts/ci/desktop-autobuild/package-autobuild.sh "$DESKTOP_ARCH"
+        run: |
+          args=("$DESKTOP_ARCH")
+          if [[ $DESKTOP_OS != linux ]]; then args+=(--target "$DESKTOP_OS"); fi
+          bash scripts/ci/desktop-autobuild/package-autobuild.sh "${args[@]}"
 
       - name: Upload the packages
         uses: actions/upload-artifact@v7
