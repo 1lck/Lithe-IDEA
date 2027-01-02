@@ -162,7 +162,7 @@ func (a *Chat) resumeInPlace(p *Project, conversation *Conversation, agent agent
 	a.agentsView.beginStart(key, true)
 	kernel, service, root := a.agentKernel, a.host.Backends(), p.Root
 	base := append(loginenv.Environ(), a.host.TerminalEnvironment()...)
-	oldID, record := conversation.transcript.Session, conversation.history
+	oldID, record, unattended := conversation.transcript.Session, conversation.history, conversation.unattended
 	var reader *agents.RecordView
 	cwd := agentFileDir(p, conversation)
 	if record != nil && record.viewer {
@@ -179,7 +179,7 @@ func (a *Chat) resumeInPlace(p *Project, conversation *Conversation, agent agent
 		var update agents.ViewUpdate
 		var transfer func() bool
 		if err == nil {
-			session, probe, path, err = a.startAgentSession(ctx, kernel, service, agent, root, sessionID, previous, base)
+			session, probe, path, err = a.startAgentSession(ctx, kernel, service, agent, root, sessionID, previous, unattended, base)
 			if err == nil {
 				transfer = context.AfterFunc(p.Context, func() { a.closeUnclaimedAgentSession(kernel, session) })
 				update, err = kernel.ReadView(ctx, session, 0)

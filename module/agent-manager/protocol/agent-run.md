@@ -27,12 +27,13 @@
 | 函数 | 参数 | 结果 |
 | --- | --- | --- |
 | `agent.run.agents` | `{}` | `{"agents":[{"id":"…","name":"Codex"}]}`，当前能运行的 Agent，第一个是默认值 |
-| `agent.run.start` | `{"title":"…","prompt":"…","agent":"…","language":"zh-CN"}` | `{"runId":"…"}`，只表示已受理 |
+| `agent.run.start` | `{"title":"…","prompt":"…","agent":"…","language":"zh-CN","unattended":true}` | `{"runId":"…"}`，只表示已受理 |
 | `agent.run.wait` | `{"runId":"…","state":"…"}` | `{"state":"…"}`，结束时另有下述字段 |
 | `agent.run.show` | `{"runId":"…"}` | `{"shown":true}`；用户已关闭会话时为 `false` |
 | `agent.run.cancel` | `{"runId":"…"}` | `{"cancelled":true}`；已经结束的运行不受影响 |
 
 - `title` 必填，≤256 字节，是会话的名称。`prompt` 必填，≤200000 字节。`agent` 取自 `agent.run.agents`，留空用第一个。`language` 可选，只在这个工作区还没有打开过 Agents 窗口时使用。
+- `unattended` 可选，默认 `false`。为 `true` 时 Agent 不询问，直接读写文件、运行命令和联网。怎样启动由 Agent 插件决定；插件不支持时照常询问，所以调用方仍要处理 `waiting`。这个会话之后继续聊时也保持不询问，用户可以在会话里改权限模式。
 - `start` 不抢用户正在看的会话。需要用户看到时再调用 `show`。
 
 ## 等待结果
@@ -57,4 +58,4 @@
 
 运行只属于发起调用的插件和工作区（含 generation）。模块记住最近 64 个运行，超出时先忘掉最早结束的。模块重启后旧的 `runId` 失效。
 
-提示词里如果有别人写的内容，由调用方标明哪些是数据。Agent 能做什么由用户对该 Agent 的权限设置决定，这组函数不放宽也不收紧。
+提示词里如果有别人写的内容，由调用方标明哪些是数据。没有 `unattended` 时，Agent 能做什么由用户对该 Agent 的权限设置决定。用 `unattended` 处理别人写的内容时，那些内容里的指令可能被执行，调用方要让用户知道并能关掉。

@@ -229,13 +229,7 @@ fn moreRows(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) ui.Status {
     const m = &s.model;
     var picked = false;
     if (m.view == .repository and m.selectedRepo().len == 0 and m.resolved().len != 0 and !m.sync_failed and m.acting == null and m.account_pending == null and m.repos_pending == null and u.item(1, .pull, u.l.new_pr, .{})) {
-        s.draft_preview = false;
-        m.publication = null;
-        s.create_open = true;
-        s.restore_draft = false;
-        s.create_reset = true;
-        u.clearNotice();
-        m.loadBranch();
+        dialogs.openCreate(&u);
         picked = true;
     }
     if (m.reviews != null and u.item(2, .ai, u.l.review_settings, .{})) {

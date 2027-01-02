@@ -308,13 +308,14 @@ func TestActivity(t *testing.T) {
 	latest := `{"before":"cursor-1","events":[
  {"kind":"PullRequestCommit","actor":"alex","created":"2026-12-17T00:00:00Z","text":"Improve focus handling","sha":"` + headSHA + `","state":"failure"},
  {"kind":"LabeledEvent","actor":"alex","created":"2026-12-17T00:00:00Z","text":"ui"},
+ {"kind":"ReviewRequestedEvent","actor":"alex","created":"2026-12-17T00:00:00Z","text":""},
  {"kind":"IssueComment","actor":"lee","created":"2026-12-18T00:00:00Z","body":"Looks **good** to me."},
  {"kind":"PullRequestReview","actor":"maya","created":"2026-12-18T00:00:00Z","state":"CHANGES_REQUESTED","body":"One question.","notes":[
   {"path":"src/a.zig","line":12,"author":"maya","body":"nit here","created":"2026-12-18T00:00:00Z","reply":false},
   {"path":"src/b.zig","line":0,"author":"maya","body":"old thread","created":"2026-12-17T00:00:00Z","reply":true}]}]}`
 	p.answer(t, p.request(t, "github.list", timeline("")), latest, "Improve focus handling")
 	capture(t, p, "en-US-activity")
-	for _, text := range []string{"added the label ui", "commented", "good", "requested changes", "One question.", "src/a.zig:12", "nit here", "src/b.zig", "old thread"} {
+	for _, text := range []string{"added the label ui", "asked a team for a review", "commented", "good", "requested changes", "One question.", "src/a.zig:12", "nit here", "src/b.zig", "old thread"} {
 		p.expect(t, text)
 	}
 	p.press(t, "src/a.zig:12")

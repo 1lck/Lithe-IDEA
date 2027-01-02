@@ -111,6 +111,8 @@ Agent 插件在 `plugin.json` 里扩展 `lithe.agentAdapter`，Agent 的信息�
 
 ### 原生会话
 
+启动参数是 `{agentID, cwd, resume?, unattended?}`，`native.function` 的参数和 `didStart` 里都有。`unattended: true` 表示这个会话不能停下来等授权，插件用自己 CLI 的参数启动它（例如 Claude Code 的 `--dangerously-skip-permissions`）。CLI 没有这种参数时照常启动。
+
 模块靠一个存活的进程来维持会话。模块将 `native` 映射为 `agentAdapter.lease`，插件用原 launch 参数应答 `{"executable":{"kind":"tool","tool":"sample"},"arguments":[]}`。这只确认工具标识；模块用自己的程序持有会话，丢弃插件提供的启动参数、环境，不把输入传给实际 CLI。插件不需注册 `agentAdapter.resolveTool`。
 
 插件在 `didStart` 按 `agentID`、`cwd` 核验当前可信本地工作区，自行解析并启动真正的 CLI，按通道和 session 隔离。`didPrompt`、权限决定和取消由插件直接写子进程，输出翻译成 `lithe/host/agents/report` 事件。取消一轮不等于结束会话。工作区关闭、信任丢失、`didExit` 或通道断开后必须关闭管道、终止子进程及其后代并等待回收；异常退出要结束正在进行的轮次。不要把 CLI 凭据或环境回传模块。

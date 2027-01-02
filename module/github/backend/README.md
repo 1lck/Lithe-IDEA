@@ -43,9 +43,15 @@
 | notifications | 当前用户在该仓库的通知，含已读 | 线程 ID / reason，校验所属仓库 |
 | checks | 最新 check runs；正数 number 先解析 PR head SHA，否则用远端 HEAD | check run ID / summary 或 text |
 | files | `number` 指定 PR 的变更文件，含 `additions`、`deletions` 和 `viewed`；带 `sha`（40 位）时为该提交的文件，没有 `viewed` | `pr` 为 PR 编号、`number` 为文件序号（从 1 起）/ patch |
-| timeline | `number` 指定 PR 的动态，返回 `{events,before}`；`before` 非空时原样传回可取更早的内容 | 不支持 |
+| timeline | `number` 指定 PR 的动态，返回 `{events,before}`；请求团队评审时 `text` 为空，因为读取团队名称需要 `read:org`；`before` 非空时原样传回可取更早的内容 | 不支持 |
 | artifacts | `number` 指定 PR 最新提交的 Actions 构件，`author` 为工作流名称 | 不支持 |
 | inbox | 指定仓库查 GraphQL 开放 PR/Issue；有效本地工作区找不到 GitHub origin 时查 `involves:@me` | 不支持；按项内 repo 和 pull 查详情 |
+
+新建 PR 的选项来自三个只读函数：
+
+- `github.branch` 返回 `{branch,published,base,branches}`。`branches` 是本地 origin 跟踪引用的名字，最近有提交的在前，最多 1000 个。用本地 Git 是因为 GitHub 的 `refs` 不能按提交时间排列分支。
+- `github.options {repo}` 返回 `{base,assign,labels,labelColors,users,milestones,templates}`。`users` 和 `labels` 各取前 100 个，`milestones` 是前 50 个开放的里程碑，项为 `{number,title}`；`templates` 是 PR 模板，项为 `{name,body}`。`assign:false` 表示账号只有读取权限，不能设置评审人、指派、标签和里程碑。
+- `github.commits {repo,head,base}` 返回 `{ahead,behind,commits}`，`commits` 从旧到新，最多 20 个，项为 `{title,body}`。它不带补丁，大分支的 `github.compare` 可能超过 128 KiB 的响应上限。
 
 `github.compare` 接受 repo、head、base，空 base 首先查 default_branch，再读 compare 首批 10 个提交和最多 300 个文件；返回 base、ahead、behind、commits、files、partial。未提供 patch 时只显示统计，不伪造内容。
 
@@ -56,7 +62,7 @@
 | comment | `number`、非空 `body` | POST issues/{n}/comments（PR 与 Issue 共用） |
 | review | `number`、`event`（APPROVE / REQUEST_CHANGES / COMMENT）、`body`（APPROVE 外必填）；发送 AI 评审时另传 `headSha` 和 `reviewId` | POST pulls/{n}/reviews；有 `headSha` 时绑定该提交，成功后把 `reviewId` 记为已发送 |
 | merge | `repo`、`number`、`headSha`、`method`（merge / squash / rebase） | GET pulls/{n} 核对编号、`open`、非草稿、未合并、明确 `mergeable:true` 和 SHA 后才 PUT pulls/{n}/merge（带 `sha`）；仅 `merged:true` 且 HTTP 成功才报成功 |
-| create | `title`（去首尾空白后非空，≤256）、`head`、`base`（空则先取仓库默认分支）、`body`、`draft` | POST pulls；`number`、`url` 为新 PR |
+| create | `title`（去首尾空白后非空，≤256）、`head`、`base`（空则先取仓库默认分支）、`body`、`draft`；可选 `labels`、`assignees`、`reviewers`（各 ≤50 项）和 `milestone` 编号 | POST pulls；`number`、`url` 为新 PR。随后依次设置标签、指派和里程碑、评审人；其中一项失败时仍返回 `ok:true`，`message` 写明哪项没有设置及原因 |
 | publishPreview | `repo`、`head`，外层带 `context` | 只读；返回 branch、headSha 和 previewToken，绑定工作区、推送地址及提交 |
 | publish | 同上并传 previewToken | 重查并比对后仅推送该 SHA 至 origin 同名分支，禁用自动附带标签，不强推 |
 | checkoutPreview | `repo`、`number`、`headRef`、`headSha`，外层带 `context` | 只读预览；成功返回 `{ok:true,number,branch,previewToken}`，显示 `branch` 后再确认 |
@@ -75,7 +81,7 @@
 |---|---|---|
 | list | 无 | 设置、默认提示词和格式、全部记录 |
 | get | `id` | 返回 `{id,body}` |
-| save | `prompt`（≤16 KiB）、`format`（≤8 KiB）、`agent`（空为第一个可用的）、`auto` | 保存设置；与默认相同的内容存为空，以后跟随默认值 |
+| save | `prompt`（≤16 KiB）、`format`（≤8 KiB）、`agent`（空为第一个可用的）、`ask`（是否照常询问权限，默认 `false`）、`auto` | 保存设置；与默认相同的内容存为空，以后跟随默认值 |
 | start | `items`：1–20 个 `{repo,number,title}` | 排队评审，已在评审中的跳过 |
 | cancel / remove | `id` / `repo`、`number` | 停止；删除已结束的记录 |
 | agents / open | 无 / `id` | 列出 Agent；显示评审的会话 |
@@ -83,7 +89,7 @@
 
 失败时返回 `{ok:false,message}`，因为原生视图收不到错误的内容。记录的 `state` 为 `queued`、`running`、`waiting`、`ready`、`posted`、`cancelled` 或 `failed`，变化后以主题 `reviews` 通知视图。记录和设置保存在状态目录的 `github-reviews.json`，最多 30 条。
 
-评审先读 PR 和变更文件（最多 300 个，差异约 140 KiB，其余只列名称），再通过 `lithe/host/functions/invoke` 调用 Agent Manager 的 [`agent.run.*`](../../agent-manager/protocol/agent-run.md)。最多同时进行 2 个，不设总时限。自动发送固定使用 `COMMENT`；发送失败时正文留作 `ready`，不自动重试。
+评审先读 PR 和变更文件（最多 300 个，差异约 140 KiB，其余只列名称），再通过 `lithe/host/functions/invoke` 调用 Agent Manager 的 [`agent.run.*`](../../agent-manager/protocol/agent-run.md)。最多同时进行 2 个，不设总时限。`ask` 为 `false` 时评审以 `unattended: true` 启动，讲解、提问和修复不带它。自动发送固定使用 `COMMENT`；发送失败时正文留作 `ready`，不自动重试。
 
 ## 并发、取消与关闭
 
@@ -95,7 +101,7 @@ macOS 用 `posix_spawn`，Linux 用 `fork` / `execve`，每条命令独占一个
 
 ## 错误、日志与边界
 
-错误分类见 `error.data.code`。`github.act` 被 GitHub 拒绝时不走错误，而是 `ok:false`。协议错误包括 `-32700` 解析失败、`-32600` 请求无效、`-32601` 未知方法、`-32002` 未就绪、`-32602` 参数无效。业务失败为 `-32000`，包括 `github.workspace`、`github.missing`、`github.auth`、`github.busy`、`github.limit`、`github.response`、`github.unavailable`（含宿主拒绝、网络或限流）。
+错误分类见 `error.data.code`。`github.act` 被 GitHub 拒绝时不走错误，而是 `ok:false`。协议错误包括 `-32700` 解析失败、`-32600` 请求无效、`-32601` 未知方法、`-32002` 未就绪、`-32602` 参数无效。业务失败为 `-32000`，包括 `github.workspace`、`github.missing`、`github.auth`、`github.busy`、`github.limit`、`github.response`、`github.unavailable`（含宿主拒绝、网络或限流）、`github.scope`（登录缺少查询需要的权限）。
 
 `lithe/log` 是通知，级别由宿主目录根据 `kind` 决定，不传自由文本或自定级别。
 

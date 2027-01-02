@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -26,7 +27,7 @@ import (
 const pulls = `{"repo":"demo/repo","items":[{"number":73,"title":"Add keyboard navigation","state":"open","author":"alex","url":"https://github.com/demo/repo/pull/73","pull":true,"headRef":"keys","baseRef":"main","updatedAt":"2026-12-19T10:00:00Z","additions":687,"deletions":65},{"number":88,"title":"修复中文输入法焦点","state":"open","author":"lee","url":"","pull":true,"updatedAt":"2026-12-19T09:00:00Z"}],"hasNext":true}`
 const empty = `{"repo":"demo/repo","items":[],"hasNext":false}`
 const noRepos = `{"registered":[],"selected":""}`
-const noReviews = `{"settings":{"prompt":"","format":"","agent":"","auto":false},"defaults":{"prompt":"Look for defects.","format":"**Conclusion**"},"records":[]}`
+const noReviews = `{"settings":{"prompt":"","format":"","agent":"","ask":false,"auto":false},"defaults":{"prompt":"Look for defects.","format":"**Conclusion**"},"records":[]}`
 const detail = `{"title":"Add keyboard navigation","body":"Navigate the list with arrow keys.","state":"open","author":"alex","url":"https://github.com/demo/repo/pull/73","headRef":"keys","baseRef":"main","checksTotal":3}`
 
 type requestProbe struct {
@@ -302,6 +303,8 @@ func (p *panel) answer(t *testing.T, r requestProbe, data, want string) {
 	for {
 		select {
 		case <-p.wake:
+			// The host wakes again only after a frame took what had arrived.
+			check(t, p.Frame())
 		default:
 			r.reply <- data
 			goto wait
@@ -1108,53 +1111,211 @@ func TestSourceSwitch(t *testing.T) {
 const headSHA = "0123456789abcdef0123456789abcdef01234567"
 const previewToken = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 
+const (
+	topicBranch = `{"branch":"topic","published":true,"base":"main","branches":["topic","main","fix/focus"]}`
+	choices     = `{"base":"main","assign":true,"labels":["bug","docs"],"labelColors":["d73a4a","0075ca"],"users":["maya","dev","lee"],"milestones":[{"number":4,"title":"1.0"}],"templates":[{"name":"pull_request_template.md","body":"## Why\r\n\r\n## How"}]}`
+	noChoices   = `{"base":"main","assign":false,"labels":[],"labelColors":[],"users":[],"milestones":[],"templates":[]}`
+	twoCommits  = `{"ahead":2,"behind":1,"commits":[{"title":"Move focus","body":""},{"title":"Test it","body":""}]}`
+)
+
+// newPull opens the form of a new pull request and answers what it asks for.
+// The commits are asked for once both branches are known and on GitHub.
+func (p *panel) newPull(t *testing.T, menu, entry, branch, options, commits string) {
+	t.Helper()
+	p.more(t, menu, entry)
+	p.answer(t, p.take(t, "github.branch"), branch, "")
+	p.answer(t, p.take(t, "github.options"), options, "")
+	if commits != "" {
+		p.answer(t, p.take(t, "github.commits"), commits, "")
+	}
+	check(t, p.Frame())
+	check(t, p.Frame())
+}
+
+// write replaces the text of a field.
+func (p *panel) replace(t *testing.T, label, text string) {
+	t.Helper()
+	check(t, p.ClickLabel(label))
+	check(t, p.Keys("cmd+a"))
+	check(t, p.Type(text))
+	check(t, p.Frame())
+}
+
 func TestCreatePullRequest(t *testing.T) {
 	p := openPanel(t, "en-US", false)
+	check(t, p.Resize(720, 640))
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "")
-	p.more(t, "More actions", "New PR")
-	br := receive(t, p.requests)
-	if br.name != "github.branch" {
-		t.Fatalf("expected github.branch on New PR, got %s %s", br.name, br.args)
-	}
-	p.answer(t, br, `{"branch":"","published":false,"base":""}`, "Create as draft")
-	// Title and head are required before Create appears.
+	// On the branch to merge into there is nothing to suggest yet.
+	p.newPull(t, "More actions", "New PR", `{"branch":"main","published":true,"base":"main","branches":["fix/focus","main","topic"]}`, choices, "")
+	p.expect(t, "Choose the branch to merge.")
 	if p.shows(t, "Create") {
-		t.Fatal("create offered for an empty form")
+		t.Fatal("create offered without a branch")
 	}
-	check(t, p.ClickLabel("Title"))
-	check(t, p.Type("Add inbox"))
-	check(t, p.ClickLabel("Head branch"))
-	check(t, p.Type("inbox"))
+	p.icon(t, "Head branch")
+	p.expect(t, "fix/focus")
+	check(t, p.Type("TOP"))
+	check(t, p.Frame())
+	check(t, p.Frame())
+	if p.shows(t, "fix/focus") {
+		t.Fatal("the search left every branch")
+	}
+	p.press(t, "topic")
+	commits := receive(t, p.requests)
+	if args := decode(t, commits); commits.name != "github.commits" || args["repo"] != "demo/repo" || args["head"] != "topic" || args["base"] != "main" {
+		t.Fatalf("unexpected commits request: %s %s", commits.name, commits.args)
+	}
+	p.answer(t, commits, twoCommits, "2 commits, 1 behind")
+	// Title and description are there without typing.
+	check(t, p.Frame())
+	p.expect(t, "Move focus")
+	p.expect(t, "## Why")
+	p.icon(t, "Use a commit title")
+	p.press(t, "Test it")
+	p.icon(t, "Reviewers")
+	if p.shows(t, "dev") {
+		t.Fatal("the author offered as a reviewer")
+	}
+	p.press(t, "maya")
+	p.press(t, "lee")
+	check(t, p.Keys("escape"))
+	check(t, p.Frame())
+	p.icon(t, "Labels")
+	p.press(t, "bug")
+	check(t, p.Keys("escape"))
+	check(t, p.Frame())
+	p.icon(t, "Milestone")
+	p.press(t, "1.0")
+	p.icon(t, "Assignees")
+	p.press(t, "dev")
+	check(t, p.Keys("escape"))
 	check(t, p.Frame())
 	p.press(t, "Create as draft")
-	p.shot(t, "en-US-create")
+	p.shotSize(t, "en-US-create", 720, 640)
 	p.press(t, "Create")
 	r := receive(t, p.requests)
-	args := decode(t, r)
-	if args["action"] != "create" || args["title"] != "Add inbox" || args["head"] != "inbox" || args["base"] != "" || args["draft"] != true || args["repo"] != "demo/repo" {
-		t.Fatalf("unexpected create: %s", r.args)
+	want := map[string]any{"repo": "demo/repo", "action": "create", "title": "Test it", "head": "topic", "base": "main", "body": "## Why\n\n## How", "draft": true,
+		"reviewers": []any{"maya", "lee"}, "assignees": []any{"dev"}, "labels": []any{"bug"}, "milestone": 4.0}
+	if got := decode(t, r); !reflect.DeepEqual(got, want) {
+		t.Fatalf("create:\n%v\nwant\n%v", got, want)
 	}
-	p.answer(t, r, `{"ok":true,"number":99,"url":"https://github.com/demo/repo/pull/99","message":""}`, "Pull request created. #99")
-	list := receive(t, p.requests)
-	if list.name != "github.list" || !strings.Contains(string(list.args), `"kind":"inbox"`) || !strings.Contains(string(list.args), `"state":"open"`) {
-		t.Fatalf("create did not reload pull requests: %s %s", list.name, list.args)
+	// It was created, but a reviewer was refused: that has to be told.
+	p.answer(t, r, `{"ok":true,"number":99,"url":"https://github.com/demo/repo/pull/99","message":"Created, but not set: reviewers"}`, "")
+	note := p.take(t, "github.notify")
+	if args := decode(t, note); args["level"] != "warning" || args["text"] != "Created, but not set: reviewers" {
+		t.Fatalf("unexpected notice: %s", note.args)
+	}
+	note.reply <- `{"ok":true}`
+	list := p.take(t, "github.list")
+	if !strings.Contains(string(list.args), `"kind":"inbox"`) || !strings.Contains(string(list.args), `"state":"open"`) {
+		t.Fatalf("create did not reload pull requests: %s", list.args)
 	}
 	if p.shows(t, "Create as draft") {
 		t.Fatal("form stayed open after create")
 	}
 }
 
-func TestCreatePullRequestBranchDetectionAndPublish(t *testing.T) {
+// What the user wrote is never replaced by what is filled in.
+func TestCreateKeepsWhatWasWritten(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	check(t, p.Resize(720, 640))
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "")
+	p.newPull(t, "More actions", "New PR", topicBranch, noChoices, twoCommits)
+	p.expect(t, "- Move focus")
+	if p.hasButton("Reviewers") {
+		t.Fatal("reviewers offered to someone who may not set them")
+	}
+	base := func(name, commits, want string) {
+		t.Helper()
+		p.icon(t, "Head branch")
+		p.press(t, name)
+		p.answer(t, p.take(t, "github.commits"), commits, want)
+		check(t, p.Frame())
+	}
+	// Nothing was written yet, so another branch brings its own text.
+	base("fix/focus", `{"ahead":1,"behind":0,"commits":[{"title":"Keep focus","body":"It was lost."}]}`, "1 commit")
+	p.expect(t, "Keep focus")
+	p.expect(t, "It was lost.")
+	p.replace(t, "Title", "My title")
+	p.replace(t, "Description", "My text")
+	base("topic", twoCommits, "2 commits, 1 behind")
+	p.expect(t, "My title")
+	p.expect(t, "My text")
+	p.press(t, "Template")
+	p.press(t, "List of commits")
+	check(t, p.Frame())
+	p.expect(t, "My text")
+	p.expect(t, "- Test it")
+	// A branch without new commits cannot be merged, and a failure can be retried.
+	base("fix/focus", `{"ahead":0,"behind":0,"commits":[]}`, "There are no new commits to merge.")
+	if p.shows(t, "Create") {
+		t.Fatal("create offered without commits")
+	}
+	base("topic", "", "Could not read the commits.")
+	p.press(t, "Retry")
+	p.answer(t, p.take(t, "github.commits"), twoCommits, "2 commits, 1 behind")
+	p.press(t, "Create")
+	if args := decode(t, p.take(t, "github.act")); args["title"] != "My title" || args["body"] != "My text\n\n- Move focus\n- Test it" || args["milestone"] != 0.0 {
+		t.Fatalf("draft changed: %v", args)
+	}
+}
+
+func TestCreateOptionsCanBeRetried(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "")
-	p.more(t, "More actions", "New PR")
-	br := receive(t, p.requests)
-	if br.name != "github.branch" {
-		t.Fatalf("expected github.branch, got %s %s", br.name, br.args)
+	p.newPull(t, "More actions", "New PR", topicBranch, "", twoCommits)
+	// The text gives way in a low window; what is below it stays in reach.
+	p.shot(t, "en-US-create-small")
+	p.press(t, "Retry")
+	p.answer(t, p.take(t, "github.options"), choices, "Reviewers")
+	if p.shows(t, "Retry") {
+		t.Fatal("the failure stayed")
 	}
-	p.answer(t, br, `{"branch":"feat/split-diff","published":false,"base":"main"}`, "Publish branch")
-	if !strings.Contains(strings.Join(p.Texts(), " "), "Local branch feat/split-diff is not pushed to origin.") {
+}
+
+func TestCreateFormLooks(t *testing.T) {
+	for _, tc := range []struct{ locale, more, newPR, head, reviewers, labels string }{
+		{"en-US", "More actions", "New PR", "Head branch", "Reviewers", "Labels"},
+		{"zh-CN", "更多操作", "新建 PR", "源分支", "评审人", "标签"},
+	} {
+		for _, theme := range []string{"light", "dark"} {
+			prefix := tc.locale + "-" + theme
+			t.Run(prefix, func(t *testing.T) {
+				p := openPanel(t, tc.locale, theme == "dark")
+				check(t, p.Resize(720, 640))
+				p.answer(t, p.answerRepos(t, noRepos), pulls, "")
+				p.newPull(t, tc.more, tc.newPR, topicBranch, choices, twoCommits)
+				p.shotSize(t, prefix+"-create-wide", 720, 640)
+				p.icon(t, tc.head)
+				p.shotSize(t, prefix+"-create-branches", 720, 640)
+				check(t, p.Keys("escape"))
+				p.icon(t, tc.reviewers)
+				p.press(t, "maya")
+				p.press(t, "lee")
+				p.shotSize(t, prefix+"-create-reviewers", 720, 640)
+				check(t, p.Keys("escape"))
+				p.icon(t, tc.labels)
+				p.press(t, "bug")
+				p.shotSize(t, prefix+"-create-labels", 720, 640)
+				check(t, p.Keys("escape"))
+				check(t, p.Resize(360, 640))
+				p.shotSize(t, prefix+"-create-narrow", 360, 640)
+			})
+		}
+	}
+}
+
+func TestCreatePullRequestBranchDetectionAndPublish(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	check(t, p.Resize(720, 640))
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "")
+	p.newPull(t, "More actions", "New PR", `{"branch":"feat/split-diff","published":false,"base":"main","branches":["main"]}`, noChoices, "")
+	if !p.says("Local branch feat/split-diff is not pushed to origin.") {
 		t.Fatalf("missing unpublished branch warning in %q", p.Texts())
+	}
+	p.shotSize(t, "en-US-create-unpublished", 720, 640)
+	p.replace(t, "Title", "Support split diff")
+	if p.shows(t, "Create") {
+		t.Fatal("create offered for a branch GitHub does not know")
 	}
 	p.press(t, "Publish branch")
 	preview := receive(t, p.requests)
@@ -1162,27 +1323,27 @@ func TestCreatePullRequestBranchDetectionAndPublish(t *testing.T) {
 		t.Fatalf("unexpected publish preview: %s %s", preview.name, preview.args)
 	}
 	p.answer(t, preview, `{"ok":true,"branch":"feat/split-diff","headSha":"`+headSHA+`","previewToken":"`+previewToken+`"}`, "Confirm push")
-	p.shot(t, "en-US-publish-preview")
+	p.shotSize(t, "en-US-publish-preview", 720, 640)
 	p.press(t, "Confirm push")
 	pub := receive(t, p.requests)
 	if args := decode(t, pub); pub.name != "github.act" || args["action"] != "publish" || args["previewToken"] != previewToken || args["head"] != "feat/split-diff" {
 		t.Fatalf("unexpected publish: %s %s", pub.name, pub.args)
 	}
 	p.answer(t, pub, `{"ok":true,"number":0,"url":"","message":""}`, "Branch pushed to origin.")
-	toast := receive(t, p.requests)
-	if args := decode(t, toast); toast.name != "github.notify" || args["text"] != "Branch pushed to origin." {
-		t.Fatalf("unexpected publish toast: %s %s", toast.name, toast.args)
+	toast := p.take(t, "github.notify")
+	if args := decode(t, toast); args["text"] != "Branch pushed to origin." {
+		t.Fatalf("unexpected publish toast: %s", toast.args)
 	}
 	toast.reply <- `{"ok":true}`
+	// Now GitHub knows the branch, so its commits can be read.
+	p.answer(t, p.take(t, "github.commits"), twoCommits, "2 commits, 1 behind")
 	if p.shows(t, "Publish branch") {
 		t.Fatal("Publish branch still shown after publishing")
 	}
-	check(t, p.ClickLabel("Title"))
-	check(t, p.Type("Support split diff"))
-	check(t, p.Frame())
+	p.expect(t, "Support split diff")
 	p.press(t, "Create")
 	cr := receive(t, p.requests)
-	if args := decode(t, cr); cr.name != "github.act" || args["action"] != "create" || args["head"] != "feat/split-diff" || args["base"] != "main" {
-		t.Fatalf("unexpected create after prefill: %s %s", cr.name, cr.args)
+	if args := decode(t, cr); cr.name != "github.act" || args["action"] != "create" || args["title"] != "Support split diff" || args["head"] != "feat/split-diff" || args["base"] != "main" {
+		t.Fatalf("unexpected create after publishing: %s %s", cr.name, cr.args)
 	}
 }

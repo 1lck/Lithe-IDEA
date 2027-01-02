@@ -41,58 +41,110 @@ pub fn statusColor(u: *Ui, item: *const model.Item) ui.Color {
     const key = if (eq(item.state, "merged") or eq(item.state, "closed")) item.state else if (item.review() != .any) @tagName(item.review()) else if (item.pull) "ready" else "issueOpen";
     return parseColor(u.s.root().model.color(key)) orelse ui.stateColor(item.state);
 }
+const device_url = "https://github.com/login/device";
 fn accountBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
-    const m = &u.s.model;
-    u.text(if (m.login_len == 0) u.l.signed_out else m.login(), 16, 1, fg);
-    if (m.account_error) u.text(u.l.account_failed, 13, 0, ui.danger);
-    if (m.account_pending != null) {
-        if (m.account_action == .wait and m.code_len != 0) {
-            const code = m.code[0..m.code_len];
-            u.text(u.l.login_hint, 13, 0, muted);
-            u.text(code, 22, 1, fg);
-            if (u.button(5, u.l.copy_command, secondary)) u.copy(code);
-            const url = "https://github.com/login/device";
-            if (u.button(6, url, c.VIVA_BUTTON_LINK)) m.openUrl(url);
-        }
-        u.text(u.l.loading, 13, 1, muted);
-    } else if (u.s.logout_confirm) {
-        u.text(u.l.out_hint, 13, 0, c.VIVA_COLOR_WARNING);
-        if (u.button(1, u.l.confirm_out, secondary)) {
-            u.s.logout_confirm = false;
-            m.account(.logout);
-            u.redraw();
-        }
-    } else {
-        if (u.button(2, u.l.sync, secondary)) {
-            m.account(.status);
-            u.redraw();
-        }
-        if (m.login_len != 0 and !m.account_error and u.button(3, u.l.signout, ghost)) {
-            u.s.logout_confirm = true;
-            u.redraw();
-        }
-        if (u.button(4, u.l.signin, secondary)) {
-            m.account(.login);
-            u.redraw();
-        }
-    }
+    u.call(.column, 1, 10, accountParts, {});
     return u.rc;
+}
+fn accountParts(u: *Ui, _: void) void {
+    const s = u.s;
+    const m = &s.model;
+    const signing = m.account_pending != null and (m.account_action == .login or m.account_action == .wait);
+    if (signing) {
+        if (m.account_action == .wait and m.code_len != 0) deviceCode(u) else u.text(u.l.asking_code, 13, 1, muted);
+        return;
+    }
+    if (m.login_len == 0) {
+        if (m.account_pending != null) {
+            u.text(u.l.loading, 13, 1, muted);
+        } else if (m.account_error) u.text(u.l.account_failed, 13, 0, ui.danger) else u.text(u.l.signin_hint, 13, 0, muted);
+        return;
+    }
+    u.middle();
+    u.call(.row, 10, 4, accountCard, {});
+    if (m.account_error or m.sync_failed) u.text(u.l.account_failed, 12, 0, ui.danger);
+    if (s.logout_confirm) u.text(u.l.out_hint, 13, 0, c.VIVA_COLOR_WARNING);
+}
+fn accountCard(u: *Ui, _: void) void {
+    const s = u.s;
+    const m = &s.model;
+    u.line("", &.{u.face(m.login(), 40)}, .{ .width = 50, .height = 40, .pad = 0 });
+    u.flex();
+    u.call(.column, 1, 2, struct {
+        fn run(inner: *Ui, _: void) void {
+            inner.text(inner.s.model.login(), 15, 1, fg);
+            inner.text("github.com", 12, 1, muted);
+        }
+    }.run, {});
+    if (m.account_pending != null) return u.text(u.l.loading, 12, 1, muted);
+    if (s.logout_confirm) return;
+    if (u.iconButton(2, .refresh, u.l.sync)) {
+        m.account(.status);
+        u.redraw();
+    }
+    if (u.tool(3, .out, u.l.signout, .{})) {
+        s.logout_confirm = true;
+        u.redraw();
+    }
+}
+// The code is on the clipboard as soon as it is shown, so what is left is to paste it.
+fn deviceCode(u: *Ui) void {
+    const s = u.s;
+    const m = &s.model;
+    const code = u.fmt("{s}", .{m.code[0..m.code_len]});
+    if (m.code_fresh) {
+        m.code_fresh = false;
+        s.code_copied = u.toClipboard(code);
+    }
+    u.text(u.l.login_hint, 13, 0, muted);
+    const shown = [_]ui.Piece{.{ .text = code, .font = 24, .weight = ui.semibold, .mono = true, .color = tok(fg) }};
+    if (u.wide(5, 56, code, &.{.{ .center = true, .pieces = u.list(ui.Piece, &shown) }}, .{ .border = true, .radius = 8, .back = tok(c.VIVA_COLOR_MUTED), .tip = u.l.copy_command })) {
+        s.code_copied = u.toClipboard(code);
+        u.redraw();
+    }
+    u.middle();
+    u.call(.row, 6, 4, struct {
+        fn run(inner: *Ui, on: bool) void {
+            const name = if (on) inner.l.code_copied else inner.l.copy_failed;
+            const color = if (on) ui.green else ui.red;
+            inner.line(name, &.{ ui.glyph(if (on) .check else .alert, 14, color), ui.label(name, 12, 0, color) }, .{ .pad = 0, .height = 20 });
+            inner.spacer();
+            inner.text(inner.l.waiting, 12, 1, muted);
+        }
+    }.run, s.code_copied);
 }
 fn accountFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
-    if (u.s.model.account_pending == null and u.s.model.repos != null and !u.s.logout_confirm and u.button(1, u.l.colors, secondary)) {
-        u.s.account_open = false;
-        u.s.color_open = true;
-        u.s.color_reset = true;
+    const s = u.s;
+    const m = &s.model;
+    if (s.logout_confirm and m.account_pending == null) {
+        if (u.button(1, u.l.cancel, ghost)) {
+            s.logout_confirm = false;
+            u.redraw();
+        }
+        if (u.button(2, u.l.confirm_out, c.VIVA_BUTTON_DANGER)) {
+            s.logout_confirm = false;
+            m.account(.logout);
+            u.redraw();
+        }
+        return u.rc;
+    }
+    if (m.account_pending == null and m.login_len != 0 and u.button(3, u.l.switch_account, ghost)) signIn(&u);
+    if (u.button(4, if (m.account_pending != null) u.l.cancel else u.l.close, if (m.account_pending == null and m.login_len == 0) ghost else secondary)) {
+        m.cancelAccount();
+        s.account_open = false;
         u.redraw();
     }
-    if (u.button(2, u.l.cancel, ghost)) {
-        u.s.model.cancelAccount();
-        u.s.account_open = false;
-        u.redraw();
-    }
+    if (m.account_pending == null and m.login_len == 0 and u.button(5, u.l.signin, primary)) signIn(&u);
+    if (m.account_pending != null and m.account_action == .wait and m.code_len != 0 and u.button(6, u.l.open_github, primary)) m.openUrl(device_url);
     return u.rc;
+}
+fn signIn(u: *Ui) void {
+    u.s.account_open = true;
+    u.s.logout_confirm = false;
+    u.s.model.account(.login);
+    u.redraw();
 }
 fn colorBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
@@ -325,6 +377,11 @@ fn heading(u: *Ui, key: u32, name: Str, help: Str) void {
         }
     }.run, .{ name, help });
 }
+fn noAsking(u: *Ui, reset: bool) void {
+    const on = u.choice(false, 1, u.l.no_asking, &.{}, if (reset) @intFromBool(!u.s.review_ask) else null);
+    if (on >= 0) u.s.review_ask = on == 0;
+    _ = u.iconButton(2, .info, u.l.no_asking_help);
+}
 fn reviewSettingsBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
     const s = u.s;
@@ -334,6 +391,7 @@ fn reviewSettingsBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     const fill = reset or s.review_defaults;
     if (reset) {
         s.review_settings_reset = false;
+        s.review_ask = v.settings.ask;
         s.review_auto = v.settings.auto;
         s.review_agent = 0;
     }
@@ -361,6 +419,8 @@ fn reviewSettingsBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     u.text("Agent", 13, 1, muted);
     const picked = u.select(1, "Agent", options[0..count], @intCast(s.review_agent));
     if (picked >= 0 and picked < count) s.review_agent = @intCast(picked);
+    u.middle();
+    u.call(.row, 8, 2, noAsking, reset);
     heading(&u, 2, u.l.prompt, u.l.prompt_help);
     const prompt: Str = if (s.review_defaults or v.settings.prompt.len == 0) v.defaults.prompt else v.settings.prompt;
     u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT, .height = 120 });
@@ -404,7 +464,7 @@ fn reviewSettingsFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
         // The place after the agents is the chosen one that is gone.
         const list = if (m.agents) |a| a.value.agents[0..@min(a.value.agents.len, 32)] else &.{};
         const agent = if (s.review_agent == 0) "" else if (s.review_agent <= list.len) list[s.review_agent - 1].id else v.settings.agent;
-        m.saveReviewSettings(.{ .prompt = s.prompt_buf[0..s.prompt_len], .format = s.format_buf[0..s.format_len], .agent = agent, .auto = s.review_auto });
+        m.saveReviewSettings(.{ .prompt = s.prompt_buf[0..s.prompt_len], .format = s.format_buf[0..s.format_len], .agent = agent, .ask = s.review_ask, .auto = s.review_auto });
         u.redraw();
     }
     return u.rc;
@@ -557,76 +617,417 @@ fn compareContent(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     }
     return u.rc;
 }
+// What the user has not written is filled in from the repository.
+fn suggest(u: *Ui) void {
+    const s = u.s;
+    const m = &s.model;
+    const f = &s.form;
+    if (!m.suggest) return;
+    m.suggest = false;
+    const was = f.base().len;
+    if (m.branch_prefill) {
+        m.branch_prefill = false;
+        if (f.head().len == 0) f.set(.head, m.branchName());
+        if (was == 0) f.set(.base, m.branchBase());
+    }
+    if (m.choices()) |o| if (f.base().len == 0) f.set(.base, o.base);
+    // The project is on the branch to merge into: there is nothing to suggest.
+    if (was == 0 and eq(f.head(), f.base())) f.set(.head, "");
+    if (m.between()) |found| if (found.commits.len != 0 and !model.Form.own(f.title(), f.auto_title)) {
+        f.set(.title, model.clip(found.commits[0].title, f.title_buf.len));
+        f.auto_title = std.hash.Wyhash.hash(0, f.title());
+        s.fill_title = true;
+    };
+    if (m.options_pending == null and !model.Form.own(f.body(), f.auto_body)) fillBody(u, bodyText(u));
+}
+fn fillBody(u: *Ui, value: Str) void {
+    const f = &u.s.form;
+    if (eq(value, f.body())) return;
+    f.set(.body, value);
+    f.auto_body = std.hash.Wyhash.hash(0, f.body());
+    u.s.fill_body = true;
+}
+fn bodyText(u: *Ui) Str {
+    const m = &u.s.model;
+    const templates = if (m.choices()) |o| o.templates else &.{};
+    const at: ?usize = switch (u.s.form.body_from) {
+        .blank => return "",
+        .commits => null,
+        .template => |i| i,
+        .auto => 0,
+    };
+    if (at) |i| if (i < templates.len) {
+        // A text area has line feeds only, and what it has is compared with this.
+        const text = u.memory().alloc(u8, templates[i].body.len) catch return "";
+        return text[0 .. text.len - std.mem.replace(u8, templates[i].body, "\r\n", "\n", text)];
+    };
+    const found = m.between() orelse return "";
+    if (found.commits.len == 1) return found.commits[0].body;
+    var out: std.ArrayList(u8) = .empty;
+    for (found.commits) |one| out.print(u.memory(), "- {s}\n", .{one.title}) catch return "";
+    if (found.ahead > found.commits.len) out.print(u.memory(), "- … (+{d})\n", .{found.ahead - found.commits.len}) catch return "";
+    return std.mem.trimEnd(u8, out.items, "\n");
+}
 fn createBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
-    const m = &u.s.model;
-    const f = &u.s.form;
+    u.layout(.{ .mask = c.VIVA_LAYOUT_MIN_HEIGHT | c.VIVA_LAYOUT_SHRINK, .shrink = 1 });
+    u.call(.column, 1, 10, createParts, {});
+    return u.rc;
+}
+fn createParts(u: *Ui, _: void) void {
+    const s = u.s;
+    const m = &s.model;
+    const f = &s.form;
     if (m.publication) |publication| {
-        u.text(m.resolved(), 15, 0, fg);
         u.text(m.branchName(), 14, 0, fg);
         u.text(&publication.sha, 11, 0, muted);
         u.text(u.l.push_info, 13, 0, c.VIVA_COLOR_WARNING);
-        return u.rc;
+        return;
     }
-    if (u.s.compare_open) {
+    if (s.compare_open) {
         if (m.compare_failed) u.text(u.l.compare_failed, 13, 0, ui.danger) else if (m.compare_pending != null) u.text(u.l.loading, 13, 1, muted) else {
-            u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_CLIP, .height = 220, .clip = 1 });
+            u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_CLIP, .height = 300, .clip = 1 });
             if (u.rc == c.VIVA_OK) u.rc = c.viva_scroll(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaScrollArgs), .key = 711, .flags = c.VIVA_SCROLL_FLAG_SCROLLBARS, .direction = c.VIVA_SCROLL_DIRECTION_VERTICAL, .gap = 6, .children = compareContent, .user = u.s }, null);
         }
-        return u.rc;
+        return;
     }
-    if (u.s.draft_preview) {
-        u.text(m.resolved(), 12, 1, muted);
-        u.text(f.title(), 16, 0, fg);
-        var buf: [600]u8 = undefined;
-        const branches = std.fmt.bufPrint(&buf, "{s} → {s}", .{ f.head(), if (f.base_len == 0) u.l.default_branch else f.base() }) catch unreachable;
-        u.text(branches, 13, 0, muted);
-        if (f.draft) u.text(u.l.draft, 12, 1, muted);
-        previewDraft(&u);
-        return u.rc;
-    }
-    const restore = u.s.restore_draft;
-    u.s.restore_draft = false;
+    u.middle();
+    u.call(.row, 1, 8, branchRow, {});
+    u.middle();
+    u.call(.row, 2, 8, branchStatus, {});
     f.overflow = false;
-    const reset: ?Str = if (u.s.create_reset) "" else null;
-    const prefill = m.branch_prefill;
-    const head_init: ?Str = if (prefill and f.head().len == 0) m.branchName() else reset;
-    const base_init: ?Str = if (prefill and f.base().len == 0 and m.branchBase().len != 0 and !eq(m.branchBase(), m.branchName())) m.branchBase() else reset;
-    f.set(.title, snapshot(u.field(1, u.l.title, u.l.title, if (restore) f.title_buf[0..f.title_len] else reset)));
-    f.set(.head, snapshot(u.field(2, u.l.head, u.l.head_hint, if (restore) f.head_buf[0..f.head_len] else head_init)));
-    f.set(.base, snapshot(u.field(3, u.l.base, u.l.base_hint, if (restore) f.base_buf[0..f.base_len] else base_init)));
-    f.set(.body, snapshot(u.area(4, u.l.description, if (restore) f.body() else reset)));
-    const draft = u.choice(false, 5, u.l.draft, &.{}, if (u.s.create_reset) 0 else if (restore) @intFromBool(f.draft) else null);
-    f.draft = draft == 1;
-    u.s.create_reset = false;
-    m.branch_prefill = false;
-    if (!f.overflow and !m.sync_failed and m.acting == null and f.head_len != 0 and !eq(f.head(), f.base()) and u.button(6, u.l.compare, ghost)) {
-        u.s.compare_open = true;
+    u.middle();
+    u.call(.row, 3, 6, titleRow, {});
+    u.middle();
+    u.call(.row, 4, 0, bodyHead, {});
+    if (s.draft_preview) previewDraft(u) else {
+        // Gives way in a low window, so that the rest stays in reach.
+        u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_MIN_HEIGHT | c.VIVA_LAYOUT_SHRINK, .height = 150, .min_height = 56, .shrink = 1 });
+        f.set(.body, snapshot(u.input(true, 5, u.l.description, u.l.description, if (s.fill_body or s.create_reset) f.body() else null)));
+        s.fill_body = false;
+        s.create_reset = false;
+    }
+    if (f.overflow) u.text(u.l.form_limit, 12, 0, ui.danger);
+    if (m.options_failed) {
+        u.middle();
+        u.call(.row, 6, 8, optionsFailed, {});
+    } else if (m.choices()) |o| if (o.assign) {
+        u.middle();
+        u.call(.flow, 7, 6, choiceRow, {});
+    };
+    if ((m.action == .create or m.action == .publish) and m.notice != .none and m.notice != .working) {
+        var buf: [800]u8 = undefined;
+        u.text(noticeText(u, &buf), 13, 0, if (m.notice == .previewing) muted else if (m.notice == .done) c.VIVA_COLOR_SUCCESS else ui.danger);
+    }
+}
+fn openMenu(u: *Ui, which: @TypeOf(u.s.create_menu)) void {
+    const s = u.s;
+    s.create_menu = if (s.create_menu == which) .none else which;
+    s.menu_reset = true;
+    s.menu_query_len = 0;
+    u.redraw();
+}
+fn menu(u: *Ui, which: @TypeOf(u.s.create_menu), anchor: u32, where: ui.Ui.Place) void {
+    if (u.s.create_menu == which and u.popover(20, anchor, where, menuBody)) openMenu(u, which);
+}
+fn branchRow(u: *Ui, _: void) void {
+    const f = &u.s.form;
+    if (branchButton(u, 1, u.l.head, f.head())) openMenu(u, .head);
+    u.icon(.arrow_right, 15, tok(muted));
+    if (branchButton(u, 3, u.l.base, f.base())) openMenu(u, .base);
+    menu(u, .head, 1, .{ .width = 300, .padding = ui.menu_padding, .start = true });
+    menu(u, .base, 3, .{ .width = 300, .padding = ui.menu_padding });
+}
+fn branchButton(u: *Ui, key: u32, name: Str, value: Str) bool {
+    u.layout(.{ .mask = c.VIVA_LAYOUT_BASIS | c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_HEIGHT, .grow = 1, .height = 48 });
+    var shown = ui.label(if (value.len != 0) u.fmt("{s}", .{value}) else u.l.choose_branch, 13, ui.medium, tok(if (value.len != 0) fg else muted));
+    shown.shrink = 1;
+    return u.canvas(key, if (value.len != 0) u.fmt("{s}: {s}", .{ name, value }) else name, &.{
+        .{ .y = 5, .height = 16, .left = 10, .right = 28, .pieces = u.list(ui.Piece, &.{ui.label(name, 11, 0, tok(muted))}) },
+        .{ .y = 22, .height = 20, .left = 10, .right = 28, .pieces = u.list(ui.Piece, &.{ ui.glyph(.branch, 13, tok(muted)), shown }) },
+        .{ .left = 10, .right = 10, .pieces = u.list(ui.Piece, &.{ ui.fill, ui.glyph(.down, 13, tok(muted)) }) },
+    }, .{ .border = true, .radius = 8 });
+}
+fn branchStatus(u: *Ui, _: void) void {
+    const s = u.s;
+    const m = &s.model;
+    const f = &s.form;
+    const head = f.head();
+    u.flex();
+    if (head.len == 0) return u.text(if (m.branch_pending != null) u.l.loading else u.l.choose_head, 12.5, 1, muted);
+    if (eq(head, f.base())) return u.text(u.l.same_branch, 12.5, 0, ui.danger);
+    if (m.unpublished(head)) {
+        u.text(u.fmt("{s}{s}{s}", .{ u.l.branch_unpublished_prefix, head, u.l.branch_unpublished_suffix }), 12.5, 0, c.VIVA_COLOR_WARNING);
+        if (writable(m) and u.tool(1, .out, u.l.publish_branch, .{})) {
+            m.previewPublish();
+            u.redraw();
+        }
+        return;
+    }
+    if (m.commits_failed) {
+        u.text(u.l.commits_failed, 12.5, 0, ui.danger);
+        if (u.tool(2, .refresh, u.l.retry, .{})) {
+            m.loadCommits(f, true);
+            u.redraw();
+        }
+        return;
+    }
+    const found = m.between() orelse return u.text(u.l.loading, 12.5, 1, muted);
+    if (found.ahead == 0) return u.text(u.l.no_commits, 12.5, 0, c.VIVA_COLOR_WARNING);
+    const ahead = u.counted(u.l.ahead[@intFromBool(found.ahead != 1)], found.ahead, 0);
+    u.text(if (found.behind == 0) ahead else u.fmt("{s}{s}", .{ ahead, u.counted(u.l.behind, found.behind, 0) }), 12.5, 1, muted);
+    if (!m.sync_failed and m.acting == null and u.tool(3, .eye, u.l.compare, .{ .border = false })) {
+        s.compare_open = true;
+        s.create_menu = .none;
         m.compare(f);
         u.redraw();
     }
-    if (f.overflow) u.text(u.l.form_limit, 12, 0, ui.danger);
-    if (f.head().len != 0 and eq(f.head(), f.base())) u.text(u.l.same_branch, 12, 0, ui.danger);
-    if (m.branch_len != 0 and !m.branch_published and eq(f.head(), m.branchName())) {
-        var wbuf: [384]u8 = undefined;
-        const warn = std.fmt.bufPrint(&wbuf, "{s}{s}{s}", .{ u.l.branch_unpublished_prefix, m.branchName(), u.l.branch_unpublished_suffix }) catch u.l.branch_unpublished_suffix;
-        u.text(warn, 12, 0, c.VIVA_COLOR_WARNING);
+}
+fn titleRow(u: *Ui, _: void) void {
+    const s = u.s;
+    const f = &s.form;
+    u.flex();
+    u.call(.column, 1, 0, struct {
+        fn run(inner: *Ui, _: void) void {
+            const form = &inner.s.form;
+            form.set(.title, snapshot(inner.field(1, inner.l.title, inner.l.title, if (inner.s.fill_title or inner.s.create_reset) form.title_buf[0..form.title_len] else null)));
+        }
+    }.run, {});
+    s.fill_title = false;
+    _ = f;
+    const found = s.model.between() orelse return;
+    if (found.commits.len < 2) return;
+    if (u.tool(2, .commit, u.l.pick_title, .{ .named = false, .menu = true, .height = 32 })) openMenu(u, .title);
+    menu(u, .title, 2, .{ .width = 320, .padding = ui.menu_padding });
+}
+fn bodyHead(u: *Ui, _: void) void {
+    const s = u.s;
+    u.text(u.l.description, 12.5, 1, muted);
+    u.spacer();
+    if (!s.draft_preview) {
+        if (u.tool(1, .file, u.l.template, .{ .menu = true, .border = false, .height = 26 })) openMenu(u, .template);
+        menu(u, .template, 1, .{ .width = 260, .padding = ui.menu_padding });
     }
-    if ((m.action == .create or m.action == .publish) and m.notice != .none) {
-        var buf: [800]u8 = undefined;
-        u.text(noticeText(&u, &buf), 13, 0, if (m.notice == .working) muted else if (m.notice == .done) c.VIVA_COLOR_SUCCESS else ui.danger);
+    if (u.tool(2, if (s.draft_preview) .pencil else .eye, if (s.draft_preview) u.l.edit_draft else u.l.draft_preview, .{ .border = false, .height = 26 })) {
+        s.fill_body = s.draft_preview;
+        s.draft_preview = !s.draft_preview;
+        s.create_menu = .none;
+        u.redraw();
     }
+}
+fn optionsFailed(u: *Ui, _: void) void {
+    u.flex();
+    u.text(u.l.options_failed, 12.5, 0, ui.danger);
+    if (u.tool(1, .refresh, u.l.retry, .{})) {
+        u.s.model.loadOptions();
+        u.redraw();
+    }
+}
+fn choiceRow(u: *Ui, _: void) void {
+    const f = &u.s.form;
+    const o = u.s.model.choices() orelse return;
+    const where = ui.Ui.Place{ .width = 280, .padding = ui.menu_padding, .start = true, .up = true };
+    if (choiceButton(u, 1, .users, u.l.pick_reviewers, &f.reviewers, o.users)) openMenu(u, .reviewers);
+    menu(u, .reviewers, 1, where);
+    if (choiceButton(u, 2, .user, u.l.assignees, &f.assignees, o.users)) openMenu(u, .assignees);
+    menu(u, .assignees, 2, where);
+    if (o.labels.len != 0) {
+        if (choiceButton(u, 3, .tag, u.l.labels_label, &f.labels, o.labels)) openMenu(u, .labels);
+        menu(u, .labels, 3, where);
+    }
+    if (o.milestones.len != 0) {
+        const value = if (f.milestone) |i| o.milestones[i].title else "";
+        if (valueButton(u, 4, ui.glyph(.flag, 14, tok(muted)), u.l.milestone, value, 0)) openMenu(u, .milestone);
+        menu(u, .milestone, 4, where);
+    }
+}
+fn choiceButton(u: *Ui, key: u32, icon: ui.Icon, name: Str, chosen: *const model.Chosen, all: []const Str) bool {
+    const first = chosen.findFirstSet() orelse return valueButton(u, key, ui.glyph(icon, 14, tok(muted)), name, "", 0);
+    return valueButton(u, key, if (icon == .tag) ui.glyph(icon, 14, tok(muted)) else u.face(all[first], 16), name, all[first], chosen.count() - 1);
+}
+fn valueButton(u: *Ui, key: u32, lead: ui.Piece, name: Str, value: Str, more: usize) bool {
+    const rest = if (more == 0) "" else u.fmt("+{d}", .{more});
+    var shown = ui.label(if (value.len == 0) name else value, 12.5, 0, tok(if (value.len == 0) muted else fg));
+    shown.shrink = 1;
+    const spoken = if (value.len == 0) name else u.fmt("{s}: {s} {s}", .{ name, value, rest });
+    return u.press(key, std.mem.trimEnd(u8, spoken, " "), &.{ lead, shown, ui.label(rest, 12, 0, tok(muted)), ui.glyph(.down, 12, tok(muted)) }, .{ .height = 28, .border = true, .tip = if (value.len == 0) "" else name });
+}
+// rows are what the open menu lists and the search leaves of it.
+fn rows(u: *Ui, query: Str, total: *usize) []const model.MenuRow {
+    const s = u.s;
+    const m = &s.model;
+    const memory = u.memory();
+    var out: std.ArrayList(model.MenuRow) = .empty;
+    const Add = struct {
+        fn one(list: *std.ArrayList(model.MenuRow), to: std.mem.Allocator, sum: *usize, want: Str, name: Str, index: usize) void {
+            sum.* += 1;
+            if (model.containsIgnoreCase(name, want)) list.append(to, .{ .name = name, .index = index }) catch {};
+        }
+    };
+    switch (s.create_menu) {
+        .none => {},
+        .head, .base => {
+            const own = if (s.create_menu == .head) m.branchName() else "";
+            if (own.len != 0) Add.one(&out, memory, total, query, own, 0);
+            var exact = eq(own, query);
+            if (m.branches) |list| for (list.value.branches) |name| if (!eq(name, own)) {
+                Add.one(&out, memory, total, query, name, 0);
+                exact = exact or eq(name, query);
+            };
+            // One that was pushed elsewhere and not fetched since.
+            if (query.len != 0 and !exact) out.append(memory, .{ .name = query, .typed = true }) catch {};
+        },
+        .title => if (m.between()) |found| for (found.commits, 0..) |one, i| Add.one(&out, memory, total, query, one.title, i),
+        .template => {
+            const templates = if (m.choices()) |o| o.templates else &.{};
+            for (templates, 0..) |one, i| Add.one(&out, memory, total, query, one.name, i);
+            if (m.between() != null) Add.one(&out, memory, total, query, u.l.from_commits, templates.len);
+            Add.one(&out, memory, total, query, u.l.blank_body, templates.len + 1);
+        },
+        .reviewers, .assignees => if (m.choices()) |o| {
+            // The author cannot review, but is who most often takes the work.
+            for (o.users, 0..) |name, i| if (s.create_menu == .assignees and std.ascii.eqlIgnoreCase(name, m.login())) Add.one(&out, memory, total, query, name, i);
+            for (o.users, 0..) |name, i| if (!std.ascii.eqlIgnoreCase(name, m.login())) Add.one(&out, memory, total, query, name, i);
+        },
+        .labels => if (m.choices()) |o| for (o.labels, 0..) |name, i| Add.one(&out, memory, total, query, name, i),
+        .milestone => if (m.choices()) |o| for (o.milestones, 0..) |one, i| Add.one(&out, memory, total, query, one.title, i),
+    }
+    return out.items;
+}
+fn menuBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const s = u.s;
+    var total: usize = 0;
+    var found = rows(&u, s.menu_query[0..s.menu_query_len], &total);
+    if (total > 7 or s.create_menu == .head or s.create_menu == .base) {
+        if (s.menu_reset) u.focusNext();
+        u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT, .height = 32 });
+        const text = std.mem.trim(u8, snapshot(u.field(1, u.l.search_menu, u.l.search_menu, if (s.menu_reset) "" else null)), " ");
+        if (text.len <= s.menu_query.len and !eq(text, s.menu_query[0..s.menu_query_len])) {
+            @memcpy(s.menu_query[0..text.len], text);
+            s.menu_query_len = text.len;
+            found = rows(&u, s.menu_query[0..text.len], &total);
+        }
+        u.line("", &.{}, .{ .height = 4, .width = 1, .pad = 0 });
+    }
+    s.menu_reset = false;
+    s.menu_rows = found;
+    if (found.len == 0) {
+        u.pad(8, 6);
+        u.call(.column, 3, 0, struct {
+            fn run(inner: *Ui, _: void) void {
+                inner.text(if (inner.s.model.branch_pending != null) inner.l.loading else inner.l.no_result, 12.5, 1, muted);
+            }
+        }.run, {});
+        return u.rc;
+    }
+    u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT, .height = @as(f32, @floatFromInt(@min(found.len, 8))) * 30 });
+    if (u.rc == c.VIVA_OK) u.rc = c.viva_list(s.call, ctx, &.{ .size = @sizeOf(c.VivaListArgs), .key = 2, .row_count = @intCast(found.len), .row_height = 30, .row_callback = menuRow, .user = s });
     return u.rc;
+}
+fn menuRow(ctx: c.VivaCtx, raw: ?*anyopaque, index: u32, _: u32) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    if (index >= u.s.menu_rows.len) return u.rc;
+    u.fillRow(.{ .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_CENTER });
+    u.call(.row, 1, 2, menuLine, u.s.menu_rows[index]);
+    return u.rc;
+}
+fn menuLine(u: *Ui, row: model.MenuRow) void {
+    const s = u.s;
+    const m = &s.model;
+    const f = &s.form;
+    const o = m.choices();
+    const kind = s.create_menu;
+    var lead = ui.glyph(.branch, 14, tok(muted));
+    var name = ui.label(u.fmt("{s}", .{row.name}), 13, 0, tok(fg));
+    var note: Str = "";
+    var on = false;
+    switch (kind) {
+        .none => return,
+        .head, .base => {
+            on = eq(row.name, if (kind == .head) f.head() else f.base());
+            if (row.typed) {
+                name.text = u.fmt("{s}{s}", .{ u.l.use_branch, row.name });
+            } else if (eq(row.name, m.branchName())) note = if (m.branch_published) u.l.current_branch else u.l.not_pushed;
+        },
+        .title => lead = ui.glyph(.commit, 14, tok(muted)),
+        .template => lead = ui.glyph(.file, 14, tok(muted)),
+        .reviewers, .assignees => {
+            lead = u.face(row.name, 18);
+            on = (if (kind == .reviewers) &f.reviewers else &f.assignees).isSet(row.index);
+            if (std.ascii.eqlIgnoreCase(row.name, m.login())) note = u.l.you;
+        },
+        .labels => {
+            lead = ui.gap(0);
+            const colors_ = o.?.labelColors;
+            name = u.chip(name.text, if (row.index < colors_.len) colors_[row.index] else "");
+            on = f.labels.isSet(row.index);
+        },
+        .milestone => {
+            lead = ui.glyph(.flag, 14, tok(muted));
+            on = f.milestone == row.index;
+        },
+    }
+    name.shrink = 1;
+    const hit = u.press(1, name.text, &.{ lead, ui.gap(if (kind == .labels) 0 else 2), name, ui.fill, ui.label(note, 11.5, 0, tok(muted)), if (on) ui.glyph(.check, 14, tok(fg)) else ui.gap(0) }, .{ .height = 29, .pad = 8, .grow = true, .radius = 6 });
+    if (hit) pick(u, row);
+}
+fn pick(u: *Ui, row: model.MenuRow) void {
+    const s = u.s;
+    const f = &s.form;
+    switch (s.create_menu) {
+        .none => return,
+        .head => f.set(.head, row.name),
+        .base => f.set(.base, row.name),
+        .title => {
+            f.set(.title, model.clip(row.name, f.title_buf.len));
+            f.auto_title = 0;
+            s.fill_title = true;
+        },
+        .template => {
+            const count = if (s.model.choices()) |o| o.templates.len else 0;
+            f.body_from = if (row.index < count) .{ .template = row.index } else if (row.index == count) .commits else .blank;
+            const text = bodyText(u);
+            if (text.len != 0 and model.Form.own(f.body(), f.auto_body)) {
+                // What the user wrote stays in front of it.
+                const both = u.fmt("{s}\n\n{s}", .{ std.mem.trimEnd(u8, f.body(), "\n "), text });
+                if (both.len > model.max_body) s.model.notify("warning", u.l.form_limit) else {
+                    f.set(.body, both);
+                    s.fill_body = true;
+                }
+            } else fillBody(u, text);
+        },
+        // More than one can be chosen, so the menu stays.
+        .reviewers => return toggled(u, &f.reviewers, row.index),
+        .assignees => return toggled(u, &f.assignees, row.index),
+        .labels => return toggled(u, &f.labels, row.index),
+        .milestone => f.milestone = if (f.milestone == row.index) null else row.index,
+    }
+    s.create_menu = .none;
+    u.redraw();
+}
+fn toggled(u: *Ui, chosen: *model.Chosen, index: usize) void {
+    model.Form.toggle(chosen, index);
+    u.redraw();
+}
+fn writable(m: *const model.Model) bool {
+    return m.acting == null and !m.sync_failed and m.account_pending == null;
+}
+// The fields were not shown for a while, and take their text back from the form.
+fn refill(s: *Instance) void {
+    s.fill_title = true;
+    s.fill_body = true;
 }
 fn createFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
-    const m = &u.s.model;
-    const f = &u.s.form;
-    if (u.s.compare_open) {
-        if (u.button(7, u.l.edit_draft, secondary)) {
+    const s = u.s;
+    const m = &s.model;
+    const f = &s.form;
+    if (s.compare_open) {
+        if (u.button(7, u.l.back, secondary)) {
             m.clearComparison();
-            u.s.compare_open = false;
-            u.s.restore_draft = true;
+            s.compare_open = false;
+            refill(s);
             u.redraw();
         }
         return u.rc;
@@ -634,38 +1035,65 @@ fn createFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     if (m.publication != null) {
         if (u.button(1, u.l.cancel, ghost)) {
             m.publication = null;
-            u.s.restore_draft = true;
+            refill(s);
             u.redraw();
         }
-        if (m.account_pending == null and !m.sync_failed and u.button(2, u.l.confirm_push, primary)) {
+        if (writable(m) and u.button(2, u.l.confirm_push, primary)) {
             m.act(.publish, "", .merge, f);
-            u.s.restore_draft = true;
+            refill(s);
             u.redraw();
         }
         return u.rc;
     }
+    u.fillRow(.{ .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_CENTER });
+    u.call(.row, 3, 2, createButtons, {});
+    return u.rc;
+}
+fn createButtons(u: *Ui, _: void) void {
+    const s = u.s;
+    const m = &s.model;
+    const f = &s.form;
+    f.draft = u.choice(false, 5, u.l.draft, &.{}, if (s.draft_reset) @intFromBool(f.draft) else null) == 1;
+    s.draft_reset = false;
+    u.spacer();
     if (u.button(1, u.l.cancel, ghost)) {
-        if (m.notice == .previewing) m.cancelAct();
-        u.s.create_open = false;
-        u.redraw();
+        closeCreate(s);
+        return u.redraw();
     }
-    if (m.acting != null or f.overflow or m.sync_failed or m.account_pending != null) return u.rc;
-    if (u.button(4, if (u.s.draft_preview) u.l.edit_draft else u.l.draft_preview, ghost)) {
-        u.s.restore_draft = u.s.draft_preview;
-        u.s.draft_preview = !u.s.draft_preview;
-        u.redraw();
-    }
-    const needs_publish = m.branch_len != 0 and !m.branch_published and eq(f.head(), m.branchName());
-    if (needs_publish and !u.s.draft_preview and u.button(3, u.l.publish_branch, secondary)) {
-        m.previewPublish();
-        u.redraw();
-    }
-    const ready = !needs_publish and m.branch_pending == null and f.title().len != 0 and f.head().len != 0 and !eq(f.head(), f.base());
-    if (ready and u.button(2, u.l.create, primary)) {
+    if (m.acting != null and m.action == .create) return u.text(u.l.working, 13, 1, muted);
+    if (!writable(m) or f.overflow or f.title().len == 0 or f.head().len == 0 or eq(f.head(), f.base()) or m.unpublished(f.head()) or m.branch_pending != null) return;
+    if (m.between()) |found| if (found.ahead == 0) return;
+    if (u.button(2, u.l.create, primary)) {
+        s.create_menu = .none;
         m.act(.create, "", .merge, f);
         u.redraw();
     }
-    return u.rc;
+}
+fn closeCreate(s: *Instance) void {
+    const m = &s.model;
+    if (m.notice == .previewing) m.cancelAct();
+    m.publication = null;
+    m.clearComparison();
+    s.compare_open = false;
+    s.create_menu = .none;
+    s.create_open = false;
+}
+/// openCreate starts a new pull request with an empty form.
+pub fn openCreate(u: *Ui) void {
+    const s = u.s;
+    const m = &s.model;
+    s.form = .{};
+    s.draft_preview = false;
+    s.compare_open = false;
+    s.create_menu = .none;
+    s.create_open = true;
+    s.create_reset = true;
+    s.draft_reset = true;
+    m.publication = null;
+    m.commits_for = 0;
+    u.clearNotice();
+    m.loadBranch();
+    m.loadOptions();
 }
 fn closeBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
@@ -691,26 +1119,24 @@ fn closeFooter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
 pub fn pullRequest(u: *Ui) void {
     const s = u.s;
     const m = &s.model;
-    if (m.preview != null and u.dialog(checkout_dialog, u.l.checkout_title, checkoutBody, checkoutFooter)) m.preview = null;
-    if (m.merge_open and u.dialog(merge_dialog, u.l.merge_title, mergeBody, mergeFooter)) m.merge_open = false;
-    if (s.close_open and u.dialog(close_dialog, if (m.kind == .pulls) u.l.close_pull else u.l.close_issue, closeBody, closeFooter)) s.close_open = false;
+    if (m.preview != null and u.dialog(checkout_dialog, u.l.checkout_title, .{}, checkoutBody, checkoutFooter)) m.preview = null;
+    if (m.merge_open and u.dialog(merge_dialog, u.l.merge_title, .{}, mergeBody, mergeFooter)) m.merge_open = false;
+    if (s.close_open and u.dialog(close_dialog, if (m.kind == .pulls) u.l.close_pull else u.l.close_issue, .{}, closeBody, closeFooter)) s.close_open = false;
 }
 /// create is the dialog of a new pull request.
 pub fn create(u: *Ui) void {
     const s = u.s;
     const m = &s.model;
-    if (!s.create_open or !u.dialog(create_dialog, if (m.publication != null) u.l.publish_branch else u.l.new_pr, createBody, createFooter)) return;
-    if (m.notice == .previewing) m.cancelAct();
-    m.publication = null;
-    m.clearComparison();
-    s.compare_open = false;
-    s.create_open = false;
+    if (!s.create_open) return;
+    suggest(u);
+    if (m.account_pending == null) m.loadCommits(&s.form, false);
+    if (u.dialog(create_dialog, if (m.publication != null) u.l.publish_branch else u.l.new_pr, .{ .width = 540, .note = m.resolved() }, createBody, createFooter)) closeCreate(s);
 }
 /// common shows the dialogs every surface has.
 pub fn common(u: *Ui) void {
     const s = u.s;
     const m = &s.model;
-    if (s.account_open and u.dialog(account_dialog, u.l.account, accountBody, accountFooter)) {
+    if (s.account_open and u.dialog(account_dialog, u.l.account, .{}, accountBody, accountFooter)) {
         m.cancelAccount();
         s.account_open = false;
     }
@@ -718,8 +1144,8 @@ pub fn common(u: *Ui) void {
         m.review_saved = false;
         s.review_settings_open = false;
     }
-    if (s.review_settings_open and m.reviews != null and u.dialog(review_dialog, u.l.review_settings, reviewSettingsBody, reviewSettingsFooter)) s.review_settings_open = false;
-    if (s.color_open and u.dialog(color_dialog, u.l.colors, colorBody, colorFooter)) s.color_open = false;
+    if (s.review_settings_open and m.reviews != null and u.dialog(review_dialog, u.l.review_settings, .{}, reviewSettingsBody, reviewSettingsFooter)) s.review_settings_open = false;
+    if (s.color_open and u.dialog(color_dialog, u.l.colors, .{}, colorBody, colorFooter)) s.color_open = false;
 }
 /// signedIn is false while there is no account to show anything for. It says so.
 pub fn signedIn(u: *Ui) bool {
@@ -746,12 +1172,8 @@ fn signButtons(u: *Ui, _: void) void {
         }
         return;
     }
-    if (u.tool(31, .user, u.l.account, .{})) {
-        s.account_open = true;
-        s.logout_confirm = false;
-        u.redraw();
-    }
-    if (u.tool(32, .refresh, u.l.sync, .{ .border = false })) {
+    if (u.tool(31, .user, u.l.signin, .{ .main = true })) signIn(u);
+    if (u.tool(32, .refresh, u.l.sync, .{ .named = false, .border = false })) {
         m.account(.status);
         u.redraw();
     }
