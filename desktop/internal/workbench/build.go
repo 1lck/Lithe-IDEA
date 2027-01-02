@@ -90,6 +90,7 @@ type buildState struct {
 	markerRefreshPending    bool
 	markerRefreshPaths      []string
 	markerRefreshReloadAll  bool
+	markerRefreshFolders    []string
 	markerProbeSeq          uint64
 	markerProbeCancel       context.CancelFunc
 	markerProbePending      []buildMarkerProbeItem

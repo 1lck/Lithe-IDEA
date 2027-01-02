@@ -250,3 +250,77 @@ func TestGeneratedBuildPathsKeepIncludedBuilds(t *testing.T) {
 		t.Fatalf("a project without builds got %v, lost %v", relevant, lost)
 	}
 }
+
+func TestGitignoreReloadsOnlyTheBuildsAroundIt(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(t.TempDir())
+	h.app.wait()
+	p := h.app.project
+	h.app.cancelBuildMarkerRefresh(p, false)
+	// A loading model only notes that it has to be read again, and detection waits for the one
+	// running, so the test needs no build plugin.
+	p.build.loading = true
+	p.build.watchAttached = true
+	p.build.markerNames = map[string]struct{}{"go.mod": {}}
+	for _, root := range []string{"", "desktop", "module/agent", "tools"} {
+		p.build.instances = append(p.build.instances, buildInstance{ID: "build:" + root, Root: root, ModelSource: "backend", modelLoading: true})
+	}
+	p.build.instances[3].presentModuleRoots = []string{"module/shared"}
+	reloaded := func(names ...string) []string {
+		t.Helper()
+		p.build.markerRefreshFolders = nil
+		for i := range p.build.instances {
+			p.build.instances[i].modelReloadPending = false
+		}
+		h.app.applyBuildMarkerWatch(p, false, true, nil, app.DirectoryChanges{Names: names})
+		if p.build.markerRefreshReloadAll {
+			t.Fatalf("%v asked for every build", names)
+		}
+		h.app.reloadAffectedBuildModels(p, nil, nil, nil, nil, false, p.build.markerRefreshFolders...)
+		var ids []string
+		for _, instance := range p.build.instances {
+			if instance.modelReloadPending {
+				ids = append(ids, instance.ID)
+			}
+		}
+		return ids
+	}
+	for _, test := range []struct {
+		name string
+		want []string
+	}{
+		{".claude/worktrees/new/.gitignore", []string{"build:"}},
+		{"desktop/internal/.gitignore", []string{"build:", "build:desktop"}},
+		{"module/.gitignore", []string{"build:", "build:module/agent", "build:tools"}},
+		{".gitignore", []string{"build:", "build:desktop", "build:module/agent", "build:tools"}},
+	} {
+		if got := reloaded(test.name); !slices.Equal(got, test.want) {
+			t.Errorf("%s reads %v again, want %v", test.name, got, test.want)
+		}
+	}
+	if got := reloaded(numbered("desktop/src/file_%d.go", 3000)...); got != nil {
+		t.Errorf("thousands of sources read %v again", got)
+	}
+}
+
+func TestBuildMarkerProbeBatchMergesLikeOneByOne(t *testing.T) {
+	batch := []buildMarkerProbeItem{
+		{rel: "a"},
+		{rel: "b", shallowOnly: true, excludedMarkers: []string{"m", "n"}},
+		{rel: "a", trackedRoot: true, expectedMarkers: []string{"a/m"}},
+		{rel: "b", shallowOnly: true, excludedMarkers: []string{"n"}},
+		{rel: "a", trackedRoot: true, expectedMarkers: []string{"a/n"}},
+		{rel: "b", expectedWatch: []string{"b/lock"}},
+		{rel: "c"},
+		{rel: "a"},
+	}
+	first := []buildMarkerProbeItem{{rel: "c", shallowOnly: true}}
+	want := slices.Clone(first)
+	for _, item := range batch {
+		want = appendUniqueBuildMarkerProbeItem(want, item)
+	}
+	got := appendUniqueBuildMarkerProbeItems(slices.Clone(first), batch)
+	if !slices.EqualFunc(got, want, sameBuildMarkerProbeItem) {
+		t.Fatalf("the batch gave %+v, want %+v", got, want)
+	}
+}

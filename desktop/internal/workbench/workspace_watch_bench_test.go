@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -33,6 +34,9 @@ func BenchmarkWorkbenchWatch(b *testing.B) {
 			p.build.watchAttached = true
 			p.build.loaded = true
 			p.build.markerNames = map[string]struct{}{"Cargo.toml": {}, "pom.xml": {}}
+			for i := range 13 {
+				p.build.instances = append(p.build.instances, buildInstance{ID: fmt.Sprint(i), Root: fmt.Sprintf("crates/build-%d", i)})
+			}
 			b.ReportAllocs()
 			for b.Loop() {
 				b.StopTimer()
