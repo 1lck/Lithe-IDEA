@@ -183,6 +183,7 @@ if [[ $mode != package ]]; then
     if [[ $mode == check ]]; then
         "$zig" fmt --check backend/*.zig
         "$zig" test backend/device.zig -lc
+        "$zig" test backend/cache.zig -lc
         "$python" backend/test_async.py "$pkg/$backend" -v
     fi
     [[ $before == "$(find "$pkg" -type f -exec shasum -a 256 {} + | sort)" ]]

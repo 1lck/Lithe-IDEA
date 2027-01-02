@@ -46,7 +46,8 @@ pub const Item = struct {
         return std.meta.stringToEnum(ReviewFilter, it.reviewStatus) orelse .unknown;
     }
 };
-pub const Page = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
+// `stale` marks an answer the backend kept for a while: it shows while a new one is read.
+pub const Page = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "", stale: bool = false };
 pub const Repos = struct { registered: []const Str, selected: Str, colors: std.json.Value = .null };
 pub const AccountAction = enum { status, login, wait, logout };
 const Comparison = struct {
@@ -90,6 +91,7 @@ pub const Detail = struct {
     linkedIssues: ?[]const Str = null,
     commits: []const Commit = &.{},
     moreCommits: bool = false,
+    stale: bool = false,
 };
 pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "", branch: Str = "", headSha: Str = "", previewToken: Str = "" };
 const CheckoutPreview = struct {
@@ -397,6 +399,25 @@ pub const Target = struct {
     }
 };
 
+/// Seed is what the list knew of a pull request or issue. Its page shows it until the rest is read.
+pub const Seed = struct {
+    title: Str = "",
+    state: Str = "",
+    author: Str = "",
+    url: Str = "",
+    headRef: Str = "",
+    baseRef: Str = "",
+    updatedAt: Str = "",
+    additions: u64 = 0,
+    deletions: u64 = 0,
+
+    fn of(it: Item) Seed {
+        return .{ .title = it.title, .state = if (it.draft) "draft" else it.state, .author = it.author, .url = it.url, .headRef = it.headRef, .baseRef = it.baseRef, .updatedAt = it.updatedAt, .additions = it.additions, .deletions = it.deletions };
+    }
+    fn valid(s: Seed) bool {
+        return s.title.len != 0 and short(s) and s.headRef.len <= 255 and s.baseRef.len <= 255 and s.updatedAt.len <= 64;
+    }
+};
 const Merged = struct { arena: std.heap.ArenaAllocator, page: Page };
 
 // One visible destination per instance. Retain the page while drilling down;
@@ -462,6 +483,8 @@ pub const Model = struct {
     page_stale: bool = false,
     // What the page shall show next. Its instance takes it before it draws.
     target: ?Target = null,
+    target_seed: ?std.json.Parsed(Seed) = null,
+    seed: ?std.json.Parsed(Seed) = null,
     own_count: usize = 0,
     // A pull request on the page, which looks after the account for it.
     embedded: bool = false,
@@ -615,6 +638,7 @@ pub const Model = struct {
         m.page_request = null;
         m.page_stale = false;
         m.target = null;
+        m.dropSeeds();
         m.repos_pending = null;
         m.clearReviews();
         m.publication = null;
@@ -687,7 +711,7 @@ pub const Model = struct {
         if (name.len == 0) return;
         if (m.reviews == null and (m.editor_number == 0 or m.kind == .pulls)) m.loadReviews();
         if (m.editor_number != 0) {
-            if (m.phase == .idle) m.open();
+            if (m.phase == .idle) m.open(true);
         } else if (m.page_mode) m.loadTarget() else m.loadRepos();
     }
     pub fn repo(m: *const Model) Str {
@@ -719,6 +743,18 @@ pub const Model = struct {
     pub fn head(m: *const Model) Str {
         if (m.detail) |d| if (d.value.headSha.len == 40) return d.value.headSha;
         return &no_head;
+    }
+    /// about is what can be said of it now: what was read, or what the list knew.
+    pub fn about(m: *const Model) ?Detail {
+        if (m.detail) |d| return d.value;
+        const s = (m.seed orelse return null).value;
+        return .{ .title = s.title, .body = "", .state = s.state, .url = s.url, .author = s.author, .headRef = s.headRef, .baseRef = s.baseRef, .updatedAt = s.updatedAt, .additions = s.additions, .deletions = s.deletions };
+    }
+    fn dropSeeds(m: *Model) void {
+        for ([_]*?std.json.Parsed(Seed){ &m.seed, &m.target_seed }) |slot| {
+            if (slot.*) |old| old.deinit();
+            slot.* = null;
+        }
     }
     /// item is the pull request or issue that is read.
     pub fn item(m: *const Model) ?Item {
@@ -935,6 +971,7 @@ pub const Model = struct {
         m.clearReviews();
         m.clearInbox();
         m.clearList();
+        m.dropSeeds();
         m.cancel = null;
         m.pr.clear(m);
         for (m.avatars[0..m.avatar_count]) |a| alloc.free(a.bytes);
@@ -1231,7 +1268,7 @@ pub const Model = struct {
         if (index >= page.items.len) return;
         const it = page.items[index];
         const pull = m.kind == .pulls or it.pull;
-        m.openEditor(.{ .onPage = true, .repo = m.itemRepo(it), .kind = if (pull) @as(Str, "pulls") else "issues", .number = it.number });
+        m.openEditor(.{ .onPage = true, .repo = m.itemRepo(it), .kind = if (pull) @as(Str, "pulls") else "issues", .number = it.number, .item = Seed.of(it) });
         if (m.editor_failed) return;
         m.opened = .init(m.itemRepo(it), it.title, pull, it.number);
     }
@@ -1260,25 +1297,34 @@ pub const Model = struct {
     fn receiveTarget(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
         m.page_request = null;
         defer if (m.page_stale) m.loadTarget();
-        if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > 1024) return;
-        const parsed = std.json.parseFromSlice(struct { repo: Str = "", kind: Str = "", number: u64 }, alloc, result[0..len], .{}) catch return;
+        if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > 16 * 1024) return;
+        const parsed = std.json.parseFromSlice(struct { repo: Str = "", kind: Str = "", number: u64, item: std.json.Value = .null }, alloc, result[0..len], .{}) catch return;
         defer parsed.deinit();
         const v = parsed.value;
-        if (Target.init(v.repo, "", std.mem.eql(u8, v.kind, "pulls"), v.number)) |target| m.target = target;
+        if (Target.init(v.repo, "", std.mem.eql(u8, v.kind, "pulls"), v.number)) |target| {
+            m.target = target;
+            if (m.target_seed) |old| old.deinit();
+            m.target_seed = null;
+            // The page can do without, so what cannot be read is not shown.
+            const seed = std.json.parseFromValue(Seed, alloc, v.item, .{ .allocate = .alloc_always }) catch return;
+            if (seed.value.valid()) m.target_seed = seed else seed.deinit();
+        }
     }
     /// open loads the pull request or issue of this view. What was loaded stays until then.
-    pub fn open(m: *Model) void {
+    /// `cached` also accepts what the backend kept, and reads the files ahead of their tab.
+    pub fn open(m: *Model, cached: bool) void {
         if (m.editor_number == 0) return;
         m.invalidate();
         m.comment_target = null;
         // What is checked out next is what the answer shows.
         if (m.notice == .previewing) m.cancelAct();
         m.preview = null;
-        m.request("github.detail", .{ .repo = m.repo(), .kind = @tagName(m.kind), .number = m.editor_number, .pr = 0 });
+        m.request("github.detail", .{ .repo = m.repo(), .kind = @tagName(m.kind), .number = m.editor_number, .pr = 0, .cached = cached });
+        if (cached and m.kind == .pulls) m.pr.ahead(m);
     }
     /// refresh also reloads what the tabs of a pull request show.
     pub fn refresh(m: *Model) void {
-        m.open();
+        m.open(false);
         m.pr.refresh(m);
     }
     pub fn openUrl(m: *Model, url: Str) void {
@@ -2042,9 +2088,12 @@ pub const Model = struct {
                 detail.deinit();
                 return;
             }
+            const moved = m.detail != null and !std.mem.eql(u8, m.head(), d.headSha);
             m.clearDetail();
             m.detail = detail;
             m.phase = .ready;
+            if (m.kind == .pulls) m.pr.arrived(m, moved);
+            if (d.stale) m.open(false);
         } else {
             const list = std.json.parseFromSlice(Page, alloc, result[0..len], options) catch return;
             if (!validPage(list.value)) {
@@ -2289,8 +2338,10 @@ pub fn show(page: *Instance, target: *const Target) void {
     page.children = child;
     page.shown = child;
     attach(child);
+    m.seed = page.model.target_seed;
+    page.model.target_seed = null;
     if (target.pull) m.loadReviews();
-    m.open();
+    m.open(true);
 }
 /// remount makes the fields of a child take back what was typed before it was hidden.
 pub fn remount(child: *Instance) void {
