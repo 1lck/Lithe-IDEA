@@ -14,6 +14,8 @@
 
 原生视图把保存前后的调用分开。隔离进程明确回复交付结果，进程内视图等回调结束。后端在接收文档写请求时就登记它，并保留等待期间已返回的错误。工作台只接受来自当前编辑器且版本连续的修改。等到已有保存结束，再核对文档、版本和输入法状态。此时如果用户再次按了保存，就重新取一次边界。
 
+关闭前的磁盘检查和整个项目的保存都可能跨过多次输入。检查返回时和复核先前检查过的标签时，先查看原生队列，再查看宿主的待写请求与输入法状态。新输入需要再次写回，组合态或外部冲突则保留标签。插件请求关闭时，若原生回调本身还在等待这个请求，返回忙碌以免互相等待。
+
 ## 考虑过的备选方案
 
 按文本框变化计数会把搜索和筛选也当成编辑。固定等待几十毫秒无法证明插件已完成写回。阻塞窗口线程又会阻止同一线程执行写回。
@@ -32,3 +34,4 @@
 - `desktop/internal/pluginbackend/editor_writes.go`
 - `desktop/internal/workbench/custom_editor_save.go`
 - `desktop/internal/workbench/custom_editor_save_test.go`
+- `desktop/internal/workbench/custom_editor_close_test.go`

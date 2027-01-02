@@ -312,6 +312,12 @@ func (w pluginWorkbench) CloseDocument(ctx context.Context, root, id string) err
 				end(err)
 				return
 			}
+			// The native call itself can be waiting for this close
+			// request. It cannot finish a new save until we reply.
+			if d.custom.view.nativeInputPending() {
+				end(hostError(pluginservice.CodeBusy, "The native editor has pending input."))
+				return
+			}
 			a.checkBeforeClose(p, d, func(ok bool) {
 				if !ok {
 					end(hostError(pluginservice.CodeDiskChanged, "The file on disk differs from the document."))

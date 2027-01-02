@@ -61,11 +61,20 @@ func (v *customEditorView) busy() bool {
 	return v.pendingInput() || v.composing()
 }
 
-func (v *customEditorView) leavesUnconfirmedInput() bool {
+func (v *customEditorView) nativeInputPending() bool {
+	if v == nil || v.native == nil {
+		return false
+	}
 	// Sample the native queue first. A call can hand off a write or
 	// record a rejection before disappearing from that queue.
 	editor, ok := v.native.native.(interface{ EditorInputPending() bool })
-	return ok && editor.EditorInputPending() || v.busy()
+	return ok && editor.EditorInputPending()
+}
+
+// A check can finish long after the save snapshot. Input received in
+// between must survive a close or a reload, even on a still-clean buffer.
+func (d *document) hasUnsettledEdits() bool {
+	return d.custom.view.nativeInputPending() || d.dirty() || d.view.IsComposing() || d.custom.view.composing()
 }
 
 var (

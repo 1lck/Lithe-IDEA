@@ -1564,7 +1564,11 @@ func (a *App) saveProjectPass(p *project, verified map[int]int, done func(bool))
 			if candidate.virtual {
 				continue
 			}
-			if revision, ok := verified[candidate.id]; !ok || revision != candidate.view.Revision() || candidate.checkPending || candidate.checking {
+			// While another tab was being saved, a verified editor may
+			// have received input that has not advanced its revision yet.
+			revision, ok := verified[candidate.id]
+			if !ok || revision != candidate.view.Revision() || candidate.checkPending || candidate.checking ||
+				(!candidate.scratch && candidate.hasUnsettledEdits()) {
 				d = candidate
 				break
 			}

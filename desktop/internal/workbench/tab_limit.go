@@ -90,9 +90,9 @@ func (a *App) enforceTabLimit(p *project, keep *document) {
 			LastUsed:  d.used,
 			Tabbed:    !d.tabless,
 			Pinned:    !d.tabless && p.documentPinned(d),
-			Dirty:     d.dirty(),
+			Dirty:     d.custom.view.nativeInputPending() || d.dirty(),
 			Saving:    d.saving,
-			Composing: d.view.IsComposing(),
+			Composing: d.view.IsComposing() || d.custom.view.composing(),
 		})
 	}
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)

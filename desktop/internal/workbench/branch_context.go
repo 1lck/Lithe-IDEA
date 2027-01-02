@@ -334,7 +334,7 @@ func (a *App) applyBranchContext(p *project, target savedEditorSession, hasTarge
 		return
 	}
 	for _, d := range slices.Clone(p.docs.list) {
-		if d.virtual || d.tabless || d.scratch || d.dirty() || d.saving || d.conflicted {
+		if d.virtual || d.tabless || d.scratch || d.hasUnsettledEdits() || d.saving || d.conflicted {
 			continue
 		}
 		if _, inside := projectRelative(p.root, d.path); !inside {

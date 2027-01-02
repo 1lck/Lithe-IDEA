@@ -183,7 +183,7 @@ func (a *App) customEditorOf(p *project, d *document) *pluginservice.CustomEdito
 // nil, and reports whether editor shows it.
 func (a *App) settleCustomEditor(d *document, editor *pluginservice.CustomEditor) bool {
 	if v := d.custom.view; v != nil && (editor == nil || !sameToolWindow(&v.editor.View, &editor.View) || v.language() != a.language()) {
-		unconfirmed := v.native != nil && v.leavesUnconfirmedInput()
+		unconfirmed := v.native != nil && (v.nativeInputPending() || v.busy())
 		d.custom.close()
 		if unconfirmed {
 			d.custom.detachedInput = new(byte)
