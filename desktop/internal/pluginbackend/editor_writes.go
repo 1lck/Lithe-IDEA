@@ -202,10 +202,10 @@ type refusedEdit struct {
 	generation uint64
 }
 
-// Match at most one refusal that the caller could have seen before it
-// submitted this request. The view retains a bounded list, not edit text.
+// Match the newest refusal visible at registration. An earlier request
+// can finish later and may only have seen the older refusals.
 func (s *EditorSave) takeRefusal(write *editorWrite) {
-	for i, edit := range s.rejected {
+	for i, edit := range slices.Backward(s.rejected) {
 		if edit.digest == write.digest && write.registered >= edit.generation {
 			s.rejected = slices.Delete(s.rejected, i, i+1)
 			return

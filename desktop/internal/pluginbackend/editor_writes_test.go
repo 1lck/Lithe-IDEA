@@ -347,6 +347,45 @@ func TestRunnerEditorWritesIdenticalRefusalsNeedSeparateRetries(t *testing.T) {
 	}
 }
 
+func TestRunnerEditorWritesRetriesFinishOutOfOrder(t *testing.T) {
+	runner := New(&fakeKernel{}, nil)
+	view := runner.BeginEditorSave(editorPlugin, "d1")
+	defer view.End()
+	w := &runner.editorWrites
+	register := func(id string, version int) *editorWrite {
+		return w.register(editorPlugin, []core.BackendEvent{editorInsert(id, "d1", version, "x")})[0]
+	}
+	refuse := func(write *editorWrite) {
+		err := errors.New("conflict")
+		w.mu.Lock()
+		w.rejectLocked(write, err)
+		w.mu.Unlock()
+		w.finish(write, err)
+	}
+	apply := func(write *editorWrite) bool {
+		confirmed := view.Confirm(context.WithValue(t.Context(), editorWriteKey{}, write))
+		w.finish(write, nil)
+		return confirmed
+	}
+	a, b := register("a", 1), register("b", 1)
+	refuse(a)
+	first := register("retry-a", 2)
+	refuse(b)
+	second := register("retry-b", 2)
+	// The second retry can match either refusal. The first could only
+	// have seen A, so it must still be able to replace A on failure.
+	if apply(second) {
+		t.Fatal("one insert confirmed both refusals")
+	}
+	refuse(first)
+	if !view.Pending() || view.Wait(t.Context()) == nil {
+		t.Fatal("missed the failed first retry")
+	}
+	if !apply(register("retry-a-again", 3)) || view.Pending() || view.Wait(t.Context()) != nil || view.Rejection() != 0 {
+		t.Fatal("two applied inserts still block saving after both retries")
+	}
+}
+
 func refuseEditorInsert(runner *Runner, text string) {
 	w := &runner.editorWrites
 	write := w.register(editorPlugin, []core.BackendEvent{editorInsert(text, "d1", 1, text)})[0]
