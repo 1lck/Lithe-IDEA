@@ -307,19 +307,17 @@ func (a *App) followOutlineCaret(d *document) {
 	}
 }
 
-// outlineGo puts the caret on a symbol's name and gives the keyboard back to the editor; a
-// Markdown page shown alone also scrolls the heading to its top.
+// outlineGo puts the caret on a symbol's name and gives the keyboard back to the editor.
 func (a *App) outlineGo(p *project, d *document, symbol *core.DocumentSymbol) {
 	start := symbol.SelectionRange.Start
 	a.openFileAtPosition(p, d.path, start.Line, start.UTF16Column)
 	a.focusDocument(d.id)
-	// The editor of a page shown alone is hidden, so the page is what has to move.
-	// In split view, still unfold any collapsed body section hiding the target line.
+	// Navigate the preview explicitly when it doesn't follow the editor; in synced split view,
+	// still unfold any collapsed body section hiding the target line.
 	if s := d.markdown; s != nil {
-		switch d.pageMode {
-		case pageOnly:
+		if d.pageMode == pageOnly || (d.pageMode == pageSplit && !s.syncScroll) {
 			a.showMarkdownLine(p, d, s, start.Line)
-		case pageSplit:
+		} else if d.pageMode == pageSplit {
 			a.unfoldMarkdownLine(p, d, s, start.Line)
 		}
 	}

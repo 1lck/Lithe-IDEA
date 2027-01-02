@@ -2063,6 +2063,14 @@ func (v *View) captureDocScrollAnchor(oldLineH, oldAreaY, oldTextLeft, oldScroll
 	return anchor
 }
 
+// SourceRowOffset returns the vertical scroll offset of the wrapped row
+// containing a source byte. Use it for plain text, outside projected blocks.
+func (v *View) SourceRowOffset(offset int) float32 {
+	offset = min(max(offset, 0), v.text.Len())
+	l := v.ref(v.text.LineOf(offset))
+	return v.rowTop(v.lineRow(l.line) + rowIndex(v.rowsOf(l), offset-l.start))
+}
+
 func (v *View) restoreDocScrollAnchor(anchor docScrollAnchor) {
 	if !anchor.valid || v.lineH <= 0 {
 		return
@@ -2076,13 +2084,7 @@ func (v *View) restoreDocScrollAnchor(anchor docScrollAnchor) {
 			v.scroll = v.rowTop(ab.displayStartRow) + v.flowAnchorOffset(anchor.pixelOff*scale, ab.height)
 			return
 		}
-		l := v.ref(line)
-		wraps := v.rowsOf(l)
-		sub := 0
-		if len(wraps) > 1 {
-			sub = rowIndex(wraps, offset-l.start)
-		}
-		v.scroll = v.rowTop(v.lineRow(line)+sub) + anchor.pixelOff*scale
+		v.scroll = v.SourceRowOffset(offset) + anchor.pixelOff*scale
 		return
 	}
 

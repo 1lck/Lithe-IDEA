@@ -43,6 +43,11 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 		if b.first < w.fmLines || b.first >= lines || !v.DocBlockRendered(b.first) {
 			continue
 		}
+		// Code actions are anchored to the bottom, which can be visible long after the top scrolls away.
+		if b.kind == markdown.Code {
+			w.declareLiveCodeOverlay(b, look)
+			continue
+		}
 		top := v.LineTop(b.first)
 		if top < w.sourceArea.Y-4 || top > w.sourceArea.Bottom()-18 {
 			continue
@@ -52,12 +57,9 @@ func (w *previewWindow) declareLiveBlockDecorations(look windowLook) {
 			w.declareLiveHeadingFoldOverlay(b, top, textLeft, look)
 		case markdown.Item:
 			w.declareLiveTaskCheckbox(b, top, textLeft, src, look)
-		case markdown.Code:
-			w.declareLiveCodeOverlay(b, top, src, look)
 		default:
-			rawFirst := strings.TrimSuffix(src.Line(b.first), "\r")
-			if kind, isAlert := parseAlertTag(rawFirst); isAlert && !w.isReadOnly() && w.gutter.hoverValid && w.gutter.hoverLine >= b.first && w.gutter.hoverLine <= b.last {
-				w.declareLiveAlertBadge(b.first, kind, top, c)
+			if b.alertHead && !w.isReadOnly() && w.gutter.hoverValid && w.gutter.hoverLine >= b.first && w.gutter.hoverLine <= b.last {
+				w.declareLiveAlertBadge(b.first, b.alert, top, c)
 			}
 		}
 	}
@@ -129,34 +131,7 @@ func (w *previewWindow) codeBlockActive(b liveBlock) bool {
 	return !w.isReadOnly() && line >= b.first && line <= b.last
 }
 
-func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, top float32, src interface {
-	Line(int) string
-	LineCount() int
-}, look windowLook) {
-	rawFirst := strings.TrimSuffix(src.Line(b.first), "\r")
-	_, _, info, _, ok := parseFenceLine(rawFirst)
-	if !ok {
-		return
-	}
-	rawLang := ""
-	if fields := strings.Fields(info); len(fields) > 0 {
-		rawLang = fields[0]
-	}
-	lang := trimCodeDisplayLanguage(rawLang, tr(w.lang, "code.plain"))
-	switch strings.ToLower(rawLang) {
-	case "mermaid", "math", "tex", "latex":
-		return
-	}
-	bodyLast := min(b.last, src.LineCount()-1)
-	var body strings.Builder
-	for ln := b.first + 1; ln < bodyLast; ln++ {
-		if body.Len() > 0 {
-			body.WriteByte('\n')
-		}
-		body.WriteString(strings.TrimSuffix(src.Line(ln), "\r"))
-	}
-	codeText := body.String()
-	c := look.Colors
+func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, look windowLook) {
 	bounds, ok := w.sourceView.DocBlockBounds(b.first)
 	if !ok || bounds.Width < 120 || !w.codeBlockActive(b) {
 		return
@@ -168,6 +143,13 @@ func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, top float32, src int
 	if headerRect.Bottom() > w.sourceArea.Bottom() || headerRect.Y < w.sourceArea.Y {
 		return
 	}
+	infoBlock, ok := w.liveCodeInfo(b)
+	if !ok {
+		return
+	}
+	rawLang := infoBlock.language
+	lang := trimCodeDisplayLanguage(rawLang, tr(w.lang, "code.plain"))
+	c := look.Colors
 	ui.Key("live-code-" + strconv.Itoa(b.first))
 	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: headerRect}).
 		Radius(4).Background(c.Panel).Border(1, c.Line).PadSides(0, 4, 0, 4).Children(func() {
@@ -207,12 +189,7 @@ func (w *previewWindow) declareLiveCodeOverlay(b liveBlock, top float32, src int
 				}
 			}
 			ui.Spacer()
-			infoBlock := codeBlockInfo{
-				key:      codeBlockKey{start: b.first, ordinal: 0},
-				language: rawLang,
-				text:     codeText,
-			}
-			if w.codeButton("live-copy", tr(w.lang, "code.copy"), icons.Copy, false, codeText == "", look).Clicked() {
+			if w.codeButton("live-copy", tr(w.lang, "code.copy"), icons.Copy, false, infoBlock.text == "", look).Clicked() {
 				w.copyCodeBlock(infoBlock)
 			}
 			if w.codeButton("live-full", tr(w.lang, "code.fullscreen"), icons.ExternalLink, false, false, look).Clicked() {

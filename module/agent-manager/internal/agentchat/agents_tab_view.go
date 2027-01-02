@@ -226,13 +226,18 @@ func (a *Chat) agentHeaderButton(label string, icon gfx.Icon, look agentHeaderLo
 	t := a.agentTokens()
 	focused := components.ButtonRecipe(a.theme, components.ButtonGhost, gfx.State{FocusVisible: true})
 	pad := float32(6)
+	minWidth := float32(agentHeaderButtonSize)
+	if !look.wide && look.count == "" && !look.accent {
+		pad = 4
+		minWidth = 24
+	}
 	if look.wide {
 		pad = 9
 	}
 	if look.accent {
 		pad = 8
 	}
-	button := ui.ButtonBase(label).Height(agentHeaderButtonSize).MinWidth(agentHeaderButtonSize).PadX(pad).Gap(5).
+	button := ui.ButtonBase(label).Height(agentHeaderButtonSize).MinWidth(minWidth).PadX(pad).Gap(5).
 		Radius(agentRadiusSM).Items(ui.Center).Justify(ui.Center).Shrink(0).Tooltip(label).Disabled(look.disabled).
 		Hover(ui.Look{}.Background(t.surfaceHover)).Pressed(ui.Look{}.Background(t.surfaceActive)).
 		Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))

@@ -704,7 +704,10 @@ func (a *App) declareSectionFoldOverlays(p *project, d *document, s *markdownPre
 		return
 	}
 	lang := a.language()
-	originX := s.area.X + markdownPadding
+	originX := s.paintX
+	if originX == 0 {
+		originX = s.area.X + markdownPadding
+	}
 	originY := s.area.Y + markdownPadding - s.scroll
 	tocReady := s.tocMatchesDoc()
 

@@ -66,6 +66,31 @@ func (w *previewWindow) declareSourceLinesButton(look windowLook) {
 	}
 }
 
+// Image and video rewrites preserve lines but change byte offsets. Viva's
+// block ranges span whole lines, excluding the final line break. Put them
+// back in the original body before layout so all anchor users agree.
+func (w *previewWindow) restorePreviewSourceRanges(processed string) {
+	if processed == w.source {
+		return
+	}
+	starts := computeLineStarts(processed)
+	if len(starts) != len(w.lineStarts) {
+		return
+	}
+	for i := range w.doc.Blocks {
+		b := &w.doc.Blocks[i]
+		b.Start = w.lineStarts[lineOfOffset(starts, b.Start)]
+		last := lineOfOffset(starts, b.End)
+		b.End = len(w.source)
+		if last+1 < len(w.lineStarts) {
+			b.End = w.lineStarts[last+1] - 1
+		}
+		if b.End > b.Start && w.source[b.End-1] == '\r' {
+			b.End--
+		}
+	}
+}
+
 // leadSourceFromPreview scrolls the split source pane to match the source line at the preview's
 // top when bidirectional sync scrolling is enabled.
 func (w *previewWindow) leadSourceFromPreview() {
@@ -82,7 +107,7 @@ func (w *previewWindow) leadSourceFromPreview() {
 	y := max(w.sourceView.LineTop(absLine)-origin, 0)
 	x, _ := w.sourceView.ScrollOffset()
 	w.sourceView.SetScrollOffset(x, y)
-	w.lastSourceScroll = y
+	_, w.lastSourceScroll = w.sourceView.ScrollOffset()
 }
 
 // followSourceScroll moves the preview to match the split source pane's top line when sync
@@ -133,7 +158,7 @@ func (w *previewWindow) blockSourceLines() []sourceLineMarker {
 	markers := make([]sourceLineMarker, 0, len(anchors))
 	lastLine := -1
 	for _, anchor := range anchors {
-		localLine := max(sort.SearchInts(w.lineStarts, anchor.Start+1)-1, 0)
+		localLine := lineOfOffset(w.lineStarts, anchor.Start)
 		absLine := w.fileLine(localLine) + 1
 		if absLine == lastLine {
 			continue

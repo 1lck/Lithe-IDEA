@@ -101,7 +101,7 @@ func (s *markdownPreviewState) resetRemoteImages() {
 			delete(s.images, destination)
 		}
 	}
-	s.laidRevision = -1
+	s.laidWidth = 0
 }
 
 // cancelImages cancels every in-flight native image load and drops the cached map.
@@ -171,7 +171,7 @@ func (a *App) markdownImageBitmap(p *project, d *document, s *markdownPreviewSta
 				image.failed = true
 				image.bitmap = gfx.Bitmap{}
 				if err == nil {
-					s.laidRevision = -1
+					s.laidWidth = 0
 				}
 				return
 			}
@@ -180,8 +180,8 @@ func (a *App) markdownImageBitmap(p *project, d *document, s *markdownPreviewSta
 				return
 			}
 			image.bitmap = bitmap
-			// The page makes room for the image the next time it is laid out.
-			s.laidRevision = -1
+			// Keep the source revision so layout can restore the viewport after the image loads.
+			s.laidWidth = 0
 		}
 	})
 	return gfx.Bitmap{}, false

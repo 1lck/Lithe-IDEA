@@ -26,10 +26,8 @@ import (
 // follows them as Core resolves them (followMarkdownLink), and the page's images are served as
 // Core resolves them. The source is rendered again after each change, one rendering at a time.
 //
-// The page draws its contents itself, as an outline of its headings at its top right. The
-// Contents button in the tab strip tells the page to show or hide it; the page tells the host
-// when the user closed it there, and leads the source to a heading chosen in it as it does when
-// the user scrolls it.
+// With scroll sync on, the page draws its own outline. With it off the host handles heading
+// clicks separately from scrolling (markdownContentsButton).
 
 // markdownRenderTimeout bounds Core's rendering of one revision.
 const markdownRenderTimeout = 10 * time.Second
@@ -109,6 +107,9 @@ func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) 
 		w.entry.close()
 		if w.path == d.path {
 			line = w.line
+			if !s.syncScroll {
+				s.pendingLine = max(int(line)-1, 0)
+			}
 		} else {
 			s.headings, s.contents, s.contentsOpen = s.headings[:0], ui.ListState{}, false
 		}
@@ -120,6 +121,9 @@ func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) 
 	kernel, ok := a.kernel.(markdownKernel)
 	if !ok || !a.markdownWebEnabled() {
 		return nil
+	}
+	if !s.syncScroll && s.revision >= 0 && s.path == d.path {
+		line = float64(s.anchorLine(d) + 1)
 	}
 	w := &markdownWeb{path: d.path, rendered: -1, rendering: -1, line: line, remoteImages: allowRemote}
 	var remote *webpreview.Remote
@@ -152,6 +156,7 @@ func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) 
 	}
 	w.entry = entry
 	s.web = w
+	s.pendingLine = -1
 	s.revision = -1
 	return w
 }
@@ -168,7 +173,7 @@ func (a *App) markdownWebBody(p *project, d *document, s *markdownPreviewState, 
 	if view.Ready() && w.language != a.language() {
 		a.markdownWebSetup(w)
 	}
-	if d.pageMode == pageSplit || s.followOnce {
+	if s.syncScroll && (d.pageMode == pageSplit || s.followOnce) {
 		s.followEditorWeb(d, w, s.followOnce)
 		s.followOnce = false
 	}
@@ -236,7 +241,7 @@ func (a *App) markdownWebMessage(p *project, d *document, s *markdownPreviewStat
 		if w.html != "" {
 			w.entry.view.Send(markdownPageRender{Type: "render", Revision: w.rendered, HTML: w.html, Base: w.base})
 		}
-		if d.pageMode == pageSplit {
+		if d.pageMode == pageSplit && s.syncScroll {
 			if line, ok := editorSourceLine(d); ok {
 				w.line = line
 			}
@@ -247,11 +252,13 @@ func (a *App) markdownWebMessage(p *project, d *document, s *markdownPreviewStat
 	case "rendered":
 		s.headings = s.headings[:0]
 		for _, heading := range message.Headings {
-			s.headings = append(s.headings, markdownHeading{level: heading.Level, text: heading.Text, start: -1, line: float64(heading.Line)})
+			s.addHeading(markdownHeading{level: heading.Level, text: heading.Text, start: -1, line: float64(heading.Line)})
 		}
-	case "scrolled":
+	case "scrolled", "jumped":
 		w.line = message.Line
-		s.leadEditor(d)
+		if s.syncScroll || message.Type == "jumped" {
+			s.leadEditor(d)
+		}
 	case "link":
 		a.followMarkdownLink(p, d, s, message.Href)
 	case "outline":

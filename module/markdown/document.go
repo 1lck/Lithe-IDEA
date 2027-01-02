@@ -113,6 +113,7 @@ func (w *previewWindow) sourceEdited(edit editorview.Edit) {
 	if w.mode == modePreview {
 		w.previewDirty = true
 		w.liveEdited(edit)
+		w.noteLiveVideoEdit(edit)
 	} else {
 		w.setSource(w.sourceView.TextSnapshot().String())
 	}

@@ -97,6 +97,7 @@ type previewWindow struct {
 
 	// Native Viva Markdown layout state.
 	parsed             markdown.Document
+	correctedFences    []fenceBlock
 	doc                markdown.Document
 	view               components.MarkdownView
 	code               codeBlocksState
@@ -121,7 +122,6 @@ type previewWindow struct {
 	splitLastLaidLine  int
 	splitLastLaidBlock int
 	splitCapped        bool
-	procStarts         []int
 	tocInputSnap       []markdowntoc.HeadingInput
 	scroll             float32
 	height             float32
@@ -145,7 +145,7 @@ type previewWindow struct {
 	loadingImages      int
 	videos             []videoBlock
 	videoPlayers       map[string]*videoPlayerSlot
-	videoRev           int
+	videosDirty        bool
 
 	mode             viewMode
 	splitH, splitV   splitPaneTrack
@@ -376,6 +376,7 @@ func (w *previewWindow) clearDocument() {
 	w.lineStarts = nil
 	w.headings = w.headings[:0]
 	w.parsed = markdown.Document{}
+	w.correctedFences = nil
 	w.doc = markdown.Document{}
 	w.view = components.MarkdownView{}
 	w.resetImages()
@@ -426,6 +427,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 		w.resetImages()
 		w.closeVideoPlayers()
 		w.videos = nil
+		w.videosDirty = true
 		w.imageWidths = nil
 	}
 	w.path = snap.Path
@@ -480,21 +482,40 @@ func (w *previewWindow) setSource(text string) {
 func (w *previewWindow) rebuildDocument() {
 	w.applyFrontMatterAndAlerts()
 	w.collectImageWidths(w.source)
-	w.videos = scanVideoBlocks(w.source, w.fmLines)
-	w.videoRev = -1
+	w.videos = nil
+	w.videosDirty = false
 	w.lineStarts = computeLineStarts(w.source)
 	markdownhtml.Parse(&w.parsed, w.source)
-	processed := preprocessRichMarkdown(w.source)
+	w.correctedFences = nil
+	processed := w.source
+	videos := containsVideoSyntax(w.source)
+	media := videos || strings.Contains(w.source, "![[")
+	if media || strings.Contains(w.source, ">") && (strings.Contains(w.source, "```") || strings.Contains(w.source, "~~~")) {
+		// Both media passes must skip the same literal examples. Reuse
+		// the source parse instead of parsing the entire document twice more.
+		fences, corrected := mediaFences(w.source, &w.parsed)
+		w.correctedFences = corrected
+		if videos {
+			w.videos = videosOutsideFences(w.source, w.fmLines, fences)
+		}
+		if media {
+			processed = expandMediaOutsideFences(w.source, videos, fences)
+		}
+	}
 	var richParsed markdown.Document
-	markdownhtml.Parse(&richParsed, processed)
+	if w.correctedFences != nil {
+		parseAroundQuotedFences(&richParsed, processed, computeLineStarts(processed), w.correctedFences)
+	} else {
+		markdownhtml.Parse(&richParsed, processed)
+	}
 	w.restoreWorkspaceLinks(&richParsed, processed)
 	applyStudioHTML(&w.doc, &richParsed, processed)
 	technicalBlocks(&w.doc, processed, true)
+	w.restorePreviewSourceRanges(processed)
 	bindVideoDocBlocks(&w.doc, w.videos)
 	w.applyAlertBlocks()
 	w.indexCodeBlocks()
 	w.scheduleDocCodeHighlights(&w.doc)
-	w.procStarts = computeLineStarts(processed)
 	w.headings = w.headings[:0]
 	for i := range w.doc.Blocks {
 		b := &w.doc.Blocks[i]
@@ -507,7 +528,7 @@ func (w *previewWindow) rebuildDocument() {
 				title.WriteString(sp.Text)
 			}
 		}
-		line := w.fileLine(lineOfOffset(w.procStarts, b.Start)) + 1
+		line := w.fileLine(lineOfOffset(w.lineStarts, b.Start)) + 1
 		w.headings = append(w.headings, headingItem{
 			level:      b.Level,
 			text:       title.String(),
@@ -569,9 +590,9 @@ func (w *previewWindow) updateSplitLayoutRange() {
 		return
 	}
 	w.splitLastLaidBlock = lastLaid
-	w.splitFirstLaidLine = w.fileLine(lineOfOffset(w.procStarts, w.doc.Blocks[firstLaid].Start)) + 1
+	w.splitFirstLaidLine = w.fileLine(lineOfOffset(w.lineStarts, w.doc.Blocks[firstLaid].Start)) + 1
 	endOff := max(w.doc.Blocks[lastLaid].End-1, w.doc.Blocks[lastLaid].Start)
-	w.splitLastLaidLine = w.fileLine(lineOfOffset(w.procStarts, endOff)) + 1
+	w.splitLastLaidLine = w.fileLine(lineOfOffset(w.lineStarts, endOff)) + 1
 	w.splitCapped = hasUnlaidAfter || w.splitBlockStart > 0
 }
 
@@ -676,7 +697,7 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 		return
 	}
 	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
-		w.declareNoticeBanners(look)
+		bannerHeight := w.declareNoticeBanners(look)
 		if !w.loaded {
 			if w.loading || w.watching || w.loadError != "" {
 				return
@@ -687,59 +708,79 @@ func (w *previewWindow) declareEditor(region gfx.Rect) {
 			})
 			return
 		}
+		showOutline := w.outlinePinned && region.Width >= 560 && w.mode != modeSource
+		showStatus := region.Height >= 260 && region.Width >= 320
+		body := region
+		if showOutline {
+			body.Width -= outlinePanelWidth + 1
+		}
+		if showStatus {
+			body.Height -= 24 + 1 // Status strip and divider.
+		}
+		body.Height = max(0, body.Height-bannerHeight)
 		ui.Row().Fill().Clip().Children(func() {
 			ui.Column().Fill().Clip().Children(func() {
-				w.declareBody(look, region)
+				w.declareBody(look, body)
 			})
-			if w.outlinePinned && region.Width >= 560 && w.mode != modeSource {
+			if showOutline {
 				w.declareOutlineSidebar(look)
 			}
 		})
-		if region.Height >= 260 && region.Width >= 320 {
+		if showStatus {
 			w.declareStatusStrip(look, region.Width)
 		}
 		w.declareWritingTools(look)
 		if !w.outlinePinned && region.Width >= 600 && w.mode != modeSource {
 			w.declareMiniTOC(look, region)
 		}
-		if w.outlinePinned && region.Width >= 560 && w.mode != modeSource {
-			region.Width -= studioTOCSidebarWidth + 1
-		}
+		region.Width = body.Width
 		w.declareToolbar(look, region)
 	})
 }
 
-func (w *previewWindow) declareNoticeBanners(look windowLook) {
+// Only error banners with an action button can appear above a split view.
+func (w *previewWindow) declareNoticeBanners(look windowLook) float32 {
 	if w.mode == modePreview && w.liveTooLarge() {
 		w.declareBanner("live-large", tr(w.lang, "live.large"), "", nil, look)
 	}
+	var height float32
 	if w.editFailed {
-		w.declareBanner("edit-error", tr(w.lang, "edit.failed"), tr(w.lang, "edit.recover"), w.recoverDraft, look)
+		height += w.declareBanner("edit-error", tr(w.lang, "edit.failed"), tr(w.lang, "edit.recover"), w.recoverDraft, look)
 	}
 	if w.watchFailed {
-		w.declareBanner("watch-error", tr(w.lang, "watch.failed"), tr(w.lang, "preview.retry"), w.watchDocument, look)
+		height += w.declareBanner("watch-error", tr(w.lang, "watch.failed"), tr(w.lang, "preview.retry"), w.watchDocument, look)
 	}
 	if w.loadError != "" {
-		w.declareBanner("load-error", w.loadError, tr(w.lang, "preview.retry"), func() {
+		height += w.declareBanner("load-error", w.loadError, tr(w.lang, "preview.retry"), func() {
 			w.refreshAsync()
 		}, look)
 	}
 	if w.saveError != "" {
-		w.declareBanner("save-error", w.saveError, tr(w.lang, "preview.dismiss"), func() {
+		height += w.declareBanner("save-error", w.saveError, tr(w.lang, "preview.dismiss"), func() {
 			w.saveError = ""
 			w.wakes.Invalidate()
 		}, look)
 	}
+	return height
 }
 
-func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction func(), look windowLook) {
+func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction func(), look windowLook) float32 {
+	const padY, actionHeight, dividerHeight = 6, 24, 1
+	hasAction := actionLabel != "" && onAction != nil
+	var splitHeight float32
 	ui.Key("md-banner-" + id)
-	ui.Row().FillWidth().Shrink(0).Background(look.Colors.Panel).PadSides(6, 10, 6, 10).Gap(8).Items(ui.Center).Children(func() {
+	row := ui.Row().FillWidth().Shrink(0).Background(look.Colors.Panel).PadSides(padY, 10, padY, 10).Gap(8).Items(ui.Center)
+	if hasAction {
+		const rowHeight = 2*padY + actionHeight
+		row.Height(rowHeight)
+		splitHeight = rowHeight + dividerHeight
+	}
+	row.Children(func() {
 		ui.Icon(icons.CircleAlert).Size(14, 14).Color(look.Colors.Accent)
 		ui.Text(message).FontSize(12).Color(look.Colors.Text).Grow(1).Shrink(1)
-		if actionLabel != "" && onAction != nil {
+		if hasAction {
 			ui.Part(id + "-action")
-			btn := ui.ButtonBase(actionLabel).Height(24).PadX(8).Shrink(0).Center().
+			btn := ui.ButtonBase(actionLabel).Height(actionHeight).PadX(8).Shrink(0).Center().
 				Radius(4).Background(look.Colors.Editor).Border(1, look.Colors.Line).
 				Hover(ui.Look{}.Background(look.Colors.Hover)).
 				Pressed(ui.Look{}.Background(look.Colors.Active)).
@@ -752,7 +793,8 @@ func (w *previewWindow) declareBanner(id, message, actionLabel string, onAction 
 			}
 		}
 	})
-	ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
+	ui.Row().FillWidth().Height(dividerHeight).Shrink(0).Background(look.Colors.Line)
+	return splitHeight
 }
 
 func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
@@ -820,6 +862,7 @@ func (w *previewWindow) declareToolbar(look windowLook, region gfx.Rect) {
 					w.technical.clear()
 					w.closeVideoPlayers()
 					w.videos = nil
+					w.videosDirty = true
 					w.imageWidths = nil
 					w.refreshAsync()
 				}
@@ -891,7 +934,6 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 		return
 	}
 	w.contentX = dc.Rect.X + previewPadding + gutterSpace + float32(layout.OffsetX)
-	w.contentW = width
 	gutterX := w.contentX - gutterSpace
 	w.scheduleTOC()
 	w.syncCodeHighlights()
@@ -900,9 +942,13 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	numbering := w.showHeadingNumbers()
 	if w.laidSeq != w.docSeq || w.laidWidth != width || w.laidHeadingNumbers != numbering {
 		keep := -1
-		if w.laidSeq == w.docSeq && w.laidWidth > 0 {
+		// Images can change the layout even at the same width. Preserve the
+		// distance to the source anchor since SourceAtY rounds to a character.
+		var oldY float32
+		if w.laidSeq == w.docSeq && w.scroll > 0 {
 			if offset, ok := w.view.SourceAtY(w.source, w.scroll); ok {
 				keep = offset
+				oldY, _ = w.view.YAtSource(w.source, offset)
 			}
 		}
 		style := components.MarkdownStyle{
@@ -923,10 +969,11 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 		relaid = true
 		if keep >= 0 {
 			if y, ok := w.view.YAtSource(w.source, keep); ok {
-				w.scroll = y
+				w.scroll += y - oldY
 			}
 		}
 	}
+	w.contentW = width
 	if w.toc.pendingJump >= 0 && w.toc.pendingJump < len(w.headings) && w.tocReadyForSplitLayout() {
 		idx := w.toc.pendingJump
 		w.toc.pendingJump = -1

@@ -238,28 +238,39 @@ func TestAgentPickerFavoritesPersistAndFilter(t *testing.T) {
 	h.shownText("Other Pro")
 }
 
-// New unified draft conversations open in editor tabs or in the tool window, as the user set it,
-// without spawning a CLI until the user sends a prompt.
+// New unified draft conversations open on the surface where the user clicked New:
+// clicking + in the sidebar always adds a sidebar tab, and clicking + in an editor tab always
+// adds an editor tab, without spawning a CLI until the user sends a prompt.
 func TestNewAgentConversationsOpenWhereTheUserWantsThem(t *testing.T) {
-	for _, inEditor := range []bool{true, false} {
+	for _, startsInEditor := range []bool{true, false} {
 		conversation := sampleAgentConversation()
 		agentstest.Prompt(conversation.transcript, "already started")
 		h, kernel := showAgentConversationWith(t, conversation)
-		h.window.tool, h.window.startsInEditor = foundTool, inEditor
+		h.window.tool, h.window.startsInEditor = foundTool, startsInEditor
 		v := &h.app.agentsView
 		v.catalog = []agents.CatalogAgent{startableAgent()}
 		h.redraw()
 		h.clickNamed(i18n.SharedFormat(h.window.lang, "desktop.agents.newSession", map[string]string{"agent": conversation.agent.DisplayName}))
-		h.settleUntil("the new draft conversation", func() bool { return len(v.conversations) == 2 })
+		h.settleUntil("the new sidebar draft conversation", func() bool { return len(v.conversations) == 2 })
 		next := v.conversations[1]
-		if !next.draft {
-			t.Fatal("new conversation should start as a unified draft")
-		}
-		if (next.tab != 0) != inEditor {
-			t.Fatalf("in editor %v: the conversation is in tab %d", inEditor, next.tab)
+		if !next.draft || next.tab != 0 {
+			t.Fatalf("startsInEditor=%v: sidebar + opened draft=%v tab=%d, want sidebar draft", startsInEditor, next.draft, next.tab)
 		}
 		if kernel.Count("agents.start") != 0 {
 			t.Fatalf("creating a draft started %d CLIs prematurely", kernel.Count("agents.start"))
+		}
+
+		// Editor tab + opens a new draft in an editor tab regardless of StartsInEditor.
+		h.app.openAgentTab(h.app.project(), conversation)
+		h.redraw()
+		h.clickNamed(i18n.Shared(h.window.lang, "desktop.agents.new"))
+		h.settleUntil("the new editor draft conversation", func() bool { return len(v.conversations) == 3 })
+		editorNext := v.conversations[2]
+		if !editorNext.draft || editorNext.tab == 0 {
+			t.Fatalf("startsInEditor=%v: editor + opened draft=%v tab=%d, want editor draft", startsInEditor, editorNext.draft, editorNext.tab)
+		}
+		if kernel.Count("agents.start") != 0 {
+			t.Fatalf("creating an editor draft started %d CLIs prematurely", kernel.Count("agents.start"))
 		}
 	}
 }

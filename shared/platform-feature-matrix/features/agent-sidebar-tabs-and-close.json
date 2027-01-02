@@ -1,0 +1,57 @@
+{
+  "id": "agent-sidebar-tabs-and-close",
+  "area": "AI",
+  "group": "AI 对话",
+  "capability": "AI 对话侧栏头部以内联多标签条展示当前侧栏会话，支持直接点击标签切换、悬停或激活态显示 × 关闭、中键关闭、右键菜单（关闭标签页、关闭其他标签页、在编辑器中打开、复制会话 ID）与聚焦快捷键（macOS 为 Command+W，Windows/Linux 为 Ctrl+W）关闭；右侧 ▾ 浮层汇总全部会话并支持逐项直接关闭；关闭编辑器中的 Agent 标签会直接结束会话而非静默移回侧栏，侧栏 + 与编辑器 + 各自在当前载体新建标签页，历史记录保持全页视图。",
+  "owner": "AI",
+  "verification": "打开 Agent 侧栏并点击 + 新建多个对话标签，核对头部直接以内联标签条展示所有侧栏会话并支持水平滚轮与窄宽压缩；分别用标签上的 ×、鼠标中键、右键菜单（关闭标签页 / 关闭其他标签页）、聚焦时的 Command+W（Windows/Linux 为 Ctrl+W）以及 ▾ 全部会话浮层里的 × 关闭标签，核对关闭当前标签后自动切到相邻侧栏标签，关掉最后一个已用标签后立即回到干净的新草稿，且在唯一空白草稿上按关闭快捷键会被侧栏消费而不误关外部编辑器标签；把会话移到编辑器标签后直接关闭该编辑器标签，核对会话被直接关闭而不回流到侧栏，而点击 ↙ 仍可显式移回侧栏。",
+  "notes": "三个平台共用同一套 Viva Go 实现；macOS 与 Windows/Linux 的侧栏关闭快捷键通过 ui.Primary 分别映射为 Command+W 与 Ctrl+W。无头交互测试、-race 测试与明暗/中英文/窄宽/浮层截图已在 macOS 核验，实机原生窗口交互待三平台分别验证。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "module/agent-manager/chatwindow.go",
+      "module/agent-manager/tabs_test.go",
+      "module/agent-manager/internal/agentchat/agents.go",
+      "module/agent-manager/internal/agentchat/agents_sidebar_tabs.go",
+      "module/agent-manager/internal/agentchat/agents_sidebar_tabs_test.go",
+      "module/agent-manager/internal/agentchat/agents_sidebar_tabs_visual_test.go",
+      "module/agent-manager/internal/agentchat/agents_tab.go",
+      "module/agent-manager/internal/agentchat/agents_tab_view.go",
+      "module/agent-manager/internal/agentchat/agents_view.go",
+      "shared/i18n/features/agents.json"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "module/agent-manager/chatwindow.go",
+      "module/agent-manager/tabs_test.go",
+      "module/agent-manager/internal/agentchat/agents.go",
+      "module/agent-manager/internal/agentchat/agents_sidebar_tabs.go",
+      "module/agent-manager/internal/agentchat/agents_sidebar_tabs_test.go",
+      "module/agent-manager/internal/agentchat/agents_sidebar_tabs_visual_test.go",
+      "module/agent-manager/internal/agentchat/agents_tab.go",
+      "module/agent-manager/internal/agentchat/agents_tab_view.go",
+      "module/agent-manager/internal/agentchat/agents_view.go",
+      "shared/i18n/features/agents.json"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "module/agent-manager/chatwindow.go",
+      "module/agent-manager/tabs_test.go",
+      "module/agent-manager/internal/agentchat/agents.go",
+      "module/agent-manager/internal/agentchat/agents_sidebar_tabs.go",
+      "module/agent-manager/internal/agentchat/agents_sidebar_tabs_test.go",
+      "module/agent-manager/internal/agentchat/agents_sidebar_tabs_visual_test.go",
+      "module/agent-manager/internal/agentchat/agents_tab.go",
+      "module/agent-manager/internal/agentchat/agents_tab_view.go",
+      "module/agent-manager/internal/agentchat/agents_view.go",
+      "shared/i18n/features/agents.json"
+    ]
+  }
+}

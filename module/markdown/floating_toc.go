@@ -20,6 +20,7 @@ const (
 	studioSectionFoldSlot float32 = 20
 	studioTOCChevronSlot  float32 = 18
 	studioTOCSidebarWidth float32 = 248
+	outlinePanelWidth     float32 = studioTOCSidebarWidth
 )
 
 type studioTOCKey struct {
