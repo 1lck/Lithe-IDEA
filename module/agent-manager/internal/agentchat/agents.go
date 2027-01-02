@@ -85,6 +85,8 @@ type agentsState struct {
 	// background resume (warmRecord) or a conversation that goes on in place and shows its own
 	// progress (continueConversation).
 	starts map[string]bool
+	// runs are the runs other plugins asked for that are not over (agents_runs.go).
+	runs []*Run
 	// recoveryAcks are retained until Core confirms the wait carrying them.
 	recoveryAcks []uint64
 
@@ -156,8 +158,10 @@ type Conversation struct {
 	resumeAfterPage   Surface
 	agent             agents.CatalogAgent
 	transcript        *agents.Transcript
-	cliPath           string
-	cliUpdateNotice   uint64
+	// run is the run another plugin started the conversation for, nil for the user's own.
+	run             *Run
+	cliPath         string
+	cliUpdateNotice uint64
 	// seen is the sequence of the last event applied, so events read again after a rewind
 	// are applied once.
 	seen uint64
@@ -798,16 +802,21 @@ func (a *Chat) finishConversationStart(p *Project, agent agents.CatalogAgent, se
 		v.tab = agentsTabChat
 	}
 	a.takePendingAgentContext(conversation)
+	v.readFrom(probe)
+	if inEditor {
+		a.openAgentTab(p, conversation)
+	}
+	a.pumpAgentEvents(p)
+}
+
+// readFrom has the next read of the event queue start at probe, where a new session began.
+func (v *agentsState) readFrom(probe uint64) {
 	switch {
 	case !v.cursorSet || !v.pumping:
 		v.cursor, v.cursorSet = probe, true
 	case !v.rewinding || probe < v.rewind:
 		v.rewind, v.rewinding = probe, true
 	}
-	if inEditor {
-		a.openAgentTab(p, conversation)
-	}
-	a.pumpAgentEvents(p)
 }
 
 // trimConversations takes ended conversations out of the window, oldest first, until it keeps
@@ -837,6 +846,7 @@ func (a *Chat) forgetConversation(p *Project, conversation *Conversation) {
 	if at < 0 {
 		return
 	}
+	a.endRun(conversation.run, RunStopped, "")
 	a.releaseConversationView(conversation)
 	v.conversations = slices.Delete(v.conversations, at, at+1)
 	if at < v.current {
@@ -1018,6 +1028,8 @@ func (a *Chat) applyAgentEvents(p *Project, batch agents.EventBatch, err error) 
 			}
 		}
 		applyAgentBatch(v, batch, a.now())
+		v.noteRunTurns(&batch)
+		a.advanceRuns(p)
 		a.tendAgentRests(p)
 		a.publishCLIRecoveries(p, batch.Views)
 		a.notifyAgentBackgroundAttention(p)
@@ -1328,6 +1340,9 @@ func (a *Chat) submitInput(p *Project, conversation *Conversation, action string
 				}
 				a.operationFailed("agents_prompt", err)
 				reason := a.agentFailure(err)
+				if run := conversation.run; run != nil && run.turn == 0 {
+					a.endRun(run, RunFailed, reason)
+				}
 				if retrySerial == 0 {
 					reason = i18n.SharedFormat(a.language(), "desktop.agents.promptFailed", map[string]string{"reason": reason})
 				}
@@ -1503,6 +1518,9 @@ func (a *Chat) CloseProject() {
 	v := &a.agentsView
 	a.closeRecord()
 	conversations := v.conversations
+	for _, run := range slices.Clone(v.runs) {
+		a.endRun(run, RunStopped, "")
+	}
 	for _, c := range conversations {
 		a.releaseConversationView(c)
 	}

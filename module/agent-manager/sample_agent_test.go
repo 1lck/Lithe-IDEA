@@ -43,6 +43,8 @@ func TestMain(m *testing.M) {
 		runManagedSample()
 	case agentArgument:
 		runSampleAgent()
+	case callerArgument:
+		runSampleCaller()
 	case cliArgument:
 		runSampleCLI()
 		return

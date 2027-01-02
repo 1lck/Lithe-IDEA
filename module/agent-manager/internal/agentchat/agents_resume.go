@@ -227,12 +227,7 @@ func (a *Chat) resumeInPlace(p *Project, conversation *Conversation, agent agent
 			if conversation.history != nil {
 				conversation.history.viewer = false
 			}
-			switch {
-			case !v.cursorSet || !v.pumping:
-				v.cursor, v.cursorSet = probe, true
-			case !v.rewinding || probe < v.rewind:
-				v.rewind, v.rewinding = probe, true
-			}
+			v.readFrom(probe)
 			a.pumpAgentEvents(p)
 			done(a, nil)
 		}
@@ -604,6 +599,7 @@ func (a *Chat) SendReady() {
 			a.sendPrompt(p, conversation, SurfaceButton)
 		}
 	}
+	a.advanceRuns(p)
 }
 
 type agentResumeHistory struct {
