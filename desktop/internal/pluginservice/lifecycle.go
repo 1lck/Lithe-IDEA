@@ -11,14 +11,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
-// DisplacedPlugin records a plugin turned off by Core when another plugin
-// serving the same language became enabled, together with its displacement
-// generation observation.
-type DisplacedPlugin struct {
-	pluginmanager.Displaced
-	Observation LifecycleObservation
-}
-
 // InstallOutcome reports the result of committing a reviewed plugin archive
 // and applying Core's post-install enablement rules.
 type InstallOutcome struct {
@@ -28,7 +20,10 @@ type InstallOutcome struct {
 	CommitErr   error
 	EnableErr   error
 	CleanupErr  error
-	Displaced   []DisplacedPlugin
+	// SelectedServers are the languages whose server choice moved to the plugin, and SelectErr
+	// why recording that failed.
+	SelectedServers []string
+	SelectErr       error
 }
 
 // Uninstall stops what plugin id runs and then removes it, in the order Core
@@ -135,13 +130,14 @@ func (s *Service) DisableWithTicket(ctx context.Context, ticket *LifecycleTicket
 }
 
 // Enable records that the user turned plugin id on under the per-plugin
-// lifecycle transaction lane and returns any plugins displaced by Core.
-func (s *Service) Enable(ctx context.Context, id string) ([]DisplacedPlugin, error) {
+// lifecycle transaction lane and returns the languages whose server choice
+// moved to it.
+func (s *Service) Enable(ctx context.Context, id string) ([]string, error) {
 	return s.EnableWithTicket(ctx, nil, id)
 }
 
 // EnableWithTicket executes Enable under a caller-reserved LifecycleTicket.
-func (s *Service) EnableWithTicket(ctx context.Context, ticket *LifecycleTicket, id string) (displaced []DisplacedPlugin, err error) {
+func (s *Service) EnableWithTicket(ctx context.Context, ticket *LifecycleTicket, id string) (selected []string, err error) {
 	if ticket == nil {
 		ticket = s.ReserveLifecycle(id)
 	}
@@ -156,7 +152,11 @@ func (s *Service) EnableWithTicket(ctx context.Context, ticket *LifecycleTicket,
 	defer func() { err = errors.Join(err, unlockPlugin()) }()
 	outcome, _, err := s.Manager.ApplyPhased(ctx, core.PluginEnable, id, s.lockPackageChanges, nil, nil)
 	ticket.recordOutcome(err == nil, err == nil)
-	return s.observeDisplacedList(outcome.Displaced), err
+	if err != nil {
+		return nil, err
+	}
+	// The plugin is enabled even when the choice could not be written; the caller reports it.
+	return s.selectEnabledServers(ctx, id, outcome.SelectServers)
 }
 
 // CommitInstall commits a reviewed plugin archive and applies Core's
@@ -215,30 +215,18 @@ func (s *Service) publishInstall(work context.Context, plan plugininstall.Plan) 
 		}
 		// Confirming the install is the user choosing to use the plugin, so it
 		// works at once; a choice the user already made, such as disabling
-		// the plugin before this update, is kept. An enabled plugin turns off
-		// the plugins that served one of its languages.
+		// the plugin before this update, is kept. A newly enabled plugin also
+		// becomes the server choice for languages another plugin serves.
 		outcome, enabled, enableErr := s.Manager.ApplyPhased(work, core.PluginConfirmInstall, plan.ID, nil, nil, nil)
 		out.EnableErr = enableErr
 		out.Enabled = enabled
-		out.Displaced = s.observeDisplacedList(outcome.Displaced)
+		if enableErr == nil {
+			out.SelectedServers, out.SelectErr = s.selectEnabledServers(work, plan.ID, outcome.SelectServers)
+		}
 		return out
 	}
 	out.CommitErr = err
 	return out
-}
-
-func (s *Service) observeDisplacedList(list []pluginmanager.Displaced) []DisplacedPlugin {
-	if len(list) == 0 {
-		return nil
-	}
-	observed := make([]DisplacedPlugin, len(list))
-	for i, item := range list {
-		observed[i] = DisplacedPlugin{
-			Displaced:   item,
-			Observation: s.ObserveDisplaced(item.PluginID),
-		}
-	}
-	return observed
 }
 
 func (s *Service) stopWithNativePrograms(ctx context.Context, id string, server *LanguageSession, stopNative []func(context.Context) error) error {
@@ -250,19 +238,18 @@ func (s *Service) stopWithNativePrograms(ctx context.Context, id string, server 
 	return errors.Join(failures...)
 }
 
-// StopDisplaced stops what plugin id runs after enabling another plugin turned it
-// off (pluginmanager.Displaced): its choice is already recorded, so only the
-// programs remain. server is its language server session, or nil.
-func (s *Service) StopDisplaced(ctx context.Context, id string, server *LanguageSession, stopNative ...func(context.Context) error) error {
+// StopPrograms stops what plugin id runs without changing its choice, such as when
+// a plugin it depends on is gone. server is its language server session, or nil.
+func (s *Service) StopPrograms(ctx context.Context, id string, server *LanguageSession, stopNative ...func(context.Context) error) error {
 	release := s.holdRuntimeStop(id)
 	defer release()
 	return s.stopWithNativePrograms(ctx, id, server, stopNative)
 }
 
-// StopDisplacedWithTicket executes StopDisplaced under a caller-reserved
-// LifecycleTicket so concurrent Enable/Uninstall of the displaced plugin queues
+// StopProgramsWithTicket executes StopPrograms under a caller-reserved
+// LifecycleTicket so concurrent Enable/Uninstall of the plugin queues
 // until its old processes have exited.
-func (s *Service) StopDisplacedWithTicket(ctx context.Context, ticket *LifecycleTicket, id string, server *LanguageSession, stopNative ...func(context.Context) error) error {
+func (s *Service) StopProgramsWithTicket(ctx context.Context, ticket *LifecycleTicket, id string, server *LanguageSession, stopNative ...func(context.Context) error) error {
 	if ticket == nil {
 		ticket = s.ReserveLifecycle(id)
 	}
@@ -270,7 +257,7 @@ func (s *Service) StopDisplacedWithTicket(ctx context.Context, ticket *Lifecycle
 	if err := ticket.Acquire(ctx); err != nil {
 		return err
 	}
-	return s.StopDisplaced(ctx, id, server, stopNative...)
+	return s.StopPrograms(ctx, id, server, stopNative...)
 }
 
 // stopPlugin first cancels and awaits preparation/launch work, then stops all

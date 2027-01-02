@@ -303,11 +303,9 @@ var languageAliases = map[string]string{
 	"rmarkdown":        "markdown",
 	"sass":             "scss",
 	"solidity":         "sol",
-	"svelte":           "html",
 	"systemrdl":        "plaintext",
 	"terraform":        "hcl",
 	"tla":              "plaintext",
-	"vue":              "html",
 }
 
 // The delimiters most languages share.
@@ -368,6 +366,9 @@ var bundledLanguages = []Language{
 		AutoClosing: []Pair{{"{", "}"}, {"[", "]"}, {"(", ")"}, {`"`, `"`}}},
 	{ID: "hcl", Extensions: []string{".tf", ".tfvars", ".hcl"},
 		Comments: Comments{Line: "#", Block: Pair{"/*", "*/"}}, Brackets: cBrackets, AutoClosing: cAutoClosing},
+	{ID: "glsl", Scope: "source.c", Rules: CodeRules, Extensions: []string{".glsl", ".vert", ".frag", ".geom", ".tesc", ".tese", ".comp"}, Comments: cComments, Brackets: cBrackets, AutoClosing: cAutoClosing},
+	{ID: "vue", Scope: "text.html.basic", Rules: HTMLRules, Extensions: []string{".vue"}, Comments: markupBlock, Brackets: markupBrackets, AutoClosing: markupClosing},
+	{ID: "svelte", Scope: "text.html.basic", Rules: HTMLRules, Extensions: []string{".svelte"}, Comments: markupBlock, Brackets: markupBrackets, AutoClosing: markupClosing},
 	{ID: "html", Scope: "text.html.basic", Rules: HTMLRules, Extensions: []string{".html", ".htm", ".shtml", ".xhtml", ".mdoc", ".jsp", ".asp", ".aspx", ".jshtm"},
 		Comments: markupBlock, Brackets: markupBrackets, AutoClosing: markupClosing},
 	{ID: "ini", Scope: "source.ini", Rules: INIRules, Extensions: []string{".ini", ".properties", ".cfg", ".conf", ".gitconfig"},

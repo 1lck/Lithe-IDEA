@@ -91,6 +91,7 @@ Core 构建的几个要点：
 | `<插件根>/.state/<plugin-id>/` | 插件的可写状态，随卸载删除。包括构建快照、页面状态、[受管运行时](../../.agents/notes/implemented/architecture/2026-11-18-managed-plugin-runtimes.md)和[命令安装器](../../.agents/notes/implemented/architecture/2026-11-15-plugin-command-installers.md)的下载内容，以及调试会话目录 |
 | 系统临时目录的 `lithe-*` | 一次运行、下载、保存设置或远程核验的私有文件，操作结束即删除 |
 | 工作区内的 `.lithe/`、`.devcontainer/` | 用户的项目文件，随项目管理 |
+| `.lithe/lsp/` | 各语言独立的 `<语言 ID>.json` 和 `scripts/` 可共享。仅本机配置 `<语言 ID>.local.json` 由设置页加入 `.lithe/.gitignore` |
 
 远程主机上的 `<installRoot>/target-identity-v1` 标识那台主机，不要复制到另一台。
 

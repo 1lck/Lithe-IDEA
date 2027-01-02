@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/ulikunitz/xz"
 )
 
 const (
@@ -83,12 +84,38 @@ func extract(ctx context.Context, file *os.File, directory string, artifact Arti
 				return nil, err
 			}
 		}
-	case "tar.gz":
-		reader, err := gzip.NewReader(contextReader{ctx, file})
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrArchive, err)
+	case "raw", "gz", "tar.gz", "tar.xz":
+		var reader io.Reader = contextReader{ctx, file}
+		switch artifact.Archive {
+		case "tar.xz":
+			reader, err = xz.NewReader(reader)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrArchive, err)
+			}
+		case "tar.gz", "gz":
+			stream, err := gzip.NewReader(reader)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrArchive, err)
+			}
+			defer func() { err = errors.Join(err, stream.Close()) }()
+			reader = stream
 		}
-		defer func() { err = errors.Join(err, reader.Close()) }()
+		if artifact.Archive == "raw" || artifact.Archive == "gz" {
+			name := filepath.FromSlash(artifact.Executable)
+			if err := root.MkdirAll(filepath.Dir(name), 0700); err != nil {
+				return nil, err
+			}
+			out, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0700)
+			if err != nil {
+				return nil, err
+			}
+			n, err := io.Copy(out, io.LimitReader(contextReader{ctx, reader}, maxExpandedBytes+1))
+			err = errors.Join(err, out.Close())
+			if err != nil || n == 0 || n > maxExpandedBytes {
+				return nil, errors.Join(ErrArchive, err)
+			}
+			break
+		}
 		archive := tar.NewReader(reader)
 		for {
 			if err := ctx.Err(); err != nil {
@@ -96,7 +123,7 @@ func extract(ctx context.Context, file *os.File, directory string, artifact Arti
 			}
 			header, err := archive.Next()
 			if errors.Is(err, io.EOF) {
-				// Finish gzip validation, including its checksum and trailer. Bound
+				// Finish stream validation, including its checksum and trailer. Bound
 				// ignored tar padding so trailing compression cannot evade limits.
 				remaining := maxExpandedBytes - x.total
 				n, tailErr := io.Copy(io.Discard, io.LimitReader(contextReader{ctx, reader}, remaining+1))

@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowcontrols"
 	"github.com/vivaui/viva/app"
@@ -164,6 +165,7 @@ type window struct {
 	marketShown   bool
 	// toolchains is the Build settings page's draft and loaded snapshot.
 	toolchains        *toolchainState
+	languageServers   *languageServersState
 	stepping          *steppingState
 	buildNativeConfig *buildNativeConfigState
 	// apply is the footer's write of the Build pages' drafts.
@@ -346,6 +348,13 @@ func newWindow(c *Controller, current Values) *window {
 	w.dynamic = newSettingsSurfaces(c.opts)
 	w.dynamic.bind()
 	w.pluginSettings.report = func(err error) { reportSettingsError(c.opts, pluginSettingsOperation, err) }
+	w.languageServers = newLanguageServersState(c.opts.LanguageServers)
+	if c.opts.ServerReleases != nil && c.opts.DownloadServer != nil {
+		w.languageServers.downloads.upstream.fetch = ui.NewEffect[marketplace.ServerCatalog, int](c.opts.ServerReleases)
+	}
+	if c.opts.LanguageServers != nil && c.opts.InstallPlugin != nil && c.opts.Marketplace != nil {
+		w.languageServers.downloads.bind(c.opts.Marketplace)
+	}
 	w.toolchains = newToolchainState(c.opts.Toolchains)
 	w.toolchains.invalidate = func() { w.inv.Invalidate() }
 	w.commands = newCommandInstalls(c.opts.CommandInstalls, func(operation string, err error) { reportSettingsError(c.opts, operation, err) }, func() { w.inv.Invalidate() })
@@ -516,6 +525,9 @@ func (w *window) wake() {
 		w.closeTerminalSettings()
 		w.dynamic.invalidate()
 		w.commands.invalidate()
+		if l := w.languageServers; l.loaded || l.loading {
+			l.providersChanged = true
+		}
 		w.rowsValid = false
 		w.settingsChanged.Store(true)
 		if w.market.source == 2 {
@@ -574,6 +586,9 @@ func (w *window) native() *app.Window {
 // cancelled its effects by then.
 func (w *window) closed() {
 	w.cancelThemePreview()
+	w.languageServers.fileJSON.close()
+	w.languageServers.optionsJSON.close()
+	w.languageServers.workspaceJSON.close()
 	for _, text := range w.installed.programTexts {
 		if text.highlighter != nil {
 			text.highlighter.Close()
@@ -674,6 +689,9 @@ func (w *window) collect() {
 		return
 	}
 	w.marketIcons.take()
+	w.languageServers.take(w.marketLanguage())
+	w.languageServers.downloads.take(w.ctrl.opts.MarketplaceError)
+	w.languageServers.takeRelease(w.ctrl.opts.MarketplaceError)
 	toolchainFailed := w.toolchains.take()
 	saved, err, done := w.stepping.take()
 	if done && err == nil {
@@ -691,7 +709,11 @@ func (w *window) collect() {
 	w.takeGitExecution()
 	w.takeFileTypeMappings()
 	w.takeDirectoryMarks()
-	w.commands.take()
+	for _, languageID := range w.commands.take() {
+		if w.ctrl.opts.LanguageServerInstalled != nil {
+			w.ctrl.opts.LanguageServerInstalled(languageID)
+		}
+	}
 	if w.dynamic.take() {
 		w.rowsValid = false
 	}
@@ -783,6 +805,8 @@ func (w *window) declareWork() {
 	if d := &w.dirMarksDraft; d.effect != nil && d.work != nil {
 		ui.Effect(d.effect, d.work)
 	}
+	w.languageServers.declare()
+	w.languageServers.downloads.declare()
 	w.toolchains.declare()
 	w.stepping.declare()
 	w.buildNativeConfig.declare()

@@ -20,7 +20,7 @@ const (
 // PluginNotInstalled is the rejection of an action on a plugin that has no installed version.
 const PluginNotInstalled = "plugin.lifecycle.notInstalled"
 
-// The kinds of PluginLifecycleStep, all on the action's plugin but PluginDisplacePlugin.
+// The kinds of PluginLifecycleStep, all on the action's plugin.
 const (
 	// PluginRecordChoice records the user's choice, Enabled.
 	PluginRecordChoice = "recordChoice"
@@ -34,15 +34,14 @@ const (
 	PluginRemoveVersion = "removeVersion"
 	// PluginRemoveState removes the state directory the plugin's programs wrote.
 	PluginRemoveState = "removeState"
-	// PluginDisplacePlugin turns off another plugin, PluginID, because the action's plugin now
-	// serves LanguageIDs too and one enabled plugin serves a language: the host records the
-	// choice disabled for PluginID, stops its programs and tells the user.
-	PluginDisplacePlugin = "displacePlugin"
+	// PluginSelectLanguageServer makes the plugin's server the user's choice for LanguageIDs,
+	// which another enabled plugin serves too; the host records it in the user's configuration.
+	PluginSelectLanguageServer = "selectLanguageServer"
 )
 
 // PluginInstalledVersion is one installed plugin version: its identity and the languageID of
-// every language server its manifest declares, which Core uses to keep one enabled plugin per
-// language.
+// every language server its manifest declares, which Core uses to tell which languages a newly
+// enabled plugin shares with another one.
 type PluginInstalledVersion struct {
 	PluginID        string   `json:"pluginID"`
 	Version         string   `json:"version"`
@@ -66,13 +65,11 @@ type PluginLifecycleRequest struct {
 	PluginID string
 }
 
-// PluginLifecycleStep is one thing the host does, on the action's plugin unless Kind is
-// PluginDisplacePlugin, which names the plugin it turns off and the languages they share.
+// PluginLifecycleStep is one thing the host does on the action's plugin.
 type PluginLifecycleStep struct {
 	Kind        string   `json:"kind"`
 	Enabled     bool     `json:"enabled,omitempty"`
 	Version     string   `json:"version,omitempty"`
-	PluginID    string   `json:"pluginID,omitempty"`
 	LanguageIDs []string `json:"languageIDs,omitempty"`
 }
 
@@ -120,9 +117,9 @@ func (c *Client) PlanPluginLifecycle(ctx context.Context, request PluginLifecycl
 			if step.Version == "" {
 				return PluginLifecycle{}, newParseError(command, "a removeVersion step has no version", "")
 			}
-		case PluginDisplacePlugin:
-			if step.PluginID == "" || len(step.LanguageIDs) == 0 {
-				return PluginLifecycle{}, newParseError(command, "a displacePlugin step has no plugin or no language", "")
+		case PluginSelectLanguageServer:
+			if len(step.LanguageIDs) == 0 {
+				return PluginLifecycle{}, newParseError(command, "a selectLanguageServer step has no language", "")
 			}
 		default:
 			return PluginLifecycle{}, newParseError(command, "unknown lifecycle step", step.Kind)

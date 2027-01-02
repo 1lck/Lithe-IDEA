@@ -285,7 +285,13 @@ func (m *Manager) check(artifact Artifact) error {
 			}
 		}
 	}
-	if artifact.Archive != "zip" && artifact.Archive != "tar.gz" {
+	switch artifact.Archive {
+	case "zip", "tar.gz", "tar.xz":
+	case "gz", "raw":
+		if artifact.Executable == "" || artifact.Home != "" || artifact.StripPrefix != "" {
+			return ErrArtifact
+		}
+	default:
 		return ErrArtifact
 	}
 	return nil

@@ -179,6 +179,9 @@ type StartRequest struct {
 	// When set the runner does not plan again; the plan is still verified
 	// against the installed package exactly like a planned one.
 	Plan *core.PluginBackendPlan
+	// Executable is the program of a Plan whose launch kind is pluginhost.LaunchCommand: the
+	// user's configuration names it and the caller resolved it. Such a start may have no package.
+	Executable string
 	// InitializeTimeoutMilliseconds bounds the provider's startup handshake.
 	// Zero keeps Core's default. A host test whose fixture is a large
 	// instrumented binary raises it so scheduler load cannot masquerade as a
@@ -470,17 +473,9 @@ func New(kernel Kernel, services *pluginhost.Services) *Runner {
 	return r
 }
 
-// Start resolves Core's launch plan, verifies every path it names against the
-// installed package, narrows the host services to what this host can answer and
-// then starts the process.
-func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, error) {
-	if r == nil || r.kernel == nil {
-		return Session{}, errors.New("pluginbackend: no kernel")
-	}
-	if err := checkStartRequest(request); err != nil {
-		return Session{}, err
-	}
-	directories := core.PluginBackendDirectories{
+// Directories are the locations and settings Core plans the start with.
+func (request StartRequest) Directories() core.PluginBackendDirectories {
+	return core.PluginBackendDirectories{
 		PluginDirectory:         request.PackageDirectory,
 		StateDirectory:          request.StateDirectory,
 		WorkspaceStateDirectory: request.WorkspaceStateDirectory,
@@ -491,6 +486,19 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		ProjectSettings:         request.ProjectSettings,
 		ProjectCodeAllowed:      request.ProjectCodeAllowed,
 	}
+}
+
+// Start resolves Core's launch plan, verifies every path it names against the
+// installed package, narrows the host services to what this host can answer and
+// then starts the process.
+func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, error) {
+	if r == nil || r.kernel == nil {
+		return Session{}, errors.New("pluginbackend: no kernel")
+	}
+	if err := checkStartRequest(request); err != nil {
+		return Session{}, err
+	}
+	directories := request.Directories()
 	var plan core.PluginBackendPlan
 	var err error
 	if request.Plan != nil {
@@ -549,6 +557,9 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 	executable := resolved.Executable
 	if executable == "" {
 		executable = resolved.Runtime
+	}
+	if plan.Launch.Kind == pluginhost.LaunchCommand {
+		executable = request.Executable
 	}
 	if executable == "" && plan.Launch.Kind == pluginhost.LaunchSystemCommand {
 		executable, err = pluginhost.ResolveCommand(plan.Launch.Commands, r.commands.Lookup(request.PluginID, r.lookup))
@@ -1255,6 +1266,13 @@ func Arguments(plan core.PluginBackendPlan, entry string) []string {
 }
 
 func checkStartRequest(request StartRequest) error {
+	// The user's own language server has an identity but no package, manifest or state.
+	if request.Plan != nil && request.Plan.Launch.Kind == pluginhost.LaunchCommand && request.PackageDirectory == "" {
+		if request.PluginID == "" || request.ProviderID == "" || !filepath.IsAbs(request.Executable) {
+			return fmt.Errorf("%w: no server identity or program", ErrRequest)
+		}
+		return nil
+	}
 	if len(request.Manifest) == 0 {
 		return fmt.Errorf("%w: no manifest", ErrRequest)
 	}

@@ -1035,6 +1035,10 @@ func (a *App) waitReadyPluginServer(ctx context.Context, p *project, pluginID, l
 		starting := a.pluginServerStarting[languageID]
 		failed := a.pluginServerFailed[languageID]
 		a.pluginServerMu.Unlock()
+		if other := a.otherServer(pluginID, languageID); other != nil && server == nil {
+			// The debugger lives in the plugin's own server, which the user replaced.
+			return nil, &pluginbackend.SessionUnavailableError{PluginID: pluginID, LanguageID: languageID, Detail: a.serverNotSelected(other.session.PluginName)}
+		}
 		switch {
 		case server != nil && server.project == p && server.isReady():
 			return server, nil

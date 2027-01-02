@@ -105,8 +105,18 @@ func (m *module) inWorkspace(call *lithe.Context, work func(*workspace) error) e
 	}
 }
 
+// runOwner is the caller of an agent.run function. A call without a calling plugin is the host's
+// own: Core names the plugin of every relayed call, so no plugin can pass for the host.
+func runOwner(call *lithe.Context) (streamOwner, error) {
+	if call != nil && call.Caller() == nil && call.WorkspaceContext() != nil {
+		w := call.WorkspaceContext()
+		return streamOwner{workspace: w.ID(), generation: w.Generation()}, nil
+	}
+	return generationOwner(call)
+}
+
 func (m *module) runAgents(_ json.RawMessage, call *lithe.Context) (any, error) {
-	if _, err := generationOwner(call); err != nil {
+	if _, err := runOwner(call); err != nil {
 		return nil, err
 	}
 	type agent struct {
@@ -127,7 +137,7 @@ func (m *module) runAgents(_ json.RawMessage, call *lithe.Context) (any, error) 
 }
 
 func (m *module) startRun(raw json.RawMessage, call *lithe.Context) (any, error) {
-	owner, err := generationOwner(call)
+	owner, err := runOwner(call)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +194,7 @@ func (r *agentRuns) keep(run *agentRun) {
 
 // find is the run raw names, if the calling plugin started it in this workspace.
 func (r *agentRuns) find(raw json.RawMessage, call *lithe.Context) (*agentRun, error) {
-	owner, err := generationOwner(call)
+	owner, err := runOwner(call)
 	if err != nil {
 		return nil, err
 	}

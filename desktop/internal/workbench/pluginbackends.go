@@ -619,6 +619,7 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 	if session.Warnings != nil {
 		a.backgroundFailed("plugin_server_selection", session.Warnings)
 	}
+	a.notifyServerConfiguration(session)
 	if a.plugins == nil {
 		a.stopPluginSession(session)
 		return

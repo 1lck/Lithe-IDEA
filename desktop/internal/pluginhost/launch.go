@@ -20,6 +20,9 @@ const (
 	// LaunchTool starts the executable the host resolved for one of the plugin's
 	// tool definitions. A backend-resolved language-server launch answers with it.
 	LaunchTool = "tool"
+	// LaunchCommand starts the program the user's language-server configuration names, which the
+	// caller resolved (StartRequest.Executable); no plugin can plan it.
+	LaunchCommand = "command"
 )
 
 // Launch is the part of a Core launch plan this package verifies: which program
@@ -108,10 +111,10 @@ func VerifyLaunch(packageDirectory string, launch Launch) (Resolved, error) {
 		}
 		resolved.Required = required
 		return resolved, nil
-	case LaunchSystemCommand:
-		// A system-command launch names no package program: the host resolves a bare
-		// command itself, so there is nothing here to verify beyond the package files
-		// the launch still needs.
+	case LaunchSystemCommand, LaunchCommand:
+		// Neither names a package program: the host resolves a bare command itself, and the
+		// caller resolved the user's own, so there is nothing here to verify beyond the
+		// package files the launch still needs.
 		required, err := ResolvePackagePaths(packageDirectory, launch.Required)
 		if err != nil {
 			return Resolved{}, err

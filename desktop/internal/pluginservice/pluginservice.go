@@ -76,6 +76,8 @@ type Service struct {
 	toolchainKernel    toolchainProviderKernel
 	keymapKernel       keymapImportKernel
 	keymapSnapshots    *keymapSnapshotStore
+	// serverKernel resolves the user's language-server configuration; nil runs the first plugin's.
+	serverKernel serverConfigurationKernel
 	// ToolchainIssue records discovery failures that left declared fallback sources usable.
 	ToolchainIssue func(context.Context, error)
 	// BuildConfigurationIssue records native failures opening or rebinding configuration watches.
@@ -299,6 +301,9 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 	}
 	if kmKernel, ok := kernel.(keymapImportKernel); ok {
 		service.keymapKernel = kmKernel
+	}
+	if serverKernel, ok := kernel.(serverConfigurationKernel); ok {
+		service.serverKernel = serverKernel
 	}
 	service.Backend.SetCommandStore(service.Commands)
 	service.Host = newBackendHost(service)

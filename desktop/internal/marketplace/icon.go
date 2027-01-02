@@ -34,7 +34,7 @@ func (s *Service) fetchIconURL(ctx context.Context, address string, maxBytes int
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Accept", "image/svg+xml")
+	request.Header.Set("Accept", "image/svg+xml, image/png")
 	response, err := s.http.Do(request)
 	if err != nil {
 		return nil, err

@@ -585,6 +585,7 @@ type SettingsMessages struct {
 	Debuggers          string
 	Console            string
 	TrustedLocations   string
+	LanguageServers    string
 	RemoteWorkspace    string
 	Languages          string
 	Tools              string

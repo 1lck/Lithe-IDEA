@@ -34,7 +34,7 @@ func TestFetchIconBoundsAndClosesTheResponse(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			body := &iconBody{Reader: strings.NewReader(svg)}
 			service := New(nil, &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
-				if r.URL.String() != "https://raw.githubusercontent.com/example/icons/main/brand.svg" || r.Header.Get("Accept") != "image/svg+xml" {
+				if r.URL.String() != "https://raw.githubusercontent.com/example/icons/main/brand.svg" || r.Header.Get("Accept") != "image/svg+xml, image/png" {
 					t.Errorf("unexpected icon request: %s %s", r.URL, r.Header.Get("Accept"))
 				}
 				return &http.Response{StatusCode: scenario.status, ContentLength: scenario.length, Body: body, Request: r}, nil
