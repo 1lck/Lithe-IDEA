@@ -170,7 +170,7 @@ func (a *Chat) agentsLauncher(p *Project) {
 							}
 						})
 
-						if len(v.catalog) == 1 && a.canStartConversation(v.catalog[0]) {
+						if !a.host.StartsInEditor() && len(v.catalog) == 1 && a.canStartConversation(v.catalog[0]) {
 							ui.Key("new-editor")
 							if ui.Button(i18n.Shared(lang, "desktop.agents.newInEditor")).Ghost().Clicked() {
 								agent := v.catalog[0]
@@ -333,7 +333,7 @@ func (a *Chat) launcherAgentCard(p *Project, agent agents.CatalogAgent, tokens a
 	case checkClicked:
 		ui.After(func() { a.cli.CheckAgentCLI(agent) })
 	case card.Clicked():
-		ui.After(func() { a.startConversation(p, agent, "") })
+		ui.After(func() { a.startNew(p, agent) })
 	}
 }
 

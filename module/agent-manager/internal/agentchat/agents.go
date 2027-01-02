@@ -667,10 +667,21 @@ func (a *Chat) startConversation(p *Project, agent agents.CatalogAgent, resume s
 	a.startConversationIn(p, agent, resume, false)
 }
 
+// startNew starts a new conversation with agent where the user wants new ones to open.
+func (a *Chat) startNew(p *Project, agent agents.CatalogAgent) {
+	a.startConversationIn(p, agent, "", a.host.StartsInEditor())
+}
+
 // startConversationIn starts a session as startConversation does, showing it in an editor tab
 // when inEditor is set and in the Agent tool window otherwise.
 func (a *Chat) startConversationIn(p *Project, agent agents.CatalogAgent, resume string, inEditor bool) {
-	if a.refuseAgent(p, "agents_start", func() { a.startConversationIn(p, agent, resume, inEditor) }) {
+	a.startConversationFor(p, agent, resume, inEditor, nil)
+}
+
+// startConversationFor starts a session as startConversationIn does. When replaces is not nil and
+// nothing was said in it by then, the new conversation takes its draft and its place.
+func (a *Chat) startConversationFor(p *Project, agent agents.CatalogAgent, resume string, inEditor bool, replaces *Conversation) {
+	if a.refuseAgent(p, "agents_start", func() { a.startConversationFor(p, agent, resume, inEditor, replaces) }) {
 		// The viewer can be edited again; its message still waits in case the project is
 		// trusted and the start goes on.
 		a.ReleaseViewer(agent.PluginID, agent.AgentID, resume)
@@ -731,6 +742,7 @@ func (a *Chat) startConversationIn(p *Project, agent agents.CatalogAgent, resume
 					conversation.cliPath = path
 					conversation.recordTicket = 1
 					conversation.resumeID = resume
+					a.replaceConversation(p, replaces, conversation)
 					if resume != "" {
 						conversation.transcript.AgentSessionID = resume
 					}
@@ -744,6 +756,35 @@ func (a *Chat) startConversationIn(p *Project, agent agents.CatalogAgent, resume
 			}
 		}
 	})
+}
+
+// switchAgent goes on with agent in place of conversation's: the draft moves along while nothing
+// was said yet, otherwise conversation stays as it is beside the new one.
+func (a *Chat) switchAgent(p *Project, conversation *Conversation, agent agents.CatalogAgent) {
+	conversation.settingsOpen = false
+	a.startConversationFor(p, agent, "", conversation.tab != 0, conversation)
+}
+
+// untouched reports whether nothing was said in the conversation, nor is about to be.
+func (conversation *Conversation) untouched() bool {
+	t := conversation.transcript
+	return len(t.Entries) == 0 && t.ActiveTurn == 0 && conversation.history == nil && conversation.run == nil &&
+		conversation.resumeID == "" && !conversation.busy && !conversation.sendWhenReady && !conversation.continuing
+}
+
+// replaceConversation moves the draft of old to next and closes old, unless old is nil, gone or in
+// use. What old's agent offered for / and $ does not exist for another agent, so those references
+// stay behind as plain text.
+func (a *Chat) replaceConversation(p *Project, old, next *Conversation) {
+	if old == nil || !slices.Contains(a.agentsView.conversations, old) || !old.untouched() {
+		return
+	}
+	next.prompt, next.attachments = old.prompt, old.attachments
+	next.composer.mentions = old.composer.mentions
+	a.closeConversation(p, old)
+	if next.tab == 0 {
+		a.selectConversation(next)
+	}
 }
 
 // closeUnclaimedAgentSession releases a started CLI whose project or reader disappeared before handoff.
@@ -774,7 +815,7 @@ func (a *Chat) startAgentSession(ctx context.Context, kernel *agents.Client, ser
 	}
 	session, err = kernel.Start(ctx, agents.StartRequest{
 		PluginID: agent.PluginID, AgentID: agent.AgentID, Cwd: root, ToolPath: tool.Path,
-		Resume: resume, Unattended: unattended, WorkspaceTrusted: true, Environment: environment, PreviousView: previousView,
+		Resume: resume, Unattended: unattended, Permissions: a.host.StartPermissions(), WorkspaceTrusted: true, Environment: environment, PreviousView: previousView,
 	})
 	return session, probe, tool.Path, err
 }
@@ -1720,7 +1761,7 @@ func (a *Chat) resumeRecorded(p *Project, pluginID, agentID, sessionID string, i
 	}
 	for _, agent := range a.agentsView.catalog {
 		if agent.PluginID == pluginID && agent.AgentID == agentID {
-			if inEditor {
+			if inEditor || a.host.StartsInEditor() {
 				a.startConversationIn(p, agent, sessionID, true)
 				return
 			}

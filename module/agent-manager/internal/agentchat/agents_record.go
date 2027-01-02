@@ -738,9 +738,7 @@ func (a *Chat) agentRecordComposer(p *Project, record *agentRecord) {
 					}
 					switch {
 					case settingsConv != nil:
-						width := ui.State[float32]("composer-width")
-						shell.Draw(func(draw *ui.DrawContext) { *width = draw.Rect.Width })
-						a.agentSettingsPills(p, settingsConv, wide, *width)
+						a.agentSettingsPills(p, settingsConv, wide, conversation.composer.shellWidth)
 					case !record.continuing:
 						if record.warming {
 							ui.Spinner().Size(12, 12)

@@ -54,7 +54,18 @@ func (v *view) prompt(value string) {
 // module starts it, and the agent's plugin translates it, each in a process of its own.
 func startChat(t *testing.T) (*running, string, net.Listener) {
 	t.Helper()
-	return startAgentChat(t, sampleAgentManifest())
+	lithe, root, listener := startAgentChat(t, sampleAgentManifest())
+	lithe.opensIn(placeSidebar)
+	return lithe, root, listener
+}
+
+// opensIn sets where new conversations open, before the module starts.
+func (r *running) opensIn(place string) {
+	r.t.Helper()
+	if err := os.MkdirAll(r.stateDir(), 0o700); err != nil {
+		r.t.Fatal(err)
+	}
+	writeImportFixture(r.t, r.stateDir(), managerSettings, `{"agentConversationPlace":"`+place+`"}`)
 }
 
 func startAgentChat(t *testing.T, manifest map[string]any) (*running, string, net.Listener) {
@@ -78,6 +89,7 @@ func startAgentChat(t *testing.T, manifest map[string]any) (*running, string, ne
 
 func TestManagedCLIConversation(t *testing.T) {
 	lithe, root, listener := startAgentChat(t, managedManifest())
+	lithe.opensIn(placeSidebar)
 	testConversation(t, lithe, root, listener)
 }
 

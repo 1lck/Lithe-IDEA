@@ -1,0 +1,60 @@
+{
+  "id": "agent-conversation-picker-and-permissions",
+  "area": "AI",
+  "group": "AI 对话",
+  "capability": "AI 对话的选择器在一处切换 Agent、模型、推理等级和权限；新对话默认开在编辑器标签并自动处理权限，打开位置和默认权限可在模块设置里修改。",
+  "owner": "AI",
+  "verification": "安装带权限类别的 Agent 插件，新建对话，核对它开在编辑器标签、权限显示为自动。点输入框的模型按钮，核对左侧能切换 Agent（空对话连草稿一起换，有内容的对话另开新的）、中间能搜索和选择模型、推理等级可选、底部图标切换权限并显示名称和说明；侧栏较窄时各部分上下排列且不超出侧栏。在「设置 › 插件 › Lithe Agent Manager」把打开位置改为侧栏、默认权限改为跳过确认，核对新对话随之变化。用没有标注权限类别的旧插件，核对输入框旁仍有单独的权限按钮。",
+  "notes": "默认权限由 Agent 插件切到自己 CLI 的对应模式，旧插件忽略这一项，按 CLI 自己的配置开始。三个平台共用 Viva Go 实现，无头测试和截图在 macOS 运行，实机原生窗口交互待三平台分别验证。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "module/agent-manager/internal/agentchat/agents_picker.go",
+      "module/agent-manager/internal/agentchat/agents_picker_test.go",
+      "module/agent-manager/internal/agentchat/agents_picker_visual_test.go",
+      "module/agent-manager/internal/agentchat/agents.go",
+      "module/agent-manager/internal/agentchat/agents_chat_view.go",
+      "module/agent-manager/internal/live/session.go",
+      "module/agent-manager/internal/live/live_test.go",
+      "module/agent-manager/settings_view.go",
+      "module/agent-manager/settings_test.go",
+      "module/agent-manager/tabs_test.go",
+      "shared/i18n/features/agents.json"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "module/agent-manager/internal/agentchat/agents_picker.go",
+      "module/agent-manager/internal/agentchat/agents_picker_test.go",
+      "module/agent-manager/internal/agentchat/agents_picker_visual_test.go",
+      "module/agent-manager/internal/agentchat/agents.go",
+      "module/agent-manager/internal/agentchat/agents_chat_view.go",
+      "module/agent-manager/internal/live/session.go",
+      "module/agent-manager/internal/live/live_test.go",
+      "module/agent-manager/settings_view.go",
+      "module/agent-manager/settings_test.go",
+      "module/agent-manager/tabs_test.go",
+      "shared/i18n/features/agents.json"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "module/agent-manager/internal/agentchat/agents_picker.go",
+      "module/agent-manager/internal/agentchat/agents_picker_test.go",
+      "module/agent-manager/internal/agentchat/agents_picker_visual_test.go",
+      "module/agent-manager/internal/agentchat/agents.go",
+      "module/agent-manager/internal/agentchat/agents_chat_view.go",
+      "module/agent-manager/internal/live/session.go",
+      "module/agent-manager/internal/live/live_test.go",
+      "module/agent-manager/settings_view.go",
+      "module/agent-manager/settings_test.go",
+      "module/agent-manager/tabs_test.go",
+      "shared/i18n/features/agents.json"
+    ]
+  }
+}
