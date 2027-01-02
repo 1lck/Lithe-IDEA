@@ -787,6 +787,8 @@ type Options struct {
 	// Toolchains is the Build settings page's loader. Nil leaves the page unavailable.
 	Toolchains     ToolchainLoader
 	PluginSettings PluginSettingsLoader
+	// LanguageServers reads and writes the configuration of the Language Servers page.
+	LanguageServers LanguageServerSource
 	// InlineGenerators lists enabled workspace ai.generate v1 exports, sorted by ID.
 	InlineGenerators  func() []string
 	AIGeneration      func() AIGenerationSettings

@@ -25,6 +25,7 @@ func settingsMessages(language Language) SettingsMessages {
 		Debuggers:          Shared(language, "desktop.buildSettings.debuggers"),
 		Console:            Shared(language, "desktop.consoleSettings.title"),
 		TrustedLocations:   Shared(language, "desktop.trustedLocations.title"),
+		LanguageServers:    Shared(language, "desktop.languageServers.title"),
 		RemoteWorkspace:    Shared(language, "desktop.remoteSettings.title"),
 		Languages:          Shared(language, "settings.groups.languages"),
 		Tools:              Shared(language, "settings.groups.tools"),

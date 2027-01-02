@@ -318,11 +318,10 @@ func TestEnableInstalledKeepsAnExplicitChoice(t *testing.T) {
 	}
 }
 
-// Enabling a plugin turns off every enabled plugin that serves one of its
-// languages, records that, and reports it so the caller stops their programs;
-// plugins that serve other languages, or none, stay enabled.
-func TestEnableTurnsOffPluginsServingTheSameLanguage(t *testing.T) {
-	manager, _, state, root := newManager(t)
+// Enabling a plugin keeps every other plugin enabled and names the languages
+// another enabled plugin serves too, whose server choice follows the newer one.
+func TestEnableSelectsTheServerOfSharedLanguages(t *testing.T) {
+	manager, _, _, root := newManager(t)
 	installServing(t, root, "complete", "1.2.0", "java", "jsp")
 	installServing(t, root, "lightweight", "0.0.2", "java")
 	installServing(t, root, "unrelated", "0.1.0", "go")
@@ -332,33 +331,26 @@ func TestEnableTurnsOffPluginsServingTheSameLanguage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	displaced, err := manager.Enable("complete")
+	selected, err := manager.Enable("complete")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Displaced{{PluginID: "lightweight", LanguageIDs: []string{"java"}}}
-	if !reflect.DeepEqual(displaced, want) {
-		t.Fatalf("displaced = %+v, want %+v", displaced, want)
+	if want := []string{"java"}; !reflect.DeepEqual(selected, want) {
+		t.Fatalf("selected = %v, want %v", selected, want)
 	}
-	for id, want := range map[string]bool{"complete": true, "lightweight": false, "unrelated": true, "plain": true} {
-		if got := enabled(t, manager, id); got != want {
-			t.Fatalf("%s: enabled = %v, want %v", id, got, want)
+	for _, id := range []string{"complete", "lightweight", "unrelated", "plain"} {
+		if !enabled(t, manager, id) {
+			t.Fatalf("%s was turned off", id)
 		}
 	}
-	choices, err := state.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, choice := range choices {
-		if choice.PluginID == "lightweight" && choice.Enabled {
-			t.Fatal("the displaced plugin's choice is still enabled")
-		}
+	if again, err := manager.Enable("complete"); err != nil || len(again) != 0 {
+		t.Fatalf("enabling an enabled plugin moved the choice again: %v, %v", again, err)
 	}
 }
 
-// Confirming the installation of a plugin that serves a language an enabled plugin
-// serves turns that plugin off.
-func TestEnableInstalledTurnsOffPluginsServingTheSameLanguage(t *testing.T) {
+// Confirming the installation of a plugin selects its server for the languages it shares and
+// keeps the other plugin enabled.
+func TestEnableInstalledSelectsTheServerOfSharedLanguages(t *testing.T) {
 	manager, _, _, root := newManager(t)
 	installServing(t, root, "lightweight", "0.0.2", "java")
 	if err := manager.SetEnabled("lightweight", true); err != nil {
@@ -369,39 +361,16 @@ func TestEnableInstalledTurnsOffPluginsServingTheSameLanguage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Outcome{Changed: true, Displaced: []Displaced{{PluginID: "lightweight", LanguageIDs: []string{"java"}}}}
-	if !reflect.DeepEqual(outcome, want) {
+	if want := (Outcome{Changed: true, SelectServers: []string{"java"}}); !reflect.DeepEqual(outcome, want) {
 		t.Fatalf("outcome = %+v, want %+v", outcome, want)
 	}
-	if enabled(t, manager, "lightweight") {
-		t.Fatal("the installed plugin left the other Java server enabled")
-	}
-}
-
-// Choices made before the rule can enable two plugins serving one language; only
-// the first by ID reports enabled, and disabling it lets the other take over.
-func TestEarlierChoicesEnableOnePluginPerLanguage(t *testing.T) {
-	manager, _, state, root := newManager(t)
-	installServing(t, root, "complete", "1.2.0", "java")
-	installServing(t, root, "lightweight", "0.0.2", "java")
-	for _, id := range []string{"complete", "lightweight"} {
-		if err := state.SetEnabled(id, true); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if !enabled(t, manager, "complete") || enabled(t, manager, "lightweight") {
-		t.Fatal("two plugins serving Java are both enabled")
-	}
-	if err := manager.SetEnabled("complete", false); err != nil {
-		t.Fatal(err)
-	}
 	if !enabled(t, manager, "lightweight") {
-		t.Fatal("disabling the plugin that served Java did not let the other take over")
+		t.Fatal("installing a plugin turned off the other Java plugin")
 	}
 }
 
-// A manifest that cannot be decoded declares no language server, so it neither
-// displaces nor is displaced, and it does not break the other plugins' plan.
+// A manifest that cannot be decoded declares no language server, so it shares no
+// language, and it does not break the other plugins' plan.
 func TestUnreadableManifestServesNothing(t *testing.T) {
 	manager, _, _, root := newManager(t)
 	installManifest(t, root, "broken", "1.0.0", "{")
@@ -409,9 +378,9 @@ func TestUnreadableManifestServesNothing(t *testing.T) {
 	if err := manager.SetEnabled("broken", true); err != nil {
 		t.Fatal(err)
 	}
-	displaced, err := manager.Enable("complete")
-	if err != nil || len(displaced) != 0 {
-		t.Fatalf("displaced = %+v, err = %v", displaced, err)
+	selected, err := manager.Enable("complete")
+	if err != nil || len(selected) != 0 {
+		t.Fatalf("selected = %v, err = %v", selected, err)
 	}
 	if !enabled(t, manager, "broken") || !enabled(t, manager, "complete") {
 		t.Fatal("an unreadable manifest changed another plugin's enablement")
@@ -434,7 +403,7 @@ func TestDeeplyNestedManifestKeepsItsInventoryRowAndCanBeUninstalled(t *testing.
 	}
 }
 
-func TestRejectedManifestDoesNotDisplaceAValidLanguageServer(t *testing.T) {
+func TestRejectedManifestDoesNotTakeOverALanguageServer(t *testing.T) {
 	manager, _, _, root := newManager(t)
 	const id = "dev.lithe.test.refused"
 	installServing(t, root, "complete", "1.0.0", "fixture")
@@ -446,7 +415,7 @@ func TestRejectedManifestDoesNotDisplaceAValidLanguageServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	installManifest(t, root, id, "1.0.0", strings.Replace(string(data), "{", "{\"unexpected\":true,", 1))
-	if displaced, err := manager.Enable(id); err != nil || len(displaced) > 0 || !enabled(t, manager, "complete") {
-		t.Fatalf("invalid package displaced a valid provider: %+v, %v", displaced, err)
+	if selected, err := manager.Enable(id); err != nil || len(selected) > 0 || !enabled(t, manager, "complete") {
+		t.Fatalf("invalid package took over a valid provider: %v, %v", selected, err)
 	}
 }

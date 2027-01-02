@@ -319,7 +319,7 @@ func TestNativeOfficialRejectsReplacedBytesEvenWithRewrittenApproval(t *testing.
 }
 
 func TestNativeSessionRechecksAndRevokes(t *testing.T) {
-	for _, change := range []string{"disable", "uninstall", "approval", "tree", "reinstall", "displaced", "cancel"} {
+	for _, change := range []string{"disable", "uninstall", "approval", "tree", "reinstall", "cancel"} {
 		t.Run(change, func(t *testing.T) {
 			f := newNativeFixture(t, false)
 			s, source, ctx := f.service, f.source, t.Context()
@@ -375,8 +375,6 @@ func TestNativeSessionRechecksAndRevokes(t *testing.T) {
 				if err := os.CopyFS(source.Package, os.DirFS(source.Package+".old")); err != nil {
 					t.Fatal(err)
 				}
-			case "displaced":
-				s.ObserveDisplaced(source.PluginID)
 			case "cancel":
 				cancelled, cancel := context.WithCancel(ctx)
 				cancel()

@@ -50,6 +50,7 @@ var pageNames = map[pageID]string{
 	pageToolchains:         "toolchains",
 	pageDebuggers:          "debuggers",
 	pageLanguages:          "languages",
+	pageLanguageServers:    "languageServers",
 	pageTerminal:           "terminal",
 	pageSearch:             "search",
 	pageConsole:            "console",

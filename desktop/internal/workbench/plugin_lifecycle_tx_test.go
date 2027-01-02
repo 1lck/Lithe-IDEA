@@ -78,7 +78,7 @@ func (k *gatedConfirmKernel) PlanPluginLifecycle(ctx context.Context, request co
 	return k.testKernel.PlanPluginLifecycle(ctx, request)
 }
 
-type gatedDisplacementDescribeKernel struct {
+type gatedSelectionDescribeKernel struct {
 	*controllableStopBackendKernel
 	gateOnSelection atomic.Bool
 	entered         chan struct{}
@@ -86,7 +86,7 @@ type gatedDisplacementDescribeKernel struct {
 	once            sync.Once
 }
 
-func (k *gatedDisplacementDescribeKernel) SelectInstalledPluginVersions(ctx context.Context, entries []core.InstalledPluginFact, includeDisabled bool) (core.InstalledPluginSelection, error) {
+func (k *gatedSelectionDescribeKernel) SelectInstalledPluginVersions(ctx context.Context, entries []core.InstalledPluginFact, includeDisabled bool) (core.InstalledPluginSelection, error) {
 	if k.gateOnSelection.Load() {
 		k.once.Do(func() { close(k.entered) })
 		select {
@@ -826,7 +826,7 @@ func TestWorkbenchPluginLifecycleDifferentPluginsRunInParallelAcrossTabs(t *test
 	}
 }
 
-func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
+func TestWorkbenchPluginLifecycleStaleSelectionKeepsLaterDisable(t *testing.T) {
 	const light, full = "io.github.example.light-disp", "io.github.example.full-disp"
 	prefs := newPluginSnapshotStore(t)
 	pluginRoot := t.TempDir()
@@ -836,7 +836,7 @@ func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	kernel := &gatedDisplacementDescribeKernel{
+	kernel := &gatedSelectionDescribeKernel{
 		controllableStopBackendKernel: &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}},
 		entered:                       make(chan struct{}),
 		release:                       make(chan struct{}),
@@ -849,7 +849,7 @@ func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
 	})
 	t.Cleanup(unlock)
 	// The initial preferences scan can supersede an in-flight listing.
-	// Finish it before gating the selection made by describeDisplacement.
+	// Finish it before gating the selection made by describeSelection.
 	h.settle()
 	h.app.refreshPluginState()
 	h.await("initial plugin selection", func() bool {
@@ -858,16 +858,16 @@ func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
 	})
 	initial := h.app.pluginState.Load()
 
-	// Tab 1 enables full (displaces light), pausing right after EnableWithTicket
-	// while describing the displacement.
+	// Enable full, which takes over the shared language, pausing right after
+	// EnableWithTicket while describing the selection.
 	kernel.gateOnSelection.Store(true)
 	h.app.setPluginEnabled(full, true)
-	awaitClosedWithin(t, kernel.entered, 10*time.Second, "full enable never reached describeDisplacement")
+	awaitClosedWithin(t, kernel.entered, 10*time.Second, "full enable never reached describeSelection")
 
-	// Before full's UI callback drains, user re-enables light (displacing full).
+	// Before full's UI callback drains, the user turns full off again.
 	kernel.gateOnSelection.Store(false)
-	h.app.setPluginEnabled(light, true)
-	awaitStateWithin(t, h, 10*time.Second, "light re-enabled over full", func() bool {
+	h.app.setPluginEnabled(full, false)
+	awaitStateWithin(t, h, 10*time.Second, "full disabled again", func() bool {
 		states := h.app.pluginState.Load()
 		// The final selection matches the initial one. Require a new publication.
 		return states != nil && states != initial && (*states)[light].Enabled && !(*states)[full].Enabled
@@ -878,7 +878,7 @@ func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
 	h.settle()
 	states := *h.app.pluginState.Load()
 	if !states[light].Enabled || states[full].Enabled {
-		t.Fatalf("stale displacement callback corrupted enablement: light=%+v full=%+v", states[light], states[full])
+		t.Fatalf("stale selection callback corrupted enablement: light=%+v full=%+v", states[light], states[full])
 	}
 	h.app.pluginServerMu.Lock()
 	lightSuppressed := h.app.pluginServerSuppressed[light]
@@ -1146,7 +1146,7 @@ func TestWorkbenchPluginLifecycleMultiTabPeerWindowClosureDetachesAllServices(t 
 	}
 }
 
-func TestWorkbenchPluginLifecycleRapidDisplacementReenableStartsServer(t *testing.T) {
+func TestWorkbenchPluginLifecycleRapidReenableStartsSelectedServer(t *testing.T) {
 	const light, full = "io.github.example.rapid-light", "io.github.example.rapid-full"
 	prefs := newPluginSnapshotStore(t)
 	pluginRoot := t.TempDir()
@@ -1158,7 +1158,7 @@ func TestWorkbenchPluginLifecycleRapidDisplacementReenableStartsServer(t *testin
 		t.Fatal(err)
 	}
 
-	kernel := &gatedDisplacementDescribeKernel{
+	kernel := &gatedSelectionDescribeKernel{
 		controllableStopBackendKernel: &controllableStopBackendKernel{testKernel: &testKernel{Client: core.NewClient()}},
 		entered:                       make(chan struct{}),
 		release:                       make(chan struct{}),
@@ -1186,25 +1186,25 @@ func TestWorkbenchPluginLifecycleRapidDisplacementReenableStartsServer(t *testin
 		return h.app.pluginServers[light] != nil
 	})
 
-	// Step 1: Enable full (displacing light), pausing inside describeDisplacement
+	// Step 1: Enable full, which takes over the shared language, pausing inside describeSelection
 	// after EnableWithTicket has released its lifecycle lane ticket.
 	kernel.gateOnSelection.Store(true)
 	h.app.setPluginEnabled(full, true)
-	awaitClosedWithin(t, kernel.entered, 10*time.Second, "full enable never reached describeDisplacement")
+	awaitClosedWithin(t, kernel.entered, 10*time.Second, "full enable never reached describeSelection")
 
 	// Step 2: Rapidly Disable(full) -> Enable(full) while light's server is still
-	// held in a.pluginServers until step 1's stopDisplaced runs.
+	// held in a.pluginServers until step 1's applySelection runs.
 	kernel.gateOnSelection.Store(false)
 	h.app.setPluginEnabled(full, false)
 	h.app.setPluginEnabled(full, true)
 	awaitStateWithin(t, h, 10*time.Second, "rapid disable then re-enable settled for full", func() bool {
 		states := h.app.pluginState.Load()
-		return states != nil && (*states)[full].Enabled && !(*states)[light].Enabled
+		return states != nil && (*states)[full].Enabled && (*states)[light].Enabled
 	})
 
-	// Step 3: Release step 1's stopDisplaced; once light stops, full's server must start.
+	// Step 3: Release step 1's applySelection; once light stops, full's server must start.
 	unlock()
-	awaitStateWithin(t, h, 10*time.Second, "full language server started after displaced light stopped", func() bool {
+	awaitStateWithin(t, h, 10*time.Second, "full language server started after light's stopped", func() bool {
 		h.app.pluginServerMu.Lock()
 		defer h.app.pluginServerMu.Unlock()
 		return h.app.pluginServers[light] == nil &&

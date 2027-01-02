@@ -43,10 +43,10 @@ const (
 	pageBuild
 	pageToolchains
 	pageDebuggers
-	// pageLanguages is "Languages & Frameworks", a top-level page with no static pages
-	// under it: the pages plugins contribute to it make it a group, and its own page is the
-	// directory of them.
+	// pageLanguages is the group "Languages & Frameworks", whose own page is the directory of
+	// the pages plugins contribute to it. Language Servers is its one static page.
 	pageLanguages
+	pageLanguageServers
 	// pageTools is the group "Tools"; the five pages after it belong to it.
 	pageTools
 	pageTerminal
@@ -85,6 +85,7 @@ var parents = [pageCount]pageID{
 	pageToolchains:         pageBuild,
 	pageDebuggers:          pageBuild,
 	pageLanguages:          noPage,
+	pageLanguageServers:    pageLanguages,
 	pageTools:              noPage,
 	pageTerminal:           pageTools,
 	pageSearch:             pageTools,
@@ -167,6 +168,8 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.RemoteWorkspace
 	case pageLanguages:
 		return messages.Languages
+	case pageLanguageServers:
+		return messages.LanguageServers
 	case pageTools:
 		return messages.Tools
 	case pageTerminal:
@@ -427,6 +430,8 @@ func pageKeywords(language i18n.Language, id pageID) string {
 		return i18n.Shared(language, "desktop.settings.terminal.keywords")
 	case pageConsole:
 		return i18n.Shared(language, "desktop.consoleSettings.keywords")
+	case pageLanguageServers:
+		return i18n.Shared(language, "desktop.languageServers.keywords")
 	case pageTrustedLocations:
 		return i18n.Shared(language, "desktop.trustedLocations.keywords")
 	case pageRemoteWorkspace:

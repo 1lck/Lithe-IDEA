@@ -127,3 +127,47 @@ func BenchmarkProjectStructure(b *testing.B) {
 		}
 	})
 }
+
+// BenchmarkLanguageServers exercises the virtual language list with the server form open.
+func BenchmarkLanguageServers(b *testing.B) {
+	open := func(b *testing.B) *windowDriver {
+		source := newServerSource(b)
+		source.files.Languages = nil
+		for i := range 1000 {
+			id := fmt.Sprintf("sample%04d", i)
+			source.files.Languages = append(source.files.Languages, LanguageServerLanguage{ID: id, Name: id, FileName: "sample.txt"})
+		}
+		source.candidates["sample0000"] = "Sample Support"
+		_, d := languageServersWindow(b, source)
+		d.pump()
+		return d
+	}
+	b.Run("Paint/1000languages", func(b *testing.B) {
+		d := open(b)
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := d.driver.Paint(); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("Scroll/1000languages", func(b *testing.B) {
+		d := open(b)
+		r := d.hit("sample0010").Bounds
+		wheel := func(delta float32) {
+			if err := d.driver.Scroll(gfx.ScrollEvent{X: r.X + r.Width/2, Y: r.Y + r.Height/2, DeltaY: delta, Precise: true}); err != nil {
+				b.Fatal(err)
+			}
+		}
+		wheel(216)
+		if next := d.hit("sample0010").Bounds; next.Y >= r.Y {
+			b.Fatalf("language did not move up after scrolling, before %v, after %v", r, next)
+		}
+		delta := float32(-216)
+		b.ReportAllocs()
+		for b.Loop() {
+			wheel(delta)
+			delta = -delta
+		}
+	})
+}

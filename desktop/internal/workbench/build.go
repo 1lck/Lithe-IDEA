@@ -799,6 +799,7 @@ func (a *App) sharedBuildProvider(ctx context.Context, p *project, instance buil
 		Context:            p.pluginContext,
 		Architecture:       core.PluginArchitecture(),
 		ProjectCodeAllowed: p.trust.allowed(),
+		RequirePlugin:      instance.PluginID,
 	})
 	if err != nil {
 		return nil, err

@@ -164,6 +164,7 @@ type window struct {
 	marketShown   bool
 	// toolchains is the Build settings page's draft and loaded snapshot.
 	toolchains        *toolchainState
+	languageServers   *languageServersState
 	stepping          *steppingState
 	buildNativeConfig *buildNativeConfigState
 	// apply is the footer's write of the Build pages' drafts.
@@ -346,6 +347,7 @@ func newWindow(c *Controller, current Values) *window {
 	w.dynamic = newSettingsSurfaces(c.opts)
 	w.dynamic.bind()
 	w.pluginSettings.report = func(err error) { reportSettingsError(c.opts, pluginSettingsOperation, err) }
+	w.languageServers = newLanguageServersState(c.opts.LanguageServers)
 	w.toolchains = newToolchainState(c.opts.Toolchains)
 	w.toolchains.invalidate = func() { w.inv.Invalidate() }
 	w.commands = newCommandInstalls(c.opts.CommandInstalls, func(operation string, err error) { reportSettingsError(c.opts, operation, err) }, func() { w.inv.Invalidate() })
@@ -674,6 +676,7 @@ func (w *window) collect() {
 		return
 	}
 	w.marketIcons.take()
+	w.languageServers.take(w.marketLanguage())
 	toolchainFailed := w.toolchains.take()
 	saved, err, done := w.stepping.take()
 	if done && err == nil {
@@ -783,6 +786,7 @@ func (w *window) declareWork() {
 	if d := &w.dirMarksDraft; d.effect != nil && d.work != nil {
 		ui.Effect(d.effect, d.work)
 	}
+	w.languageServers.declare()
 	w.toolchains.declare()
 	w.stepping.declare()
 	w.buildNativeConfig.declare()

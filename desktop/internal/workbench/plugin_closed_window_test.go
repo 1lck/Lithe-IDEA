@@ -60,7 +60,7 @@ func TestPluginUninstallAfterPeerUnsubscribed(t *testing.T) {
 			t.Cleanup(func() {
 				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				if err := a.plugins.StopDisplaced(cleanup, id, nil); err != nil {
+				if err := a.plugins.StopPrograms(cleanup, id, nil); err != nil {
 					t.Errorf("owner cleanup: %v", err)
 				}
 				if got := kernel.destroys.Load(); got > 2 {
@@ -96,7 +96,7 @@ func TestPluginUninstallAfterPeerUnsubscribed(t *testing.T) {
 			stop := func(window *App) {
 				t.Helper()
 				server, native := window.detachPluginPrograms(id)
-				if err := window.plugins.StopDisplaced(ctx, id, server, native); err != nil {
+				if err := window.plugins.StopPrograms(ctx, id, server, native); err != nil {
 					t.Fatal(err)
 				}
 			}

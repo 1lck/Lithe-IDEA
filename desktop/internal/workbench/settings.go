@@ -534,6 +534,7 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			})
 		},
 		Toolchains:       settingsToolchains{app: a},
+		LanguageServers:  settingsLanguageServers{app: a, languages: a.syntaxRegistry()},
 		PluginSettings:   pluginSettingsSources{app: a},
 		AIGeneration:     func() settingswindow.AIGenerationSettings { return a.inlineChoiceSnapshot().settings },
 		InlineGenerators: func() []string { return a.inlineChoiceSnapshot().ids },

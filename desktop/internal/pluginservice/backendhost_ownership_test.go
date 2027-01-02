@@ -108,7 +108,7 @@ func TestUninstallRetainsUndisposedBackendAcrossDetach(t *testing.T) {
 					t.Fatalf("successful uninstall left %s: %v", file, err)
 				}
 			}
-			if err := service.StopDisplaced(ctx, id, nil); err != nil {
+			if err := service.StopPrograms(ctx, id, nil); err != nil {
 				t.Fatal(err)
 			}
 			if got := k.disposed.Load(); got != 1 {
@@ -156,7 +156,7 @@ func TestDetachedBackendIsUnroutableBeforePumpExits(t *testing.T) {
 
 // A plugin can provide both a language server and a backend. Calls must
 // lose access to its ready backend before the first blocking Core stop.
-func TestStopDisplacedDetachesBackendBeforeLanguageShutdown(t *testing.T) {
+func TestStopProgramsDetachesBackendBeforeLanguageShutdown(t *testing.T) {
 	kernel := &gatedStopKernel{
 		fakeKernel:  &fakeKernel{},
 		stopStarted: make(chan struct{}),
@@ -174,7 +174,7 @@ func TestStopDisplacedDetachesBackendBeforeLanguageShutdown(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), stopDeadline)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- service.StopDisplaced(ctx, id, language) }()
+	go func() { done <- service.StopPrograms(ctx, id, language) }()
 	select {
 	case <-kernel.stopStarted:
 		if service.Host.Running(id) != nil {

@@ -721,7 +721,7 @@ func TestRuntimeCheckerCleanupFailureRemainsOwnedUntilRetry(t *testing.T) {
 		failStop.Store(false)
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		if err := service.StopDisplaced(cleanupCtx, "dev.lithe.test.managed-environment", nil); err != nil {
+		if err := service.StopPrograms(cleanupCtx, "dev.lithe.test.managed-environment", nil); err != nil {
 			t.Errorf("cleanup retained checker: %v", err)
 		}
 	})
@@ -811,7 +811,7 @@ func TestRuntimeLanguageServerOwnershipSurvivesFailedDisposal(t *testing.T) {
 		failStop.Store(false)
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		if err := service.StopDisplaced(cleanupCtx, session.PluginID, nil); err != nil {
+		if err := service.StopPrograms(cleanupCtx, session.PluginID, nil); err != nil {
 			t.Errorf("retained language-server cleanup: %v", err)
 		}
 	})
@@ -822,7 +822,7 @@ func TestRuntimeLanguageServerOwnershipSurvivesFailedDisposal(t *testing.T) {
 		t.Fatalf("failed stop removed live process state: %v", err)
 	}
 	failStop.Store(false)
-	if err := service.StopDisplaced(ctx, session.PluginID, nil); err != nil {
+	if err := service.StopPrograms(ctx, session.PluginID, nil); err != nil {
 		t.Fatalf("plugin stop did not retry its retained language server: %v", err)
 	}
 	if _, err := os.Stat(temporary); !errors.Is(err, os.ErrNotExist) || kernel.stops.Load() != 2 {

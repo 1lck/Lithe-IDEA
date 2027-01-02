@@ -486,6 +486,28 @@ func (r *Registry) KnownLanguageIDs() []string {
 	return ids
 }
 
+// bundledLanguageNames are the names of bundled languages whose ID is not their name in
+// lower case.
+var bundledLanguageNames = map[string]string{
+	"bat": "Batch", "cmake": "CMake", "cpp": "C++", "csharp": "C#", "css": "CSS", "dotenv": ".env", "graphql": "GraphQL",
+	"hcl": "HCL", "html": "HTML", "ini": "INI", "javascript": "JavaScript", "javascriptreact": "JavaScript React",
+	"json": "JSON", "jsonc": "JSON with Comments", "objective-c": "Objective-C", "objective-cpp": "Objective-C++",
+	"php": "PHP", "plaintext": "Plain Text", "powershell": "PowerShell", "proto": "Protocol Buffers", "scss": "SCSS",
+	"sql": "SQL", "toml": "TOML", "typescript": "TypeScript", "typescriptreact": "TypeScript React", "xml": "XML", "yaml": "YAML",
+}
+
+// BundledLanguageName is the name to show for a language ID no plugin names: a bundled
+// language's own, or the ID with a capital letter.
+func BundledLanguageName(id string) string {
+	if name := bundledLanguageNames[id]; name != "" {
+		return name
+	}
+	if id == "" {
+		return ""
+	}
+	return strings.ToUpper(id[:1]) + id[1:]
+}
+
 // SyntaxForPath returns the Syntax that colors a file by its name, as ForPath names it: the
 // grammar of the language ForPath gives the file, or nil when there is none.
 //

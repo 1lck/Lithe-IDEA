@@ -215,6 +215,16 @@ func ForFile(name string, dark bool) gfx.Icon {
 	return iconForKind(fileKind(name), dark)
 }
 
+// ForLanguage uses the representative file's icon or a code glyph for a known language
+// without a dedicated file icon.
+func ForLanguage(name string, dark bool) gfx.Icon {
+	k := fileKind(name)
+	if k == kindUnknown {
+		return icons.FileCode
+	}
+	return iconForKind(k, dark)
+}
+
 // ForDirectory returns the icon for a directory name, using its dark variant when available.
 func ForDirectory(name string, dark bool) gfx.Icon {
 	return iconForKind(directoryKind(name), dark)
