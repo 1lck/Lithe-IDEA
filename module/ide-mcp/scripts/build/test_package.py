@@ -105,6 +105,10 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(request["params"], dict(context=REFERENCE))
             result = {"instances": [{"instanceID": "gradle", "buildSystemID": "gradle"}],
                       "selected": {"instanceID": "gradle"}, "loaded": True}
+        elif method in getattr(self, "workspace_methods", ()):
+            self.assertEqual(request["params"]["context"], REFERENCE)
+            self.called_methods.append((method, request["params"]))
+            result = {"ok": True, "method": method}
         else:
             self.fail(f"unexpected host method {method}")
         self.send(id=request["id"], result=result)
@@ -133,7 +137,7 @@ class PackageTest(unittest.TestCase):
                       surface={"settingRegionID": "connection"}, **fields)
         result = self.ask(number, "lithe/function/invoke", dict(
             functionID="settings.view", operationID=f"op-{number}", params=params))
-        return {n["id"].split(".")[0]: n for n in result["view"] if "id" in n}
+        return {n["id"].split(".")[0]: n for n in result.get("view", []) if "id" in n}
 
     def initialize_backend(self, state):
         capabilities = {"experimental": {"litheLogging": {"versions": [0]},
@@ -306,6 +310,98 @@ class PackageTest(unittest.TestCase):
                         self.assertEqual(reinstalled_result["structuredContent"]["instances"][0]["instanceID"], "gradle")
                     self.ask(4, "shutdown", None)
                     self.send(method="exit")
+        self.assertEqual(before, inventory())
+
+    def test_all_eleven_tools_through_packaged_stdio(self):
+        before = inventory()
+        manifest = json.loads((PACKAGE / "plugin.json").read_text(encoding="utf-8"))
+        program = PACKAGE / manifest["backend"]["launch"]["path"]
+        self.workspace_methods = {
+            "lithe/host/build/reload",
+            "lithe/host/build/setOption",
+            "lithe/host/build/execute",
+            "lithe/host/run/listConfigurations",
+            "lithe/host/run/startConfiguration",
+            "lithe/host/run/restartOperation",
+            "lithe/host/operations/list",
+            "lithe/host/operations/readOutput",
+            "lithe/host/operations/stop",
+        }
+        self.called_methods = []
+        with tempfile.TemporaryDirectory() as state:
+            self.revision = 1
+            self.inspect_error = None
+            self.lease_count = 0
+            self.active_leases = set()
+            self.disposed_leases = []
+            self.services = {
+                "workspace": {"methods": ["lithe/host/workspace/retain"], "notifications": []},
+                "build": {"methods": [
+                    "lithe/host/build/inspect",
+                    "lithe/host/build/reload",
+                    "lithe/host/build/setOption",
+                    "lithe/host/build/execute",
+                ], "notifications": []},
+                "run": {"methods": [
+                    "lithe/host/run/listConfigurations",
+                    "lithe/host/run/startConfiguration",
+                    "lithe/host/run/restartOperation",
+                ], "notifications": []},
+                "operations": {"methods": [
+                    "lithe/host/operations/list",
+                    "lithe/host/operations/readOutput",
+                    "lithe/host/operations/stop",
+                ], "notifications": []},
+            }
+            self.contexts = [dict(**REFERENCE, authority={"kind": "local"}, name="Fixture",
+                                  folders=[{"path": state, "rootID": "one"}], trusted=True)]
+            command = [str(program), *[a.replace("${stateDir}", state)
+                                       for a in manifest["backend"]["arguments"]]]
+            with process(command, framed=True) as (self.send, self.receive):
+                self.initialize_backend(state)
+                nodes = self.view(1, "open")
+                nodes = self.view(2, "change", node=nodes["enable"]["id"], value=True)
+                nodes = self.view(3, "change", node=nodes["configure"]["id"], value=True)
+                nodes = self.view(4, "change", node=nodes["execute"]["id"], value=True)
+                self.view(5, "click", node=nodes["copy"]["id"])
+                self.view(6, "close")
+                self.assertEqual(self.active_leases, {"lease-1"})
+                client = [self.config["command"], *self.config["args"]]
+                with process(client, framed=False) as (send, receive):
+                    send(id=1, method="initialize", params={"protocolVersion": "2025-11-25"})
+                    self.assertEqual(receive()["result"]["protocolVersion"], "2025-11-25")
+                    send(method="notifications/initialized")
+                    send(id=2, method="tools/list", params={})
+                    expected_tools = [
+                        ("lithe_project_inspect", {}, None),
+                        ("lithe_build_inspect", {}, "lithe/host/build/inspect"),
+                        ("lithe_build_reload", {"instanceID": "gradle"}, "lithe/host/build/reload"),
+                        ("lithe_build_configure", {"instanceID": "gradle", "optionID": "offline", "value": True}, "lithe/host/build/setOption"),
+                        ("lithe_build_execute", {"instanceID": "gradle", "taskID": "build"}, "lithe/host/build/execute"),
+                        ("lithe_run_list", {}, "lithe/host/run/listConfigurations"),
+                        ("lithe_run_start", {"configurationID": "app"}, "lithe/host/run/startConfiguration"),
+                        ("lithe_run_restart", {"operationID": "op-1"}, "lithe/host/run/restartOperation"),
+                        ("lithe_operations_list", {}, "lithe/host/operations/list"),
+                        ("lithe_operation_output", {"operationID": "op-1"}, "lithe/host/operations/readOutput"),
+                        ("lithe_operation_stop", {"operationID": "op-1"}, "lithe/host/operations/stop"),
+                    ]
+                    self.assertEqual([t["name"] for t in receive()["result"]["tools"]],
+                                     [name for name, _, _ in expected_tools])
+                    for idx, (name, args, host_method) in enumerate(expected_tools, start=10):
+                        send(id=idx, method="tools/call", params={"name": name, "arguments": args})
+                        if host_method is not None:
+                            self.serve_request()
+                        reply = receive()["result"]
+                        self.assertFalse(reply.get("isError", False), f"{name} failed: {reply}")
+                        if host_method == "lithe/host/build/inspect":
+                            self.assertTrue(reply["structuredContent"]["loaded"])
+                        elif host_method is not None:
+                            self.assertEqual(reply["structuredContent"]["method"], host_method)
+                        else:
+                            self.assertEqual(len(reply["structuredContent"]["tools"]), 11)
+                self.ask(7, "shutdown", None)
+                self.send(method="exit")
+        self.assertEqual(len(self.called_methods), 9)
         self.assertEqual(before, inventory())
 
 

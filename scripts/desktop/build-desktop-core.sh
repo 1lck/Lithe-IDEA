@@ -555,7 +555,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #449: localize agent display names and build-system labels (#2493, #2139).
 # Core main #451: local branch protection defaults, override precedence, draft validation, and write gates (includes #452).
 # Core main #453: opt-in IDE MCP diagnostics, definitions, and references (Refs #3662).
-PINNED_CORE_REVISION="b676a2b387101a6624587e560aa9fa072d303431"
+# Core main #456: generic workspace services and removal of built-in IDE MCP (Refs #3662).
+# Core main #457: generic lithe/host/workspace/retain keepalive lease (Refs #3662).
+PINNED_CORE_REVISION="ab585d31703c816c5b6e4ccdbe57fd4bd724c364"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
