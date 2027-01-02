@@ -444,6 +444,8 @@ func (v *View) Close() {
 	v.clearHistory()
 	v.wheelCanvas = nil
 	v.dropRowsJob()
+	dropMinimapPicture(v.mm.picture)
+	v.mm.picture = nil
 	v.hl.Close()
 }
 

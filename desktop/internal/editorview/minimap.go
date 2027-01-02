@@ -61,8 +61,8 @@ type minimapState struct {
 	marks []minimapMark
 	// key is what marks were made from.
 	key minimapKey
-	// picture is the bars as a bitmap (minimap_bitmap.go).
-	picture minimapBitmap
+	// picture is the bars as a bitmap (minimap_bitmap.go), made by the first paint.
+	picture *minimapBitmap
 	// tokens and rows are scratch space for making marks.
 	tokens []syntax.Token
 	rows   []wrapRow

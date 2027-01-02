@@ -15,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 // BackendRequest is the workspace a language server serves.
@@ -123,6 +124,9 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		s.EndAttempt(ctx, attempt, core.StageResolve, cause)
 		return nil, errors.Join(err, cause)
 	}
+	// Runtime preparation, its verification and the launch each resolve tools. They
+	// describe one moment, so every installation answers its version once.
+	ctx = toolchain.ShareProbes(ctx)
 	manifest := provider.manifest
 	workspaceContext, contextErr := s.workspaceForBackend(ctx, request)
 	if contextErr != nil {
