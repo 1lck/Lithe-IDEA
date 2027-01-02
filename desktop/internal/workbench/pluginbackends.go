@@ -313,6 +313,16 @@ func (a *App) recordPluginServerReady(server *pluginServer) {
 		}
 		a.pluginServerMu.Unlock()
 	}
+	a.resumeDeferredSemantics()
+	a.resumeEverywhereSymbols(p)
+	if p != nil && a.project == p {
+		for _, d := range p.docs.list {
+			if d.sync.pluginID == pluginID {
+				a.finishReloadSync(p, d)
+			}
+			a.scheduleEditorActions(p, d)
+		}
+	}
 }
 
 func (a *App) languageServerStarting(languageID string) bool {
@@ -686,18 +696,7 @@ func (a *App) servePluginServer(server *pluginServer, ctx context.Context) {
 			switch event.Type {
 			case "stateChanged":
 				if event.State == "ready" {
-					a.post(func(a *App) {
-						if a.isCurrentPluginServer(server.session.PluginID, server) {
-							a.recordPluginServerReady(server)
-							a.resumeDeferredSemantics()
-							a.resumeEverywhereSymbols(server.project)
-							if p := a.project; p != nil && p == server.project {
-								for _, d := range p.docs.list {
-									a.scheduleEditorActions(p, d)
-								}
-							}
-						}
-					})
+					a.post(func(a *App) { a.recordPluginServerReady(server) })
 				}
 			case pluginFeaturesChanged:
 				a.post(func(a *App) { a.applyServerFeatures(server, event) })

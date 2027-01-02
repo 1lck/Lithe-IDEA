@@ -154,6 +154,30 @@ func TestReplaceEmptyListClearsFile(t *testing.T) {
 	}
 }
 
+func TestFileDiagnosticsAndCountsFollowReplacementAndClear(t *testing.T) {
+	set := NewSet()
+	first := diagnostic("a", 1, 0, SeverityError, "first")
+	second := diagnostic("a", 2, 0, SeverityError, "second")
+	mustReplace(t, set, "a", second, first)
+	mustReplace(t, set, "b", diagnostic("b", 0, 0, SeverityWarning, "other"))
+	got := set.ForFile("a")
+	if !reflect.DeepEqual(got, []Diagnostic{first, second}) {
+		t.Fatalf("file diagnostics = %v", got)
+	}
+	got[0].Message = "modified"
+	if set.ForFile("a")[0] != first {
+		t.Fatal("the file snapshot changed stored diagnostics")
+	}
+	mustReplace(t, set, "a", diagnostic("a", 0, 0, SeverityWarning, "replacement"))
+	if counts := set.Counts(); !reflect.DeepEqual(counts, map[Severity]int{SeverityWarning: 2}) {
+		t.Fatalf("counts after replacement = %v", counts)
+	}
+	set.Clear("a")
+	if len(set.ForFile("a")) != 0 || set.Counts()[SeverityWarning] != 1 {
+		t.Fatal("clearing a changed another file's diagnostics or retained stale counts")
+	}
+}
+
 func TestClearDropsOneFile(t *testing.T) {
 	set := NewSet()
 	mustReplace(t, set, "a.go", diagnostic("a.go", 0, 0, SeverityError, "undefined: x"))
