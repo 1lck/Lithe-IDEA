@@ -172,7 +172,7 @@ func (m *module) view(event *lithe.ViewEvent, call *lithe.Context) (lithe.ViewRe
 				}
 			case "configure", "execute":
 				if m.active != nil {
-					_, granted := m.active.snapshot()
+					_, _, granted := m.active.snapshot()
 					if node == "configure" {
 						granted.Configure = value
 					} else {
@@ -206,7 +206,7 @@ func (m *module) view(event *lithe.ViewEvent, call *lithe.Context) (lithe.ViewRe
 	}
 	nodes := []any{object{"type": "label", "text": text["title"]}, object{"type": "label", "text": ws.Name}, toggle("enable", m.active != nil, "help")}
 	if m.active != nil {
-		_, g := m.active.snapshot()
+		_, _, g := m.active.snapshot()
 		nodes = append(nodes, toggle("configure", g.Configure, "configureHelp"), toggle("execute", g.Execute, "executeHelp"))
 		for _, key := range []string{"copy", "text"} {
 			nodes = append(nodes, object{"type": "button", "id": key + suffix, "text": text[key]})

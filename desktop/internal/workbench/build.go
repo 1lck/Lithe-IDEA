@@ -2764,7 +2764,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 			}
 			var decoded []core.BuildDiagnostic
 			applyDiag := false
-			if !op.cancelled && !isBuildCancelledError(err) && diagOut.text() != "" {
+			if !opStopped(op) && !isBuildCancelledError(err) && diagOut.text() != "" {
 				decoded, applyDiag = a.decodeBuildDiagnostics(ctx, inputCtx, p, op, kernel, captured, diagOut.text())
 			}
 			return func(a *App) {
@@ -2773,7 +2773,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 					return
 				}
 				if applyDiag {
-					a.applyBuildDiagnostics(p, op, startGen, captured, decoded)
+					a.applyFailedRunDiagnostics(p, op, startGen, captured, decoded)
 				}
 				a.finishBuildError(p, op, err)
 			}

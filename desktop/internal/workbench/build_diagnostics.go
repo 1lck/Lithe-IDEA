@@ -282,6 +282,22 @@ func (a *App) applyBuildDiagnostics(p *project, op *buildOperation, startGen uin
 	a.markProblemsChanged()
 }
 
+// applyFailedRunDiagnostics publishes compiler diagnostics decoded from a
+// failed run or run-preparation step without wiping pre-existing Problems
+// diagnostics when the failure emitted no compiler diagnostics.
+func (a *App) applyFailedRunDiagnostics(p *project, op *buildOperation, startGen uint64, instance buildInstance, diagnostics []core.BuildDiagnostic) {
+	if len(diagnostics) > 0 {
+		a.applyBuildDiagnostics(p, op, startGen, instance, diagnostics)
+		return
+	}
+	if a.project != p || !p.build.owns(op) || op.cancelled || p.build.generation != startGen || !hasMatchingBuildInstanceOwner(p.build.instances, instance) {
+		return
+	}
+	if op.ide != nil {
+		op.ide.diagnostics = plugindiag.NewSet()
+	}
+}
+
 func (a *App) clearAllBuildDiagnostics() {
 	if len(a.buildDiagnostics) == 0 {
 		return

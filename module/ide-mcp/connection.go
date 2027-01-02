@@ -51,20 +51,22 @@ type descriptor struct {
 }
 
 type connection struct {
-	workspace workspace
-	host      host
-	tools     []tool
-	path      string
-	lock      *os.File
-	server    *http.Server
-	key       string
-	done      chan struct{}
-	once      sync.Once
-	mu        sync.Mutex
-	grants    grants
-	ctx       context.Context
-	cancel    context.CancelFunc
-	slots     chan struct{}
+	workspace    workspace
+	host         host
+	tools        []tool
+	path         string
+	lock         *os.File
+	server       *http.Server
+	key          string
+	done         chan struct{}
+	once         sync.Once
+	mu           sync.Mutex
+	grants       grants
+	closedCtx    context.Context
+	closedCancel context.CancelFunc
+	grantCtx     context.Context
+	grantCancel  context.CancelFunc
+	slots        chan struct{}
 }
 
 // The descriptor and lock live under the private state directory assigned by
@@ -110,11 +112,13 @@ func openConnection(state string, ws workspace, h host) (*connection, error) {
 		lock.Close()
 		return nil, err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	c := &connection{workspace: ws, host: h, tools: tools, path: base + ".json", lock: lock, done: make(chan struct{}), key: hex.EncodeToString(key[:]), ctx: ctx, cancel: cancel, slots: make(chan struct{}, 8)}
+	closedCtx, closedCancel := context.WithCancel(context.Background())
+	grantCtx, grantCancel := context.WithCancel(closedCtx)
+	c := &connection{workspace: ws, host: h, tools: tools, path: base + ".json", lock: lock, done: make(chan struct{}), key: hex.EncodeToString(key[:]), closedCtx: closedCtx, closedCancel: closedCancel, grantCtx: grantCtx, grantCancel: grantCancel, slots: make(chan struct{}, 8)}
 	c.server = &http.Server{Handler: c, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: callTimeout + time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10}
 	if err = writeDescriptor(c.path, descriptor{listener.Addr().(*net.TCPAddr).Port, c.key}); err != nil {
-		cancel()
+		grantCancel()
+		closedCancel()
 		listener.Close()
 		lock.Close()
 		return nil, err
@@ -153,7 +157,7 @@ func (c *connection) clientConfiguration(program string, textOnly bool) string {
 func (c *connection) revoke() {
 	c.once.Do(func() {
 		c.mu.Lock()
-		c.cancel()
+		c.closedCancel()
 		c.mu.Unlock()
 		_ = os.Remove(c.path)
 		_ = c.server.Close()
@@ -169,23 +173,24 @@ func (c *connection) close() {
 	}
 }
 
-// Invalidate queued work from the preceding grant set. A launch the IDE
-// already accepted remains owned by the IDE and is never replayed.
+// Invalidate queued mutating work from the preceding grant set without
+// cancelling concurrent read-only queries. A launch the IDE already accepted
+// remains owned by the IDE and is never replayed.
 func (c *connection) allow(g grants) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.ctx.Err() != nil || c.grants == g {
+	if c.closedCtx.Err() != nil || c.grants == g {
 		return
 	}
-	c.cancel()
-	c.ctx, c.cancel = context.WithCancel(context.Background())
+	c.grantCancel()
+	c.grantCtx, c.grantCancel = context.WithCancel(c.closedCtx)
 	c.grants = g
 }
 
-func (c *connection) snapshot() (context.Context, grants) {
+func (c *connection) snapshot() (context.Context, context.Context, grants) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.ctx, c.grants
+	return c.closedCtx, c.grantCtx, c.grants
 }
 
 type call struct {
@@ -244,8 +249,8 @@ func (c *connection) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *connection) invoke(parent context.Context, req call) any {
-	live, g := c.snapshot()
-	if live.Err() != nil {
+	closedCtx, grantCtx, g := c.snapshot()
+	if closedCtx.Err() != nil {
 		return failure("WORKSPACE_CLOSED")
 	}
 	if req.Name == "tools/list" {
@@ -272,16 +277,26 @@ func (c *connection) invoke(parent context.Context, req call) any {
 			}
 			return object{"workspaceKey": c.workspace.ID, "name": c.workspace.Name, "permissions": g, "tools": names}
 		}
+		scope := closedCtx
+		if t.grant != read {
+			scope = grantCtx
+		}
 		ctx, cancel := context.WithTimeout(parent, callTimeout)
 		defer cancel()
-		stop := context.AfterFunc(live, cancel)
+		stop := context.AfterFunc(scope, cancel)
 		defer stop()
-		if live.Err() != nil {
+		if closedCtx.Err() != nil {
 			return failure("WORKSPACE_CLOSED")
 		}
+		if scope.Err() != nil {
+			return failure("PERMISSION_DENIED")
+		}
 		raw, err := c.host.call(ctx, t.method, t.params(req.Arguments, c.workspace.reference))
-		if live.Err() != nil {
+		if closedCtx.Err() != nil {
 			return failure("WORKSPACE_CLOSED")
+		}
+		if scope.Err() != nil {
+			return failure("PERMISSION_DENIED")
 		}
 		if ctx.Err() != nil {
 			return failure("TIMEOUT")

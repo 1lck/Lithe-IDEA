@@ -308,12 +308,12 @@ func (a *App) runDeclaredProcessWithDiagnostics(ctx context.Context, p *project,
 	span.finishExit(ctx, op, err, err)
 	var decoded []core.BuildDiagnostic
 	applyDiag := false
-	if diag != nil && err != nil && !op.cancelled && diagOut.text() != "" {
+	if diag != nil && err != nil && !opStopped(op) && diagOut.text() != "" {
 		decoded, applyDiag = a.decodeBuildDiagnostics(ctx, ctx, p, op, diag.kernel, diag.instance, diagOut.text())
 	}
 	return func(a *App) {
 		if applyDiag {
-			a.applyBuildDiagnostics(p, op, diag.startGen, diag.instance, decoded)
+			a.applyFailedRunDiagnostics(p, op, diag.startGen, diag.instance, decoded)
 		}
 		a.finishBuildRun(p, op, err)
 	}

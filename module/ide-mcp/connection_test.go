@@ -21,6 +21,7 @@ type fakeHost struct {
 	mu      sync.Mutex
 	calls   []object
 	nextErr error
+	onCall  func(context.Context, string, object) (json.RawMessage, error)
 }
 
 func (f *fakeHost) methods() (map[string]bool, error) {
@@ -32,12 +33,17 @@ func (f *fakeHost) methods() (map[string]bool, error) {
 }
 func (f *fakeHost) call(ctx context.Context, method string, args object) (json.RawMessage, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.calls = append(f.calls, args)
-	if f.nextErr != nil {
+	hook := f.onCall
+	if hook == nil && f.nextErr != nil {
 		err := f.nextErr
 		f.nextErr = nil
+		f.mu.Unlock()
 		return nil, err
+	}
+	f.mu.Unlock()
+	if hook != nil {
+		return hook(ctx, method, args)
 	}
 	return json.Marshal(object{"method": method, "sample": "one-copy-only"})
 }
@@ -351,6 +357,117 @@ func TestEmbeddedTranslationsIncludeConfigureHelp(t *testing.T) {
 			if strings.TrimSpace(m[key]) == "" {
 				t.Fatalf("%s missing %s translation", lang, key)
 			}
+		}
+	}
+}
+
+func TestGrantTogglePreservesReadOnlyAndCancelsMutatingWithPermissionDenied(t *testing.T) {
+	c, h, _ := openTest(t)
+	c.allow(grants{Execute: true})
+
+	readStarted := make(chan struct{})
+	releaseRead := make(chan struct{})
+	execStarted := make(chan struct{})
+	h.mu.Lock()
+	h.onCall = func(ctx context.Context, method string, _ object) (json.RawMessage, error) {
+		switch method {
+		case "diagnostics/read":
+			close(readStarted)
+			select {
+			case <-releaseRead:
+				return json.Marshal(object{"ok": true})
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		case "run/startConfiguration":
+			close(execStarted)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		default:
+			return json.Marshal(object{"method": method})
+		}
+	}
+	h.mu.Unlock()
+
+	readRes := make(chan any, 1)
+	execRes := make(chan any, 1)
+	go func() { readRes <- c.invoke(t.Context(), call{"lithe_diagnostics", object{}}) }()
+	go func() { execRes <- c.invoke(t.Context(), call{"lithe_run_start", object{"configurationID": "app"}}) }()
+
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	for _, ch := range []chan struct{}{readStarted, execStarted} {
+		select {
+		case <-ch:
+		case <-deadline.C:
+			t.Fatal("in-flight calls did not reach host in time")
+		}
+	}
+
+	c.allow(grants{})
+
+	select {
+	case got := <-execRes:
+		data, _ := json.Marshal(got)
+		if !strings.Contains(string(data), `"PERMISSION_DENIED"`) {
+			t.Fatalf("grant toggle on mutating call returned %s, want PERMISSION_DENIED", data)
+		}
+	case <-deadline.C:
+		t.Fatal("mutating call did not cancel after grant toggle")
+	}
+
+	close(releaseRead)
+	select {
+	case got := <-readRes:
+		data, _ := json.Marshal(got)
+		if !strings.Contains(string(data), `"ok":true`) {
+			t.Fatalf("read-only call disrupted by grant toggle: %s", data)
+		}
+	case <-deadline.C:
+		t.Fatal("read-only call did not finish after release")
+	}
+
+	// Workspace close/revocation cancels both read-only and mutating calls with WORKSPACE_CLOSED.
+	c.allow(grants{Execute: true})
+	readStarted2 := make(chan struct{})
+	execStarted2 := make(chan struct{})
+	h.mu.Lock()
+	h.onCall = func(ctx context.Context, method string, _ object) (json.RawMessage, error) {
+		switch method {
+		case "diagnostics/read":
+			close(readStarted2)
+		case "run/startConfiguration":
+			close(execStarted2)
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	h.mu.Unlock()
+
+	readRes2 := make(chan any, 1)
+	execRes2 := make(chan any, 1)
+	go func() { readRes2 <- c.invoke(t.Context(), call{"lithe_diagnostics", object{}}) }()
+	go func() { execRes2 <- c.invoke(t.Context(), call{"lithe_run_start", object{"configurationID": "app"}}) }()
+
+	for _, ch := range []chan struct{}{readStarted2, execStarted2} {
+		select {
+		case <-ch:
+		case <-deadline.C:
+			t.Fatal("second wave in-flight calls did not reach host in time")
+		}
+	}
+
+	c.close()
+
+	for name, ch := range map[string]chan any{"read": readRes2, "execute": execRes2} {
+		select {
+		case got := <-ch:
+			data, _ := json.Marshal(got)
+			if !strings.Contains(string(data), `"WORKSPACE_CLOSED"`) {
+				t.Fatalf("workspace close on %s call returned %s, want WORKSPACE_CLOSED", name, data)
+			}
+		case <-deadline.C:
+			t.Fatalf("%s call did not cancel after workspace close", name)
 		}
 	}
 }
