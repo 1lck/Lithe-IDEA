@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
@@ -41,6 +43,10 @@ func TestMain(m *testing.M) {
 			}
 		}
 		fmt.Print(marker + "PATH=" + path + "\x00" + marker)
+		os.Exit(0)
+	case "session":
+		session, err := unix.Getsid(0)
+		fmt.Printf("%sLITHE_OWN_SESSION=%t\x00%s", marker, err == nil && session == os.Getpid(), marker)
 		os.Exit(0)
 	case "missing-markers":
 		fmt.Println("no-markers")
@@ -96,6 +102,16 @@ func TestColdStartAppliesPathBeforeCacheUpdate(t *testing.T) {
 	}
 	if got, err := os.ReadFile(cache); err != nil || string(got) != "/login/bin\n" {
 		t.Fatalf("cached PATH after update = %q, %v", got, err)
+	}
+}
+
+// An interactive shell in the session of the terminal Lithe was started from is stopped when it
+// asks for that terminal, and the read waits for its whole timeout.
+func TestLoginShellRunsInItsOwnSession(t *testing.T) {
+	installFakeLoginShell(t, t.TempDir(), "shell", "session")
+	values := captureLoginEnvironment(t.Context(), nil, sourceManual, refreshTimeout)
+	if values["LITHE_OWN_SESSION"] != "true" {
+		t.Fatalf("login shell environment = %v", values)
 	}
 }
 
