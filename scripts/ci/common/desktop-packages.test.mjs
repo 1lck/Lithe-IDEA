@@ -11,7 +11,7 @@ test('both channels cover all five targets and eight downloadable packages', () 
   assert.deepEqual(packageTargets.map(({ os, arch }) => `${os}/${arch}`),
     ['darwin/arm64', 'darwin/amd64', 'windows/amd64', 'linux/amd64', 'linux/arm64']);
   assert.deepEqual(packageMatrix().map(({ os, arches, runner }) => `${os}:${arches}@${runner}`),
-    ['darwin:arm64@macos-26', 'darwin:amd64@macos-26', 'windows:amd64@windows-2022', 'linux:amd64@ubuntu-22.04', 'linux:arm64@ubuntu-22.04-arm']);
+    ['darwin:arm64@ubuntu-24.04', 'darwin:amd64@ubuntu-24.04', 'windows:amd64@ubuntu-24.04', 'linux:amd64@ubuntu-22.04', 'linux:arm64@ubuntu-22.04-arm']);
   // Windows packages in a job of its own; together the two jobs still cover every target once.
   assert.deepEqual(packageMatrix('windows').map(({ os }) => os), ['windows']);
   assert.deepEqual([...packageMatrix('darwin', 'linux'), ...packageMatrix('windows')].map(({ runner, arch }) => `${runner}/${arch}`).sort(),
@@ -69,16 +69,20 @@ test('both workflow matrices and publication gates consume the common package co
     assert.match(jobs['build-windows'], /needs: \[prepare, remote-server, windows-core\]/);
     assert.match(jobs['build-windows'], /matrix: \$\{\{ fromJSON\(needs.prepare.outputs.windows_matrix\) \}\}/);
     assert.match(jobs['build-windows'], /steps: \*package-steps/);
+    for (const job of [jobs.build, jobs['build-windows']]) {
+      assert.match(job, /runs-on: \$\{\{ matrix.runner \}\}/);
+    }
+    assert.match(jobs.build, /uses: \.\/.github\/actions\/setup-desktop-cross/);
     assert.match(jobs.publish, /needs:\n      - prepare\n      - build\n      - build-windows\n/);
     if (workflow === 'desktop-release') {
       assert.match(source, /desktop-packages.mjs verify/);
+      for (const os of ['darwin', 'windows']) {
+        assert.ok(jobs.build.includes(`package-release.sh "$DESKTOP_ARCH" "$DESKTOP_VERSION" --target ${os}`));
+      }
       // Even when file associations were checked elsewhere, bundle-plugins runs on the host.
-      const hostCache = jobs.build.split('\n      - name: ').find(step => step.includes('lithe-core/aarch64-apple-darwin/release'));
-      assert.ok(hostCache, 'Restore the Apple Silicon host Core when packaging for Intel');
-      assert.match(hostCache, /if: matrix.os == 'darwin' && matrix.arch == 'amd64' && runner.arch == 'ARM64'/);
-      assert.match(hostCache, /uses: actions\/cache\/restore@v6/);
-      assert.ok(hostCache.includes('key: desktop-core-staged-aarch64-apple-darwin-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core-pin.outputs.revision }}'));
-      assert.ok(jobs.build.indexOf(hostCache) < jobs.build.indexOf('Package and verify on macOS'));
+      const setup = await readFile(new URL('../../../.github/actions/setup-desktop-cross/action.yml', import.meta.url), 'utf8');
+      assert.match(setup, /rust-target: x86_64-unknown-linux-gnu/);
+      assert.match(setup, /rust-target: \$\{\{ inputs.rust-target \}\}/);
       // This job runs with !cancelled(), so both results have to be checked by name.
       assert.match(jobs.publish, /needs.build.result == 'success' && needs.build-windows.result == 'success'/);
       assert.match(jobs['resume-ci'], /needs:\n      - prepare\n      - build\n      - build-windows\n/);

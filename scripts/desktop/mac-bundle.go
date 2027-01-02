@@ -32,6 +32,9 @@ func assemble(desktop, program, dest string) error {
 		return err
 	}
 	app, mac := project.App, project.Mac
+	if version := os.Getenv("LITHE_MAC_BUNDLE_VERSION"); version != "" {
+		app.Version = version
+	}
 	required, err := appbundle.RequiredMacOS(program)
 	if err != nil {
 		return err

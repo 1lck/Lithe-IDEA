@@ -36,7 +36,17 @@ elif [[ "$signing" != --no-sign ]]; then
     echo 'Sealing the macOS app and disk image with ad hoc signatures.'
     sign_args=(--timestamp-url none)
 fi
-unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+notarize() {
+    rcodesign -C /dev/null notary-submit --api-key-path "$stage/notary.json" --staple "$1"
+}
+if [[ -n "${APPLE_NOTARY_API_KEY:-}" ]]; then
+    if [[ "$signing" != auto || -z "${APPLE_CERTIFICATE:-}" ]]; then
+        echo 'Apple notarization requires a Developer ID certificate and password.' >&2
+        exit 2
+    fi
+    (umask 077; printf '%s' "$APPLE_NOTARY_API_KEY" > "$stage/notary.json")
+fi
+unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_NOTARY_API_KEY
 
 viva_dir="$("$root/scripts/desktop/build-viva-tool.sh" --source-dir)"
 unset GOARCH GOOS
@@ -46,6 +56,7 @@ entitlements="$("$stage/mac-bundle" assemble "$root/desktop" "$stage/lithe" "$bu
 if [[ "$signing" != --no-sign ]]; then
     rcodesign -C /dev/null sign "${sign_args[@]}" --code-signature-flags runtime \
         --entitlements-xml-file "$entitlements" "$bundle"
+    if [[ -f "$stage/notary.json" ]]; then notarize "$bundle"; fi
 fi
 
 archives=()
@@ -65,6 +76,7 @@ if [[ "$formats" == *,dmg,* ]]; then
     dmg -c zlib build "$volume" "$image"
     if [[ "$signing" != --no-sign ]]; then
         rcodesign -C /dev/null sign "${sign_args[@]}" "$image"
+        if [[ -f "$stage/notary.json" ]]; then notarize "$image"; fi
     fi
     archives+=("$image")
 fi

@@ -1,0 +1,42 @@
+name: Stage packaging Core
+description: Prepare the release Core for the Ubuntu host tools or a macOS target before packaging.
+inputs:
+  rust-target:
+    description: Target triple
+    required: true
+  rust-key:
+    description: Rust toolchain cache identity
+    required: true
+  revision:
+    description: Resolved Core revision
+    required: true
+  sdk-id:
+    description: SDK source for Darwin, empty for host tools
+    default: ''
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: .artifacts/desktop/lithe-core/${{ inputs.rust-target }}/release
+        key: desktop-cross-${{ inputs.rust-target }}-${{ inputs.rust-key }}-${{ inputs.revision }}-${{ inputs.sdk-id || 'host-ubuntu-24.04' }}-${{ hashFiles('scripts/desktop/*-cc.sh', 'scripts/desktop/desktop-go.sh', 'scripts/ci/common/apple_sdk.py', '.github/actions/setup-macos-cross/action.yml', '.github/workflows/desktop-cross-build.yml') }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        TRIPLE: ${{ inputs.rust-target }}
+        LITHE_CORE_REVISION: ${{ inputs.revision }}
+        LITHE_DESKTOP_CORE_PROFILE: release
+      run: |
+        case "$TRIPLE" in
+          x86_64-unknown-linux-gnu) args=() ;;
+          aarch64-apple-darwin) export GOARCH=arm64; args=(--target darwin) ;;
+          x86_64-apple-darwin) export GOARCH=amd64; args=(--target darwin) ;;
+          *) echo "Unexpected packaging target $TRIPLE" >&2; exit 1 ;;
+        esac
+        scripts/desktop/desktop-go.sh "${args[@]}" --print-core-stage
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: .artifacts/desktop/lithe-core/${{ inputs.rust-target }}/release
+        key: ${{ steps.cache.outputs.cache-primary-key }}

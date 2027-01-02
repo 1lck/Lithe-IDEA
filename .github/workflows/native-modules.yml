@@ -13,6 +13,8 @@ on:
       - desktop/go.sum
       - desktop/internal/nativeplugin/**
       - scripts/ci/common/official_plugins.py
+      - scripts/ci/common/apple_sdk.py
+      - scripts/ci/common/test_apple_sdk.py
       - scripts/ci/common/test_official_plugins.py
       - scripts/ci/common/module_image.py
       - scripts/ci/common/module-target.sh
@@ -30,6 +32,10 @@ on:
     paths: *module-paths
 permissions:
   contents: read
+env:
+  LITHE_APPLE_SDK_URL: ${{ vars.LITHE_APPLE_SDK_URL }}
+  LITHE_APPLE_TOOLS_URL: ${{ vars.LITHE_APPLE_TOOLS_URL }}
+
 jobs:
   package:
     name: Package ${{ matrix.target }}
@@ -42,11 +48,7 @@ jobs:
           - { runner: ubuntu-24.04, target: linux-amd64 }
           - { runner: ubuntu-24.04-arm, target: linux-arm64 }
           - { runner: windows-2025, target: windows-amd64 }
-    # Forks cannot read SDK secrets. Keep their Darwin coverage on native hosts.
-    runs-on: >-
-      ${{ (inputs.native || (startsWith(matrix.target, 'darwin-') &&
-          (!vars.LITHE_MACOS_SDK_SHA256 || github.event.pull_request.head.repo.fork || github.actor == 'dependabot[bot]')))
-          && matrix.runner || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.native && matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -55,13 +57,16 @@ jobs:
           persist-credentials: false
       - name: Test release and package checks
         if: matrix.target == 'linux-amd64'
-        run: /usr/bin/python3 -B scripts/ci/common/test_official_plugins.py
+        run: |
+          /usr/bin/python3 -B scripts/ci/common/test_apple_sdk.py
+          /usr/bin/python3 -B scripts/ci/common/test_official_plugins.py
       - uses: ./.github/actions/setup-module-build
         with:
           target: ${{ matrix.target }}
           native: ${{ inputs.native || false }}
-          sdk-sha256: ${{ vars.LITHE_MACOS_SDK_SHA256 }}
-          sdk-url: ${{ runner.os == 'Linux' && startsWith(matrix.target, 'darwin-') && secrets.LITHE_MACOS_SDK_URL || '' }}
+          # Forks and Dependabot can fetch the public, hash-pinned Apple packages.
+          sdk-sha256: ${{ !github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]' && vars.LITHE_MACOS_SDK_SHA256 || '' }}
+          sdk-url: ${{ !github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && startsWith(matrix.target, 'darwin-') && secrets.LITHE_MACOS_SDK_URL || '' }}
       - uses: actions/upload-artifact@v7
         with:
           name: unsigned-modules-${{ matrix.target }}

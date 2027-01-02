@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Packages one architecture of the host OS for the Desktop AutoBuild:
+# Packages one architecture for the Desktop AutoBuild:
 #
-#   package-autobuild.sh <arm64|amd64>
+#   package-autobuild.sh <arm64|amd64> [--target darwin|windows]
 #
 # AutoBuild builds and publishes without running application tests. It checks the macOS bundle
 # signature before publication; fuller checks belong to Desktop Release. The version is
@@ -17,8 +17,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 
-if [[ $# -ne 1 ]]; then
-    printf '%s\n' "Usage: $0 <arm64|amd64>" >&2
+if [[ $# -ne 1 && ! ( $# -eq 3 && "$2" == --target && "$3" =~ ^(darwin|windows)$ ) ]]; then
+    printf '%s\n' "Usage: $0 <arm64|amd64> [--target darwin|windows]" >&2
     exit 2
 fi
 ARCH="$1"
@@ -28,7 +28,7 @@ case "$ARCH" in
 esac
 
 VERSION="${LITHE_AUTOBUILD_VERSION:?the prepare job must supply the AutoBuild version}"
-GOOS="$(go env GOOS)"
+GOOS="${3:-$(go env GOOS)}"
 
 PACKAGE_CONTRACT="$ROOT_DIR/scripts/ci/common/desktop-packages.mjs"
 FORMATS="$(node "$PACKAGE_CONTRACT" formats "$GOOS" "$ARCH")"
@@ -75,7 +75,7 @@ if [[ "$GOOS" == linux && -n "${LITHE_LINUX_BUILD_ENV:-}" ]]; then
     "$LITHE_LINUX_BUILD_ENV" exec "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$PACKAGE_DIR" --autobuild \
         "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
 else
-    "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$PACKAGE_DIR" --autobuild \
+    "$ROOT_DIR/scripts/desktop/package-desktop.sh" "${@:2}" --arch "$ARCH" --format "$FORMATS" --out "$PACKAGE_DIR" --autobuild \
         "${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}"
 fi
 
@@ -111,7 +111,13 @@ fi
 # Even without a Developer ID, the assembled bundle must have a valid resource seal.
 # The linker's executable-only signature does not cover Info.plist or bundle resources.
 if [[ "$GOOS" == darwin ]]; then
-    codesign --verify --deep --strict "$PACKAGE_DIR/Lithe Desktop.app"
+    if [[ $# == 3 ]]; then
+        signed=0
+        if [[ -n "${APPLE_CERTIFICATE:-}" ]]; then signed=1; fi
+        bash "$ROOT_DIR/scripts/ci/common/verify-mac-cross.sh" "$PACKAGE_DIR" "$ARCH" "$VERSION" "$signed"
+    else
+        codesign --verify --deep --strict "$PACKAGE_DIR/Lithe Desktop.app"
+    fi
 fi
 
 mkdir -p "$OUT_DIR"

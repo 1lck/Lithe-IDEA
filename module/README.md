@@ -63,7 +63,7 @@ make -C module/github check
 
 ### Linux 交叉编译
 
-用 Linux CI 维护五个目标。在 Linux 上按 [CI 工具链](../.github/actions/setup-module-build/action.yml) 准备 Go、Zig、目标 Rust 标准库和链接器。Windows 使用 MinGW-w64，Linux 使用 Zig 和 glibc 2.28 基线。macOS 需要 LLVM、rcodesign 和[配置好的 SDKROOT](../docs/ci-builds.md#在-linux-上验证五目标交叉编译)。
+用 Linux CI 维护五个目标。在 Linux 上按 [CI 工具链](../.github/actions/setup-module-build/action.yml) 准备 Go、Zig、目标 Rust 标准库和链接器。Windows 使用 MinGW-w64，Linux 使用 Zig 和 glibc 2.28 基线。macOS 使用 LLVM、rcodesign 和 [Apple 官方 SDK 与运行库](../docs/ci-builds.md#macos-sdk-与签名)，日常 CI 在 Ubuntu 直接下载并校验。
 
 ```bash
 # 在仓库根目录为 Windows 构建单个模块
