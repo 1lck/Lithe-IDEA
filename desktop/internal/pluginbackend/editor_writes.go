@@ -147,15 +147,15 @@ func (w *editorWrites) rejectLocked(write *editorWrite, err error) {
 	write.rejected = true
 	for save := range w.views[write.target] {
 		save.rejectLocked(err)
-		if save.rejected == nil {
-			save.rejected = make(map[[sha256.Size]byte]uint64)
-		}
-		if _, retry := save.rejected[write.digest]; !retry && len(save.rejected) >= maxRejectedEdits {
+		// A failed retry replaces just one earlier refusal. Two calls
+		// registered before either failed represent separate input.
+		save.takeRefusal(write)
+		if len(save.rejected) >= maxRejectedEdits {
 			// Never evict an unconfirmed edit. Overflow needs explicit discard.
 			save.unknown = true
 			continue
 		}
-		save.rejected[write.digest] = save.generation
+		save.rejected = append(save.rejected, refusedEdit{write.digest, save.generation})
 	}
 }
 
@@ -197,6 +197,22 @@ func (r *Runner) WaitEditorWrites(ctx context.Context, pluginID, documentID stri
 
 const maxRejectedEdits = 32
 
+type refusedEdit struct {
+	digest     [sha256.Size]byte
+	generation uint64
+}
+
+// Match at most one refusal that the caller could have seen before it
+// submitted this request. The view retains a bounded list, not edit text.
+func (s *EditorSave) takeRefusal(write *editorWrite) {
+	for i, edit := range s.rejected {
+		if edit.digest == write.digest && write.registered >= edit.generation {
+			s.rejected = slices.Delete(s.rejected, i, i+1)
+			return
+		}
+	}
+}
+
 // EditorSave observes one native view across save attempts. Its first
 // unresolved refusal survives cancelled waits and failed native callbacks.
 type EditorSave struct {
@@ -206,7 +222,7 @@ type EditorSave struct {
 	// Protected by editorWrites.mu.
 	failure    error
 	generation uint64
-	rejected   map[[sha256.Size]byte]uint64
+	rejected   []refusedEdit
 	unknown    bool // cannot safely acknowledge by resubmission
 }
 
@@ -290,9 +306,7 @@ func (s *EditorSave) Confirm(ctx context.Context) bool {
 	if _, pending := w.pending[s.target][write]; !pending || write.rejected {
 		return false
 	}
-	if generation, refused := s.rejected[write.digest]; refused && write.registered >= generation {
-		delete(s.rejected, write.digest)
-	}
+	s.takeRefusal(write)
 	if s.unknown || len(s.rejected) != 0 {
 		return false
 	}

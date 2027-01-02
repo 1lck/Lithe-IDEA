@@ -316,6 +316,37 @@ func checkEditorResubmission(t *testing.T, concurrent bool, second string) {
 	})
 }
 
+func TestRunnerEditorWritesIdenticalRefusalsNeedSeparateRetries(t *testing.T) {
+	runner := New(&fakeKernel{}, nil)
+	view := runner.BeginEditorSave(editorPlugin, "d1")
+	defer view.End()
+	w := &runner.editorWrites
+	// Neither request can be a retry of the other. Both were registered
+	// before the plugin received the first refusal.
+	batch := w.register(editorPlugin, []core.BackendEvent{
+		editorInsert("first", "d1", 1, "x"),
+		editorInsert("second", "d01", 1, "x"),
+	})
+	for _, write := range batch {
+		err := errors.New("conflict")
+		w.mu.Lock()
+		w.rejectLocked(write, err)
+		w.mu.Unlock()
+		w.finish(write, err)
+	}
+	// Failure of an actual retry must not add a third outstanding edit.
+	refuseEditorInsert(runner, "x")
+	for i := 1; i <= 2; i++ {
+		ev := editorInsert(fmt.Sprint(i), "d+1", i+1, "x")
+		write := w.register(editorPlugin, []core.BackendEvent{ev})[0]
+		confirmed := view.Confirm(context.WithValue(t.Context(), editorWriteKey{}, write))
+		w.finish(write, nil)
+		if want := i == 2; confirmed != want || view.Pending() == want || (view.Wait(t.Context()) == nil) != want {
+			t.Fatalf("after %d retries: confirmed=%v pending=%v", i, confirmed, view.Pending())
+		}
+	}
+}
+
 func refuseEditorInsert(runner *Runner, text string) {
 	w := &runner.editorWrites
 	write := w.register(editorPlugin, []core.BackendEvent{editorInsert(text, "d1", 1, text)})[0]
