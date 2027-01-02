@@ -540,7 +540,7 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetAIGeneration: func(value settingswindow.AIGenerationSettings) {
 			a.post(func(a *App) { a.setAIGenerationSettings(value) })
 		},
-		IDEAPI:            a.ideAPISettingsLoader(),
+
 		BuildNativeConfig: buildNativeConfigHost{app: a},
 	}
 }

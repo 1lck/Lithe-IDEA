@@ -171,6 +171,11 @@ func preprocessVideoBlocks(source string) string {
 	return strings.Join(lines, "\n")
 }
 
+type relHTMLLink struct {
+	text string
+	href string
+}
+
 // applyStudioHTML runs markdownhtml.Apply and additionally preserves safe
 // relative / anchor href links (./README.zh-CN.md, #section) inside HTML <a> tags.
 func applyStudioHTML(dst, parsed *markdown.Document, source string) {
@@ -179,40 +184,58 @@ func applyStudioHTML(dst, parsed *markdown.Document, source string) {
 		return
 	}
 	// Restore relative / fragment links stripped by markdownhtml.safeLink for
-	// untrusted callers; previewWindow.followLink enforces workspace containment.
+	// untrusted callers; match sequentially in document order so identical link
+	// labels pointing to different targets never collide.
 	relLinks := extractSafeRelativeHTMLLinks(source)
 	if len(relLinks) == 0 {
 		return
 	}
-	for i := range dst.Blocks {
-		spans := dst.Spans(&dst.Blocks[i])
+	targets := make(map[string][]string, len(relLinks))
+	for _, link := range relLinks {
+		targets[link.text] = append(targets[link.text], link.href)
+	}
+	assign := func(spans []markdown.Span) {
 		for j := range spans {
 			if spans[j].Link != "" {
 				continue
 			}
-			txt := strings.TrimSpace(spans[j].Text)
-			if dest, ok := relLinks[txt]; ok {
-				spans[j].Link = dest
+			label := strings.TrimSpace(spans[j].Text)
+			if left := targets[label]; len(left) > 0 {
+				spans[j].Link = left[0]
+				// Plain text can read the same as a link's label. Keep the last
+				// target, so that such text never takes the link's away.
+				if len(left) > 1 {
+					targets[label] = left[1:]
+				}
 			}
 		}
 	}
+	for i := range dst.Blocks {
+		b := &dst.Blocks[i]
+		if b.Kind == markdown.Table {
+			for _, cell := range dst.Cells(b) {
+				assign(dst.CellSpans(cell))
+			}
+			continue
+		}
+		assign(dst.Spans(b))
+	}
 }
 
-func extractSafeRelativeHTMLLinks(source string) map[string]string {
+func extractSafeRelativeHTMLLinks(source string) []relHTMLLink {
 	matches := htmlRelAnchorRe.FindAllStringSubmatch(source, -1)
 	if len(matches) == 0 {
 		return nil
 	}
-	out := make(map[string]string, len(matches))
+	out := make([]relHTMLLink, 0, len(matches))
 	for _, m := range matches {
 		href := strings.TrimSpace(firstNonEmpty(m[2], m[3]))
 		if !isSafeRelativeHref(href) {
 			continue
 		}
-		inner := stripSimpleHTMLTags(m[5])
-		inner = strings.TrimSpace(inner)
+		inner := strings.TrimSpace(stripSimpleHTMLTags(m[5]))
 		if inner != "" {
-			out[inner] = href
+			out = append(out, relHTMLLink{text: inner, href: href})
 		}
 	}
 	return out

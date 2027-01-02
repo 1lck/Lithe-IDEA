@@ -5,8 +5,9 @@ import { select, resolveBash } from './preview-modules.mjs';
 
 test('preview selects only native bundled sources without a release lock', () => {
   const p = { id: 'dev.lithe.test.preview', version: '1.0.0', defaultBundled: true, target: 'darwin-arm64', localArchive: 'fixture/dist/package' };
-  const catalog = { schemaVersion: 1, plugins: [p, { ...p, target: 'darwin-amd64' }, { ...p, updateOnly: true, defaultBundled: false }] };
-  assert.deepEqual(select(catalog, p.target).plugins, [p]);
+  const optional = { ...p, id: 'dev.lithe.test.optional', defaultBundled: false, optional: true, localArchive: 'extra/dist/package' };
+  const catalog = { schemaVersion: 1, plugins: [p, optional, { ...optional, target: 'darwin-amd64' }, { ...p, target: 'darwin-amd64' }, { ...p, updateOnly: true, defaultBundled: false }] };
+  assert.deepEqual(select(catalog, p.target).plugins, [p, optional]);
   assert.throws(() => select(catalog, 'linux-amd64'), /Missing bundled/);
   assert.throws(() => select({ schemaVersion: 1, plugins: [{ ...p, localArchive: '../dist/package' }] }, p.target), /Invalid/);
 });

@@ -520,7 +520,6 @@ var chinese = Messages{
 	Debug:     debugMessages(Chinese),
 	Run:       runMessages(Chinese),
 	AI:        aiMessages(Chinese),
-	IDEAPI:    ideAPIMessages(Chinese),
 	Sync:      syncMessages(Chinese),
 	Worktrees: worktreeMessages(Chinese),
 	Search:    searchMessages(Chinese),

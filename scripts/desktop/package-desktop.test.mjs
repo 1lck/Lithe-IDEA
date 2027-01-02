@@ -11,7 +11,7 @@ const scripts = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(scripts, '../../desktop');
 
 // Go stand-in: reports the simulated host, resolves the Viva module to a fixture directory and
-// "builds" a Viva tool that records which lithe-mcp helper and build information it packaged.
+// "builds" a Viva tool that records the build information it packaged.
 const fakeGo = `#!/usr/bin/env bash
 set -euo pipefail
 if [[ "\${1:-}" == "-C" ]]; then shift 2; fi
@@ -57,8 +57,7 @@ case "$1" in
         if [[ "$2" == -trimpath ]]; then
             [[ "$GOOS" == darwin && "$CGO_ENABLED" == 1 && "$GOARCH" == amd64 ]]
             [[ "$CGO_LDFLAGS" == *"$SDKROOT/libclang_rt.osx.a"* ]]
-            [[ "$*" == *lithe_bundled_helper*lithe_bundled_remote_server*lithe_package_info* ]]
-            cp internal/idehelp/lithe-mcp.bin "$FIXTURE_ROOT/embedded-helper.txt"
+            [[ "$*" == *lithe_bundled_fonts*lithe_bundled_remote_server*lithe_package_info* ]]
             "$CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER" -c "input file.m"
             while [[ "$1" != -o ]]; do shift; done
             printf 'Mach-O' > "$2"
@@ -76,7 +75,6 @@ case "$1" in
             'for arg in "$@"; do if [[ "\${previous:-}" == -C ]]; then cd "$arg"; fi; previous=$arg; done' \\
             'signed="$(sed -n "s/^entitlements = \\"\\(.*\\)\\"$/\\1/p" viva.toml)"' \\
             '[[ -z "$signed" || -f "$signed" ]] || { echo "entitlements $signed is not a file" >&2; exit 1; }' \\
-            'cp internal/idehelp/lithe-mcp.bin "$FIXTURE_ROOT/embedded-helper.txt"' \\
             'cp internal/buildinfo/package_info.go "$FIXTURE_ROOT/package-info.go"' \\
             'if [[ "$*" == *lithe_bundled_plugins* ]]; then cp internal/pluginservice/bundled/index.json "$FIXTURE_ROOT/plugin-target"; cp internal/pluginservice/bundled/0.zip "$FIXTURE_ROOT/embedded-plugin"; fi' \\
             'rm -rf "$FIXTURE_ROOT/embedded-remote-server"' \\
@@ -92,7 +90,7 @@ printf 'rustc 0.0.0-fixture\\nhost: %s\\n' "$FIXTURE_RUST_HOST"
 `;
 
 // build-desktop-core.sh stand-in with the real script's target contract: LITHE_CORE_TARGET, else the
-// rustc host, and an MSVC target is refused. Each staged helper names the target it was built for.
+// rustc host, and an MSVC target is refused.
 const fakeCoreBuild = `#!/usr/bin/env bash
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -104,14 +102,10 @@ if [[ "$target" == *-windows-msvc ]]; then
     exit 2
 fi
 stage="$ROOT_DIR/stage/$target"
-helper="lithe-mcp"
-if [[ "$target" == *windows* ]]; then helper="lithe-mcp.exe"; fi
-mkdir -p "$stage/include" "$stage/lib" "$stage/bin"
+mkdir -p "$stage/include" "$stage/lib"
 : > "$stage/include/lithe_core.h"
 : > "$stage/lib/liblithe_core.a"
 : > "$stage/native-static-libs.txt"
-printf 'lithe-mcp for %s\\n' "$target" > "$stage/bin/$helper"
-chmod +x "$stage/bin/$helper"
 if [[ -n "\${FIXTURE_CORE_REVISION:-}" ]]; then
     printf 'core-revision=%s\\n' "\$FIXTURE_CORE_REVISION" > "$stage/identity.txt"
 fi
@@ -277,11 +271,10 @@ test('Mac packaging discards a failed batch and exposes only a complete verified
   });
 });
 
-test('Windows packaging stages and embeds the GNU core when rustc defaults to MSVC', async () => {
+test('Windows packaging stages the GNU core when rustc defaults to MSVC', async () => {
   await withFixture({ goos: 'windows', goarch: 'amd64', rustHost: 'x86_64-pc-windows-msvc' }, async ({ root, run, coreBuilds }) => {
     await run('bash', ['scripts/desktop/package-desktop.sh', '--no-sign']);
     assert.deepEqual(new Set(await coreBuilds()), new Set(['x86_64-pc-windows-gnu --release']));
-    assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for x86_64-pc-windows-gnu\n');
   });
 });
 
@@ -329,13 +322,12 @@ for (const host of [
   });
 }
 
-test('an amd64 macOS package on an arm64 host embeds the amd64 helper', async () => {
+test('an amd64 macOS package on an arm64 host uses the amd64 Core', async () => {
   await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, coreBuilds }) => {
     await run('bash', ['scripts/desktop/package-desktop.sh', '--arch', 'amd64', '--no-sign']);
-    // The catalog checker executes on the host; the packaged helper still comes
+    // The catalog checker executes on the host; the packaged Core still comes
     // from the target stage, independently of that first host-tool build.
     assert.deepEqual(new Set(await coreBuilds()), new Set(['aarch64-apple-darwin --release', 'x86_64-apple-darwin --release']));
-    assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for x86_64-apple-darwin\n');
   });
 });
 
@@ -343,7 +335,6 @@ test('skipping the file associations check avoids the host Core when there are n
   await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, coreBuilds }) => {
     await run('bash', ['scripts/desktop/package-desktop.sh', '--arch', 'amd64', '--no-sign', '--skip-file-associations-check']);
     assert.deepEqual(new Set(await coreBuilds()), new Set(['x86_64-apple-darwin --release']));
-    assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for x86_64-apple-darwin\n');
   });
 });
 
@@ -363,7 +354,7 @@ test('the Linux cross compiler uses the same glibc target for Cargo and cgo on b
   });
 });
 
-test('Linux builds a Mac preview with the SDK, compiler runtime and target helper', async () => {
+test('Linux builds a Mac preview with the SDK, compiler runtime and target Core', async () => {
   await withFixture({ goos: 'linux', goarch: 'arm64', rustHost: 'aarch64-unknown-linux-gnu' }, async ({ root, refused, run, coreBuilds }) => {
     const sdk = path.join(root, 'Mac OS.sdk');
     const args = ['scripts/desktop/package-desktop.sh', '--target', 'darwin', '--arch', 'amd64', '--skip-file-associations-check'];
@@ -380,12 +371,10 @@ test('Linux builds a Mac preview with the SDK, compiler runtime and target helpe
     await writeFile(path.join(root, 'fake-bin/clang'), '#!/bin/bash\nprintf "%s\\n" "$@" > "$FIXTURE_ROOT/clang-args"\n', { mode: 0o755 });
     await run('bash', args, env);
     assert.deepEqual(new Set(await coreBuilds()), new Set(['x86_64-apple-darwin --release']));
-    assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for x86_64-apple-darwin\n');
     const flags = (await readFile(path.join(root, 'clang-args'), 'utf8')).trim().split('\n');
     assert.deepEqual(flags.slice(0, 4), ['-target', 'x86_64-apple-macos13.0', '-isysroot', sdk]);
     assert.deepEqual(flags.slice(-2), ['-c', 'input file.m']);
     assert.equal(await readFile(path.join(root, 'dist/desktop/darwin-amd64/lithe'), 'utf8'), 'Mach-O');
-    await assert.rejects(readFile(path.join(root, 'desktop/internal/idehelp/lithe-mcp.bin')), { code: 'ENOENT' });
   });
 });
 
@@ -460,7 +449,7 @@ test('Linux seals the Mac app before archiving and removes staged credentials on
   });
 });
 
-test('a Mac builds a Windows zip with host plugin checks and the MinGW target helper', async () => {
+test('a Mac builds a Windows zip with host plugin checks and the MinGW target Core', async () => {
   await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, coreBuilds }) => {
     await writeFile(path.join(root, 'fake-bin/x86_64-w64-mingw32-gcc'), '#!/bin/bash\nexit 1\n', { mode: 0o755 });
     await run('bash', ['scripts/desktop/package-desktop.sh', '--target', 'windows', '--arch', 'amd64', '--format', 'zip', '--no-sign'], {
@@ -468,7 +457,6 @@ test('a Mac builds a Windows zip with host plugin checks and the MinGW target he
     });
     assert.deepEqual(new Set(await coreBuilds()), new Set(['aarch64-apple-darwin --release', 'x86_64-pc-windows-gnu --release']));
     assert.equal(await readFile(path.join(root, 'plugin-target'), 'utf8'), 'windows-amd64');
-    assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for x86_64-pc-windows-gnu\n');
     assert.equal(await readFile(path.join(root, 'viva-target.txt'), 'utf8'), 'windows/amd64\nx86_64-pc-windows-gnu\nx86_64-w64-mingw32-gcc\n');
     assert.match(await readFile(path.join(root, 'viva-args.txt'), 'utf8'), /--target\nwindows\n/);
   });
@@ -486,11 +474,10 @@ test('cross-packaging on a Mac is explicit and keeps sandbox and AutoBuild nativ
   });
 });
 
-test('Linux packaging retains cgo and embeds its native core helper', { timeout: 90000 }, async () => {
+test('Linux packaging retains cgo and links the native Core', { timeout: 90000 }, async () => {
   await withFixture({ goos: 'linux', goarch: 'arm64', rustHost: 'aarch64-unknown-linux-gnu' }, async ({ root, run, coreBuilds }) => {
     await run('bash', ['scripts/desktop/package-desktop.sh', '--no-sign']);
     assert.deepEqual(new Set(await coreBuilds()), new Set(['aarch64-unknown-linux-gnu --release']));
-    assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for aarch64-unknown-linux-gnu\n');
   });
 });
 
@@ -608,7 +595,7 @@ test('a sandbox package stages every file its manifest names and leaves no gener
 // generatedFiles lists what packaging left in the directories it generates build input in.
 async function generatedFiles(root) {
   const left = [];
-  for (const [dir, tracked] of [['desktop/internal/idehelp', []], ['desktop/internal/buildinfo', []], ['desktop/internal/remoteserver', ['remoteserver.go']]]) {
+  for (const [dir, tracked] of [['desktop/internal/buildinfo', []], ['desktop/internal/remoteserver', ['remoteserver.go']]]) {
     const entries = await readdir(path.join(root, dir)).catch(error => (error.code === 'ENOENT' ? [] : Promise.reject(error)));
     left.push(...entries.filter(name => !tracked.includes(name)).map(name => `${dir}/${name}`));
   }

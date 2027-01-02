@@ -327,11 +327,15 @@ func TestTyporaPlainClickEditsLinkAndCmdClickOpens(t *testing.T) {
 			}
 		}
 		check(s.Frame())
-		// Plain click places caret inside link and reveals Markdown link syntax without opening.
+		// Plain click places caret inside link label without expanding raw URL inline
+		// and opens the anchored inline inspector pill instead of following the link.
 		check(s.ClickLabel("Guide"))
 		check(s.Frame())
-		if got, ok := v.RenderedDocBlockText(0); !ok || !strings.Contains(got, "[Guide](guide.md)") {
-			t.Fatalf("plain click did not reveal editable link: ok=%v text=%q", ok, got)
+		if got, ok := v.RenderedDocBlockText(0); !ok || got != "Read Guide here" {
+			t.Fatalf("plain click should keep link text zero-jump: ok=%v text=%q", ok, got)
+		}
+		if _, err := s.Locate(tr(h.w.lang, "inspector.edit")); err != nil {
+			t.Fatalf("anchored link inspector did not appear: %v", err)
 		}
 		// Leave link so it renders cleanly again, then Cmd/Ctrl+Click to open.
 		v.SetSelection(0, 0)

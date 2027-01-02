@@ -458,7 +458,7 @@ func (a *App) activateLaunchToolWindow(p *project, configuration *core.RunConfig
 // activateToolWindow is enabled. When showSettingsBeforeLaunch is enabled, it opens the
 // Run/Debug Configurations dialog instead and proceeds on confirm.
 // A refusal was already told the user or is a press on a
-// button that is disabled; the IDE API reports it through startRunConfiguration, which
+// button that is disabled; the workspace service reports it through startRunConfiguration, which
 // leaves the windows as they are.
 func (a *App) runConfiguration(p *project, id string) {
 	skipPrompt := a.consumeSkipSettingsPrompt(p, id)

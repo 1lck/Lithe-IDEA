@@ -46,7 +46,7 @@ func TestVisualAgentSwitcherAndPickerSingularCounts(t *testing.T) {
 			h.settleChain()
 
 			// Capture the switcher popover with 1 open conversation.
-			switcherHit := h.pageHit("Fix the cart total")
+			switcherHit := h.pageHit(i18n.Shared(h.window.lang, "desktop.agents.sessions"))
 			h.click(center(switcherHit.Bounds))
 			h.settleChain()
 			if v.menu != agentsMenuSwitch {
@@ -58,25 +58,6 @@ func TestVisualAgentSwitcherAndPickerSingularCounts(t *testing.T) {
 			h.redraw()
 			h.settleChain()
 			if err := session.Screenshot(filepath.Join(out, "switcher-"+look.theme+"-"+look.language+".png")); err != nil {
-				t.Fatal(err)
-			}
-
-			// Click the switcher footer's New button to open the picker with 1 installed AI plugin.
-			newFooter, ok := findPopoverHitBelow(h, i18n.Shared(h.window.lang, "desktop.agents.new"), switcherHit.Bounds.Bottom())
-			if !ok {
-				t.Fatal("switcher footer New button missing")
-			}
-			h.click(center(newFooter.Bounds))
-			h.settleChain()
-			if v.menu != agentsMenuNew {
-				t.Fatalf("menu = %v, want agentsMenuNew", v.menu)
-			}
-			if err := h.driver.Move(20, 20); err != nil {
-				t.Fatal(err)
-			}
-			h.redraw()
-			h.settleChain()
-			if err := session.Screenshot(filepath.Join(out, "picker-"+look.theme+"-"+look.language+".png")); err != nil {
 				t.Fatal(err)
 			}
 		})

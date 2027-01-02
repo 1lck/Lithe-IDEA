@@ -179,6 +179,10 @@ func TestIssue3327PinnedOutlineLeavesRoomForBothPanes(t *testing.T) {
 	w.lang = i18n.Chinese
 	s.SetSystemAppearance(app.AppearanceDark)
 	checkLayout(t, s.Frame())
+	checkLayout(t, s.ClickLabel(tr(w.lang, "preview.tools")))
+	checkLayout(t, s.Frame())
+	checkLayout(t, s.ClickLabel(tr(w.lang, "preview.contents")))
+	checkLayout(t, s.Frame())
 	checkLayout(t, s.ClickLabel(tr(w.lang, "outline.pin")))
 	checkLayout(t, s.Frame())
 	wide := w.sourceArea.Width
@@ -242,6 +246,10 @@ func TestIssue3327ErrorBannerReducesSplitHeight(t *testing.T) {
 	store := &settingsStore{data: moduleSettings{DefaultViewMode: "split", SplitRatioV: 0.4}}
 	doc := documentSnapshot{DocumentID: "a", Path: "guide.md", Text: "# Guide\n\n## Layout\n\nBody"}
 	w, s := openLayoutTab(t, store, doc)
+	checkLayout(t, s.ClickLabel(tr(w.lang, "preview.tools")))
+	checkLayout(t, s.Frame())
+	checkLayout(t, s.ClickLabel(tr(w.lang, "preview.contents")))
+	checkLayout(t, s.Frame())
 	checkLayout(t, s.ClickLabel(tr(w.lang, "outline.pin")))
 	checkLayout(t, s.Resize(568, 400))
 	checkLayout(t, s.Frame())

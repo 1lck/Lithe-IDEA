@@ -84,6 +84,20 @@
       ]
     },
     {
+      "id": "desktop.agents.closeTab",
+      "description": "Button or menu item that closes an Agent conversation tab",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.closeOtherTabs",
+      "description": "Context menu item that closes all other Agent conversation tabs in the panel",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.noProject",
       "description": "Agent tool window message when no project is open",
       "platforms": [
@@ -2296,6 +2310,8 @@
       "desktop.agents.manageFailed": "Couldn't open AI Management: {error}",
       "desktop.agents.updateCli": "Update {agent}",
       "desktop.agents.closeSession": "Close Conversation",
+      "desktop.agents.closeTab": "Close Tab",
+      "desktop.agents.closeOtherTabs": "Close Other Tabs",
       "desktop.agents.noProject": "Open a project to talk to an agent.",
       "desktop.agents.unavailable": "Agents are not available in this window.",
       "desktop.agents.loading": "Reading the agents of installed plugins…",
@@ -2598,6 +2614,8 @@
       "desktop.agents.manageFailed": "无法打开 AI 管理：{error}",
       "desktop.agents.updateCli": "更新 {agent}",
       "desktop.agents.closeSession": "关闭对话",
+      "desktop.agents.closeTab": "关闭标签页",
+      "desktop.agents.closeOtherTabs": "关闭其他标签页",
       "desktop.agents.noProject": "打开项目后才能与 Agent 对话。",
       "desktop.agents.unavailable": "此窗口不能使用 Agent。",
       "desktop.agents.loading": "正在读取已安装插件的 Agent…",

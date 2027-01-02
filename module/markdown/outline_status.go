@@ -13,7 +13,8 @@ import (
 )
 
 func (w *previewWindow) activeHeadingIndex() int {
-	if len(w.headings) == 0 {
+	headings := w.currentHeadings()
+	if len(headings) == 0 {
 		return -1
 	}
 	curLine := 1
@@ -27,7 +28,7 @@ func (w *previewWindow) activeHeadingIndex() int {
 		}
 	}
 	active := 0
-	for i, h := range w.headings {
+	for i, h := range headings {
 		if h.line <= curLine {
 			active = i
 		} else {
@@ -40,7 +41,7 @@ func (w *previewWindow) activeHeadingIndex() int {
 const outlinePanelWidth = 220
 
 func (w *previewWindow) declareOutlineSidebar(look windowLook) {
-	w.syncPreview()
+	headings := w.currentHeadings()
 	c := look.Colors
 	ui.Row().FillHeight().Width(1).Shrink(0).Background(c.Line)
 	ui.Part("outline-sidebar")
@@ -54,20 +55,20 @@ func (w *previewWindow) declareOutlineSidebar(look windowLook) {
 			}
 		})
 		ui.Row().FillWidth().Height(1).Background(c.Line)
-		if len(w.headings) == 0 {
+		if len(headings) == 0 {
 			ui.Column().Fill().Center().Pad(16).Children(func() {
 				ui.Text("—").FontSize(12).Color(c.Subtle)
 			})
 			return
 		}
-		topLevel := w.headings[0].level
-		for _, h := range w.headings {
+		topLevel := headings[0].level
+		for _, h := range headings {
 			topLevel = min(topLevel, h.level)
 		}
 		active := w.activeHeadingIndex()
 		jump := -1
-		ui.List(&w.outlineList, len(w.headings), func(row ui.ListRow) {
-			h := w.headings[row.Index]
+		ui.List(&w.outlineList, len(headings), func(row ui.ListRow) {
+			h := headings[row.Index]
 			indent := 12 + float32(h.level-topLevel)*12
 			isActive := row.Index == active
 			ink := c.Subtle
@@ -98,7 +99,8 @@ func (w *previewWindow) declareOutlineSidebar(look windowLook) {
 }
 
 func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
-	if len(w.headings) < 2 || w.contentsOpen {
+	headings := w.currentHeadings()
+	if len(headings) < 2 || w.contentsOpen {
 		return
 	}
 	area := w.sourceArea
@@ -108,7 +110,7 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 	if area.Width < 360 || area.Height < 180 {
 		return
 	}
-	maxTicks := min(len(w.headings), 16)
+	maxTicks := min(len(headings), 16)
 	height := float32(maxTicks*9 + 12)
 	x := region.Right() - 26
 	if w.mode == modeSplit {
@@ -121,8 +123,8 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 		Height: min(height, area.Height-68),
 	}
 	active := w.activeHeadingIndex()
-	topLevel := w.headings[0].level
-	for _, h := range w.headings[:maxTicks] {
+	topLevel := headings[0].level
+	for _, h := range headings[:maxTicks] {
 		topLevel = min(topLevel, h.level)
 	}
 	c := look.Colors
@@ -137,7 +139,7 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 		btn.Children(func() {
 			ui.Column().Fill().PadSides(6, 3, 6, 3).Gap(6).Items(ui.End).Children(func() {
 				for i := range maxTicks {
-					h := w.headings[i]
+					h := headings[i]
 					tickW := float32(14)
 					if d := h.level - topLevel; d == 1 {
 						tickW = 10
@@ -154,7 +156,6 @@ func (w *previewWindow) declareMiniTOC(look windowLook, region gfx.Rect) {
 			})
 		})
 		if btn.Clicked() {
-			w.syncPreview()
 			w.outlinePinned = true
 			w.wakes.Invalidate()
 		}

@@ -86,7 +86,7 @@ jobs:
         with:
           name: remote-server-linux-musl
           path: ${{ env.LITHE_REMOTE_SERVER_STAGE }}
-      - name: Build the preview with the target helper and both remote servers
+      - name: Build the preview with both remote servers
         env:
           APPLE_CERTIFICATE: ${{ env.DEVELOPER_ID == 'true' && secrets.MACOS_SIGNING_CERTIFICATE || '' }}
           APPLE_CERTIFICATE_PASSWORD: ${{ env.DEVELOPER_ID == 'true' && secrets.MACOS_SIGNING_PASSWORD || '' }}

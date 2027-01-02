@@ -242,7 +242,13 @@ func TestFrontMatterInPreviewOutlinePinAndStatusWidth(t *testing.T) {
 		t.Fatalf("width preset = %q, want narrow", got)
 	}
 
-	// Mini-TOC trigger pins the outline sidebar and unpin collapses it.
+	// Mini-TOC is hidden by default to avoid scrollbar overlap; enabling ShowMiniTOC
+	// shows the trigger, which pins the outline sidebar and unpins it on click.
+	if _, err := s.Locate(tr(w.lang, "outline.pin")); err == nil {
+		t.Fatal("Mini-TOC trigger should be hidden by default")
+	}
+	_ = w.m.settings.update(func(cfg *moduleSettings) { cfg.ShowMiniTOC = true })
+	check(s.Frame())
 	check(s.ClickLabel(tr(w.lang, "outline.pin")))
 	check(s.Frame())
 	if !w.outlinePinned || !s.HasText("Overview") || !s.HasText("Details") {
@@ -338,12 +344,14 @@ func TestBlockDragReorderLiveOverlaysAndFrontMatterEdit(t *testing.T) {
 
 	hoverLine(t, h, s, w.fmLines+4)
 
-	// Click live alert badge to cycle [!TIP] -> [!IMPORTANT].
+	// Click live alert badge to open 5-kind dropdown and choose [!IMPORTANT].
 	check(s.ClickLabel(tr(w.lang, "alert.changeKind")))
+	check(s.Frame())
+	check(s.ClickLabel(tr(w.lang, "alert.important")))
 	h.acceptEdit()
 	check(s.Frame())
 	if !strings.Contains(w.draftText(), "> [!IMPORTANT]") {
-		t.Fatalf("alert cycle failed: %q", w.draftText())
+		t.Fatalf("alert kind switch failed: %q", w.draftText())
 	}
 
 	// Click live checkbox overlay button to toggle task.

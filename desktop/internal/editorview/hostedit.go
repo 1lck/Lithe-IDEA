@@ -3,6 +3,7 @@ package editorview
 import (
 	"errors"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
@@ -143,10 +144,77 @@ func (v *View) ApplyEdits(edits []TextEdit) error {
 		return nil
 	}
 	text, _ := after.Substring(start, newEnd)
-	v.edit(start, oldEnd, text, editOther)
+	kind := editOther
+	if len(edits) == 1 {
+		switch {
+		case start == oldEnd && len(text) > 0 && !strings.ContainsRune(text, '\n') && utf8.RuneCountInString(text) == 1:
+			kind = editTyping
+		case len(text) == 0 && oldEnd > start:
+			if deleted, _ := v.text.Substring(start, oldEnd); !strings.ContainsRune(deleted, '\n') && utf8.RuneCountInString(deleted) == 1 {
+				kind = editDeleting
+			}
+		}
+	}
+	v.edit(start, oldEnd, text, kind)
 	v.anchor, v.caret = min(caret, v.text.Len()), min(caret, v.text.Len())
 	v.moved()
 	return nil
+}
+
+// ApplyExternalText synchronizes the view to text from an external source (such
+// as host undo/redo or concurrent disk/AI edits) via an incremental rope diff.
+// Unlike ShowContent, it preserves scroll offset, untouched doc-block layouts,
+// and caret continuity without emitting OnEdit or recording local undo.
+func (v *View) ApplyExternalText(text string) (Edit, bool) {
+	after := rope.New([]byte(text))
+	start, oldEnd, newEnd := rope.Diff(v.text, after)
+	if start == oldEnd && start == newEnd {
+		return Edit{}, false
+	}
+	replaced, _ := after.Substring(start, newEnd)
+	change := v.editBetween(start, oldEnd, replaced)
+	firstLine, oldLast, oldCount := v.text.LineOf(start), v.text.LineOf(oldEnd), v.text.LineCount()
+	before := v.text
+	v.text = after
+	v.textChanged()
+	newLast := v.text.LineOf(newEnd)
+	v.measureEdited(firstLine, newLast, false, 0)
+	v.keepStops(firstLine, oldLast, newLast, start-v.text.LineStart(firstLine))
+	v.hl.Edit(v.text, start, oldEnd, newEnd)
+	v.shiftColors(start, oldEnd, newEnd)
+	v.shiftInlayHints(before, start, oldEnd, newEnd)
+	v.spliceRows(firstLine, oldLast, newLast, oldCount)
+	v.reflowShiftedInlayRows()
+
+	delta := newEnd - oldEnd
+	maxLen := v.text.Len()
+	if v.caret >= start && v.caret <= oldEnd {
+		v.anchor, v.caret = min(newEnd, maxLen), min(newEnd, maxLen)
+	} else {
+		if v.caret > oldEnd {
+			v.caret += delta
+		}
+		if v.anchor > oldEnd {
+			v.anchor += delta
+		} else if v.anchor > start {
+			v.anchor = newEnd
+		}
+		v.caret = min(max(v.caret, 0), maxLen)
+		v.anchor = min(max(v.anchor, 0), maxLen)
+	}
+	v.extra = nil
+	v.lastKind = editOther
+	v.goal = -1
+	if v.docs.cb.Flow && v.anchor == v.caret {
+		v.caret = v.snapHiddenMarker(v.caret)
+		v.anchor = v.caret
+	}
+	v.compare()
+	prevReveal := v.reveal
+	v.moved()
+	// External updates must not yank the viewport back to an offscreen caret.
+	v.reveal = prevReveal
+	return change, true
 }
 
 func inside(text rope.Rope, offset int) bool {

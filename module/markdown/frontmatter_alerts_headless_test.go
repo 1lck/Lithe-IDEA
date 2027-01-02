@@ -12,6 +12,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/headless"
 )
 
 func TestFrontMatterAndGitHubAlerts(t *testing.T) {
@@ -107,6 +108,18 @@ func TestFrontMatterAndGitHubAlerts(t *testing.T) {
 	}
 }
 
+// pickAlertKind chooses a kind from the menu the alert badge has just opened.
+func pickAlertKind(t *testing.T, h *testHost, s *headless.Session, kind string) {
+	t.Helper()
+	if err := s.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClickLabel(alertDisplayLabel(h.w.lang, kind)); err != nil {
+		t.Fatalf("alert menu does not offer %q: %v", kind, err)
+	}
+	h.acceptEdit()
+}
+
 func TestGitHubAlertBadgeIgnoresQuoteContinuation(t *testing.T) {
 	const doc = "# Heading\n\n> Plain quote\n>\n> [!NOTE]\n> Still plain\n\n> [!TIP]\n> Advice"
 	h, s := openLiveEditor(t, doc)
@@ -123,7 +136,7 @@ func TestGitHubAlertBadgeIgnoresQuoteContinuation(t *testing.T) {
 	if err := s.ClickLabel(label); err != nil {
 		t.Fatalf("missing alert action at the start of a quote: %v", err)
 	}
-	h.acceptEdit()
+	pickAlertKind(t, h, s, "important")
 	if err := s.Frame(); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +165,7 @@ func TestGitHubAlertAfterListOrTable(t *testing.T) {
 			if err := s.ClickLabel(tr(h.w.lang, "alert.changeKind")); err != nil {
 				t.Fatalf("missing live tip action: %v", err)
 			}
-			h.acceptEdit()
+			pickAlertKind(t, h, s, "important")
 			if err := s.Frame(); err != nil {
 				t.Fatal(err)
 			}

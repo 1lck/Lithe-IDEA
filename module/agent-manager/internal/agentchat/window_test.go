@@ -256,26 +256,34 @@ func (w *window) toolWindow() {
 	if w.chat.WideHeader() {
 		header = TabHeaderHeight
 	}
-	ui.Part("header")
-	ui.Row().FillWidth().Height(header).Shrink(0).Items(ui.Center).Gap(8).PadSides(0, 8, 0, 12).
-		HitWith(ui.ID(), i18n.Shared(w.lang, "desktop.panel.header"), gfx.HitOptions{SkipFocus: true}).Children(func() {
-		if w.chat.SwitcherShown(p) {
-			ui.Part("switcher")
-			w.chat.Switcher(p, w.chat.SidebarConversation())
-		} else {
-			ui.Text(i18n.For(w.lang).Tools.Agents).Color(w.look.Colors.Text).Weight(gfx.WeightBold).Ellipsis()
-		}
-		ui.Spacer()
-		if w.chat.HeaderShown(p) {
-			w.chat.Actions(p)
-		}
-		hide := i18n.For(w.lang).Panel.Hide
-		if ui.Button(hide).Icon(icons.Minus).IconOnly().Ghost().Size(ownToolButton, ownToolButton).Shrink(0).Tooltip(hide).Clicked() {
-			ui.After(func() { w.setToolOpen(false) })
+	panel := ui.Column().Fill()
+	panel.Children(func() {
+		ui.Part("header")
+		ui.Row().FillWidth().Height(header).Shrink(0).Items(ui.Center).Gap(6).PadSides(0, 8, 0, 10).
+			HitWith(ui.ID(), i18n.Shared(w.lang, "desktop.panel.header"), gfx.HitOptions{SkipFocus: true}).Children(func() {
+			if w.chat.SwitcherShown(p) {
+				ui.Part("switcher")
+				w.chat.Switcher(p, w.chat.SidebarConversation())
+			} else {
+				ui.Text(i18n.For(w.lang).Tools.Agents).Color(w.look.Colors.Text).Weight(gfx.WeightBold).Ellipsis()
+				ui.Spacer()
+			}
+			if w.chat.HeaderShown(p) {
+				w.chat.Actions(p)
+			}
+			hide := i18n.For(w.lang).Panel.Hide
+			if ui.Button(hide).Icon(icons.Minus).IconOnly().Ghost().Size(ownToolButton, ownToolButton).Shrink(0).Tooltip(hide).Clicked() {
+				ui.After(func() { w.setToolOpen(false) })
+			}
+		})
+		if p != nil {
+			ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Clip().Children(func() { w.chat.Panel(p) })
 		}
 	})
-	if p != nil {
-		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Clip().Children(func() { w.chat.Panel(p) })
+	if p != nil && w.chat.HeaderShown(p) && panel.Shortcut(ui.Primary, "w") {
+		if w.chat.CloseSidebarTabShortcut(p) {
+			w.Invalidate()
+		}
 	}
 }
 
