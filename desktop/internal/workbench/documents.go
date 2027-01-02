@@ -1095,7 +1095,7 @@ func (a *App) saveAfterEditor(p *project, id int, mode saveMode, ready bool) {
 	if v := d.custom.view; mode != saveUser && v.busy() {
 		if mode == savePlugin {
 			a.finishSaveWaiters(d, errEditorConflict)
-		} else if v.save == nil && !v.input.failed && d.dirtySnapshot() {
+		} else if v.canRetryAutoSave() && d.dirtySnapshot() {
 			// Losing focus may cancel the timer just as a write is
 			// applied. Retry once the pending response or IME settles.
 			a.scheduleAutoSave(p, d)

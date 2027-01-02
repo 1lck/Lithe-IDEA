@@ -578,6 +578,50 @@ func TestNativeCustomEditorCloseWaitsForFirstInput(t *testing.T) {
 	}
 }
 
+func TestNativeCustomEditorRejectedEditStopsAutoSave(t *testing.T) {
+	for _, source := range []string{"window", "service"} {
+		t.Run(source, func(t *testing.T) {
+			h, d, editor := openDelayedEditor(t)
+			a, p := h.app, h.app.project
+			submit := trackEditorWrites(t, h, d)
+			version := d.view.Revision()
+			if failure := submit(version, "first "); failure != nil {
+				t.Fatal(failure)
+			}
+			if source == "service" {
+				version = -1 // refused before reaching the window
+			}
+			if failure := submit(version, "second "); failure == nil {
+				t.Fatal("expected rejected write")
+			}
+			// Drive the same entry as an expired timer, without waiting for
+			// the configured delay or leaving any active requests.
+			a.settings.DisableAutoSave = false
+			a.saveDocumentMode(p, d.id, saveAuto)
+			if d.autoSaveTimer != nil || !d.dirtySnapshot() || d.saving || editor.calls != 0 {
+				t.Fatalf("refusal scheduled a retry: timer=%v dirty=%v saving=%v calls=%d", d.autoSaveTimer != nil, d.dirtySnapshot(), d.saving, editor.calls)
+			}
+			a.settings.DisableAutoSave = true
+			var answered, closed bool
+			a.saveBeforeClose(p, d, func(ok bool) { answered, closed = true, ok })
+			editor.reply <- nil
+			h.await("refusing to drop the rejected edit", func() bool { return answered })
+			if closed || !d.dirty() {
+				t.Fatal("refusal did not protect the tab")
+			}
+			if failure := submit(d.view.Revision(), "second "); failure != nil {
+				t.Fatal(failure)
+			}
+			saveEditorChord(t, h)
+			editor.reply <- nil
+			h.await("saving the retried edit", func() bool { return editor.released && !d.saving })
+			if data, err := os.ReadFile(d.path); err != nil || string(data) != "second first # Title\n" || d.dirty() {
+				t.Fatalf("disk=%q error=%v dirty=%v", data, err, d.dirty())
+			}
+		})
+	}
+}
+
 func TestNativeCustomEditorFocusLossKeepsPendingAutosave(t *testing.T) {
 	h, d, editor := openDelayedEditor(t)
 	w := &delayedWrites{h: h}

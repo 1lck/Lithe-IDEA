@@ -61,6 +61,13 @@ func (v *customEditorView) busy() bool {
 	return v.pendingInput() || v.composing()
 }
 
+// Only an in-flight request or an active composition may settle without
+// another edit. A refusal needs new input or an explicit user decision.
+func (v *customEditorView) canRetryAutoSave() bool {
+	in := &v.input
+	return v.save == nil && !in.failed && !in.unconfirmed && (in.writes == nil || in.writes.Rejection() == 0)
+}
+
 func (v *customEditorView) nativeInputPending() bool {
 	if v == nil || v.native == nil {
 		return false
