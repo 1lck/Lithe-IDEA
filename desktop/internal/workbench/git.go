@@ -288,13 +288,18 @@ func (a *App) readGit(p *project, userAsked bool, policy func(context.Context) c
 			case err == nil && remoteRepositoryAbove(p, status):
 				g = gitState{loaded: true, remoteAbove: true}
 			}
-			accepted := a.setGit(p, g, read.generation)
+			// A failed read from before HEAD changed should still be reported,
+			// but keep the working snapshot until the queued refresh answers.
+			head := p.observe.head
+			keepSnapshot := g.err != nil && head != nil && read.generation == head.statusGeneration &&
+				read.generation == p.gitStatusGeneration.Load()
+			accepted := !keepSnapshot && a.setGit(p, g, read.generation)
 			var observed *core.GitStatus
 			if accepted && g.isRepository() {
 				observed = &status
 			}
 			defer a.finishGitStatusRead(p, &read, observed, p.currentGitStatusRead, done)
-			if !accepted {
+			if !accepted && !keepSnapshot {
 				return
 			}
 			if g.safeMode {

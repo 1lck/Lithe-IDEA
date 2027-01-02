@@ -344,8 +344,12 @@ func (a *App) drainGitWatch(p *project, target gitWatchTarget, slot *documentWat
 	}
 	if watch != nil {
 		changes := watch.Changes(nil)
+		ownDir := p.observe.metadata != nil && target.dir == p.observe.metadata.GitDirectory
 		if changes.Resync {
 			// Events were dropped or the directory was replaced: rescan and watch again.
+			if ownDir {
+				p.observe.head = nil
+			}
 			p.observe.full = true
 			p.observe.nestedResync = true
 			slot.close()
@@ -357,7 +361,7 @@ func (a *App) drainGitWatch(p *project, target gitWatchTarget, slot *documentWat
 		} else {
 			for _, name := range changes.Names {
 				a.addGitPath(p, filepath.Join(target.dir, filepath.FromSlash(name)))
-				if name == "HEAD" && p.observe.metadata != nil && target.dir == p.observe.metadata.GitDirectory {
+				if ownDir && name == "HEAD" {
 					a.previewGitHead(p)
 				}
 				if !target.tree && name == "refs" && !p.observe.refsTooLarge && !p.observe.refsPending {
@@ -386,8 +390,18 @@ type gitHeadPreview struct {
 	branch           string
 }
 
+// A folder can become its own repository while its parent's watch is still
+// active. Compare only paths already resolved off the window thread.
+func (p *project) watchesGitRoot(g gitState) bool {
+	metadata := p.observe.metadata
+	if metadata == nil || metadata.RepositoryRoot == "" || !g.isRepository() {
+		return false
+	}
+	return metadata.RepositoryRoot == g.aliases.canonicalRepo || metadata.RepositoryRoot == g.repositoryRoot(p.root)
+}
+
 func (a *App) previewGitHead(p *project) {
-	if p.remote != nil || p.safeMode() || p.git.branch() == "" {
+	if p.remote != nil || p.safeMode() || !p.watchesGitRoot(p.git) || p.git.status.Branch == "" {
 		return
 	}
 	o := &p.observe

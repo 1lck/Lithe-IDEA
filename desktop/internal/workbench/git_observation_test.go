@@ -495,12 +495,20 @@ func TestGitObservationBatchesPathsUntilClassification(t *testing.T) {
 }
 
 func TestGitHeadUpdatesTitleWhileStatusIsBusy(t *testing.T) {
+	t.Run("success", func(t *testing.T) { checkGitHeadDuringStatus(t, nil) })
+	t.Run("failure", func(t *testing.T) { checkGitHeadDuringStatus(t, errTest) })
+}
+
+func checkGitHeadDuringStatus(t *testing.T, statusErr error) {
+	t.Helper()
 	old := core.GitStatus{RepositoryRoot: ".", Branch: "main", Ahead: 2, Behind: 1}
 	k := &delayedCheckoutKernel{
 		testKernel: &testKernel{Client: core.NewClient(), status: old},
 		started:    make(chan struct{}), release: make(chan struct{}),
 	}
 	h, p, _, _, _ := newObservationStubHarness(t, k)
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
 	release := sync.OnceFunc(func() { close(k.release) })
 	t.Cleanup(release)
 	gate := &gitStatusGate{Kernel: k, requests: make(chan chan gitStatusAnswer, 2)}
@@ -534,8 +542,11 @@ func TestGitHeadUpdatesTitleWhileStatusIsBusy(t *testing.T) {
 	if ahead, behind := p.titleTracking(); ahead != 0 || behind != 0 || p.git.branch() != "main" {
 		t.Fatalf("title reused old counts or changed the status: %d/%d, branch %q", ahead, behind, p.git.branch())
 	}
-	running <- gitStatusAnswer{status: old}
+	running <- gitStatusAnswer{status: old, err: statusErr}
 	h.await("follow-up status read", func() bool { return !p.gitRead.pending })
+	if statusErr != nil && !hasFailedEvent(logger, backgroundFailedEvent, "git_status") {
+		t.Fatal("the earlier status failure was not logged")
+	}
 	if got := p.titleBranch(); got != "topic/two" {
 		t.Fatalf("earlier read reverted the title to %q", got)
 	}
@@ -543,6 +554,69 @@ func TestGitHeadUpdatesTitleWhileStatusIsBusy(t *testing.T) {
 	h.await("authoritative status", func() bool { return p.titleBranch() == "latest" })
 	if ahead, behind := p.titleTracking(); ahead != 0 || behind != 3 {
 		t.Fatalf("latest tracking = %d/%d, want 0/3", ahead, behind)
+	}
+}
+
+func TestGitHeadPreviewFollowsRepositoryOwnership(t *testing.T) {
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(parent, "sub")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "alias")
+	createWorkbenchSymlinkOrSkip(t, child, link)
+	k := &testKernel{Client: core.NewClient(), status: core.GitStatus{RepositoryRoot: parent, Branch: "parent"}}
+	h := newHarness(t, k)
+	h.open(link)
+	h.settle()
+	p := h.app.project
+	dir := t.TempDir()
+	p.observe.metadata = &core.GitMetadataContext{RepositoryRoot: parent, GitDirectory: dir}
+	writeWorktreeFile(t, dir, "HEAD", "ref: refs/heads/parent-next\n")
+	h.app.previewGitHead(p)
+	h.await("parent preview", func() bool { return p.titleBranch() == "parent-next" })
+	// An already running status discovers a new repository at the project root.
+	childStatus := core.GitStatus{RepositoryRoot: ".", Branch: "child"}
+	g := h.app.newGitState(t.Context(), p.root, false, childStatus, nil)
+	h.app.setGit(p, g, p.gitStatusGeneration.Load())
+	h.app.previewGitHead(p)
+	h.settle()
+	if got := p.titleBranch(); got != "child" {
+		t.Fatalf("parent watch replaced the child's branch with %q", got)
+	}
+	p.observe.metadata.RepositoryRoot = child
+	writeWorktreeFile(t, dir, "HEAD", "ref: refs/heads/child-next\n")
+	h.app.previewGitHead(p)
+	h.await("child preview through a symlink", func() bool { return p.titleBranch() == "child-next" })
+}
+
+func TestGitHeadResyncDiscardsPendingPreview(t *testing.T) {
+	k := &delayedCheckoutKernel{
+		testKernel: &testKernel{Client: core.NewClient(), status: core.GitStatus{RepositoryRoot: ".", Branch: "main"}},
+		started:    make(chan struct{}), release: make(chan struct{}),
+	}
+	h, p, _, _, _ := newObservationStubHarness(t, k)
+	release := sync.OnceFunc(func() { close(k.release) })
+	t.Cleanup(release)
+	dir := t.TempDir()
+	p.observe.metadata.GitDirectory = dir
+	p.observe.openWatch = func(string, bool, func()) (documentDirectoryWatch, error) { return &stubGitDirWatch{}, nil }
+	watch := &stubGitDirWatch{}
+	slot := &documentWatch{watch: watch}
+	p.observe.watches[dir] = slot
+	writeWorktreeFile(t, dir, "HEAD", "ref: refs/heads/old-branch\n")
+	watch.push(app.DirectoryChanges{Names: []string{"HEAD"}})
+	h.app.drainGitWatch(p, gitWatchTarget{dir: dir}, slot)
+	awaitSignal(t, "HEAD read", k.started)
+	watch.push(app.DirectoryChanges{Resync: true})
+	h.app.drainGitWatch(p, gitWatchTarget{dir: dir}, slot)
+	release()
+	h.await("superseded HEAD read", func() bool { return p.observe.readingHead == nil })
+	if got := p.titleBranch(); got != "main" {
+		t.Fatalf("old HEAD published %q after resync", got)
 	}
 }
 
