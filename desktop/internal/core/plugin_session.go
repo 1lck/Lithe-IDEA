@@ -67,7 +67,7 @@ var EditorHost = EditorHostOptions{
 		"navigate-implemented", "navigate-implementing", "navigate-overridden", "navigate-overriding",
 	},
 	ActionSourceBytes: 1024 * 1024,
-	ProviderTypes:     []string{"definition", "hover", "completion", "codeLens", "foldingRange", "semanticTokens", "colorDecorations", "documentLink"},
+	ProviderTypes:     []string{"definition", "hover", "completion", "codeLens", "foldingRange", "semanticTokens", "colorDecorations", "lineDecorations", "documentLink"},
 }
 
 // EditorActionDecodeVersion is the plugins.editorActions.decode request version EditorHost is

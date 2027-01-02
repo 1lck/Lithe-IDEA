@@ -60,6 +60,11 @@ type decorState struct {
 	colorPalette []colorPair
 	colorLine    []colorDecorationSpan
 	colorBase    int
+	// lineBacks and lineBars are the provider line backgrounds and gutter bars, prepared
+	// off-thread, each sorted and disjoint; linePalette holds the colors they index.
+	lineBacks   []lineBand
+	lineBars    []lineBand
+	linePalette []colorPair
 	// labelled says labels replace the line numbers, and labelCells is the widest of them.
 	labelled   bool
 	labels     []string

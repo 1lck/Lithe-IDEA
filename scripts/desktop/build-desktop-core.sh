@@ -557,9 +557,10 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #453: opt-in IDE MCP diagnostics, definitions, and references (Refs #3662).
 # Core main #456: generic workspace services and removal of built-in IDE MCP (Refs #3662).
 # Core main #457: generic lithe/host/workspace/retain keepalive lease (Refs #3662).
-# Core main #458, #461, #462 + Core PR #459 (fix/3335-markdown-toc-bounded-keys): bounded SHA-256
+# Core #463: line decorations, snippets, runtime themes, network/download and debug for declared run types.
+# Core PR #459 (fix/3335-markdown-toc-bounded-keys, synced with Core main #463): bounded SHA-256
 # markdown.toc keys (k1:/w1:) and windowed mode for #3335. Switch to main's commit once #459 merges.
-PINNED_CORE_REVISION="d44f8f4de8b08b66277bb1ef1565a11939a416c9"
+PINNED_CORE_REVISION="79ea812863bb1e50bfa1ebbf1ab39ae62caac0d1"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

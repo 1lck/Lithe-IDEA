@@ -224,6 +224,7 @@ type TextChange struct {
 	start, end int
 	text       string
 	caret      int
+	stops      []TextSpan
 }
 
 // PrepareTextChange finds the changed span with the editor's existing rope diff.
@@ -248,6 +249,7 @@ func (v *View) ApplyTextChange(change TextChange) bool {
 	v.anchor, v.caret = offset, offset
 	v.lastKind = editOther
 	v.moved()
+	v.startSnippet(change.stops)
 	return true
 }
 

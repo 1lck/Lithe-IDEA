@@ -363,7 +363,7 @@ type Kernel interface {
 	BuiltinCompletions(ctx context.Context, request core.LspBuiltinCompletionRequest) ([]core.PluginSemanticCompletionItem, error)
 	BuiltinHover(ctx context.Context, request core.LspBuiltinHoverRequest) (*core.PluginSemanticHover, error)
 	BuiltinNavigation(ctx context.Context, request core.LspBuiltinNavigationRequest) ([]core.PluginSemanticLocation, error)
-	PlainPluginSnippet(ctx context.Context, value string) (string, error)
+	PlainPluginSnippet(ctx context.Context, value string) (core.PluginSnippet, error)
 	PlanPluginWorkspaceEdit(ctx context.Context, workspaceRoot string, changes map[string][]core.PluginTextEdit, open []core.PluginOpenDocument) (core.PluginWorkspaceEditPlan, error)
 	QueryProblems(ctx context.Context, request core.ProblemsQuery) (core.ProblemsResult, error)
 	QueryReferences(ctx context.Context, request core.ReferencesQuery) (core.ReferencesResult, error)
