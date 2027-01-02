@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 manifest = json.loads(Path(sys.argv[2]).read_bytes())
-capabilities = {name: [0] for name in ('ui', 'nativeUI', 'backend')}
+capabilities = {name: [0] for name in ('ui', 'nativeUI', 'backend', 'pluginFunctions')}
 
 
 def validate(command='plugins.declarative.validate', **extra):
@@ -27,7 +27,7 @@ if (len(review['programs']) != 2 or set(programs) != {'packagedBackend', 'native
         or programs['packagedBackend']['path'] != manifest['backend']['launch']['path']
         or programs['nativeView']['library'] != view['library']
         or programs['nativeView']['sha256'] != view['sha256']
-        or sorted(review['permissions']) != ['backend.launch', 'browser.open', 'credentials.store', 'editor.open', 'network.request', 'ui.contribute', 'views.refresh', 'window.messages', 'workspace.metadata']):
+        or sorted(review['permissions']) != ['backend.launch', 'browser.open', 'credentials.store', 'editor.open', 'network.request', 'ui.contribute', 'views.refresh', 'window.messages', 'window.progress', 'workspace.metadata']):
     raise ValueError(review)
 print('Core: install review verified both programs, native digest and permissions')
 del capabilities['nativeUI']
