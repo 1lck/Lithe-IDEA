@@ -506,6 +506,49 @@ func markSnapshot(name string, staged ...string) error {
 	return nil
 }
 
+// matchesSnapshot rejects extra files in the loader's search directory and
+// reopens every image through the same no-links boundary as the package.
+func (files librarySet) matchesSnapshot(ctx context.Context, name string, buf []byte) bool {
+	dir := filepath.Dir(name)
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || !ownSnapshotDir(info) {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != len(files)+1 {
+		return false
+	}
+	marker := filepath.Base(name) + snapshotMarker
+	index := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return entry.Name() == marker })
+	if index < 0 {
+		return false
+	}
+	recorded, ok := snapshotRecord(dir, entries[index], entries)
+	if !ok || len(recorded) != len(files) {
+		return false
+	}
+	for i, src := range files {
+		base := path.Base(src.declaration.Library)
+		if i == 0 {
+			base = filepath.Base(name)
+		}
+		if !slices.Contains(recorded, base) {
+			return false
+		}
+		copy, err := openSource(dir, base)
+		if err != nil {
+			return false
+		}
+		src.file = copy
+		info, statErr := copy.Stat()
+		valid := statErr == nil && info.Mode().IsRegular() && src.verify(ctx, io.Discard, buf, i == 0) == nil
+		if err := copy.Close(); err != nil || !valid {
+			return false
+		}
+	}
+	return ctx.Err() == nil
+}
+
 // keptSnapshot finds a snapshot an earlier run left that holds exactly the bytes of sources,
 // which it checks first, so the package is verified on every load whether or not one is found.
 // It returns "" when a new copy has to be made, always where the system examines a new file as
