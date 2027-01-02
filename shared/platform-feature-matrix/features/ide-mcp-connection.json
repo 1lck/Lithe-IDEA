@@ -4,8 +4,8 @@
   "group": "IDE MCP",
   "capability": "通过独立的 IDE MCP 模块将外部客户端连接到受信任的本地项目。",
   "owner": "Agent",
-  "verification": "安装模块，打开受信任的本地项目，在插件设置中开启连接并复制客户端配置。核对 11 个工具、构建模型分节分页、输出筛选和游标重置、执行等待、配置与执行授权的四种组合、文本和结构化结果。关闭或重新打开项目后旧连接必须失效。卸载后确认设置入口和后端进程消失，重新安装后重新授权。",
-  "notes": "按需安装，独立于 Agent Manager。旧客户端需要重新复制配置。默认只读，配置和执行分别授权。",
+  "verification": "安装模块，打开受信任的本地项目，在插件设置中开启连接并复制客户端配置。核对 17 个工具（含编译诊断、超过 5 秒执行的按 operationID 诊断读取、单文件改动核验 checkDocument 与定义/引用/符号/大纲查询）、构建模型分节分页、输出筛选和游标重置、执行等待、配置与执行授权的四种组合、文本和结构化结果。关闭或重新打开项目后旧连接必须失效。卸载后确认设置入口和后端进程消失，重新安装后重新授权。",
+  "notes": "按需安装，独立于 Agent Manager。旧客户端需要重新复制配置。默认只读，配置和执行分别授权。工作区查询投影与单文件核验状态机由 Rust Core plugins.workflow 统一计算。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -15,7 +15,10 @@
       "module/ide-mcp/main.go",
       "module/ide-mcp/connection.go",
       "module/ide-mcp/stdio.go",
-      "module/official-plugins.json"
+      "module/official-plugins.json",
+      "desktop/internal/workbench/workspace_action_projection.go",
+      "desktop/internal/workbench/workspace_action_queries.go",
+      "desktop/internal/workbench/workspace_action_check.go"
     ]
   },
   "windows": {
@@ -27,7 +30,10 @@
       "module/ide-mcp/main.go",
       "module/ide-mcp/connection.go",
       "module/ide-mcp/stdio.go",
-      "module/official-plugins.json"
+      "module/official-plugins.json",
+      "desktop/internal/workbench/workspace_action_projection.go",
+      "desktop/internal/workbench/workspace_action_queries.go",
+      "desktop/internal/workbench/workspace_action_check.go"
     ]
   },
   "linux": {
@@ -39,7 +45,10 @@
       "module/ide-mcp/main.go",
       "module/ide-mcp/connection.go",
       "module/ide-mcp/stdio.go",
-      "module/official-plugins.json"
+      "module/official-plugins.json",
+      "desktop/internal/workbench/workspace_action_projection.go",
+      "desktop/internal/workbench/workspace_action_queries.go",
+      "desktop/internal/workbench/workspace_action_check.go"
     ]
   },
   "legacy": {

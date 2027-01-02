@@ -240,7 +240,7 @@ func (a *App) runBeforeLaunchTask(ctx context.Context, op *buildOperation, p *pr
 		return errors.New(run.messages.TargetMissing)
 	}
 	task := *step.Task
-	spec, releaseLeases, err := a.declaredProcessSpec(ctx, run.kernel, p, run.root, run.pluginRoot, instances, captures, run.messages, func(planCtx context.Context, manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
+	spec, _, releaseLeases, err := a.declaredProcessSpec(ctx, run.kernel, p, run.root, run.pluginRoot, instances, captures, run.messages, func(planCtx context.Context, manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
 		return run.kernel.PlanBeforeLaunchTask(planCtx, manifest, task.BuildSystemID, run.root, core.BeforeLaunchTaskPlanRequest{
 			Task: task, WorkingDirectory: step.WorkingDirectory, Instances: sources.instances,
 			PluginDirectory: sources.pluginDirectory, WorkspaceStateDirectory: sources.stateDirectory,

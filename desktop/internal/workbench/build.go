@@ -2687,6 +2687,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		selectedTarget = &core.BuildSelection{Name: target.Name, Path: target.Path, Tags: target.Tags, Properties: target.Properties}
 	}
 	captured := *instance
+	startGen := p.build.generation
 	inputCapture := p.captureBuildModelInputs(captured)
 	op.setModelInputs(inputCapture.slots)
 	kernel := a.kernel
@@ -2752,13 +2753,30 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		a.post(func(a *App) { a.attachRequest(p, op, client, operation, false) })
 		// The provider builds before it answers; what it prints meanwhile, such as a compile
 		// error, is the run's console output, which the user reads when the preparation fails.
-		result, _, err := a.awaitProviderOperation(inputCtx, p, op, operation, nil)
+		var diagOut buildDiagnosticOutput
+		result, _, err := a.awaitProviderOperation(inputCtx, p, op, operation, func(text string) {
+			diagOut.append(buildprocess.Stdout, text)
+		})
 		detachCancel()
 		if err != nil {
 			if !inputCapture.isCurrent() {
 				err = errBuildModelInputsRevoked
 			}
-			return func(a *App) { a.finishBuildError(p, op, err) }
+			var decoded []core.BuildDiagnostic
+			applyDiag := false
+			if !opStopped(op) && !isBuildCancelledError(err) && diagOut.text() != "" {
+				decoded, applyDiag = a.decodeBuildDiagnostics(ctx, inputCtx, p, op, kernel, captured, diagOut.text())
+			}
+			return func(a *App) {
+				if !inputCapture.isCurrent() {
+					a.finishBuildError(p, op, errBuildModelInputsRevoked)
+					return
+				}
+				if applyDiag {
+					a.applyFailedRunDiagnostics(p, op, startGen, captured, decoded)
+				}
+				a.finishBuildError(p, op, err)
+			}
 		}
 		if !inputCapture.isCurrent() {
 			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
