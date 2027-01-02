@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"unicode"
 	"unicode/utf8"
@@ -14,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pathset"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -270,11 +270,12 @@ func (a *App) prepareWorkspaceEdit(ctx context.Context, root string, changes map
 		real := realPath(path)
 		// Two keys naming one file (the real path and the path the server was
 		// given) carry the same edit; an identical edit is applied once.
-		for _, edit := range edits {
-			if !slices.Contains(resolved[real], edit) {
-				resolved[real] = append(resolved[real], edit)
-			}
+		if len(edits) > 0 {
+			resolved[real] = append(resolved[real], edits...)
 		}
+	}
+	for real, edits := range resolved {
+		resolved[real] = pathset.Unique(edits)
 	}
 	plan, err := a.kernel.PlanPluginWorkspaceEdit(ctx, root, resolved, list)
 	if err != nil {

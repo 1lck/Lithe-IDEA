@@ -67,6 +67,10 @@ export const scenarios = {
     ...cases('ProjectPanels', ['Services'], ['Paint', 'Scroll'], ['10000rows']),
     ...cases('GitPanels', ['CommitPaint/1000changes', 'CommitScroll/1000changes', 'DiffPaint/5000lines', 'DiffScroll/5000lines']),
     ...cases('LargeDocumentWindow', ['wheel', 'fling'], ['10MiB']), 'BenchmarkPluginProcessView/Paint/1000rows',
+    ...['MenuChanges/2000of10000', 'DeletedSelection/2000of10000', 'OpenRemoval/10000paths', 'Parents/10000folders',
+      'WriteConflict/2000paths'].map(name => `BenchmarkTreeBatch/${name}`),
+    ...cases('StatusPathFocus', ['row', 'other'], ['20000rows']), 'BenchmarkCommitChangeLists/Paint/10000changes',
+    'BenchmarkWatchedOpenDocuments', 'BenchmarkPrepareRename',
   ],
   encoding: cases('LargeDocumentEncoding', ['read', 'firstFrame', 'write'], ['gbk', 'utf-16le', 'utf-8-bom'], ['64MiB']),
   modules: [

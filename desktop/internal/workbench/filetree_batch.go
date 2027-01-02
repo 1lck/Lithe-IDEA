@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pathset"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/trash"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -44,10 +45,6 @@ func treePathWithin(ancestor, at string) bool {
 	return ancestor == "" || at == ancestor || strings.HasPrefix(at, ancestor+"/")
 }
 
-func treePathsOverlap(first, second string) bool {
-	return treePathWithin(first, second) || treePathWithin(second, first)
-}
-
 type treeWriteBlock uint8
 
 const (
@@ -64,12 +61,20 @@ const (
 	copyTargetRemoving
 )
 
+// treeConflictIn reports whether a path holds, or lies in, one of the active paths.
 func treeConflictIn(active map[string]int, paths ...string) bool {
+	if len(active) == 0 {
+		return false
+	}
+	for _, at := range paths {
+		if pathset.HeldBy(active, at) {
+			return true
+		}
+	}
+	written := pathset.Of(paths)
 	for root := range active {
-		for _, at := range paths {
-			if treePathsOverlap(root, at) {
-				return true
-			}
+		if pathset.HeldBy(written, root) {
+			return true
 		}
 	}
 	return false
@@ -435,10 +440,14 @@ func changesUnderNodes(p *project, nodes []*treeNode) []core.GitChange {
 			everything = true
 		}
 	}
+	if everything {
+		return slices.Clone(p.git.status.Changes)
+	}
+	// The batch menu asks on every frame it is open.
+	selected := pathset.Of(below)
 	var out []core.GitChange
 	for _, change := range p.git.status.Changes {
-		rel := strings.TrimSuffix(change.Path, "/")
-		if everything || slices.ContainsFunc(below, func(at string) bool { return rel == at || strings.HasPrefix(rel, at+"/") }) {
+		if pathset.HeldBy(selected, strings.TrimSuffix(change.Path, "/")) {
 			out = append(out, change)
 		}
 	}
@@ -465,12 +474,7 @@ func (a *App) removalPaths(p *project, paths []string) (full []string, docs []*d
 // openTreeRemoval opens the Delete dialog for the project-relative paths. The project root is
 // never removed, so a path that names it is left out.
 func (a *App) openTreeRemoval(p *project, paths []string) {
-	var kept []string
-	for _, at := range paths {
-		if at != "" && at != "." && !slices.Contains(kept, at) {
-			kept = append(kept, at)
-		}
-	}
+	kept := slices.DeleteFunc(pathset.Unique(paths), func(at string) bool { return at == "" || at == "." })
 	if len(kept) == 0 {
 		return
 	}
@@ -557,14 +561,11 @@ func (a *App) closeOpenDocuments(p *project, docs []*document) {
 // treeParents are the directories the project-relative paths sit in, each once, as the tree
 // lists them again.
 func treeParents(paths []string) []string {
-	var out []string
-	for _, at := range paths {
-		dir := path.Dir(at)
-		if !slices.Contains(out, dir) {
-			out = append(out, dir)
-		}
+	dirs := make([]string, len(paths))
+	for i, at := range paths {
+		dirs[i] = path.Dir(at)
 	}
-	return out
+	return pathset.Unique(dirs)
 }
 
 // finishRemoval lists the directories again and reads the status. A failure is reported once,
