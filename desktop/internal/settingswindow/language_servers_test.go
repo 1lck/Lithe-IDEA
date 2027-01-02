@@ -16,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
 
 // serverSource is a LanguageServerSource over real files and the real Core, with one plugin
@@ -261,6 +262,27 @@ func TestLanguageServersPageKeepsAnInvalidDraft(t *testing.T) {
 	d.until("the reverted text", func() bool { return len(l.drafts()) == 0 && len(l.rows["alpha"].Problems) == 0 })
 }
 
+// serverJSONColored checks the actual runs painted by the editable field, including
+// the key, value and punctuation. The worker may still be coloring this version.
+func serverJSONColored(d *windowDriver, entry string) bool {
+	snapshot := d.driver.Snapshot()
+	for _, line := range snapshot.Texts {
+		if !strings.Contains(line.Value, entry) {
+			continue
+		}
+		colors := make(map[gfx.Color]bool)
+		length := 0
+		for _, run := range snapshot.Runs[line.RunFirst : line.RunFirst+line.RunCount] {
+			colors[run.Color] = true
+			length += int(run.Bytes)
+		}
+		if length == len(line.Value) && len(colors) >= 3 {
+			return true
+		}
+	}
+	return false
+}
+
 // Formatting changes the draft only, and a file changed on disk meanwhile is never overwritten.
 func TestLanguageServersPageFormatsAndRefusesAConflict(t *testing.T) {
 	source := newServerSource(t)
@@ -277,8 +299,10 @@ func TestLanguageServersPageFormatsAndRefusesAConflict(t *testing.T) {
 		t.Fatal("opening the page made a draft")
 	}
 	d.selectTab("alpha.json")
+	d.until("highlighted draft", func() bool { return serverJSONColored(d, `"server":"dev.example.alpha:alpha"`) })
 	d.click(i18n.Shared(i18n.English, "desktop.languageServers.format"))
 	d.until("the formatted text", func() bool { return strings.Contains(l.shown().field.Text(), "\n  \"server\"") })
+	d.until("highlighted formatted draft", func() bool { return serverJSONColored(d, `"server": "dev.example.alpha:alpha"`) })
 	if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -354,9 +378,16 @@ func TestLanguageServersSearchAndEdit(t *testing.T) {
 	if !strings.Contains(l.shown().field.Text(), "--stdio") {
 		t.Fatalf("JSON = %q", l.shown().field.Text())
 	}
-	l.shown().field.SetText(`{"servers":{"dev.example.beta:beta":{"arguments":["--debug"]}}}`)
+	l.shown().field.SetText(`{"servers":{"dev.example.beta:beta":{
+		"arguments":["--debug"],
+		"initializationOptions":{"include":"示例"},
+		"workspaceConfiguration":{"settings":{"index":true,"limit":8}}
+	}}}`)
 	l.preview("beta")
 	d.selectTab(label("tabForm"))
+	d.until("the first entries of both highlighted JSON fields", func() bool {
+		return serverJSONColored(d, `"include": "示例"`) && serverJSONColored(d, `"index": true`)
+	})
 	if value := l.fields.values[serverArguments].Text(); value != "--debug" {
 		t.Fatalf("form arguments = %q", value)
 	}

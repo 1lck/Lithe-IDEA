@@ -582,6 +582,9 @@ func (w *window) native() *app.Window {
 // cancelled its effects by then.
 func (w *window) closed() {
 	w.cancelThemePreview()
+	w.languageServers.fileJSON.close()
+	w.languageServers.optionsJSON.close()
+	w.languageServers.workspaceJSON.close()
 	for _, text := range w.installed.programTexts {
 		if text.highlighter != nil {
 			text.highlighter.Close()

@@ -320,6 +320,8 @@ type languageServersState struct {
 	tab    string
 	add    serverAdd
 	fields serverFields
+	// Reuse the three editable JSON views across languages and scopes.
+	fileJSON, optionsJSON, workspaceJSON serverJSONView
 	// query filters the language list, whose order is set when the files are read.
 	query                                       string
 	order                                       []string
@@ -714,6 +716,9 @@ func (l *languageServersState) syncFields() {
 	for i, text := range f.read {
 		if f.values[i].Text() != text {
 			f.values[i].SetText(text)
+			if i == serverOptions || i == serverWorkspace {
+				f.values[i].Select(0, 0)
+			}
 		}
 	}
 }

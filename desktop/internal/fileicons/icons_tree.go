@@ -82,6 +82,18 @@
 //   LICENSE-MIT-vscode-cmake-tools.txt. Only the four triangles of the CMake mark were kept,
 //   without the CMake Tools wrench, and placed in a 16x16 view box.
 //
+// The following language marks are from the projects themselves, each under CC BY 4.0
+// (https://creativecommons.org/licenses/by/4.0/), with the compilation described below:
+//
+// - typeScript.svg: Microsoft, packages/typescriptlang-org/static/branding/ts-logo-128.svg
+//   of https://github.com/microsoft/TypeScript-Website, revision
+//   0f42ac73308b35e5d595f1a6d8c593e59be05054.
+// - goGopher.svg: Go gopher by Renee French, _content/images/favicon-gopher.svg
+//   of https://github.com/golang/website, revision 821928b3a84aa6ec1bfe648cbfe1c27f556515a5.
+// - rustLogo.svg: the Rust project, logo/rust-logo-white-outline.svg of
+//   https://github.com/rust-lang/rust-artwork, revision 7b54b6689dc310db2f301d7bcda847f016bd447c.
+//   The Rust logo is a trademark of the Rust Foundation.
+//
 // Copyright JetBrains s.r.o. and contributors. Lithe does not include JetBrains product
 // logos.
 //

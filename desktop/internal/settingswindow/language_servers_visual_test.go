@@ -32,6 +32,18 @@ func TestVisualLanguageServersPage(t *testing.T) {
     "basedpyright": {
       "command": "basedpyright-langserver",
       "arguments": ["--stdio"],
+      "initializationOptions": {
+        "indexing": true
+      },
+      "workspaceConfiguration": {
+        "python": {
+          "analysis": {
+            "extraPaths": ["src", "示例"],
+            "userFileIndexingLimit": 2000,
+            "typeCheckingMode": "standard"
+          }
+        }
+      },
       "script": {
         "path": "scripts/tune.py",
         "command": ["python3"]
@@ -49,6 +61,7 @@ func TestVisualLanguageServersPage(t *testing.T) {
 		{"language-servers-light", "light", i18n.English, nil},
 		{"language-servers-light-zh", "light", i18n.Chinese, nil},
 		{"language-servers-narrow", "dark", i18n.English, nil},
+		{"language-servers-file-dark", "dark", i18n.Chinese, func(l *languageServersState) { l.tab = serverTabFile }},
 		{"language-servers-file-light", "light", i18n.Chinese, func(l *languageServersState) { l.tab = serverTabFile }},
 		{"language-servers-script-dark", "dark", i18n.Chinese, func(l *languageServersState) { l.tab, l.script = serverTabFile, "scripts/tune.py" }},
 		{"language-servers-download-light", "light", i18n.Chinese, func(l *languageServersState) { l.show("typescript") }},
@@ -128,6 +141,14 @@ func TestVisualLanguageServersPage(t *testing.T) {
 				})
 			}
 			d.pump()
+			switch look.name {
+			case "language-servers-light-zh", "language-servers-light", "language-servers-dark":
+				d.until("highlighted form", func() bool {
+					return serverJSONColored(d, `"indexing": true`) && serverJSONColored(d, `"python": {`)
+				})
+			case "language-servers-file-light", "language-servers-file-dark":
+				d.until("highlighted JSON", func() bool { return serverJSONColored(d, `"server": "basedpyright"`) })
+			}
 			if look.name == "language-servers-progress-light" {
 				download := i18n.Shared(look.language, "native.download")
 				d.click(download)

@@ -575,6 +575,12 @@ func (w *window) serverForm(language i18n.Language, l *languageServersState, row
 			if which != serverWorkspace && which != serverProgram {
 				ui.Text(label).FontSize(buildSmall).Color(b.text)
 			}
+			switch which {
+			case serverOptions:
+				l.optionsJSON.bind(w, &f.values[which])
+			case serverWorkspace:
+				l.workspaceJSON.bind(w, &f.values[which])
+			}
 			var box ui.Box
 			if height == 0 {
 				box = ui.TextField(&f.values[which], label, hint).Height(28)
@@ -715,6 +721,9 @@ func (w *window) serverFileEditor(language i18n.Language, l *languageServersStat
 			continue
 		}
 		ui.Wrap(serverProblemWords(language, problem)).FontSize(buildSmall).Color(w.bp.err)
+	}
+	if l.script == "" {
+		l.fileJSON.bind(w, &text.field)
 	}
 	ui.Key(l.layer + "\x00" + l.language + "\x00" + l.script)
 	if ui.TextArea(&text.field, text.document.Path(), "", ui.ShowScrollbar()).FillWidth().Grow(1).Shrink(1).MinHeight(0).FontSize(buildFont).Mono().Disabled(l.busy()).Changed() {
