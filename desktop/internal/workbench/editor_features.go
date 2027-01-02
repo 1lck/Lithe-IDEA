@@ -15,5 +15,6 @@ type editorFeatures struct {
 	lsp              lspLogState
 	tokens           semanticTokensState
 	colorDecorations colorDecorationsState
+	lineDecorations  lineDecorationsState
 	docComments      docCommentsState
 }

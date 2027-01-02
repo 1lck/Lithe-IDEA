@@ -29,6 +29,8 @@ type hostResource struct {
 const (
 	nativePool   = "native"
 	documentPool = "document"
+	downloadPool = "download"
+	themePool    = "theme"
 	retainPool   = "workspace-retain"
 )
 

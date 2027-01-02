@@ -21,11 +21,23 @@ import (
 // accepts. The run and the debug session end together. The contract is Core's "Registry
 // connection debugging"; the adapter may belong to any plugin.
 
-// connectionDebug is one debug launch of a service run: the adapter the host selected, kept to
-// attach exactly that registration, and the debug options the provider prepares the run with.
+// connectionDebug is one debug launch of a run: the adapter the host selected, kept to start or
+// attach exactly that registration, and the debug options the run is prepared with. They are empty
+// when the adapter launches the program itself (runconfig_debug.go).
 type connectionDebug struct {
 	adapter debugAdapter
 	launch  core.RunLaunchDebug
+}
+
+// launchesProgram says the adapter starts the program instead of attaching to it.
+func (d *connectionDebug) launchesProgram() bool { return d.launch.Target.Port == 0 }
+
+// fits says the debug launch is the one a declared kind still asks for.
+func (d *connectionDebug) fits(kind core.RunTypeDebug) bool {
+	if d.launchesProgram() {
+		return kind.Adapter != "" && kind.Adapter == d.adapter.PluginID+"/"+d.adapter.Declaration.ID
+	}
+	return kind.ConfigurationType != "" && kind.ConfigurationType == d.launch.ConfigurationType
 }
 
 // connectionDebugRefusal is why no adapter can attach to a run's declared type: reason is the
@@ -128,14 +140,17 @@ func (a *App) debugRunConfiguration(p *project, id, configurationType string) {
 }
 
 func (a *App) debugRunConfigurationConfirmed(p *project, id, configurationType string) {
-	a.prepareConnectionDebug(p, configurationType, func(debug connectionDebug) {
-		// A run of the configuration that runs is stopped first and debugged once it ended.
-		a.startRun(p, configurationRunKey(id), func(a *App, p *project) {
-			// log-exempt: reported：startRunConfigurationWith reports why a start cannot happen.
-			if _, err := a.startRunConfigurationWith(p, id, &debug); err == nil {
-				a.activateLaunchToolWindow(p, p.runConfigs.configuration(id), titleActionDebug)
-			}
-		})
+	a.prepareConnectionDebug(p, configurationType, func(debug connectionDebug) { a.startConnectionDebug(p, id, debug) })
+}
+
+// startConnectionDebug debugs configuration id as debug says. A run of it that runs is stopped
+// first and debugged once it ended.
+func (a *App) startConnectionDebug(p *project, id string, debug connectionDebug) {
+	a.startRun(p, configurationRunKey(id), func(a *App, p *project) {
+		// log-exempt: reported：startRunConfigurationWith reports why a start cannot happen.
+		if _, err := a.startRunConfigurationWith(p, id, &debug); err == nil {
+			a.activateLaunchToolWindow(p, p.runConfigs.configuration(id), titleActionDebug)
+		}
 	})
 }
 

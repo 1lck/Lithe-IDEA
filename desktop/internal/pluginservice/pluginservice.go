@@ -84,6 +84,8 @@ type Service struct {
 	WorkspaceWatchIssue func(context.Context, error)
 	// providers2 holds the editor provider registrations of the window (hostproviders.go).
 	providers2 *editorProviderBindings
+	// snippets holds the snippets enabled plugins declare (completionitems.go).
+	snippets atomic.Pointer[DeclaredSnippets]
 	// actions holds the editor action registrations of the window (hostactions.go).
 	actions *editorActionBindings
 	// searchProviders holds custom Search Everywhere provider registrations (hostsearch.go).

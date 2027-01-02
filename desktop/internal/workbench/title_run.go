@@ -258,6 +258,10 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 					break
 				}
 				facts.Configuration = &core.TitleConfiguration{Kind: "process"}
+				if p.declaredDebug(key).Offered() {
+					debuggable := true
+					facts.Configuration = &core.TitleConfiguration{Kind: "application", Debuggable: &debuggable}
+				}
 				if !p.hasRunTypeInstance(key) {
 					facts.Configuration = &core.TitleConfiguration{Kind: "instanceMissing"}
 				}
@@ -317,9 +321,7 @@ func (a *App) decideTitleAction(p *project, action titleAction, trigger string) 
 			return
 		}
 		if key, ok := configuration.RunTypeReference(); ok {
-			if launcher := p.applicationLauncher(key); launcher != nil && launcher.DebugConfigurationType != "" {
-				a.debugRunConfigurationConfirmed(p, configuration.ID, launcher.DebugConfigurationType)
-			}
+			a.debugDeclaredRunConfirmed(p, configuration.ID, key)
 			return
 		}
 		// A run that names a public debug type starts suspended so the registered

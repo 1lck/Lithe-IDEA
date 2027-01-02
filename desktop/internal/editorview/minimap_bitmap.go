@@ -2,6 +2,8 @@ package editorview
 
 import (
 	"math"
+	"slices"
+	"sync"
 	"sync/atomic"
 
 	"github.com/vivaui/viva/gfx"
@@ -40,6 +42,57 @@ type minimapBitmap struct {
 	key     minimapBitmapKey
 }
 
+// minimapPictureLimit is how many views keep the pixels of their picture. A picture is a few
+// megabytes on a dense screen, and a tab keeps its view for as long as it is open, so the views
+// painted longest ago give theirs up and draw it again when they are next shown. The limit
+// leaves room for split editors, comparisons and merges that are on the screen together.
+const minimapPictureLimit = 6
+
+// minimapPictures are the pictures that have pixels, the one painted last at the end. Windows
+// share it. Its lock guards the fields of every picture.
+var minimapPictures struct {
+	sync.Mutex
+	recent []*minimapBitmap
+}
+
+// keepMinimapPicture makes b the picture painted last and takes the pixels of the ones over the
+// limit. The caller holds the lock.
+func keepMinimapPicture(b *minimapBitmap) {
+	recent := minimapPictures.recent
+	if n := len(recent); n > 0 && recent[n-1] == b {
+		return
+	}
+	if i := slices.Index(recent, b); i >= 0 {
+		recent = slices.Delete(recent, i, i+1)
+	}
+	recent = append(recent, b)
+	for len(recent) > minimapPictureLimit {
+		recent[0].releasePixels()
+		recent = slices.Delete(recent, 0, 1)
+	}
+	minimapPictures.recent = recent
+}
+
+// dropMinimapPicture releases the picture of a view that closes.
+func dropMinimapPicture(b *minimapBitmap) {
+	if b == nil {
+		return
+	}
+	minimapPictures.Lock()
+	defer minimapPictures.Unlock()
+	b.releasePixels()
+	if i := slices.Index(minimapPictures.recent, b); i >= 0 {
+		minimapPictures.recent = slices.Delete(minimapPictures.recent, i, i+1)
+	}
+}
+
+// releasePixels lets go of the buffers. A frame that still shows one holds it itself. The
+// identity and version stay, so the renderer sees the next picture as a new one.
+func (b *minimapBitmap) releasePixels() {
+	b.pix = [2][]byte{}
+	b.bitmap = gfx.Bitmap{}
+}
+
 // minimapBitmapKey is what the picture depends on besides the bars (minimapKey): where the
 // rows are, how translucent the bars are, and the device pixels it covers.
 type minimapBitmapKey struct {
@@ -60,19 +113,26 @@ func (v *View) paintBars(canvas *gfx.Canvas, rect gfx.Rect, origin, left, alpha 
 		}
 		return
 	}
-	b := &v.mm.picture
 	x0, y0 := deviceEdge(rect.X, scale), deviceEdge(rect.Y, scale)
 	width, height := deviceEdge(rect.X+rect.Width, scale)-x0, deviceEdge(rect.Y+rect.Height, scale)-y0
 	if width <= 0 || height <= 0 {
 		return
 	}
 	key := minimapBitmapKey{bars: v.mm.key, origin: origin, left: left, alpha: alpha, scale: scale, x: x0, y: y0, width: width, height: height}
+	if v.mm.picture == nil {
+		v.mm.picture = new(minimapBitmap)
+	}
+	b := v.mm.picture
+	minimapPictures.Lock()
+	keepMinimapPicture(b)
 	if key != b.key || b.bitmap.Width == 0 {
 		b.key = key
 		b.draw(v.mm.marks, key)
 	}
+	bitmap := b.bitmap
+	minimapPictures.Unlock()
 	// The corner is on a device pixel already, so the picture's pixels are the screen's.
-	canvas.DrawBitmapPixels(b.bitmap, gfx.Point{X: float32(x0) / scale, Y: float32(y0) / scale})
+	canvas.DrawBitmapPixels(bitmap, gfx.Point{X: float32(x0) / scale, Y: float32(y0) / scale})
 }
 
 // draw makes the picture of marks for key in the buffer the frame before does not hold.

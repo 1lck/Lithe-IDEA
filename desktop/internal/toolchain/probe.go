@@ -35,7 +35,57 @@ func (w *workspace) probeVersion(ctx context.Context, executable string, argumen
 	}
 	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return w.probe(bounded, executable, arguments)
+	shared, _ := ctx.Value(sharedProbesKey{}).(*sharedProbes)
+	if shared == nil {
+		return w.probe(bounded, executable, arguments)
+	}
+	key := probeExecutableKey(executable, !w.caseSensitive) + "\x00" + strings.Join(arguments, "\x00")
+	if answer, ok := shared.load(key); ok {
+		return answer.output, answer.code, nil
+	}
+	output, code, err := w.probe(bounded, executable, arguments)
+	if err == nil {
+		shared.store(key, probeAnswer{output: output, code: code})
+	}
+	return output, code, err
+}
+
+type sharedProbesKey struct{}
+
+type probeAnswer struct {
+	output string
+	code   int
+}
+
+// sharedProbes holds the version answers of one operation. Nothing outlives the
+// operation's context, so a shim whose answer depends on the environment is asked
+// again by the next one. Failed and cancelled probes are not kept.
+type sharedProbes struct {
+	mu      sync.Mutex
+	answers map[string]probeAnswer
+}
+
+func (s *sharedProbes) load(key string) (probeAnswer, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	answer, ok := s.answers[key]
+	return answer, ok
+}
+
+func (s *sharedProbes) store(key string, answer probeAnswer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.answers[key] = answer
+}
+
+// ShareProbes returns a context in which every Load and Resolve runs a version
+// command at most once per executable. Use it for one operation that resolves
+// tools several times, such as a language-server start.
+func ShareProbes(ctx context.Context) context.Context {
+	if ctx.Value(sharedProbesKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, sharedProbesKey{}, &sharedProbes{answers: make(map[string]probeAnswer)})
 }
 
 // probeOutputLimit keeps a talkative tool inside Core's 128 KiB probe budget.

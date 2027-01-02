@@ -145,6 +145,12 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	textArea := gfx.Rect{X: area.X + gutter, Y: area.Y, Width: max(clipRight-area.X-gutter, 0), Height: area.Height}
 	bottom := area.Y + area.Height
 	v.numbers = v.numbers[:0]
+	if len(v.decor.lineBacks) > 0 {
+		// Under the host's own highlights, so an execution point or a diff stays readable.
+		canvas.Clip(textArea)
+		v.paintLineBands(canvas, v.decor.lineBacks, textArea.X, textArea.Width, firstLine, lastLine)
+		canvas.Unclip()
+	}
 	v.paintHighlights(canvas, v.textRight, firstLine, lastLine)
 	canvas.Clip(textArea)
 	annotation := 0
@@ -394,6 +400,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	// measured at the font's own advance, not the grid's, and drift off it.
 	canvas.Clip(gfx.Rect{X: area.X, Y: area.Y, Width: gutter, Height: area.Height})
 	v.paintGutterDecorations(canvas, area, look, firstLine, lastLine)
+	v.paintLineBands(canvas, v.decor.lineBars, area.X+gutter-providerBarWidth, providerBarWidth, firstLine, lastLine)
 	v.paintBlameGutter(canvas, area, look, caretLine)
 	// Each column can seek straight to the next visible run, even when
 	// the fold contains thousands of actions, comments or nested ranges.

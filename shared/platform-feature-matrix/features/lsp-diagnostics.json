@@ -2,10 +2,10 @@
   "id": "lsp-diagnostics",
   "area": "编辑器",
   "group": "语言服务",
-  "capability": "按文件展示语言服务诊断，并在代码中标记和定位问题",
+  "capability": "在问题面板按文件展示项目内已打开和未打开文件的诊断，并在代码中标记和定位问题",
   "owner": "Language Tooling",
-  "verification": "用合成语言服务发布多文件诊断，检查问题窗口分组、过滤和点击定位，以及含制表符、中文和表情的波浪线；编辑、关闭文件和停止或重启服务后检查旧诊断失效。",
-  "notes": "诊断内容来自语言服务，宿主不执行语言专属分析；大型文档模式不接入语言服务诊断。",
+  "verification": "保存 A.java 后检查未打开或刚关闭的 B.java 的新诊断出现在问题面板的项目页，验证分组、过滤、点击定位和含制表符、中文及表情的波浪线。检查编辑、关闭、撤回、磁盘变更及服务重启时旧诊断失效。同步期间收到的带版本诊断只在同步成功且版本匹配后显示。外部连续改写已打开且无本地修改的文件，确认服务就绪且重载同步成功后只为最新快照发送一次 didSave，冲突、同步失败或读取失败后重试时不补发旧快照。",
+  "notes": "未打开文件只接受工作区内可访问且未排除的文件的无版本诊断，按会话限制文件数和单文件报告大小。关闭时清除缓冲区诊断，随后可接收新的磁盘报告。大型文档模式不接入语言服务诊断。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -14,6 +14,10 @@
       "desktop/internal/workbench/problems.go",
       "desktop/internal/workbench/problems_view.go",
       "desktop/internal/workbench/pluginsync.go",
+      "desktop/internal/workbench/pluginbackends.go",
+      "desktop/internal/workbench/document_observation.go",
+      "desktop/internal/workbench/plugindiagnostics_test.go",
+      "desktop/internal/workbench/pluginsync_test.go",
       "desktop/internal/editorview/markers.go",
       "desktop/internal/workbench/problems_test.go"
     ]
@@ -26,6 +30,10 @@
       "desktop/internal/workbench/problems.go",
       "desktop/internal/workbench/problems_view.go",
       "desktop/internal/workbench/pluginsync.go",
+      "desktop/internal/workbench/pluginbackends.go",
+      "desktop/internal/workbench/document_observation.go",
+      "desktop/internal/workbench/plugindiagnostics_test.go",
+      "desktop/internal/workbench/pluginsync_test.go",
       "desktop/internal/editorview/markers.go",
       "desktop/internal/workbench/problems_test.go"
     ]
@@ -38,6 +46,10 @@
       "desktop/internal/workbench/problems.go",
       "desktop/internal/workbench/problems_view.go",
       "desktop/internal/workbench/pluginsync.go",
+      "desktop/internal/workbench/pluginbackends.go",
+      "desktop/internal/workbench/document_observation.go",
+      "desktop/internal/workbench/plugindiagnostics_test.go",
+      "desktop/internal/workbench/pluginsync_test.go",
       "desktop/internal/editorview/markers.go",
       "desktop/internal/workbench/problems_test.go"
     ]

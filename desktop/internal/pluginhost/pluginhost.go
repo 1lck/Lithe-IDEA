@@ -120,8 +120,10 @@ type Capabilities map[string][]int
 //     with the command Core plans for the detected instance. buildSystems[].run[]
 //     may also target a declared kind via configurationType and values so
 //     discovered model targets materialize generated configurations under the
-//     same group, icon, editor form and launch plan. A declared kind has no
-//     debugger.
+//     same group, icon, editor form and launch plan. Debug on a kind that
+//     declares it launches the program through an adapter of the same plugin, or
+//     attaches the registered adapter of the named type to the program the build
+//     tool started.
 //   - beforeLaunchTasks: the Add New Task menu of every configuration's Before
 //     launch list offers the tasks a build system declares, edits each with the
 //     form Core describes in the plugin's translation, and runs the step with

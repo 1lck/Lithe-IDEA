@@ -771,7 +771,7 @@ func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 		}
 	}
 	for _, d := range moved {
-		a.scheduleColorDecorations(p, d, 0)
+		a.schedulePluginDecorations(p, d, 0)
 		a.refreshGitGutter(p, d)
 		a.refreshInlineBlame(p, d)
 		a.moveVcsDocumentAnnotate(p, d)
@@ -869,7 +869,7 @@ func (a *App) refreshMovedDocumentLanguages(p *project, moved []*document) {
 					}
 				}
 				if langChanged || grammarChanged {
-					a.scheduleColorDecorations(p, d, 0)
+					a.schedulePluginDecorations(p, d, 0)
 				}
 			}
 		}

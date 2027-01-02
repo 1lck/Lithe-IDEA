@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
@@ -50,6 +51,32 @@ func (w pluginWorkbench) EditorColorDecorationsChanged(root string) {
 		}
 		a.colorProvidersChanged(p)
 	})
+}
+
+// EditorLineDecorationsChanged asks again for the line decorations of the open documents when a
+// plugin registers or withdraws a provider of them, which is also how it says its data changed.
+func (w pluginWorkbench) EditorLineDecorationsChanged(root string) {
+	w.app.post(func(a *App) {
+		p, err := a.projectAt(root)
+		if err != nil {
+			return // The window moved on; the old context has no visible documents.
+		}
+		a.lineProvidersChanged(p)
+	})
+}
+
+// RegisterThemes offers a running plugin's themes in every window of this preferences directory.
+func (w pluginWorkbench) RegisterThemes(ctx context.Context, themes core.ThemePlugin) (func(), error) {
+	runtime, err := onWindow(w.app, ctx, func(a *App) (*appearance.Runtime, error) {
+		if a.settingsSubscription == nil || a.settingsSubscription.themes == nil {
+			return nil, hostError(pluginservice.CodePreconditionFailed, "The window has not loaded its themes.")
+		}
+		return a.settingsSubscription.themes, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return runtime.Register(themes), nil
 }
 
 // EditorLanguageProvidersChanged invalidates only documents selected by the new or withdrawn registration.

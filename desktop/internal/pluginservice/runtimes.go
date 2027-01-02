@@ -238,12 +238,16 @@ func (s *Service) ensureRuntimes(ctx context.Context, manifest json.RawMessage, 
 			candidates[id] = installation.Home
 		}
 	}
-	resolution, err = resolve(ctx)
-	if err != nil {
-		return RuntimeEnvironment{}, err
-	}
+	// Only a preparation changes what the first answer described. The function may
+	// verify every file of a runtime, so an ordinary start asks it once.
 	if len(resolution.Missing) != 0 {
-		return RuntimeEnvironment{}, ErrRuntimeIncomplete
+		resolution, err = resolve(ctx)
+		if err != nil {
+			return RuntimeEnvironment{}, err
+		}
+		if len(resolution.Missing) != 0 {
+			return RuntimeEnvironment{}, ErrRuntimeIncomplete
+		}
 	}
 	environment := RuntimeEnvironment{
 		Runtimes: make(map[string]core.ManagedRuntimeInstallation),
