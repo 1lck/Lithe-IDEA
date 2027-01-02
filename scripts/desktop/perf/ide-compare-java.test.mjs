@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import {
-  checkLithePlugin, checkRelease, importStatus, lithePlugins, reduceLaunch, serverUsage, summarizeNative, summary, wincConfig,
+  prepareLitheProfile, sameProfilePlugins, checkRelease, importStatus, lithePlugins, reduceLaunch, serverUsage, summarizeNative, summary, wincConfig,
 } from './ide-compare-java.mjs';
 import { frames, summarizeServer, validate } from './ide-compare-java-lsp.mjs';
 
@@ -56,8 +56,8 @@ test('only selected Lithe profiles require distinct plugin IDs and pin their own
   const full = 'dev.lithe.test.alpha';
   const lite = 'dev.lithe.test.beta';
   assert.deepEqual(lithePlugins(['native', 'zed'], {}), {});
-  assert.deepEqual(lithePlugins(['lite'], { 'lite-plugin': lite }), { lite: { id: lite, version: '0.2.3' } });
-  assert.deepEqual(lithePlugins(['lite', 'full'], { 'full-plugin': full, 'lite-plugin': lite }), {
+  assert.deepEqual(lithePlugins(['lite'], { 'prepare-lithe': 'provider.mjs', 'lite-plugin': lite }), { lite: { id: lite, version: '0.2.3' } });
+  assert.deepEqual(lithePlugins(['lite', 'full'], { 'prepare-lithe': 'provider.mjs', 'full-plugin': full, 'lite-plugin': lite }), {
     full: { id: full, version: '4.5.2' }, lite: { id: lite, version: '0.2.3' },
   });
   assert.throws(() => lithePlugins(['full', 'lite'], { 'full-plugin': full }), /--lite-plugin/);
@@ -67,27 +67,40 @@ test('only selected Lithe profiles require distinct plugin IDs and pin their own
   }
 });
 
-test('the only installed plugin must match the expected ID and version in both path and manifest', t => {
-  const plugins = mkdtempSync(path.join(tmpdir(), 'ide-compare-'));
-  t.after(() => rmSync(plugins, { recursive: true, force: true }));
-  const expected = { id: 'dev.lithe.test.alpha', version: '1.0.0' };
-  const install = (plugin, manifest = plugin) => {
-    const dir = path.join(plugins, plugin.id, plugin.version);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify(manifest));
-  };
-  const check = () => checkLithePlugin(plugins, expected);
-  assert.throws(check, /Expected only/);
+test('the external provider prepares each home and must confirm the requested profile', t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ide-compare-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const provider = path.join(root, 'test provider.mjs');
+  const expected = { id: 'dev.lithe.test.alpha', version: '4.5.2' };
+  assert.throws(() => lithePlugins(['full'], { 'full-plugin': expected.id }), /--prepare-lithe/);
+  writeFileSync(provider, `
+    import { writeFileSync } from 'node:fs';
+    import path from 'node:path';
+    const [profile, home] = process.argv.slice(2);
+    writeFileSync(path.join(home, 'receipt'), profile);
+    console.log(JSON.stringify({ profile: 'full', id: 'dev.lithe.test.alpha', version: '4.5.2' }));
+  `);
+  prepareLitheProfile(provider, 'full', root, expected);
+  assert.equal(readFileSync(path.join(root, 'receipt'), 'utf8'), 'full');
+  assert.throws(() => prepareLitheProfile(provider, 'lite', root, expected), /does not match/);
   for (const other of [{ ...expected, id: 'dev.lithe.test.beta' }, { ...expected, version: '1.0.1' }]) {
-    install(expected, other);
-    assert.throws(check, /manifest/);
-    install(expected);
-    check();
-    assert.throws(() => checkLithePlugin(plugins, other), /Expected only/);
-    install(other);
-    assert.throws(check, /Expected only/);
-    rmSync(path.join(plugins, other.id, other.version), { recursive: true });
+    assert.throws(() => prepareLitheProfile(provider, 'full', root, other), /does not match/);
   }
+  writeFileSync(provider, 'console.log("invalid")');
+  assert.throws(() => prepareLitheProfile(provider, 'full', root, expected), SyntaxError);
+  writeFileSync(provider, 'process.exit(1)');
+  assert.throws(() => prepareLitheProfile(provider, 'full', root, expected), /Command failed/);
+});
+
+test('retries reject changed or unrecorded Lithe profiles but allow old non-Lithe runs', () => {
+  const full = { id: 'dev.lithe.test.alpha', version: '4.5.2' };
+  const results = { profilePlugins: { full } };
+  assert.ok(sameProfilePlugins(results, { full }));
+  assert.ok(sameProfilePlugins({}, {}));
+  assert.equal(sameProfilePlugins({}, { full }), false);
+  assert.equal(sameProfilePlugins(results, { full: { ...full, version: '1.0.1' } }), false);
+  assert.equal(sameProfilePlugins(results, { full: { ...full, id: 'dev.lithe.test.beta' } }), false);
+  assert.equal(sameProfilePlugins(results, { lite: full }), false);
 });
 
 test('Winc starts the configured JDT LS with Git and Maven enabled', () => {

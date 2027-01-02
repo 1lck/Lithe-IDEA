@@ -198,19 +198,24 @@ export function lithePlugins(order, options) {
     plugins[profile] = { id, version };
   }
   if (plugins.full && plugins.full.id === plugins.lite?.id) throw Error('Use distinct plugin IDs for full and lite');
+  if (Object.keys(plugins).length && !options['prepare-lithe']) throw Error('Specify --prepare-lithe with the profile provider script');
   return plugins;
 }
 
-export function checkLithePlugin(plugins, { id, version }) {
-  const manifests = fs.globSync('*/*/plugin.json', { cwd: plugins });
-  if (manifests.length !== 1 || manifests[0] !== path.join(id, version, 'plugin.json')) {
-    throw Error('Expected only ' + id + '@' + version + ' in the profile');
+// A separately maintained provider prepares a fresh profile. The benchmark
+// receives a receipt only. It never copies or inspects installed plugins.
+export function prepareLitheProfile(provider, profile, home, expected) {
+  const receipt = JSON.parse(run(process.execPath, [path.resolve(provider), profile, home]));
+  if (!isDeepStrictEqual(receipt, { profile, ...expected })) {
+    throw Error('Lithe profile does not match the requested configuration for ' + profile);
   }
-  const manifest = JSON.parse(fs.readFileSync(path.join(plugins, manifests[0]), 'utf8'));
-  if (manifest?.id !== id || manifest.version !== version) throw Error('Expected ' + id + '@' + version + ' in the plugin manifest');
 }
 
-function prepare(id, home, project, templates, matched, legacy, plugin) {
+export function sameProfilePlugins(results, expected) {
+  return isDeepStrictEqual(results.profilePlugins ?? {}, expected);
+}
+
+function prepare(id, home, project, templates, matched, legacy, plugin, provider) {
   const editor = editors[id];
   const file = path.join(project, sourceFile);
   const support = path.join(home, 'Library', 'Application Support');
@@ -222,10 +227,10 @@ function prepare(id, home, project, templates, matched, legacy, plugin) {
   run('cp', ['-cR', path.join(templates, 'repository'), path.join(home, '.m2')]);
   // Every launch gets an independent copy of a clean, preconfigured profile. No
   // workspace, index, or project history is brought across from the last launch.
-  if (editor === IDES.lithe || id === 'zed') run('ditto', [path.join(templates, id), home]);
+  if (id === 'zed') run('ditto', [path.join(templates, id), home]);
   if (editor === IDES.lithe) {
     const config = path.join(support, 'Lithe Desktop');
-    checkLithePlugin(path.join(config, 'plugins'), plugin);
+    prepareLitheProfile(provider, id, home, plugin);
     const geometry = matched ? { windowWidth: 1920, windowHeight: 1088 } : {};
     writeJson(path.join(config, 'settings.json'), { updatesManual: true, ...geometry });
     writeJson(path.join(config, 'toolchains', 'global.json'), { version: 1, tools: {}, trustedWorkspaces: [project] });
@@ -571,7 +576,7 @@ async function main() {
   const { values } = parseArgs({ options: {
     source: { type: 'string' }, templates: { type: 'string' }, out: { type: 'string' },
     ids: { type: 'string' }, pilot: { type: 'boolean' }, retry: { type: 'string' },
-    'full-plugin': { type: 'string' }, 'lite-plugin': { type: 'string' },
+    'prepare-lithe': { type: 'string' }, 'full-plugin': { type: 'string' }, 'lite-plugin': { type: 'string' },
     matched: { type: 'boolean', default: false },
     legacy: { type: 'boolean', default: false },
     'native-probe': { type: 'boolean' },
@@ -604,7 +609,7 @@ async function main() {
   };
   if (retry && (pilot || results.nativeProbe || results.pilot !== false || (results.legacy ?? true) !== legacy ||
       (results.matched ?? false) !== matched || results.revision !== revision || results.seconds !== duration ||
-      !isDeepStrictEqual(results.profilePlugins ?? {}, profilePlugins) ||
+      !sameProfilePlugins(results, profilePlugins) ||
       !isDeepStrictEqual(results.binaries, binaries) || !isDeepStrictEqual(results.machine, machineInfo()))) {
     throw Error('Retry requires the same formal run configuration');
   }
@@ -629,7 +634,7 @@ async function main() {
         cloneProject(source, revision, project);
         run('git', ['-C', project, 'switch', '-qc', 'benchstart']);
         for (const token of tokens) run('git', ['-C', project, 'branch', 'bench' + token]);
-        const launch = prepare(id, home, project, templates, matched, legacy, plugins[id]);
+        const launch = prepare(id, home, project, templates, matched, legacy, plugins[id], values['prepare-lithe']);
         if (!pilot) await sleep(5000);
         log('Round ' + (round + 1) + ' ' + id);
         const record = await measure({ id, app: apps[id], out, round, project, home, launch, sampler, driver, pilot, seconds: results.seconds, legacy });
