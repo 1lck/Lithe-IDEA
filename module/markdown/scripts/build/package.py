@@ -6,7 +6,11 @@ import zipfile
 from pathlib import Path
 
 MODULE = Path(__file__).resolve().parents[2]
-LICENSES = {'LICENSE.markstack': 'LICENSE.markstack', 'LICENSE.NewCMMath': 'assets/NewCMMath-LICENSE.txt'}
+LICENSES = {
+    'LICENSE.markstack': 'LICENSE.markstack',
+    'LICENSE.NewCMMath': 'assets/NewCMMath-LICENSE.txt',
+    'LICENSE.okage': 'LICENSE.okage',
+}
 
 
 def translations(root):

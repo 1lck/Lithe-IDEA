@@ -7,6 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go v0.1.1-0.20261228090539-f099913b8ced
 	github.com/caelyreth/untie v0.5.3
+	github.com/xo/okage v0.28.2
 	github.com/yuin/goldmark v1.8.8
 	github.com/zkrebbekx/go-mermaid v0.4.3
 	golang.org/x/image v0.49.0

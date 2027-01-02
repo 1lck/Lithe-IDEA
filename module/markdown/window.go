@@ -99,6 +99,7 @@ type previewWindow struct {
 	source            string
 	lineStarts        []int
 	headings          []headingItem
+	htmlAnchors       map[string]int
 	liveHeadings      []headingItem
 	liveHeadingsRev   int
 	liveHeadingsSet   bool
@@ -147,6 +148,10 @@ type previewWindow struct {
 	imageWidths     map[string]int
 	imageBytes      int
 	loadingImages   int
+	loadingLocal    int
+	imageQueue      []imageJob
+	imagePastes     []*imagePaste
+	insertingImage  bool
 	videos          []videoBlock
 	videoPlayers    map[string]*videoPlayerSlot
 	videosDirty     bool
@@ -414,6 +419,7 @@ func (w *previewWindow) clearDocument() {
 	w.rawSource = ""
 	w.source = ""
 	w.lineStarts = nil
+	w.htmlAnchors = nil
 	w.headings = w.headings[:0]
 	w.liveHeadings = w.liveHeadings[:0]
 	w.liveHeadingsSet = false
@@ -466,6 +472,7 @@ func (w *previewWindow) clearSettingsSaveError() {
 func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	opened := !w.loaded || w.docID != snap.DocumentID
 	if opened || w.path != snap.Path {
+		w.imagePastes = nil
 		w.resetImages()
 		w.closeVideoPlayers()
 		w.videos = nil
@@ -556,10 +563,11 @@ func (w *previewWindow) rebuildDocument() {
 	w.videosDirty = false
 	w.lineStarts = computeLineStarts(w.source)
 	markdownhtml.Parse(&w.parsed, w.source)
+	w.indexHTMLAnchors()
 	w.correctedFences = nil
 	processed := w.source
 	videos := containsVideoSyntax(w.source)
-	media := videos || strings.Contains(w.source, "![[")
+	media := videos || strings.Contains(w.source, "![[") || hasPicture(w.source)
 	if media || strings.Contains(w.source, ">") && (strings.Contains(w.source, "```") || strings.Contains(w.source, "~~~")) {
 		// Both media passes must skip the same literal examples. Reuse
 		// the source parse instead of parsing the entire document twice more.
@@ -667,7 +675,10 @@ func (w *previewWindow) jumpHeading(idx int) {
 	if idx < 0 || idx >= len(headings) {
 		return
 	}
-	h := headings[idx]
+	w.jumpToSource(headings[idx])
+}
+
+func (w *previewWindow) jumpToSource(h headingItem) {
 	if w.mode == modeSplit {
 		if y, ok := w.view.YAtSource(w.source, h.start); ok {
 			w.scroll = w.clampScroll(y)
@@ -680,6 +691,10 @@ func (w *previewWindow) jumpHeading(idx int) {
 
 func (w *previewWindow) jumpAnchor(anchor string) {
 	needle := strings.ToLower(strings.TrimSpace(anchor))
+	if offset, ok := w.htmlAnchors[needle]; ok {
+		w.jumpToSource(headingItem{start: offset, line: w.fileLine(lineOfOffset(w.lineStarts, offset)) + 1})
+		return
+	}
 	for i, h := range w.currentHeadings() {
 		slug := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(h.text), " ", "-"))
 		if slug == needle {
