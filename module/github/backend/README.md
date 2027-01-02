@@ -7,11 +7,11 @@
 - Git 只继承白名单绝对路径：HOME、XDG_CONFIG_HOME、SSH_AUTH_SOCK；Linux 另有 XDG_RUNTIME_DIR；Windows 另有 USERPROFILE、APPDATA、LOCALAPPDATA、SystemRoot、TEMP、TMP 和 ComSpec。子进程 PATH 重建，不传 GitHub 令牌。
 - 子进程 stdin、stderr 指向空设备。评论、评审和创建 PR 使用 JSON 请求体，正文不进入子进程参数或管道。
 - 宿主以可写插件状态目录作为后端工作目录；`github.repos` 在其中原子替换 `github-repositories.json`。工作区路径只传给对应子进程，Windows 支持绝对盘符路径和 UNC 共享路径。
-- 权限：`ui.contribute`、`backend.launch`、`workspace.metadata`、`editor.open`、`browser.open`、`window.messages`、`credentials.store`、`network.request`。Core 的 backend.hostServices 与桌面实际注册服务取交集（`pluginhost/launch.go:GrantServices`）。凭据服务名为 `credentials`，网络授权按完整方法名，未授予时不尝试其他凭据源或网络。
+- 权限：`ui.contribute`、`backend.launch`、`workspace.metadata`、`editor.open`、`browser.open`、`window.messages`、`window.progress`、`credentials.store`、`network.request`、`views.refresh`。Core 的 backend.hostServices 与桌面实际注册服务取交集（`pluginhost/launch.go:GrantServices`）。凭据服务名为 `credentials`，网络授权按完整方法名，未授予时不尝试其他凭据源或网络。
 - 浏览需要 GitHub 身份能读取目标仓库及其 Pull requests、Issues、Checks；按 PR 查检查还须读 PR。通知读取的是当前用户的通知和线程，需支持该端点的用户授权（classic token 的 `notifications` 或 `repo` scope，不能假设细粒度令牌支持通知）。指定仓库的开放列表使用 GraphQL，个人搜索使用 `involves:@me`。私库还需相应仓库访问，组织可能要求 SSO。
 - `github.act` 是写操作：评论需 Issues 写权限，评审、合并、新建 PR 需 Pull requests 写权限（合并还需 Contents 写权限并满足分支保护）。权限不足或 GitHub 拒绝时返回 `ok:false` 和 GitHub 给出的原因。检出由 Git 从 `origin` 获取 PR，并且只创建新分支，不复用或重置已有分支。已读标记只在前端，不修改 GitHub 通知。
-
-- `github.openEditor` 接受 `repo`、`kind`（`issues` 或 `pulls`）和 `number`，使用宿主附加的上下文调用 `lithe/host/editor/openView`，只能打开本插件声明的窗口。新实例独立调用 `github.detail`；PR 的 `headRef` 和 `headSha` 均来自详情响应。
+- `github.avatar` 从 `avatars.githubusercontent.com` 取用户头像，不带 Authorization。
+- `github.openEditor` 接受 `repo`、`kind`（`issues` 或 `pulls`）和 `number`，使用宿主附加的上下文调用 `lithe/host/editor/openView`，只能打开本插件声明的窗口。带 `onPage:true` 时在共用的阅读页打开，否则单独开标签。PR 的 `headRef` 和 `headSha` 均来自详情响应。
 
 ## 账号及本机偏好
 
@@ -34,7 +34,7 @@
 1. 先等 `initialize` 响应，两个实验能力均须包含版本 0，返回协商版本和函数列表；locale 以 zh 开头时使用中文错误消息，否则英文。
 2. 请求 `id` 为整数或 ≤128 字节的字符串，`2` 与 `"2"` 不同。未完成的 ID 不得重复（重复返回 `id:null`、`-32600`，不替换原任务）。`operationID` 是日志关联标识，不用于取消；与 `contextID` 一样须为 1–128 个 ASCII 字母、数字或 `._:/-$`，不要包含敏感信息。
 3. 除 `github.repos` 外必须提供有效 `params.context`（contextID 和正整数 generation）。显式仓库使用 `owner/name`。自动识别和 Git 操作先用 `lithe/host/getCapabilities` 确认 `lithe/host/workspace/getContext` 可用，核对 ID、代际、local authority 和唯一目录绝对路径。缺少授权或工作区立即失败，不尝试个人搜索。Git 使用 `remote get-url origin`。
-4. `github.list` 返回 `{repo,items,hasNext}`。REST 只看 Link 的 next 标记，不跟随链接；默认 20 项，搜索最多 50 页。GraphQL 两类各 10 条，独立游标最多各 100 条，更多标记 partial。文件每次 10 个，合并至多 1500 个。`github.detail` 的 `number` 为 1–9007199254740991。评论每页 10 条，page 为 1–10000；从第 2 页起仅请求评论。PR 首次同时返回评审线程和可选元数据，`section:"threads"` 单独请求指定页，`moreComments` 与 `moreThreads` 互相独立。
+4. `github.list` 返回 `{repo,items,hasNext}`。REST 只看 Link 的 next 标记，不跟随链接；默认 20 项，搜索最多 50 页。GraphQL 两类各 10 条，独立游标最多各 100 条，更多标记 partial。`labelColors` 与 `labels` 顺序一致，为不带 `#` 的六位色值。变更文件按页合并，至多 1500 个。`github.detail` 的 `number` 为 1–9007199254740991。评论每页 10 条，page 为 1–10000；从第 2 页起仅请求评论。PR 首次同时返回评审线程和可选元数据，`section:"threads"` 单独请求指定页，`moreComments` 与 `moreThreads` 互相独立。
 
 | kind | 列表 | 详情 number / body |
 |---|---|---|
@@ -42,7 +42,9 @@
 | issues | 搜索开放 Issue，按更新时间倒序，不混入 PR | Issue 编号 / 正文 |
 | notifications | 当前用户在该仓库的通知，含已读 | 线程 ID / reason，校验所属仓库 |
 | checks | 最新 check runs；正数 number 先解析 PR head SHA，否则用远端 HEAD | check run ID / summary 或 text |
-| files | `number` 指定 PR 的变更文件，`state` 为文件状态，`author` 为 `+增 −删` | `pr` 为 PR 编号、`number` 为文件序号（从 1 起）/ patch |
+| files | `number` 指定 PR 的变更文件，含 `additions`、`deletions` 和 `viewed`；带 `sha`（40 位）时为该提交的文件，没有 `viewed` | `pr` 为 PR 编号、`number` 为文件序号（从 1 起）/ patch |
+| timeline | `number` 指定 PR 的动态，返回 `{events,before}`；`before` 非空时原样传回可取更早的内容 | 不支持 |
+| artifacts | `number` 指定 PR 最新提交的 Actions 构件，`author` 为工作流名称 | 不支持 |
 | inbox | 指定仓库查 GraphQL 开放 PR/Issue；有效本地工作区找不到 GitHub origin 时查 `involves:@me` | 不支持；按项内 repo 和 pull 查详情 |
 
 `github.compare` 接受 repo、head、base，空 base 首先查 default_branch，再读 compare 首批 10 个提交和最多 300 个文件；返回 base、ahead、behind、commits、files、partial。未提供 patch 时只显示统计，不伪造内容。
@@ -52,17 +54,36 @@
 | action | 参数 | GitHub 调用 |
 |---|---|---|
 | comment | `number`、非空 `body` | POST issues/{n}/comments（PR 与 Issue 共用） |
-| review | `number`、`event`（APPROVE / REQUEST_CHANGES / COMMENT）、`body`（APPROVE 外必填） | POST pulls/{n}/reviews |
+| review | `number`、`event`（APPROVE / REQUEST_CHANGES / COMMENT）、`body`（APPROVE 外必填）；发送 AI 评审时另传 `headSha` 和 `reviewId` | POST pulls/{n}/reviews；有 `headSha` 时绑定该提交，成功后把 `reviewId` 记为已发送 |
 | merge | `repo`、`number`、`headSha`、`method`（merge / squash / rebase） | GET pulls/{n} 核对编号、`open`、非草稿、未合并、明确 `mergeable:true` 和 SHA 后才 PUT pulls/{n}/merge（带 `sha`）；仅 `merged:true` 且 HTTP 成功才报成功 |
 | create | `title`（去首尾空白后非空，≤256）、`head`、`base`（空则先取仓库默认分支）、`body`、`draft` | POST pulls；`number`、`url` 为新 PR |
 | publishPreview | `repo`、`head`，外层带 `context` | 只读；返回 branch、headSha 和 previewToken，绑定工作区、推送地址及提交 |
 | publish | 同上并传 previewToken | 重查并比对后仅推送该 SHA 至 origin 同名分支，禁用自动附带标签，不强推 |
 | checkoutPreview | `repo`、`number`、`headRef`、`headSha`，外层带 `context` | 只读预览；成功返回 `{ok:true,number,branch,previewToken}`，显示 `branch` 后再确认 |
+| ready / draft | 详情返回的 `nodeId` | GraphQL：标记为可审查、转为草稿 |
+| close / reopen | `number` | 关闭或重新打开 PR 或 Issue |
+| viewed / unviewed | `nodeId` 和 `path` | GraphQL：设置当前账号的“已查看”标记 |
 | checkout | 原样携带上述参数和 `context`，另传 `previewToken` | 复查预览，获取 `refs/pull/{n}/head` 并核对 SHA，再复查，最后 `git checkout -b` 创建分支 |
 
 `headSha` 取自已审阅的 PR 详情（40 位十六进制），`headRef` 取自所选 PR 列表项。预览令牌（64 位十六进制）绑定后端会话、工作区和代际、PR、实际 origin、当前提交和分支。工作树不干净或目标分支有同名、父级、子级冲突时不允许检出。切换 PR、刷新、取消或失败后应重新预览。同一后端内检出与发布互斥；同一仓库同一 PR 不允许并发合并，冲突返回 `github.busy`。外部 Git 操作不受此互斥保护。
 
 `body` ≤64 KiB。分支名须为合法 Git 引用（不含 `..`、`//`、`@{`，不以 `-`、`/` 开头，不以 `/`、`.`、`.lock` 结尾），且 `head` 不能等于 `base`。参数不合法时返回 `-32602`，不执行写入。写操作被取消后结果未知：请求可能已到达 GitHub。
+
+6. `github.review` 管理 AI 评审。除下表注明的以外，都返回 `{settings,defaults,records}`；列表不含正文。
+
+| action | 参数 | 行为 |
+|---|---|---|
+| list | 无 | 设置、默认提示词和格式、全部记录 |
+| get | `id` | 返回 `{id,body}` |
+| save | `prompt`（≤16 KiB）、`format`（≤8 KiB）、`agent`（空为第一个可用的）、`auto` | 保存设置；与默认相同的内容存为空，以后跟随默认值 |
+| start | `items`：1–20 个 `{repo,number,title}` | 排队评审，已在评审中的跳过 |
+| cancel / remove | `id` / `repo`、`number` | 停止；删除已结束的记录 |
+| agents / open | 无 / `id` | 列出 Agent；显示评审的会话 |
+| explain / ask / fix | `repo`、`number` | 为 PR 打开讲解、提问或修复问题的会话，不产生评审记录 |
+
+失败时返回 `{ok:false,message}`，因为原生视图收不到错误的内容。记录的 `state` 为 `queued`、`running`、`waiting`、`ready`、`posted`、`cancelled` 或 `failed`，变化后以主题 `reviews` 通知视图。记录和设置保存在状态目录的 `github-reviews.json`，最多 30 条。
+
+评审先读 PR 和变更文件（最多 300 个，差异约 140 KiB，其余只列名称），再通过 `lithe/host/functions/invoke` 调用 Agent Manager 的 [`agent.run.*`](../../agent-manager/protocol/agent-run.md)。最多同时进行 2 个，不设总时限。自动发送固定使用 `COMMENT`；发送失败时正文留作 `ready`，不自动重试。
 
 ## 并发、取消与关闭
 

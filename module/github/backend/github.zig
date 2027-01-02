@@ -13,16 +13,48 @@ const fmt = std.fmt.allocPrint;
 const page_size = 20;
 const max_comments = 100;
 const issue_page_size = 10;
-const file_page_size = 10;
-const max_file_pages = max_files / file_page_size;
+const file_page_size = 100;
+// Files of a commit come with their patches, so that only few fit in one response.
+const commit_page_size = 10;
+const timeline_size = 20;
+const max_runs = 20;
 const max_files = 1500;
 const max_commits = 100;
 const max_body = 65536;
 const max_diff_side = 128 * 1024;
 const max_id = 9007199254740991;
-pub const Mode = enum { list, detail, act, compare, account, repos, branch, openEditor, openUrl, openFile, notify, showDiff };
-const Kind = enum { pulls, issues, notifications, checks, files, inbox };
-const Action = enum { comment, review, merge, create, checkoutPreview, checkout, publishPreview, publish };
+pub const Mode = enum { list, detail, act, compare, account, repos, branch, openEditor, page, openUrl, openFile, notify, showDiff, review, avatar };
+const Kind = enum { pulls, issues, notifications, checks, files, inbox, timeline, artifacts };
+const Action = enum {
+    comment,
+    review,
+    merge,
+    create,
+    checkoutPreview,
+    checkout,
+    publishPreview,
+    publish,
+    ready,
+    draft,
+    close,
+    reopen,
+    viewed,
+    unviewed,
+
+    // GitHub offers these only as GraphQL mutations of a node ID.
+    fn mutation(a: Action) ?Str {
+        return switch (a) {
+            .ready => "markPullRequestReadyForReview",
+            .draft => "convertPullRequestToDraft",
+            .viewed => "markFileAsViewed",
+            .unviewed => "unmarkFileAsViewed",
+            else => null,
+        };
+    }
+    fn onFile(a: Action) bool {
+        return a == .viewed or a == .unviewed;
+    }
+};
 const State = enum { open, closed, all };
 const Item = struct {
     number: i64,
@@ -36,16 +68,59 @@ const Item = struct {
     baseRef: Str = "",
     updatedAt: Str = "",
     labels: []const Str = &.{},
+    // Six hexadecimal digits for each label.
+    labelColors: []const Str = &.{},
     assignees: []const Str = &.{},
     reviewers: []const Str = &.{},
     reviewStatus: Str = "",
     draft: bool = false,
     partial: bool = false,
+    additions: i64 = 0,
+    deletions: i64 = 0,
+    conflict: bool = false,
+    // success, failure, pending, or empty when the head commit has no checks.
+    checks: Str = "",
+    oldPath: Str = "",
+    viewed: bool = false,
+    size: i64 = 0,
 };
 const Comment = struct { author: Str, body: Str, created: Str };
 const Commit = struct { oid: Str = "", sha: Str = "", message: Str = "", parents: []const Str = &.{} };
-const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, moreThreads: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Commit = &.{}, moreCommits: bool = false };
+const Note = struct { path: Str, line: i64, author: Str, body: Str, created: Str, reply: bool };
+// One entry of a pull request's history. `kind` is GitHub's type name; `text` what it is about.
+const Event = struct { kind: Str, actor: Str, created: Str, body: Str = "", text: Str = "", state: Str = "", sha: Str = "", url: Str = "", notes: []const Note = &.{}, moreNotes: bool = false };
+const Timeline = struct { events: []const Event, before: Str = "" };
+const Detail = struct {
+    id: Str = "",
+    title: Str,
+    body: Str,
+    state: Str,
+    url: Str,
+    author: Str,
+    branch: Str = "",
+    mergeable: Str = "",
+    headSha: Str = "",
+    headRef: Str = "",
+    baseRef: Str = "",
+    updatedAt: Str = "",
+    additions: i64 = 0,
+    deletions: i64 = 0,
+    changedFiles: i64 = 0,
+    checksTotal: i64 = 0,
+    checksFailed: i64 = 0,
+    checksPending: i64 = 0,
+    labels: []const Str = &.{},
+    // Six hexadecimal digits for each label.
+    labelColors: []const Str = &.{},
+    comments: []const Comment = &.{},
+    moreComments: bool = false,
+    reviewers: []const Str = &.{},
+    assignees: []const Str = &.{},
+    milestone: Str = "",
+    linkedIssues: ?[]const Str = null,
+    commits: []const Commit = &.{},
+    moreCommits: bool = false,
+};
 const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
 const Branch = struct { branch: Str, published: bool, base: Str };
@@ -57,6 +132,7 @@ const Result = union(enum) {
     preview: struct { ok: bool = true, number: i64, branch: Str, previewToken: Str },
     publication: struct { ok: bool = true, branch: Str, headSha: Str, previewToken: Str },
     branch: Branch,
+    timeline: Timeline,
 
     pub fn jsonStringify(self: Result, stream: *std.json.Stringify) !void {
         switch (self) {
@@ -165,6 +241,11 @@ fn validHex(value: Str, len: usize) bool {
     for (value) |ch| if (!std.ascii.isHex(ch)) return false;
     return true;
 }
+fn validNode(value: Str) bool {
+    if (value.len == 0) return false;
+    for (value) |ch| if (!std.ascii.isAlphanumeric(ch) and std.mem.indexOfScalar(u8, "_=-", ch) == null) return false;
+    return true;
+}
 fn validText(value: Str, limit: usize) bool {
     return value.len <= limit and std.mem.indexOfScalar(u8, value, 0) == null and std.unicode.utf8ValidateSlice(value);
 }
@@ -234,10 +315,14 @@ pub const Act = struct {
     method: Str = "",
     head_sha: Str = "",
     preview_token: Str = "",
+    // The AI review this sends, if it is one.
+    review_id: Str = "",
     title: Str = "",
     head: Str = "",
     base: Str = "",
     draft: bool = false,
+    node_id: Str = "",
+    path: Str = "",
 
     fn parse(p: Value, n: i64) !Act {
         const action = std.meta.stringToEnum(Action, text(get(p, "action"))) orelse return error.Invalid;
@@ -255,6 +340,9 @@ pub const Act = struct {
                     if (eq(e, act.event)) break true;
                 } else false;
                 if (!known or (!eq(act.event, "APPROVE") and std.mem.trim(u8, act.body, " \t\r\n").len == 0)) return error.Invalid;
+                act.head_sha = try strParam(p, "headSha", 40);
+                act.review_id = try strParam(p, "reviewId", 32);
+                if (act.head_sha.len != 0 and !validHex(act.head_sha, 40)) return error.Invalid;
             },
             .merge => {
                 act.method = try strParam(p, "method", 16);
@@ -285,6 +373,14 @@ pub const Act = struct {
                 act.head = try strParam(p, "head", 255);
                 if (!validRef(act.head)) return error.Invalid;
             },
+            .ready, .draft, .viewed, .unviewed => {
+                act.node_id = try strParam(p, "nodeId", 128);
+                if (!validNode(act.node_id)) return error.Invalid;
+                if (!action.onFile()) return act;
+                act.path = try strParam(p, "path", 4096);
+                if (act.path.len == 0) return error.Invalid;
+            },
+            .close, .reopen => {},
         }
         return act;
     }
@@ -399,16 +495,122 @@ fn restNames(a: Allocator, v: Value, key: Str, leaf: Str) ![]const Str {
 
 // messageHeadline is truncated by GitHub at 72 characters, so read the full
 // message and keep its first line. parents lets the UI draw the commit graph.
-const review_query = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { headRefOid closingIssuesReferences(first:10) { nodes { number title repository { nameWithOwner } } } commits(last:100) { pageInfo { hasPreviousPage } nodes { commit { oid abbreviatedOid message parents(first:8) { nodes { oid } } } } } } } }";
+const review_query = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { headRefOid head: commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:1) { totalCount checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } } closingIssuesReferences(first:10) { nodes { number title repository { nameWithOwner } } } commits(last:100) { pageInfo { hasPreviousPage } nodes { commit { oid abbreviatedOid message parents(first:8) { nodes { oid } } } } } } } }";
+
+// Ends at the newest entry; `before` walks back from there.
+const timeline_query =
+    \\query($owner: String!, $name: String!, $number: Int!, $size: Int!, $before: String) {
+    \\  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    \\    timelineItems(last: $size, before: $before, itemTypes: [PULL_REQUEST_COMMIT, ISSUE_COMMENT, PULL_REQUEST_REVIEW, LABELED_EVENT, UNLABELED_EVENT, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, CLOSED_EVENT, REOPENED_EVENT, MERGED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_REQUESTED_EVENT, ASSIGNED_EVENT, RENAMED_TITLE_EVENT]) {
+    \\      pageInfo { hasPreviousPage startCursor }
+    \\      nodes {
+    \\        __typename
+    \\        ... on PullRequestCommit { commit { oid messageHeadline committedDate author { name user { login } } statusCheckRollup { state } } }
+    \\        ... on IssueComment { author { login } body createdAt url }
+    \\        ... on PullRequestReview { author { login } body state submittedAt url comments(first: 30) { totalCount nodes { path line originalLine body author { login } createdAt replyTo { id } } } }
+    \\        ... on LabeledEvent { actor { login } createdAt label { name } }
+    \\        ... on UnlabeledEvent { actor { login } createdAt label { name } }
+    \\        ... on ReadyForReviewEvent { actor { login } createdAt }
+    \\        ... on ConvertToDraftEvent { actor { login } createdAt }
+    \\        ... on ClosedEvent { actor { login } createdAt }
+    \\        ... on ReopenedEvent { actor { login } createdAt }
+    \\        ... on MergedEvent { actor { login } createdAt mergeRefName }
+    \\        ... on HeadRefForcePushedEvent { actor { login } createdAt afterCommit { oid } }
+    \\        ... on ReviewRequestedEvent { actor { login } createdAt requestedReviewer { ... on User { login } ... on Team { name } } }
+    \\        ... on AssignedEvent { actor { login } createdAt assignee { ... on User { login } } }
+    \\        ... on RenamedTitleEvent { actor { login } createdAt currentTitle }
+    \\      }
+    \\    }
+    \\  } }
+    \\}
+;
+// In the order of the REST file list, whose page numbers the patches are read by.
+const files_query = "query($owner:String!, $name:String!, $number:Int!, $after:String) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { files(first:100,after:$after) { pageInfo { hasNextPage endCursor } nodes { path additions deletions changeType viewerViewedState } } } } }";
+
+fn actorOf(node: Value, key: Str) Str {
+    return text(get(get(node, key), "login"));
+}
+fn event(a: Allocator, node: Value) !?Event {
+    const kind = text(get(node, "__typename"));
+    if (eq(kind, "PullRequestCommit")) {
+        const commit = get(node, "commit");
+        const author = get(commit, "author");
+        return .{
+            .kind = kind,
+            .actor = first(actorOf(author, "user"), text(get(author, "name"))),
+            .created = text(get(commit, "committedDate")),
+            .text = text(get(commit, "messageHeadline")),
+            .sha = text(get(commit, "oid")),
+            .state = rollup(commit),
+        };
+    }
+    if (eq(kind, "PullRequestReview")) {
+        const comments = get(node, "comments");
+        const rows = nodesOf(comments, "nodes") orelse &.{};
+        const notes = try a.alloc(Note, @min(rows.len, 30));
+        for (notes, rows[0..notes.len]) |*note, row| {
+            const line = get(row, "line");
+            const original = get(row, "originalLine");
+            note.* = .{
+                .path = text(get(row, "path")),
+                .line = if (line == .integer) line.integer else if (original == .integer) original.integer else 0,
+                .author = actorOf(row, "author"),
+                .body = text(get(row, "body")),
+                .created = text(get(row, "createdAt")),
+                .reply = get(row, "replyTo") != .null,
+            };
+        }
+        const total = get(comments, "totalCount");
+        return .{
+            .kind = kind,
+            .actor = actorOf(node, "author"),
+            .created = text(get(node, "submittedAt")),
+            .body = text(get(node, "body")),
+            .state = text(get(node, "state")),
+            .url = text(get(node, "url")),
+            .notes = notes,
+            .moreNotes = total == .integer and total.integer > notes.len,
+        };
+    }
+    if (eq(kind, "IssueComment")) return .{ .kind = kind, .actor = actorOf(node, "author"), .created = text(get(node, "createdAt")), .body = text(get(node, "body")), .url = text(get(node, "url")) };
+    if (kind.len == 0) return null;
+    const asked = get(node, "requestedReviewer");
+    var about = text(get(get(node, "label"), "name"));
+    for ([_]Str{ actorOf(node, "assignee"), text(get(asked, "login")), text(get(asked, "name")), text(get(node, "currentTitle")), text(get(node, "mergeRefName")) }) |value| about = first(about, value);
+    return .{ .kind = kind, .actor = actorOf(node, "actor"), .created = text(get(node, "createdAt")), .text = about, .sha = text(get(get(node, "afterCommit"), "oid")) };
+}
 
 fn firstLine(text_value: Str) Str {
     const end = std.mem.indexOfAny(u8, text_value, "\r\n") orelse text_value.len;
     return text_value[0..end];
 }
 
+// A skipped or cancelled check does not count as failed, as on GitHub.
+fn outcome(state: Str) enum { passed, failed, pending } {
+    for ([_]Str{ "FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE" }) |name| if (eq(state, name)) return .failed;
+    for ([_]Str{ "SUCCESS", "SKIPPED", "NEUTRAL", "CANCELLED", "STALE", "COMPLETED" }) |name| if (eq(state, name)) return .passed;
+    return .pending;
+}
+
 fn addReviewInfo(a: Allocator, d: *Detail, repo: Str, response_data: Value) !void {
     const pr = get(get(get(response_data, "data"), "repository"), "pullRequest");
     if (!eq(d.headSha, text(get(pr, "headRefOid")))) return;
+    if (childNodes(pr, "head")) |rows| if (rows.len != 0) {
+        const contexts = get(get(get(rows[0], "commit"), "statusCheckRollup"), "contexts");
+        const total = get(contexts, "totalCount");
+        if (total == .integer) d.checksTotal = total.integer;
+        for ([_]Str{ "checkRunCountsByState", "statusContextCountsByState" }) |key| {
+            for (nodesOf(contexts, key) orelse &.{}) |row| {
+                const n = get(row, "count");
+                if (n != .integer) continue;
+                switch (outcome(text(get(row, "state")))) {
+                    .failed => d.checksFailed += n.integer,
+                    .pending => d.checksPending += n.integer,
+                    .passed => {},
+                }
+            }
+        }
+    };
     if (childNodes(pr, "closingIssuesReferences")) |rows| {
         var issues: std.ArrayList(Str) = .empty;
         for (rows[0..@min(rows.len, 10)]) |row| {
@@ -449,8 +651,9 @@ fn addReviewInfo(a: Allocator, d: *Detail, repo: Str, response_data: Value) !voi
     }
 }
 
+const Run = struct { id: i64, name: Str };
 pub const Query = struct {
-    stage: enum { capabilities, context, identity, detect_git, head, base, fetch, statuses, comments, threads, review_info, checkout, publish_remote, publish_head, publish_oid, branch_head, branch_tracking, branch_base },
+    stage: enum { capabilities, context, identity, detect_git, head, base, fetch, statuses, comments, review_info, runs, artifacts, checkout, publish_remote, publish_head, publish_oid, branch_head, branch_tracking, branch_base },
     mode: Mode,
     repo: Str,
     kind: Kind,
@@ -475,6 +678,11 @@ pub const Query = struct {
     logout_user: Str = "",
     compare_head: Str = "",
     compare_base: Str = "",
+    // One commit of the pull request instead of all of them.
+    commit: Str = "",
+    cursor: Str = "",
+    size: usize = timeline_size,
+    runs: []const Run = &.{},
     branch_name: Str = "",
     branch_published: bool = false,
 
@@ -534,11 +742,14 @@ pub const Query = struct {
         const n = try intParam(p, "number", 0);
         const pr = try intParam(p, "pr", 0);
         if (page < 1 or page > 10000 or n < 0 or n > max_id or pr < 0 or pr > max_id) return error.Invalid;
-        if (mode == .detail and (n == 0 or kind == .inbox or (kind == .files and pr == 0))) return error.Invalid;
+        if (mode == .detail and (n == 0 or kind == .inbox or kind == .timeline or kind == .artifacts or (kind == .files and pr == 0))) return error.Invalid;
+        if (mode == .list and (kind == .timeline or kind == .artifacts) and (n == 0 or repo.len == 0)) return error.Invalid;
+        const commit = try strParam(p, "sha", 40);
+        if (commit.len != 0 and (kind != .files or !validHex(commit, 40))) return error.Invalid;
         if (mode == .list and (kind == .issues or kind == .inbox) and page > 1000 / page_size) return error.Invalid;
         if (mode == .list and kind == .files and n == 0) return error.Invalid;
         if (mode == .list and kind == .files and page != 1) return error.Invalid;
-        var q = Query{ .stage = .capabilities, .mode = mode, .repo = repo, .kind = kind, .state = state, .page = page, .n = n, .pr = pr };
+        var q = Query{ .stage = .capabilities, .mode = mode, .repo = repo, .kind = kind, .state = state, .page = page, .n = n, .pr = pr, .commit = commit, .cursor = try strParam(p, "before", 1024) };
         // A repository inbox is one GraphQL page of open PRs and issues with review state.
         if (mode == .list and kind == .inbox) {
             if (page != 1) return error.Invalid;
@@ -556,20 +767,17 @@ pub const Query = struct {
             }
         }
         if (q.repo.len != 0) q.selectStage();
-        if (eq(text(get(p, "section")), "threads")) {
-            if (mode != .detail or kind != .pulls or repo.len == 0) return error.Invalid;
-            q.found = .{ .title = "", .body = "", .state = "", .url = "", .author = "" };
-            q.stage = .threads;
-        }
         return q;
     }
     fn selectStage(q: *Query) void {
         q.stage = .fetch;
-        if (q.mode == .detail and q.page > 1 and (q.kind == .pulls or q.kind == .issues)) {
+        if (q.mode == .detail and q.page > 1 and q.kind == .issues) {
             q.found = .{ .title = "", .body = "", .state = "", .url = "", .author = "" };
             q.stage = .comments;
         }
-        if (q.mode == .list and q.kind == .checks and q.n > 0) q.stage = .head;
+        if (q.mode == .list and (q.kind == .checks or q.kind == .artifacts) and q.n > 0) q.stage = .head;
+        // The pull request knows its files without their patches, and which of them were viewed.
+        if (q.mode == .list and ((q.kind == .files and q.commit.len == 0) or q.kind == .timeline)) q.graphql = true;
         if (q.act) |act| {
             if (act.action == .create and act.base.len == 0) q.stage = .base;
             if (act.action == .merge) q.stage = .head;
@@ -581,7 +789,8 @@ pub const Query = struct {
             .base => return fmt(a, "repos/{s}", .{q.repo}),
             .statuses => return fmt(a, "repos/{s}/commits/{s}/status", .{ q.repo, q.sha }),
             .comments => return fmt(a, "repos/{s}/issues/{d}/comments?per_page={d}&page={d}", .{ q.repo, q.n, issue_page_size, q.page }),
-            .threads => return fmt(a, "repos/{s}/pulls/{d}/comments?per_page={d}&page={d}", .{ q.repo, q.n, issue_page_size, q.page }),
+            .runs => return fmt(a, "repos/{s}/actions/runs?head_sha={s}&per_page={d}", .{ q.repo, q.sha, max_runs }),
+            .artifacts => return fmt(a, "repos/{s}/actions/runs/{d}/artifacts?per_page=100", .{ q.repo, q.runs[0].id }),
             else => {},
         }
         if (q.mode == .compare) return fmt(a, "repos/{s}/compare/{s}...{s}?per_page=10&page=1", .{ q.repo, q.compare_base, q.compare_head });
@@ -590,6 +799,8 @@ pub const Query = struct {
             .review => fmt(a, "repos/{s}/pulls/{d}/reviews", .{ q.repo, q.n }),
             .merge => fmt(a, "repos/{s}/pulls/{d}/merge", .{ q.repo, q.n }),
             .create => fmt(a, "repos/{s}/pulls", .{q.repo}),
+            .close, .reopen => fmt(a, "repos/{s}/issues/{d}", .{ q.repo, q.n }),
+            .ready, .draft, .viewed, .unviewed => "graphql",
             .checkoutPreview, .checkout, .publishPreview, .publish => unreachable,
         };
         if (q.mode == .detail) return switch (q.kind) {
@@ -597,11 +808,13 @@ pub const Query = struct {
             .notifications => fmt(a, "notifications/threads/{d}", .{q.n}),
             .checks => fmt(a, "repos/{s}/check-runs/{d}", .{ q.repo, q.n }),
             // One file per page makes the page number the file's stable index.
-            .files => fmt(a, "repos/{s}/pulls/{d}/files?per_page=1&page={d}", .{ q.repo, q.pr, q.n }),
-            .inbox => unreachable,
+            .files => if (q.commit.len != 0)
+                fmt(a, "repos/{s}/commits/{s}?per_page=1&page={d}", .{ q.repo, q.commit, q.n })
+            else
+                fmt(a, "repos/{s}/pulls/{d}/files?per_page=1&page={d}", .{ q.repo, q.pr, q.n }),
+            .inbox, .timeline, .artifacts => unreachable,
         };
-        // Fetch small file pages: GitHub embeds patches in list responses.
-        if (q.kind == .files) return fmt(a, "repos/{s}/pulls/{d}/files?per_page={d}&page={d}", .{ q.repo, q.n, file_page_size, q.page });
+        if (q.kind == .files) return fmt(a, "repos/{s}/commits/{s}?per_page={d}&page={d}", .{ q.repo, q.commit, commit_page_size, q.page });
         const path = switch (q.kind) {
             .pulls => try fmt(a, "repos/{s}/pulls?state={s}", .{ q.repo, @tagName(q.state) }),
             // The repository issues REST endpoint mixes issues with pull requests.
@@ -612,7 +825,7 @@ pub const Query = struct {
             },
             .notifications => try fmt(a, "repos/{s}/notifications?all=true", .{q.repo}),
             .checks => try fmt(a, "repos/{s}/commits/{s}/check-runs?filter=latest", .{ q.repo, q.sha }),
-            .files => try fmt(a, "repos/{s}/pulls/{d}/files", .{ q.repo, q.n }),
+            .files, .timeline, .artifacts => unreachable,
             .inbox => if (q.repo.len == 0)
                 try fmt(a, "search/issues?q=involves%3A%40me+is%3Aopen+archived%3Afalse&sort=updated&order=desc", .{})
             else
@@ -645,8 +858,13 @@ pub const Query = struct {
             const slash = std.mem.indexOfScalar(u8, q.repo, '/') orelse return error.Invalid;
             const owner = q.repo[0..slash];
             const name = q.repo[slash + 1 ..];
+            const cursor: ?Str = if (q.cursor.len == 0) null else q.cursor;
             const body = if (q.stage == .review_info)
                 try json(a, .{ .query = review_query, .variables = .{ .owner = owner, .name = name, .number = q.n } }, .{})
+            else if (q.kind == .files)
+                try json(a, .{ .query = files_query, .variables = .{ .owner = owner, .name = name, .number = q.n, .after = cursor } }, .{})
+            else if (q.kind == .timeline)
+                try json(a, .{ .query = timeline_query, .variables = .{ .owner = owner, .name = name, .number = q.n, .size = q.size, .before = cursor } }, .{})
             else
                 try json(a, .{ .query = inbox_query, .variables = .{ .owner = owner, .name = name, .pullCursor = q.pull_cursor, .issueCursor = q.issue_cursor, .pulls = q.page == 1 or q.pull_cursor != null, .issues = q.page == 1 or q.issue_cursor != null } }, .{});
             return .{ .path = "graphql", .method = "POST", .body = body };
@@ -656,12 +874,36 @@ pub const Query = struct {
         const act = q.act.?;
         const body = switch (act.action) {
             .comment => try json(a, .{ .body = act.body }, .{}),
-            .review => try json(a, .{ .event = act.event, .body = act.body }, .{}),
+            .review => if (act.head_sha.len != 0)
+                // The comment belongs to the commit that was read, not to what was pushed since.
+                try json(a, .{ .event = act.event, .body = act.body, .commit_id = act.head_sha }, .{})
+            else
+                try json(a, .{ .event = act.event, .body = act.body }, .{}),
             .merge => try json(a, .{ .merge_method = act.method, .sha = q.sha }, .{}),
             .create => try json(a, .{ .title = act.title, .head = act.head, .base = act.base, .body = act.body, .draft = act.draft }, .{}),
+            .close, .reopen => try json(a, .{ .state = if (act.action == .close) @as(Str, "closed") else "open" }, .{}),
+            .ready, .draft => try json(a, .{
+                .query = try fmt(a, "mutation($id:ID!) {{ {s}(input:{{pullRequestId:$id}}) {{ pullRequest {{ number }} }} }}", .{act.action.mutation().?}),
+                .variables = .{ .id = act.node_id },
+            }, .{}),
+            .viewed, .unviewed => try json(a, .{
+                .query = try fmt(a, "mutation($id:ID!, $path:String!) {{ {s}(input:{{pullRequestId:$id,path:$path}}) {{ pullRequest {{ number }} }} }}", .{act.action.mutation().?}),
+                .variables = .{ .id = act.node_id, .path = act.path },
+            }, .{}),
             else => return error.Invalid,
         };
-        return .{ .method = if (act.action == .merge) "PUT" else "POST", .path = path, .body = body };
+        const method: Str = switch (act.action) {
+            .merge => "PUT",
+            .close, .reopen => "PATCH",
+            else => "POST",
+        };
+        return .{ .method = method, .path = path, .body = body };
+    }
+    // shrink asks for fewer entries when a page of them is too large for one response.
+    pub fn shrink(q: *Query) bool {
+        if (q.kind != .timeline or q.size == 1) return false;
+        q.size = if (q.size > 5) 5 else 1;
+        return true;
     }
     pub fn consume(q: *Query, a: Allocator, bytes: Str, failed: bool, next: bool) !?Result {
         switch (q.stage) {
@@ -751,7 +993,11 @@ pub const Query = struct {
         if (q.stage == .fetch and q.graphql) {
             if (failed) return error.Upstream;
             const v = rpc.parse(a, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
-            return graphqlInbox(q, a, v);
+            return switch (q.kind) {
+                .files => q.changed(a, v),
+                .timeline => q.history(a, v),
+                else => graphqlInbox(q, a, v),
+            };
         }
         if (q.stage == .review_info) {
             // Optional GraphQL information cannot invalidate the REST conversation.
@@ -763,22 +1009,16 @@ pub const Query = struct {
             return .{ .detail = d };
         }
         if (failed) {
-            // A thread read failure must not hide the conversation already loaded.
-            if (q.stage == .threads) {
-                var d = q.found.?;
-                d.threadsFailed = true;
-                return .{ .detail = d };
-            }
             // A legacy commit-status read failure must not hide check-runs already loaded.
             if (q.stage == .statuses) {
                 return .{ .list = .{ .repo = q.repo, .items = q.check_items, .hasNext = q.check_next } };
             }
             return error.Upstream;
         }
-        // File lists keep only normalized metadata, never the patches or JSON trees.
+        // The files of a commit keep only normalized metadata, never the patches or JSON trees.
         var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer scratch.deinit();
-        const parser = if (q.kind == .files and q.mode == .list) scratch.allocator() else a;
+        const parser = if (q.kind == .files and q.mode == .list and q.commit.len != 0) scratch.allocator() else a;
         const v = rpc.parse(parser, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
         if (q.mode == .compare and q.stage == .fetch) return try comparison(a, q.compare_base, v, next);
         switch (q.stage) {
@@ -795,7 +1035,7 @@ pub const Query = struct {
                         return q.rejected("Pull request changed or is not ready to merge. Refresh and review it again.", "拉取请求已变化或暂不可合并，请刷新后重新确认。");
                 }
                 q.sha = sha;
-                q.stage = .fetch;
+                q.stage = if (q.kind == .artifacts) .runs else .fetch;
                 return null;
             },
             .base => {
@@ -824,38 +1064,34 @@ pub const Query = struct {
                 d.comments = comments;
                 d.moreComments = next;
                 q.found = d;
-                if (q.kind == .pulls and q.page == 1) {
-                    q.stage = .threads;
-                    return null;
-                }
                 return .{ .detail = d };
             },
-            .threads => {
-                if (v != .array or v.array.items.len > max_comments) return error.Response;
-                const threads = try a.alloc(Thread, v.array.items.len);
-                for (v.array.items, threads) |row, *thread| {
-                    const line = get(row, "line");
-                    const original = get(row, "original_line");
-                    const reply = get(row, "in_reply_to_id");
-                    thread.* = .{
-                        .id = try number(get(row, "id")),
-                        .path = try string(row, "path"),
-                        .line = if (line == .integer) line.integer else if (original == .integer) original.integer else 0,
-                        .author = try string(get(row, "user"), "login"),
-                        .body = try string(row, "body"),
-                        .created = try string(row, "created_at"),
-                        .replyTo = if (reply == .integer) reply.integer else 0,
-                    };
+            .runs => {
+                const rows = nodesOf(v, "workflow_runs") orelse return error.Response;
+                var runs: std.ArrayList(Run) = .empty;
+                for (rows[0..@min(rows.len, max_runs)]) |row| {
+                    // A skipped run has produced nothing.
+                    if (eq(text(get(row, "conclusion")), "skipped")) continue;
+                    try runs.append(a, .{ .id = try number(get(row, "id")), .name = text(get(row, "name")) });
                 }
-                var d = q.found.?;
-                d.threads = threads;
-                d.moreThreads = next;
-                if (validHex(d.headSha, 40)) {
-                    q.found = d;
-                    q.stage = .review_info;
-                    return null;
+                return q.nextRun(runs.items);
+            },
+            .artifacts => {
+                const rows = nodesOf(v, "artifacts") orelse return error.Response;
+                const run = q.runs[0];
+                for (rows) |row| {
+                    const id = try number(get(row, "id"));
+                    try q.file_items.append(a, .{
+                        .number = id,
+                        .title = try string(row, "name"),
+                        .state = if (flag(row, "expired")) "expired" else "available",
+                        .url = try fmt(a, "https://github.com/{s}/actions/runs/{d}/artifacts/{d}", .{ q.repo, run.id, id }),
+                        .author = run.name,
+                        .updatedAt = try string(row, "created_at"),
+                        .size = try countField(row, "size_in_bytes"),
+                    });
                 }
-                return .{ .detail = d };
+                return q.nextRun(q.runs[1..]);
             },
             .statuses => {
                 var merged: std.ArrayList(Item) = .empty;
@@ -888,19 +1124,18 @@ pub const Query = struct {
         const rows = switch (q.kind) {
             .checks => get(v, "check_runs"),
             .issues, .inbox => get(v, "items"),
+            .files => get(v, "files"),
             else => v,
         };
         if (rows != .array) return error.Response;
         if (q.kind == .files) {
-            if (rows.array.items.len > file_page_size) return error.Limit;
+            if (rows.array.items.len > commit_page_size) return error.Limit;
             for (rows.array.items) |row| {
-                if (q.file_items.items.len >= max_files) break;
                 // The file's number is its 1-based index across every page so
                 // the single-file detail endpoint (per_page=1&page=n) can find it.
-                const index: i64 = @intCast(q.file_items.items.len + 1);
-                try q.file_items.append(a, try q.file(a, row, index));
+                try q.file_items.append(a, try q.file(a, row, @intCast(q.file_items.items.len + 1)));
             }
-            if (next and q.page < max_file_pages and q.file_items.items.len < max_files) {
+            if (next and q.file_items.items.len < max_files) {
                 q.page += 1;
                 return null;
             }
@@ -924,12 +1159,62 @@ pub const Query = struct {
         }
         return .{ .list = .{ .repo = q.repo, .items = items, .hasNext = next } };
     }
+    fn nextRun(q: *Query, runs: []const Run) ?Result {
+        q.runs = runs;
+        if (runs.len == 0) return .{ .list = .{ .repo = q.repo, .items = q.file_items.items, .hasNext = false } };
+        q.stage = .artifacts;
+        return null;
+    }
+    fn changed(q: *Query, a: Allocator, v: Value) !?Result {
+        const files = get(get(get(get(v, "data"), "repository"), "pullRequest"), "files");
+        const rows = nodesOf(files, "nodes") orelse return error.Upstream;
+        if (rows.len > file_page_size) return error.Limit;
+        for (rows) |row| {
+            const path = text(get(row, "path"));
+            const change = text(get(row, "changeType"));
+            if (path.len == 0 or change.len == 0) return error.Response;
+            const state = try std.ascii.allocLowerString(a, if (eq(change, "DELETED")) "REMOVED" else change);
+            try q.file_items.append(a, .{
+                .number = @intCast(q.file_items.items.len + 1),
+                .title = path,
+                .state = state,
+                .author = "",
+                .url = try fmt(a, "https://github.com/{s}/pull/{d}/files", .{ q.repo, q.n }),
+                .additions = changedLines(row, "additions"),
+                .deletions = changedLines(row, "deletions"),
+                .viewed = eq(text(get(row, "viewerViewedState")), "VIEWED"),
+            });
+        }
+        const info = get(files, "pageInfo");
+        const next = text(get(info, "endCursor"));
+        const more = flag(info, "hasNextPage");
+        if (more and q.file_items.items.len < max_files and next.len != 0 and next.len <= 1024 and !eq(next, q.cursor)) {
+            q.cursor = next;
+            return null;
+        }
+        if (more) for (q.file_items.items) |*it| {
+            it.partial = true;
+        };
+        return .{ .list = .{ .repo = q.repo, .items = q.file_items.items, .hasNext = false } };
+    }
+    fn history(q: *Query, a: Allocator, v: Value) !?Result {
+        const items = get(get(get(get(v, "data"), "repository"), "pullRequest"), "timelineItems");
+        const rows = nodesOf(items, "nodes") orelse return error.Upstream;
+        if (rows.len > q.size) return error.Limit;
+        var events: std.ArrayList(Event) = .empty;
+        for (rows) |row| if (try event(a, row)) |e| try events.append(a, e);
+        const info = get(items, "pageInfo");
+        const more = flag(info, "hasPreviousPage");
+        const start = text(get(info, "startCursor"));
+        return .{ .timeline = .{ .events = events.items, .before = if (more and start.len <= 1024) start else "" } };
+    }
     fn detail(q: *Query, a: Allocator, v: Value) !?Result {
         if (q.kind == .files) {
-            if (v != .array or v.array.items.len != 1) return error.Response;
-            const row = v.array.items[0];
+            const rows = if (q.commit.len != 0) get(v, "files") else v;
+            if (rows != .array or rows.array.items.len != 1) return error.Response;
+            const row = rows.array.items[0];
             const item = try q.file(a, row, q.n);
-            return .{ .detail = .{ .title = item.title, .body = try string(row, "patch"), .state = item.state, .url = item.url, .author = item.author } };
+            return .{ .detail = .{ .title = item.title, .body = try string(row, "patch"), .state = item.state, .url = item.url, .author = "", .headRef = item.oldPath, .additions = item.additions, .deletions = item.deletions } };
         }
         const item = try q.normalize(a, v);
         if (item.number != q.n) return error.Response;
@@ -939,6 +1224,8 @@ pub const Query = struct {
             else => try string(v, "body"),
         };
         var d = Detail{ .title = item.title, .body = content, .state = item.state, .url = item.url, .author = item.author };
+        d.updatedAt = try string(v, "updated_at");
+        d.id = text(get(v, "node_id"));
         d.assignees = try restNames(a, v, "assignees", "login");
         d.milestone = text(get(get(v, "milestone"), "title"));
         d.reviewers = try restNames(a, v, "requested_reviewers", "login");
@@ -947,6 +1234,7 @@ pub const Query = struct {
             const labels = try a.alloc(Str, raw_labels.array.items.len);
             for (raw_labels.array.items, labels) |row, *label| label.* = try string(row, "name");
             d.labels = labels;
+            d.labelColors = try restNames(a, v, "labels", "color");
         }
         if (q.kind == .pulls) {
             const merged = get(v, "merged");
@@ -955,12 +1243,18 @@ pub const Query = struct {
             d.branch = try fmt(a, "{s} → {s}", .{ try string(get(v, "head"), "label"), try string(get(v, "base"), "ref") });
             d.headRef = text(get(get(v, "head"), "ref"));
             d.headSha = text(get(get(v, "head"), "sha"));
+            d.baseRef = text(get(get(v, "base"), "ref"));
+            d.additions = changedLines(v, "additions");
+            d.deletions = changedLines(v, "deletions");
+            d.changedFiles = changedLines(v, "changed_files");
             const mergeable = get(v, "mergeable");
             d.mergeable = if (mergeable == .bool) (if (mergeable.bool) "mergeable" else "conflicting") else if (eq(d.state, "open")) "unknown" else "";
         }
         if (q.kind != .pulls and q.kind != .issues) return .{ .detail = d };
+        // The history of a pull request is a list of its own.
+        if (q.kind == .pulls and !validHex(d.headSha, 40)) return .{ .detail = d };
         q.found = d;
-        q.stage = .comments;
+        q.stage = if (q.kind == .pulls) .review_info else .comments;
         return null;
     }
     fn rejected(q: *const Query, en: Str, zh: Str) Result {
@@ -971,10 +1265,13 @@ pub const Query = struct {
         const v = rpc.parse(a, bytes) catch Value.null;
         const merged = get(v, "merged");
         const not_merged = act.action == .merge and (merged != .bool or !merged.bool);
-        if (failed or not_merged) {
+        const errors = get(v, "errors");
+        // GraphQL answers 200 to a mutation it refuses.
+        const refused = if (act.action.mutation()) |name| (errors == .array and errors.array.items.len != 0) or
+            !sameNumber(get(get(get(get(v, "data"), name), "pullRequest"), "number"), q.n) else false;
+        if (failed or not_merged or refused) {
             // Surface GitHub's own reason (e.g. "Pull Request is not mergeable").
             var message = try string(v, "message");
-            const errors = get(v, "errors");
             if (errors == .array and errors.array.items.len > 0) message = first(text(get(errors.array.items[0], "message")), message);
             if (message.len > 512) message = message[0..512];
             if (!std.unicode.utf8ValidateSlice(message)) message = "";
@@ -997,8 +1294,11 @@ pub const Query = struct {
             .number = index,
             .title = try a.dupe(u8, name),
             .state = try a.dupe(u8, status),
-            .author = try fmt(a, "+{d} −{d}", .{ add.integer, del.integer }),
+            .author = "",
             .url = try fmt(a, "https://github.com/{s}/pull/{d}/files", .{ q.repo, if (q.mode == .detail) q.pr else q.n }),
+            .additions = add.integer,
+            .deletions = del.integer,
+            .oldPath = try a.dupe(u8, try string(v, "previous_filename")),
         };
     }
     fn normalize(q: Query, a: Allocator, v: Value) !Item {
@@ -1060,7 +1360,7 @@ pub const Query = struct {
                     }
                 }
             },
-            .files => unreachable,
+            .files, .timeline, .artifacts => unreachable,
         }
         if (item.title.len == 0 or item.state.len == 0) return error.Response;
         return item;
@@ -1076,12 +1376,13 @@ const inbox_query =
     \\    pullRequests(first: 10, after: $pullCursor, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) @include(if: $pulls) {
     \\      pageInfo { hasNextPage endCursor }
     \\      nodes {
-    \\        number title state url updatedAt isDraft headRefOid headRefName baseRefName
+    \\        number title state url updatedAt isDraft headRefOid headRefName baseRefName additions deletions mergeable
     \\        author { login }
     \\        assignees(first: 10) { pageInfo { hasNextPage } nodes { login } }
-    \\        labels(first: 20) { pageInfo { hasNextPage } nodes { name } }
+    \\        labels(first: 20) { pageInfo { hasNextPage } nodes { name color } }
     \\        reviewRequests(first: 100) { pageInfo { hasNextPage } nodes { requestedReviewer { ... on User { login } } } }
     \\        reviews(last: 100) { pageInfo { hasPreviousPage } nodes { author { login } state submittedAt commit { oid } } }
+    \\        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     \\      }
     \\    }
     \\    issues(first: 10, after: $issueCursor, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) @include(if: $issues) {
@@ -1089,13 +1390,16 @@ const inbox_query =
     \\      nodes {
     \\        number title state url updatedAt author { login }
     \\        assignees(first: 10) { pageInfo { hasNextPage } nodes { login } }
-    \\        labels(first: 20) { pageInfo { hasNextPage } nodes { name } }
+    \\        labels(first: 20) { pageInfo { hasNextPage } nodes { name color } }
     \\      }
     \\    }
     \\  }
     \\}
 ;
 
+fn sameNumber(v: Value, n: i64) bool {
+    return v == .integer and v.integer == n;
+}
 fn flag(v: Value, key: Str) bool {
     const x = get(v, key);
     return x == .bool and x.bool;
@@ -1183,6 +1487,32 @@ fn reviewStatus(a: Allocator, node: Value, viewer: Str, partial: *bool) !Str {
     }
     return "unknown";
 }
+fn checkState(node: Value) Str {
+    const commits = childNodes(node, "commits") orelse return "";
+    if (commits.len == 0) return "";
+    return rollup(get(commits[0], "commit"));
+}
+fn rollup(commit: Value) Str {
+    const state = text(get(get(commit, "statusCheckRollup"), "state"));
+    if (eq(state, "SUCCESS")) return "success";
+    if (eq(state, "FAILURE") or eq(state, "ERROR")) return "failure";
+    return if (eq(state, "PENDING") or eq(state, "EXPECTED")) "pending" else "";
+}
+fn changedLines(node: Value, key: Str) i64 {
+    const n = get(node, key);
+    return if (n == .integer and n.integer > 0 and n.integer <= max_id) n.integer else 0;
+}
+// A sign-in may read the repository but not its checks. GitHub then answers with everything else.
+fn onlyChecksMissing(errors: []const Value) bool {
+    for (errors) |e| {
+        const path = get(e, "path");
+        if (path != .array) return false;
+        for (path.array.items) |part| {
+            if (eq(text(part), "statusCheckRollup")) break;
+        } else return false;
+    }
+    return true;
+}
 fn graphqlPull(a: Allocator, node: Value, viewer: Str, repo: Str) !Item {
     const title = text(get(node, "title"));
     const url = text(get(node, "url"));
@@ -1207,11 +1537,16 @@ fn graphqlPull(a: Allocator, node: Value, viewer: Str, repo: Str) !Item {
         .baseRef = text(get(node, "baseRefName")),
         .updatedAt = text(get(node, "updatedAt")),
         .labels = try names(a, node, "labels", "name"),
+        .labelColors = try names(a, node, "labels", "color"),
         .assignees = try names(a, node, "assignees", "login"),
         .reviewers = reviewers.items,
         .reviewStatus = status,
         .draft = flag(node, "isDraft"),
         .partial = partial,
+        .additions = changedLines(node, "additions"),
+        .deletions = changedLines(node, "deletions"),
+        .conflict = eq(text(get(node, "mergeable")), "CONFLICTING"),
+        .checks = checkState(node),
     };
 }
 fn graphqlIssue(a: Allocator, node: Value, viewer: Str, repo: Str) !Item {
@@ -1230,13 +1565,14 @@ fn graphqlIssue(a: Allocator, node: Value, viewer: Str, repo: Str) !Item {
         .pull = false,
         .updatedAt = text(get(node, "updatedAt")),
         .labels = try names(a, node, "labels", "name"),
+        .labelColors = try names(a, node, "labels", "color"),
         .assignees = try names(a, node, "assignees", "login"),
         .partial = partial,
     };
 }
 fn graphqlInbox(q: *Query, a: Allocator, v: Value) !?Result {
     const errors = get(v, "errors");
-    if (errors == .array and errors.array.items.len != 0) return error.Upstream;
+    if (errors == .array and !onlyChecksMissing(errors.array.items)) return error.Upstream;
     const data = get(v, "data");
     const viewer = text(get(get(data, "viewer"), "login"));
     if (!validLogin(viewer) or (q.page != 1 and !eq(q.graph_viewer, viewer))) return error.Response;
@@ -1385,26 +1721,7 @@ pub fn repos(a: Allocator, p: Value) !Repos {
     if (eq(action, "get")) return readRepos(a);
     // Lock a stable sibling, not the inode replaced by the atomic save. Never
     // block the RPC loop waiting for a second backend in another window.
-    const dir = std.Io.Dir.cwd();
-    const path = repos_file ++ ".lock";
-    const lock = dir.createFile(sys.io, path, .{
-        .exclusive = true,
-        .lock = .exclusive,
-        .lock_nonblocking = true,
-        .permissions = if (sys.windows) .default_file else .fromMode(0o600),
-    }) catch |err| switch (err) {
-        error.PathAlreadyExists => blk: {
-            if ((try dir.statFile(sys.io, path, .{ .follow_symlinks = false })).kind != .file) return error.Invalid;
-            break :blk dir.openFile(sys.io, path, .{
-                .mode = .read_write,
-                .follow_symlinks = false,
-                .lock = .exclusive,
-                .lock_nonblocking = true,
-            }) catch |open_err| return if (open_err == error.WouldBlock) error.Busy else open_err;
-        },
-        error.WouldBlock => return error.Busy,
-        else => return err,
-    };
+    const lock = try sys.lockFile(repos_file ++ ".lock");
     defer lock.close(sys.io);
     var saved = try readRepos(a);
     var reg: std.ArrayList(Str) = .empty;

@@ -156,6 +156,7 @@ fi
 if [[ $mode != package ]]; then
     "$zig" fmt --check frontend/*.zig
     "$zig" test frontend/markdown.zig
+    "$zig" test frontend/syntax.zig
     git -C "$core" show "$core_rev:shared/plugins/contract/v1/plugin-manifest.schema.json" > "$work/schema.json"
     "$python" -c 'import json,jsonschema,sys; jsonschema.validate(*[json.load(open(p)) for p in sys.argv[1:]])' "$pkg/plugin.json" "$work/schema.json"
     native_libs=$(cat "$cache/native-static-libs.txt")
@@ -175,7 +176,7 @@ if [[ $mode != package ]]; then
         "${race[@]}" -run "^($panels)$" .
         "${race[@]}" -run "^($reviews)$" .
         "${race[@]}" -skip "^($panels|$reviews)$" .
-        GITHUB_PANEL_ISOLATED=1 "${race[@]}" -run '^Test(AccountChangeDropsDraft|RevocationWakesOtherSurface|PreferenceSyncKeepsCreateTarget|HiddenSurfaceSkipsRefresh|HiddenViewRechecksIdentity)$' .
+        GITHUB_PANEL_ISOLATED=1 "${race[@]}" -run '^Test(AccountChangeDropsDraft|RevocationWakesOtherSurface|PreferenceSyncKeepsCreateTarget|HiddenSurfaceSkipsRefresh|HiddenViewRechecksIdentity|PageWidths|CodeFolders|MixedReviewRows)$' .
     )
     if [[ $mode == check ]]; then
         "$zig" fmt --check backend/*.zig

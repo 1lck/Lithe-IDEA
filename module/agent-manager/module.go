@@ -51,6 +51,7 @@ type module struct {
 	providerKeys *credentials.ProviderKeyStore
 	settings     preferences
 	streams      generationStreams
+	runs         agentRuns
 	libraryReady bool // guarded by configuring
 	// state is the plugin's own directory, home the user's.
 	state, home string

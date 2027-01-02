@@ -160,6 +160,11 @@ func (a *Chat) restConversation(p *Project, conversation *Conversation, idle tim
 					conversation.rested = &agents.Header{Model: header.Model, Usage: header.Usage, RateLimits: header.RateLimits, RatePlan: header.RatePlan, Plan: header.Plan}
 					return
 				}
+				if answer.Reason == "notResumable" && conversation.run != nil && idle == 0 {
+					conversation.rest = nil
+					a.closeRunSession(p, conversation)
+					return
+				}
 				retry := idle
 				if answer.RetryAfterMilliseconds > 0 {
 					retry = time.Duration(answer.RetryAfterMilliseconds) * time.Millisecond
