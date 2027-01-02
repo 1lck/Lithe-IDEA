@@ -21,16 +21,17 @@ import (
 const (
 	grantWorkspace = "workspace"
 
-	methodListContexts   = pluginhost.MethodPrefix + "workspace/listContexts"
-	methodGetContext     = pluginhost.MethodPrefix + "workspace/getContext"
-	methodGetFolders     = pluginhost.MethodPrefix + "workspace/getFolders"
-	methodDisposeSub     = pluginhost.MethodPrefix + "subscriptions/dispose"
-	methodLSRequest      = pluginhost.MethodPrefix + "languageServer/request"
-	methodLSNotify       = pluginhost.MethodPrefix + "languageServer/notify"
-	methodLSSetStatus    = pluginhost.MethodPrefix + "languageServer/setStatus"
-	notifyDidChangeCtxs  = pluginhost.MethodPrefix + "workspace/didChangeContexts"
-	notifyLSState        = pluginhost.MethodPrefix + "languageServer/didChangeState"
-	notifyLSNotification = pluginhost.MethodPrefix + "languageServer/didReceiveNotification"
+	methodListContexts    = pluginhost.MethodPrefix + "workspace/listContexts"
+	methodGetContext      = pluginhost.MethodPrefix + "workspace/getContext"
+	methodGetFolders      = pluginhost.MethodPrefix + "workspace/getFolders"
+	methodWorkspaceRetain = pluginhost.MethodPrefix + "workspace/retain"
+	methodDisposeSub      = pluginhost.MethodPrefix + "subscriptions/dispose"
+	methodLSRequest       = pluginhost.MethodPrefix + "languageServer/request"
+	methodLSNotify        = pluginhost.MethodPrefix + "languageServer/notify"
+	methodLSSetStatus     = pluginhost.MethodPrefix + "languageServer/setStatus"
+	notifyDidChangeCtxs   = pluginhost.MethodPrefix + "workspace/didChangeContexts"
+	notifyLSState         = pluginhost.MethodPrefix + "languageServer/didChangeState"
+	notifyLSNotification  = pluginhost.MethodPrefix + "languageServer/didReceiveNotification"
 )
 
 // registerHostServices wires the baseline host service handlers served during
@@ -51,6 +52,7 @@ func (s *Service) registerHostServices() error {
 		{methodBuildWatchConfiguration, s.handleBuildWatchConfiguration},
 		{methodGetContext, s.handleGetContext},
 		{methodGetFolders, s.handleGetFolders},
+		{methodWorkspaceRetain, s.handleWorkspaceRetain},
 		{methodToolsResolve, s.handleToolsResolve},
 		{methodRecentProjectsList, s.handleRecentProjectsList},
 		{methodRecentProjectsEdit, s.handleRecentProjectsEdit},
@@ -197,6 +199,36 @@ func (s *Service) handleGetFolders(ctx context.Context, params json.RawMessage) 
 		return nil, contextFailure(err)
 	}
 	return marshalResult(map[string]any{"folders": s.contextJSON(caller.PluginID, workspace).Folders})
+}
+
+// handleWorkspaceRetain grants at most one non-passive host resource lease per
+// (session, workspace context) so a backend holding an active user-enabled
+// background listener or bridge stays alive while the workspace stays open.
+// Releasing the subscription, closing the workspace, or ending the session
+// drops the lease and restores normal idle reclamation.
+func (s *Service) handleWorkspaceRetain(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+	var request contextParams
+	if err := decodeStrict(params, &request); err != nil {
+		return nil, invalidParams(err)
+	}
+	caller, session, refusal := s.buildCaller(ctx)
+	if refusal != nil {
+		return nil, refusal
+	}
+	workspace, err := s.Contexts.Lookup(request.Context)
+	if err != nil {
+		return nil, contextFailure(err)
+	}
+	id := s.resources.addUniqueForContext(caller, workspace.ContextID, retainPool)
+	if id == "" {
+		return nil, failure(CodeLimitExceeded, "The backend already holds a workspace lease for this context.")
+	}
+	if _, err := s.Contexts.Lookup(request.Context); err != nil || session.isEnded() {
+		s.resources.dispose(caller, id)
+		return nil, failure(pluginhost.CodeCancelled, "The workspace or backend session ended.")
+	}
+	session.touch()
+	return marshalResult(map[string]string{"subscriptionID": id})
 }
 
 func marshalResult(value any) (json.RawMessage, *pluginhost.Failure) {

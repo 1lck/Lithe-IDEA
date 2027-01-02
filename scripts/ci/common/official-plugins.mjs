@@ -36,7 +36,9 @@ export function plan(catalog, lock, target) {
   const files = new Set();
   const result = [];
   for (const item of catalog.plugins) {
-    if ((!item.defaultBundled && !item.updateOnly) || (item.target && item.target !== target)) continue;
+    const modes = Number(Boolean(item.defaultBundled)) + Number(Boolean(item.optional)) + Number(Boolean(item.updateOnly));
+    if (modes > 1) throw Error('Conflicting module distribution flags');
+    if (modes === 0 || (item.target && item.target !== target)) continue;
     const { id, version, localArchive } = item;
     if (![id, version].every(v => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(v)) ||
         typeof localArchive !== 'string' || !localArchive.split('/').every(v => /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(v)) || files.has(localArchive.toLowerCase())) throw Error('Invalid or duplicate module path');

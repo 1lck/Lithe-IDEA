@@ -293,7 +293,6 @@ func (a *App) scheduleDocumentChecks(p *project) {
 func (a *App) finishDocumentCheck(p *project, d *document, path string, missing bool, baseline rope.Rope, content editorview.Content, changed, prepared bool, err error, data []byte) {
 	p.docs.checking--
 	d.checking = false
-	defer d.sync.signalChange()
 	if p.docs.find(d.id) == d {
 		if d.path != path || d.recreateMissing != missing {
 			d.checkPending = true

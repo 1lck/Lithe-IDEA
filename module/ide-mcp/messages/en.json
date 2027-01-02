@@ -2,7 +2,7 @@
   "title": "Connect an external assistant to this project",
   "noProject": "Open one trusted local project to use this connection.",
   "enable": "Enable IDE connection",
-  "help": "Clients can read diagnostics, code locations, build information and console output for this project. Logs can contain sensitive information. Closing the project revokes access.",
+  "help": "Clients can inspect build models, run configurations and console output for this project. Logs can contain sensitive information. Closing the project revokes access.",
   "configure": "Allow changes to build options",
   "configureHelp": "Writes local build configuration overrides for this project and reloads the build model.",
   "execute": "Allow build, run, restart and stop",

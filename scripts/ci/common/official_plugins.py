@@ -53,7 +53,10 @@ def previous(releases, version):
 def inventory(catalog):
     result = {}
     for p in catalog['plugins']:
-        if not (p.get('defaultBundled') or p.get('updateOnly')):
+        modes = sum(bool(p.get(flag)) for flag in ('defaultBundled', 'optional', 'updateOnly'))
+        if modes > 1:
+            raise ValueError('Conflicting module distribution flags')
+        if modes == 0:
             continue
         target = p['target']
         module = p['localArchive'].split('/')[0]

@@ -54,6 +54,11 @@ func (h sdkHost) methods() (map[string]bool, error) {
 		}
 		out[t.method] = ok
 	}
+	if ok, err := api.Supports(prefix + "workspace/retain"); err == nil {
+		out["workspace/retain"] = ok
+	} else {
+		return nil, err
+	}
 	return out, nil
 }
 func (h sdkHost) call(ctx context.Context, method string, params object) (json.RawMessage, error) {
@@ -64,7 +69,7 @@ func (h sdkHost) call(ctx context.Context, method string, params object) (json.R
 		return nil, err
 	}
 	result, err := h.handle.Host().WithCancellation(token).Request(prefix+method, params)
-	if err != nil && ctx.Err() == nil {
+	if err != nil && ctx.Err() == nil && method != "subscriptions/dispose" {
 		_ = h.handle.Diagnostics().Degraded(settingsFunction, "workspace.request")
 	}
 	return result, err

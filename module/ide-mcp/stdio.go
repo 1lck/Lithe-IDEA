@@ -16,7 +16,7 @@ import (
 const (
 	protocol       = "2026-07-28"
 	stableProtocol = "2025-11-25"
-	instructions   = "Use only the connected project. Inspect tools and grants first. After edits, check each changed file with lithe_check_changes when available. Fix errors first. Checking or unavailable is inconclusive. A clean file does not prove a successful build. Never repeat a timed-out mutation without inspecting operations."
+	instructions   = "Use only the connected project. Inspect tools and grants first. Inspect build models and run configurations before executing them. Never repeat a timed-out mutation without inspecting operations."
 )
 
 type rpcRequest struct {

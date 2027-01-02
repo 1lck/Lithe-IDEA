@@ -33,25 +33,21 @@ func TestIDEBuildInspectListsInstancesAndTheirIdentities(t *testing.T) {
 	p.build.selected = 0
 	p.build.projectID, p.build.targetID = "app", "run"
 
-	inspect := (workspaceInspectQuery{Section: "summary", Limit: 20}).page(workspaceBuildStatus(p), p.build.instances, p.build.selected).(map[string]any)
-	details := func(section string) []map[string]any {
-		r := (workspaceInspectQuery{InstanceID: "gradle", Section: section, Limit: 20}).page(workspaceBuildStatus(p), p.build.instances[:1], 0).(map[string]any)
-		return r["items"].([]map[string]any)
-	}
+	inspect := workspaceActionBuildInspect(p).(map[string]any)
 	instances := inspect["instances"].([]map[string]any)
 	if len(instances) != 2 || instances[0]["instanceID"] != "gradle" || instances[0]["pluginID"] != "dev.lithe.test.builder" || !instances[0]["selected"].(bool) {
 		t.Fatalf("instances = %#v", instances)
 	}
-	declared := details("declaredTasks")
+	declared := instances[0]["declaredTasks"].([]map[string]any)
 	if len(declared) != 2 || declared[1]["requiresUserArguments"] != true {
 		t.Fatalf("declared tasks = %#v", declared)
 	}
-	targets := details("targets")
+	targets := instances[0]["targets"].([]map[string]any)
 	if len(targets) != 1 || targets[0]["targetID"] != "run" {
 		t.Fatalf("targets = %#v", targets)
 	}
 	// A model that failed to load carries no identities and keeps the reason.
-	if instances[1]["modelLoaded"].(bool) || instances[1]["targetCount"] != 0 || instances[1]["modelError"] == "" {
+	if instances[1]["modelLoaded"].(bool) || len(instances[1]["targets"].([]map[string]any)) != 0 || instances[1]["modelError"] == "" {
 		t.Fatalf("failed instance = %#v", instances[1])
 	}
 	selected := inspect["selected"].(map[string]any)

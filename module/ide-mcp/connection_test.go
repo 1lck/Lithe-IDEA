@@ -18,22 +18,32 @@ import (
 )
 
 type fakeHost struct {
-	mu      sync.Mutex
-	calls   []object
-	nextErr error
-	onCall  func(context.Context, string, object) (json.RawMessage, error)
+	mu          sync.Mutex
+	calls       []object
+	calledNames []string
+	withRetain  bool
+	nextErr     error
+	onCall      func(context.Context, string, object) (json.RawMessage, error)
 }
 
 func (f *fakeHost) methods() (map[string]bool, error) {
 	available := map[string]bool{}
 	for _, t := range inventory() {
-		available[t.method] = true
+		if t.method != "" {
+			available[t.method] = true
+		}
+	}
+	if f.withRetain {
+		available["workspace/retain"] = true
 	}
 	return available, nil
 }
 func (f *fakeHost) call(ctx context.Context, method string, args object) (json.RawMessage, error) {
 	f.mu.Lock()
-	f.calls = append(f.calls, args)
+	f.calledNames = append(f.calledNames, method)
+	if method != "workspace/retain" && method != "subscriptions/dispose" {
+		f.calls = append(f.calls, args)
+	}
 	hook := f.onCall
 	if hook == nil && f.nextErr != nil {
 		err := f.nextErr
@@ -44,6 +54,12 @@ func (f *fakeHost) call(ctx context.Context, method string, args object) (json.R
 	f.mu.Unlock()
 	if hook != nil {
 		return hook(ctx, method, args)
+	}
+	if method == "workspace/retain" {
+		return json.Marshal(object{"subscriptionID": "lease-1"})
+	}
+	if method == "subscriptions/dispose" {
+		return json.Marshal(object{})
 	}
 	return json.Marshal(object{"method": method, "sample": "one-copy-only"})
 }
@@ -70,7 +86,7 @@ func TestRealLoopbackAndStdio(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"lithe_definition","arguments":{"path":"a.c","line":1,"column":2}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"lithe_build_inspect","arguments":{}}}`,
 	}
 	for _, format := range []string{"structured", "text"} {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -99,7 +115,7 @@ func TestRealLoopbackAndStdio(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if init.ID != 1 || !strings.Contains(init.Result.Instructions, "lithe_check_changes") || len(list.Result.Tools) != 17 || reply.ID != 3 || reply.Result.IsError {
+		if init.ID != 1 || !strings.Contains(init.Result.Instructions, "connected project") || len(list.Result.Tools) != 11 || reply.ID != 3 || reply.Result.IsError {
 			t.Fatal("unexpected initialization, tool exposure, or result")
 		}
 		if (format == "structured") != (reply.Result.StructuredContent != nil) {
@@ -108,7 +124,7 @@ func TestRealLoopbackAndStdio(t *testing.T) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.calls) != 2 || h.calls[0]["kind"] != "definition" || h.calls[0]["context"] != c.workspace.reference {
+	if len(h.calls) != 2 || h.calls[0]["context"] != c.workspace.reference {
 		t.Fatalf("bad host projection %+v", h.calls)
 	}
 }
@@ -122,11 +138,9 @@ func TestIndependentGrantsAndValidation(t *testing.T) {
 	}{
 		{"lithe_run_start", object{}, "PERMISSION_DENIED"},
 		{"lithe_build_configure", object{}, "PERMISSION_DENIED"},
-		{"lithe_check_changes", object{"path": "../outside"}, "INVALID_ARGUMENTS"},
-		{"lithe_definition", object{"path": "a.c", "line": json.Number("0"), "column": json.Number("1")}, "INVALID_ARGUMENTS"},
-		{"lithe_check_changes", object{"path": "a.c", "waitMilliseconds": json.Number("5001")}, "INVALID_ARGUMENTS"},
-		{"lithe_operation_output", object{"operationID": "a", "cursor": "x", "tailLines": json.Number("5")}, "INVALID_ARGUMENTS"},
-		{"lithe_diagnostics", object{"context": object{}}, "INVALID_ARGUMENTS"},
+		{"lithe_operation_output", object{}, "INVALID_ARGUMENTS"},
+		{"lithe_operation_output", object{"operationID": "   "}, "INVALID_ARGUMENTS"},
+		{"lithe_build_inspect", object{"context": object{}}, "INVALID_ARGUMENTS"},
 		{"lithe_sessions_read", object{}, "NOT_SUPPORTED"},
 	} {
 		got := c.invoke(t.Context(), call{tc.name, tc.args})
@@ -241,7 +255,7 @@ func TestProjectWorkflowGrants(t *testing.T) {
 				t.Fatalf("%s: %s", test.name, data)
 			}
 			if test.method == "" {
-				if result.Permissions != g || len(result.Tools) != 17 || len(h.calls) != before {
+				if result.Permissions != g || len(result.Tools) != 11 || len(h.calls) != before {
 					t.Fatal("wrong project metadata")
 				}
 			} else if len(h.calls) != before+1 || h.calls[before]["context"] != c.workspace.reference {
@@ -300,7 +314,7 @@ func TestHostFailureCodeMapping(t *testing.T) {
 		h.mu.Lock()
 		h.nextErr = tc.err
 		h.mu.Unlock()
-		data, _ := json.Marshal(c.invoke(t.Context(), call{"lithe_diagnostics", object{}}))
+		data, _ := json.Marshal(c.invoke(t.Context(), call{"lithe_build_inspect", object{}}))
 		if !strings.Contains(string(data), `"`+tc.want+`"`) {
 			t.Fatalf("%v mapped to %s, want %s", tc.err, data, tc.want)
 		}
@@ -371,7 +385,7 @@ func TestGrantTogglePreservesReadOnlyAndCancelsMutatingWithPermissionDenied(t *t
 	h.mu.Lock()
 	h.onCall = func(ctx context.Context, method string, _ object) (json.RawMessage, error) {
 		switch method {
-		case "diagnostics/read":
+		case "build/inspect":
 			close(readStarted)
 			select {
 			case <-releaseRead:
@@ -391,7 +405,7 @@ func TestGrantTogglePreservesReadOnlyAndCancelsMutatingWithPermissionDenied(t *t
 
 	readRes := make(chan any, 1)
 	execRes := make(chan any, 1)
-	go func() { readRes <- c.invoke(t.Context(), call{"lithe_diagnostics", object{}}) }()
+	go func() { readRes <- c.invoke(t.Context(), call{"lithe_build_inspect", object{}}) }()
 	go func() { execRes <- c.invoke(t.Context(), call{"lithe_run_start", object{"configurationID": "app"}}) }()
 
 	deadline := time.NewTimer(3 * time.Second)
@@ -434,7 +448,7 @@ func TestGrantTogglePreservesReadOnlyAndCancelsMutatingWithPermissionDenied(t *t
 	h.mu.Lock()
 	h.onCall = func(ctx context.Context, method string, _ object) (json.RawMessage, error) {
 		switch method {
-		case "diagnostics/read":
+		case "build/inspect":
 			close(readStarted2)
 		case "run/startConfiguration":
 			close(execStarted2)
@@ -446,7 +460,7 @@ func TestGrantTogglePreservesReadOnlyAndCancelsMutatingWithPermissionDenied(t *t
 
 	readRes2 := make(chan any, 1)
 	execRes2 := make(chan any, 1)
-	go func() { readRes2 <- c.invoke(t.Context(), call{"lithe_diagnostics", object{}}) }()
+	go func() { readRes2 <- c.invoke(t.Context(), call{"lithe_build_inspect", object{}}) }()
 	go func() { execRes2 <- c.invoke(t.Context(), call{"lithe_run_start", object{"configurationID": "app"}}) }()
 
 	for _, ch := range []chan struct{}{readStarted2, execStarted2} {
@@ -469,5 +483,27 @@ func TestGrantTogglePreservesReadOnlyAndCancelsMutatingWithPermissionDenied(t *t
 		case <-deadline.C:
 			t.Fatalf("%s call did not cancel after workspace close", name)
 		}
+	}
+}
+
+func TestWorkspaceRetainLeaseAcquiredAndDisposed(t *testing.T) {
+	dir := t.TempDir()
+	host := &fakeHost{withRetain: true}
+	c, err := openConnection(dir, workspace{reference{"retain", 4}, "project", dir}, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.mu.Lock()
+	retained := len(host.calledNames) == 1 && host.calledNames[0] == "workspace/retain"
+	host.mu.Unlock()
+	if !retained || c.lease != "lease-1" {
+		t.Fatalf("workspace/retain not acquired: calls=%v lease=%q", host.calledNames, c.lease)
+	}
+	c.close()
+	c.close()
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if len(host.calledNames) != 2 || host.calledNames[1] != "subscriptions/dispose" {
+		t.Fatalf("workspace lease not disposed once on close: %v", host.calledNames)
 	}
 }

@@ -88,8 +88,15 @@ class OfficialPackages(unittest.TestCase):
         self.assertEqual(p.previous(rows, '1.0.11')['tag_name'], 'desktop-v1.0.9')
 
     def test_inventory(self):
-        self.assertEqual(p.inventory({'plugins': [ALPHA, {**ALPHA, 'id': 'dev.lithe.test.hidden', 'defaultBundled': False}]}),
-                         {ALPHA_ZIP: dict(target='linux-amd64', module='alpha', id='dev.lithe.test.alpha', version='0.1.1')})
+        opt = {'id': 'dev.lithe.test.opt', 'version': '0.1.0', 'defaultBundled': False, 'optional': True,
+               'localArchive': 'opt/dist/package', 'target': 'linux-amd64'}
+        opt_zip = 'dev.lithe.test.opt-0.1.0-linux-amd64.zip'
+        self.assertEqual(p.inventory({'plugins': [ALPHA, opt, {**ALPHA, 'id': 'dev.lithe.test.hidden', 'defaultBundled': False}]}),
+                         {ALPHA_ZIP: dict(target='linux-amd64', module='alpha', id='dev.lithe.test.alpha', version='0.1.1'),
+                          opt_zip: dict(target='linux-amd64', module='opt', id='dev.lithe.test.opt', version='0.1.0')})
+        for bad in ({**ALPHA, 'optional': True}, {**opt, 'updateOnly': True}, {**ALPHA, 'updateOnly': True}):
+            with self.assertRaisesRegex(ValueError, 'Conflicting module distribution flags'):
+                p.inventory({'plugins': [bad]})
         for bad in ({**ALPHA, 'target': 'windows-arm64'}, {**ALPHA, 'target': '../bad'}, {**ALPHA, 'version': '../bad'}):
             with self.assertRaisesRegex(ValueError, 'Invalid module identity or target'):
                 p.inventory({'plugins': [bad]})

@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/plugindiag"
 )
 
 // A run may report preparation while its process is starting.
@@ -41,9 +39,6 @@ type workspaceOperation struct {
 	endSequence int
 	// launched is closed when the execution leaves preparation, however it does.
 	launched chan struct{}
-	finished chan struct{}
-	// Only diagnostics decoded for this execution may accompany its exit code.
-	diagnostics *plugindiag.Set
 }
 
 // terminal reports whether the execution ended.
@@ -85,7 +80,6 @@ func (o *workspaceOperation) settle(state string, exitCode *int, end int, failur
 	}
 	o.leavePreparing()
 	o.State, o.ExitCode, o.endSequence = state, exitCode, end
-	close(o.finished)
 	if state == "failed" {
 		o.failure = failure
 	}
@@ -108,7 +102,6 @@ func (p *project) recordWorkspaceOperation(kind, label, configuration string) *w
 		ConfigurationID: configuration,
 		endSequence:     -1,
 		launched:        make(chan struct{}),
-		finished:        make(chan struct{}),
 	}
 	p.workspaceAction.current = operation
 	return operation
@@ -188,10 +181,8 @@ func (p *project) workspaceOperationText(operation *workspaceOperation) string {
 // action's value or the shared failure shape.
 func (a *App) dispatchWorkspaceAction(ctx context.Context, conn *workspaceAccess, name string, arguments json.RawMessage) any {
 	switch name {
-	case workspaceDiagnostics, workspaceCheckChanges, "symbols/query":
-		return a.queryWorkspace(ctx, conn, name, arguments)
 	case "build/inspect":
-		return a.workspaceBuildPage(ctx, conn, arguments)
+		return a.onWorkspaceProject(ctx, conn, workspaceActionBuildInspect)
 	case "build/reload":
 		var args struct {
 			InstanceID string `json:"instanceID"`
@@ -232,14 +223,6 @@ func (a *App) dispatchWorkspaceAction(ctx context.Context, conn *workspaceAccess
 		if args.ModelTaskID != "" && args.TargetID != "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "A target cannot be supplied with a model task")
 		}
-		if args.WaitMilliseconds != nil && (*args.WaitMilliseconds < 0 || *args.WaitMilliseconds > 5000) {
-			return workspaceActionFailure("INVALID_ARGUMENTS", "waitMilliseconds must be between 0 and 5000")
-		}
-		if args.WaitMilliseconds != nil {
-			return a.awaitWorkspaceLaunch(ctx, conn, args.WaitMilliseconds, func(p *project) (*workspaceOperation, any) {
-				return a.workspaceActionBuildExecute(p, args)
-			})
-		}
 		return a.onWorkspaceProject(ctx, conn, func(p *project) any {
 			operation, failure := a.workspaceActionBuildExecute(p, args)
 			if failure != nil {
@@ -251,30 +234,22 @@ func (a *App) dispatchWorkspaceAction(ctx context.Context, conn *workspaceAccess
 		return a.onWorkspaceProject(ctx, conn, func(p *project) any { return workspaceActionRunList(p) })
 	case "run/startConfiguration":
 		var args struct {
-			WaitMilliseconds *int   `json:"waitMilliseconds"`
-			ConfigurationID  string `json:"configurationID"`
+			ConfigurationID string `json:"configurationID"`
 		}
 		if err := workspaceActionDecodeArguments(arguments, &args); err != nil || args.ConfigurationID == "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "configurationID is required")
 		}
-		if args.WaitMilliseconds != nil && (*args.WaitMilliseconds < 0 || *args.WaitMilliseconds > 5000) {
-			return workspaceActionFailure("INVALID_ARGUMENTS", "waitMilliseconds must be between 0 and 5000")
-		}
-		return a.awaitWorkspaceLaunch(ctx, conn, args.WaitMilliseconds, func(p *project) (*workspaceOperation, any) {
+		return a.awaitWorkspaceLaunch(ctx, conn, func(p *project) (*workspaceOperation, any) {
 			return a.workspaceActionRunStart(p, args.ConfigurationID)
 		})
 	case "run/restartOperation":
 		var args struct {
-			WaitMilliseconds *int   `json:"waitMilliseconds"`
-			OperationID      string `json:"operationID"`
+			OperationID string `json:"operationID"`
 		}
 		if err := workspaceActionDecodeArguments(arguments, &args); err != nil || args.OperationID == "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "operationID is required")
 		}
-		if args.WaitMilliseconds != nil && (*args.WaitMilliseconds < 0 || *args.WaitMilliseconds > 5000) {
-			return workspaceActionFailure("INVALID_ARGUMENTS", "waitMilliseconds must be between 0 and 5000")
-		}
-		return a.awaitWorkspaceLaunch(ctx, conn, args.WaitMilliseconds, func(p *project) (*workspaceOperation, any) {
+		return a.awaitWorkspaceLaunch(ctx, conn, func(p *project) (*workspaceOperation, any) {
 			return a.workspaceActionRunRestart(p, args.OperationID)
 		})
 	case "operations/list":
@@ -286,12 +261,12 @@ func (a *App) dispatchWorkspaceAction(ctx context.Context, conn *workspaceAccess
 			return map[string]any{"operations": operations}
 		})
 	case "operations/readOutput":
-		var args workspaceOutputQuery
+		var args struct {
+			OperationID string `json:"operationID"`
+			Cursor      string `json:"cursor"`
+		}
 		if err := workspaceActionDecodeArguments(arguments, &args); err != nil || args.OperationID == "" {
 			return workspaceActionFailure("INVALID_ARGUMENTS", "operationID is required")
-		}
-		if args.TailLines != 0 || args.Level != "" || args.Contains != "" {
-			return a.workspaceFilteredOutput(ctx, conn, args)
 		}
 		return a.workspaceOperationOutput(ctx, conn, args.OperationID, args.Cursor)
 	case "operations/stop":
@@ -379,7 +354,7 @@ func (a *App) onWorkspaceProjectLater(ctx context.Context, conn *workspaceAccess
 // awaitWorkspaceLaunch starts an execution with start on the window thread and answers once it
 // launched, or after workspaceActionLaunchWait with the state it reached. An execution that failed
 // before it launched is answered with LAUNCH_FAILED and the reason.
-func (a *App) awaitWorkspaceLaunch(ctx context.Context, conn *workspaceAccess, waitMilliseconds *int, start func(*project) (*workspaceOperation, any)) any {
+func (a *App) awaitWorkspaceLaunch(ctx context.Context, conn *workspaceAccess, start func(*project) (*workspaceOperation, any)) any {
 	answer := a.onWorkspaceProject(ctx, conn, func(p *project) any {
 		operation, failure := start(p)
 		if failure != nil {
@@ -390,9 +365,6 @@ func (a *App) awaitWorkspaceLaunch(ctx context.Context, conn *workspaceAccess, w
 	operation, ok := answer.(*workspaceOperation)
 	if !ok {
 		return answer
-	}
-	if waitMilliseconds != nil {
-		return a.workspaceWaitForCompletion(ctx, conn, operation, *waitMilliseconds)
 	}
 	wait := time.NewTimer(workspaceActionLaunchWait)
 	defer wait.Stop()
@@ -483,16 +455,55 @@ func (a *App) workspaceOperationStop(p *project, id string) any {
 
 // workspaceActionBuildExecuteArguments is the build/execute input.
 type workspaceActionBuildExecuteArguments struct {
-	WaitMilliseconds *int     `json:"waitMilliseconds"`
-	InstanceID       string   `json:"instanceID"`
-	TaskID           string   `json:"taskID"`
-	ProjectID        string   `json:"projectID"`
-	TargetID         string   `json:"targetID"`
-	ModelTaskID      string   `json:"modelTaskID"`
-	UserArguments    []string `json:"userArguments"`
+	InstanceID    string   `json:"instanceID"`
+	TaskID        string   `json:"taskID"`
+	ProjectID     string   `json:"projectID"`
+	TargetID      string   `json:"targetID"`
+	ModelTaskID   string   `json:"modelTaskID"`
+	UserArguments []string `json:"userArguments"`
 }
 
-func workspaceBuildStatus(p *project) map[string]any {
+// workspaceActionBuildInspect reports the detected build plugins and their identities without
+// running any tooling. Only the selected instance carries the current selection; every
+// instance carries the decoded model it has.
+func workspaceActionBuildInspect(p *project) any {
+	instances := make([]map[string]any, 0, len(p.build.instances))
+	for index := range p.build.instances {
+		instance := &p.build.instances[index]
+		declared := make([]map[string]any, 0, len(instance.System.Tasks))
+		for _, task := range instance.System.Tasks {
+			if task.FromModel {
+				continue
+			}
+			declared = append(declared, map[string]any{
+				"taskID":                task.ID,
+				"displayName":           task.DisplayName,
+				"group":                 task.Group,
+				"scopes":                task.Scopes,
+				"execution":             task.Source,
+				"requiresUserArguments": task.RequiresUserArguments,
+			})
+		}
+		projects, targets, modelTasks := workspaceActionBuildModelLists(instance)
+		instances = append(instances, map[string]any{
+			"instanceID":     instance.ID,
+			"pluginID":       instance.PluginID,
+			"buildSystemID":  instance.BuildSystemID,
+			"displayName":    instance.DisplayName,
+			"root":           instance.Root,
+			"selected":       index == p.build.selected,
+			"modelSource":    instance.ModelSource,
+			"modelLoaded":    instance.modelLoaded,
+			"modelLoading":   instance.modelLoading,
+			"modelError":     instance.modelError,
+			"declaredTasks":  declared,
+			"projects":       projects,
+			"targets":        targets,
+			"modelTasks":     modelTasks,
+			"options":        instance.Options,
+			"droppedOptions": instance.DroppedOptions,
+		})
+	}
 	selected := map[string]any{
 		"projectID":  p.build.projectID,
 		"targetID":   p.build.targetID,
@@ -504,12 +515,38 @@ func workspaceBuildStatus(p *project) map[string]any {
 	}
 	running := p.build.active()
 	return map[string]any{
-		"selected": selected,
-		"loaded":   p.build.loaded,
-		"loading":  p.build.loading,
-		"failed":   p.build.failed,
-		"running":  running,
+		"instances": instances,
+		"selected":  selected,
+		"loaded":    p.build.loaded,
+		"loading":   p.build.loading,
+		"failed":    p.build.failed,
+		"running":   running,
 	}
+}
+
+// workspaceActionBuildModelLists decodes the identity lists of one instance's model.
+func workspaceActionBuildModelLists(instance *buildInstance) (projects, targets, tasks []map[string]any) {
+	projects, targets, tasks = []map[string]any{}, []map[string]any{}, []map[string]any{}
+	if !instance.modelLoaded {
+		return projects, targets, tasks
+	}
+	for _, project := range instance.Model.Projects {
+		projects = append(projects, map[string]any{
+			"projectID": project.ID, "name": project.Name, "path": project.Path, "displayName": project.DisplayName,
+		})
+	}
+	for _, target := range instance.Model.Targets {
+		targets = append(targets, map[string]any{
+			"targetID": target.ID, "projectID": target.ProjectID, "name": target.Name, "path": target.Path, "tags": target.Tags,
+		})
+	}
+	for _, task := range instance.Model.Tasks {
+		tasks = append(tasks, map[string]any{
+			"taskID": task.ID, "projectID": task.ProjectID, "name": task.Name, "path": task.Path,
+			"displayName": task.DisplayName, "execution": task.Execution,
+		})
+	}
+	return projects, targets, tasks
 }
 
 // workspaceActionBuildExecute starts one declared or model task through the Build window's own

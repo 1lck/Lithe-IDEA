@@ -62,4 +62,11 @@ test('missing pin, unsafe path and wrong platform fail before downloading', () =
   assert.throws(() => plan(catalog, {}, item.target), /SHA256/);
   assert.throws(() => plan(catalog, lock, 'windows-amd64'), /No official/);
   assert.throws(() => plan({ ...catalog, plugins: [{ ...item, localArchive: '../bad' }] }, lock, item.target), /Invalid/);
+  const optional = { id: 'dev.lithe.test.opt', version: '0.2.0', localArchive: 'opt/dist/package', target: item.target, defaultBundled: false, optional: true };
+  const hidden = { id: 'dev.lithe.test.hidden', version: '0.2.0', localArchive: 'hidden/dist/package', target: item.target, defaultBundled: false };
+  const optAsset = 'dev.lithe.test.opt-0.2.0-darwin-arm64.zip';
+  assert.deepEqual(plan({ schemaVersion: 1, plugins: [optional, hidden] }, { [optAsset]: digest }, item.target),
+    [{ asset: optAsset, digest, localArchive: optional.localArchive }]);
+  assert.throws(() => plan({ schemaVersion: 1, plugins: [{ ...optional, defaultBundled: true }] }, { [optAsset]: digest }, item.target), /Conflicting/);
+  assert.throws(() => plan({ schemaVersion: 1, plugins: [{ ...optional, updateOnly: true }] }, { [optAsset]: digest }, item.target), /Conflicting/);
 });

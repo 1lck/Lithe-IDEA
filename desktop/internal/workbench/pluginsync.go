@@ -28,10 +28,6 @@ const (
 // editor. The state is touched only on the window thread; background work gets
 // copies and reports back through a generation check.
 type documentSync struct {
-	// An explicit empty publication is evidence. Absence of markers is not.
-	publication *documentPublication
-	changed     chan struct{}
-
 	// generation invalidates the result of work that belonged to a document
 	// before it was closed, reopened, or its server was replaced.
 	generation uint64
@@ -53,8 +49,6 @@ type documentSync struct {
 // reset forgets the session state and invalidates in-flight work. It leaves the
 // document itself untouched.
 func (s *documentSync) reset() {
-	s.signalChange()
-	s.publication = nil
 	s.generation++
 	s.uri, s.pluginID = "", ""
 	s.opened, s.full, s.running = false, false, false
@@ -202,7 +196,6 @@ func (a *App) startDocumentSync(p *project, d *document) {
 // records the identity or reports the failure.
 func (a *App) finishDocumentOpen(p *project, d *document, server *pluginServer, pluginID string, generation uint64, revision int, uri string, err, ctxErr error) {
 	s := &d.sync
-	defer s.signalChange()
 	if a.project != p || p.docs.byPath(d.path) != d || s.generation != generation {
 		// The tab or session changed while the open was in flight. A successful
 		// open must not leave a document the server can keep publishing for.
@@ -256,7 +249,6 @@ func (a *App) closeLateDocument(server *pluginServer, uri string) {
 // the server never accepted.
 func (a *App) finishDocumentChange(p *project, d *document, generation uint64, revision int, err, ctxErr error) {
 	s := &d.sync
-	defer s.signalChange()
 	if a.project != p || p.docs.byPath(d.path) != d || s.generation != generation {
 		return
 	}

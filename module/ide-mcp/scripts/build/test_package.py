@@ -87,15 +87,24 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(request["params"]["context"], REFERENCE)
             self.config = json.loads(request["params"]["text"])["mcpServers"]["lithe"]
             result = None
-        elif method == "lithe/host/symbols/query":
-            if self.symbol_error is not None:
-                self.send(id=request["id"], error=self.symbol_error)
-                self.symbol_error = None
+        elif method == "lithe/host/workspace/retain":
+            self.assertEqual(request["params"]["context"], REFERENCE)
+            self.lease_count += 1
+            self.active_leases.add(f"lease-{self.lease_count}")
+            result = {"subscriptionID": f"lease-{self.lease_count}"}
+        elif method == "lithe/host/subscriptions/dispose":
+            sub_id = request["params"]["subscriptionID"]
+            self.active_leases.discard(sub_id)
+            self.disposed_leases.append(sub_id)
+            result = None
+        elif method == "lithe/host/build/inspect":
+            if self.inspect_error is not None:
+                self.send(id=request["id"], error=self.inspect_error)
+                self.inspect_error = None
                 return
-            self.assertEqual(request["params"], dict(
-                context=REFERENCE, kind="definition", path="a.c", line=1, column=1))
-            result = {"locations": [{"path": "lib.h", "line": 1, "column": 2}],
-                      "truncated": False, "origin": "languageServer"}
+            self.assertEqual(request["params"], dict(context=REFERENCE))
+            result = {"instances": [{"instanceID": "gradle", "buildSystemID": "gradle"}],
+                      "selected": {"instanceID": "gradle"}, "loaded": True}
         else:
             self.fail(f"unexpected host method {method}")
         self.send(id=request["id"], result=result)
@@ -138,7 +147,10 @@ class PackageTest(unittest.TestCase):
         program = PACKAGE / manifest["backend"]["launch"]["path"]
         with tempfile.TemporaryDirectory() as state:
             self.revision = 1
-            self.symbol_error = None
+            self.inspect_error = None
+            self.lease_count = 0
+            self.active_leases = set()
+            self.disposed_leases = []
             self.services = {}
             self.contexts = [dict(**REFERENCE, authority={"kind": "local"}, name="Fixture",
                                   folders=[{"path": state, "rootID": "one"}], trusted=True)]
@@ -155,11 +167,15 @@ class PackageTest(unittest.TestCase):
                 self.ask(3, "shutdown", None)
                 self.send(method="exit")
 
-            self.services = {"symbols": {"methods": ["lithe/host/symbols/query"], "notifications": []}}
+            self.services = {
+                "workspace": {"methods": ["lithe/host/workspace/retain"], "notifications": []},
+                "build": {"methods": ["lithe/host/build/inspect"], "notifications": []},
+            }
             with process(command, framed=True) as (self.send, self.receive):
                 self.initialize_backend(state)
                 nodes = self.view(1, "open")
                 nodes = self.view(2, "change", node=nodes["enable"]["id"], value=True)
+                self.assertEqual(self.active_leases, {"lease-1"})
                 self.assertFalse(nodes["configure"]["value"])
                 self.assertTrue(nodes["configure"].get("info"))
                 self.assertFalse(nodes["execute"]["value"])
@@ -174,20 +190,19 @@ class PackageTest(unittest.TestCase):
                     send(method="notifications/initialized")
                     send(id=2, method="tools/list", params={})
                     self.assertEqual({tool["name"] for tool in receive()["result"]["tools"]},
-                                     {"lithe_project_inspect", "lithe_definition", "lithe_references",
-                                      "lithe_outline", "lithe_symbols"})
-                    query = dict(name="lithe_definition", arguments=dict(path="a.c", line=1, column=1))
+                                     {"lithe_project_inspect", "lithe_build_inspect"})
+                    query = dict(name="lithe_build_inspect", arguments={})
                     send(id=3, method="tools/call", params=query)
                     self.serve_request()
                     result = receive()["result"]
-                    self.assertEqual(result["structuredContent"]["locations"][0]["path"], "lib.h")
+                    self.assertEqual(result["structuredContent"]["instances"][0]["instanceID"], "gradle")
                     self.assertEqual(result["content"], [])
                     # Verify real SDK host errors map to domain codes instead of OPERATION_FAILED.
                     for rpc_code, host_code, want in (
                         (-32010, "plugin.host.permissionDenied", "PERMISSION_DENIED"),
                         (-32011, "plugin.host.contextExpired", "WORKSPACE_CLOSED"),
                     ):
-                        self.symbol_error = {"code": rpc_code, "message": host_code, "data": {"code": host_code}}
+                        self.inspect_error = {"code": rpc_code, "message": host_code, "data": {"code": host_code}}
                         send(id=4, method="tools/call", params=query)
                         self.serve_request()
                         err_result = receive()["result"]
@@ -198,6 +213,9 @@ class PackageTest(unittest.TestCase):
                     self.send(method="lithe/host/workspace/didChangeContexts",
                               params={"revision": self.revision, "contexts": []})
                     self.serve_request()
+                    self.serve_request()
+                    self.assertEqual(self.active_leases, set())
+                    self.assertIn("lease-1", self.disposed_leases)
                     deadline = time.monotonic() + 3
                     while descriptor.exists() and time.monotonic() < deadline:
                         time.sleep(.01)
@@ -218,11 +236,17 @@ class PackageTest(unittest.TestCase):
             state_first.mkdir()
             state_reinstalled.mkdir()
             self.revision = 1
-            self.symbol_error = None
-            self.services = {"symbols": {"methods": ["lithe/host/symbols/query"], "notifications": []}}
+            self.inspect_error = None
+            self.lease_count = 0
+            self.active_leases = set()
+            self.disposed_leases = []
+            self.services = {
+                "workspace": {"methods": ["lithe/host/workspace/retain"], "notifications": []},
+                "build": {"methods": ["lithe/host/build/inspect"], "notifications": []},
+            }
             self.contexts = [dict(**REFERENCE, authority={"kind": "local"}, name="Fixture",
                                   folders=[{"path": sandbox, "rootID": "one"}], trusted=True)]
-            query = dict(name="lithe_definition", arguments=dict(path="a.c", line=1, column=1))
+            query = dict(name="lithe_build_inspect", arguments={})
 
             # Install + enable: active backend and working stdio client.
             first_cmd = [str(program), *[a.replace("${stateDir}", str(state_first))
@@ -232,6 +256,7 @@ class PackageTest(unittest.TestCase):
                     self.initialize_backend(state_first)
                     nodes = self.view(1, "open")
                     nodes = self.view(2, "change", node=nodes["enable"]["id"], value=True)
+                    self.assertEqual(self.active_leases, {"lease-1"})
                     self.view(3, "click", node=nodes["copy"]["id"])
                     first_descriptor = Path(self.config["args"][1])
                     first_desc_data = json.loads(first_descriptor.read_text(encoding="utf-8"))
@@ -263,6 +288,7 @@ class PackageTest(unittest.TestCase):
                     self.assertNotIn("configure", nodes)
                     self.assertNotIn("execute", nodes)
                     nodes = self.view(2, "change", node=nodes["enable"]["id"], value=True)
+                    self.assertIn("lease-2", self.active_leases)
                     self.view(3, "click", node=nodes["copy"]["id"])
                     second_descriptor = Path(self.config["args"][1])
                     second_desc_data = json.loads(second_descriptor.read_text(encoding="utf-8"))
@@ -277,7 +303,7 @@ class PackageTest(unittest.TestCase):
                         self.serve_request()
                         reinstalled_result = new_recv()["result"]
                         self.assertFalse(reinstalled_result["isError"])
-                        self.assertEqual(reinstalled_result["structuredContent"]["locations"][0]["path"], "lib.h")
+                        self.assertEqual(reinstalled_result["structuredContent"]["instances"][0]["instanceID"], "gradle")
                     self.ask(4, "shutdown", None)
                     self.send(method="exit")
         self.assertEqual(before, inventory())

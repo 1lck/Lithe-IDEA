@@ -1,11 +1,11 @@
 {
-  "description": "Connect an external MCP client to one trusted project. Query diagnostics and code locations, inspect builds and review console output.",
+  "description": "Connect an external MCP client to one trusted project. Inspect build models and run configurations, run tasks, and read console output.",
   "localizedDescriptions": {
-    "zh-Hans": "让外部 MCP 客户端连接当前受信任的项目，查询诊断、定义和引用，查看构建模型与运行输出。"
+    "zh-Hans": "让外部 MCP 客户端连接当前受信任的项目，查看构建模型与运行配置、执行任务并读取控制台输出。"
   },
   "overview": "overview.md",
   "localizedOverviews": { "zh-Hans": "overview.zh-Hans.md" },
-  "tags": ["mcp", "diagnostics", "navigation", "build"],
+  "tags": ["mcp", "build", "run"],
   "license": "Apache-2.0",
   "experimental": true,
   "homepage": "https://github.com/1lck/Lithe-IDEA/tree/main/module/ide-mcp"

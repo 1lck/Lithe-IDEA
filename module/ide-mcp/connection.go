@@ -58,6 +58,7 @@ type connection struct {
 	lock         *os.File
 	server       *http.Server
 	key          string
+	lease        string
 	done         chan struct{}
 	once         sync.Once
 	mu           sync.Mutex
@@ -112,11 +113,36 @@ func openConnection(state string, ws workspace, h host) (*connection, error) {
 		lock.Close()
 		return nil, err
 	}
+	var leaseID string
+	if methods["workspace/retain"] {
+		leaseCtx, cancelLease := context.WithTimeout(context.Background(), 5*time.Second)
+		raw, leaseErr := h.call(leaseCtx, "workspace/retain", object{"context": ws.reference})
+		cancelLease()
+		if leaseErr != nil {
+			listener.Close()
+			lock.Close()
+			return nil, leaseErr
+		}
+		var leased struct {
+			SubscriptionID string `json:"subscriptionID"`
+		}
+		if err := json.Unmarshal(raw, &leased); err != nil || leased.SubscriptionID == "" {
+			listener.Close()
+			lock.Close()
+			return nil, errors.New("invalid workspace lease")
+		}
+		leaseID = leased.SubscriptionID
+	}
 	closedCtx, closedCancel := context.WithCancel(context.Background())
 	grantCtx, grantCancel := context.WithCancel(closedCtx)
-	c := &connection{workspace: ws, host: h, tools: tools, path: base + ".json", lock: lock, done: make(chan struct{}), key: hex.EncodeToString(key[:]), closedCtx: closedCtx, closedCancel: closedCancel, grantCtx: grantCtx, grantCancel: grantCancel, slots: make(chan struct{}, 8)}
+	c := &connection{workspace: ws, host: h, tools: tools, path: base + ".json", lock: lock, done: make(chan struct{}), key: hex.EncodeToString(key[:]), lease: leaseID, closedCtx: closedCtx, closedCancel: closedCancel, grantCtx: grantCtx, grantCancel: grantCancel, slots: make(chan struct{}, 8)}
 	c.server = &http.Server{Handler: c, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: callTimeout + time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10}
 	if err = writeDescriptor(c.path, descriptor{listener.Addr().(*net.TCPAddr).Port, c.key}); err != nil {
+		if leaseID != "" {
+			disposeCtx, cancelDispose := context.WithTimeout(context.Background(), 2*time.Second)
+			_, _ = h.call(disposeCtx, "subscriptions/dispose", object{"subscriptionID": leaseID})
+			cancelDispose()
+		}
 		grantCancel()
 		closedCancel()
 		listener.Close()
@@ -159,6 +185,11 @@ func (c *connection) revoke() {
 		c.mu.Lock()
 		c.closedCancel()
 		c.mu.Unlock()
+		if c.lease != "" {
+			disposeCtx, cancelDispose := context.WithTimeout(context.Background(), 2*time.Second)
+			_, _ = c.host.call(disposeCtx, "subscriptions/dispose", object{"subscriptionID": c.lease})
+			cancelDispose()
+		}
 		_ = os.Remove(c.path)
 		_ = c.server.Close()
 		_ = c.lock.Close()

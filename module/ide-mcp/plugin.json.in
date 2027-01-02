@@ -12,13 +12,13 @@
   "requires": { "backend": 0, "settings": 0, "ui": 0 },
   "permissions": [
     "backend.launch", "ui.contribute", "workspace.metadata", "clipboard.write",
-    "diagnostics.read", "diagnostics.check", "symbols.read", "build.model.read", "build.options.write",
+    "build.model.read", "build.options.write",
     "build.execute", "run.configurations.read", "run.configurations.execute",
     "operations.read", "operations.stop"
   ],
   "settingRegions": [{
     "id": "connection",
-    "keywords": ["MCP", "IDE", "Assistant", "Diagnostics"],
+    "keywords": ["MCP", "IDE", "Assistant"],
     "view": { "function": "settings.view" }
   }],
   "backend": {
