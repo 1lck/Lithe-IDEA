@@ -2,50 +2,44 @@
   "id": "ide-mcp-connection",
   "area": "AI",
   "group": "IDE MCP",
-  "capability": "按项目开启 IDE 连接，分别授权配置与执行，复制客户端配置并在关闭项目时撤销访问。",
+  "capability": "通过独立的 IDE MCP 模块将外部客户端连接到受信任的本地项目。",
   "owner": "Agent",
-  "verification": "在 AI 设置的 IDE 连接页开启项目连接，分别核对配置和执行授权，复制标准输入输出客户端配置并调用构建和运行工具，确认不发布 lithe_sessions_search 和 lithe_sessions_read；关闭项目后重试请求，确认连接撤销。",
-  "notes": "开发构建若未嵌入辅助程序，连接页会提示缺失；打包流程按目标平台嵌入辅助程序，并在运行时释放到用户数据目录。工具链专属接口未发布。",
+  "verification": "安装模块，打开受信任的本地项目，在插件设置中开启连接并复制客户端配置。核对 11 个工具、构建模型分节分页、输出筛选和游标重置、执行等待、配置与执行授权的四种组合、文本和结构化结果。关闭或重新打开项目后旧连接必须失效。卸载后确认设置入口和后端进程消失，重新安装后重新授权。",
+  "notes": "按需安装，独立于 Agent Manager。旧客户端需要重新复制配置。默认只读，配置和执行分别授权。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/ide_api.go",
-      "desktop/internal/workbench/ide_api_dispatch.go",
-      "desktop/internal/workbench/ide_api_dispatch_test.go",
-      "desktop/internal/workbench/settings_ide_api.go",
-      "desktop/internal/settingswindow/ide_api_view.go",
-      "desktop/internal/core/ide_host_helper.go",
-      "desktop/internal/idehelp/idehelp.go",
-      "scripts/desktop/package-desktop.sh"
+      "module/ide-mcp/catalog.go",
+      "module/ide-mcp/connection_test.go",
+      "module/ide-mcp/main.go",
+      "module/ide-mcp/connection.go",
+      "module/ide-mcp/stdio.go",
+      "module/official-plugins.json"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/ide_api.go",
-      "desktop/internal/workbench/ide_api_dispatch.go",
-      "desktop/internal/workbench/ide_api_dispatch_test.go",
-      "desktop/internal/workbench/settings_ide_api.go",
-      "desktop/internal/settingswindow/ide_api_view.go",
-      "desktop/internal/core/ide_host_helper.go",
-      "desktop/internal/idehelp/idehelp.go",
-      "scripts/desktop/package-desktop.sh"
+      "module/ide-mcp/catalog.go",
+      "module/ide-mcp/connection_test.go",
+      "module/ide-mcp/main.go",
+      "module/ide-mcp/connection.go",
+      "module/ide-mcp/stdio.go",
+      "module/official-plugins.json"
     ]
   },
   "linux": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/ide_api.go",
-      "desktop/internal/workbench/ide_api_dispatch.go",
-      "desktop/internal/workbench/ide_api_dispatch_test.go",
-      "desktop/internal/workbench/settings_ide_api.go",
-      "desktop/internal/settingswindow/ide_api_view.go",
-      "desktop/internal/core/ide_host_helper.go",
-      "desktop/internal/idehelp/idehelp.go",
-      "scripts/desktop/package-desktop.sh"
+      "module/ide-mcp/catalog.go",
+      "module/ide-mcp/connection_test.go",
+      "module/ide-mcp/main.go",
+      "module/ide-mcp/connection.go",
+      "module/ide-mcp/stdio.go",
+      "module/official-plugins.json"
     ]
   },
   "legacy": {
@@ -54,29 +48,24 @@
       "implementationStatus": "implemented",
       "verificationStatus": "pending",
       "evidence": [
-        "macos/Sources/Lithe/Application/Features/IdeCapabilitiesFeatureModel.swift",
-        "macos/Sources/Lithe/Application/Features/McpServerLibraryFeatureModel.swift",
-        "macos/Sources/Lithe/Views/App/McpSettingsView.swift",
-        "macos/Tests/LitheTests/IdeCapabilitiesTests.swift",
-        "rust/crates/ide-host/src/lib.rs",
-        "macos/Sources/Lithe/Views/App/SettingsView.swift",
-        "scripts/ide-mcp/test-ide-mcp.mjs"
+        "module/ide-mcp/catalog.go",
+        "module/ide-mcp/connection_test.go",
+        "module/ide-mcp/main.go",
+        "module/ide-mcp/connection.go",
+        "module/ide-mcp/stdio.go",
+        "module/official-plugins.json"
       ]
     },
     "windows": {
       "implementationStatus": "implemented",
       "verificationStatus": "pending",
       "evidence": [
-        "windows/tauri/src/features/host-api/ide-capabilities.ts",
-        "windows/tauri/src/features/host-api/mcp-settings.tsx",
-        "windows/tauri/src/features/host-api/ide-capabilities.test.ts",
-        "rust/crates/ide-host/src/lib.rs",
-        "windows/tauri/src/features/settings/components/mcp-configuration-settings.tsx",
-        "windows/tauri/src-tauri/src/platform.rs",
-        "windows/tauri/src/features/host-api/mcp-lifecycle.test.ts",
-        "windows/tauri/src/features/host-api/mcp-lifecycle.ts",
-        "windows/tauri/src/platform/ide-request-events.ts",
-        "windows/tauri/src/features/host-api/mcp-events.integration.test.ts"
+        "module/ide-mcp/catalog.go",
+        "module/ide-mcp/connection_test.go",
+        "module/ide-mcp/main.go",
+        "module/ide-mcp/connection.go",
+        "module/ide-mcp/stdio.go",
+        "module/official-plugins.json"
       ]
     },
     "notes": "macOS 设置页把 MCP 授权整理为“服务器资源库 + Lithe IDE 访问”两段：资源库负责第三方服务器发现与编辑（该部分已随 MCP 管理整块删除）；Lithe IDE 访问段保留状态徽标、状态卡、项目权限和 Agent 配置，安全说明收进 ⓘ。开启授权时还会把随包的 lithe-mcp 写入当前项目的 Claude Code（projects.<path>.mcpServers）与 Codex（<项目>/.codex/config.toml）配置，并在关闭授权或项目时按账本清理；全局配置不受影响。 Windows 原生开启请求使用 ownerId 绑定当前窗口；关闭窗口仍使用 closeOwner 的 ownerID，避免严格字段校验拒绝开启请求。 Windows 改用窗口定向独立事件通知和执行前 claim，取消 WebView 轮询心跳依赖；过期、取消和重复通知不会执行操作，单次失败保留授权且不重放操作。设置页分别展示授权和最近请求结果，错误提示使用共享翻译。独立事件避免序号缺失阻塞后续请求，Windows 单调时钟阻止系统时间回拨延长请求有效期。共享 MCP helper 为新版协议补齐 ttlMs/cacheScope。"

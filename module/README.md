@@ -9,6 +9,7 @@
 | [terminal-motty](terminal-motty/) | Motty 终端 | `ui.terminalProviders`，Go 动态库 | 随桌面预装 |
 | [agent-manager](agent-manager/) | AI 管理与对话 | `processView`，Go + Viva + Rust | 随桌面预装 |
 | [markdown](markdown/) | Markdown 编辑器 | `processView`，Go + Viva | 随桌面预装，实验性 |
+| [ide-mcp](ide-mcp/) | 外部编程助手连接项目 | 设置页视图，Go 后端 | 按需安装，实验性 |
 
 ## 新增同仓模块的标准模板（必遵）
 

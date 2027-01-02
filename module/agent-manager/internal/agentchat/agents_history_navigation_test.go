@@ -39,10 +39,10 @@ func TestAgentHistoryNavigationRevealsEditorConversation(t *testing.T) {
 }
 
 func TestAgentHistoryNavigationCloseAndDock(t *testing.T) {
-	c := sampleAgentConversation()
-	h := showAgentConversation(t, c)
-	a, p := h.app, h.app.project()
 	for _, dock := range []bool{false, true} {
+		c := sampleAgentConversation()
+		h := showAgentConversation(t, c)
+		a, p := h.app, h.app.project()
 		a.openAgentTab(p, c)
 		c.historyOpen, c.historyPanel = true, &agentHistory{}
 		a.agentsView.tab = agentsTabHistory
@@ -56,6 +56,12 @@ func TestAgentHistoryNavigationCloseAndDock(t *testing.T) {
 		}
 		if (a.agentsView.tab == agentsTabChat) != dock {
 			t.Fatalf("dock=%v unexpected sidebar tab %v", dock, a.agentsView.tab)
+		}
+		if dock && a.SidebarConversation() != c {
+			t.Fatal("docking an editor tab did not restore it in the sidebar")
+		}
+		if !dock && len(a.agentsView.conversations) != 0 {
+			t.Fatalf("closing an editor tab left %d conversations open", len(a.agentsView.conversations))
 		}
 	}
 }

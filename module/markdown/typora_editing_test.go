@@ -145,8 +145,11 @@ func TestInlineProjectionTyporaDelimiterSteppingAndEdgeSafeImages(t *testing.T) 
 		t.Fatal("caret at image end edge must not explode image")
 	}
 	ip.SetCaret(&imgDoc, imgStart+3)
-	if imgDoc.Spans(&imgDoc.Blocks[0])[1].Image != "" {
-		t.Fatal("caret inside image must reveal editable source")
+	if imgDoc.Spans(&imgDoc.Blocks[0])[1].Image != "./logo.png" {
+		t.Fatal("caret inside image must keep image rendered (zero-jump)")
+	}
+	if target, ok := ip.targetAt(imgStart + 3); !ok || target.kind != "image" || target.dest != "./logo.png" {
+		t.Fatalf("caret inside image must expose inspector target: %+v ok=%v", target, ok)
 	}
 }
 

@@ -514,7 +514,7 @@ func (w *window) marketDetail(language i18n.Language) {
 							w.originBadge(language, m.source == 1 || selected.Bundled)
 						}
 						w.experimentalBadge(language, selected.ID, true)
-						if selected.Bundled {
+						if selected.Bundled && !selected.Optional {
 							ui.Text(i18n.Shared(language, "desktop.marketplace.bundled")).FontSize(12).Color(w.pal.muted)
 						}
 						byline := selected.Author

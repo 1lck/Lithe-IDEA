@@ -57,8 +57,7 @@ fi
 #   writes a private platform-temporary log; that additional production path
 #   still needs installed-package workflow coverage. The tests listed below
 #   do not establish coverage of that new path.
-# - Embedded programs installed at run time: the IDE API helper (idehelp) and
-#   the Windows ConPTY (localshell/conpty).
+# - Embedded programs installed at run time: Windows ConPTY (localshell/conpty).
 # - Plugin packages: extracting, installing and removing one (pluginpkg).
 # - Agent pricing and usage snapshots: the removable Agent Manager module keeps
 #   its cache/snapshot writes outside the installed package
@@ -79,7 +78,6 @@ installed_package_workflows=(
     desktop/internal/workbench/remote_devcontainer_form_test.go:TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged
     desktop/internal/remoteserver/remoteserver_test.go:TestResolveLeavesTheInstalledPackageUnchanged
     desktop/internal/remoteplaceholder/remoteplaceholder_test.go:TestEnsureLeavesTheInstalledPackageUnchanged
-    desktop/internal/idehelp/idehelp_test.go:TestInstallLeavesTheInstalledPackageUnchanged
     desktop/internal/localshell/conpty/conpty_test.go:TestInstallLeavesTheInstalledPackageUnchanged
     desktop/internal/pluginpkg/install_test.go:TestInstallLeavesTheInstalledPackageUnchanged
     desktop/internal/marketplace/delta_test.go:TestMarketplaceDeltaLeavesInstalledPackageUnchanged

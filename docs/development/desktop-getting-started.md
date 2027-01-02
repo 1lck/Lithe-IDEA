@@ -22,13 +22,13 @@
 | 部分 | 语言 | 来源 |
 | --- | --- | --- |
 | 界面与平台适配（`desktop/`） | Go + [Viva](https://github.com/vivaui/viva)，经 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) 固定到 commit（见 `desktop/go.mod` 的 `replace`） | 本仓库 |
-| 共享内核 `liblithe_core.a` 和 IDE API 辅助程序 `lithe-mcp` | Rust | [Lithe-core-rust](https://github.com/Lithe-IDEA/Lithe-core-rust)，修订固定在 `scripts/desktop/build-desktop-core.sh` 的 `PINNED_CORE_REVISION` |
+| 共享内核 `liblithe_core.a` | Rust | [Lithe-core-rust](https://github.com/Lithe-IDEA/Lithe-core-rust)，修订固定在 `scripts/desktop/build-desktop-core.sh` 的 `PINNED_CORE_REVISION` |
 
 Viva 由 `desktop/go.mod` 的 `replace` 固定到 Lithe-IDEA/Lithe-viva 的 commit，修复先进 fork 再向上游提 PR，规则见 [Viva fork 维护与 commit 固定](../../.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md)。
 
 Go 通过 cgo 静态链接 Rust 内核，所以**不能直接运行 `go build` 或 `go test`**，否则会因为找不到 `lithe_core.h` 或 `liblithe_core.a` 而失败。所有 Go 命令都要经过 `desktop/Makefile` 或 `scripts/desktop/desktop-go.sh`，它们会：
 
-1. 调用 `scripts/desktop/build-desktop-core.sh`：首次运行时把固定修订的 Lithe-core-rust 克隆到 `.artifacts/desktop/lithe-core-rust/source/`，用 Cargo 编译静态库和 `lithe-mcp`，再把头文件、静态库和链接参数暂存到 `.artifacts/desktop/lithe-core/<Rust target>/<profile>/`；
+1. 调用 `scripts/desktop/build-desktop-core.sh`：首次运行时把固定修订的 Lithe-core-rust 克隆到 `.artifacts/desktop/lithe-core-rust/source/`，用 Cargo 编译静态库，再把头文件、静态库和链接参数暂存到 `.artifacts/desktop/lithe-core/<Rust target>/<profile>/`；
 2. 设置 `CGO_CFLAGS`、`CGO_LDFLAGS` 等环境变量指向暂存目录；
 3. 在 `desktop/` 目录中执行对应的 `go` 命令。
 

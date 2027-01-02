@@ -49,32 +49,41 @@ func (w *previewWindow) footnotes() *footnoteIndex {
 	}
 	*x = footnoteIndex{built: true, revision: v.Revision(), refs: map[string]int{}, defs: map[string]footnoteDef{}}
 	src := v.TextSnapshot()
-	text := src.String()
-	for at := 0; ; {
-		i := strings.Index(text[at:], "[^")
-		if i < 0 {
-			return x
-		}
-		at += i
-		label, ok := noteLabel(text[at:])
-		lineStart := strings.LastIndexByte(text[:at], '\n') + 1
-		lead := text[lineStart:at]
-		if !ok || !w.proseLine(src.LineOf(at)) || insideBacktickCode(lead, len(lead)) {
-			at += 2
+	lines := src.LineCount()
+	for lineIdx := 0; lineIdx < lines; lineIdx++ {
+		if !w.proseLine(lineIdx) {
 			continue
 		}
-		end := at + len(label) + 3
-		if rest, isDef := strings.CutPrefix(text[end:], ":"); isDef && len(lead) <= 3 && strings.Trim(lead, " ") == "" {
-			body, _, _ := strings.Cut(rest, "\n")
-			trimmed := strings.TrimLeft(body, " \t")
-			if _, known := x.defs[label]; !known {
-				x.defs[label] = footnoteDef{at: end + 1 + len(body) - len(trimmed), text: strings.TrimSpace(trimmed)}
-			}
-		} else if _, known := x.refs[label]; !known {
-			x.refs[label] = end
+		line := strings.TrimSuffix(src.Line(lineIdx), "\r")
+		if !strings.Contains(line, "[^") {
+			continue
 		}
-		at = end
+		lineStart := src.LineStart(lineIdx)
+		for pos := 0; pos < len(line); {
+			i := strings.Index(line[pos:], "[^")
+			if i < 0 {
+				break
+			}
+			pos += i
+			label, ok := noteLabel(line[pos:])
+			lead := line[:pos]
+			if !ok || insideBacktickCode(lead, len(lead)) {
+				pos += 2
+				continue
+			}
+			end := pos + len(label) + 3
+			if rest, isDef := strings.CutPrefix(line[end:], ":"); isDef && len(lead) <= 3 && strings.Trim(lead, " ") == "" {
+				trimmed := strings.TrimLeft(rest, " \t")
+				if _, known := x.defs[label]; !known {
+					x.defs[label] = footnoteDef{at: lineStart + end + 1 + len(rest) - len(trimmed), text: strings.TrimSpace(trimmed)}
+				}
+			} else if _, known := x.refs[label]; !known {
+				x.refs[label] = lineStart + end
+			}
+			pos = end
+		}
 	}
+	return x
 }
 
 // followNote goes from a footnote's reference to its text, or back.

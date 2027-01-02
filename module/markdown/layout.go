@@ -311,6 +311,9 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 		Role: gfx.RoleTerminal,
 		Text: w.writingInput(v),
 		Key: func(e gfx.KeyEvent) gfx.EventResult {
+			if w.findShortcut(e) {
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 			if w.writingKey(e) {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			}
@@ -357,6 +360,9 @@ func (w *previewWindow) ensureSourceEditor() *editorview.View {
 func (w *previewWindow) sourceShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if w.sourceView == nil || w.code.fullscreen.open {
 		return gfx.EventResult{}
+	}
+	if w.findShortcut(event) {
+		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if w.writingShortcut(event) {
 		return gfx.EventResult{Handled: true, Repaint: true}
@@ -414,47 +420,57 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 			})
 			ui.Divider().Height(1)
 		}
-		ui.Stack().Fill().Clip().Children(func() {
-			ui.Part("markdown-source")
-			hit := ui.ID()
-			ui.Part("markdown-source")
-			box := ui.Control(w.sourceLabel(), &w.sourceInput).Fill().Draw(func(dc *ui.DrawContext) {
-				oldArea := w.sourceArea
-				w.sourceArea = dc.Rect
-				v.BindWithoutMinimap(hit, w.sourceInput.Parts())
-				prefs := w.m.settings.get()
-				if w.mode == modePreview {
-					w.liveColors = look.Colors
-					v.SetFont(liveFont(dc.Canvas, w.around.mono))
-					w.prepareLiveEditing(v)
-					images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
-					v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
-					finishMarkdownPaint(dc.Canvas, images, texts)
-					if len(w.videos) > 0 && oldArea != w.sourceArea {
-						dc.Canvas.RequestFrame()
-					}
-				} else {
-					v.SetFont(editorview.Font{Face: w.around.mono})
-					v.SetPresentation(editorview.Presentation{
-						FocusMode:      prefs.FocusMode,
-						TypewriterMode: prefs.TypewriterMode,
-					})
-					v.Paint(dc.Canvas, dc.Rect, look.editorLook())
-				}
-				if l := w.live; l != nil {
-					if first, last, ok := v.VisibleLineRange(); ok && (first < l.first || last > l.last) {
-						dc.Canvas.RequestFrame()
-					}
-				}
-			})
-			if w.focusSource {
-				box.RequestFocus()
-				w.focusSource = false
-			}
+		w.declareSourceLayers(look, v)
+	})
+}
+
+func (w *previewWindow) declareSourceLayers(look windowLook, v *editorview.View) {
+	ui.Stack().Fill().Clip().Children(func() {
+		ui.Part("markdown-source")
+		hit := ui.ID()
+		ui.Part("markdown-source")
+		box := ui.Control(w.sourceLabel(), &w.sourceInput).Fill().Draw(func(dc *ui.DrawContext) {
+			oldArea := w.sourceArea
+			w.sourceArea, w.sourceHit = dc.Rect, hit
+			v.BindWithoutMinimap(hit, w.sourceInput.Parts())
+			prefs := w.m.settings.get()
 			if w.mode == modePreview {
-				w.declareLiveVideoPlayers(look)
+				w.liveColors = look.Colors
+				bodySize := w.around.bodyFontSize()
+				if w.lastFontSize != 0 && w.lastFontSize != bodySize {
+					v.InvalidateDocBlockLayouts(nil)
+				}
+				w.lastFontSize = bodySize
+				v.SetFont(liveFont(dc.Canvas, w.around.mono, bodySize))
+				w.prepareLiveEditing(v)
+				images, texts := len(dc.Canvas.Images()), len(dc.Canvas.Texts())
+				v.Paint(dc.Canvas, dc.Rect, look.liveEditorLook())
+				finishMarkdownPaint(dc.Canvas, images, texts)
+				if len(w.videos) > 0 && oldArea != w.sourceArea {
+					dc.Canvas.RequestFrame()
+				}
+			} else {
+				v.SetFont(editorview.Font{Face: w.around.mono, Size: w.around.fontSize})
+				v.SetPresentation(editorview.Presentation{
+					FocusMode:      prefs.FocusMode,
+					TypewriterMode: prefs.TypewriterMode,
+				})
+				v.Paint(dc.Canvas, dc.Rect, look.editorLook())
+			}
+			if l := w.live; l != nil {
+				if first, last, ok := v.VisibleLineRange(); ok && (first < l.first || last > l.last) {
+					dc.Canvas.RequestFrame()
+				}
 			}
 		})
+		if w.focusSource {
+			box.RequestFocus()
+			w.focusSource = false
+		}
+		if w.mode == modePreview {
+			w.declareFlowFrontMatter(look)
+			w.declareLiveVideoPlayers(look)
+		}
 	})
 }
 
@@ -462,8 +478,9 @@ func (w *previewWindow) declareBody(look windowLook, bounds gfx.Rect) {
 	switch w.mode {
 	case modePreview:
 		layout := resolveLayout(w.m.settings.get(), float64(bounds.Width), float64(previewPadding), 0, "")
+		// In a live document the card scrolls with the text; see declareSourcePane.
 		ui.Column().Fill().Clip().Children(func() {
-			if w.frontMatter != nil {
+			if w.frontMatter != nil && !w.frontMatterInFlow() {
 				w.declareFrontMatterCard(look, float32(layout.MaxWidth))
 			}
 			ui.Column().Fill().PadSides(8, 0, 8, 0).Children(func() {

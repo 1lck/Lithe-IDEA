@@ -788,11 +788,9 @@ type Options struct {
 	Toolchains     ToolchainLoader
 	PluginSettings PluginSettingsLoader
 	// InlineGenerators lists enabled workspace ai.generate v1 exports, sorted by ID.
-	InlineGenerators func() []string
-	AIGeneration     func() AIGenerationSettings
-	SetAIGeneration  func(AIGenerationSettings)
-	// IDEAPI is the IDE Connection page's loader. Nil leaves the page unavailable.
-	IDEAPI            IDEAPILoader
+	InlineGenerators  func() []string
+	AIGeneration      func() AIGenerationSettings
+	SetAIGeneration   func(AIGenerationSettings)
 	BuildNativeConfig BuildNativeConfigHost
 	PluginRuntime     func(string) PluginRuntimeState
 	RestartPlugin     func(id, version, scope, workspace string)

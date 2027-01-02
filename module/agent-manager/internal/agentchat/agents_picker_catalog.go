@@ -814,15 +814,9 @@ func (a *Chat) newDraftConversation(p *Project, inEditor bool) *Conversation {
 		return nil
 	}
 	v := &a.agentsView
-	// Reuse an existing empty untouched sidebar draft instead of stacking duplicates.
-	if !inEditor {
-		if existing := a.SidebarConversation(); existing != nil && existing.draft && existing.prompt == "" && len(existing.attachments) == 0 {
-			v.tab = agentsTabChat
-			a.selectConversation(existing)
-			return existing
-		}
-	}
+	v.nextConversationID++
 	conversation := &Conversation{
+		id:         v.nextConversationID,
 		agent:      agent,
 		transcript: agents.NewTranscript("", agent.PluginID, agent.AgentID),
 		draft:      true,

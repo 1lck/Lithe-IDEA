@@ -31,7 +31,6 @@ func settingsMessages(language Language) SettingsMessages {
 		SearchPage:         Shared(language, "desktop.search.settings.title"),
 		AI:                 Shared(language, "native.ai"),
 		AIGeneration:       Shared(language, "desktop.settings.aiGeneration.page"),
-		IDEAPI:             Shared(language, "desktop.ideApi.title"),
 		PageLater:          Shared(language, "desktop.settings.pageLater"),
 		Appearance:         Shared(language, "settings.mac.appearance"),
 		AppearanceHelp:     Shared(language, "desktop.settings.appearanceHelp"),

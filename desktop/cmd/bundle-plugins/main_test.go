@@ -190,4 +190,31 @@ func TestBundlePluginsStage(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(unsigned, "index.json")); !os.IsNotExist(err) {
 		t.Fatalf("unexpected unsigned index: %v", err)
 	}
+
+	// Optional official modules stage their archive and metadata with Optional=true,
+	// while conflicting distribution flags are refused.
+	t.Setenv("LITHE_OFFICIAL_PLUGIN_ROOT", "")
+	if err := os.Rename(filepath.Join(inputs, "example"), filepath.Join(root, "example")); err != nil {
+		t.Fatal(err)
+	}
+	optPublic := contractfixture.SignedPlugin(t, filepath.Join(root, "example", "dist", "package"), "dev.lithe.test.shipping", "1.0.0")
+	t.Setenv("LITHE_PLUGIN_PUBLISHER_KEYS", `{"test-v1":"`+hex.EncodeToString(optPublic)+`"}`)
+	optionalEntry := strings.Replace(selected, `"defaultBundled":true`, `"defaultBundled":false,"optional":true`, 1)
+	write(optionalEntry + `,{"id":"dev.lithe.test.hidden","defaultBundled":false}`)
+	optOut := filepath.Join(root, "optional-out")
+	if err := stage(ctx, manifest, "darwin-arm64", optOut); err != nil {
+		t.Fatalf("stage optional: %v", err)
+	}
+	optData, err := os.ReadFile(filepath.Join(optOut, "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var optIndex []plugininstall.Bundle
+	if err := json.Unmarshal(optData, &optIndex); err != nil || len(optIndex) != 1 || !optIndex[0].Optional || optIndex[0].Archive == "" {
+		t.Fatalf("optional index = %s, err=%v", optData, err)
+	}
+	write(strings.Replace(selected, `"defaultBundled":true`, `"defaultBundled":true,"optional":true`, 1))
+	if err := stage(ctx, manifest, "darwin-arm64", filepath.Join(t.TempDir(), "conflict")); err == nil {
+		t.Fatal("accepted conflicting defaultBundled + optional flags")
+	}
 }
