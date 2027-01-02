@@ -85,6 +85,7 @@ func (a *App) applyHiddenDirectories(hidden hiddenDirectories) {
 	if !hidden.answered {
 		return
 	}
+	setHiddenDirectoryNames(hidden.names)
 	excludes := setRemoteWatchExcludes(hidden.names)
 	icons := fileicons.SetHiddenDirectoryNames(hidden.names)
 	for _, tab := range a.openTabs() {

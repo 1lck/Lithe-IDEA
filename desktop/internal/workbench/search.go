@@ -241,12 +241,7 @@ func (a *App) startProjectSearchWatch(p *project) {
 	a.tasks.running.Add(1)
 	go func() {
 		defer a.tasks.running.Done()
-		watch, err := app.WatchTree(p.root, nil, wake)
-		var observed documentDirectoryWatch
-		if watch != nil {
-			observed = watch
-		}
-		slot.finish(observed, err)
+		slot.finish(watchWorkspace(p.root, wake))
 		wake()
 	}()
 }
@@ -266,6 +261,9 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 		}
 	}
 	changed := false
+	// generated are the changes inside the folders the plugins hide. The search index, the tree
+	// and the language servers leave those folders out, so events keeps the others for them.
+	var generated []string
 	var events app.DirectoryChanges
 	if watch != nil {
 		events = watch.Changes(nil)
@@ -293,20 +291,36 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			a.observeVcsWorkspaceChanges(p, nil, true)
 			changed = true
 		} else if len(events.Names) > 0 {
-			wasFindFull := s.fullResync
-			a.queueSearchChanges(&s.pending, &s.fullResync, events.Names)
-			if s.fullResync && !wasFindFull {
-				a.invalidateSearchWarm(p)
-			}
-			a.refreshIndexingForChangedFiles(p, events.Names)
-			a.observeWorkspaceStructureChanges(p, events.Names, false)
 			a.observeVcsWorkspaceChanges(p, events.Names, false)
-			changed = true
+			events.Names, generated = splitGenerated(events.Names)
+			if len(generated) > 0 {
+				// Git can track files inside a hidden folder.
+				a.observeWorktreeChange(p)
+				if s.want.includeGenerated {
+					s.fullResync = s.fullResync || foldedGenerated(generated)
+					changed = true
+				}
+			}
+			if len(events.Names) > 0 {
+				wasFindFull := s.fullResync
+				a.queueSearchChanges(&s.pending, &s.fullResync, events.Names)
+				if s.fullResync && !wasFindFull {
+					a.invalidateSearchWarm(p)
+				}
+				a.refreshIndexingForChangedFiles(p, events.Names)
+				a.observeWorkspaceStructureChanges(p, events.Names, false)
+				changed = true
+			}
 		}
 	}
 	if p.everywhere.watchAttached {
 		wasEverywhereFull := p.everywhere.fullResync
-		a.applyEverywhereWatch(p, ready, available, err, events)
+		seen := events
+		if len(generated) > 0 && p.everywhere.request.IncludeGenerated {
+			p.everywhere.fullResync = p.everywhere.fullResync || foldedGenerated(generated)
+			seen.Names = slices.Concat(events.Names, generated)
+		}
+		a.applyEverywhereWatch(p, ready, available, err, seen)
 		if p.everywhere.fullResync && !wasEverywhereFull {
 			a.invalidateSearchWarm(p)
 		}
@@ -315,7 +329,15 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 		a.applyTreeRecursiveWatch(p, ready, watch != nil, err, events)
 	}
 	if p.build.watchAttached {
-		a.applyBuildMarkerWatch(p, ready, watch != nil, err, events)
+		seen := events
+		if relevant, lost := p.generatedBuildPaths(generated); len(relevant) > 0 {
+			seen.Names = slices.Concat(events.Names, relevant)
+			if lost {
+				p.build.markerRefreshReloadAll = true
+				a.refreshBuildMarkers(p)
+			}
+		}
+		a.applyBuildMarkerWatch(p, ready, watch != nil, err, seen)
 	}
 	if p.lspWatch.watchAttached {
 		a.applyLSPWorkspaceWatch(p, ready, watch != nil, err, events)

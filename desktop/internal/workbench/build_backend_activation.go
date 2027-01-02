@@ -21,10 +21,12 @@ import (
 )
 
 const (
-	buildMarkerWatchPathCap   = 256
-	buildMarkerProbeMaxDepth  = 6
-	buildMarkerProbeMaxEntry  = 512
-	buildMarkerProbeMaxQueued = 256
+	buildMarkerWatchPathCap  = 256
+	buildMarkerProbeMaxDepth = 6
+	buildMarkerProbeMaxEntry = 512
+	// buildMarkerProbeMaxQueued is every path one read of the workspace watch can bring. Most are
+	// files, which a probe drops after one look at the disk.
+	buildMarkerProbeMaxQueued = searchEventLimit
 	buildMarkerHashMaxBytes   = 2 << 20
 )
 
@@ -54,6 +56,8 @@ type buildMarkerReloadKey struct {
 }
 
 type buildDetectionSnapshot struct {
+	// reloadFolders are the folders whose builds the refresh reads again (recordBuildReloadFolder).
+	reloadFolders       []string
 	instances           []buildInstance
 	systems             []core.BuildSystemSummary
 	linkedRoots         map[string][]string
@@ -436,6 +440,7 @@ func (a *App) cancelBuildMarkerRefresh(p *project, keepPending bool) {
 		p.build.markerRefreshPending = false
 		p.build.markerRefreshPaths = nil
 		p.build.markerRefreshReloadAll = false
+		p.build.markerRefreshFolders = nil
 		p.build.watchResyncPending = false
 		p.build.markerProbePending = nil
 		p.build.deferredDirProbes = nil
@@ -444,14 +449,11 @@ func (a *App) cancelBuildMarkerRefresh(p *project, keepPending bool) {
 		return
 	}
 	if wasProbing && len(activeProbe) > 0 {
-		for _, item := range activeProbe {
-			p.build.markerProbePending = appendUniqueBuildMarkerProbeItem(p.build.markerProbePending, item)
-			if len(p.build.markerProbePending) > buildMarkerProbeMaxQueued {
-				p.build.markerProbePending = nil
-				p.build.markerRefreshPending = true
-				p.build.markerRefreshReloadAll = true
-				break
-			}
+		p.build.markerProbePending = appendUniqueBuildMarkerProbeItems(p.build.markerProbePending, activeProbe)
+		if len(p.build.markerProbePending) > buildMarkerProbeMaxQueued {
+			p.build.markerProbePending = nil
+			p.build.markerRefreshPending = true
+			p.build.markerRefreshReloadAll = true
 		}
 	}
 }
@@ -516,6 +518,8 @@ func (a *App) applyBuildMarkerWatch(p *project, ready, available bool, err error
 			parentWithChild[dir] = struct{}{}
 		}
 	}
+	named := p.foldersNamedByBuilds()
+	excludedMarkers := outermostMarkersAbove(p.build.instances, p.build.systems)
 	var probeCandidates []buildMarkerProbeItem
 	for _, rel := range normalized {
 		base := path.Base(rel)
@@ -529,30 +533,36 @@ func (a *App) applyBuildMarkerWatch(p *project, ready, available bool, err error
 			directTrigger = true
 			continue
 		}
-		if base == ".gitignore" || rel == buildTeamOptionsFile {
+		if rel == buildTeamOptionsFile {
 			p.build.markerRefreshReloadAll = true
+			directTrigger = true
+			continue
+		}
+		if base == ".gitignore" {
+			recordBuildReloadFolder(p, path.Dir(rel))
 			directTrigger = true
 			continue
 		}
 		if rel == ".git" || strings.HasPrefix(rel, ".git/") {
 			continue
 		}
-		for _, item := range matchingInactiveLinkedRoots(rel, p.build.instances, p.build.linkedRoots) {
-			item.expectedWatch = syncWatchPathsUnder(item.rel, p.build.syncWatchPaths)
-			probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, item)
-		}
-		if tracked := matchingTrackedBuildRoots(rel, p.build.instances); len(tracked) > 0 {
-			for _, item := range tracked {
-				probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, item)
+		var expectedWatch []string
+		if _, ok := named[rel]; ok {
+			for _, item := range matchingInactiveLinkedRoots(rel, p.build.instances, p.build.linkedRoots) {
+				item.expectedWatch = syncWatchPathsUnder(item.rel, p.build.syncWatchPaths)
+				probeCandidates = append(probeCandidates, item)
 			}
-			continue
+			if tracked := matchingTrackedBuildRoots(rel, p.build.instances); len(tracked) > 0 {
+				probeCandidates = append(probeCandidates, tracked...)
+				continue
+			}
+			expectedWatch = syncWatchPathsUnder(rel, p.build.syncWatchPaths)
 		}
-		expectedWatch := syncWatchPathsUnder(rel, p.build.syncWatchPaths)
 		if _, hasChild := parentWithChild[rel]; hasChild {
 			if !hasDotPathSegment(rel) || len(expectedWatch) > 0 {
-				excluded := enclosingOutermostMarkers(rel, p.build.instances, p.build.systems)
+				excluded := excludedMarkers(rel)
 				if len(excluded) < len(p.build.markerNames) || len(expectedWatch) > 0 {
-					probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, buildMarkerProbeItem{
+					probeCandidates = append(probeCandidates, buildMarkerProbeItem{
 						rel:             rel,
 						shallowOnly:     true,
 						expectedWatch:   expectedWatch,
@@ -562,7 +572,7 @@ func (a *App) applyBuildMarkerWatch(p *project, ready, available bool, err error
 			}
 			continue
 		}
-		probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, buildMarkerProbeItem{
+		probeCandidates = append(probeCandidates, buildMarkerProbeItem{
 			rel:           rel,
 			expectedWatch: expectedWatch,
 		})
@@ -597,6 +607,61 @@ func recordBuildMarkerPath(p *project, rel string) {
 	if !slices.Contains(p.build.markerRefreshPaths, rel) {
 		p.build.markerRefreshPaths = append(p.build.markerRefreshPaths, rel)
 	}
+}
+
+// recordBuildReloadFolder asks the next refresh to read the builds again that contain the
+// workspace-relative folder rel, or that it contains, whichever markers changed.
+func recordBuildReloadFolder(p *project, rel string) {
+	rel = normalizeWatchRelPath(rel)
+	if slices.Contains(p.build.markerRefreshFolders, rel) {
+		return
+	}
+	if len(p.build.markerRefreshFolders) >= buildMarkerWatchPathCap {
+		p.build.markerRefreshReloadAll = true
+		return
+	}
+	p.build.markerRefreshFolders = append(p.build.markerRefreshFolders, rel)
+}
+
+// buildRelatesToFolder reports whether instance has its root or one of its modules inside the
+// folder rel, or contains that folder. Both the workspace folder and an unnamed root are "".
+func buildRelatesToFolder(instance buildInstance, rel string) bool {
+	relates := func(root string) bool {
+		root = normalizeWatchRelPath(root)
+		return root == "" || rel == "" || root == rel ||
+			strings.HasPrefix(rel, root+"/") || strings.HasPrefix(root, rel+"/")
+	}
+	return relates(instance.Root) || slices.ContainsFunc(instance.presentModuleRoots, relates)
+}
+
+// foldersNamedByBuilds returns every path a build names, its root, its modules, its linked
+// builds and the files it syncs with, and every folder above one. A change of any other path
+// cannot move or remove what a build names.
+func (p *project) foldersNamedByBuilds() map[string]struct{} {
+	named := make(map[string]struct{})
+	add := func(rel string) {
+		for rel = normalizeWatchRelPath(rel); rel != "" && rel != "."; rel = path.Dir(rel) {
+			if _, known := named[rel]; known {
+				return
+			}
+			named[rel] = struct{}{}
+		}
+	}
+	for _, instance := range p.build.instances {
+		add(instance.Root)
+		for _, module := range instance.presentModuleRoots {
+			add(module)
+		}
+	}
+	for _, roots := range p.build.linkedRoots {
+		for _, root := range roots {
+			add(root)
+		}
+	}
+	for file := range p.build.syncWatchPaths {
+		add(file)
+	}
+	return named
 }
 
 func fingerprintBuildMarkerFile(full string) (buildFileStamp, bool, error) {
@@ -709,30 +774,43 @@ func hasDotPathSegment(rel string) bool {
 	return false
 }
 
-func enclosingOutermostMarkers(rel string, instances []buildInstance, systems []core.BuildSystemSummary) []string {
-	if len(instances) == 0 {
-		return nil
+// outermostMarkersAbove returns a function that lists, sorted, the markers of the outermost
+// builds containing a path. It reads the builds once for every path of a batch.
+func outermostMarkersAbove(instances []buildInstance, systems []core.BuildSystemSummary) func(rel string) []string {
+	type outermost struct {
+		prefix  string
+		markers map[string]struct{}
 	}
-	markersBySystem := buildMarkersBySystem(instances, systems)
-	seen := make(map[string]struct{})
-	var excluded []string
+	var builds []outermost
+	var markersBySystem map[string]map[string]struct{}
 	for _, inst := range instances {
 		if !inst.System.Outermost {
 			continue
 		}
-		cleanRoot := normalizeWatchRelPath(inst.Root)
-		if cleanRoot != "" && !strings.HasPrefix(rel, cleanRoot+"/") {
-			continue
+		if markersBySystem == nil {
+			markersBySystem = buildMarkersBySystem(instances, systems)
 		}
-		for marker := range markersBySystem[inst.BuildSystemID] {
-			if _, ok := seen[marker]; !ok {
-				seen[marker] = struct{}{}
-				excluded = append(excluded, marker)
+		prefix := normalizeWatchRelPath(inst.Root)
+		if prefix != "" {
+			prefix += "/"
+		}
+		builds = append(builds, outermost{prefix: prefix, markers: markersBySystem[inst.BuildSystemID]})
+	}
+	return func(rel string) []string {
+		var excluded []string
+		for _, build := range builds {
+			if !strings.HasPrefix(rel, build.prefix) {
+				continue
+			}
+			for marker := range build.markers {
+				if !slices.Contains(excluded, marker) {
+					excluded = append(excluded, marker)
+				}
 			}
 		}
+		slices.Sort(excluded)
+		return excluded
 	}
-	slices.Sort(excluded)
-	return excluded
 }
 
 func matchingInactiveLinkedRoots(rel string, instances []buildInstance, linkedRoots map[string][]string) []buildMarkerProbeItem {
@@ -898,6 +976,39 @@ func appendUniqueBuildMarkerProbeItem(items []buildMarkerProbeItem, item buildMa
 	return append(items, item)
 }
 
+// appendUniqueBuildMarkerProbeItems is appendUniqueBuildMarkerProbeItem for each of more. It
+// compares an item only with those of the same path, so a batch of thousands stays cheap.
+func appendUniqueBuildMarkerProbeItems(items, more []buildMarkerProbeItem) []buildMarkerProbeItem {
+	// Almost every path has one item; the others of a path are found from its first one.
+	first := make(map[string]int, len(items)+len(more))
+	repeated := make(map[string]bool)
+	for i := range items {
+		if _, known := first[items[i].rel]; known {
+			repeated[items[i].rel] = true
+		} else {
+			first[items[i].rel] = i
+		}
+	}
+	items = slices.Grow(items, len(more))
+	for _, item := range more {
+		at, known := first[item.rel]
+		if !known {
+			first[item.rel] = len(items)
+			items = append(items, item)
+			continue
+		}
+		end := at + 1
+		if repeated[item.rel] {
+			end = len(items)
+		}
+		if merged := appendUniqueBuildMarkerProbeItem(items[at:end:end], item); len(merged) > end-at {
+			repeated[item.rel] = true
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
 // enqueueBuildMarkerDirProbe inspects non-marker changed paths off the window
 // thread so moved-in directories (including dotted names like module.v2) and
 // deleted tracked build roots trigger detection while ordinary regular file
@@ -907,14 +1018,12 @@ func (a *App) enqueueBuildMarkerDirProbe(p *project, items []buildMarkerProbeIte
 	if p == nil || p.remote != nil || p.standalone || (!p.build.loaded && !p.build.loading) || len(p.build.markerNames) == 0 {
 		return
 	}
-	for _, item := range items {
-		p.build.markerProbePending = appendUniqueBuildMarkerProbeItem(p.build.markerProbePending, item)
-		if len(p.build.markerProbePending) > buildMarkerProbeMaxQueued {
-			p.build.markerProbePending = nil
-			p.build.markerRefreshReloadAll = true
-			a.refreshBuildMarkers(p)
-			return
-		}
+	p.build.markerProbePending = appendUniqueBuildMarkerProbeItems(p.build.markerProbePending, items)
+	if len(p.build.markerProbePending) > buildMarkerProbeMaxQueued {
+		p.build.markerProbePending = nil
+		p.build.markerRefreshReloadAll = true
+		a.refreshBuildMarkers(p)
+		return
 	}
 	a.runBuildMarkerDirProbe(p)
 }
@@ -1123,10 +1232,9 @@ func (a *App) runBuildMarkerDirProbe(p *project) {
 					return
 				}
 				if entry.result.softReloadAll && !deferItem {
-					p.build.markerProbePending = nil
-					p.build.markerRefreshReloadAll = true
-					a.refreshBuildMarkers(p)
-					return
+					// The folder holds more than a probe reads, or rules of its own.
+					recordBuildReloadFolder(p, entry.item.rel)
+					triggerRefresh = true
 				}
 				for _, markerRel := range immediateMarkers {
 					recordBuildMarkerPath(p, markerRel)
@@ -1342,9 +1450,10 @@ func (a *App) refreshBuildMarkers(p *project) {
 	seq := p.build.markerRefreshSeq
 	generation := p.build.generation
 	changedPaths := p.build.markerRefreshPaths
-	reloadAll := p.build.markerRefreshReloadAll
+	reloadAll, reloadFolders := p.build.markerRefreshReloadAll, p.build.markerRefreshFolders
 	p.build.markerRefreshPaths = nil
 	p.build.markerRefreshReloadAll = false
+	p.build.markerRefreshFolders = nil
 	kernel, prefs := a.kernel, a.buildPrefsStore()
 	language := a.language().Code()
 	workspaceRoot, canonicalRoot := p.root, p.build.canonicalRoot
@@ -1369,6 +1478,7 @@ func (a *App) refreshBuildMarkers(p *project) {
 				snapshot.diagErr = errors.Join(snapshot.diagErr, stampErr)
 			}
 		}
+		snapshot.reloadFolders = reloadFolders
 		return func(a *App) {
 			a.finishBuildMarkerRefreshWithSync(p, generation, seq, changedPaths, changedStamps, baselines, currentSync, reloadAll, snapshot, err)
 		}
@@ -1452,7 +1562,7 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 		if changedSlots := diffProducerSlots(oldProducers, newProducers); len(changedSlots) > 0 {
 			a.notifyModelInputProducerChanged(p, changedSlots...)
 		}
-		a.reloadAffectedBuildModels(p, changedPaths, changedStamps, baselines, currentSync, reloadAll)
+		a.reloadAffectedBuildModels(p, changedPaths, changedStamps, baselines, currentSync, reloadAll, snapshot.reloadFolders...)
 		return
 	}
 
@@ -1522,7 +1632,7 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 	}
 	a.reconcileDeferredBuildDirProbes(p, false)
 	p.build.status = ""
-	a.reloadAffectedBuildModels(p, changedPaths, changedStamps, baselines, currentSync, reloadAll)
+	a.reloadAffectedBuildModels(p, changedPaths, changedStamps, baselines, currentSync, reloadAll, snapshot.reloadFolders...)
 	if sel := p.selectedBuildInstance(); sel != nil && !sel.modelLoaded && !sel.modelLoading && sel.modelError == "" {
 		a.loadBuildModel(p, p.build.selected)
 	}
@@ -1534,7 +1644,7 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 // overflow, directory moves, or watcher resync, without committing pending
 // option edits, triggering modal trust prompts in safe mode, or duplicating a
 // model reload already started by an in-editor marker save.
-func (a *App) reloadAffectedBuildModels(p *project, changedPaths []string, changedStamps map[string]buildFileStamp, baselines map[string]buildSyncBaseline, currentSync map[string]core.BuildSyncFingerprint, reloadAll bool) {
+func (a *App) reloadAffectedBuildModels(p *project, changedPaths []string, changedStamps map[string]buildFileStamp, baselines map[string]buildSyncBaseline, currentSync map[string]core.BuildSyncFingerprint, reloadAll bool, reloadFolders ...string) {
 	if p == nil || len(p.build.instances) == 0 {
 		return
 	}
@@ -1587,6 +1697,9 @@ func (a *App) reloadAffectedBuildModels(p *project, changedPaths []string, chang
 			}
 		}
 		for idx := range p.build.instances {
+			if slices.ContainsFunc(reloadFolders, func(rel string) bool { return buildRelatesToFolder(p.build.instances[idx], rel) }) {
+				affected[idx] = true
+			}
 			if affected[idx] {
 				continue
 			}
