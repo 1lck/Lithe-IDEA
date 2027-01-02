@@ -56,6 +56,7 @@ export const scenarios = {
   ],
   special: [
     'BenchmarkConsoleBurst', 'BenchmarkAgentReplyFrame',
+    ...cases('MarkdownNativeLineNumbers', ['40parts', '8000parts']),
     ...cases('MarkdownEditing', ['selection/5actions', 'slashInput/6headings', 'slashPaint/13items']),
     ...cases('GitLogSteady', ['Rows10k/query=', 'Rows10k/query=topic09', 'Selection10k', 'Paint10kRefs50kCommits']),
     ...cases('GitLogAppend100', ['Projection', 'Page'], ['1000', '5000', '10000']),
