@@ -231,6 +231,11 @@ func (v *viewProcess) EditorInputPending() bool {
 // A hidden page can already have acknowledged the edit in the reader's
 // inbox. The reply to PROC_SEEN alone only confirms receipt, before draw.
 func (v *viewProcess) editPending() bool {
+	// Enter can hide a tab before the next pass assigns a message number.
+	// Leave the event on the page for BeginEditorSave to deliver.
+	if v.slot != nil && C.proc_page_has_submit(v.instance()) {
+		return true
+	}
 	if v.edit == 0 || v.link == nil || v.renewed {
 		return v.edit != 0
 	}

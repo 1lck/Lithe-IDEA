@@ -524,6 +524,9 @@ func TestCustomEditorSaveDrainsSubmitBeforeNextFrame(t *testing.T) {
 		if capi.Stats().EditCallbacks == edits {
 			t.Fatal("Enter did not submit the field")
 		}
+		if !p.process().EditorInputPending() {
+			t.Fatal("hidden page lost the submit before the next frame")
+		}
 		ready, release := p.process().BeginEditorSave()
 		t.Cleanup(release)
 		p.hidden = true

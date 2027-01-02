@@ -610,6 +610,11 @@ bool proc_page_moved(uintptr_t instance) {
     return moved;
 }
 
+bool proc_page_has_submit(uintptr_t instance) {
+    const Page *page = (const Page *)instance;
+    return page && page->submitted;
+}
+
 const uint8_t *proc_page_news(uintptr_t instance, uint32_t sizes[4], size_t *n, bool *submitted) {
     Page *page = (Page *)instance;
     if (!page->other) return NULL;
