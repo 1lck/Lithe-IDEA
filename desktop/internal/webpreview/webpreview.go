@@ -105,6 +105,7 @@ type Heading struct {
 //   - "ready": the page's script runs and takes messages; it is posted again after a reload.
 //   - "rendered" (Markdown): Revision was laid out, with its Headings.
 //   - "scrolled" (Markdown): the user scrolled the page to source Line, fractional.
+//   - "jumped" (Markdown): the user selected a heading at source Line in the outline.
 //   - "link" (Markdown): the user followed Href, which is not an anchor of the page.
 //   - "outline" (Markdown): the user opened or closed the page's outline in the page, as Open
 //     says.

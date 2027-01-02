@@ -10,7 +10,10 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/markdownhtml"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/webpreview"
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
 )
 
 // bigMarkdown is a file of parts as longMarkdown's, five source lines a part, over
@@ -111,6 +114,27 @@ func TestScanMarkdownCutsKeepsTheFenceOfEachCut(t *testing.T) {
 	if w.fence != "```go" || !strings.HasPrefix(source, "```go\n\tcall(1)") {
 		t.Fatalf("the window for a line in the fenced block starts %.20q in fence %q", source, w.fence)
 	}
+	if want := strings.Count(text[:fenceStart], "\n") + 1; w.firstBlockLine != want {
+		t.Fatalf("repeated fence starts at line %d, want original line %d", w.firstBlockLine, want)
+	}
+	// Paint the repeated opener at both a source cut and a later layout cut.
+	s := markdownPreviewState{shown: w, lineBase: w.lineBase(), area: gfx.Rect{Height: 100}, lineStarts: []int{0}}
+	s.source, _, _ = strings.Cut(source, "\n```")
+	for i := range s.source {
+		if s.source[i] == '\n' {
+			s.lineStarts = append(s.lineStarts, i+1)
+		}
+	}
+	markdownhtml.Parse(&s.parsed, s.source)
+	for _, at := range []int{0, 2 * markdownLayoutSpan} {
+		var canvas gfx.Canvas
+		s.parseLayoutWindow(at)
+		s.view.Layout(&canvas, components.MarkdownStyle{}, &s.doc, 600)
+		s.paintLineNumbers(&canvas, 80, gfx.TextStyle{Size: 12, Mono: true})
+		if labels := canvas.Texts(); len(labels) != 1 || labels[0].Value != fmt.Sprint(w.firstBlockLine) {
+			t.Fatalf("at byte %d painted fence line %v, want original opener %d", at, labels, w.firstBlockLine)
+		}
+	}
 	if !w.holds(anchor, len(text)) || w.from > anchor-markdownWindowBefore || w.to < anchor+markdownWindowAfter {
 		t.Fatalf("the window %d to %d does not hold the line at %d", w.from, w.to, anchor)
 	}
@@ -139,6 +163,71 @@ func TestScanMarkdownCutsKeepsTheFenceOfEachCut(t *testing.T) {
 	if _, err := scanMarkdownCuts(ctx, rope.New([]byte(strings.Repeat(text, 4)))); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled scan: %v", err)
 	}
+}
+
+func TestMarkdownLayoutCutInsideCodeDoesNotCloseFence(t *testing.T) {
+	body := "~~~" + strings.Repeat(" ", markdownLayoutSpan+markdownLineHead) + "\n## still code"
+	s := markdownPreviewState{source: "~~~\n" + strings.Repeat("a", 2000) + body + "\n~~~\n## Tail\n"}
+	s.lineStarts = []int{0}
+	for i := range s.source {
+		if s.source[i] == '\n' {
+			s.lineStarts = append(s.lineStarts, i+1)
+		}
+	}
+	markdownhtml.Parse(&s.parsed, s.source)
+	// Only spaces follow the inline tildes on this line.
+	at := strings.Index(s.source, body) + markdownLayoutSpan + markdownLineHead
+	s.parseLayoutWindow(at)
+	if len(s.doc.Blocks) != 2 || s.doc.Blocks[0].Text != body || s.doc.Blocks[1].Start != strings.Index(s.source, "## Tail") {
+		t.Fatal("inline tildes changed the code body or the following heading offset")
+	}
+}
+
+func TestMarkdownNativeIndependentScrollAcrossWindowThreshold(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	var text strings.Builder
+	for i := 1; i <= 4096; i++ {
+		fmt.Fprintf(&text, "## Part %04d\n%242s\n", i, "")
+	}
+	if text.Len() != markdownPreviewMaxBytes {
+		t.Fatalf("expected exactly one full page, got %d bytes", text.Len())
+	}
+	d := openMarkdown(t, h, text.String())
+	s := d.markdown
+	clickMarkdownSwitch(t, h, "desktop.markdown.syncScroll", false)
+	clickMarkdownSwitch(t, h, "desktop.markdown.sourceLineNumbers", true)
+	const line = 4096 // Part 2049, zero-based
+	target, _ := s.view.YAtSource(s.source, s.lineStart(line))
+	scrollMarkdown(t, h, s.area, target)
+	checkTop := func() {
+		t.Helper()
+		if got := markdownNumbers(h, s); len(got) == 0 || got[0] != line+1 || s.lineBase+pageTopLine(s) != line {
+			t.Fatalf("window base %d, top line %d, labels %v", s.lineBase, pageTopLine(s), got)
+		}
+		for _, label := range h.driver.Snapshot().Labels {
+			if label.Value == "Part 2049" && label.Bounds.X >= s.area.X &&
+				label.Bounds.Y >= s.area.Y && label.Bounds.Y < s.area.Y+markdownPadding+markdownLineHeight {
+				return
+			}
+		}
+		t.Fatal("Part 2049 is not at the preview top")
+	}
+	checkTop()
+	h.app.post(func(a *App) { a.insertForTest(d, "x") })
+	h.await("window after append", func() bool {
+		return s.windowed && s.revision == d.view.Revision() && s.laidRevision == s.revision
+	})
+	checkTop()
+	if !d.view.Undo() {
+		t.Fatal("could not undo the append")
+	}
+	if err := h.driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	if s.windowed || s.revision != d.view.Revision() {
+		t.Fatal("undo did not restore the whole document")
+	}
+	checkTop()
 }
 
 // A Markdown file over the size rendered whole shows a window of its source in the web page,
@@ -213,6 +302,12 @@ func TestMarkdownWebPageRendersALargeFileAWindowAtATime(t *testing.T) {
 	if last := renders[len(renders)-1]; !strings.Contains(last.HTML, "Appendix words") || last.Revision != d.view.Revision() || last.Base <= 0 {
 		t.Fatalf("the edit was rendered at revision %d with %d lines before the window", last.Revision, last.Base)
 	}
+	clickMarkdownSwitch(t, h, "desktop.markdown.syncScroll", false)
+	_, scroll := d.view.ScrollOffset()
+	scrollMarkdown(t, h, editorRect(h, d), -scroll)
+	if editorTopLine(d) != 0 || s.win.window != w.window || w.rendering >= 0 || w.base == 0 {
+		t.Fatal("scrolling the source independently replaced the web preview window")
+	}
 }
 
 // Without a web page, the page Viva draws shows a window of a large file too: its headings are
@@ -255,5 +350,30 @@ func TestMarkdownNativePageRendersALargeFileAWindowAtATime(t *testing.T) {
 	_, scroll := d.view.ScrollOffset()
 	if !ok || offset < scroll-d.view.LineHeight() || offset > scroll+d.view.LineHeight() {
 		t.Fatalf("the page is at the source's offset %v (%t), the source at %v", offset, ok, scroll)
+	}
+
+	clickMarkdownSwitch(t, h, "desktop.markdown.sourceLineNumbers", true)
+	clickMarkdownSwitch(t, h, "desktop.markdown.syncScroll", false)
+	scrollMarkdown(t, h, editorRect(h, d), -scroll)
+	if got := markdownNumbers(h, s); editorTopLine(d) != 0 || len(got) == 0 || got[0] != line+1 {
+		t.Fatalf("independent preview lost absolute line %d: %v", line+1, got)
+	}
+	// Scroll the preview itself into the margin so the cut changes under the same heading.
+	before := s.shown
+	if len(s.headings) < 2 {
+		t.Fatal("window has no second heading")
+	}
+	next := s.headings[1]
+	y, _ := s.view.YAtSource(s.source, next.start)
+	scrollMarkdown(t, h, s.area, y-s.scroll)
+	if got := markdownNumbers(h, s); s.shown == before || editorTopLine(d) != 0 || len(got) == 0 || got[0] != int(next.line) {
+		t.Fatalf("preview after changing windows: want line %.0f, got %v, source at %d", next.line, got, editorTopLine(d))
+	}
+	s.showLine(d, 55)
+	if err := h.driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	if got := markdownNumbers(h, s); s.lineBase != 0 || len(got) == 0 || got[0] != 56 {
+		t.Fatalf("explicit jump did not return to file line 56: %v", got)
 	}
 }
